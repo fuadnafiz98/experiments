@@ -1,0 +1,51 @@
+# Access map for the sample corpus. The backend seeds cognee from this file:
+# each folder becomes a cognee dataset, each role gets read permission on its
+# datasets, and each person joins the tenant with their roles.
+tenant: Northvale Materials
+
+datasets:
+  company_wide: { title: Company-wide, description: Overview, glossary, org chart and handbook }
+  research: { title: Research, description: Alloy and coating development, lab notebooks }
+  manufacturing: { title: Manufacturing, description: Process specifications, shift logs, capacity }
+  quality: { title: Quality, description: Nonconformance reports, 8D reports, complaints, audits }
+  supply_chain: { title: Supply chain, description: Engineering change notices, suppliers, supply risk }
+  sales: { title: Sales, description: Account plans and pipeline }
+  safety: { title: Safety, description: Incidents and procedures }
+  finance: { title: Finance, description: Cost of quality and board memos }
+  legal: { title: Legal and IP, description: Patents and contract terms }
+
+roles:
+  executive: [company_wide, research, manufacturing, quality, supply_chain, sales, safety, finance, legal]
+  research: [company_wide, research, manufacturing, legal]
+  quality: [company_wide, quality, manufacturing, supply_chain, research]
+  plant_operations: [company_wide, manufacturing, quality, safety]
+  procurement: [company_wide, supply_chain]
+  sales: [company_wide, sales]
+  ehs: [company_wide, safety, manufacturing]
+  legal: [company_wide, legal, sales]
+  contractor: [company_wide]
+
+people:
+  - { name: Sofia Marchetti, email: sofia.marchetti@northvale.example, title: Chief Executive Officer, roles: [executive] }
+  - { name: Carl Lindqvist, email: carl.lindqvist@northvale.example, title: Chief Financial Officer, roles: [executive] }
+  - { name: Mira Halvorsen, email: mira.halvorsen@northvale.example, title: Head of R&D, roles: [research] }
+  - { name: Aisha Rahman, email: aisha.rahman@northvale.example, title: Head of Quality, roles: [quality] }
+  - { name: Tomasz Wierzbicki, email: tomasz.wierzbicki@northvale.example, title: Plant Manager, Duisburg, roles: [plant_operations] }
+  - { name: Lena Okafor, email: lena.okafor@northvale.example, title: Head of Procurement, roles: [procurement] }
+  - { name: Jonas Brandt, email: jonas.brandt@northvale.example, title: Key Account Director, Aerospace, roles: [sales] }
+  - { name: Priya Natarajan, email: priya.natarajan@northvale.example, title: EHS Manager, roles: [ehs] }
+  - { name: Henrik Aalto, email: henrik.aalto@northvale.example, title: General Counsel, roles: [legal] }
+  - { name: Noah Fischer, email: noah.fischer@auditor.example, title: External auditor (contractor), roles: [contractor] }
+
+# Questions that need several documents, used by the landing page and the tests.
+sample_questions:
+  - question: Why did the Kestrel Aerospace NV-7A plate fail, and what did it cost us?
+    needs: [quality, research, supply_chain, manufacturing, finance]
+  - question: Who supplies the Al-2Sc master alloy for NV-7A today, and why did that change?
+    needs: [supply_chain, quality]
+  - question: How exposed is the Helios Turbines business to the yttria export licences?
+    needs: [supply_chain, sales, research, manufacturing]
+  - question: Was the argon alarm on 2026-03-02 related to the batch Q-2291 failure?
+    needs: [safety, manufacturing, research, quality]
+  - question: Which contract clause did ECN-118 break, and what penalty followed?
+    needs: [legal, supply_chain, finance]

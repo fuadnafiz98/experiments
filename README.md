@@ -7,3 +7,11 @@ A web workspace for exploring a TypeScript project, asking a coding agent for ed
 ![The home page with an introduction to Workload Authorization Grants and the first walkthrough step](docs/screenshots/coding-agent-home.png)
 
 ![A proposed TypeScript test open in the change review panel](wag-coding-workspace/apps/web/public/guide/review-a-change.png)
+
+## [Company brain](company-brain/)
+
+A local company brain for a fictional materials company: cognee builds a knowledge graph in LanceDB, grounded in a materials ontology, Graphiti tracks how facts change over time, and an agent on a local Ollama model answers questions using only the departments the person asking may read. The interface shows who can read what, what each answer searched, and every cognee search type.
+
+![The company brain home page with system status and guided tours](docs/screenshots/company-brain-home.png)
+
+![The knowledge graph with an entity shared by five departments selected](docs/screenshots/company-brain-graph.png)

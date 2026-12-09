@@ -1,0 +1,27 @@
+[project]
+name = "company-brain-backend"
+version = "0.1.0"
+description = "FastAPI backend for the company brain: cognee, LanceDB, Graphiti and local Ollama models"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "cognee==1.6.12",
+    "graphiti-core[falkordblite]==0.32.1",
+    "lancedb==0.39.0",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "python-multipart>=0.0.9",
+    "pyyaml>=6",
+    "httpx>=0.27",
+    "openai>=1.91",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-asyncio>=0.24"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["."]

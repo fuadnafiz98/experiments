@@ -1,0 +1,138 @@
+@prefix : <http://northvale.example/ontology#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+# Materials company ontology. cognee grounds extracted entities in these
+# classes and individuals: an entity named "Kestrel Aerospace" matches the
+# individual :Kestrel_Aerospace and inherits its class chain.
+
+<http://northvale.example/ontology> a owl:Ontology ;
+    rdfs:label "Northvale materials ontology" .
+
+# ---------------------------------------------------------------- classes
+
+:Material a owl:Class ; rdfs:comment "Any engineered or raw material." .
+:Alloy a owl:Class ; rdfs:subClassOf :Material .
+:AluminiumAlloy a owl:Class ; rdfs:subClassOf :Alloy .
+:MasterAlloy a owl:Class ; rdfs:subClassOf :Alloy ; rdfs:comment "Concentrated alloy added to a melt." .
+:Ceramic a owl:Class ; rdfs:subClassOf :Material .
+:Coating a owl:Class ; rdfs:subClassOf :Material .
+:ThermalBarrierCoating a owl:Class ; rdfs:subClassOf :Coating .
+:RawMaterial a owl:Class ; rdfs:subClassOf :Material .
+:ChemicalElement a owl:Class ; rdfs:subClassOf :RawMaterial .
+:ProcessGas a owl:Class ; rdfs:subClassOf :RawMaterial .
+
+:Organization a owl:Class .
+:Company a owl:Class ; rdfs:subClassOf :Organization .
+:Supplier a owl:Class ; rdfs:subClassOf :Organization .
+:Customer a owl:Class ; rdfs:subClassOf :Organization .
+
+:Facility a owl:Class .
+:Plant a owl:Class ; rdfs:subClassOf :Facility .
+:Laboratory a owl:Class ; rdfs:subClassOf :Facility .
+:Equipment a owl:Class .
+:Furnace a owl:Class ; rdfs:subClassOf :Equipment .
+
+:Process a owl:Class .
+:Casting a owl:Class ; rdfs:subClassOf :Process .
+:Degassing a owl:Class ; rdfs:subClassOf :Process .
+:HeatTreatment a owl:Class ; rdfs:subClassOf :Process .
+:PlasmaSpray a owl:Class ; rdfs:subClassOf :Process .
+:ProcessSpecification a owl:Class .
+
+:QualityEvent a owl:Class .
+:Nonconformance a owl:Class ; rdfs:subClassOf :QualityEvent .
+:RootCauseAnalysis a owl:Class ; rdfs:subClassOf :QualityEvent .
+:CustomerComplaint a owl:Class ; rdfs:subClassOf :QualityEvent .
+:SupplierAudit a owl:Class ; rdfs:subClassOf :QualityEvent .
+:Defect a owl:Class .
+:Porosity a owl:Class ; rdfs:subClassOf :Defect .
+
+:ChangeNotice a owl:Class .
+:SafetyIncident a owl:Class .
+:Batch a owl:Class .
+:Order a owl:Class .
+:Contract a owl:Class .
+:Patent a owl:Class .
+:Project a owl:Class .
+:TestStandard a owl:Class .
+:Person a owl:Class .
+:Role a owl:Class .
+:CostItem a owl:Class .
+:SupplyRisk a owl:Class .
+:Regulation a owl:Class .
+
+# ------------------------------------------------------- object properties
+
+:suppliedBy a owl:ObjectProperty ; rdfs:domain :Material ; rdfs:range :Supplier .
+:usedIn a owl:ObjectProperty ; rdfs:domain :Material ; rdfs:range :Material .
+:producedAt a owl:ObjectProperty ; rdfs:domain :Material ; rdfs:range :Plant .
+:boughtBy a owl:ObjectProperty ; rdfs:domain :Material ; rdfs:range :Customer .
+:governedBy a owl:ObjectProperty ; rdfs:range :ProcessSpecification .
+:testedAgainst a owl:ObjectProperty ; rdfs:range :TestStandard .
+:causedBy a owl:ObjectProperty .
+:affects a owl:ObjectProperty .
+:closedBy a owl:ObjectProperty ; rdfs:domain :Nonconformance ; rdfs:range :RootCauseAnalysis .
+:changes a owl:ObjectProperty ; rdfs:domain :ChangeNotice .
+:ownedBy a owl:ObjectProperty ; rdfs:range :Person .
+:worksAt a owl:ObjectProperty ; rdfs:domain :Person ; rdfs:range :Facility .
+:hasDefect a owl:ObjectProperty ; rdfs:domain :Batch ; rdfs:range :Defect .
+:protects a owl:ObjectProperty ; rdfs:domain :Patent .
+
+# ------------------------------------------------------------ individuals
+
+:Northvale_Materials a :Company .
+:NV-7A a :AluminiumAlloy ; :producedAt :Plant_Duisburg ; :boughtBy :Kestrel_Aerospace ; :governedBy :HT-21 ; :testedAgainst :ASTM_E466 .
+:NV-5R a :AluminiumAlloy ; :producedAt :Plant_Duisburg ; :boughtBy :Corridor_Rail_Systems .
+:TBC-9 a :ThermalBarrierCoating ; :producedAt :Plant_Linz ; :boughtBy :Helios_Turbines .
+:GZ-2 a :ThermalBarrierCoating , :Project .
+:Al-2Sc a :MasterAlloy ; :usedIn :NV-7A .
+:Scandium a :ChemicalElement .
+:Yttria a :RawMaterial ; :usedIn :TBC-9 ; :suppliedBy :Lanthanide_Oxides_Ltd .
+:Gadolinium_Zirconate a :Ceramic ; :usedIn :GZ-2 .
+:Yttria-Stabilised_Zirconia a :Ceramic ; :usedIn :TBC-9 .
+:Argon a :ProcessGas ; :suppliedBy :Arctic_Gas_Supply .
+
+:Borealis_Metals a :Supplier .
+:Tarn_Alloys a :Supplier .
+:Lanthanide_Oxides_Ltd a :Supplier .
+:Rhine_Primary_Aluminium a :Supplier .
+:Arctic_Gas_Supply a :Supplier .
+
+:Kestrel_Aerospace a :Customer .
+:Helios_Turbines a :Customer .
+:Corridor_Rail_Systems a :Customer .
+:Solenne_Energy a :Customer .
+
+:Plant_Duisburg a :Plant .
+:Plant_Linz a :Plant .
+:Northvale_Research_Centre a :Laboratory .
+:Furnace_F2 a :Furnace .
+
+:HT-21 a :ProcessSpecification .
+:ASTM_E466 a :TestStandard .
+:NCR-0457 a :Nonconformance ; :closedBy :8D-0457 .
+:8D-0457 a :RootCauseAnalysis .
+:CCR-112 a :CustomerComplaint .
+:ECN-118 a :ChangeNotice .
+:EHS-2026-014 a :SafetyIncident .
+:Q-2291 a :Batch ; :hasDefect :Gas_Porosity .
+:Gas_Porosity a :Porosity .
+:KA-7731 a :Order .
+:K-900 a :Project .
+
+:Sofia_Marchetti a :Person .
+:Carl_Lindqvist a :Person .
+:Mira_Halvorsen a :Person .
+:Yusuf_Karim a :Person .
+:Hanna_Berg a :Person .
+:Aisha_Rahman a :Person .
+:Marco_Ruiz a :Person .
+:Tomasz_Wierzbicki a :Person ; :worksAt :Plant_Duisburg .
+:Elif_Demir a :Person ; :worksAt :Plant_Linz .
+:Lena_Okafor a :Person .
+:Jonas_Brandt a :Person .
+:Rosa_Lindgren a :Person .
+:Priya_Natarajan a :Person .
+:Henrik_Aalto a :Person .
