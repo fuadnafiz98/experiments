@@ -4,6 +4,8 @@ A company brain that runs on your machine. Documents from a fictional materials 
 
 ![The home page with system status, the pipeline and guided tours](../docs/screenshots/company-brain-home.png)
 
+Demo videos recorded from the running app: [setup](docs/demo/1-setup.mp4), [permissions](docs/demo/2-permissions.mp4) and [exploring the graph, timeline, search lab, ontology and uploads](docs/demo/3-explore.mp4). They use the offline stand-in model described under Tests, so the answer text is rough.
+
 ## What you can try
 
 | Page | What it shows |
