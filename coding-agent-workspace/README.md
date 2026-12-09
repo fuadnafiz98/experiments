@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:3000. The demo needs no provider key. Choose **Write a test**, open **Changes**, expand the proposal, then select **Apply**. The new file appears in **Files**. **Activity** shows the grant and token events alongside file actions.
+Open http://localhost:3000 for the walkthrough or go directly to http://localhost:3000/workspace. The demo needs no provider key. In the workspace, choose **Write a test**, open **Changes**, expand the proposal, then select **Apply**. The new file appears in **Files**. **Activity** shows the grant and token events alongside file actions.
 
 For live model responses, copy `.env.example` to `apps/web/.env.local` and set `AI_GATEWAY_API_KEY` to a Vercel AI Gateway key. `WORKSPACE_MODEL` chooses the Gateway model. Keep the key server-side. Set `WORKSPACE_ORIGIN` to the canonical HTTPS origin when running behind a preview or proxy.
 
