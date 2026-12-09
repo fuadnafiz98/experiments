@@ -35,7 +35,7 @@ npx wrangler whoami
 npm run cf:deploy
 ```
 
-Wrangler prints the public `workers.dev` URL. Open its `/api/health` endpoint, then try **Write a test → Changes → Apply** in the workspace. The committed Wrangler configuration starts in demo mode. For live free models, remove `WORKSPACE_MODE=demo` from `apps/web/wrangler.jsonc`, run `cd apps/web && npx wrangler secret put OPENROUTER_API_KEY`, then deploy from the project directory again.
+Wrangler prints the public `workers.dev` URL. Open its `/api/health` endpoint, then try **Write a test → Changes → Apply** in the workspace. Without an OpenRouter key, the Worker runs in scripted demo mode. To show the free-model picker, set the key from the project directory with `cd apps/web && npx wrangler secret put OPENROUTER_API_KEY`. To force scripted demo mode even when a key is configured, set `WORKSPACE_MODE=demo` in the Worker’s variables.
 
 The public request origin is the WAG issuer and selects the Durable Object that owns its data. If adding a custom domain and keeping it as the canonical issuer, set `WORKSPACE_ORIGIN` to that HTTPS origin in Wrangler's variables. Use that hostname consistently. Changing the effective origin creates a separate namespace for keys and workspaces. Files, permission settings, pending edits, and the audit log survive restarts until session expiry. Chat history stays in the browser tab.
 

@@ -11,8 +11,5 @@
   "durable_objects": {
     "bindings": [{ "name": "WAG_WORKSPACE", "class_name": "WorkspaceState" }]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["WorkspaceState"] }],
-  "vars": {
-    "WORKSPACE_MODE": "demo"
-  }
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["WorkspaceState"] }]
 }

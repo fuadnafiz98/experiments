@@ -21,7 +21,6 @@ import { Field, FieldLabel } from "@workspace/ui/components/field";
 import { ArrowRightIcon, ArrowUpIcon, BadgeCheckIcon, BookOpenIcon, BotIcon, CheckIcon, ChevronDownIcon, CircleHelpIcon, FileIcon, FolderIcon, HistoryIcon, HouseIcon, PenIcon, PlusIcon, SettingsIcon, TerminalIcon, XIcon } from "@workspace/ui/components/icons";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "@workspace/ui/components/input-group";
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "@workspace/ui/components/item";
-import { Kbd } from "@workspace/ui/components/kbd";
 import { Message, MessageContent, MessageGroup, MessageHeader } from "@workspace/ui/components/message";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@workspace/ui/components/select";
 import { defaultFreeModel, freeModels, isFreeModel, type FreeModel } from "../../lib/free-models";
@@ -244,18 +243,33 @@ function Conversation({ thread, ready, mode, model, remember, refresh, setRunnin
     </div>
     <div className="mx-auto w-full max-w-3xl px-4 pb-4 sm:px-6">
       <form onSubmit={event => { event.preventDefault(); submit(input); }}>
-        <InputGroup>
-          <InputGroupTextarea aria-label="Message the coding agent" placeholder="Describe a coding task…" value={input} maxLength={10000} onChange={event => setInput(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit(input); } }} />
-          <InputGroupAddon align="block-end" className="justify-between">
+        <InputGroup className="min-h-12 items-end rounded-xl bg-background px-1.5 py-1 has-disabled:bg-background has-disabled:opacity-100 dark:has-disabled:bg-background">
+          <InputGroupTextarea
+            aria-label="Message the coding agent"
+            placeholder="Describe a coding task…"
+            rows={1}
+            className="max-h-32 min-h-9 min-w-0 overflow-y-auto"
+            value={input}
+            maxLength={10000}
+            onChange={event => setInput(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                submit(input);
+              }
+            }}
+          />
+          <InputGroupAddon align="inline-end" className="shrink-0 gap-1.5 p-0.5 sm:gap-2">
             {mode === "live" ? <Select value={selectedModel} disabled={busy} onValueChange={value => { if (isFreeModel(value)) setModelChoice(value); }}>
-              <SelectTrigger aria-label="Free OpenRouter model" size="sm"><SelectValue>{freeModels[selectedModel]}</SelectValue></SelectTrigger>
-              <SelectContent>{Object.entries(freeModels).map(([id, label]) => <SelectItem key={id} value={id}>{label}</SelectItem>)}</SelectContent>
+              <SelectTrigger aria-label="Free OpenRouter model" size="sm" className="max-w-28 sm:max-w-none">
+                <SelectValue>{freeModels[selectedModel]}</SelectValue>
+              </SelectTrigger>
+              <SelectContent align="end" className="min-w-44">
+                {Object.entries(freeModels).map(([id, label]) => <SelectItem key={id} value={id}>{label}</SelectItem>)}
+              </SelectContent>
             </Select> : <Badge variant="secondary">Demo model</Badge>}
-            <div className="flex items-center gap-2">
-              <Kbd className="hidden sm:inline-flex">Enter</Kbd>
-              {busy ? <InputGroupButton size="icon-sm" variant="default" aria-label="Stop run" onClick={() => { void stop(); void refresh(); }}><XIcon /></InputGroupButton> :
-                <InputGroupButton size="icon-sm" type="submit" variant="default" disabled={!input.trim() || !ready} aria-label="Send message"><ArrowUpIcon /></InputGroupButton>}
-            </div>
+            {busy ? <InputGroupButton size="icon-sm" variant="default" aria-label="Stop run" onClick={() => { void stop(); void refresh(); }}><XIcon /></InputGroupButton> :
+              <InputGroupButton size="icon-sm" type="submit" variant="default" disabled={!input.trim() || !ready} aria-label="Send message"><ArrowUpIcon /></InputGroupButton>}
           </InputGroupAddon>
         </InputGroup>
       </form>
