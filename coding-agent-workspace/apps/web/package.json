@@ -1,0 +1,12 @@
+{
+  "name": "@coding-agent/web",
+  "private": true,
+  "type": "module",
+  "scripts": {"dev":"next dev --hostname 0.0.0.0","build":"next build","start":"next start --hostname 0.0.0.0","typecheck":"tsc --noEmit"},
+  "dependencies": {
+    "@ai-sdk/react":"latest","@coding-agent/workload":"*","@coding-agent/workspace":"*","ai":"latest","effect":"latest",
+    "lucide-react":"latest","next":"latest","react":"latest","react-dom":"latest","zod":"latest",
+    "@fontsource-variable/inter":"latest","@fontsource-variable/jetbrains-mono":"latest"
+  },
+  "devDependencies":{"@types/node":"^24","@types/react":"latest","@types/react-dom":"latest"}
+}
