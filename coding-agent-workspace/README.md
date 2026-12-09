@@ -23,6 +23,10 @@ For live model responses, copy `.env.example` to `apps/web/.env.local` and set `
 | `packages/workload` | ES256 grant signing, JWT bearer exchange, replay protection, resource authorization |
 | `packages/workspace` | Effect file tools, edit proposals, review, and audit events |
 
+## Design system
+
+The web app uses [Nafiz Design System](https://github.com/fuadnafiz98/nafiz-design-system). The upstream `@workspace/ui` package is copied into `packages/ui` from [revision `49ba808`](https://github.com/fuadnafiz98/nafiz-design-system/tree/49ba8081eb9b03226da79e345ae1c7d0775fc54f/packages/ui). The message composer uses the system’s input group and textarea. Change review uses the unified diff recipe from the system’s documentation.
+
 ## Authorization flow
 
 The workspace server acts as both the platform issuer and the demo authorization server. The server assigns every workspace workload a random opaque subject. For a tool call, the server signs a 60-second grant with issuer, subject, both authorization server audience values, issue and expiry times, and a unique JWT ID. The authorization server pins the demo issuer's key, validates the grant, checks the requested resource and scope, and consumes the JWT ID once. It returns a 120-second resource-bound access token. File tools check the token subject, audience and scope against the current policy. The browser receives audit events and public identity details. Signing keys, grants, access tokens, and the Gateway key stay server-side.

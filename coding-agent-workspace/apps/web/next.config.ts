@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 const config: NextConfig = {
-  transpilePackages: ["@coding-agent/workload", "@coding-agent/workspace"],
+  transpilePackages: ["@coding-agent/workload", "@coding-agent/workspace", "@workspace/ui"],
   async rewrites() {
     return [
       { source: "/.well-known/openid-configuration", destination: "/oauth/issuer" },

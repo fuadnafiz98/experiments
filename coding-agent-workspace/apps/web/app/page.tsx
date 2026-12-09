@@ -1,29 +1,52 @@
 "use client";
 
 import { useChat } from "@ai-sdk/react";
+import { MultiFileDiff } from "@pierre/diffs/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
-import {
-  Activity, ArrowDown, ArrowRight, ArrowUp, BookOpen, Braces, Check, ChevronDown, ChevronRight,
-  CircleHelp, CodeXml, FileCode2, FileText, FlaskConical, FolderClosed, GitBranch, GitPullRequest,
-  KeyRound, Layers3, Menu, Plus, ScanLine, Shield, ShieldCheck, Square, Terminal, X,
-} from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import type { Audit, Identity } from "@coding-agent/workload";
 import type { Change } from "@coding-agent/workspace";
+import { Alert, AlertDescription } from "@workspace/ui/components/alert";
+import { Avatar, AvatarFallback } from "@workspace/ui/components/avatar";
+import { Badge } from "@workspace/ui/components/badge";
+import { Bubble, BubbleContent } from "@workspace/ui/components/bubble";
+import { Button } from "@workspace/ui/components/button";
+import { CodeBlock, CodeBlockActions, CodeBlockContent, CodeBlockCopyButton, CodeBlockHeader, CodeBlockTitle } from "@workspace/ui/components/code-block";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@workspace/ui/components/collapsible";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@workspace/ui/components/dialog";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@workspace/ui/components/empty";
+import { Field, FieldLabel } from "@workspace/ui/components/field";
+import { ArrowRightIcon, ArrowUpIcon, BadgeCheckIcon, BookOpenIcon, BotIcon, CheckIcon, ChevronDownIcon, CircleHelpIcon, FileIcon, FolderIcon, HistoryIcon, PenIcon, PlusIcon, SettingsIcon, TerminalIcon, XIcon } from "@workspace/ui/components/icons";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "@workspace/ui/components/input-group";
+import { Item, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "@workspace/ui/components/item";
+import { Kbd } from "@workspace/ui/components/kbd";
+import { Message, MessageContent, MessageGroup, MessageHeader } from "@workspace/ui/components/message";
+import { Separator } from "@workspace/ui/components/separator";
+import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger, useSidebar } from "@workspace/ui/components/sidebar";
+import { Spinner } from "@workspace/ui/components/spinner";
+import { Switch } from "@workspace/ui/components/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@workspace/ui/components/tabs";
+import { Trace, TraceIcon, TraceLine, TraceTitle } from "@workspace/ui/components/trace";
 
 type Snapshot = {
-  identity: Identity; allowed: string[]; paths: string[]; changes: Change[];
-  audit: Audit[]; mode: "demo" | "live"; model: string;
+  identity: Identity;
+  allowed: string[];
+  paths: string[];
+  changes: Change[];
+  audit: Audit[];
+  mode: "demo" | "live";
+  model: string;
 };
 type Panel = "Identity" | "Files" | "Changes" | "Activity";
 type Thread = { id: string; title: string; messages: UIMessage[] };
 const starter: Thread = { id: "starter", title: "New session", messages: [] };
 const actions = [
-  { icon: BookOpen, label: "Explain the codebase", description: "Map out the project structure", prompt: "Explain the codebase and describe how the files fit together." },
-  { icon: FlaskConical, label: "Write a test", description: "Add coverage to the starter kit", prompt: "Write a test that checks multiple names in the greeting function." },
-  { icon: ScanLine, label: "Refactor a function", description: "Improve the greeting logic", prompt: "Refactor the greeting function to handle whitespace and empty names." },
+  { icon: BookOpenIcon, label: "Explain the codebase", prompt: "Explain the codebase and describe how the files fit together." },
+  { icon: FileIcon, label: "Write a test", prompt: "Write a test that checks multiple names in the greeting function." },
+  { icon: PenIcon, label: "Refactor a function", prompt: "Refactor the greeting function to handle whitespace and empty names." },
 ];
 const tabs = ["Identity", "Files", "Changes", "Activity"] as const;
+const scopes = ["workspace:read", "workspace:write"] as const;
 const transport = new DefaultChatTransport({
   prepareSendMessagesRequest: ({ messages }) => ({
     body: {
@@ -35,76 +58,111 @@ const transport = new DefaultChatTransport({
   }),
 });
 
-function Brand() {
-  return <span className="brand-mark"><Layers3 size={21} strokeWidth={2.2} /></span>;
+export default function Home() {
+  return (
+    <SidebarProvider className="md:h-svh" style={{ "--sidebar-width": "14rem" } as CSSProperties}>
+      <Workspace />
+    </SidebarProvider>
+  );
 }
 
-export default function Home() {
+function Workspace() {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [panel, setPanel] = useState<Panel>("Identity");
   const [dialog, setDialog] = useState<"settings" | "help" | null>(null);
-  const [mobile, setMobile] = useState(false);
   const [threads, setThreads] = useState<Thread[]>([starter]);
   const [selected, setSelected] = useState(starter.id);
   const [notice, setNotice] = useState("");
+  const [running, setRunning] = useState(false);
+  const inspector = useRef<HTMLElement>(null);
+  const { isMobile, setOpenMobile } = useSidebar();
+  const thread = threads.find(item => item.id === selected) ?? starter;
+
   const refresh = useCallback(async () => {
     try {
       const response = await fetch("/api/session", { cache: "no-store" });
       if (!response.ok) throw new Error();
-      const next = await response.json() as Snapshot;
-      setSnapshot(next);
+      setSnapshot(await response.json() as Snapshot);
       setNotice("");
-    } catch { setNotice("Could not load the workspace. Try refreshing the page."); }
+    } catch {
+      setNotice("Could not load the workspace. Try refreshing the page.");
+    }
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
+
   const remember = useCallback((id: string, messages: UIMessage[]) => {
     const first = messages.find(message => message.role === "user")?.parts.find(part => part.type === "text");
-    setThreads(current => current.map(thread => thread.id === id ? { ...thread, title: first?.text ?? "New session", messages } : thread));
+    setThreads(current => current.map(item => item.id === id ? { ...item, title: first?.text ?? "New session", messages } : item));
   }, []);
-  const thread = threads.find(item => item.id === selected) ?? starter;
-  const [running, setRunning] = useState(false);
 
   function newSession() {
-    if (running) return;
     const next = { id: crypto.randomUUID(), title: "New session", messages: [] };
     setThreads(current => [next, ...current.filter(item => item.messages.length)]);
     setSelected(next.id);
-    setMobile(false);
+    setOpenMobile(false);
+    if (isMobile) window.scrollTo(0, 0);
   }
 
-  return <div className="shell">
-    {mobile && <button className="scrim" aria-label="Close menu" onClick={() => setMobile(false)} />}
-    <aside className={`sidebar ${mobile ? "shown" : ""}`}>
-      <div className="brand"><Brand /><b>Coding Agent Workspace</b></div>
-      <div className="workspace-picker"><div className="workspace-icon"><Terminal size={17} /></div><div><strong>Starter Kit</strong><small>TypeScript workspace</small></div></div>
-      <button className="new-session" disabled={running} onClick={newSession}><Plus size={17} /> New session</button>
-      <div className="nav-label">WORKSPACE</div>
-      <div className="navigation">
-        <button className={panel === "Identity" ? "selected" : ""} onClick={() => { setPanel("Identity"); setMobile(false); }}><Terminal size={17} /> Agent workspace</button>
-        <button className={panel === "Files" ? "selected" : ""} onClick={() => { setPanel("Files"); setMobile(false); }}><FolderClosed size={17} /> Workspace files</button>
-        <button className={panel === "Activity" ? "selected" : ""} onClick={() => { setPanel("Activity"); setMobile(false); }}><Activity size={17} /> Activity log</button>
-      </div>
-      <div className="nav-label sessions-label">SESSIONS</div>
-      <div className="thread-list">{threads.map(item => <button key={item.id} disabled={running && item.id !== selected} className={selected === item.id ? "current-thread" : ""} onClick={() => { setSelected(item.id); setMobile(false); }}><span className="thread-dot" /><span>{item.title}</span></button>)}</div>
-      <div className="sidebar-bottom">
-        <button onClick={() => setDialog("help")}><CircleHelp size={17} /> About this workspace</button>
-        <div className="profile"><span className="avatar">W</span><div><strong>Workspace owner</strong><small>Local workspace</small></div></div>
-      </div>
-    </aside>
-    <div className="workbench">
-      <header className="topbar">
-        <div className="breadcrumbs"><button className="icon-btn mobile-menu" aria-label="Open menu" onClick={() => setMobile(true)}><Menu size={19} /></button><Terminal size={17} /><span>Workspace</span><ChevronRight size={14} /><strong>Agent</strong></div>
-        <div className="top-actions"><span className="branch"><GitBranch size={15} /> main</span><button className="outline" onClick={() => setDialog("settings")}><ShieldCheck size={16}/> <span>Permissions</span></button></div>
+  function showPanel(next: Panel) {
+    setPanel(next);
+    setOpenMobile(false);
+    if (isMobile) inspector.current?.scrollIntoView();
+  }
+
+  return <>
+    <Sidebar variant="inset">
+      <SidebarHeader className="gap-3 px-3 pt-4">
+        <div className="flex items-center gap-2 px-2 text-sm font-semibold text-title"><TerminalIcon className="size-4" /> Coding Agent Workspace</div>
+        <Button onClick={newSession} disabled={running}><PlusIcon /> New session</Button>
+      </SidebarHeader>
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupLabel>Workspace</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {([{ id: "Identity", icon: BadgeCheckIcon }, { id: "Files", icon: FolderIcon }, { id: "Activity", icon: HistoryIcon }] as const).map(({ id, icon: Icon }) =>
+                <SidebarMenuItem key={id}><SidebarMenuButton isActive={panel === id} onClick={() => showPanel(id)}><Icon /><span>{id}</span></SidebarMenuButton></SidebarMenuItem>
+              )}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+        <SidebarGroup>
+          <SidebarGroupLabel>Sessions</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {threads.map(item => <SidebarMenuItem key={item.id}>
+                <SidebarMenuButton isActive={selected === item.id} disabled={running && item.id !== selected} onClick={() => { setSelected(item.id); setOpenMobile(false); if (isMobile) window.scrollTo(0, 0); }}>
+                  <span>{item.title}</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>)}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      </SidebarContent>
+      <SidebarFooter className="px-3 pb-3">
+        <SidebarMenu><SidebarMenuItem><SidebarMenuButton onClick={() => { setOpenMobile(false); setDialog("help"); }}><CircleHelpIcon /><span>About this workspace</span></SidebarMenuButton></SidebarMenuItem></SidebarMenu>
+      </SidebarFooter>
+    </Sidebar>
+    <SidebarInset className="min-w-0 md:min-h-0 md:overflow-hidden">
+      <header className="flex min-h-12 items-center justify-between gap-2 border-b border-border px-3 py-2 sm:px-4">
+        <div className="flex min-w-0 items-center gap-2">
+          <SidebarTrigger aria-label="Toggle sidebar" />
+          <Separator orientation="vertical" className="h-4" />
+          <span className="truncate text-sm font-semibold text-title">Starter Kit</span>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => setDialog("settings")}><SettingsIcon /> Permissions</Button>
       </header>
-      <div className="content-grid">
+      {notice && <Alert variant="destructive" className="m-3 w-auto"><AlertDescription>{notice}</AlertDescription></Alert>}
+      <div className="grid min-h-0 flex-1 md:grid-cols-[minmax(0,1fr)_minmax(17rem,23rem)]">
         <Conversation key={thread.id} thread={thread} ready={!!snapshot} mode={snapshot?.mode} model={snapshot?.model}
-          remember={remember} refresh={refresh} setRunning={setRunning} onReview={() => setPanel("Changes")} />
-        <Inspector panel={panel} setPanel={setPanel} snapshot={snapshot} onSettings={() => setDialog("settings")} refresh={refresh} update={setSnapshot} />
+          remember={remember} refresh={refresh} setRunning={setRunning} onReview={() => showPanel("Changes")} />
+        <aside ref={inspector} aria-label="Agent controls" className="min-h-0 min-w-0 overflow-auto border-t border-border p-3 sm:p-4 md:border-t-0 md:border-l">
+          <Inspector panel={panel} setPanel={setPanel} snapshot={snapshot} onSettings={() => setDialog("settings")} refresh={refresh} update={setSnapshot} />
+        </aside>
       </div>
-    </div>
-    {notice && <div className="toast" role="alert">{notice}</div>}
+    </SidebarInset>
     {dialog && <Settings help={dialog === "help"} snapshot={snapshot} close={() => setDialog(null)} update={setSnapshot} />}
-  </div>;
+  </>;
 }
 
 function Conversation({ thread, ready, mode, model, remember, refresh, setRunning, onReview }: {
@@ -128,38 +186,57 @@ function Conversation({ thread, ready, mode, model, remember, refresh, setRunnin
     void sendMessage({ text: text.trim() });
   }
 
-  return <main className="conversation">
-    <div className="conversation-scroll">
-      {!messages.length ? <div className="welcome">
-        <div className="hero">
-          <div className="hero-art" aria-hidden="true"><div className="orbit o1"/><div className="orbit o2"/><div className="orbit o3"/><div className="core"><CodeXml size={47} strokeWidth={1.35}/></div><i className="node n1"/><i className="node n2"/><i className="node n3"/></div>
-          <div className="hero-copy"><h1>Coding Agent Workspace</h1><p>Explore project files, write tests, and review proposed edits.</p></div>
+  return <section aria-label="Conversation" className="flex min-h-[calc(100svh-3rem)] min-w-0 flex-col md:min-h-0">
+    <div className="flex min-h-0 flex-1 flex-col md:overflow-auto">
+      {!messages.length ? <div className="mx-auto my-auto w-full max-w-xl px-5 py-10 sm:px-8">
+        <div className="mb-6">
+          <div className="mb-3 flex size-10 items-center justify-center rounded-lg bg-panel"><TerminalIcon className="size-5" /></div>
+          <h1 className="text-2xl font-semibold tracking-tight text-title">What are you working on?</h1>
+          <p className="mt-1 text-base text-muted-foreground sm:text-sm">Explore the starter project or ask the agent to propose an edit.</p>
         </div>
-        <div className="start-heading"><h2>Start a task</h2><p>Choose a starting point or describe what you want to build.</p></div>
-        <div className="suggestions">{actions.map(({ icon: Icon, label, description, prompt }) => <button disabled={!ready} key={label} onClick={() => submit(prompt)}><span className="suggestion-icon"><Icon size={18}/></span><ArrowRight className="card-arrow" size={16}/><strong>{label}</strong><small>{description}</small></button>)}</div>
-      </div> : <div className="transcript">
-        {messages.map(message => <article key={message.id} className={`message ${message.role}`}>
-          <div className="message-author">{message.role === "assistant" ? <><Brand/> Coding Agent</> : <><span className="avatar">W</span> You</>}</div>
-          {message.parts.map((part, index) => {
-            if (part.type === "text") return <p key={index}>{part.text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((text, i) => text.startsWith("**") && text.endsWith("**") ? <b key={i}>{text.slice(2, -2)}</b> : text.startsWith("`") && text.endsWith("`") ? <code key={i}>{text.slice(1, -1)}</code> : text)}</p>;
-            if (part.type === "tool-proposeChange") return <button key={index} className="outline" onClick={onReview}><GitPullRequest size={15}/> Review changes</button>;
-            if (part.type.startsWith("tool-")) return <div key={index} className="tool-part"><Terminal size={14}/> {part.type.slice(5).replace(/([a-z])([A-Z])/g, "$1 $2")}</div>;
-            return null;
-          })}
-        </article>)}
-        {busy && <div className="thinking"><span/> Agent is working…</div>}
-        {error && <div className="inline-error" role="alert">{error.message}</div>}
-        <div ref={end}/>
-      </div>}
+        <ItemGroup className="gap-1">
+          {actions.map(({ icon: Icon, label, prompt }) => <Item key={label} size="sm" variant="muted" render={<button type="button" disabled={!ready} onClick={() => submit(prompt)} />} className="w-full text-left disabled:opacity-50">
+            <ItemMedia variant="icon"><Icon /></ItemMedia>
+            <ItemContent><ItemTitle>{label}</ItemTitle></ItemContent>
+            <ArrowRightIcon className="size-4 text-faint" />
+          </Item>)}
+        </ItemGroup>
+      </div> : <MessageGroup className="mx-auto w-full max-w-3xl gap-5 px-4 py-6 sm:px-6">
+        {messages.map(message => <Message key={message.id} align={message.role === "user" ? "end" : "start"}>
+          <MessageContent>
+            <MessageHeader>{message.role === "assistant" ? "Coding Agent" : "You"}</MessageHeader>
+            {message.parts.map((part, index) => {
+              if (part.type === "text") return <Bubble key={index} variant={message.role === "user" ? "secondary" : "ghost"}><BubbleContent>
+                <p className="whitespace-pre-wrap">{part.text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((text, i) => text.startsWith("**") && text.endsWith("**") ? <strong key={i}>{text.slice(2, -2)}</strong> : text.startsWith("`") && text.endsWith("`") ? <code key={i}>{text.slice(1, -1)}</code> : text)}</p>
+              </BubbleContent></Bubble>;
+              if (part.type === "tool-proposeChange") return <Button key={index} className="self-start" variant="outline" onClick={onReview}><FileIcon /> Review changes</Button>;
+              if (part.type.startsWith("tool-")) return <Trace key={index}><TraceLine><TraceIcon><TerminalIcon /></TraceIcon><TraceTitle>{part.type.slice(5).replace(/([a-z])([A-Z])/g, "$1 $2")}</TraceTitle></TraceLine></Trace>;
+              return null;
+            })}
+          </MessageContent>
+        </Message>)}
+        {busy && <Trace><TraceLine status="running"><TraceIcon><Spinner /></TraceIcon><TraceTitle>Agent is working…</TraceTitle></TraceLine></Trace>}
+        {error && <Alert variant="destructive"><AlertDescription>{error.message}</AlertDescription></Alert>}
+        <div ref={end} />
+      </MessageGroup>}
     </div>
-    <div className="composer-wrap">
-      <form className="composer" onSubmit={event => { event.preventDefault(); submit(input); }}>
-        <textarea aria-label="Message the coding agent" placeholder="Describe a coding task…" value={input} maxLength={10000} onChange={event => setInput(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit(input); } }} />
-        <div className="composer-controls"><span className="model"><Braces size={15}/> {mode === "live" ? model?.split("/").at(-1) : "Demo model"}</span><div><span className="enter-hint">Enter to send</span>{busy ? <button className="send" type="button" aria-label="Stop run" onClick={() => { void stop(); void refresh(); }}><Square size={15}/></button> : <button className="send" type="submit" disabled={!input.trim() || !ready} aria-label="Send message"><ArrowUp size={19}/></button>}</div></div>
+    <div className="mx-auto w-full max-w-3xl px-4 pb-4 sm:px-6">
+      <form onSubmit={event => { event.preventDefault(); submit(input); }}>
+        <InputGroup>
+          <InputGroupTextarea aria-label="Message the coding agent" placeholder="Describe a coding task…" value={input} maxLength={10000} onChange={event => setInput(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit(input); } }} />
+          <InputGroupAddon align="block-end" className="justify-between">
+            <Badge variant="secondary">{mode === "live" ? model?.split("/").at(-1) : "Demo model"}</Badge>
+            <div className="flex items-center gap-2">
+              <Kbd className="hidden sm:inline-flex">Enter</Kbd>
+              {busy ? <InputGroupButton size="icon-sm" variant="default" aria-label="Stop run" onClick={() => { void stop(); void refresh(); }}><XIcon /></InputGroupButton> :
+                <InputGroupButton size="icon-sm" type="submit" variant="default" disabled={!input.trim() || !ready} aria-label="Send message"><ArrowUpIcon /></InputGroupButton>}
+            </div>
+          </InputGroupAddon>
+        </InputGroup>
       </form>
-      <div className="composer-note"><ShieldCheck size={13}/> File changes require your approval.</div>
+      <p className="mt-2 text-center text-xs text-faint">File changes require your approval.</p>
     </div>
-  </main>;
+  </section>;
 }
 
 function Inspector({ panel, setPanel, snapshot, onSettings, refresh, update }: {
@@ -170,8 +247,7 @@ function Inspector({ panel, setPanel, snapshot, onSettings, refresh, update }: {
   const [source, setSource] = useState("");
   const [fileStatus, setFileStatus] = useState("");
   const [reviewError, setReviewError] = useState("");
-  const [saving, setSaving] = useState("");
-  const [expanded, setExpanded] = useState<string>();
+  const [saving, setSaving] = useState(false);
   const audit = snapshot?.audit ?? [];
   const allowed = snapshot?.allowed ?? [];
   const pending = snapshot?.changes ?? [];
@@ -188,7 +264,7 @@ function Inspector({ panel, setPanel, snapshot, onSettings, refresh, update }: {
   }, [file, panel, snapshot]);
 
   async function review(change: Change, apply: boolean) {
-    setSaving(change.id);
+    setSaving(true);
     setReviewError("");
     try {
       const response = await fetch("/api/changes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: change.id, apply }) });
@@ -198,47 +274,99 @@ function Inspector({ panel, setPanel, snapshot, onSettings, refresh, update }: {
     } catch (error) {
       await refresh();
       setReviewError(error instanceof Error ? error.message : "Could not review the change.");
-    } finally { setSaving(""); }
+    } finally { setSaving(false); }
   }
 
-  return <aside className="inspector">
-    <div className="inspector-title"><ShieldCheck size={18}/><h2>Agent control</h2></div>
-    <div className="tabs" aria-label="Agent control">{tabs.map(tab => <button key={tab} className={panel === tab ? "active" : ""} aria-pressed={panel === tab} onClick={() => setPanel(tab)}>{tab}{tab === "Changes" && pending.length > 0 && <span>{pending.length}</span>}</button>)}</div>
-    <div className="inspector-body">
-      {panel === "Identity" && <>
-        <div className="section-title"><h3>Workload identity</h3><span className={`status ${allowed.length ? "" : "off"}`}><i/>{snapshot ? allowed.length ? "Active" : "Revoked" : "Loading"}</span></div>
-        <div className="identity-card"><span className="agent-icon"><Terminal size={20}/></span><div><strong>Coding Agent</strong><small>Coding workload</small></div></div>
-        <dl className="identity-details"><div><dt>Subject</dt><dd title={snapshot?.identity.id}>{snapshot ? snapshot.identity.id.slice(0, 8) + "…" : "—"}</dd></div><div><dt>Grant type</dt><dd>JWT bearer</dd></div><div><dt>Grant lifetime</dt><dd>60 seconds</dd></div></dl>
-        <div className="inspector-section"><div className="section-title"><h3>Permission scopes</h3><button className="text-button" onClick={onSettings}>Manage</button></div><div className="scopes">{["workspace:read", "workspace:write"].map(scope => <div key={scope}><KeyRound size={15}/><code>{scope}</code>{allowed.includes(scope) ? <Check className="allowed" size={15}/> : <X size={15}/>}</div>)}</div></div>
-        <div className="trust-card"><Shield size={17}/><div><strong>Workload Authorization Grant</strong><p>The agent exchanges a signed grant for a short-lived access token scoped to this workspace.</p></div></div>
-      </>}
-      {panel === "Files" && <>
-        <div className="section-title"><h3>Workspace files</h3><span className="small-muted">{snapshot?.paths.length ?? 0} files</span></div>
-        <div className="file-list">{snapshot?.paths.map(path => <button key={path} className={file === path ? "chosen" : ""} onClick={() => { setFileStatus("Loading file…"); setSource(""); setFile(path); }} disabled={file === path}><FileCode2 size={16}/><code>{path}</code><ChevronRight size={14}/></button>)}</div>
-        {file && <div className="file-preview"><h4>{file}</h4>{fileStatus ? <p>{fileStatus}</p> : <pre>{source}</pre>}</div>}
-      </>}
-      {panel === "Changes" && <>
-        <div className="section-title"><h3>Pending changes</h3><span className="small-muted">{pending.length} pending</span></div>
-        {reviewError && <p className="inline-error" role="alert">{reviewError}</p>}
-        {!pending.length && <div className="empty-panel"><GitPullRequest size={25}/><strong>No changes to review</strong><p>Proposed edits will appear here for approval.</p></div>}
-        {pending.map(change => <div className="change" key={change.id}><button className="change-title" onClick={() => setExpanded(expanded === change.id ? undefined : change.id)}><FileText size={16}/><code>{change.path}</code><ChevronDown size={15}/></button>{expanded === change.id && <div className="diff">{change.before !== null && <pre className="removed">{change.before}</pre>}<pre className="added">{change.after}</pre></div>}<div className="review-actions"><button disabled={!!saving} className="outline" onClick={() => void review(change, false)}>Discard</button><button disabled={!!saving} className="primary" onClick={() => void review(change, true)}>Apply</button></div></div>)}
-      </>}
-      {panel === "Activity" && <>
-        <div className="section-title"><h3>Activity log</h3><button className="text-button" onClick={() => void refresh()}>Refresh</button></div>
-        {!audit.length && <div className="empty-panel"><Activity size={25}/><strong>No activity yet</strong><p>Run a task to see grant exchanges and file events.</p></div>}
-        <div className="activity-list">{audit.map((entry, index) => <div key={entry.time + index}><span className="activity-icon"><Activity size={14}/></span><div><strong>{entry.action}</strong><p>{entry.detail}</p><time dateTime={entry.time}>{new Date(entry.time).toLocaleTimeString()}</time></div></div>)}</div>
-      </>}
-    </div>
-    <footer className="inspector-footer"><span><i/> {snapshot?.mode === "live" ? "AI Gateway connected" : "Local sandbox"}</span><button className="icon-btn" title="Latest activity" aria-label="Latest activity" onClick={() => setPanel("Activity")}><ArrowDown size={15}/></button></footer>
-  </aside>;
+  return <Tabs value={panel} onValueChange={value => setPanel(value as Panel)}>
+    <h2 className="mb-1 text-lg font-semibold text-title">Agent controls</h2>
+    <TabsList aria-label="Agent controls" className="w-full">
+      {tabs.map(tab => <TabsTrigger key={tab} value={tab}>{tab}{tab === "Changes" && pending.length > 0 && <span className="text-xs tabular-nums">{pending.length}</span>}</TabsTrigger>)}
+    </TabsList>
+    <TabsContent value="Identity" className="mt-4 space-y-4">
+      <Item variant="muted" size="sm">
+        <ItemMedia><Avatar><AvatarFallback><BotIcon className="size-4" /></AvatarFallback></Avatar></ItemMedia>
+        <ItemContent><ItemTitle>{snapshot?.identity.name ?? "Coding Agent"}</ItemTitle><ItemDescription>Coding workload</ItemDescription></ItemContent>
+        <Badge variant={allowed.length ? "default" : "secondary"}>{snapshot ? allowed.length ? "Active" : "Revoked" : "Loading"}</Badge>
+      </Item>
+      <dl className="grid grid-cols-[1fr_auto] items-center gap-x-2 gap-y-2 px-1 text-sm">
+        <dt className="text-muted-foreground">Subject</dt><dd className="text-right" title={snapshot?.identity.id}>{snapshot ? <code>{snapshot.identity.id.slice(0, 8)}…</code> : "—"}</dd>
+        <dt className="text-muted-foreground">Grant type</dt><dd className="text-right">JWT bearer</dd>
+        <dt className="text-muted-foreground">Grant lifetime</dt><dd className="text-right">60 seconds</dd>
+      </dl>
+      <Separator />
+      <div>
+        <div className="mb-2 flex items-center justify-between gap-2"><h3 className="text-sm font-semibold">Permission scopes</h3><Button variant="ghost" size="xs" onClick={onSettings}>Manage</Button></div>
+        <ItemGroup className="gap-1">
+          {scopes.map(scope => <Item key={scope} size="sm" variant="muted"><ItemContent><ItemTitle><code>{scope}</code></ItemTitle></ItemContent>
+            <span className="sr-only">{allowed.includes(scope) ? "Allowed" : "Denied"}</span>
+            {allowed.includes(scope) ? <CheckIcon className="size-4 text-success" aria-hidden="true" /> : <XIcon className="size-4 text-faint" aria-hidden="true" />}
+          </Item>)}
+        </ItemGroup>
+      </div>
+      <Alert><BadgeCheckIcon /><AlertDescription>The agent exchanges a Workload Authorization Grant for a short-lived access token scoped to this workspace.</AlertDescription></Alert>
+    </TabsContent>
+    <TabsContent value="Files" className="mt-4 space-y-3">
+      <ItemGroup className="gap-1">
+        {snapshot?.paths.map(path => <Item variant={file === path ? "muted" : "default"} size="sm" key={path} className="w-full text-left" render={<button aria-pressed={file === path} disabled={file === path} onClick={() => { setFileStatus("Loading file…"); setSource(""); setFile(path); }} />}>
+          <ItemMedia variant="icon"><FileIcon /></ItemMedia><ItemContent><ItemTitle className="break-all">{path}</ItemTitle></ItemContent>
+        </Item>)}
+      </ItemGroup>
+      {file && (fileStatus ? <p role="status" className="text-sm text-muted-foreground">{fileStatus}</p> :
+        <CodeBlock size="sm"><CodeBlockHeader><CodeBlockTitle>{file}</CodeBlockTitle><CodeBlockActions><CodeBlockCopyButton value={source} /></CodeBlockActions></CodeBlockHeader><CodeBlockContent>{source}</CodeBlockContent></CodeBlock>)}
+    </TabsContent>
+    <TabsContent value="Changes" className="mt-4 space-y-3">
+      {reviewError && <Alert variant="destructive"><AlertDescription>{reviewError}</AlertDescription></Alert>}
+      {!pending.length && <EmptyPanel icon={FileIcon} title="No changes to review" description="Proposed edits will appear here for approval." />}
+      {pending.map(change => <Collapsible key={change.id} className="space-y-2">
+        <CollapsibleTrigger render={<Button variant="secondary" className="w-full justify-between" />}><span className="truncate">{change.path}</span><ChevronDownIcon /></CollapsibleTrigger>
+        <CollapsibleContent><ChangeDiff change={change} /></CollapsibleContent>
+        <div className="flex justify-end gap-2">
+          <Button size="sm" variant="outline" disabled={saving} onClick={() => void review(change, false)}>Discard</Button>
+          <Button size="sm" disabled={saving} onClick={() => void review(change, true)}>Apply</Button>
+        </div>
+      </Collapsible>)}
+    </TabsContent>
+    <TabsContent value="Activity" className="mt-4 space-y-2">
+      <div className="flex items-center justify-between"><h3 className="text-sm font-semibold">Recent events</h3><Button variant="ghost" size="xs" onClick={() => void refresh()}>Refresh</Button></div>
+      {!audit.length && <EmptyPanel icon={HistoryIcon} title="No activity yet" description="Run a task to see grant exchanges and file events." />}
+      <ItemGroup>
+        {audit.map((entry, index) => <Item key={entry.time + index} size="sm">
+          <ItemMedia variant="icon"><HistoryIcon /></ItemMedia>
+          <ItemContent className="min-w-0"><ItemTitle>{entry.action}</ItemTitle><ItemDescription className="break-all">{entry.detail}</ItemDescription></ItemContent>
+          <time className="shrink-0 text-xs text-faint tabular-nums" dateTime={entry.time}>{new Date(entry.time).toLocaleTimeString()}</time>
+        </Item>)}
+      </ItemGroup>
+    </TabsContent>
+  </Tabs>;
 }
 
-function Settings({ help, snapshot, close, update }: { help: boolean; snapshot?: Snapshot; close: () => void; update: (value: Snapshot) => void }) {
+// Uses the unified diff recipe from the design system's Diff documentation.
+function ChangeDiff({ change }: { change: Change }) {
+  return <div className="overflow-hidden rounded-lg ring-1 ring-border/70" style={{
+    "--diffs-font-family": "var(--font-mono)",
+    "--diffs-font-size": "12px",
+    "--diffs-line-height": "20px",
+  } as CSSProperties}>
+    <MultiFileDiff oldFile={{ name: change.path, contents: change.before ?? "" }}
+      newFile={{ name: change.path, contents: change.after }}
+      options={{ diffStyle: "unified", theme: { light: "github-light", dark: "github-dark" }, themeType: "light",
+        preferredHighlighter: "highlights", overflow: "scroll",
+        unsafeCSS: ":host, :host * { --diffs-light-bg: var(--background) !important; --diffs-dark-bg: var(--background) !important; }" }} />
+  </div>;
+}
+
+function EmptyPanel({ icon: Icon, title, description }: {
+  icon: typeof FileIcon | typeof HistoryIcon; title: string; description: string;
+}) {
+  return <Empty className="bg-panel"><EmptyHeader><EmptyMedia variant="icon"><Icon /></EmptyMedia><EmptyTitle>{title}</EmptyTitle><EmptyDescription>{description}</EmptyDescription></EmptyHeader></Empty>;
+}
+
+function Settings({ help, snapshot, close, update }: {
+  help: boolean; snapshot?: Snapshot; close: () => void; update: (value: Snapshot) => void;
+}) {
   const [allowed, setAllowed] = useState(snapshot?.allowed ?? []);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => { dialog.current?.showModal(); }, []);
 
   async function save() {
     setSaving(true);
@@ -251,13 +379,23 @@ function Settings({ help, snapshot, close, update }: { help: boolean; snapshot?:
     finally { setSaving(false); }
   }
 
-  return <dialog ref={dialog} onCancel={close} className="dialog">
-    <div className="dialog-title"><h2>{help ? "About this workspace" : "Agent permissions"}</h2><button className="icon-btn" aria-label="Close" onClick={close}><X size={20}/></button></div>
-    {help ? <><p>This is a coding workspace for inspecting TypeScript files and proposing edits. The starter repository is isolated to your browser session.</p><p>Choose a task to see authorization and file events in Activity. Review proposed edits in Changes.</p><a href="https://datatracker.ietf.org/doc/draft-carleton-workload-authz-grant/" target="_blank" rel="noreferrer">Read the Workload Authorization Grant draft</a></> : <>
-      <p>Choose the scopes the agent may request. Changes apply immediately to agent tool calls.</p>
-      {["workspace:read", "workspace:write"].map(scope => <label className="permission" key={scope}><input type="checkbox" checked={allowed.includes(scope)} onChange={event => setAllowed(current => event.target.checked ? [...current, scope] : current.filter(item => item !== scope))}/><code>{scope}</code></label>)}
-      {error && <p className="inline-error" role="alert">{error}</p>}
-      <div className="dialog-actions"><button className="outline" onClick={close}>Cancel</button><button className="primary" disabled={!snapshot || saving} onClick={() => void save()}>Save permissions</button></div>
-    </>}
-  </dialog>;
+  return <Dialog open onOpenChange={open => { if (!open) close(); }}>
+    <DialogContent>
+      <DialogHeader>
+        <DialogTitle>{help ? "About this workspace" : "Agent permissions"}</DialogTitle>
+        <DialogDescription>{help ? "Inspect TypeScript files and review proposed edits in an isolated starter project." : "Choose the scopes the agent may request for its next tool call."}</DialogDescription>
+      </DialogHeader>
+      {help ? <Button variant="link" className="justify-start px-0" nativeButton={false} render={<a href="https://datatracker.ietf.org/doc/draft-carleton-workload-authz-grant/" target="_blank" rel="noreferrer" />}>Read the Workload Authorization Grant draft</Button> :
+        <>
+          <div className="grid gap-3">
+            {scopes.map(scope => <Field orientation="horizontal" key={scope}>
+              <FieldLabel htmlFor={scope}><code>{scope}</code></FieldLabel>
+              <Switch id={scope} checked={allowed.includes(scope)} onCheckedChange={checked => setAllowed(current => checked ? [...current, scope] : current.filter(item => item !== scope))} />
+            </Field>)}
+          </div>
+          {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+          <DialogFooter><Button variant="outline" onClick={close}>Cancel</Button><Button disabled={!snapshot || saving} onClick={() => void save()}>Save permissions</Button></DialogFooter>
+        </>}
+    </DialogContent>
+  </Dialog>;
 }
