@@ -1,0 +1,32 @@
+{
+  "name": "@wag-workspace/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev --hostname 0.0.0.0",
+    "build": "next build",
+    "start": "next start --hostname 0.0.0.0",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@ai-sdk/react": "latest",
+    "@openrouter/ai-sdk-provider": "^3.1.0",
+    "@pierre/diffs": "^1.7.2",
+    "@wag-workspace/workload": "*",
+    "@wag-workspace/workspace": "*",
+    "@workspace/ui": "*",
+    "ai": "latest",
+    "effect": "latest",
+    "next": "latest",
+    "react": "latest",
+    "react-dom": "latest",
+    "zod": "latest"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^24",
+    "@types/react": "latest",
+    "@types/react-dom": "latest",
+    "tailwindcss": "^4"
+  }
+}

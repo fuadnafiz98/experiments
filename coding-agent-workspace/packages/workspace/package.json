@@ -1,1 +1,0 @@
-{"name":"@coding-agent/workspace","version":"0.1.0","private":true,"type":"module","exports":{".":"./src/index.ts","./sample":"./src/sample.ts"},"dependencies":{"@coding-agent/workload":"*","effect":"latest"}}
