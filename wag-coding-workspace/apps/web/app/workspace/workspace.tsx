@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
 import { MultiFileDiff } from "@pierre/diffs/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import type { Audit, Identity } from "@wag-workspace/workload";
 import type { Change } from "@wag-workspace/workspace";
 import { Alert, AlertDescription, AlertTitle } from "@workspace/ui/components/alert";
@@ -40,7 +41,7 @@ type Snapshot = {
   mode: "demo" | "live";
   model?: FreeModel;
 };
-export type Panel = "Identity" | "Files" | "Changes" | "Activity";
+type Panel = "Identity" | "Files" | "Changes" | "Activity";
 type Thread = { id: string; title: string; messages: UIMessage[] };
 const starter: Thread = { id: "starter", title: "New session", messages: [] };
 const actions = [
@@ -62,12 +63,20 @@ const transport = new DefaultChatTransport({
   }),
 });
 
-export function CodingWorkspace({ initialPanel }: { initialPanel: Panel }) {
+export function CodingWorkspace() {
   return (
     <SidebarProvider className="md:h-svh" style={{ "--sidebar-width": "14rem" } as CSSProperties}>
-      <Workspace initialPanel={initialPanel} />
+      <Suspense fallback={<div role="status" className="p-4 text-sm text-muted-foreground">Loading workspace…</div>}>
+        <WorkspaceRoute />
+      </Suspense>
     </SidebarProvider>
   );
+}
+
+function WorkspaceRoute() {
+  const panel = useSearchParams().get("panel");
+  const initialPanel = panel === "Files" || panel === "Changes" || panel === "Activity" ? panel : "Identity";
+  return <Workspace initialPanel={initialPanel} />;
 }
 
 function Workspace({ initialPanel }: { initialPanel: Panel }) {

@@ -1,6 +1,16 @@
 import type { NextConfig } from "next";
-const config: NextConfig = {
-  transpilePackages: ["@wag-workspace/workload", "@wag-workspace/workspace", "@workspace/ui"],
+
+const staticExport = process.env.WAG_STATIC_EXPORT === "1";
+const shared = { transpilePackages: ["@wag-workspace/workload", "@wag-workspace/workspace", "@workspace/ui"] };
+
+const config: NextConfig = staticExport ? {
+  ...shared,
+  output: "export",
+  distDir: ".cloudflare-assets",
+  pageExtensions: ["tsx"],
+} : {
+  ...shared,
+  pageExtensions: ["node.ts", "tsx", "ts"],
   async rewrites() {
     return [
       { source: "/.well-known/openid-configuration", destination: "/oauth/issuer" },
@@ -9,4 +19,5 @@ const config: NextConfig = {
     ];
   },
 };
+
 export default config;

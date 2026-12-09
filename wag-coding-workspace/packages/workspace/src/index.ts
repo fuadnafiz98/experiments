@@ -37,6 +37,11 @@ export function workspaceTools(workspace: Workspace, authority: Authority) {
         return yield* Effect.fail(new Error("Invalid file path, file size, or proposal limit"));
       }
       const before = workspace.files.get(path) ?? null;
+      const storedChars = [...workspace.files.values()].reduce((total, file) => total + file.length, 0)
+        + [...workspace.changes.values()].reduce((total, change) => total + (change.before?.length ?? 0) + change.after.length, 0);
+      if (storedChars + (before?.length ?? 0) + contents.length > 240000) {
+        return yield* Effect.fail(new Error("Workspace size limit reached"));
+      }
       if (contents === before) return { status: "unchanged" as const, path };
       const change = { id: randomUUID(), path, before, after: contents };
       workspace.changes.set(change.id, change);

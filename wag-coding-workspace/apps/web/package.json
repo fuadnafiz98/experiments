@@ -6,7 +6,10 @@
     "dev": "next dev --hostname 0.0.0.0",
     "build": "next build",
     "start": "next start --hostname 0.0.0.0",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "next typegen && tsc --noEmit && tsc -p tsconfig.worker.json",
+    "cf:build": "node scripts/build-cloudflare.mjs",
+    "cf:dev": "wrangler dev --local",
+    "cf:deploy": "npm run cf:build && wrangler deploy"
   },
   "dependencies": {
     "@ai-sdk/react": "latest",
@@ -23,10 +26,12 @@
     "zod": "latest"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261207.1",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^24",
     "@types/react": "latest",
     "@types/react-dom": "latest",
-    "tailwindcss": "^4"
+    "tailwindcss": "^4",
+    "wrangler": "^4.172.1"
   }
 }

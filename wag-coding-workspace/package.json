@@ -2,14 +2,25 @@
   "name": "wag-coding-workspace",
   "private": true,
   "type": "module",
-  "workspaces": ["apps/*", "packages/*"],
-  "engines": {"node": ">=24"},
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "dev": "npm run dev -w @wag-workspace/web",
     "build": "npm run build -w @wag-workspace/web",
     "start": "npm run start -w @wag-workspace/web",
     "typecheck": "npm run typecheck -w @wag-workspace/web",
-    "test": "node --import tsx --test packages/*/src/*.test.ts"
+    "test": "node --import tsx --test packages/*/src/*.test.ts",
+    "cf:build": "npm run cf:build -w @wag-workspace/web",
+    "cf:dev": "npm run cf:dev -w @wag-workspace/web",
+    "cf:deploy": "npm run cf:deploy -w @wag-workspace/web"
   },
-  "devDependencies": {"tsx":"latest","typescript":"latest"}
+  "devDependencies": {
+    "tsx": "latest",
+    "typescript": "latest"
+  }
 }

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Effect } from "effect";
-import { exportJWK, generateKeyPair, jwtVerify, SignJWT } from "jose";
+import { exportJWK, generateKeyPair, importJWK, jwtVerify, SignJWT, type JWK } from "jose";
 
 export const grantType = "urn:ietf:params:oauth:grant-type:jwt-bearer";
 export const scopes = ["workspace:read", "workspace:write"] as const;
@@ -9,22 +9,63 @@ export type Identity = { id: string; name: string };
 export type Audit = { action: string; detail: string; time: string };
 export class Denied extends Error {}
 
-export async function makeAuthority(origin: string) {
+export type AuthorityState = {
+  policy(id: string): Scope[] | undefined;
+  setPolicy(id: string, allowed: Scope[]): void;
+  deletePolicy(id: string): void;
+  claim(jti: string, expires: number, now: number): boolean;
+};
+
+function memoryAuthorityState(): AuthorityState {
+  const policies = new Map<string, Scope[]>();
+  const replay = new Map<string, number>();
+  return {
+    policy: id => policies.get(id),
+    setPolicy: (id, allowed) => { policies.set(id, [...allowed]); },
+    deletePolicy: id => { policies.delete(id); },
+    claim(jti, expires, now) {
+      for (const [id, expiry] of replay) if (expiry <= now) replay.delete(id);
+      if (replay.has(jti)) return false;
+      replay.set(jti, expires);
+      return true;
+    },
+  };
+}
+
+export async function generateAuthorityKeys() {
+  const [signer, tokens] = await Promise.all([
+    generateKeyPair("ES256", { extractable: true }),
+    generateKeyPair("ES256", { extractable: true }),
+  ]);
+  return { signer: await exportJWK(signer.privateKey), tokens: await exportJWK(tokens.privateKey), kid: randomUUID() };
+}
+
+export type AuthorityKeys = Awaited<ReturnType<typeof generateAuthorityKeys>>;
+
+function publicPart(key: JWK): JWK {
+  return { kty: key.kty, crv: key.crv, x: key.x, y: key.y };
+}
+
+export async function makeAuthority(origin: string, state = memoryAuthorityState(), keys?: AuthorityKeys) {
   const issuer = origin;
   const authorizationServer = origin + "/oauth";
   const tokenEndpoint = origin + "/oauth/token";
   const resource = origin + "/api/workspace";
-  const [signer, tokens] = await Promise.all([generateKeyPair("ES256", { extractable: true }), generateKeyPair("ES256")]);
-  const publicKey = { ...await exportJWK(signer.publicKey), alg: "ES256", use: "sig", kid: randomUUID() };
-  const replay = new Map<string, number>();
-  const policies = new Map<string, Set<Scope>>();
+  const signingKeys = keys ?? await generateAuthorityKeys();
+  const publicKey = { ...publicPart(signingKeys.signer), alg: "ES256", use: "sig", kid: signingKeys.kid };
+  const [grantSigner, grantVerifier, tokenSigner, tokenVerifier] = await Promise.all([
+    importJWK(signingKeys.signer, "ES256"),
+    importJWK(publicKey, "ES256"),
+    importJWK(signingKeys.tokens, "ES256"),
+    importJWK(publicPart(signingKeys.tokens), "ES256"),
+  ]);
 
   async function issue(subject: Identity) {
-    if (!policies.has(subject.id)) throw new Denied("Agent access is revoked");
+    if (!state.policy(subject.id)) throw new Denied("Agent access is revoked");
     return new SignJWT({ name: subject.name, namespace: "coding-workspace", roles: ["coding-agent"] })
       .setProtectedHeader({ alg: "ES256", kid: publicKey.kid, typ: "JWT" })
       .setIssuer(issuer).setSubject(subject.id).setAudience([authorizationServer, tokenEndpoint])
-      .setIssuedAt().setExpirationTime("60s").setJti(randomUUID()).sign(signer.privateKey);
+      .setIssuedAt().setExpirationTime("60s").setJti(randomUUID()).sign(grantSigner);
   }
 
   async function exchange(form: URLSearchParams) {
@@ -33,7 +74,7 @@ export async function makeAuthority(origin: string) {
     }
     const assertion = form.get("assertion");
     if (!assertion || assertion.length > 8192) throw new Denied("Missing or invalid assertion");
-    const { payload, protectedHeader } = await jwtVerify(assertion, signer.publicKey, {
+    const { payload, protectedHeader } = await jwtVerify(assertion, grantVerifier, {
       issuer, audience: [authorizationServer, tokenEndpoint], algorithms: ["ES256"],
       requiredClaims: ["sub", "exp", "iat", "jti"], maxTokenAge: "60s",
     }).catch(() => { throw new Denied("Invalid or expired assertion"); });
@@ -41,34 +82,32 @@ export async function makeAuthority(origin: string) {
     if (protectedHeader.kid !== publicKey.kid || !payload.jti || !payload.sub || !payload.exp || payload.exp > now + 60) {
       throw new Denied("Invalid assertion claims");
     }
-    for (const [id, expires] of replay) if (expires <= now) replay.delete(id);
-    if (replay.has(payload.jti)) throw new Denied("Assertion already exchanged");
-    const allowed = policies.get(payload.sub);
+    const allowed = state.policy(payload.sub);
     const requested = (form.get("scope") ?? "workspace:read").split(" ");
-    if (requested.some(scope => !allowed?.has(scope as Scope))) throw new Denied("Scope denied");
-    replay.set(payload.jti, payload.exp);
+    if (requested.some(scope => !allowed?.includes(scope as Scope))) throw new Denied("Scope denied");
+    if (!state.claim(payload.jti, payload.exp, now)) throw new Denied("Assertion already exchanged");
     const scope = [...new Set(requested)].join(" ");
     const access_token = await new SignJWT({ scope, workload_issuer: issuer, name: payload.name, namespace: payload.namespace, roles: payload.roles })
       .setProtectedHeader({ alg: "ES256", typ: "at+jwt" })
       .setIssuer(authorizationServer).setAudience(resource).setSubject(payload.sub)
-      .setIssuedAt().setExpirationTime("120s").setJti(randomUUID()).sign(tokens.privateKey);
+      .setIssuedAt().setExpirationTime("120s").setJti(randomUUID()).sign(tokenSigner);
     return { access_token, token_type: "Bearer", expires_in: 120, scope };
   }
 
   return {
     issuer, authorizationServer, tokenEndpoint, resource,
     jwks: { keys: [publicKey] },
-    register: (identity: Identity) => policies.set(identity.id, new Set(scopes)),
-    unregister: (id: string) => policies.delete(id),
-    update: (id: string, allowed: Scope[]) => policies.set(id, new Set(allowed)),
-    allowed: (id: string) => [...(policies.get(id) ?? [])],
+    register: (identity: Identity) => state.setPolicy(identity.id, [...scopes]),
+    unregister: (id: string) => state.deletePolicy(id),
+    update: (id: string, allowed: Scope[]) => state.setPolicy(id, allowed),
+    allowed: (id: string) => [...(state.policy(id) ?? [])],
     issue, exchange,
     async verify(token: string, id: string, scope: Scope) {
-      const { payload, protectedHeader } = await jwtVerify(token, tokens.publicKey, {
+      const { payload, protectedHeader } = await jwtVerify(token, tokenVerifier, {
         issuer: authorizationServer, audience: resource, algorithms: ["ES256"], requiredClaims: ["exp", "sub"],
       }).catch(() => { throw new Denied("Invalid access token"); });
       if (protectedHeader.typ !== "at+jwt" || payload.sub !== id || payload.workload_issuer !== issuer ||
-          typeof payload.scope !== "string" || !payload.scope.split(" ").includes(scope) || !policies.get(id)?.has(scope)) {
+          typeof payload.scope !== "string" || !payload.scope.split(" ").includes(scope) || !state.policy(id)?.includes(scope)) {
         throw new Denied("Resource access denied");
       }
     },

@@ -15,17 +15,37 @@ Open http://localhost:3000 for the walkthrough or go directly to http://localhos
 
 For live responses, copy `.env.example` to `apps/web/.env.local` and set `OPENROUTER_API_KEY` to your OpenRouter key. The server calls OpenRouter through its Vercel AI SDK provider. The model picker offers [OpenRouter’s free router](https://openrouter.ai/openrouter/free) and selected free models that support tool calls. Set `WORKSPACE_MODEL` to an ID from the [allowlist](apps/web/lib/free-models.ts) to change the default. The server rejects models outside that list and requests zero-priced inference. OpenRouter applies availability and rate limits to free models. Keep the key server-side. With the key unset, or with `WORKSPACE_MODE=demo`, the workspace uses scripted responses.
 
-## Publish the demo
+## Publish on Cloudflare Free
+
+Use Node.js 24 and a Cloudflare account on the Workers Free plan. The Next.js pages are exported as static assets. A Worker handles API traffic and forwards it to a SQLite-backed Durable Object. No Containers, R2 bucket, or paid Workers plan is needed.
+
+From this directory:
+
+```sh
+npm ci
+npm run cf:build
+npm run cf:dev
+```
+
+Open the local URL Wrangler prints. To publish from this directory:
+
+```sh
+npx wrangler login
+npx wrangler whoami
+npm run cf:deploy
+```
+
+Wrangler prints the public `workers.dev` URL. Open its `/api/health` endpoint, then try **Write a test → Changes → Apply** in the workspace. The committed Wrangler configuration starts in demo mode. For live free models, remove `WORKSPACE_MODE=demo` from `apps/web/wrangler.jsonc`, run `cd apps/web && npx wrangler secret put OPENROUTER_API_KEY`, then deploy from the project directory again.
+
+The public request origin is the WAG issuer and selects the Durable Object that owns its data. If adding a custom domain and keeping it as the canonical issuer, set `WORKSPACE_ORIGIN` to that HTTPS origin in Wrangler's variables. Use that hostname consistently. Changing the effective origin creates a separate namespace for keys and workspaces. Files, permission settings, pending edits, and the audit log survive restarts until session expiry. Chat history stays in the browser tab.
+
+## Other Node.js hosting
 
 [Deploy the public demo on Render](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Ffuadnafiz98%2Fexperiments). The [root Blueprint](../render.yaml) installs locked dependencies, runs tests, builds the app, and checks `/api/health`. It runs in demo mode, so visitors can try WAG and edit review without a provider key. Share the HTTPS URL Render assigns after deployment.
 
 Run one Node.js instance. Workspace data, authorization keys, and replay records live in memory, so a restart, redeploy, or free-plan idle shutdown resets active workspaces. Render's free plan can take time to wake up. An always-on plan avoids idle shutdowns. For another Node.js host, use `npm ci --include=dev && npm test && npm run build` and `npm start`. Next.js honors the host's `PORT`. Set `WORKSPACE_ORIGIN` to the public HTTPS URL when using a custom domain or a host other than Render.
 
 To let visitors try the live free models, set `OPENROUTER_API_KEY` as a host secret and remove `WORKSPACE_MODE=demo`. Visitors share the OpenRouter account’s free-model rate limits.
-
-### Cloudflare
-
-[Cloudflare Containers](https://developers.cloudflare.com/containers/) can run a containerized Node.js build and require a Workers Paid plan. Keep session requests on one container instance because authorization keys, replay records, and workspaces are process-local. Deploying the app directly to Workers would require moving this state into a service such as [Durable Objects](https://developers.cloudflare.com/durable-objects/). You can also host the existing Node.js build and put a Cloudflare-managed domain in front of it.
 
 ## Monorepo
 
@@ -50,7 +70,7 @@ The workspace server acts as both the platform issuer and the demo authorization
 
 The resource is `<WORKSPACE_ORIGIN>/api/workspace`. Browser file inspection is scoped to the owner's session cookie. Agent file access uses workload authorization in-process. Model tools can list and read workspace files and queue full file replacements. The reviewer applies edits separately, with a fresh write grant and a stale-file check.
 
-This is a private, single-process reference implementation of the [WAG draft](https://datatracker.ietf.org/doc/draft-carleton-workload-authz-grant/). Session workspaces, policies, replay records, and keys are in memory. Server restarts reset them. Chat sessions live in the current browser tab. The workspace uses an isolated virtual file map and has no terminal, remote repository integration, or external MCP connector. Production deployments would need durable shared state and signing keys, application authentication, and issuer trust configuration for any federated tenant.
+This is a single-issuer reference implementation of the [WAG draft](https://datatracker.ietf.org/doc/draft-carleton-workload-authz-grant/). The workspace uses an isolated virtual file map and supports inspection and approval of edits. Cloudflare persists authorization and workspace state in SQLite. The standalone Node.js build uses in-memory state. Production federation would also require application authentication and issuer trust configuration for each tenant.
 
 ## Verify
 
