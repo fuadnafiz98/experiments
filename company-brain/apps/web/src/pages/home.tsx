@@ -26,7 +26,7 @@ const pipeline = [
 ]
 
 const tour = [
-  { href: "/compare", person: "jonas.brandt", title: "See permissions change an answer", text: "Ask the same question as the sales director and the CEO. Sales only reads Sales and Company-wide." },
+  { href: "/compare", person: "jonas.brandt", title: "See permissions change an answer", text: "Ask the same question as the sales director and someone who reads every department. Sales only reads Sales, Company-wide and Customer visits." },
   { href: "/ask", person: "sofia.marchetti", title: "Connect the dots across departments", text: "Ask why the Kestrel plate failed and what it cost. The answer combines Quality, Research, Supply chain and Finance." },
   { href: "/timeline", person: "lena.okafor", title: "Watch a fact stop being true", text: "Tarn Alloys supplied the master alloy from February until aerospace grades returned to Borealis Metals in May." },
   { href: "/access", person: "aisha.rahman", title: "Grant access and ask again", text: "Give a person a direct grant on Finance, then ask again. cognee applies the grant immediately." },

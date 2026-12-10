@@ -14,4 +14,4 @@ A local company brain for a fictional materials company: cognee builds a knowled
 
 ![The company brain home page with system status and guided tours](docs/screenshots/company-brain-home.png)
 
-![The knowledge graph with an entity shared by five departments selected](docs/screenshots/company-brain-graph.png)
+![Compare access: the same question answered for a sales director and for the CFO](docs/screenshots/company-brain-compare.png)

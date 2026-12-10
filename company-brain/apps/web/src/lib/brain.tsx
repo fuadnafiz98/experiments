@@ -28,9 +28,17 @@ export function BrainProvider({ children }: { children: React.ReactNode }) {
         if (!live) return
         setStatus(s)
         if (s.ready) {
-          const [p, d] = await Promise.all([api<Person[]>("/api/people"), api<Dataset[]>("/api/datasets")])
+          const p = await api<Person[]>("/api/people")
           if (!live) return
           setPeople(p)
+          // The stored person may not exist in this brain (after a reset, or another corpus): act as the first
+          // person instead. Changing the person runs this effect again, which then loads the datasets.
+          if (p.length && !p.some((x) => x.id === person)) {
+            setActingPerson((p.find((x) => x.id !== "admin") ?? p[0]).id)
+            return
+          }
+          const d = await api<Dataset[]>("/api/datasets")
+          if (!live) return
           setDatasets(d)
         } else {
           setPeople([])
@@ -47,11 +55,6 @@ export function BrainProvider({ children }: { children: React.ReactNode }) {
       window.clearInterval(timer)
     }
   }, [person, tick])
-
-  // The stored person may not exist in this brain (after a reset, or another corpus): act as the first person.
-  React.useEffect(() => {
-    if (people.length && !people.some((p) => p.id === person)) setActingPerson((people.find((p) => p.id !== "admin") ?? people[0]).id)
-  }, [people, person])
 
   const refresh = React.useCallback(() => setTick((t) => t + 1), [])
   const me = people.find((p) => p.id === person)

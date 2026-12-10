@@ -143,7 +143,8 @@ export function NeedsSetup() {
           </EmptyMedia>
           <EmptyTitle>The backend is not running</EmptyTitle>
           <EmptyDescription>
-            Start it with <code>uv run uvicorn app.main:app --port 8000</code> in <code>company-brain/backend</code>.
+            Start it in <code className="whitespace-nowrap">company-brain/backend</code> with{" "}
+            <code className="[overflow-wrap:anywhere]">uv run uvicorn app.main:app --port 8000</code>, then reload this page.
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
