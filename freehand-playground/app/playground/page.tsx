@@ -9,7 +9,7 @@ import { CodeBlock, CodeBlockActions, CodeBlockContent, CodeBlockCopyButton, Cod
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@workspace/ui/components/empty";
 import { ArrowRightIcon, FileIcon, TerminalIcon, XIcon } from "@workspace/ui/components/icons";
 import { Item, ItemContent, ItemGroup, ItemMedia, ItemTitle } from "@workspace/ui/components/item";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@workspace/ui/components/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@workspace/ui/components/select";
 import { Spinner } from "@workspace/ui/components/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@workspace/ui/components/tabs";
 import { Trace, TraceIcon, TraceLine, TraceTitle } from "@workspace/ui/components/trace";
@@ -17,7 +17,7 @@ import { Header } from "../navigation";
 import options from "../../harness/options.json";
 
 type Task = keyof typeof options.tasks;
-type Model = "offline" | keyof typeof options.models;
+type Model = "offline" | keyof typeof options.models | `ollama:${string}`;
 type Finish = { type: "finish"; text: string; diff: string; files: { name: string; contents: string }[]; modelCalls: number; bashCalls: number };
 type RunEvent =
   | { type: "start"; version: string }
@@ -31,6 +31,7 @@ export default function Playground() {
   const [task, setTask] = useState<Task>("fix");
   const [model, setModel] = useState<Model>("offline");
   const [models, setModels] = useState<Partial<typeof options.models>>({});
+  const [ollamaModels, setOllamaModels] = useState<string[]>([]);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("Ready");
@@ -46,13 +47,18 @@ export default function Playground() {
     const controller = new AbortController();
     fetch("/api/health", { signal: controller.signal }).then(async response => {
       if (!response.ok) throw new Error();
-      const data = await response.json() as { ready: boolean; models: Partial<typeof options.models> };
+      const data = await response.json() as { ready: boolean; models: Partial<typeof options.models>; ollamaModels: string[] };
       setReady(data.ready);
       setModels(data.models);
+      setOllamaModels(data.ollamaModels);
       if (!data.ready) setError("The Freehand Python runner is missing. See the project README to install it.");
     }).catch(() => { if (!controller.signal.aborted) setError("Could not check the Freehand runner."); });
     return () => { controller.abort(); run.current?.abort(); };
   }, []);
+
+  const modelLabel = model === "offline" ? "Offline example" :
+    model.startsWith("ollama:") ? "Ollama · " + model.slice("ollama:".length) :
+    options.models[model as keyof typeof options.models];
 
   function update(event: RunEvent) {
     switch (event.type) {
@@ -140,11 +146,18 @@ export default function Playground() {
             <label id="model-label" className="text-sm font-semibold">Model</label>
             <Select value={model} disabled={busy} onValueChange={value => { if (value) setModel(value as Model); }}>
               <SelectTrigger aria-labelledby="model-label" className="w-full">
-                <SelectValue>{model === "offline" ? "Offline example" : options.models[model]}</SelectValue>
+                <SelectValue className="min-w-0"><span className="truncate">{modelLabel}</span></SelectValue>
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="offline">Offline example</SelectItem>
-                {Object.entries(models).map(([id, label]) => <SelectItem key={id} value={id}>{label}</SelectItem>)}
+                {Object.keys(models).length > 0 && <SelectGroup>
+                  <SelectLabel>OpenRouter</SelectLabel>
+                  {Object.entries(models).map(([id, label]) => <SelectItem key={id} value={id}>{label}</SelectItem>)}
+                </SelectGroup>}
+                {ollamaModels.length > 0 && <SelectGroup>
+                  <SelectLabel>Ollama</SelectLabel>
+                  {ollamaModels.map(id => <SelectItem key={id} value={"ollama:" + id}>{id}</SelectItem>)}
+                </SelectGroup>}
               </SelectContent>
             </Select>
           </div>

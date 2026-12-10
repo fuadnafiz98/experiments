@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import options from "../../../harness/options.json";
-import { python, runnerStatus } from "../../../lib/runner";
+import { discoverOllama, python, runnerStatus } from "../../../lib/runner";
 
 export const runtime = "nodejs";
 let active = 0;
@@ -17,10 +17,18 @@ export async function POST(request: Request) {
   const { task, model } = input ?? {};
   const status = runnerStatus();
   if (typeof task !== "string" || !Object.hasOwn(options.tasks, task) ||
-      typeof model !== "string" || (model !== "offline" && !Object.hasOwn(status.models, model))) {
+      typeof model !== "string" || model.length > 263) {
     return Response.json({ error: "Choose an available task and model." }, { status: 400 });
   }
   if (!status.ready) return Response.json({ error: "Install the Freehand runner before starting a task." }, { status: 503 });
+  const ollama = model.startsWith("ollama:") ? await discoverOllama() : null;
+  if (model.startsWith("ollama:") && !ollama) {
+    return Response.json({ error: "Ollama is unavailable. Start it on the machine running the playground." }, { status: 503 });
+  }
+  if (ollama ? !ollama.models.includes(model.slice("ollama:".length)) :
+      model !== "offline" && !Object.hasOwn(status.models, model)) {
+    return Response.json({ error: "Choose an available task and model." }, { status: 400 });
+  }
   if (active >= 2) return Response.json({ error: "The playground is busy. Try again in a moment." }, { status: 429 });
   active++;
   let directory: string;
@@ -33,11 +41,12 @@ export async function POST(request: Request) {
   const env: NodeJS.ProcessEnv = {
     NODE_ENV: process.env.NODE_ENV,
     PATH: process.env.PATH,
-    HTTPS_PROXY: process.env.HTTPS_PROXY,
-    HTTP_PROXY: process.env.HTTP_PROXY,
+    HTTPS_PROXY: ollama ? undefined : process.env.HTTPS_PROXY,
+    HTTP_PROXY: ollama ? undefined : process.env.HTTP_PROXY,
     NO_PROXY: process.env.NO_PROXY,
     SSL_CERT_FILE: process.env.SSL_CERT_FILE,
-    FREEHAND_OPENROUTER_API_KEY: model === "offline" ? undefined : process.env.FREEHAND_OPENROUTER_API_KEY,
+    FREEHAND_OPENROUTER_API_KEY: model === "offline" || ollama ? undefined : process.env.FREEHAND_OPENROUTER_API_KEY,
+    FREEHAND_OLLAMA_API_BASE: ollama?.apiBase,
     TMPDIR: directory,
   };
   const child = spawn(python(), ["-u", resolve("harness/run.py")], { env, stdio: ["pipe", "pipe", "ignore"] });

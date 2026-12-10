@@ -57,8 +57,13 @@ class ScenarioAgent(Agent):
 def run(task: str, model: str) -> None:
     scenario = OPTIONS["tasks"][task]
     live = model != "offline"
-    if live and (model not in OPTIONS["models"] or not os.environ.get("FREEHAND_OPENROUTER_API_KEY")):
-        raise ValueError("The selected live model is unavailable.")
+    is_ollama = model.startswith("ollama:")
+    api_base = os.environ.get("FREEHAND_OLLAMA_API_BASE") if is_ollama else "https://openrouter.ai/api/v1"
+    if is_ollama:
+        if not api_base or model == "ollama:":
+            raise ValueError("The selected Ollama model is unavailable.")
+    elif live and (model not in OPTIONS["models"] or not os.environ.get("FREEHAND_OPENROUTER_API_KEY")):
+        raise ValueError("The selected OpenRouter model is unavailable.")
 
     with tempfile.TemporaryDirectory(prefix="freehand-playground-") as directory:
         root = Path(directory)
@@ -69,11 +74,12 @@ def run(task: str, model: str) -> None:
         original = (project / "slug.py").read_text(encoding="utf-8")
         commands = set(scenario["commands"])
         config = {
-            "provider": "openai-chat", "api_base": "https://openrouter.ai/api/v1",
-            "model": model if live else "offline-scenario", "api_key_env": "FREEHAND_OPENROUTER_API_KEY",
+            "provider": "openai-chat", "api_base": api_base,
+            "model": model.removeprefix("ollama:") if live else "offline-scenario",
+            "api_key_env": "FREEHAND_OLLAMA_UNUSED_KEY" if is_ollama else "FREEHAND_OPENROUTER_API_KEY",
             "workdir": str(project), "max_turns": 8, "max_output_tokens": 1000, "bash_timeout_s": 5,
             "request_max_retries": 0, "stream_max_retries": 0, "tool_output_max_chars": 6000,
-            "request_extra": {"provider": {"require_parameters": True,
+            "request_extra": {} if is_ollama else {"provider": {"require_parameters": True,
                 "max_price": {"prompt": "0", "completion": "0", "request": "0"}}},
         }
         (session / "config.json").write_text(json.dumps(config), encoding="utf-8")
@@ -108,7 +114,12 @@ def run(task: str, model: str) -> None:
             emit("error", text="Run stopped.")
             return
         if status not in {"done", "replied"}:
-            emit("error", text="The run did not finish. Free models can be rate-limited." if live else "The offline scenario did not finish.")
+            if is_ollama:
+                emit("error", text="Ollama did not complete the run. Check that the selected model supports tools.")
+            elif live:
+                emit("error", text="The run did not finish. Free OpenRouter models can be rate-limited.")
+            else:
+                emit("error", text="The offline scenario did not finish.")
             return
         updated = (project / "slug.py").read_text(encoding="utf-8")
         diff = "".join(difflib.unified_diff(

@@ -1,5 +1,9 @@
-import { runnerStatus } from "../../../lib/runner";
+import { discoverOllama, runnerStatus } from "../../../lib/runner";
 
-export function GET() {
-  return Response.json(runnerStatus(), { headers: { "Cache-Control": "no-store" } });
+export async function GET() {
+  const status = runnerStatus();
+  const ollama = status.ready ? await discoverOllama() : null;
+  return Response.json({ ...status, ollamaModels: ollama?.models ?? [] }, {
+    headers: { "Cache-Control": "no-store" },
+  });
 }

@@ -17,7 +17,21 @@ Open [the landing page](http://localhost:3000), then choose **Open playground â†
 
 ## Models and execution
 
-Freehand 0.1.5 runs the actual agent loop and Bash commands. The offline example supplies scripted model responses and needs no key. For live free OpenRouter models, set `FREEHAND_OPENROUTER_API_KEY` in the server environment or in `.env.local`. Live models can choose among each task's fixed commands, and their behavior can differ from the offline example. The key stays server-side.
+Freehand 0.1.5 runs the actual agent loop and Bash commands. **Offline example** supplies scripted model responses and needs no key. Live models can choose among each task's fixed commands, and their behavior can differ from the offline example. Both providers can appear in the model picker at the same time.
+
+### OpenRouter
+
+Copy `.env.example` to `.env.local` and set `FREEHAND_OPENROUTER_API_KEY`, or set the variable in the server environment. Restart Next.js and choose a model under **OpenRouter**. The playground offers free models, and the key stays on the server.
+
+### Ollama
+
+Install [Ollama](https://ollama.com/download) on the same machine as the playground. Start it with `ollama serve` if it isn't already running and pull a tool-capable model, for example:
+
+```sh
+ollama pull llama3.2
+```
+
+Open or refresh the playground and choose the installed model under **Ollama**. No API key is needed. The playground looks for Ollama at `http://127.0.0.1:11434` by default. Set `FREEHAND_OLLAMA_URL` in `.env.local` if Ollama listens on another local port. Run the playground on your machine to use your local models.
 
 Every run uses a temporary copy of the bundled Python project. The browser selects a fixed task and model. The adapter rejects Bash commands outside that task's allowlist and removes the workspace after the run. The sample fix applies a bundled patch replacement.
 
