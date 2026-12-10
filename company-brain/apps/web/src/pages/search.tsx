@@ -17,6 +17,7 @@ import { DatasetBadges, NeedsSetup, useReady } from "@/components/brain-ui"
 import { Page } from "@/components/site-header"
 import { count, api, datasetTitle, useApi, type SearchResult, type SearchType } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
+import { pressable } from "@/lib/motion"
 
 type Block = { dataset_name?: string; dataset_id?: string; search_result?: unknown; [key: string]: unknown }
 
@@ -231,7 +232,7 @@ export function SearchPage() {
                   <button
                     key={t.id}
                     type="button"
-                    className="flex flex-col gap-0.5 py-2 text-left hover:text-foreground"
+                    className={`flex flex-col gap-0.5 rounded-md py-2 text-left hover:text-foreground ${pressable}`}
                     onClick={() => setType(t.id)}
                   >
                     <span className="flex items-center gap-2 text-sm font-medium">

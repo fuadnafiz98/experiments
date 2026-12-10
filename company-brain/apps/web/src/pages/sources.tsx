@@ -33,6 +33,7 @@ import { DocumentSheet } from "@/components/document-sheet"
 import { Page } from "@/components/site-header"
 import { api, ApiError, count, roleLabel, useApi, useJob, type AccessMatrix, type Dataset, type DocumentInfo, type Job } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
+import { pressable } from "@/lib/motion"
 
 function size(bytes: number) {
   return bytes > 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
@@ -44,8 +45,8 @@ function DatasetRow({ dataset, onOpen }: { dataset: Dataset; onOpen: (doc: strin
   const { data, error } = useApi<DocumentInfo[]>(open && dataset.readable ? `/api/datasets/${dataset.name}/documents` : null)
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="rounded-lg bg-panel">
-      <CollapsibleTrigger className="flex w-full items-start gap-3 p-3 text-left">
-        <ChevronDownIcon className={`mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform ${open ? "" : "-rotate-90"}`} />
+      <CollapsibleTrigger className="flex w-full items-start gap-3 rounded-lg p-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/25">
+        <ChevronDownIcon className={`mt-0.5 size-4 shrink-0 text-muted-foreground transition-[rotate] duration-200 ease-out ${open ? "" : "-rotate-90"}`} />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <span className="flex min-w-0 flex-wrap items-center gap-2 font-medium">
@@ -94,7 +95,7 @@ function DatasetRow({ dataset, onOpen }: { dataset: Dataset; onOpen: (doc: strin
                   key={d.id}
                   type="button"
                   onClick={() => onOpen(d.name)}
-                  className="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted"
+                  className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted ${pressable}`}
                 >
                   <FileIcon className="size-4 shrink-0 text-muted-foreground" />
                   <span className="min-w-0 flex-1 truncate" title={d.name}>{d.name}</span>

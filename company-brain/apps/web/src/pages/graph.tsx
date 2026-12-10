@@ -14,6 +14,7 @@ import { NeedsSetup, useReady } from "@/components/brain-ui"
 import { Page } from "@/components/site-header"
 import { count, datasetTitle, useApi, type GraphData, type GraphEdge, type GraphNode } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
+import { pressable } from "@/lib/motion"
 
 type Point = { x: number; y: number; vx: number; vy: number }
 
@@ -347,7 +348,7 @@ export function GraphPage() {
                       <button
                         key={i}
                         type="button"
-                        className="rounded-md px-2 py-1 text-left hover:bg-muted"
+                        className={`rounded-md px-2 py-1 text-left hover:bg-muted ${pressable}`}
                         onClick={() => other && setSelected(other.id)}
                       >
                         <span className="text-muted-foreground">{e.source === node.id ? "→" : "←"} {e.label.replace(/_/g, " ")} </span>
@@ -366,7 +367,7 @@ export function GraphPage() {
               </CardHeader>
               <CardContent className="flex flex-col gap-1 text-sm">
                 {topShared.map((n) => (
-                  <button key={n.id} type="button" className="flex items-center justify-between gap-2 rounded-md px-2 py-1 text-left hover:bg-muted" onClick={() => setSelected(n.id)}>
+                  <button key={n.id} type="button" className={`flex items-center justify-between gap-2 rounded-md px-2 py-1 text-left hover:bg-muted ${pressable}`} onClick={() => setSelected(n.id)}>
                     <span className="truncate" title={n.label}>{n.label}</span>
                     <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{count(n.datasets.length, "department")}</span>
                   </button>

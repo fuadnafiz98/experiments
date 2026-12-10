@@ -251,6 +251,9 @@ def cited_answer(question: str, tool_text: str, k: int = 4) -> str | None:
         # Graph facts follow the last passage; they are not part of it, so they cannot cite it.
         body = re.split(r"\n\s*\nGraph facts from", body)[0]
         text = "\n".join(l for l in body.split("\n")[1:] if not l.lstrip().startswith(("#", "|")))
+        # Passages are raw Markdown: drop emphasis, code marks and list bullets so no sentence keeps half of a pair.
+        text = re.sub(r"\*\*|__|`", "", text)
+        text = re.sub(r"(?m)^\s*(?:[-*+]|\d+[.)])\s+", "", text)
         for i, sent in enumerate(sentences(text)):
             if NOISE.search(sent) or len(sent) < 25 or "-->" in sent or sent.lstrip().startswith(("#", "|")):
                 continue

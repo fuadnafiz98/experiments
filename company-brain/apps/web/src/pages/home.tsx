@@ -16,6 +16,7 @@ import { api, count, datasetTitle, roleLabel, setActingPerson, useJob, type Job 
 import { useBrain } from "@/lib/brain"
 import { explore, manage } from "@/lib/nav"
 import { Link, navigate } from "@/lib/router"
+import { pressableCard } from "@/lib/motion"
 
 const pipeline = [
   { title: "Add", tool: "cognee.add", text: "Files from each department folder are stored as a cognee dataset, owned by the brain administrator." },
@@ -211,7 +212,7 @@ export function HomePage() {
               <Link
                 key={q.question}
                 href={`/ask?q=${encodeURIComponent(q.question)}`}
-                className="flex flex-col gap-2 rounded-lg bg-panel p-3 transition-colors hover:bg-chip"
+                className={`flex flex-col gap-2 rounded-lg bg-panel p-3 hover:bg-chip ${pressableCard}`}
               >
                 <span className="font-medium [overflow-wrap:anywhere]">{q.question}</span>
                 <DatasetBadges readable={q.needs} />
@@ -285,7 +286,7 @@ export function HomePage() {
 
       <section className="grid gap-3 sm:grid-cols-2">
         {[...explore, ...manage].map((item) => (
-          <Link key={item.href} href={item.href} className="flex flex-col gap-1 rounded-lg bg-panel p-3 transition-colors hover:bg-chip">
+          <Link key={item.href} href={item.href} className={`flex flex-col gap-1 rounded-lg bg-panel p-3 hover:bg-chip ${pressableCard}`}>
             <span className="font-medium">{item.title}</span>
             <span className="text-sm text-muted-foreground">{item.description}</span>
           </Link>

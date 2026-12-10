@@ -30,6 +30,7 @@ import {
 import { CitedText, DatasetBadges, SourceCard, WithheldNotice } from "@/components/brain-ui"
 import { api, ask, count, datasetTitle, type AgentEvent, type Source, type Withheld } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
+import { enter } from "@/lib/motion"
 
 export type Step = {
   id: string
@@ -289,7 +290,7 @@ function SourceList({ turn, compact, onOpenSource }: { turn: Turn; compact?: boo
   const shown = all || cited.length === 0 ? turn.sources : cited
   const departments = new Set(turn.sources.map((s) => s.dataset)).size
   return (
-    <div className="flex flex-col gap-2">
+    <div className={`flex flex-col gap-2 delay-60 ${enter}`}>
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span>
           Cites {cited.length} of {count(turn.sources.length, "source")} read from {count(departments, "department")}

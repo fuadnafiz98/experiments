@@ -29,6 +29,7 @@ import { cn } from "@workspace/ui/lib/utils"
 import { count, datasetTitle, type Job, type Source } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
 import { Link } from "@/lib/router"
+import { enter, pressable } from "@/lib/motion"
 
 /*
   Datasets as badges: the ones the person can read are filled, the rest are outlined and struck through.
@@ -195,7 +196,7 @@ export function SourceCard({ source, onOpen }: { source: Source; onOpen?: (s: So
         <button
           type="button"
           title={source.document || undefined}
-          className="flex min-w-0 items-start gap-1.5 text-left text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+          className={cn("flex min-w-0 items-start gap-1.5 rounded-sm text-left text-muted-foreground underline-offset-4 hover:text-foreground hover:underline", pressable)}
           onClick={() => onOpen?.(source)}
         >
           <FileIcon className="mt-0.5 size-3.5 shrink-0" />
@@ -218,38 +219,96 @@ function plainExcerpt(text: string) {
 }
 
 /* Renders answer text with [n] citations as links to the source cards. */
+/*
+  Renders an answer: the Markdown that models commonly write (paragraphs, bullet and numbered lists,
+  headings, bold, italic, inline code) and [n] citation chips. Answers stream in token by token, so an
+  unfinished or unmatched ** or __ is dropped rather than shown. Nothing is rendered as raw HTML.
+*/
 export function CitedText({ text, sources }: { text: string; sources: Source[] }) {
-  const parts = text.split(/(\[\d+\])/g)
   const known = new Set(sources.map((s) => s.n))
+  return <div className="flex min-w-0 flex-col gap-2 [overflow-wrap:anywhere]">{markdownBlocks(text, known)}</div>
+}
+
+type Block = { kind: "p" | "h" | "ul" | "ol"; lines: string[] }
+
+function markdownBlocks(text: string, known: Set<number>) {
+  const blocks: Block[] = []
+  const push = (kind: Block["kind"], line: string, join: boolean) => {
+    const last = blocks[blocks.length - 1]
+    if (join && last && last.kind === kind) last.lines.push(line)
+    else blocks.push({ kind, lines: [line] })
+  }
+  let blank = true
+  for (const raw of text.replace(/\r/g, "").split("\n")) {
+    const line = raw.trim()
+    if (!line) {
+      blank = true
+      continue
+    }
+    const heading = line.match(/^#{1,6}\s+(.*)$/)
+    const bullet = line.match(/^[-*+•]\s+(.*)$/)
+    const numbered = line.match(/^\d+[.)]\s+(.*)$/)
+    if (heading) push("h", heading[1], false)
+    else if (bullet) push("ul", bullet[1], true)
+    else if (numbered) push("ol", numbered[1], true)
+    else if (!blank && blocks[blocks.length - 1]?.kind === "p") blocks[blocks.length - 1].lines.push(line)
+    else if (!blank && (blocks[blocks.length - 1]?.kind === "ul" || blocks[blocks.length - 1]?.kind === "ol")) {
+      // A wrapped list item continues on the next line.
+      const last = blocks[blocks.length - 1]
+      last.lines[last.lines.length - 1] += ` ${line}`
+    } else push("p", line, false)
+    blank = false
+  }
+  return blocks.map((b, i) => {
+    if (b.kind === "h") return <p key={i} className="font-semibold text-title">{inline(b.lines[0], known)}</p>
+    if (b.kind === "ul" || b.kind === "ol") {
+      const List = b.kind === "ul" ? "ul" : "ol"
+      return (
+        <List key={i} className={cn("flex flex-col gap-1 pl-5", b.kind === "ul" ? "list-disc" : "list-decimal")}>
+          {b.lines.map((l, j) => (
+            <li key={j}>{inline(l, known)}</li>
+          ))}
+        </List>
+      )
+    }
+    return <p key={i}>{inline(b.lines.join(" "), known)}</p>
+  })
+}
+
+/* Bold, italic, inline code and citations inside one line of text. */
+function inline(text: string, known: Set<number>): React.ReactNode[] {
+  const pattern = /(\[\d+\]|\*\*[^*\n]+?\*\*|__[^_\n]+?__|`[^`\n]+`|\*[^*\s][^*\n]*?\*)/g
+  return text.split(pattern).map((part, i) => {
+    if (!part) return null
+    const cite = part.match(/^\[(\d+)\]$/)
+    if (cite && known.has(Number(cite[1]))) return <CitationChip key={i} n={cite[1]} />
+    if (/^(\*\*|__).+(\*\*|__)$/.test(part)) return <strong key={i} className="font-semibold text-title">{inline(part.slice(2, -2), known)}</strong>
+    if (/^`.+`$/.test(part)) return <code key={i} className="rounded bg-chip px-1 font-mono text-[0.9em]">{part.slice(1, -1)}</code>
+    if (/^\*.+\*$/.test(part)) return <em key={i}>{part.slice(1, -1)}</em>
+    // Unpaired emphasis marks (a cut-off quote, or a pair still streaming in) are noise, not text.
+    return <React.Fragment key={i}>{part.replace(/\*\*|__/g, "")}</React.Fragment>
+  })
+}
+
+function CitationChip({ n }: { n: string }) {
   return (
-    <>
-      {parts.map((part, i) => {
-        const m = part.match(/^\[(\d+)\]$/)
-        if (m && known.has(Number(m[1]))) {
-          return (
-            <a
-              key={i}
-              href={`#source-${m[1]}`}
-              onClick={(e) => {
-                e.preventDefault()
-                document.getElementById(`source-${m[1]}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" })
-              }}
-              className="mx-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-chip px-1 align-text-top text-[11px] tabular-nums text-muted-foreground no-underline hover:bg-chip-hover hover:text-foreground"
-            >
-              {m[1]}
-            </a>
-          )
-        }
-        return <React.Fragment key={i}>{part}</React.Fragment>
-      })}
-    </>
+    <a
+      href={`#source-${n}`}
+      onClick={(e) => {
+        e.preventDefault()
+        document.getElementById(`source-${n}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" })
+      }}
+      className={cn("mx-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-chip px-1 align-text-top text-[11px] tabular-nums text-muted-foreground no-underline hover:bg-chip-hover hover:text-foreground", pressable)}
+    >
+      {n}
+    </a>
   )
 }
 
 export function WithheldNotice({ items }: { items: { dataset: string; title: string }[] }) {
   if (!items.length) return null
   return (
-    <div className="flex items-start gap-2 rounded-lg bg-warning-muted p-3 text-sm">
+    <div className={cn("flex items-start gap-2 rounded-lg bg-warning-muted p-3 text-sm", enter)}>
       <EyeIcon className="mt-0.5 size-4 shrink-0 text-warning" />
       <div className="flex flex-col gap-1">
         <span className="font-medium">Part of the answer may be in departments you cannot read</span>
