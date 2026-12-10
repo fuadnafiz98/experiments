@@ -28,7 +28,7 @@ import { Switch } from "@workspace/ui/components/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@workspace/ui/components/tabs"
 import { toast } from "@workspace/ui/components/toast"
 
-import { JobProgress, NeedsSetup, useReady } from "@/components/brain-ui"
+import { DeptDot, JobProgress, NeedsSetup, useReady } from "@/components/brain-ui"
 import { DocumentSheet } from "@/components/document-sheet"
 import { Page } from "@/components/site-header"
 import { api, ApiError, count, roleLabel, useApi, useJob, type AccessMatrix, type Dataset, type DocumentInfo, type Job } from "@/lib/api"
@@ -44,12 +44,13 @@ function DatasetRow({ dataset, onOpen }: { dataset: Dataset; onOpen: (doc: strin
   const [open, setOpen] = React.useState(false)
   const { data, error } = useApi<DocumentInfo[]>(open && dataset.readable ? `/api/datasets/${dataset.name}/documents` : null)
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="rounded-lg bg-panel">
+    <Collapsible open={open} onOpenChange={setOpen} className="rounded-lg bg-panel ring-1 ring-border">
       <CollapsibleTrigger className="flex w-full items-start gap-3 rounded-lg p-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/25">
         <ChevronDownIcon className={`mt-0.5 size-4 shrink-0 text-muted-foreground transition-[rotate] duration-200 ease-out ${open ? "" : "-rotate-90"}`} />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <span className="flex min-w-0 flex-wrap items-center gap-2 font-medium">
+              <DeptDot name={dataset.name} />
               <span className="[overflow-wrap:anywhere]">{dataset.title}</span>
               {dataset.memory_of && <Badge variant="outline">Personal memory</Badge>}
               {!dataset.readable && <Badge variant="outline" className="text-faint">No access</Badge>}

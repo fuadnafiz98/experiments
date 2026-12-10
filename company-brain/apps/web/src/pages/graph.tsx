@@ -8,13 +8,15 @@ import { Field, FieldLabel } from "@workspace/ui/components/field"
 import { MinusIcon, PlusIcon, RefreshIcon, SearchIcon } from "@workspace/ui/components/icons"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@workspace/ui/components/input-group"
 import { Skeleton } from "@workspace/ui/components/skeleton"
+import { Spinner } from "@workspace/ui/components/spinner"
 import { Switch } from "@workspace/ui/components/switch"
 
-import { NeedsSetup, useReady } from "@/components/brain-ui"
+import { DeptDot, NeedsSetup, useReady } from "@/components/brain-ui"
 import { Page } from "@/components/site-header"
 import { count, datasetTitle, useApi, type GraphData, type GraphEdge, type GraphNode } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
 import { pressable } from "@/lib/motion"
+import { deptColor } from "@/lib/colors"
 
 type Point = { x: number; y: number; vx: number; vy: number }
 
@@ -164,7 +166,12 @@ export function GraphPage() {
         <Card className="overflow-hidden py-0">
           <div className="relative">
             {loading && !data ? (
-              <Skeleton className="aspect-[3/2] w-full rounded-none" />
+              <div className="relative">
+                <Skeleton className="aspect-[3/2] w-full rounded-none" />
+                <p className="absolute inset-0 flex items-center justify-center gap-2 text-sm text-muted-foreground">
+                  <Spinner /> Reading each department's graph
+                </p>
+              </div>
             ) : (
               <svg
                 viewBox={`0 0 ${W} ${H}`}
@@ -195,7 +202,7 @@ export function GraphPage() {
                         y1={a.y}
                         x2={b.x}
                         y2={b.y}
-                        className={on ? "stroke-muted-foreground/50" : "stroke-border/60"}
+                        className={on && focus ? "stroke-info/70" : on ? "stroke-muted-foreground/50" : "stroke-border/60"}
                         strokeWidth={on && focus ? 1.5 / zoom : 0.8 / zoom}
                       />
                     )
@@ -215,19 +222,22 @@ export function GraphPage() {
                         onPointerDown={(e) => e.stopPropagation()}
                         onClick={() => setSelected(n.id === selected ? null : n.id)}
                       >
+                        {n.id === selected && (
+                          <circle cx={p.x} cy={p.y} r={(r + 5) / Math.sqrt(zoom)} className="fill-info/15 stroke-info" strokeWidth={1.5 / zoom} />
+                        )}
                         <circle
                           cx={p.x}
                           cy={p.y}
                           r={r / Math.sqrt(zoom)}
                           className={
-                            n.id === selected
-                              ? "fill-primary stroke-background"
-                              : n.type === "EntityType"
-                                ? "fill-background stroke-chart-3"
-                                : shared
-                                  ? "fill-foreground stroke-background"
-                                  : "fill-chart-2 stroke-background"
+                            n.type === "EntityType"
+                              ? "fill-background stroke-chart-3"
+                              : shared
+                                ? "fill-foreground stroke-background"
+                                : "stroke-background"
                           }
+                          // Entities in one department take that department's colour; shared ones stay black, as the connectors.
+                          style={n.type !== "EntityType" && !shared ? { fill: deptColor(datasets, n.datasets[0]) } : undefined}
                           strokeWidth={1.5 / zoom}
                         />
                         {label && (
@@ -272,7 +282,12 @@ export function GraphPage() {
                 <span className="size-2.5 rounded-full bg-foreground" /> In several departments
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="size-2.5 rounded-full bg-chart-2" /> In one department
+                <span className="flex">
+                  {[1, 2, 3].map((i) => (
+                    <span key={i} className="-ml-0.5 size-2.5 rounded-full ring-1 ring-background first:ml-0" style={{ background: `var(--dept-${i})` }} />
+                  ))}
+                </span>{" "}
+                In one department, by colour
               </span>
               {types && (
                 <span className="flex items-center gap-1.5">
@@ -309,7 +324,8 @@ export function GraphPage() {
                       checked={active.includes(d)}
                       onCheckedChange={(on) => setChosen(on ? [...active, d] : active.filter((x) => x !== d))}
                     />
-                    <FieldLabel htmlFor={`graph-${d}`} className="font-normal">
+                    <FieldLabel htmlFor={`graph-${d}`} className="min-w-0 font-normal [overflow-wrap:anywhere]">
+                      <DeptDot name={d} />
                       {datasetTitle(datasets, d)}
                     </FieldLabel>
                   </Field>

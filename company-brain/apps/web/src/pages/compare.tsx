@@ -12,7 +12,7 @@ import { AgentReply, newTurn, useAgent, type Turn } from "@/components/agent-thr
 import { DatasetBadges, NeedsSetup, useReady } from "@/components/brain-ui"
 import { DocumentSheet } from "@/components/document-sheet"
 import { Page } from "@/components/site-header"
-import { count, type Source } from "@/lib/api"
+import { initials, count, type Source } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
 
 
@@ -147,7 +147,16 @@ export function ComparePage() {
           return (
             <Card key={side} className="min-w-0">
               <CardHeader>
-                <CardTitle className="[overflow-wrap:anywhere]">{person?.name}</CardTitle>
+                <CardTitle className="flex items-center gap-2 [overflow-wrap:anywhere]">
+                  <span
+                    aria-hidden="true"
+                    className="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
+                    style={{ color: side === "left" ? "var(--dept-1)" : "var(--dept-2)", background: `color-mix(in oklab, ${side === "left" ? "var(--dept-1)" : "var(--dept-2)"} 14%, transparent)` }}
+                  >
+                    {person ? initials(person.name) : ""}
+                  </span>
+                  {person?.name}
+                </CardTitle>
                 <CardDescription className="[overflow-wrap:anywhere]">
                   {[person?.title, `reads ${person?.readable.filter((d) => all.includes(d)).length ?? 0} of ${count(all.length, "department")}`]
                     .filter(Boolean)

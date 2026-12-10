@@ -9,7 +9,7 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "
 import { Skeleton } from "@workspace/ui/components/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@workspace/ui/components/tabs"
 
-import { DatasetBadges, NeedsSetup, useReady } from "@/components/brain-ui"
+import { DeptDot, DatasetBadges, NeedsSetup, useReady } from "@/components/brain-ui"
 import { Page } from "@/components/site-header"
 import { datasetTitle, useApi, type Episode, type Fact } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
@@ -143,12 +143,13 @@ export function TimelinePage() {
                       {items.map((f) => {
                         const closed = f.invalid_at || f.expired_at
                         return (
-                          <div key={f.id} className="flex flex-col gap-1.5 rounded-lg bg-panel p-3 text-sm sm:flex-row sm:items-start sm:gap-4">
+                          <div key={f.id} className="flex flex-col gap-1.5 rounded-lg bg-panel p-3 text-sm ring-1 ring-border sm:flex-row sm:items-start sm:gap-4">
                             <span className="w-24 shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{day(f.valid_at) || "no date"}</span>
                             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                               <p className={closed ? "text-muted-foreground [overflow-wrap:anywhere]" : "[overflow-wrap:anywhere]"}>{f.fact}</p>
                               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                                 <Badge variant="outline" className="max-w-full" title={datasetTitle(datasets, f.dataset)}>
+                                  <DeptDot name={f.dataset} />
                                   <span className="truncate">{datasetTitle(datasets, f.dataset)}</span>
                                 </Badge>
                                 {f.relation && (
@@ -186,6 +187,7 @@ export function TimelinePage() {
                         <span className="w-24 shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{day(e.valid_at)}</span>
                         <span className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">{e.name}</span>
                         <Badge variant="outline" className="max-w-full" title={datasetTitle(datasets, e.dataset)}>
+                          <DeptDot name={e.dataset} />
                           <span className="truncate">{datasetTitle(datasets, e.dataset)}</span>
                         </Badge>
                       </div>

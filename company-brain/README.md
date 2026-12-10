@@ -4,7 +4,7 @@ A company brain that runs on your machine. Documents from a fictional materials 
 
 ![The home page with system status, the pipeline and guided tours](../docs/screenshots/company-brain-home.png)
 
-Demo videos recorded from the running app: [setup](docs/demo/1-setup.mp4), [permissions](docs/demo/2-permissions.mp4), [exploring the graph, timeline, search lab, ontology and uploads](docs/demo/3-explore.mp4) and [the worst-case data set](docs/demo/4-worst-case.mp4). They use the offline stand-in model described under Tests, so the answer text is rough.
+Demo videos recorded from the running app: [setup](docs/demo/1-setup.mp4), [permissions](docs/demo/2-permissions.mp4), [exploring the graph, timeline, search lab, ontology and uploads](docs/demo/3-explore.mp4) [the worst-case data set](docs/demo/4-worst-case.mp4) and [a full review of every page in light and dark mode](docs/demo/5-full-review.mp4). They use the offline stand-in model described under Tests, so the answer text is rough.
 
 ## What you can try
 
@@ -93,4 +93,4 @@ With `npm run dev`, a switch at the bottom right picks **Demo data**, **Worst ca
 
 ## Design system
 
-The interface uses the [Nafiz Design System](https://github.com/fuadnafiz98/nafiz-design-system), vendored in `packages/ui` at revision `49ba8081eb9b03226da79e345ae1c7d0775fc54f`. The design system has no graph view, so the knowledge graph is a small SVG force layout in [`apps/web/src/pages/graph.tsx`](apps/web/src/pages/graph.tsx) drawn with the system's tokens.
+The interface uses the [Nafiz Design System](https://github.com/fuadnafiz98/nafiz-design-system), vendored in `packages/ui` at revision `49ba8081eb9b03226da79e345ae1c7d0775fc54f`. The interface stays monochrome and uses colour only where it carries meaning, after Vercel's Geist approach: each department has one colour used as a dot, node fill or thin accent on every page; citations, links and keyboard focus are blue; status keeps the design system's green, amber and red. These accent tokens (`info`, `dept-1` to `dept-10`) live in [`apps/web/src/styles/app.css`](apps/web/src/styles/app.css) because the design system has no categorical palette yet; they follow its naming so they can move upstream unchanged. The design system has no graph view, so the knowledge graph is a small SVG force layout in [`apps/web/src/pages/graph.tsx`](apps/web/src/pages/graph.tsx) drawn with the system's tokens.

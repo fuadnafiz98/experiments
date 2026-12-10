@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@workspace/ui/componen
 import { toast } from "@workspace/ui/components/toast"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@workspace/ui/components/tooltip"
 
-import { NeedsSetup, useReady } from "@/components/brain-ui"
+import { DeptDot, NeedsSetup, useReady } from "@/components/brain-ui"
 import { Page } from "@/components/site-header"
 import { roleLabel, api, datasetTitle, setActingPerson, useApi, type AccessMatrix, type AuditEntry } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
@@ -122,8 +122,11 @@ export function AccessPage() {
                     <TableHead className="sticky left-0 z-10 min-w-48 bg-card">Person</TableHead>
                     {datasets.map((d) => (
                       <TableHead key={d.name} className="h-auto min-w-24 py-2 align-bottom text-xs whitespace-normal">
-                        <span className="mx-auto line-clamp-3 max-w-28 text-center [overflow-wrap:anywhere]" title={d.title}>
-                          {d.title}
+                        <span className="mx-auto flex max-w-28 flex-col items-center gap-1 text-center">
+                          <DeptDot name={d.name} />
+                          <span className="line-clamp-3 [overflow-wrap:anywhere]" title={d.title}>
+                            {d.title}
+                          </span>
                         </span>
                       </TableHead>
                     ))}
@@ -210,8 +213,11 @@ export function AccessPage() {
                     <TableHead className="sticky left-0 z-10 min-w-40 bg-card">Role</TableHead>
                     {datasets.map((d) => (
                       <TableHead key={d.name} className="h-auto min-w-24 py-2 align-bottom text-xs whitespace-normal">
-                        <span className="mx-auto line-clamp-3 max-w-28 text-center [overflow-wrap:anywhere]" title={d.title}>
-                          {d.title}
+                        <span className="mx-auto flex max-w-28 flex-col items-center gap-1 text-center">
+                          <DeptDot name={d.name} />
+                          <span className="line-clamp-3 [overflow-wrap:anywhere]" title={d.title}>
+                            {d.title}
+                          </span>
                         </span>
                       </TableHead>
                     ))}
@@ -279,6 +285,7 @@ export function AccessPage() {
                           <div className="flex max-w-80 min-w-48 flex-wrap gap-1">
                             {used.slice(0, 3).map((d) => (
                               <Badge key={d} variant="secondary" className="max-w-40" title={datasetTitle(titles, d)}>
+                                <DeptDot name={d} />
                                 <span className="truncate">{datasetTitle(titles, d)}</span>
                               </Badge>
                             ))}

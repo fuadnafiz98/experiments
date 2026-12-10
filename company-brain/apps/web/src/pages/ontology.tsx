@@ -6,6 +6,7 @@ import { CircleCheckIcon, SearchIcon } from "@workspace/ui/components/icons"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@workspace/ui/components/input-group"
 import { Progress } from "@workspace/ui/components/progress"
 import { Skeleton } from "@workspace/ui/components/skeleton"
+import { Spinner } from "@workspace/ui/components/spinner"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@workspace/ui/components/tabs"
 
 import { NeedsSetup, useReady } from "@/components/brain-ui"
@@ -78,7 +79,12 @@ export function OntologyPage() {
       {error ? (
         <p className="text-sm text-destructive">{error.message}</p>
       ) : loading || !data ? (
-        <Skeleton className="h-64 w-full" />
+        <div className="relative">
+          <Skeleton className="h-64 w-full" />
+          <p className="absolute inset-0 flex items-center justify-center gap-2 text-sm text-muted-foreground">
+            <Spinner /> Matching the graph to the ontology
+          </p>
+        </div>
       ) : (
         <>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-4">
@@ -140,7 +146,7 @@ export function OntologyPage() {
                 {individuals.map((i) => {
                   const matched = g?.matched[i.id] ?? []
                   return (
-                    <div key={i.id} className="flex flex-col gap-1.5 rounded-lg bg-panel p-3 text-sm">
+                    <div key={i.id} className="flex flex-col gap-1.5 rounded-lg bg-panel p-3 text-sm ring-1 ring-border">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-medium">{i.id.replace(/_/g, " ")}</span>
                         {i.types.map((t) => (

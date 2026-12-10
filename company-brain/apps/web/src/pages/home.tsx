@@ -156,11 +156,14 @@ export function HomePage() {
         <h2 className="text-lg font-semibold text-title">How it works</h2>
         <ol className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-3">
           {pipeline.map((step, i) => (
-            <li key={step.title} className="flex flex-col gap-2 rounded-xl bg-panel p-4">
+            <li key={step.title} className="flex flex-col gap-2 rounded-xl bg-panel p-4 ring-1 ring-border">
               <div className="flex items-center gap-2">
-                <Badge variant="outline" className="tabular-nums">
+                <span
+                  className="inline-flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums"
+                  style={{ color: `var(--dept-${i + 1})`, background: `color-mix(in oklab, var(--dept-${i + 1}) 14%, transparent)` }}
+                >
                   {i + 1}
-                </Badge>
+                </span>
                 <span className="font-medium">{step.title}</span>
               </div>
               <code className="w-fit text-xs">{step.tool}</code>
@@ -212,7 +215,7 @@ export function HomePage() {
               <Link
                 key={q.question}
                 href={`/ask?q=${encodeURIComponent(q.question)}`}
-                className={`flex flex-col gap-2 rounded-lg bg-panel p-3 hover:bg-chip ${pressableCard}`}
+                className={`flex flex-col gap-2 rounded-lg bg-panel p-3 ring-1 ring-border hover:bg-chip ${pressableCard}`}
               >
                 <span className="font-medium [overflow-wrap:anywhere]">{q.question}</span>
                 <DatasetBadges readable={q.needs} />
@@ -286,7 +289,7 @@ export function HomePage() {
 
       <section className="grid gap-3 sm:grid-cols-2">
         {[...explore, ...manage].map((item) => (
-          <Link key={item.href} href={item.href} className={`flex flex-col gap-1 rounded-lg bg-panel p-3 hover:bg-chip ${pressableCard}`}>
+          <Link key={item.href} href={item.href} className={`flex flex-col gap-1 rounded-lg bg-panel p-3 ring-1 ring-border hover:bg-chip ${pressableCard}`}>
             <span className="font-medium">{item.title}</span>
             <span className="text-sm text-muted-foreground">{item.description}</span>
           </Link>
@@ -307,7 +310,7 @@ export function HomePage() {
 
 function StatusCard({ title, ok, lines }: { title: string; ok: boolean; lines: string[] }) {
   return (
-    <div className="flex flex-col gap-2 rounded-xl bg-panel p-4">
+    <div className="flex flex-col gap-2 rounded-xl bg-panel p-4 ring-1 ring-border">
       <div className="flex items-center gap-2">
         {ok ? <CircleCheckIcon className="size-4 shrink-0 text-success" /> : <CircleAlertIcon className="size-4 shrink-0 text-warning" />}
         <span className="font-medium">{title}</span>

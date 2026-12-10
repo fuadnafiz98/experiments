@@ -28,8 +28,21 @@ import { cn } from "@workspace/ui/lib/utils"
 
 import { count, datasetTitle, type Job, type Source } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
+import { deptColor } from "@/lib/colors"
 import { Link } from "@/lib/router"
 import { enter, pressable } from "@/lib/motion"
+
+/* A department's colour as a small dot: the same department reads the same on every page. */
+export function DeptDot({ name, className }: { name: string; className?: string }) {
+  const { datasets } = useBrain()
+  return (
+    <span
+      aria-hidden="true"
+      className={cn("inline-block size-2 shrink-0 rounded-full", className)}
+      style={{ background: deptColor(datasets, name) }}
+    />
+  )
+}
 
 /*
   Datasets as badges: the ones the person can read are filled, the rest are outlined and struck through.
@@ -53,7 +66,7 @@ export function DatasetBadges({
     <div className={cn("flex min-w-0 flex-wrap gap-1.5", className)}>
       {readable.map((d) => (
         <Badge key={d} variant="secondary" className="max-w-full" title={datasetTitle(datasets, d)}>
-          <CircleCheckIcon data-icon="inline-start" className="shrink-0 text-success" />
+          <DeptDot name={d} />
           <span className="truncate">{datasetTitle(datasets, d)}</span>
         </Badge>
       ))}
@@ -177,11 +190,12 @@ export function SourceCard({ source, onOpen }: { source: Source; onOpen?: (s: So
   const { datasets } = useBrain()
   const isTimeline = source.kind === "timeline"
   return (
-    <div id={`source-${source.n}`} className="flex min-w-0 flex-col gap-1.5 rounded-lg bg-panel p-3 text-sm ring-1 ring-foreground/10">
+    <div id={`source-${source.n}`} className="flex min-w-0 flex-col gap-1.5 rounded-lg bg-background p-3 text-sm shadow-tactile-soft ring-1 ring-border">
       <div className="flex min-w-0 items-center gap-2">
-        <Badge variant="outline" className="tabular-nums">
+        <Badge variant="outline" className="border-info/30 bg-info-muted text-info tabular-nums">
           {source.n}
         </Badge>
+        <DeptDot name={source.dataset} />
         <span className="min-w-0 truncate font-medium" title={datasetTitle(datasets, source.dataset)}>
           {datasetTitle(datasets, source.dataset)}
         </span>
@@ -298,7 +312,7 @@ function CitationChip({ n }: { n: string }) {
         e.preventDefault()
         document.getElementById(`source-${n}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" })
       }}
-      className={cn("mx-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-chip px-1 align-text-top text-[11px] tabular-nums text-muted-foreground no-underline hover:bg-chip-hover hover:text-foreground", pressable)}
+      className={cn("mx-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-info-muted px-1 align-text-top text-[11px] tabular-nums text-info no-underline hover:bg-info hover:text-primary-foreground dark:hover:text-background", pressable)}
     >
       {n}
     </a>

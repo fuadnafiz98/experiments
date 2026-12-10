@@ -1,0 +1,57 @@
+@import "@workspace/ui/globals.css";
+
+/*
+  Accent layer on top of the Nafiz Design System, after Vercel's Geist approach: the interface stays
+  monochrome, and colour marks only what carries meaning.
+  - info: links, citations and keyboard focus (blue)
+  - dept-1 … dept-10: one colour per department, used as dots, node fills and thin accents, never as
+    body text, so the same department reads the same on every page
+  Status colours (success, warning, destructive) stay the design system's own.
+  These tokens follow the system's naming so they can move upstream into the design system unchanged.
+*/
+:root {
+  --info: #0a6ce0;
+  --info-muted: #e8f1fd;
+  --dept-1: #0a72ef;
+  --dept-2: #7c3aed;
+  --dept-3: #0d9488;
+  --dept-4: #db2777;
+  --dept-5: #ea580c;
+  --dept-6: #0891b2;
+  --dept-7: #4f46e5;
+  --dept-8: #65a30d;
+  --dept-9: #ca8a04;
+  --dept-10: #8b5e34;
+  /* Blue focus ring, as on Vercel: the one colour every keyboard user sees */
+  --ring: #0a6ce0;
+}
+.dark {
+  --info: #52a8ff;
+  --info-muted: #0f1d33;
+  --dept-1: #3b9eff;
+  --dept-2: #a78bfa;
+  --dept-3: #2dd4bf;
+  --dept-4: #f472b6;
+  --dept-5: #fb923c;
+  --dept-6: #22d3ee;
+  --dept-7: #818cf8;
+  --dept-8: #a3e635;
+  --dept-9: #facc15;
+  --dept-10: #c8956a;
+  --ring: #52a8ff;
+}
+
+@theme inline {
+  --color-info: var(--info);
+  --color-info-muted: var(--info-muted);
+}
+
+/*
+  Depth: grey cards on the white page get a hairline and the system's soft shadow, so surfaces read
+  as layers rather than flat blocks.
+*/
+@layer components {
+  [data-slot="card"] {
+    box-shadow: var(--tactile-soft-shadow);
+  }
+}

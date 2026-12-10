@@ -13,7 +13,7 @@ import { Spinner } from "@workspace/ui/components/spinner"
 import { Switch } from "@workspace/ui/components/switch"
 import { Textarea } from "@workspace/ui/components/textarea"
 
-import { DatasetBadges, NeedsSetup, useReady } from "@/components/brain-ui"
+import { DeptDot, DatasetBadges, NeedsSetup, useReady } from "@/components/brain-ui"
 import { Page } from "@/components/site-header"
 import { count, api, datasetTitle, useApi, type SearchResult, type SearchType } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
@@ -162,6 +162,7 @@ export function SearchPage() {
                       htmlFor={`search-${d.name}`}
                       className={`min-w-0 [overflow-wrap:anywhere] ${d.readable ? "font-normal" : "font-normal text-faint"}`}
                     >
+                      <DeptDot name={d.name} className={d.readable ? "" : "opacity-40"} />
                       {d.title}
                       {!d.readable && <span className="shrink-0 text-xs"> (no access)</span>}
                     </FieldLabel>
