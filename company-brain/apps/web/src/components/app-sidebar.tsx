@@ -55,7 +55,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
               </div>
               <div className="grid flex-1 text-left leading-tight">
                 <span className="truncate text-sm font-medium">Company brain</span>
-                <span className="truncate text-xs text-muted-foreground">{status?.tenant || "Not set up yet"}</span>
+                <span className="truncate text-xs text-muted-foreground" title={status?.tenant || undefined}>{status?.tenant || "Not set up yet"}</span>
               </div>
             </SidebarMenuButton>
           </SidebarMenuItem>

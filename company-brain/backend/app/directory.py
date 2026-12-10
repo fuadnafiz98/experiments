@@ -38,6 +38,31 @@ ADMIN_ID = "admin"
 STATE_FILE = "directory.json"
 
 
+def check_access_map(spec: dict) -> None:
+    """Find every problem in access.yaml before creating anything, so a bad entry cannot leave a half-built brain."""
+    from email_validator import EmailNotValidError, validate_email
+
+    problems = []
+    roles = spec.get("roles") or {}
+    datasets = spec.get("datasets") or {}
+    for role, names in roles.items():
+        problems += [f"role {role}: unknown dataset {d}" for d in names or [] if d not in datasets]
+    seen = set()
+    for entry in spec.get("people") or []:
+        who = entry.get("name") or entry.get("email") or "a person"
+        try:
+            validate_email(entry.get("email", ""), check_deliverability=False)
+        except EmailNotValidError as error:
+            problems.append(f"{who}: {error}")
+        pid = (entry.get("email") or "").split("@")[0]
+        if pid in seen:
+            problems.append(f"{who}: another person has the same email name {pid}")
+        seen.add(pid)
+        problems += [f"{who}: unknown role {r}" for r in entry.get("roles") or [] if r not in roles]
+    if problems:
+        raise ValueError("access.yaml has problems, nothing was created:\n" + "\n".join(problems))
+
+
 def slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
 
@@ -121,6 +146,7 @@ class Directory:
             if self.ready:
                 return
             spec = self.access_map()
+            check_access_map(spec)
             admin = await create_user(settings.admin_email, secrets.token_urlsafe(16), is_superuser=True, is_verified=True)
             log(f"Created brain administrator {settings.admin_email}")
             tenant_id = await create_tenant(spec["tenant"], admin.id)
@@ -142,12 +168,12 @@ class Directory:
                     await add_user_to_role(user.id, UUID(state.roles[role_name]), admin.id)
                 pid = entry["email"].split("@")[0]
                 state.people[pid] = Person(
-                    id=pid, name=entry["name"], email=entry["email"], title=entry["title"],
+                    id=pid, name=entry["name"], email=entry["email"], title=entry.get("title") or "",
                     roles=list(entry["roles"]), user_id=str(user.id),
                 )
             log(f"Created {len(spec['people'])} people and added them to the tenant")
             for name, meta in spec["datasets"].items():
-                state.datasets[name] = DatasetInfo(name=name, title=meta["title"], description=meta["description"])
+                state.datasets[name] = DatasetInfo(name=name, title=meta.get("title") or name, description=meta.get("description") or "")
             self.state = state
             self._users.clear()
             self.save()
@@ -194,9 +220,9 @@ class Directory:
             if key in meta:
                 setattr(info, key, meta[key])
         if meta.get("title"):
-            info.title = meta["title"]
+            info.title = meta.get("title") or name
         if meta.get("description"):
-            info.description = meta["description"]
+            info.description = meta.get("description") or ""
         self.state.datasets[name] = info
         self.save()
         return info

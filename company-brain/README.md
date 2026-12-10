@@ -4,7 +4,7 @@ A company brain that runs on your machine. Documents from a fictional materials 
 
 ![The home page with system status, the pipeline and guided tours](../docs/screenshots/company-brain-home.png)
 
-Demo videos recorded from the running app: [setup](docs/demo/1-setup.mp4), [permissions](docs/demo/2-permissions.mp4) and [exploring the graph, timeline, search lab, ontology and uploads](docs/demo/3-explore.mp4). They use the offline stand-in model described under Tests, so the answer text is rough.
+Demo videos recorded from the running app: [setup](docs/demo/1-setup.mp4), [permissions](docs/demo/2-permissions.mp4), [exploring the graph, timeline, search lab, ontology and uploads](docs/demo/3-explore.mp4) and [the worst-case data set](docs/demo/4-worst-case.mp4). They use the offline stand-in model described under Tests, so the answer text is rough.
 
 ## What you can try
 
@@ -78,6 +78,18 @@ uv run pytest -q
 ```
 
 The test runs the whole pipeline (cognee add, cognify with the ontology, LanceDB, Ladybug and permissions) against [`devtools/offline_model_server.py`](backend/devtools/offline_model_server.py), a small stand-in for the Ollama API that answers with fixed, rough text. It needs no Ollama and no network, and checks permissions and plumbing rather than answer quality. The screenshots above were taken with the same stand-in.
+
+## Stress-test the interface
+
+[`fixtures/worst-case`](fixtures/worst-case) is a second company built to break the layout: long and very short names, names in Polish, Vietnamese, Chinese and Arabic, an emoji, a person with no roles, one-document departments, long file names, and text that looks like HTML or Markdown. Run it in a second backend and switch to it from the interface:
+
+```sh
+cd company-brain/backend
+BRAIN_DATA_DIR=.brain-worst BRAIN_CORPUS_DIR=../fixtures/worst-case uv run uvicorn app.main:app --port 8001
+BRAIN_DATA_DIR=.brain-empty uv run uvicorn app.main:app --port 8002   # an empty brain
+```
+
+With `npm run dev`, a switch at the bottom right picks **Demo data**, **Worst case** or **Empty**, and the choice stays in the URL as `?data=worst`. The switch only exists in development builds. Load the worst case from its home page like the sample company.
 
 ## Design system
 

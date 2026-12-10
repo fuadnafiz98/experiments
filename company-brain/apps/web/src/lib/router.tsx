@@ -1,5 +1,7 @@
 import * as React from "react"
 
+import { withDataSet } from "@/lib/data-switch"
+
 /*
   The History API router from the design system's docs app: a handful of routes don't need a
   library. navigate() pushes a URL and tells every subscriber; Link turns plain left clicks into
@@ -36,7 +38,7 @@ export function useSearchParam(name: string) {
 }
 
 export function navigate(to: string) {
-  const url = new URL(to, window.location.href)
+  const url = withDataSet(new URL(to, window.location.href))
   if (url.pathname + url.search === window.location.pathname + window.location.search) {
     emit()
     return

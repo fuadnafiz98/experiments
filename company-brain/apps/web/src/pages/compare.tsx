@@ -12,24 +12,37 @@ import { AgentReply, newTurn, useAgent, type Turn } from "@/components/agent-thr
 import { DatasetBadges, NeedsSetup, useReady } from "@/components/brain-ui"
 import { DocumentSheet } from "@/components/document-sheet"
 import { Page } from "@/components/site-header"
-import type { Source } from "@/lib/api"
+import { count, type Source } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
 
-const DEFAULT_QUESTION = "Why did the NV-7A brackets for Kestrel fail, and what did it cost us?"
 
 export function ComparePage() {
   const ready = useReady()
-  const { people, status, datasets } = useBrain()
-  const [left, setLeft] = React.useState("jonas.brandt")
-  const [right, setRight] = React.useState("sofia.marchetti")
-  const [question, setQuestion] = React.useState(DEFAULT_QUESTION)
+  const { people, status, datasets, me } = useBrain()
+  const [left, setLeft] = React.useState("")
+  const [right, setRight] = React.useState("")
+  const [question, setQuestion] = React.useState("")
   const [turns, setTurns] = React.useState<Record<"left" | "right", Turn | null>>({ left: null, right: null })
   const [open, setOpen] = React.useState<{ dataset: string; document: string } | null>(null)
   const run = useAgent()
   const busy = Object.values(turns).some((t) => t && !t.done)
 
-  const choices = people.map((p) => ({ value: p.id, label: `${p.name} · ${p.title}` }))
+  const choices = people.map((p) => ({ value: p.id, label: p.title ? `${p.name} · ${p.title}` : p.name }))
   const all = datasets.filter((d) => !d.memory_of).map((d) => d.name)
+
+  // Start with the acting person (or whoever reads least) against whoever reads most, so the difference shows.
+  React.useEffect(() => {
+    const ids = people.map((p) => p.id)
+    if (ids.length < 2 || (ids.includes(left) && ids.includes(right))) return
+    const sorted = [...people].filter((p) => p.id !== "admin").sort((a, b) => a.readable.length - b.readable.length)
+    const first = me && me.id !== "admin" && ids.includes(me.id) ? me.id : sorted[0].id
+    setLeft(first)
+    setRight([...sorted].reverse().find((p) => p.id !== first)?.id ?? sorted[0].id)
+  }, [people, left, right, me])
+  React.useEffect(() => {
+    const first = status?.sample_questions[0]?.question
+    if (first) setQuestion((q) => q || first)
+  }, [status])
 
   const start = async () => {
     const q = question.trim()
@@ -73,11 +86,11 @@ export function ComparePage() {
                 ["Second person", right, setRight],
               ] as const
             ).map(([label, value, set]) => (
-              <Field key={label}>
+              <Field key={label} className="min-w-0">
                 <FieldLabel>{label}</FieldLabel>
                 <Select items={choices} value={value} onValueChange={(v) => v && set(v as string)}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
+                  <SelectTrigger className="w-full min-w-0" title={choices.find((c) => c.value === value)?.label}>
+                    <SelectValue className="min-w-0 truncate" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectGroup>
@@ -114,7 +127,13 @@ export function ComparePage() {
           </form>
           <div className="flex flex-wrap gap-1.5">
             {status?.sample_questions.map((s) => (
-              <Button key={s.question} variant="ghost" size="xs" onClick={() => setQuestion(s.question)} className="text-muted-foreground">
+              <Button
+                key={s.question}
+                variant="ghost"
+                size="xs"
+                onClick={() => setQuestion(s.question)}
+                className="h-auto max-w-full py-1 text-left whitespace-normal text-muted-foreground"
+              >
                 {s.question}
               </Button>
             ))}
@@ -126,11 +145,13 @@ export function ComparePage() {
           const turn = turns[side]
           const person = people.find((p) => p.id === (side === "left" ? left : right))
           return (
-            <Card key={side}>
+            <Card key={side} className="min-w-0">
               <CardHeader>
-                <CardTitle>{person?.name}</CardTitle>
-                <CardDescription>
-                  {person?.title} · reads {person?.readable.filter((d) => all.includes(d)).length} of {all.length} departments
+                <CardTitle className="[overflow-wrap:anywhere]">{person?.name}</CardTitle>
+                <CardDescription className="[overflow-wrap:anywhere]">
+                  {[person?.title, `reads ${person?.readable.filter((d) => all.includes(d)).length ?? 0} of ${count(all.length, "department")}`]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </CardDescription>
               </CardHeader>
               <CardContent>

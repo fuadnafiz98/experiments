@@ -1,5 +1,7 @@
 import * as React from "react"
 
+import { apiUrl, dataSet } from "@/lib/data-switch"
+
 /* ---------- types returned by the FastAPI backend ---------- */
 
 export type Status = {
@@ -114,7 +116,7 @@ export type Ontology = {
 
 /* ---------- who the interface acts as ---------- */
 
-const PERSON_KEY = "company-brain.person"
+const PERSON_KEY = dataSet === "demo" ? "company-brain.person" : `company-brain.person.${dataSet}`
 const personListeners = new Set<() => void>()
 let actingPerson = localStorage.getItem(PERSON_KEY) ?? "aisha.rahman"
 
@@ -152,7 +154,7 @@ export async function api<T>(path: string, init: RequestInit & { person?: string
     headers.set("content-type", "application/json")
     body = JSON.stringify(init.json)
   }
-  const response = await fetch(path, { ...init, headers, body })
+  const response = await fetch(apiUrl(path), { ...init, headers, body })
   if (!response.ok) {
     let message = response.statusText
     try {
@@ -175,7 +177,7 @@ export async function ask(
   onEvent: (event: AgentEvent) => void,
   signal?: AbortSignal
 ) {
-  const response = await fetch("/api/ask", {
+  const response = await fetch(apiUrl("/api/ask"), {
     method: "POST",
     headers: { "content-type": "application/json", "x-person": person },
     body: JSON.stringify({ question, history, session_id: sessionId }),
@@ -265,11 +267,31 @@ export function datasetTitle(datasets: Dataset[] | undefined, name: string) {
   return datasets?.find((d) => d.name === name)?.title ?? name.replace(/_/g, " ")
 }
 
+/* First letters of the first and last word, by grapheme so emoji and accents stay whole; suffixes like III are skipped. */
+const suffixes = new Set(["jr", "jr.", "sr", "sr.", "ii", "iii", "iv"])
 export function initials(name: string) {
-  return name
+  const first = (word: string) => {
+    const seg = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(word)[Symbol.iterator]().next()
+    return seg.done ? "" : seg.value.segment
+  }
+  const words = name
     .split(/\s+/)
-    .map((part) => part[0])
-    .join("")
-    .slice(0, 2)
-    .toUpperCase()
+    .filter((w) => w && !suffixes.has(w.toLowerCase()))
+    .filter((w) => /\p{L}/u.test(w))
+  if (words.length === 0) return "?"
+  const picked = words.length === 1 ? [words[0]] : [words[0], words[words.length - 1]]
+  return picked.map(first).join("").toUpperCase()
+}
+
+/* "1 document", "1,284 documents": counts with the right plural and a thousands separator. */
+export function count(n: number, one: string, many = `${one}s`) {
+  return `${n.toLocaleString()} ${n === 1 ? one : many}`
+}
+
+/* "quality_assurance_lead" → "Quality assurance lead", "sales_emea" → "Sales EMEA". */
+const acronyms = new Set(["qa", "ip", "hr", "it", "rd", "emea", "apac", "eu", "us", "uk", "ceo", "cfo", "cto"])
+export function roleLabel(role: string) {
+  const words = role.split(/[_\-\s]+/).filter(Boolean).map((w) => (acronyms.has(w.toLowerCase()) ? w.toUpperCase() : w))
+  const text = words.join(" ")
+  return text.charAt(0).toUpperCase() + text.slice(1)
 }

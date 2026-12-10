@@ -37,7 +37,16 @@ export function TimelinePage() {
     )
   }
 
-  const facts = (data?.facts ?? []).filter((f) => only === "all" || f.invalid_at || f.expired_at)
+  // Graphiti can extract the same fact from several episodes; show it once with a count.
+  const seen = new Map<string, { fact: Fact; times: number }>()
+  for (const f of data?.facts ?? []) {
+    const key = [f.fact, f.dataset, f.valid_at, f.invalid_at].join("|")
+    const hit = seen.get(key)
+    if (hit) hit.times += 1
+    else seen.set(key, { fact: f, times: 1 })
+  }
+  const repeats = new Map([...seen.values()].map((v) => [v.fact.id, v.times]))
+  const facts = [...seen.values()].map((v) => v.fact).filter((f) => only === "all" || f.invalid_at || f.expired_at)
   if (!query) facts.sort((a, b) => (a.valid_at ? (b.valid_at ? a.valid_at.localeCompare(b.valid_at) : -1) : b.valid_at ? 1 : 0))
   const groups = new Map<string, Fact[]>()
   for (const f of facts) {
@@ -45,7 +54,7 @@ export function TimelinePage() {
     if (!groups.has(key)) groups.set(key, [])
     groups.get(key)!.push(f)
   }
-  const ended = (data?.facts ?? []).filter((f) => f.invalid_at || f.expired_at).length
+  const ended = [...seen.values()].filter(({ fact: f }) => f.invalid_at || f.expired_at).length
 
   return (
     <Page
@@ -62,7 +71,7 @@ export function TimelinePage() {
             <EmptyDescription>The setup ran without Graphiti. Build the timeline from the sources page.</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <Button render={<Link href="/sources" />}>Go to sources</Button>
+            <Button nativeButton={false} render={<Link href="/sources" />}>Go to sources</Button>
           </EmptyContent>
         </Empty>
       ) : (
@@ -115,11 +124,11 @@ export function TimelinePage() {
           ) : (
             <Tabs defaultValue="facts">
               <TabsList>
-                <TabsTrigger value="facts">Facts · {data?.facts.length ?? 0}</TabsTrigger>
+                <TabsTrigger value="facts">Facts · {seen.size}</TabsTrigger>
                 <TabsTrigger value="episodes">Episodes · {data?.episodes.length ?? 0}</TabsTrigger>
               </TabsList>
               <TabsContent value="facts" className="flex flex-col gap-6 pt-4">
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <Button variant={only === "all" ? "secondary" : "ghost"} size="sm" onClick={() => setOnly("all")}>
                     All facts
                   </Button>
@@ -137,10 +146,19 @@ export function TimelinePage() {
                           <div key={f.id} className="flex flex-col gap-1.5 rounded-lg bg-panel p-3 text-sm sm:flex-row sm:items-start sm:gap-4">
                             <span className="w-24 shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{day(f.valid_at) || "no date"}</span>
                             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                              <p className={closed ? "text-muted-foreground" : ""}>{f.fact}</p>
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <Badge variant="outline">{datasetTitle(datasets, f.dataset)}</Badge>
-                                {f.relation && <Badge variant="outline" className="font-mono">{f.relation}</Badge>}
+                              <p className={closed ? "text-muted-foreground [overflow-wrap:anywhere]" : "[overflow-wrap:anywhere]"}>{f.fact}</p>
+                              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                <Badge variant="outline" className="max-w-full" title={datasetTitle(datasets, f.dataset)}>
+                                  <span className="truncate">{datasetTitle(datasets, f.dataset)}</span>
+                                </Badge>
+                                {f.relation && (
+                                  <Badge variant="outline" className="max-w-full font-mono" title={f.relation}>
+                                    <span className="truncate">{f.relation}</span>
+                                  </Badge>
+                                )}
+                                {(repeats.get(f.id) ?? 1) > 1 && (
+                                  <Badge variant="secondary">Found in {repeats.get(f.id)} episodes</Badge>
+                                )}
                                 {closed && (
                                   <Badge variant="secondary" className="bg-warning-muted">
                                     No longer true{f.invalid_at ? ` from ${day(f.invalid_at)}` : ""}
@@ -164,10 +182,12 @@ export function TimelinePage() {
                   </CardHeader>
                   <CardContent className="flex flex-col divide-y divide-border/60">
                     {data?.episodes.map((e) => (
-                      <div key={e.id} className="flex flex-wrap items-center gap-3 py-2 text-sm">
-                        <span className="w-24 font-mono text-xs text-muted-foreground tabular-nums">{day(e.valid_at)}</span>
-                        <span className="flex-1">{e.name}</span>
-                        <Badge variant="outline">{datasetTitle(datasets, e.dataset)}</Badge>
+                      <div key={e.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
+                        <span className="w-24 shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{day(e.valid_at)}</span>
+                        <span className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">{e.name}</span>
+                        <Badge variant="outline" className="max-w-full" title={datasetTitle(datasets, e.dataset)}>
+                          <span className="truncate">{datasetTitle(datasets, e.dataset)}</span>
+                        </Badge>
                       </div>
                     ))}
                   </CardContent>

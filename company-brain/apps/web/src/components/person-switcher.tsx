@@ -12,7 +12,7 @@ import {
 import { ChevronsUpDownIcon } from "@workspace/ui/components/icons"
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@workspace/ui/components/sidebar"
 
-import { initials, setActingPerson, useActingPerson } from "@/lib/api"
+import { count, initials, setActingPerson, useActingPerson } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
 
 /* The NavUser composition from the design system, used to choose who the brain answers for. */
@@ -32,7 +32,7 @@ export function PersonSwitcher() {
             </Avatar>
             <div className="grid flex-1 text-left text-sm leading-tight">
               <span className="truncate text-xs text-muted-foreground">Acting as</span>
-              <span className="truncate font-medium">{current.name}</span>
+              <span className="truncate font-medium" title={current.name}>{current.name}</span>
             </div>
             <ChevronsUpDownIcon className="ml-auto size-4" />
           </DropdownMenuTrigger>
@@ -45,9 +45,9 @@ export function PersonSwitcher() {
               {people.map((p) => (
                 <DropdownMenuRadioItem key={p.id} value={p.id}>
                   <div className="grid flex-1 leading-tight">
-                    <span className="truncate">{p.name}</span>
+                    <span className="truncate" title={p.name}>{p.name}</span>
                     <span className="truncate text-xs text-muted-foreground">
-                      {p.title} · {p.readable.length} {p.readable.length === 1 ? "dataset" : "datasets"}
+                      {[p.title, count(p.readable.length, "dataset")].filter(Boolean).join(" · ")}
                     </span>
                   </div>
                 </DropdownMenuRadioItem>

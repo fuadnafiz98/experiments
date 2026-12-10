@@ -12,7 +12,7 @@ import { Switch } from "@workspace/ui/components/switch"
 
 import { NeedsSetup, useReady } from "@/components/brain-ui"
 import { Page } from "@/components/site-header"
-import { datasetTitle, useApi, type GraphData, type GraphEdge, type GraphNode } from "@/lib/api"
+import { count, datasetTitle, useApi, type GraphData, type GraphEdge, type GraphNode } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
 
 type Point = { x: number; y: number; vx: number; vy: number }
@@ -285,8 +285,8 @@ export function GraphPage() {
         <div className="flex flex-col gap-4">
           <Card size="sm">
             <CardHeader>
-              <CardTitle>{data ? `${data.nodes.length} entities, ${data.edges.length} relations` : "Loading"}</CardTitle>
-              <CardDescription>{data ? `${data.shared_entities} entities appear in more than one department.` : ""}</CardDescription>
+              <CardTitle>{data ? `${count(data.nodes.length, "entity", "entities")}, ${count(data.edges.length, "relation")}` : "Loading"}</CardTitle>
+              <CardDescription>{data ? `${count(data.shared_entities, "entity", "entities")} ${data.shared_entities === 1 ? "appears" : "appear"} in more than one department.` : ""}</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
               <InputGroup>
@@ -323,9 +323,9 @@ export function GraphPage() {
           {node ? (
             <Card size="sm">
               <CardHeader>
-                <CardTitle>{node.label}</CardTitle>
+                <CardTitle className="[overflow-wrap:anywhere]">{node.label}</CardTitle>
                 <CardDescription>
-                  {node.type} · {node.degree} relations
+                  {node.type} · {count(node.degree, "relation")}
                 </CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col gap-3 text-sm">
@@ -367,8 +367,8 @@ export function GraphPage() {
               <CardContent className="flex flex-col gap-1 text-sm">
                 {topShared.map((n) => (
                   <button key={n.id} type="button" className="flex items-center justify-between gap-2 rounded-md px-2 py-1 text-left hover:bg-muted" onClick={() => setSelected(n.id)}>
-                    <span className="truncate">{n.label}</span>
-                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{n.datasets.length} departments</span>
+                    <span className="truncate" title={n.label}>{n.label}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{count(n.datasets.length, "department")}</span>
                   </button>
                 ))}
                 {topShared.length === 0 && <p className="text-muted-foreground">No shared entities in this selection.</p>}

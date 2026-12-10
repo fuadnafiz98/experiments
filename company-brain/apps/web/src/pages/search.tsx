@@ -15,7 +15,7 @@ import { Textarea } from "@workspace/ui/components/textarea"
 
 import { DatasetBadges, NeedsSetup, useReady } from "@/components/brain-ui"
 import { Page } from "@/components/site-header"
-import { api, datasetTitle, useApi, type SearchResult, type SearchType } from "@/lib/api"
+import { count, api, datasetTitle, useApi, type SearchResult, type SearchType } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
 
 type Block = { dataset_name?: string; dataset_id?: string; search_result?: unknown; [key: string]: unknown }
@@ -36,9 +36,9 @@ function ResultBlock({ block, index }: { block: Block; index: number }) {
   return (
     <CodeBlock>
       <CodeBlockHeader>
-        <CodeBlockTitle>{title}</CodeBlockTitle>
+        <CodeBlockTitle title={title}>{title}</CodeBlockTitle>
         <CodeBlockActions>
-          {Array.isArray(inner) && <span className="text-xs text-muted-foreground">{inner.length} items</span>}
+          {Array.isArray(inner) && <span className="shrink-0 text-xs text-muted-foreground">{count(inner.length, "item")}</span>}
           <CodeBlockCopyButton value={text ?? raw} />
         </CodeBlockActions>
       </CodeBlockHeader>
@@ -157,9 +157,12 @@ export function SearchPage() {
                       checked={chosen.includes(d.name)}
                       onCheckedChange={(on) => setChosen(on ? [...chosen, d.name] : chosen.filter((x) => x !== d.name))}
                     />
-                    <FieldLabel htmlFor={`search-${d.name}`} className={d.readable ? "font-normal" : "font-normal text-faint"}>
+                    <FieldLabel
+                      htmlFor={`search-${d.name}`}
+                      className={`min-w-0 [overflow-wrap:anywhere] ${d.readable ? "font-normal" : "font-normal text-faint"}`}
+                    >
                       {d.title}
-                      {!d.readable && <span className="text-xs">(no access)</span>}
+                      {!d.readable && <span className="shrink-0 text-xs"> (no access)</span>}
                     </FieldLabel>
                   </Field>
                 ))}
@@ -187,10 +190,12 @@ export function SearchPage() {
             <>
               <Card size="sm">
                 <CardHeader>
-                  <CardTitle>
+                  <CardTitle className="[overflow-wrap:anywhere]">
                     {types?.find((t) => t.id === result.search_type)?.label} · {(result.elapsed_ms / 1000).toFixed(1)}s
                   </CardTitle>
-                  <CardDescription>cognee.search(query_type=SearchType.{result.search_type}) as {me?.name}</CardDescription>
+                  <CardDescription className="[overflow-wrap:anywhere]">
+                    cognee.search(query_type=SearchType.{result.search_type}) as {me?.name}
+                  </CardDescription>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-2">
                   <DatasetBadges readable={result.searched} notReadable={result.denied} />

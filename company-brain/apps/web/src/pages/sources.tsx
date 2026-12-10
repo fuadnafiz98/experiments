@@ -31,7 +31,7 @@ import { toast } from "@workspace/ui/components/toast"
 import { JobProgress, NeedsSetup, useReady } from "@/components/brain-ui"
 import { DocumentSheet } from "@/components/document-sheet"
 import { Page } from "@/components/site-header"
-import { api, ApiError, useApi, useJob, type AccessMatrix, type Dataset, type DocumentInfo, type Job } from "@/lib/api"
+import { api, ApiError, count, roleLabel, useApi, useJob, type AccessMatrix, type Dataset, type DocumentInfo, type Job } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
 
 function size(bytes: number) {
@@ -44,27 +44,35 @@ function DatasetRow({ dataset, onOpen }: { dataset: Dataset; onOpen: (doc: strin
   const { data, error } = useApi<DocumentInfo[]>(open && dataset.readable ? `/api/datasets/${dataset.name}/documents` : null)
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="rounded-lg bg-panel">
-      <CollapsibleTrigger className="flex w-full flex-wrap items-center gap-3 p-3 text-left">
-        <ChevronDownIcon className={`size-4 shrink-0 text-muted-foreground transition-transform ${open ? "" : "-rotate-90"}`} />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <span className="flex items-center gap-2 font-medium">
-            {dataset.title}
-            {dataset.memory_of && <Badge variant="outline">Personal memory</Badge>}
-            {!dataset.readable && <Badge variant="outline" className="text-faint">No access</Badge>}
-          </span>
-          <span className="truncate text-sm text-muted-foreground">{dataset.description}</span>
-        </div>
-        <span className="text-sm text-muted-foreground tabular-nums">{dataset.documents ?? 0} documents</span>
-        <div className="flex flex-wrap gap-1">
-          {dataset.roles.map((r) => (
-            <Badge key={r} variant="secondary">
-              {r.replace(/_/g, " ")}
-            </Badge>
-          ))}
+      <CollapsibleTrigger className="flex w-full items-start gap-3 p-3 text-left">
+        <ChevronDownIcon className={`mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform ${open ? "" : "-rotate-90"}`} />
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <span className="flex min-w-0 flex-wrap items-center gap-2 font-medium">
+              <span className="[overflow-wrap:anywhere]">{dataset.title}</span>
+              {dataset.memory_of && <Badge variant="outline">Personal memory</Badge>}
+              {!dataset.readable && <Badge variant="outline" className="text-faint">No access</Badge>}
+            </span>
+            <span className="shrink-0 text-sm text-muted-foreground tabular-nums">{count(dataset.documents ?? 0, "document")}</span>
+          </div>
+          {dataset.description && (
+            <span className="line-clamp-2 text-sm text-muted-foreground" title={dataset.description}>
+              {dataset.description}
+            </span>
+          )}
+          {dataset.roles.length > 0 && (
+            <div className="flex min-w-0 flex-wrap gap-1">
+              {dataset.roles.map((r) => (
+                <Badge key={r} variant="secondary" className="max-w-full" title={roleLabel(r)}>
+                  <span className="truncate">{roleLabel(r)}</span>
+                </Badge>
+              ))}
+            </div>
+          )}
         </div>
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <div className="flex flex-col gap-3 px-3 pb-3 pl-10">
+        <div className="flex min-w-0 flex-col gap-3 px-3 pb-3 sm:pl-10">
           <dl className="grid gap-x-4 gap-y-1 text-xs sm:grid-cols-[auto_1fr]">
             <dt className="text-muted-foreground">Dataset id</dt>
             <dd className="font-mono break-all">{dataset.id}</dd>
@@ -88,9 +96,9 @@ function DatasetRow({ dataset, onOpen }: { dataset: Dataset; onOpen: (doc: strin
                   onClick={() => onOpen(d.name)}
                   className="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted"
                 >
-                  <FileIcon className="size-4 text-muted-foreground" />
-                  <span className="flex-1 truncate">{d.name}</span>
-                  <span className="text-xs text-muted-foreground tabular-nums">{size(d.size)}</span>
+                  <FileIcon className="size-4 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 flex-1 truncate" title={d.name}>{d.name}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{size(d.size)}</span>
                 </button>
               ))}
             </div>
@@ -135,7 +143,7 @@ function TargetFields({
                 onCheckedChange={(on) => onChange({ ...value, roles: on ? [...value.roles, r] : value.roles.filter((x) => x !== r) })}
               />
               <FieldLabel htmlFor={`target-role-${r}`} className="font-normal">
-                {r.replace(/_/g, " ")}
+                {roleLabel(r)}
               </FieldLabel>
             </Field>
           ))}
@@ -267,7 +275,7 @@ export function SourcesPage() {
             <JobProgress job={job} />
             {skipped.length > 0 && (
               <p className="text-xs text-muted-foreground">
-                Skipped {skipped.length} unsupported file(s): {skipped.slice(0, 8).join(", ")}
+                Skipped {count(skipped.length, "unsupported file")}: {skipped.slice(0, 8).join(", ")}
                 {skipped.length > 8 ? "…" : ""}
               </p>
             )}
@@ -286,9 +294,9 @@ export function SourcesPage() {
         <CardContent className="flex flex-col gap-6">
           <TargetFields value={target} onChange={setTarget} roles={roles} />
           <Tabs defaultValue="upload">
-            <TabsList>
+            <TabsList className="h-auto max-w-full flex-wrap">
               <TabsTrigger value="upload">Upload from this browser</TabsTrigger>
-              <TabsTrigger value="path">Import a folder on the server</TabsTrigger>
+              <TabsTrigger value="path">Import a server folder</TabsTrigger>
             </TabsList>
             <TabsContent value="upload" className="flex flex-col gap-3 pt-3">
               <input ref={fileInput} type="file" multiple hidden onChange={(e) => setFiles([...(e.target.files ?? [])])} />
@@ -311,7 +319,7 @@ export function SourcesPage() {
                 </Button>
                 {files.length > 0 && (
                   <span className="self-center text-sm text-muted-foreground">
-                    {files.length} file(s), {size(files.reduce((n, f) => n + f.size, 0))}
+                    {count(files.length, "file")}, {size(files.reduce((n, f) => n + f.size, 0))}
                   </span>
                 )}
               </div>

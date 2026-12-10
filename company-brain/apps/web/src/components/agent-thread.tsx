@@ -28,7 +28,7 @@ import {
 } from "@workspace/ui/components/trace"
 
 import { CitedText, DatasetBadges, SourceCard, WithheldNotice } from "@/components/brain-ui"
-import { api, ask, datasetTitle, type AgentEvent, type Source, type Withheld } from "@/lib/api"
+import { api, ask, count, datasetTitle, type AgentEvent, type Source, type Withheld } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
 
 export type Step = {
@@ -136,21 +136,53 @@ const toolIcons: Record<string, React.ReactNode> = {
   read_document: <FileIcon />,
 }
 
-function stepDescription(step: Step, datasets: ReturnType<typeof useBrain>["datasets"]) {
+/* A short, scannable summary of a finished step. The query and full detail go in the expanded step. */
+function stepDescription(step: Step) {
   const d = step.detail ?? {}
   const parts: string[] = []
-  if (Array.isArray(d.datasets)) parts.push(`${d.datasets.length} datasets`)
-  if (typeof d.passages === "number") parts.push(`${d.passages} passages`)
-  if (typeof d.graph_blocks === "number") parts.push(`${d.graph_blocks} graph contexts`)
-  if (typeof d.facts === "number") parts.push(`${d.facts} facts`)
-  if (typeof d.document === "string") parts.push(`${datasetTitle(datasets, String(d.dataset))} / ${d.document}`)
+  if (Array.isArray(d.datasets)) parts.push(count(d.datasets.length, "department"))
+  if (typeof d.passages === "number") parts.push(count(d.passages, "passage"))
+  if (typeof d.facts === "number") parts.push(count(d.facts, "fact"))
   if (typeof d.elapsed_ms === "number") parts.push(`${(Number(d.elapsed_ms) / 1000).toFixed(1)}s`)
   return parts.join(" · ")
 }
 
+/* What the step looked for and where: the query, the departments, the document it opened. */
+function StepDetail({ step }: { step: Step }) {
+  const { datasets } = useBrain()
+  const d = step.detail ?? {}
+  const query = typeof step.args.query === "string" ? step.args.query : ""
+  const searched = Array.isArray(d.datasets) ? (d.datasets as string[]) : []
+  return (
+    <div className="flex min-w-0 flex-col gap-2 text-sm">
+      {query && (
+        <p className="[overflow-wrap:anywhere]">
+          <span className="text-muted-foreground">Query: </span>“{query}”
+        </p>
+      )}
+      {typeof d.document === "string" && (
+        <p className="[overflow-wrap:anywhere]">
+          <span className="text-muted-foreground">Document: </span>
+          {datasetTitle(datasets, String(d.dataset))} / {d.document}
+        </p>
+      )}
+      {searched.length > 0 && <DatasetBadges readable={searched} />}
+      {typeof d.graph_blocks === "number" && d.graph_blocks > 0 && (
+        <p className="text-muted-foreground">{count(d.graph_blocks, "graph context")} from the knowledge graph</p>
+      )}
+      {step.preview && (
+        <pre className="max-h-64 overflow-y-auto rounded-md bg-panel p-2 font-mono text-xs/5 whitespace-pre-wrap [overflow-wrap:anywhere]">
+          {step.preview}
+        </pre>
+      )}
+    </div>
+  )
+}
+
+/* Top-aligned so it stays beside the start of a long reply rather than its end. */
 export function AssistantAvatar() {
   return (
-    <MessageAvatar className="size-8 text-muted-foreground">
+    <MessageAvatar className="size-8 self-start text-muted-foreground group-has-data-[slot=message-footer]/message:translate-y-0">
       <BotIcon className="size-4" aria-hidden="true" />
     </MessageAvatar>
   )
@@ -170,16 +202,15 @@ export function AgentReply({
   compact?: boolean
   onRate?: (rating: number) => void
 }) {
-  const { datasets } = useBrain()
   const thinking = !turn.done && !turn.answer
   return (
     <Message>
-      <AssistantAvatar />
-      <MessageContent className="w-full max-w-none gap-3">
+      {!compact && <AssistantAvatar />}
+      <MessageContent className="w-full max-w-none min-w-0 gap-3">
         {(turn.readable.length > 0 || turn.notReadable.length > 0) && (
           <div className="flex flex-col gap-1.5">
             <span className="text-xs text-muted-foreground">Searching as this person can read</span>
-            <DatasetBadges readable={turn.readable} notReadable={turn.notReadable} />
+            <DatasetBadges readable={turn.readable} notReadable={turn.notReadable} collapseNotReadable={compact} />
           </div>
         )}
         <Trace>
@@ -188,15 +219,14 @@ export function AgentReply({
               <TraceCollapsibleTrigger>
                 <TraceLine status={step.status === "running" ? "running" : undefined}>
                   <TraceIcon>{step.status === "running" ? <Spinner /> : toolIcons[step.tool] ?? <CircleCheckIcon />}</TraceIcon>
-                  <TraceTitle>
-                    {toolLabels[step.tool] ?? step.tool}
-                    {typeof step.args.query === "string" && step.args.query ? `: “${step.args.query}”` : ""}
-                  </TraceTitle>
-                  <TraceDescription>{stepDescription(step, datasets)}</TraceDescription>
+                  <TraceTitle className="shrink-0">{toolLabels[step.tool] ?? step.tool}</TraceTitle>
+                  <TraceDescription className="min-w-0 shrink truncate" title={stepDescription(step)}>
+                    {stepDescription(step)}
+                  </TraceDescription>
                 </TraceLine>
               </TraceCollapsibleTrigger>
               <TraceCollapsibleContent>
-                <pre className="max-h-64 overflow-y-auto font-mono text-xs/5 whitespace-pre-wrap">{step.preview}</pre>
+                <StepDetail step={step} />
               </TraceCollapsibleContent>
             </TraceCollapsible>
           ))}
@@ -213,7 +243,7 @@ export function AgentReply({
               <TraceIcon>
                 <TriangleAlertIcon />
               </TraceIcon>
-              <TraceTitle>{turn.error}</TraceTitle>
+              <TraceTitle className="whitespace-normal" title={turn.error}>{turn.error}</TraceTitle>
             </TraceLine>
           )}
         </Trace>
@@ -262,7 +292,7 @@ function SourceList({ turn, compact, onOpenSource }: { turn: Turn; compact?: boo
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span>
-          Cites {cited.length} of {turn.sources.length} sources read from {departments} {departments === 1 ? "department" : "departments"}
+          Cites {cited.length} of {count(turn.sources.length, "source")} read from {count(departments, "department")}
         </span>
         {cited.length > 0 && cited.length < turn.sources.length && (
           <Button variant="ghost" size="xs" onClick={() => setAll((a) => !a)}>

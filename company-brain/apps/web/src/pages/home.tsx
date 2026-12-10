@@ -12,7 +12,7 @@ import { toast } from "@workspace/ui/components/toast"
 
 import { DatasetBadges, JobProgress } from "@/components/brain-ui"
 import { Page } from "@/components/site-header"
-import { api, datasetTitle, setActingPerson, useJob, type Job } from "@/lib/api"
+import { api, count, datasetTitle, roleLabel, setActingPerson, useJob, type Job } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
 import { explore, manage } from "@/lib/nav"
 import { Link, navigate } from "@/lib/router"
@@ -60,6 +60,9 @@ export function HomePage() {
 
   const ollama = status?.ollama
   const ready = !!status?.ready && status.ingested
+  const departmentCount = datasets.filter((d) => !d.memory_of).length
+  // Tour cards name people from the sample company; show only those whose person exists in this brain.
+  const tourItems = tour.filter((item) => !ready || people.some((p) => p.id === item.person))
   const modelsReady = !!ollama?.reachable && ollama.chat_model_ready && ollama.embedding_model_ready
 
   return (
@@ -67,13 +70,15 @@ export function HomePage() {
       title="A company brain that runs on your machine"
       description={
         <>
-          Northvale Materials is a fictional specialty alloys and coatings maker. Its documents from nine departments are
+          {status?.ingested && status.tenant
+            ? `Documents from ${count(departmentCount, "department")} of ${status.tenant} are`
+            : "Company documents, one folder per department, are"}{" "}
           turned into a knowledge graph with cognee, stored in LanceDB, put on a timeline with Graphiti and answered by an
           agent on a local Ollama model. Every answer only uses what the person asking may read.
         </>
       }
     >
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-4">
         <StatusCard
           title="Local models"
           ok={modelsReady}
@@ -92,7 +97,11 @@ export function HomePage() {
           ok={ready}
           lines={
             ready
-              ? [`${status?.documents} documents in ${status?.datasets} datasets`, `${status?.people} people in ${status?.tenant}`, `${status?.timeline.facts} timeline facts`]
+              ? [
+                  `${count(status?.documents ?? 0, "document")} in ${count(status?.datasets ?? 0, "dataset")}`,
+                  `${count(status?.people ?? 0, "person", "people")} in ${status?.tenant}`,
+                  count(status?.timeline.facts ?? 0, "timeline fact"),
+                ]
               : ["Nothing loaded yet"]
           }
         />
@@ -119,7 +128,7 @@ export function HomePage() {
           <CardHeader>
             <CardTitle>Load the sample company</CardTitle>
             <CardDescription>
-              Creates the tenant, roles and people in cognee, adds 29 documents, builds the graphs and the timeline. With an
+              Creates the tenant, roles and people in cognee, adds every document in the corpus folder, builds the graphs and the timeline. With an
               8B model on a laptop GPU this takes about 10 to 30 minutes. You can leave this page open and watch the steps.
             </CardDescription>
           </CardHeader>
@@ -144,7 +153,7 @@ export function HomePage() {
 
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-semibold text-title">How it works</h2>
-        <ol className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <ol className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-3">
           {pipeline.map((step, i) => (
             <li key={step.title} className="flex flex-col gap-2 rounded-xl bg-panel p-4">
               <div className="flex items-center gap-2">
@@ -160,10 +169,11 @@ export function HomePage() {
         </ol>
       </section>
 
+      {tourItems.length > 0 && (
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-semibold text-title">Try it</h2>
         <div className="grid gap-3 sm:grid-cols-2">
-          {tour.map((item) => {
+          {tourItems.map((item) => {
             const person = people.find((p) => p.id === item.person)
             return (
               <Card key={item.title} size="sm">
@@ -172,7 +182,7 @@ export function HomePage() {
                   <CardDescription>{item.text}</CardDescription>
                 </CardHeader>
                 <CardFooter className="justify-between gap-2">
-                  <span className="text-xs text-muted-foreground">{person ? `As ${person.name}` : ""}</span>
+                  <span className="min-w-0 truncate text-xs text-muted-foreground" title={person?.name}>{person ? `As ${person.name}` : ""}</span>
                   <Button
                     size="sm"
                     variant="secondary"
@@ -191,6 +201,7 @@ export function HomePage() {
           })}
         </div>
       </section>
+      )}
 
       {ready && status && status.sample_questions.length > 0 && (
         <section className="flex flex-col gap-3">
@@ -202,7 +213,7 @@ export function HomePage() {
                 href={`/ask?q=${encodeURIComponent(q.question)}`}
                 className="flex flex-col gap-2 rounded-lg bg-panel p-3 transition-colors hover:bg-chip"
               >
-                <span className="font-medium">{q.question}</span>
+                <span className="font-medium [overflow-wrap:anywhere]">{q.question}</span>
                 <DatasetBadges readable={q.needs} />
               </Link>
             ))}
@@ -231,21 +242,27 @@ export function HomePage() {
                 .filter((p) => p.id !== "admin")
                 .map((p) => (
                   <TableRow key={p.id}>
-                    <TableCell>
+                    <TableCell className="min-w-40 whitespace-normal">
                       <div className="flex flex-col">
-                        <span className="font-medium">{p.name}</span>
-                        <span className="text-xs text-muted-foreground">{p.title}</span>
+                        <span className="font-medium [overflow-wrap:anywhere]">{p.name}</span>
+                        {p.title && <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{p.title}</span>}
                       </div>
                     </TableCell>
-                    <TableCell>
-                      {p.roles.map((r) => (
-                        <Badge key={r} variant="outline">
-                          {r.replace(/_/g, " ")}
-                        </Badge>
-                      ))}
+                    <TableCell className="whitespace-normal">
+                      {p.roles.length ? (
+                        <div className="flex max-w-56 flex-wrap gap-1">
+                          {p.roles.map((r) => (
+                            <Badge key={r} variant="outline" className="max-w-full" title={roleLabel(r)}>
+                              <span className="truncate">{roleLabel(r)}</span>
+                            </Badge>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-xs text-faint">No roles</span>
+                      )}
                     </TableCell>
-                    <TableCell className="max-w-md text-muted-foreground">
-                      {p.readable.map((d) => datasetTitle(datasets, d)).join(", ")}
+                    <TableCell className="max-w-md min-w-48 whitespace-normal text-muted-foreground">
+                      {p.readable.length ? p.readable.map((d) => datasetTitle(datasets, d)).join(", ") : "Nothing"}
                     </TableCell>
                     <TableCell className="text-right">
                       <Button
@@ -256,7 +273,7 @@ export function HomePage() {
                           navigate("/ask")
                         }}
                       >
-                        Ask as {p.name.split(" ")[0]}
+                        Ask as this person
                       </Button>
                     </TableCell>
                   </TableRow>
@@ -280,7 +297,7 @@ export function HomePage() {
           {Object.entries(status.versions)
             .map(([k, v]) => `${k} ${v}`)
             .join(" · ")}{" "}
-          · data in {status.stores.data_dir}
+          · data in <span className="[overflow-wrap:anywhere]">{status.stores.data_dir}</span>
         </p>
       )}
     </Page>
@@ -291,11 +308,11 @@ function StatusCard({ title, ok, lines }: { title: string; ok: boolean; lines: s
   return (
     <div className="flex flex-col gap-2 rounded-xl bg-panel p-4">
       <div className="flex items-center gap-2">
-        {ok ? <CircleCheckIcon className="size-4 text-success" /> : <CircleAlertIcon className="size-4 text-warning" />}
+        {ok ? <CircleCheckIcon className="size-4 shrink-0 text-success" /> : <CircleAlertIcon className="size-4 shrink-0 text-warning" />}
         <span className="font-medium">{title}</span>
       </div>
       {lines.map((line) => (
-        <span key={line} className="text-sm text-muted-foreground">
+        <span key={line} className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
           {line}
         </span>
       ))}

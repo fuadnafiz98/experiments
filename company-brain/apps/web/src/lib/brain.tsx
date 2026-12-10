@@ -1,6 +1,6 @@
 import * as React from "react"
 
-import { api, useActingPerson, type Dataset, type Person, type Status } from "@/lib/api"
+import { api, setActingPerson, useActingPerson, type Dataset, type Person, type Status } from "@/lib/api"
 
 type BrainState = {
   status?: Status
@@ -47,6 +47,11 @@ export function BrainProvider({ children }: { children: React.ReactNode }) {
       window.clearInterval(timer)
     }
   }, [person, tick])
+
+  // The stored person may not exist in this brain (after a reset, or another corpus): act as the first person.
+  React.useEffect(() => {
+    if (people.length && !people.some((p) => p.id === person)) setActingPerson((people.find((p) => p.id !== "admin") ?? people[0]).id)
+  }, [people, person])
 
   const refresh = React.useCallback(() => setTick((t) => t + 1), [])
   const me = people.find((p) => p.id === person)

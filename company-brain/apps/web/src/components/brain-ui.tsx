@@ -26,38 +26,55 @@ import {
 } from "@workspace/ui/components/trace"
 import { cn } from "@workspace/ui/lib/utils"
 
-import { datasetTitle, type Job, type Source } from "@/lib/api"
+import { count, datasetTitle, type Job, type Source } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
 import { Link } from "@/lib/router"
 
-/* Datasets as badges: the ones the person can read are filled, the rest are outlined and struck through. */
+/*
+  Datasets as badges: the ones the person can read are filled, the rest are outlined and struck through.
+  Long titles truncate inside the badge and keep the full title on hover. With collapseNotReadable,
+  the unreadable ones become one "N not searched" badge, for narrow columns.
+*/
 export function DatasetBadges({
   readable,
   notReadable = [],
+  collapseNotReadable,
   className,
 }: {
   readable: string[]
   notReadable?: string[]
+  collapseNotReadable?: boolean
   className?: string
 }) {
   const { datasets } = useBrain()
+  const hidden = notReadable.map((d) => datasetTitle(datasets, d))
   return (
-    <div className={cn("flex flex-wrap gap-1.5", className)}>
+    <div className={cn("flex min-w-0 flex-wrap gap-1.5", className)}>
       {readable.map((d) => (
-        <Badge key={d} variant="secondary">
-          <CircleCheckIcon data-icon="inline-start" className="text-success" />
-          {datasetTitle(datasets, d)}
+        <Badge key={d} variant="secondary" className="max-w-full" title={datasetTitle(datasets, d)}>
+          <CircleCheckIcon data-icon="inline-start" className="shrink-0 text-success" />
+          <span className="truncate">{datasetTitle(datasets, d)}</span>
         </Badge>
       ))}
-      {notReadable.map((d) => (
-        <Tooltip key={d}>
-          <TooltipTrigger render={<Badge variant="outline" className="text-faint line-through decoration-faint/60" />}>
+      {collapseNotReadable && hidden.length > 0 ? (
+        <Tooltip>
+          <TooltipTrigger render={<Badge variant="outline" className="text-faint" />}>
             <CircleXIcon data-icon="inline-start" />
-            {datasetTitle(datasets, d)}
+            {count(hidden.length, "department")} not searched
           </TooltipTrigger>
-          <TooltipContent>No read permission. cognee does not search this dataset.</TooltipContent>
+          <TooltipContent className="max-w-80">No read permission: {hidden.join(", ")}</TooltipContent>
         </Tooltip>
-      ))}
+      ) : (
+        notReadable.map((d, i) => (
+          <Tooltip key={d}>
+            <TooltipTrigger render={<Badge variant="outline" className="max-w-full text-faint line-through decoration-faint/60" />}>
+              <CircleXIcon data-icon="inline-start" className="shrink-0" />
+              <span className="truncate">{hidden[i]}</span>
+            </TooltipTrigger>
+            <TooltipContent className="max-w-80">{hidden[i]}: no read permission. cognee does not search this dataset.</TooltipContent>
+          </Tooltip>
+        ))
+      )}
     </div>
   )
 }
@@ -96,7 +113,7 @@ export function JobProgress({ job }: { job: Job }) {
                 <HistoryIcon />
               </TraceIcon>
               <TraceTitle>{job.status === "failed" ? "Job failed. Show the log" : "Show the log"}</TraceTitle>
-              <TraceDescription>{job.log.length} lines</TraceDescription>
+              <TraceDescription>{count(job.log.length, "line")}</TraceDescription>
             </TraceLine>
           </TraceCollapsibleTrigger>
           <TraceCollapsibleContent>
@@ -142,7 +159,7 @@ export function NeedsSetup() {
         <EmptyDescription>Load the sample company from the home page to build the brain.</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
-        <Button render={<Link href="/" />}>Go to setup</Button>
+        <Button nativeButton={false} render={<Link href="/" />}>Go to setup</Button>
       </EmptyContent>
     </Empty>
   )
@@ -158,33 +175,45 @@ export function SourceCard({ source, onOpen }: { source: Source; onOpen?: (s: So
   const { datasets } = useBrain()
   const isTimeline = source.kind === "timeline"
   return (
-    <div id={`source-${source.n}`} className="flex flex-col gap-1.5 rounded-lg bg-panel p-3 text-sm">
-      <div className="flex flex-wrap items-center gap-2">
+    <div id={`source-${source.n}`} className="flex min-w-0 flex-col gap-1.5 rounded-lg bg-panel p-3 text-sm ring-1 ring-foreground/10">
+      <div className="flex min-w-0 items-center gap-2">
         <Badge variant="outline" className="tabular-nums">
           {source.n}
         </Badge>
-        <span className="font-medium">{datasetTitle(datasets, source.dataset)}</span>
-        <span className="text-muted-foreground">·</span>
-        {isTimeline ? (
-          <span className="flex items-center gap-1 text-muted-foreground">
-            <HistoryIcon className="size-3.5" /> Timeline fact
-            {source.valid_at ? ` from ${source.valid_at.slice(0, 10)}` : ""}
-            {source.invalid_at ? ` until ${source.invalid_at.slice(0, 10)}` : ""}
-          </span>
-        ) : (
-          <button
-            type="button"
-            className="flex items-center gap-1 text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-            onClick={() => onOpen?.(source)}
-          >
-            <FileIcon className="size-3.5" />
-            {source.document || "document"}
-          </button>
-        )}
+        <span className="min-w-0 truncate font-medium" title={datasetTitle(datasets, source.dataset)}>
+          {datasetTitle(datasets, source.dataset)}
+        </span>
       </div>
-      <p className="line-clamp-4 text-muted-foreground">{source.text}</p>
+      {isTimeline ? (
+        <span className="flex items-center gap-1.5 text-muted-foreground">
+          <HistoryIcon className="size-3.5 shrink-0" /> Timeline fact
+          {source.valid_at ? ` from ${source.valid_at.slice(0, 10)}` : ""}
+          {source.invalid_at ? ` until ${source.invalid_at.slice(0, 10)}` : ""}
+        </span>
+      ) : (
+        <button
+          type="button"
+          title={source.document || undefined}
+          className="flex min-w-0 items-start gap-1.5 text-left text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+          onClick={() => onOpen?.(source)}
+        >
+          <FileIcon className="mt-0.5 size-3.5 shrink-0" />
+          <span className="line-clamp-2 [overflow-wrap:anywhere]">{source.document || "Document"}</span>
+        </button>
+      )}
+      <p className="line-clamp-4 text-muted-foreground [overflow-wrap:anywhere]">{plainExcerpt(source.text)}</p>
     </div>
   )
+}
+
+/* Passages are raw document text; drop Markdown heading and emphasis marks so the preview reads as prose. */
+function plainExcerpt(text: string) {
+  return text
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/\*\*|__/g, "")
+    .replace(/^\s*[-*]\s+/gm, "")
+    .replace(/\s+/g, " ")
+    .trim()
 }
 
 /* Renders answer text with [n] citations as links to the source cards. */

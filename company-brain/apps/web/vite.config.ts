@@ -14,6 +14,11 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    proxy: { "/api": { target: api, changeOrigin: true } },
+    proxy: {
+      "/api": { target: api, changeOrigin: true },
+      // Development-only backends for stress-testing the UI (see the README).
+      "/__worst/api": { target: process.env.BRAIN_WORST_API_URL ?? "http://localhost:8001", changeOrigin: true, rewrite: (p) => p.replace(/^\/__worst/, "") },
+      "/__empty/api": { target: process.env.BRAIN_EMPTY_API_URL ?? "http://localhost:8002", changeOrigin: true, rewrite: (p) => p.replace(/^\/__empty/, "") },
+    },
   },
 })

@@ -1,0 +1,50 @@
+# Worst-case fixture for UI stress tests (break-ui). Every value is something a real
+# company could produce: long and short names, diacritics, CJK and RTL scripts, emoji,
+# unbreakable emails and file names, missing titles, a person who can read nothing,
+# a dataset with one document and many departments. Load it with
+# BRAIN_CORPUS_DIR=fixtures/worst-case (see README, "Stress-test the interface").
+tenant: Northwind Industries Holdings — Advanced Materials & Surface Engineering Division (EMEA)
+
+datasets:
+  company_wide: { title: Company-wide, description: "" }
+  qa: { title: QA, description: Nonconformance reports }
+  regulatory_affairs: { title: "Regulatory affairs, export control and customs classification (EMEA & APAC)", description: "Dual-use export licences, ECCN classification, REACH and RoHS declarations, customs rulings and correspondence with the Bundesamt für Wirtschaft und Ausfuhrkontrolle for every alloy and coating we ship outside the EU" }
+  werkstoffpruefung: { title: Werkstoffprüfungsberichtsarchiv, description: Prüfberichte und Zugversuche }
+  sales_emea: { title: Sales EMEA, description: Key accounts in Europe, Middle East and Africa }
+  sales_apac: { title: Sales APAC, description: Key accounts in Asia-Pacific }
+  sales_americas: { title: Sales Americas, description: Key accounts in North and South America }
+  finance: { title: Finance, description: Cost of quality }
+  board: { title: Board, description: One memo }
+  legal: { title: "Legal & IP <confidential>", description: "Patents, **privileged** contract terms & NDAs" }
+  people_operations: { title: People operations, description: Handbook }
+
+roles:
+  executive: [company_wide, qa, regulatory_affairs, werkstoffpruefung, sales_emea, sales_apac, sales_americas, finance, board, legal, people_operations]
+  quality_assurance_and_regulatory_compliance_lead: [company_wide, qa, regulatory_affairs, werkstoffpruefung, legal]
+  qa: [company_wide, qa, werkstoffpruefung]
+  sales_emea: [company_wide, sales_emea]
+  sales_apac: [company_wide, sales_apac]
+  sales_americas: [company_wide, sales_americas]
+  intern: [company_wide]
+  no_access: []
+
+people:
+  - { name: Aleksandra Wiśniewska-Kowalczyk, email: aleksandra.wisniewska-kowalczyk@northwind-industries-holdings.example.com, title: "Senior Director, Quality Assurance and Regulatory Compliance, Advanced Materials (EMEA & APAC)", roles: [quality_assurance_and_regulatory_compliance_lead, sales_emea] }
+  - { name: Bartholomew Fitzgerald, email: bartholomew.fitzgerald@northwind-industries-holdings.example.com, title: Chief Executive Officer, roles: [executive] }
+  - { name: Jo, email: jo@nw.example.com, title: "", roles: [intern] }
+  - { name: Christopher Alexander Montgomery III, email: christopher.montgomery@northwind-industries-holdings.example.com, title: Head of Sales Americas, roles: [sales_americas] }
+  - { name: Đặng Thị Ngọc Hân, email: dang.ngoc.han@northwind-industries-holdings.example.com, title: Kỹ sư chất lượng, roles: [qa] }
+  - { name: 王秀英, email: wang.xiuying@northwind-industries-holdings.example.com, title: 亚太区销售经理, roles: [sales_apac] }
+  - { name: نور الهدى عبد الرحمن, email: nour.abdelrahman@northwind-industries-holdings.example.com, title: مستشارة قانونية, roles: [quality_assurance_and_regulatory_compliance_lead] }
+  - { name: Seán O'Brien-Ó Súilleabháin, email: sean.obrien@northwind-industries-holdings.example.com, title: Werkstoffprüfungsingenieur, roles: [qa, sales_emea, sales_apac, sales_americas] }
+  - { name: dana, email: dana@nw.example.com, title: contractor, roles: [intern] }
+  - { name: 👩🏽‍💻 Priya, email: priya+builds@northwind-industries-holdings.example.com, title: Platform engineer, roles: [intern] }
+  - { name: Konstantin Oberhauser-Wettstein, email: konstantin.oberhauser-wettstein@northwind-industries-holdings.example.com, title: New starter, waiting for access, roles: [no_access] }
+
+sample_questions:
+  - question: Why did the NV-7A plate fail?
+    needs: [qa]
+  - question: Which export licences, customs rulings and REACH declarations apply to the yttria-stabilised zirconia powder we ship from Linz to customers in Singapore, Japan and the United States, and what changed between the 2025 and 2026 rulings?
+    needs: [regulatory_affairs, sales_apac, sales_americas]
+  - question: Was kostet uns die Charge Q-2291?
+    needs: [finance, werkstoffpruefung]

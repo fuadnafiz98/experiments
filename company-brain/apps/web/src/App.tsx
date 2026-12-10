@@ -3,6 +3,7 @@ import * as React from "react"
 import { SidebarInset, SidebarProvider } from "@workspace/ui/components/sidebar"
 
 import { AppSidebar } from "@/components/app-sidebar"
+import { DataSwitch } from "@/components/data-switch"
 import { useTheme } from "@/components/theme-provider"
 import { useLocation } from "@/lib/router"
 import { AccessPage } from "@/pages/access"
@@ -41,6 +42,7 @@ export function App() {
           <Current />
         </div>
       </SidebarInset>
+      {import.meta.env.DEV && <DataSwitch />}
     </SidebarProvider>
   )
 }

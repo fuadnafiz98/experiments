@@ -248,14 +248,26 @@ def cited_answer(question: str, tool_text: str, k: int = 4) -> str | None:
     q = set(tokens(question))
     scored = []
     for n, body in zip(blocks[1::2], blocks[2::2]):
-        for i, sent in enumerate(sentences(body.split("\n", 1)[-1])):
-            if NOISE.search(sent) or len(sent) < 25:
+        # Graph facts follow the last passage; they are not part of it, so they cannot cite it.
+        body = re.split(r"\n\s*\nGraph facts from", body)[0]
+        text = "\n".join(l for l in body.split("\n")[1:] if not l.lstrip().startswith(("#", "|")))
+        for i, sent in enumerate(sentences(text)):
+            if NOISE.search(sent) or len(sent) < 25 or "-->" in sent or sent.lstrip().startswith(("#", "|")):
                 continue
             t = set(tokens(sent))
             score = len(q & t) / (1 + math.log(1 + len(t)))
             if score > 0:
-                scored.append((score, int(n), i, sent.rstrip(".")))
-    best = sorted(scored, reverse=True)[:k]
+                scored.append((score, int(n), i, sent.strip().rstrip(".")))
+    best, seen, per_source = [], set(), {}
+    for item in sorted(scored, key=lambda x: (-x[0], x[1], x[2])):
+        norm = " ".join(tokens(item[3]))
+        if norm in seen or per_source.get(item[1], 0) >= 2:
+            continue
+        seen.add(norm)
+        per_source[item[1]] = per_source.get(item[1], 0) + 1
+        best.append(item)
+        if len(best) == k:
+            break
     if not best:
         return None
     return " ".join(f"{s}. [{n}]" for _, n, _, s in sorted(best, key=lambda x: (x[1], x[2])))

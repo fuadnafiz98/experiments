@@ -12,11 +12,17 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@workspace/ui/component
 
 import { NeedsSetup, useReady } from "@/components/brain-ui"
 import { Page } from "@/components/site-header"
-import { api, datasetTitle, setActingPerson, useApi, type AccessMatrix, type AuditEntry } from "@/lib/api"
+import { roleLabel, api, datasetTitle, setActingPerson, useApi, type AccessMatrix, type AuditEntry } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
 import { navigate } from "@/lib/router"
 
-const label = (s: string) => s.replace(/_/g, " ")
+const label = roleLabel
+
+const timeFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+const when = (iso: string) => {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? iso : timeFormat.format(d)
+}
 
 const actions: Record<string, string> = {
   ask: "Asked the agent",
@@ -106,16 +112,19 @@ export function AccessPage() {
               <CardDescription>
                 A tick shows read access and where it comes from. Tick an empty cell to give that person a direct grant; untick a
                 direct grant to remove it. Access that comes from a role is changed on the Roles tab.
+                {datasets.length > 6 && ` Scroll sideways to see all ${datasets.length} departments.`}
               </CardDescription>
             </CardHeader>
             <CardContent className="overflow-x-auto">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="min-w-48">Person</TableHead>
+                    <TableHead className="sticky left-0 z-10 min-w-48 bg-card">Person</TableHead>
                     {datasets.map((d) => (
-                      <TableHead key={d.name} className="min-w-24 text-center text-xs whitespace-normal">
-                        {d.title}
+                      <TableHead key={d.name} className="h-auto min-w-24 py-2 align-bottom text-xs whitespace-normal">
+                        <span className="mx-auto line-clamp-3 max-w-28 text-center [overflow-wrap:anywhere]" title={d.title}>
+                          {d.title}
+                        </span>
                       </TableHead>
                     ))}
                     <TableHead />
@@ -126,10 +135,12 @@ export function AccessPage() {
                     const person = people.find((p) => p.id === row.person)
                     return (
                       <TableRow key={row.person}>
-                        <TableCell>
+                        <TableCell className="sticky left-0 z-10 max-w-56 bg-card whitespace-normal">
                           <div className="flex flex-col">
-                            <span className="font-medium">{person?.name ?? row.person}</span>
-                            <span className="text-xs text-muted-foreground">{person?.roles.map(label).join(", ")}</span>
+                            <span className="font-medium [overflow-wrap:anywhere]">{person?.name ?? row.person}</span>
+                            <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                              {person?.roles.length ? person.roles.map(label).join(", ") : "No roles"}
+                            </span>
                           </div>
                         </TableCell>
                         {datasets.map((d) => {
@@ -196,10 +207,12 @@ export function AccessPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="min-w-40">Role</TableHead>
+                    <TableHead className="sticky left-0 z-10 min-w-40 bg-card">Role</TableHead>
                     {datasets.map((d) => (
-                      <TableHead key={d.name} className="min-w-24 text-center text-xs whitespace-normal">
-                        {d.title}
+                      <TableHead key={d.name} className="h-auto min-w-24 py-2 align-bottom text-xs whitespace-normal">
+                        <span className="mx-auto line-clamp-3 max-w-28 text-center [overflow-wrap:anywhere]" title={d.title}>
+                          {d.title}
+                        </span>
                       </TableHead>
                     ))}
                   </TableRow>
@@ -207,10 +220,10 @@ export function AccessPage() {
                 <TableBody>
                   {roles.map((r) => (
                     <TableRow key={r}>
-                      <TableCell>
+                      <TableCell className="sticky left-0 z-10 max-w-56 bg-card whitespace-normal">
                         <div className="flex flex-col">
-                          <span className="font-medium capitalize">{label(r)}</span>
-                          <span className="text-xs text-muted-foreground">
+                          <span className="font-medium [overflow-wrap:anywhere]">{label(r)}</span>
+                          <span className="line-clamp-2 text-xs text-muted-foreground">
                             {people.filter((p) => p.roles.includes(r)).map((p) => p.name).join(", ") || "No one"}
                           </span>
                         </div>
@@ -257,26 +270,41 @@ export function AccessPage() {
                     const detail = (e.query as string) || (e.question as string) || (e.document as string) || (e.principal as string) || ""
                     return (
                       <TableRow key={i}>
-                        <TableCell className="font-mono text-xs whitespace-nowrap text-muted-foreground">{e.time.slice(5, 19).replace("T", " ")}</TableCell>
-                        <TableCell className="whitespace-nowrap">{people.find((p) => p.id === e.person)?.name ?? e.person}</TableCell>
+                        <TableCell className="font-mono text-xs whitespace-nowrap text-muted-foreground">{when(e.time)}</TableCell>
+                        <TableCell className="max-w-48 truncate" title={people.find((p) => p.id === e.person)?.name ?? e.person}>
+                          {people.find((p) => p.id === e.person)?.name ?? e.person}
+                        </TableCell>
                         <TableCell className="whitespace-nowrap">{actions[e.action] ?? label(e.action)}</TableCell>
                         <TableCell>
-                          <div className="flex flex-wrap gap-1">
-                            {used.slice(0, 6).map((d) => (
-                              <Badge key={d} variant="secondary">
-                                {datasetTitle(titles, d)}
+                          <div className="flex max-w-80 min-w-48 flex-wrap gap-1">
+                            {used.slice(0, 3).map((d) => (
+                              <Badge key={d} variant="secondary" className="max-w-40" title={datasetTitle(titles, d)}>
+                                <span className="truncate">{datasetTitle(titles, d)}</span>
                               </Badge>
                             ))}
-                            {used.length > 6 && <Badge variant="secondary">+{used.length - 6}</Badge>}
-                            {denied.map((d) => (
-                              <Badge key={d} variant="outline" className="text-destructive">
-                                <CircleXIcon data-icon="inline-start" />
-                                {datasetTitle(titles, d)}
+                            {used.length > 3 && (
+                              <Badge variant="secondary" title={used.slice(3).map((d) => datasetTitle(titles, d)).join(", ")}>
+                                +{used.length - 3}
+                              </Badge>
+                            )}
+                            {denied.slice(0, 3).map((d) => (
+                              <Badge key={d} variant="outline" className="max-w-40 text-destructive" title={`Refused: ${datasetTitle(titles, d)}`}>
+                                <CircleXIcon data-icon="inline-start" className="shrink-0" />
+                                <span className="truncate">{datasetTitle(titles, d)}</span>
                               </Badge>
                             ))}
+                            {denied.length > 3 && (
+                              <Badge
+                                variant="outline"
+                                className="text-destructive"
+                                title={`Refused: ${denied.slice(3).map((d) => datasetTitle(titles, d)).join(", ")}`}
+                              >
+                                +{denied.length - 3} refused
+                              </Badge>
+                            )}
                           </div>
                         </TableCell>
-                        <TableCell className="max-w-80 truncate text-muted-foreground">{detail}</TableCell>
+                        <TableCell className="max-w-80 truncate text-muted-foreground" title={detail || undefined}>{detail}</TableCell>
                       </TableRow>
                     )
                   })}

@@ -81,7 +81,7 @@ export function OntologyPage() {
         <Skeleton className="h-64 w-full" />
       ) : (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-4">
             {[
               ["Classes", data.classes.length, `${used.size} used in the graph`],
               ["Relations", data.properties.length, "object properties"],
@@ -92,7 +92,7 @@ export function OntologyPage() {
                 <CardContent className="flex flex-col gap-1">
                   <span className="text-muted-foreground">{label}</span>
                   <span className="text-2xl font-semibold text-title tabular-nums">{value}</span>
-                  <span className="text-xs text-muted-foreground">{note}</span>
+                  <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{note}</span>
                 </CardContent>
               </Card>
             ))}

@@ -1,7 +1,7 @@
 node_modules/
 dist/
 backend/.venv/
-backend/.brain/
+backend/.brain*/
 backend/.env
 __pycache__/
 *.pyc
