@@ -1,0 +1,15 @@
+{
+  "name": "instant-translate",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @instant-translate/extension",
+    "dev": "npm run dev -w @instant-translate/extension",
+    "typecheck": "npm run typecheck -w @instant-translate/extension",
+    "test": "npm test -w @instant-translate/extension"
+  }
+}

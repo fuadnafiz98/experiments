@@ -15,3 +15,12 @@ Run Microsoft’s Freehand harness against a small Python project. Watch its Bas
 ![Freehand Playground landing page and getting-started guide](docs/screenshots/freehand-home.png)
 
 ![A completed Freehand run showing its code diff](docs/screenshots/freehand-run.png)
+
+## [Instant Translate](instant-translate/)
+
+A Chrome extension that translates pages with Claude, starting with the part on screen and streaming each paragraph in as it's ready. Menus, dialogs and tooltips are translated as they appear, and links and formatting keep working.
+
+![A German test page translated into English, including a menu that opened after translation](docs/screenshots/instant-translate-page.png)
+
+![The toolbar popup with the page translated and automatic translation on for the site](docs/screenshots/instant-translate-popup.png)
+

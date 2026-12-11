@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <title>Bürgeramt – Wohnsitz anmelden</title>
+    <meta name="description" content="Informationen zur Anmeldung einer Wohnung in Berlin." />
+    <style>
+      body { font: 16px/1.5 system-ui, sans-serif; max-width: 720px; margin: 0 auto; padding: 24px; color: #1a1a1a; }
+      nav ul { display: flex; gap: 16px; list-style: none; padding: 0; }
+      .menu { border: 1px solid #ddd; border-radius: 8px; padding: 8px 12px; margin-top: 8px; }
+      .spacer { height: 1800px; }
+    </style>
+  </head>
+  <body>
+    <nav><ul><li><a href="#">Startseite</a></li><li><a href="#" title="Alle Dienstleistungen anzeigen">Dienstleistungen</a></li><li><a href="#">Kontakt</a></li></ul></nav>
+    <h1>Wohnsitz anmelden</h1>
+    <p>Wenn Sie in eine Wohnung einziehen, müssen Sie sich innerhalb von <strong>zwei Wochen</strong> beim <a href="#">Bürgeramt</a> anmelden.</p>
+    <p>Bringen Sie Ihren Ausweis und die Wohnungsgeberbestätigung mit.</p>
+    <input type="search" placeholder="Dienstleistung suchen" />
+    <button id="open-menu" title="Weitere Optionen">Mehr anzeigen</button>
+    <div id="menu-slot"></div>
+    <div class="spacer"></div>
+    <h2>Häufige Fragen</h2>
+    <p>Die Anmeldung ist kostenlos.</p>
+    <script>
+      document.getElementById("open-menu").addEventListener("click", () => {
+        const menu = document.createElement("div")
+        menu.className = "menu"
+        menu.innerHTML = "<p>Termin vereinbaren</p><p>Formular herunterladen</p>"
+        document.getElementById("menu-slot").replaceChildren(menu)
+      })
+    </script>
+  </body>
+</html>

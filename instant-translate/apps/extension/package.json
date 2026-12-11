@@ -1,0 +1,32 @@
+{
+  "name": "@instant-translate/extension",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/build.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test src/**/*.test.ts",
+    "test:e2e": "node --import tsx --test e2e/*.test.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
+    "@workspace/ui": "*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4",
+    "@types/chrome": "latest",
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^6",
+    "esbuild": "latest",
+    "linkedom": "latest",
+    "tailwindcss": "^4",
+    "tsx": "latest",
+    "typescript": "~6.0.2",
+    "vite": "^8"
+  }
+}
