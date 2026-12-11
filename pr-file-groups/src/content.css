@@ -1,0 +1,185 @@
+/* Colors come from GitHub's Primer variables so the panel follows the
+   page theme, including dark and high-contrast modes. */
+
+[role="tree"][data-prfg-replaced],
+[data-prfg-hidden] {
+  display: none !important;
+}
+
+#prfg-panel {
+  --prfg-fg: var(--fgColor-default, var(--color-fg-default, #1f2328));
+  --prfg-muted: var(--fgColor-muted, var(--color-fg-muted, #59636e));
+  --prfg-border: var(--borderColor-default, var(--color-border-default, #d1d9e0));
+  --prfg-hover: var(--bgColor-neutral-muted, var(--color-neutral-subtle, #818b981f));
+  --prfg-active: var(--bgColor-accent-muted, var(--color-accent-subtle, #ddf4ff));
+  --prfg-accent: var(--fgColor-accent, var(--color-accent-fg, #0969da));
+  --prfg-radius: var(--borderRadius-medium, 6px);
+
+  color: var(--prfg-fg);
+  font-size: 14px;
+  line-height: 20px;
+  margin-bottom: 8px;
+}
+
+#prfg-panel button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.prfg-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px;
+}
+
+.prfg-title {
+  font-weight: 600;
+}
+
+#prfg-panel .prfg-link {
+  color: var(--prfg-accent);
+  font-size: 12px;
+  padding: 0;
+}
+
+#prfg-panel .prfg-link:hover {
+  text-decoration: underline;
+}
+
+.prfg-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 8px 8px;
+  border-bottom: 1px solid var(--prfg-border);
+  margin-bottom: 4px;
+}
+
+#prfg-panel .prfg-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 18px;
+  padding: 1px 8px;
+  border: 1px solid var(--prfg-border);
+  border-radius: 999px;
+  color: var(--prfg-muted);
+}
+
+#prfg-panel .prfg-chip[aria-pressed="true"] {
+  color: var(--prfg-fg);
+  background: var(--prfg-active);
+  border-color: transparent;
+}
+
+#prfg-panel .prfg-chip[aria-pressed="false"] .prfg-count {
+  text-decoration: line-through;
+}
+
+#prfg-panel .prfg-chip:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.prfg-count {
+  color: var(--prfg-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.prfg-group + .prfg-group {
+  margin-top: 4px;
+}
+
+#prfg-panel .prfg-group-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: var(--prfg-radius);
+  text-align: left;
+}
+
+.prfg-group-label {
+  flex: 1;
+  font-weight: 600;
+}
+
+#prfg-panel .prfg-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 28px;
+  padding: 2px 8px 2px calc(8px + var(--depth, 0) * 16px + 16px);
+  border-radius: var(--prfg-radius);
+  text-align: left;
+  position: relative;
+}
+
+#prfg-panel .prfg-dir {
+  padding-left: calc(8px + var(--depth, 0) * 16px);
+  color: var(--prfg-muted);
+}
+
+#prfg-panel .prfg-row:hover,
+#prfg-panel .prfg-group-header:hover {
+  background: var(--prfg-hover);
+}
+
+#prfg-panel .prfg-file[aria-current="true"] {
+  background: var(--prfg-active);
+}
+
+#prfg-panel .prfg-file[aria-current="true"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--prfg-accent);
+}
+
+.prfg-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.prfg-chevron {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.prfg-chevron::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.1s;
+  color: var(--prfg-muted);
+}
+
+[aria-expanded="true"] > .prfg-chevron::before {
+  transform: rotate(45deg);
+}
+
+.prfg-empty {
+  color: var(--prfg-muted);
+  padding: 8px;
+  margin: 0;
+}

@@ -15,3 +15,9 @@ Run Microsoft’s Freehand harness against a small Python project. Watch its Bas
 ![Freehand Playground landing page and getting-started guide](docs/screenshots/freehand-home.png)
 
 ![A completed Freehand run showing its code diff](docs/screenshots/freehand-run.png)
+
+## [PR File Groups](pr-file-groups/)
+
+A Chrome extension that groups a GitHub pull request's changed files into implementation, tests, configuration, docs and generated files. You can hide a whole group, such as tests or lock files, to review the main code first.
+
+![The grouped file panel next to a pull request's diffs](docs/screenshots/pr-file-groups.png)

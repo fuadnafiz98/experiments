@@ -1,0 +1,9 @@
+{
+  "name": "pr-file-groups",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/classify.test.js",
+    "test:browser": "node --test test/content.test.js"
+  }
+}
