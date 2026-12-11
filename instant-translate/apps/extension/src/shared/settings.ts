@@ -6,6 +6,8 @@ export interface Settings {
   model: ModelId
   /** Opus 5.5 only: faster output at a higher price. */
   fastMode: boolean
+  /** Translate text on screen and newly shown menus, dialogs and tooltips with Claude Haiku 5.5. */
+  quickModel: boolean
   /** "sites": only hosts in `alwaysTranslate`. "foreign": every page not already in the target language. */
   autoTranslate: AutoTranslate
   alwaysTranslate: string[]
@@ -17,6 +19,7 @@ export const DEFAULT_SETTINGS: Settings = {
   targetLanguage: "en",
   model: "claude-opus-5-5",
   fastMode: false,
+  quickModel: false,
   autoTranslate: "sites",
   alwaysTranslate: [],
   neverTranslate: [],

@@ -21,7 +21,7 @@ const scripts = {
 }
 
 for (const options of Object.values(scripts)) {
-  const config = { ...options, bundle: true, target: "chrome120", minify: !watch, sourcemap: watch ? "inline" : false, logLevel: "info" }
+  const config = { ...options, bundle: true, target: "chrome121", minify: !watch, sourcemap: watch ? "inline" : false, logLevel: "info" }
   if (watch) await (await esbuild.context(config)).watch()
   else await esbuild.build(config)
 }

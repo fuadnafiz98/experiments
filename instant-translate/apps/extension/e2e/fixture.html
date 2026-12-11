@@ -20,6 +20,8 @@
     <button id="open-menu" title="Weitere Optionen">Mehr anzeigen</button>
     <div id="menu-slot"></div>
     <div class="spacer"></div>
+    <button id="load-more">Weitere Einträge laden</button>
+    <ul id="list"></ul>
     <h2>Häufige Fragen</h2>
     <p>Die Anmeldung ist kostenlos.</p>
     <script>
@@ -28,6 +30,14 @@
         menu.className = "menu"
         menu.innerHTML = "<p>Termin vereinbaren</p><p>Formular herunterladen</p>"
         document.getElementById("menu-slot").replaceChildren(menu)
+      })
+      document.getElementById("load-more").addEventListener("click", () => {
+        const list = document.getElementById("list")
+        for (let i = 1; i <= 120; i++) {
+          const item = document.createElement("li")
+          item.textContent = "Eintrag Nummer " + i
+          list.append(item)
+        }
       })
     </script>
   </body>

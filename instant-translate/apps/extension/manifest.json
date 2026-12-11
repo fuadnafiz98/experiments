@@ -3,19 +3,29 @@
   "name": "Instant Translate",
   "version": "0.1.0",
   "description": "Translates web pages with Claude, starting with the part on screen. Menus, dialogs and tooltips are translated as they appear.",
-  "minimum_chrome_version": "120",
-  "permissions": ["storage"],
-  "host_permissions": ["<all_urls>"],
+  "minimum_chrome_version": "121",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
   "background": {
     "service_worker": "background.js",
     "type": "module"
   },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
-      "js": ["content.js"],
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content.js"
+      ],
       "run_at": "document_end",
-      "all_frames": true
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true
     }
   ],
   "action": {
@@ -33,7 +43,9 @@
   },
   "commands": {
     "toggle-translation": {
-      "suggested_key": { "default": "Alt+T" },
+      "suggested_key": {
+        "default": "Alt+T"
+      },
       "description": "Translate the page or show the original"
     }
   },

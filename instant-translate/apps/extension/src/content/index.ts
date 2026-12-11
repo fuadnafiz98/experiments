@@ -3,41 +3,67 @@ import type { PageContext, PortRequest, PortResponse, RuntimeMessage, TabCommand
 import { primaryTag } from "../shared/languages"
 import { getSettings, hostOf } from "../shared/settings"
 
-/** Parallel requests for the initial page. Text that appears later (menus, dialogs) skips the line. */
-const MAX_PARALLEL = 4
-/** The first batch is small so the top of the page comes back quickly. */
-const FIRST_BATCH = { units: 10, chars: 700 }
-const BATCH = { units: 50, chars: 3500 }
-const URGENT_BATCH = { units: 40, chars: 3000 }
+/**
+ * Two lanes:
+ * - quick: text on screen when translation starts, and menus, dialogs and tooltips as they appear.
+ *   Small batches spread across parallel requests, so everything visible streams in at once.
+ * - normal: the rest of the page, nearest to the viewport first, in batches that grow as it goes.
+ */
+const QUICK = { parallel: 6, units: 8, chars: 500 }
+const NORMAL_PARALLEL = 4
+/** Batch sizes for the normal lane: the first ones are small so text just below the fold is quick. */
+const NORMAL_SIZES = [
+  { units: 12, chars: 900 },
+  { units: 20, chars: 1500 },
+  { units: 30, chars: 2400 },
+  { units: 50, chars: 3500 },
+]
+const KNOWN_LIMIT = 5000
+/** Text the page rewrites more often than this is left alone (clocks, "3 seconds ago", live search). */
+const CHURN = { changes: 4, windowMs: 10_000 }
 
 const isTopFrame = window === window.top
 
+type Lane = "quick" | "normal"
+
 interface Batch {
+  lane: Lane
   unitIds: number[]
   received: Set<number>
   retried: boolean
 }
 
 class PageTranslation {
-  private readonly dom = new DomTranslator((root) => this.observe(root))
+  private readonly dom = new DomTranslator(
+    (root) => this.observe(root),
+    (el) => chrome.dom?.openOrClosedShadowRoot?.(el as HTMLElement) ?? el.shadowRoot,
+  )
   private observer: MutationObserver | null = null
   private port: chrome.runtime.Port | null = null
   private active = false
-  private queue: Unit[] = []
-  private urgent: Unit[] = []
+  private readonly queues: Record<Lane, Unit[]> = { quick: [], normal: [] }
+  private readonly inflight: Record<Lane, number> = { quick: 0, normal: 0 }
   private readonly batches = new Map<number, Batch>()
   private nextBatchId = 1
-  private firstBatchSent = false
+  private normalBatchesSent = 0
+  /** Lowered after rate limits, raised again as requests succeed. */
+  private parallelScale = 1
+  private pausedUntil = 0
+  private failures = 0
+  private resumeTimer: ReturnType<typeof setTimeout> | null = null
   /** Units waiting for the same source text; only the first one is sent. */
   private readonly waiting = new Map<string, number[]>()
-  /** Translations received on this page, applied synchronously when the same text shows up again. */
+  /** Translations known on this page, applied synchronously when the same text shows up again. */
   private readonly known = new Map<string, string>()
+  private readonly churn = new WeakMap<Node, { count: number; since: number }>()
   private total = 0
   private done = 0
   private error: string | null = null
   private warning: string | undefined
-  private urgentScheduled = false
+  private scheduled = false
+  private prioritizeTimer: ReturnType<typeof setTimeout> | null = null
   private stateTimer: ReturnType<typeof setTimeout> | null = null
+  private housekeeping: ReturnType<typeof setInterval> | null = null
 
   get isActive(): boolean {
     return this.active
@@ -56,10 +82,13 @@ class PageTranslation {
     this.active = true
     this.error = null
     this.warning = undefined
+    // Open the connection first so the service worker starts up while the page is being read.
+    this.send({ type: "preload", host: hostOf(topUrl()) })
     this.observer = new MutationObserver((records) => this.onMutations(records))
     this.observe(document)
-    this.add(this.dom.collect(document.body ?? document.documentElement), false)
+    this.add(this.dom.collect(document.body ?? document.documentElement))
     window.addEventListener("scroll", this.onScroll, { passive: true, capture: true })
+    this.housekeeping = setInterval(() => this.tidy(), 20_000)
     this.reportState()
   }
 
@@ -69,18 +98,23 @@ class PageTranslation {
     this.observer?.disconnect()
     this.observer = null
     window.removeEventListener("scroll", this.onScroll, { capture: true })
+    if (this.housekeeping) clearInterval(this.housekeeping)
+    if (this.resumeTimer) clearTimeout(this.resumeTimer)
+    this.housekeeping = this.resumeTimer = null
     this.send({ type: "cancel" })
     this.port?.disconnect()
     this.port = null
-    this.queue = []
-    this.urgent = []
+    this.queues.quick = []
+    this.queues.normal = []
+    this.inflight.quick = this.inflight.normal = 0
     this.batches.clear()
     this.waiting.clear()
     this.dom.restore()
-    this.total = 0
-    this.done = 0
+    this.total = this.done = 0
+    this.normalBatchesSent = this.failures = 0
+    this.parallelScale = 1
+    this.pausedUntil = 0
     this.error = null
-    this.firstBatchSent = false
     this.reportState()
   }
 
@@ -104,20 +138,34 @@ class PageTranslation {
         }
       } else if (record.type === "characterData") {
         const text = record.target as Text
-        if (text.isConnected && !this.dom.isOwnTextChange(text)) units.push(...this.dom.collect(text, false))
+        if (text.isConnected && !this.dom.isOwnTextChange(text) && !this.churning(text)) {
+          units.push(...this.dom.collect(text, false))
+        }
       } else if (record.type === "attributes" && record.attributeName) {
         const el = record.target as Element
-        if (!this.dom.isOwnAttributeChange(el, record.attributeName)) {
+        if (!this.dom.isOwnAttributeChange(el, record.attributeName) && !this.churning(el)) {
           units.push(...this.dom.collectAttribute(el, record.attributeName))
         }
       }
     }
     // Mutation callbacks run before the browser paints, so text seen before is replaced without a flash.
-    if (units.length) this.add(units, true)
+    if (units.length) this.add(units)
   }
 
-  private add(units: Unit[], urgent: boolean): void {
-    const fresh: Unit[] = []
+  private churning(node: Node): boolean {
+    const now = Date.now()
+    const entry = this.churn.get(node)
+    if (!entry || now - entry.since > CHURN.windowMs) {
+      this.churn.set(node, { count: 1, since: now })
+      return false
+    }
+    entry.count++
+    return entry.count > CHURN.changes
+  }
+
+  /** Applies known text at once; queues the rest, visible text in the quick lane. */
+  private add(units: Unit[]): void {
+    let addedNormal = false
     for (const unit of units) {
       const known = this.known.get(unit.source)
       if (known !== undefined) {
@@ -131,61 +179,113 @@ class PageTranslation {
         continue
       }
       this.waiting.set(unit.source, [unit.id])
-      fresh.push(unit)
-    }
-    if (fresh.length === 0) {
-      this.reportState()
-      return
-    }
-    if (urgent) {
-      this.urgent.push(...fresh)
-      if (!this.urgentScheduled) {
-        this.urgentScheduled = true
-        queueMicrotask(() => {
-          this.urgentScheduled = false
-          this.pump()
-        })
+      if (isOnScreen(unit)) {
+        this.queues.quick.push(unit)
+      } else {
+        this.queues.normal.push(unit)
+        addedNormal = true
       }
-    } else {
-      this.queue.push(...fresh)
-      this.prioritize()
-      this.pump()
     }
+    if (addedNormal) this.schedulePrioritize()
+    this.schedulePump()
     this.reportState()
   }
 
-  /** Orders queued text by distance from the viewport: visible first, then below, then above, then hidden. */
-  private prioritize(): void {
-    const height = window.innerHeight
-    const rank = new Map<Unit, number>()
-    this.queue.forEach((unit, order) => {
-      const rect = unit.anchor.getBoundingClientRect()
-      let value: number
-      if (!unit.anchor.isConnected || (rect.width === 0 && rect.height === 0)) value = 4e9 + order
-      else if (rect.bottom <= 0) value = 2e9 - rect.bottom
-      else value = Math.max(0, rect.top) + (rect.top < height ? 0 : 1e6)
-      rank.set(unit, value)
+  private schedulePump(): void {
+    if (this.scheduled) return
+    this.scheduled = true
+    queueMicrotask(() => {
+      this.scheduled = false
+      this.pump()
     })
-    this.queue.sort((a, b) => rank.get(a)! - rank.get(b)!)
   }
 
-  private scrollTimer: ReturnType<typeof setTimeout> | null = null
-  private readonly onScroll = () => {
-    if (this.scrollTimer || this.queue.length === 0) return
-    this.scrollTimer = setTimeout(() => {
-      this.scrollTimer = null
+  private schedulePrioritize(): void {
+    // The first ordering happens right away; later ones (busy single-page apps) are coalesced.
+    if (this.normalBatchesSent === 0) {
+      this.prioritize()
+      return
+    }
+    this.prioritizeTimer ??= setTimeout(() => {
+      this.prioritizeTimer = null
       this.prioritize()
     }, 150)
   }
 
+  /** Orders the normal lane by distance from the viewport: below first, then above, then hidden. */
+  private prioritize(): void {
+    const height = window.innerHeight
+    const rank = new Map<Unit, number>()
+    this.queues.normal.forEach((unit, order) => {
+      const rect = this.locate(unit)
+      if (!rect) {
+        rank.set(unit, 4e9 + order)
+        return
+      }
+      if (rect.bottom <= 0) rank.set(unit, 2e9 - rect.bottom)
+      else rank.set(unit, Math.max(0, rect.top) + (rect.top < height ? 0 : 1e6))
+    })
+    this.queues.normal.sort((a, b) => rank.get(a)! - rank.get(b)!)
+  }
+
+  /** Where a unit, or a re-rendered copy of it waiting for the same text, is on the page. */
+  private locate(unit: Unit): DOMRect | null {
+    const rect = rectOf(unit)
+    if (rect) return rect
+    for (const id of this.waiting.get(unit.source) ?? []) {
+      const twin = this.dom.unit(id)
+      const twinRect = twin && rectOf(twin)
+      if (twinRect) return twinRect
+    }
+    return null
+  }
+
+  private scrollTimer: ReturnType<typeof setTimeout> | null = null
+  private readonly onScroll = () => {
+    if (this.scrollTimer || this.queues.normal.length === 0) return
+    this.scrollTimer = setTimeout(() => {
+      this.scrollTimer = null
+      // Text that scrolled into view moves to the quick lane.
+      const visible = this.queues.normal.filter(isOnScreen)
+      if (visible.length) {
+        this.queues.normal = this.queues.normal.filter((u) => !visible.includes(u))
+        this.queues.quick.push(...visible)
+      }
+      this.prioritize()
+      this.pump()
+    }, 120)
+  }
+
+  private limit(lane: Lane): number {
+    const base = lane === "quick" ? QUICK.parallel : NORMAL_PARALLEL
+    return Math.max(1, Math.floor(base * this.parallelScale))
+  }
+
   private pump(): void {
     if (!this.active) return
-    while (this.urgent.length) this.dispatch(this.take(this.urgent, URGENT_BATCH))
-    while (this.queue.length && this.batches.size < MAX_PARALLEL) {
-      const limits = this.firstBatchSent ? BATCH : FIRST_BATCH
-      this.firstBatchSent = true
-      this.dispatch(this.take(this.queue, limits))
+    const wait = this.pausedUntil - Date.now()
+    if (wait > 0) {
+      this.resumeTimer ??= setTimeout(() => {
+        this.resumeTimer = null
+        this.pump()
+      }, wait)
+      return
     }
+    // Quick batches are kept small and spread over every free slot.
+    while (this.queues.quick.length && this.inflight.quick < this.limit("quick") && !this.paused()) {
+      const free = this.limit("quick") - this.inflight.quick
+      const perBatch = Math.max(1, Math.min(QUICK.units, Math.ceil(this.queues.quick.length / free)))
+      this.dispatch("quick", this.take(this.queues.quick, { units: perBatch, chars: QUICK.chars }))
+    }
+    while (this.queues.normal.length && this.inflight.normal < this.limit("normal") && !this.paused()) {
+      const size = NORMAL_SIZES[Math.min(this.normalBatchesSent, NORMAL_SIZES.length - 1)]!
+      this.normalBatchesSent++
+      this.dispatch("normal", this.take(this.queues.normal, size))
+    }
+  }
+
+  private paused(): boolean {
+    return Date.now() < this.pausedUntil
   }
 
   private take(from: Unit[], limits: { units: number; chars: number }): Unit[] {
@@ -199,18 +299,22 @@ class PageTranslation {
     return from.splice(0, count)
   }
 
-  private dispatch(units: Unit[]): void {
+  private dispatch(lane: Lane, units: Unit[]): void {
     if (units.length === 0) return
     const batchId = this.nextBatchId++
-    this.batches.set(batchId, { unitIds: units.map((u) => u.id), received: new Set(), retried: false })
-    this.sendBatch(batchId, units)
+    this.batches.set(batchId, { lane, unitIds: units.map((u) => u.id), received: new Set(), retried: false })
+    this.inflight[lane]++
+    this.sendBatch(batchId, units, false)
   }
 
-  private sendBatch(batchId: number, units: Unit[]): void {
+  private sendBatch(batchId: number, units: Unit[], retry: boolean): void {
+    const batch = this.batches.get(batchId)
     this.send({
       type: "translate",
       batchId,
-      segments: units.map((u) => ({ id: u.id, text: u.source })),
+      lane: batch?.lane ?? "normal",
+      retry,
+      segments: units.map((u) => ({ id: u.id, text: u.source, ...(u.hint ? { hint: u.hint } : {}) })),
       context: pageContext(),
     })
   }
@@ -221,43 +325,65 @@ class PageTranslation {
     port.onDisconnect.addListener(() => {
       if (this.port !== port) return
       this.port = null
-      // The service worker restarted: send unfinished batches again, once.
-      if (this.active) this.retryOpenBatches()
+      // The service worker restarted: send unfinished batches again.
+      if (this.active) this.requeueOpenBatches()
     })
     return port
   }
 
   private send(request: PortRequest): void {
     if (request.type === "cancel" && !this.port) return
-    this.port ??= this.connect()
     try {
+      this.port ??= this.connect()
       this.port.postMessage(request)
     } catch {
+      // The extension was reloaded or the worker is gone. Try again shortly.
       this.port = null
-    }
-  }
-
-  private retryOpenBatches(): void {
-    for (const [batchId, batch] of this.batches) {
-      const units = batch.unitIds.filter((id) => !batch.received.has(id)).flatMap((id) => this.dom.unit(id) ?? [])
-      if (batch.retried || units.length === 0) {
-        this.finishBatch(batchId)
-      } else {
-        batch.retried = true
-        this.sendBatch(batchId, units)
+      if (this.active && request.type === "translate") {
+        this.backOff()
+        this.requeueOpenBatches()
       }
     }
   }
 
+  /** Puts unfinished batches back at the front of their lanes. */
+  private requeueOpenBatches(): void {
+    for (const batchId of [...this.batches.keys()]) this.requeueBatch(batchId)
+    this.schedulePump()
+  }
+
+  private requeueBatch(batchId: number): void {
+    const batch = this.batches.get(batchId)
+    if (!batch) return
+    this.batches.delete(batchId)
+    this.inflight[batch.lane] = Math.max(0, this.inflight[batch.lane] - 1)
+    const units = batch.unitIds.filter((id) => !batch.received.has(id)).flatMap((id) => this.dom.unit(id) ?? [])
+    this.queues[batch.lane].unshift(...units)
+  }
+
+  /** Pauses new requests and lowers parallelism after a rate limit or connection failure. */
+  private backOff(): void {
+    this.failures++
+    this.parallelScale = Math.max(0.25, this.parallelScale / 2)
+    this.pausedUntil = Date.now() + Math.min(30_000, 1000 * 2 ** (this.failures - 1))
+  }
+
   private onResponse(message: PortResponse): void {
     if (!this.active) return
+    if (message.type === "preloaded") {
+      for (const [source, text] of message.entries) this.learn(source, text)
+      this.applyKnownQueued()
+      return
+    }
     const batch = this.batches.get(message.batchId)
     if (!batch) return
-    if (message.type === "segment") {
+    if (message.type === "partial") {
+      this.dom.applyPartial(message.id, message.text)
+    } else if (message.type === "segment") {
       batch.received.add(message.id)
       const unit = this.dom.unit(message.id)
       if (!unit) return
-      this.known.set(unit.source, message.text)
+      this.learn(unit.source, message.text)
       const ids = this.waiting.get(unit.source) ?? [unit.id]
       this.waiting.delete(unit.source)
       for (const id of ids) {
@@ -266,27 +392,58 @@ class PageTranslation {
       }
       this.reportState()
     } else if (message.type === "done") {
+      this.failures = 0
+      this.parallelScale = Math.min(1, this.parallelScale * 2)
       const missing = batch.unitIds.filter((id) => !batch.received.has(id))
       if (missing.length && !batch.retried) {
-        // The model skipped some lines; ask once more for just those.
+        // The model skipped some lines or broke their placeholders; ask once more for just those.
         batch.retried = true
         const units = missing.flatMap((id) => this.dom.unit(id) ?? [])
         if (units.length) {
-          this.sendBatch(message.batchId, units)
+          this.sendBatch(message.batchId, units, true)
           return
         }
       }
       this.finishBatch(message.batchId)
     } else if (message.type === "error") {
-      this.finishBatch(message.batchId)
       if (message.fatal) {
         this.stop()
         this.error = message.message
+      } else if (message.retryable && this.failures < 6) {
+        this.warning = message.message
+        this.requeueBatch(message.batchId)
+        this.backOff()
+        this.schedulePump()
       } else {
         this.warning = message.message
+        this.finishBatch(message.batchId)
       }
       this.reportState()
     }
+  }
+
+  private learn(source: string, text: string): void {
+    this.known.delete(source)
+    this.known.set(source, text)
+    if (this.known.size > KNOWN_LIMIT) this.known.delete(this.known.keys().next().value!)
+  }
+
+  /** Applies preloaded translations to text still waiting in the queues. */
+  private applyKnownQueued(): void {
+    for (const lane of ["quick", "normal"] as const) {
+      this.queues[lane] = this.queues[lane].filter((unit) => {
+        const text = this.known.get(unit.source)
+        if (text === undefined) return true
+        const ids = this.waiting.get(unit.source) ?? [unit.id]
+        this.waiting.delete(unit.source)
+        for (const id of ids) {
+          this.dom.apply(id, text)
+          this.done++
+        }
+        return false
+      })
+    }
+    this.reportState()
   }
 
   /** Gives up on whatever a batch did not translate and moves on to the next one. */
@@ -294,6 +451,7 @@ class PageTranslation {
     const batch = this.batches.get(batchId)
     if (!batch) return
     this.batches.delete(batchId)
+    this.inflight[batch.lane] = Math.max(0, this.inflight[batch.lane] - 1)
     for (const id of batch.unitIds) {
       if (batch.received.has(id)) continue
       const unit = this.dom.unit(id)
@@ -308,6 +466,13 @@ class PageTranslation {
     this.pump()
   }
 
+  /** Keeps the service worker awake while there is work, and drops references to removed nodes. */
+  private tidy(): void {
+    if (!this.active) return
+    if (this.batches.size || document.visibilityState === "visible") this.send({ type: "ping" })
+    this.dom.prune()
+  }
+
   /** Sends progress to the toolbar badge and an open popup, at most every 150ms. */
   private reportState(): void {
     if (!isTopFrame || this.stateTimer) return
@@ -319,15 +484,40 @@ class PageTranslation {
   }
 }
 
+/** The box of a unit's text (not its whole container), or null when it isn't rendered. */
+function rectOf(unit: Unit): DOMRect | null {
+  const el = unit.anchor
+  if (!el.isConnected) return null
+  if (typeof el.checkVisibility === "function" && !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
+    return null
+  }
+  let rect: DOMRect
+  const first = unit.kind === "text" ? unit.snapshot.keys().next().value : undefined
+  if (first?.isConnected) {
+    const range = document.createRange()
+    range.selectNodeContents(first)
+    rect = range.getBoundingClientRect()
+  } else {
+    rect = el.getBoundingClientRect()
+  }
+  return rect.width === 0 && rect.height === 0 ? null : rect
+}
+
+function isOnScreen(unit: Unit): boolean {
+  const rect = rectOf(unit)
+  return !!rect && rect.bottom > 0 && rect.top < window.innerHeight && rect.right > 0 && rect.left < window.innerWidth
+}
+
+function topUrl(): string {
+  try {
+    return window.top?.location.href ?? location.href
+  } catch {
+    return document.referrer || location.href
+  }
+}
+
 function pageContext(): PageContext {
-  const top = (() => {
-    try {
-      return window.top?.location.href ?? location.href
-    } catch {
-      return location.href
-    }
-  })()
-  const url = new URL(top)
+  const url = new URL(topUrl())
   return {
     title: document.title,
     // Only the address without query or fragment, which can hold personal data.
@@ -347,9 +537,15 @@ async function detectLanguage(): Promise<string> {
   return best && result?.isReliable ? primaryTag(best.language) : ""
 }
 
+/** Frames smaller than this (ads, trackers, hidden helpers) are not translated. */
+function isTinyFrame(): boolean {
+  return !isTopFrame && window.innerWidth * window.innerHeight < 200 * 120
+}
+
 async function shouldTranslateAutomatically(): Promise<boolean> {
+  if (isTinyFrame()) return false
   const settings = await getSettings()
-  const host = hostOf(isTopFrame ? location.href : document.referrer || location.href)
+  const host = hostOf(topUrl())
   if (!host || settings.neverTranslate.includes(host)) return false
   if (settings.alwaysTranslate.includes(host)) return true
   if (settings.autoTranslate !== "foreign") return false
@@ -360,11 +556,11 @@ async function shouldTranslateAutomatically(): Promise<boolean> {
 const page = new PageTranslation()
 
 chrome.runtime.onMessage.addListener((command: TabCommand, _sender, sendResponse) => {
-  if (command.type === "translate") page.start()
+  if (command.type === "translate" && !isTinyFrame()) page.start()
   else if (command.type === "restore") page.stop()
   else if (command.type === "toggle") {
     if (page.isActive) page.stop()
-    else page.start()
+    else if (!isTinyFrame()) page.start()
   }
   sendResponse(page.state())
   return false

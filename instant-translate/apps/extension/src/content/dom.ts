@@ -12,12 +12,16 @@
  * the existing inline elements of a sentence are moved among their own siblings to match.
  */
 
-export const TRANSLATED_ATTRIBUTES = ["title", "placeholder", "aria-label", "alt", "data-tooltip"] as const
+/** Attributes holding visible text or tooltips. Tooltip libraries read the data-* ones (Bootstrap, Tippy). */
+export const TRANSLATED_ATTRIBUTES = [
+  "title", "placeholder", "aria-label", "aria-description", "alt", "data-tooltip", "data-title",
+  "data-original-title", "data-bs-title", "data-tippy-content",
+] as const
 const BUTTON_INPUT_TYPES = new Set(["button", "submit", "reset"])
 
 const SKIP_TAGS = new Set([
   "SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "CODE", "PRE", "KBD", "SAMP", "VAR", "TEXTAREA",
-  "SVG", "MATH", "CANVAS", "IFRAME", "OBJECT", "EMBED", "VIDEO", "AUDIO", "HEAD", "TITLE",
+  "MATH", "CANVAS", "IFRAME", "OBJECT", "EMBED", "VIDEO", "AUDIO", "HEAD", "TITLE",
 ])
 
 const INLINE_TAGS = new Set([
@@ -27,7 +31,7 @@ const INLINE_TAGS = new Set([
 ])
 
 /** Inline elements that hold no text of their own. */
-const VOID_INLINE_TAGS = new Set(["BR", "IMG", "WBR", "INPUT", "PICTURE"])
+const VOID_INLINE_TAGS = new Set(["BR", "IMG", "WBR", "INPUT", "PICTURE", "SVG", "svg"])
 
 /** Inline elements whose content is never translated but stays in place as a placeholder. */
 const INLINE_SKIP_TAGS = new Set(["CODE", "KBD", "SAMP", "VAR"])
@@ -41,10 +45,14 @@ const BLOCK_SELECTOR = [
 
 const LETTER = /\p{L}/u
 
+/** What kind of interface text a unit is, sent to the model as a hint. */
+export type UnitHint = "button" | "link" | "heading" | "label" | "menu item" | "tooltip" | "placeholder" | "image text" | "option" | ""
+
 export interface TextUnit {
   kind: "text"
   id: number
   source: string
+  hint: UnitHint
   /** The element whose box locates this unit on screen. */
   anchor: Element
   /** Text nodes per placeholder: 0 is the run itself, N is <gN>. */
@@ -59,6 +67,7 @@ export interface AttributeUnit {
   kind: "attribute"
   id: number
   source: string
+  hint: UnitHint
   anchor: Element
   attribute: string
   snapshot: string
@@ -83,7 +92,14 @@ export class DomTranslator {
   /** Sibling orders this translator changed, in their original order, to put back on restore. */
   private readonly moved: Node[][] = []
 
-  constructor(private readonly onShadowRoot: (root: ShadowRoot) => void = () => {}) {}
+  /** Text values written while a translation was still streaming in. */
+  private readonly partials = new Map<Text, string>()
+
+  constructor(
+    private readonly onShadowRoot: (root: ShadowRoot) => void = () => {},
+    /** Finds open and closed shadow roots; content scripts pass chrome.dom.openOrClosedShadowRoot. */
+    private readonly shadowRootOf: (el: Element) => ShadowRoot | null = (el) => el.shadowRoot,
+  ) {}
 
   get translatedCount(): number {
     return this.texts.size
@@ -113,6 +129,8 @@ export class DomTranslator {
   /** Reads one attribute again after the page changed it. */
   collectAttribute(el: Element, attribute: string): Unit[] {
     const units: Unit[] = []
+    // A value is translated only on button-type inputs; anything else may be what a person typed.
+    if (attribute === "value" && !isButtonInput(el)) return units
     if (!isSkipped(el)) this.readAttribute(el, attribute, units)
     return units
   }
@@ -124,7 +142,9 @@ export class DomTranslator {
   /** Drops a unit that will not be translated (request failed or was cancelled). */
   forget(id: number): void {
     const unit = this.pending.get(id)
-    if (unit) this.release(unit)
+    if (!unit) return
+    if (unit.kind === "text") this.restorePartial(unit)
+    this.release(unit)
   }
 
   private release(unit: Unit): void {
@@ -153,7 +173,11 @@ export class DomTranslator {
     if (unit.kind === "attribute") return this.applyAttribute(unit, translation)
 
     for (const [node, value] of unit.snapshot) {
-      if (node.data !== value || !node.isConnected) return false
+      const streamed = this.partials.get(node)
+      if ((node.data !== value && node.data !== streamed) || !node.isConnected) {
+        this.restorePartial(unit)
+        return false
+      }
     }
     const tree = parseTranslation(translation, unit.containers.length)
     unit.containers.forEach((nodes, container) => {
@@ -188,6 +212,52 @@ export class DomTranslator {
     placeInSlots(current, order)
   }
 
+  /**
+   * Shows a translation while it is still streaming. Only plain units (one text node, no inline
+   * elements) are written early; the unit stays pending until `apply` delivers the final text.
+   */
+  applyPartial(id: number, partial: string): void {
+    const unit = this.pending.get(id)
+    if (!unit || unit.kind !== "text" || unit.containers.length !== 1) return
+    const node = unit.containers[0]?.[0]
+    if (!node || unit.containers[0]!.length !== 1 || !node.isConnected) return
+    const snapshot = unit.snapshot.get(node)
+    const shown = this.partials.get(node)
+    if (node.data !== snapshot && node.data !== shown) return
+    const text = partial.trim()
+    if (!text || /<[gx]\d/.test(text)) return
+    const original = snapshot ?? node.data
+    const lead = /^\s+/.exec(original)?.[0] ?? ""
+    const trail = /\s+$/.exec(original)?.[0] ?? ""
+    const value = lead + text + trail
+    this.partials.set(node, value)
+    if (!this.texts.has(node)) this.texts.set(node, { original, translated: value })
+    else this.texts.get(node)!.translated = value
+    node.data = value
+  }
+
+  private restorePartial(unit: TextUnit): void {
+    for (const [node, value] of unit.snapshot) {
+      const shown = this.partials.get(node)
+      this.partials.delete(node)
+      if (shown === undefined || shown !== node.data) continue
+      // Recorded as this translator's own change, so the page watcher doesn't queue it again.
+      this.texts.set(node, { original: value, translated: value })
+      node.data = value
+    }
+  }
+
+  /** Drops references to nodes the page has removed, so long-lived single-page apps don't leak. */
+  prune(): void {
+    for (const node of this.texts.keys()) if (!node.isConnected) this.texts.delete(node)
+    for (const node of this.partials.keys()) if (!node.isConnected) this.partials.delete(node)
+    for (const el of this.attributes.keys()) if (!el.isConnected) this.attributes.delete(el)
+    for (let i = this.moved.length - 1; i >= 0; i--) {
+      if (!this.moved[i]!.some((node) => node.isConnected)) this.moved.splice(i, 1)
+    }
+    for (const [id, unit] of this.pending) if (!unit.anchor.isConnected) this.forget(id)
+  }
+
   /** Puts every original text and attribute back. */
   restore(): void {
     for (const [node, entry] of this.texts) {
@@ -213,10 +283,17 @@ export class DomTranslator {
     this.moved.length = 0
     this.pending.clear()
     this.pendingTexts.clear()
+    this.partials.clear()
   }
 
   private writeText(node: Text, piece: string): void {
-    const original = this.texts.get(node)?.original ?? node.data
+    // Keep the first original only while the node still shows our text; if the page has replaced
+    // the text since, the page's new text is the original now.
+    const previous = this.texts.get(node)
+    const partial = this.partials.get(node)
+    this.partials.delete(node)
+    const original =
+      previous && (previous.translated === node.data || partial === node.data) ? previous.original : node.data
     const trimmed = piece.trim()
     // Spacing between a piece and its neighbouring placeholders follows the translation, since word
     // order and spacing can change. The original's own whitespace (a line break, say) is reused.
@@ -248,10 +325,11 @@ export class DomTranslator {
   private visit(el: Element, units: Unit[], deep: boolean): void {
     if (isSkipped(el)) return
     this.readAttributes(el, units)
-    if (el.shadowRoot) {
-      this.onShadowRoot(el.shadowRoot)
+    const shadow = el.tagName.includes("-") || el.shadowRoot ? this.shadowRootOf(el) : null
+    if (shadow) {
+      this.onShadowRoot(shadow)
       if (deep) {
-        for (const child of Array.from(el.shadowRoot.children)) this.visit(child, units, deep)
+        for (const child of Array.from(shadow.children)) this.visit(child, units, deep)
       }
     }
 
@@ -332,7 +410,8 @@ export class DomTranslator {
     source = source.replace(/\s+/g, " ").trim()
     if (!hasLetters || nothingNew || !source) return
 
-    const unit: TextUnit = { kind: "text", id: this.nextId++, source, anchor, containers, elements, snapshot }
+    const hint = source.length <= 60 ? hintFor(anchor) : ""
+    const unit: TextUnit = { kind: "text", id: this.nextId++, source, hint, anchor, containers, elements, snapshot }
     this.pending.set(unit.id, unit)
     for (const [node, value] of snapshot) this.pendingTexts.set(node, value)
     units.push(unit)
@@ -342,16 +421,22 @@ export class DomTranslator {
     for (const attribute of TRANSLATED_ATTRIBUTES) {
       if (el.hasAttribute(attribute)) this.readAttribute(el, attribute, units)
     }
-    if (el.tagName === "INPUT" && BUTTON_INPUT_TYPES.has((el.getAttribute("type") ?? "").toLowerCase())) {
-      if (el.hasAttribute("value")) this.readAttribute(el, "value", units)
-    }
+    if (isButtonInput(el) && el.hasAttribute("value")) this.readAttribute(el, "value", units)
   }
 
   private readAttribute(el: Element, attribute: string, units: Unit[]): void {
     const value = el.getAttribute(attribute)
     if (!value || !LETTER.test(value) || this.isOwnAttributeChange(el, attribute)) return
     const source = value.replace(/\s+/g, " ").trim()
-    const unit: AttributeUnit = { kind: "attribute", id: this.nextId++, source, anchor: el, attribute, snapshot: value }
+    const unit: AttributeUnit = {
+      kind: "attribute",
+      id: this.nextId++,
+      source,
+      hint: attributeHint(el, attribute),
+      anchor: el,
+      attribute,
+      snapshot: value,
+    }
     this.pending.set(unit.id, unit)
     units.push(unit)
   }
@@ -425,6 +510,33 @@ function placeInSlots(current: Node[], order: Node[]): void {
     return slot
   })
   slots.forEach((slot, i) => slot.parentNode!.replaceChild(order[i]!, slot))
+}
+
+function isButtonInput(el: Element): boolean {
+  return el.tagName === "INPUT" && BUTTON_INPUT_TYPES.has((el.getAttribute("type") ?? "").toLowerCase())
+}
+
+function hintFor(el: Element): UnitHint {
+  const tag = el.tagName.toUpperCase()
+  const role = el.getAttribute("role") ?? ""
+  if (role === "menuitem" || role === "tab" || el.closest("[role=menu],[role=menubar],[role=listbox],nav")) {
+    if (tag === "A" || tag === "BUTTON" || role) return "menu item"
+  }
+  if (tag === "BUTTON" || role === "button" || el.closest("button,[role=button]")) return "button"
+  if (/^H[1-6]$/.test(tag) || role === "heading") return "heading"
+  if (tag === "LABEL" || tag === "LEGEND" || tag === "TH" || tag === "DT") return "label"
+  if (tag === "OPTION") return "option"
+  if (role === "tooltip" || el.closest("[role=tooltip]")) return "tooltip"
+  if (tag === "A" || el.closest("a")) return "link"
+  return ""
+}
+
+function attributeHint(el: Element, attribute: string): UnitHint {
+  if (attribute === "placeholder") return "placeholder"
+  if (attribute === "alt") return "image text"
+  if (attribute === "value") return "button"
+  if (attribute === "aria-label") return hintFor(el) || "label"
+  return "tooltip"
 }
 
 function hasText(node: Node): boolean {

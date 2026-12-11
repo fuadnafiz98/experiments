@@ -71,7 +71,9 @@ function Popup() {
 
   async function toggle() {
     if (tab?.id === undefined) return
-    const state = await sendCommand(tab.id, { type: active ? "restore" : "translate" })
+    // Every frame of the tab follows the command; the top frame reports progress.
+    await chrome.tabs.sendMessage(tab.id, { type: active ? "restore" : "translate" } satisfies TabCommand).catch(() => undefined)
+    const state = await sendCommand(tab.id, { type: "getState" })
     if (state) setPage(state)
   }
 

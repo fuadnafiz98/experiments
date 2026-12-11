@@ -41,14 +41,16 @@ const requests: string[][] = []
 
 /** Answers a Messages API request with a server-sent event stream, one translated line at a time. */
 async function mockClaude(route: Route): Promise<void> {
+  // The extension warms the connection with a HEAD request.
+  if (route.request().method() !== "POST") return route.fulfill({ status: 200 })
   const body = JSON.parse(route.request().postData() ?? "{}") as { messages: { content: string }[] }
   const prompt = body.messages[0]?.content ?? ""
   const lines = prompt.split("\n").filter((line) => line.startsWith("⟦"))
   requests.push(lines)
   const output = lines
     .map((line) => {
-      const [, marker, text] = /^(⟦\d+⟧) (.*)$/.exec(line) ?? []
-      return `${marker} ${DICTIONARY[text ?? ""] ?? `[EN] ${text}`}`
+      const [, index, text] = /^⟦(\d+)(?:\|[^⟧]*)?⟧ (.*)$/.exec(line) ?? []
+      return `⟦${index}⟧ ${DICTIONARY[text ?? ""] ?? `[EN] ${text}`}`
     })
     .join("\n")
 
@@ -154,6 +156,21 @@ test("translates the page, new content and attributes, and restores the original
   await page.getByRole("heading", { name: "Register your address" }).waitFor()
   await page.getByText("Registration is free.").waitFor()
   assert.equal(requests.length, before)
+  await page.close()
+})
+
+test("a burst of new content goes through the ordered lane in bounded batches", async () => {
+  const page = await context.newPage()
+  await page.goto(pageUrl)
+  await page.getByText("Registration is free.").waitFor()
+  const before = requests.length
+  await page.locator("#load-more").click()
+  await page.getByText("[EN] Eintrag Nummer 120").waitFor()
+  await page.getByText("[EN] Eintrag Nummer 1", { exact: true }).waitFor()
+  const burst = requests.slice(before)
+  assert.ok(burst.length >= 3, `spread over several requests (${burst.length})`)
+  assert.ok(burst.every((lines) => lines.length <= 50), "no batch is larger than the normal limit")
+  assert.ok(burst[0]!.some((line) => line.includes("Eintrag Nummer 1")), "the nearest items go first")
   await page.close()
 })
 

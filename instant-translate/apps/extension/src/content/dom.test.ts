@@ -136,3 +136,47 @@ test("parseTranslation tolerates moved, missing and unknown placeholders", () =>
   assert.deepEqual(parseTranslation("a <g9>b</g9> c", 2), [[{ text: "a " }, { text: "b" }, { text: " c" }], undefined])
   assert.deepEqual(parseTranslation("Run <x1/>.", 2), [[{ text: "Run " }, { child: 1 }, { text: "." }], undefined])
 })
+
+test("never reads what a person typed into a text field", () => {
+  const document = page(`<input type="text" value="Mein Geheimnis"><input type="submit" value="Senden">`)
+  const translator = new DomTranslator()
+  const [text, submit] = Array.from(document.querySelectorAll("input"))
+  assert.deepEqual(translator.collectAttribute(text!, "value"), [])
+  assert.equal(translator.collectAttribute(submit!, "value")[0]?.source, "Senden")
+})
+
+test("restores the page's latest text, not an older original", () => {
+  const document = page(`<p>Alt</p>`)
+  const translator = new DomTranslator()
+  const text = document.querySelector("p")!.firstChild as Text
+  translator.apply(translator.collect(document.body)[0]!.id, "Old")
+  text.data = "Neu"
+  translator.apply(translator.collect(text)[0]!.id, "New")
+  translator.restore()
+  assert.equal(text.data, "Neu")
+})
+
+test("streams a plain unit in, then finishes it; rolls back when it fails", () => {
+  const document = page(`<p>Ein langer Satz</p><p>Noch ein Satz</p>`)
+  const translator = new DomTranslator()
+  const [first, second] = translator.collect(document.body)
+  const [p1, p2] = Array.from(document.querySelectorAll("p"))
+  translator.applyPartial(first!.id, "A long")
+  assert.equal(p1!.textContent, "A long")
+  assert.equal(translator.isOwnTextChange(p1!.firstChild as Text), true)
+  assert.equal(translator.apply(first!.id, "A long sentence"), true)
+  assert.equal(p1!.textContent, "A long sentence")
+
+  translator.applyPartial(second!.id, "Another")
+  translator.forget(second!.id)
+  assert.equal(p2!.textContent, "Noch ein Satz")
+  assert.equal(translator.collect(document.body).length, 0, "a failed unit isn't queued again by the rollback")
+  translator.restore()
+  assert.equal(p1!.textContent, "Ein langer Satz")
+})
+
+test("hints describe interface text", () => {
+  const document = page(`<button>Speichern</button><h2>Fragen</h2><input placeholder="Suchen">`)
+  const units = new DomTranslator().collect(document.body)
+  assert.deepEqual(units.map((u) => u.hint), ["button", "heading", "placeholder"])
+})

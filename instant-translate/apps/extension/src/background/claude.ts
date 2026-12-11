@@ -2,7 +2,10 @@ import Anthropic from "@anthropic-ai/sdk"
 import type { PageContext, Segment } from "../shared/messages"
 import { buildPageContext, buildSystemPrompt, formatSegments, SegmentStreamParser } from "../shared/protocol"
 import { languageName } from "../shared/languages"
-import type { Settings } from "../shared/settings"
+import type { ModelId, Settings } from "../shared/settings"
+
+/** A stream that sends nothing for this long is treated as stalled and retried. */
+const STALL_TIMEOUT_MS = 20_000
 
 let client: { key: string; instance: Anthropic } | null = null
 
@@ -11,10 +14,19 @@ function clientFor(apiKey: string): Anthropic {
     client = {
       key: apiKey,
       // The key belongs to the person using the extension and stays in this browser profile.
-      instance: new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 2 }),
+      instance: new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 2, timeout: 60_000 }),
     }
   }
   return client.instance
+}
+
+let warmedAt = 0
+
+/** Opens the HTTPS connection to the API ahead of the first request, so it doesn't pay the handshake. */
+export function warmConnection(): void {
+  if (Date.now() - warmedAt < 60_000) return
+  warmedAt = Date.now()
+  fetch("https://api.anthropic.com/v1/models", { method: "HEAD", cache: "no-store" }).catch(() => undefined)
 }
 
 export class TranslationError extends Error {
@@ -22,6 +34,8 @@ export class TranslationError extends Error {
     message: string,
     /** Fatal errors stop the page translation (for example a rejected API key). */
     readonly fatal: boolean,
+    /** Rate limits, overload and network errors: the page sends the text again after a pause. */
+    readonly retryable = false,
   ) {
     super(message)
   }
@@ -31,26 +45,21 @@ interface TranslateOptions {
   segments: Segment[]
   context: PageContext
   settings: Settings
+  model: ModelId
   apiKey: string
   signal: AbortSignal
   onSegment: (segment: Segment, translation: string) => void
+  onPartial: (segment: Segment, partial: string) => void
 }
 
 function requestParams(options: TranslateOptions, fast: boolean): Anthropic.Beta.MessageCreateParamsStreaming {
-  const { settings, context, segments } = options
-  const model = settings.model
+  const { settings, context, segments, model } = options
   const params: Anthropic.Beta.MessageCreateParamsStreaming = {
     model,
     max_tokens: 16000,
     stream: true,
-    // Stable per language and instructions, so repeated batches from the same page reuse the cache.
-    system: [
-      {
-        type: "text",
-        text: buildSystemPrompt(languageName(settings.targetLanguage), settings.customInstructions),
-        cache_control: { type: "ephemeral" },
-      },
-    ],
+    // The prompt is shorter than the smallest cacheable prefix, so it isn't marked for caching.
+    system: buildSystemPrompt(languageName(settings.targetLanguage), settings.customInstructions),
     messages: [
       {
         role: "user",
@@ -73,24 +82,55 @@ function requestParams(options: TranslateOptions, fast: boolean): Anthropic.Beta
 }
 
 async function run(options: TranslateOptions, fast: boolean): Promise<void> {
-  const { segments, signal, onSegment, apiKey } = options
-  const parser = new SegmentStreamParser((index, text) => {
-    const segment = segments[index - 1]
-    if (segment && text) onSegment(segment, text)
-  })
-  const { betas, ...body } = requestParams(options, fast)
-  const stream = clientFor(apiKey).beta.messages.stream({ ...body, ...(betas ? { betas } : {}) }, { signal })
-  for await (const event of stream) {
-    if (event.type === "content_block_start" && event.content_block.type === "fallback") {
-      parser.discardPartial()
-    } else if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
-      parser.push(event.delta.text)
-    }
+  const { segments, signal, onSegment, onPartial, apiKey } = options
+  const parser = new SegmentStreamParser(
+    (index, text) => {
+      const segment = segments[index - 1]
+      if (segment && text) onSegment(segment, text)
+    },
+    (index, text) => {
+      const segment = segments[index - 1]
+      if (segment) onPartial(segment, text)
+    },
+  )
+  const controller = new AbortController()
+  const abort = () => controller.abort()
+  signal.addEventListener("abort", abort)
+  let stalled = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const watch = () => {
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      stalled = true
+      controller.abort()
+    }, STALL_TIMEOUT_MS)
   }
-  parser.end()
-  const message = await stream.finalMessage()
-  if (message.stop_reason === "refusal") {
-    throw new TranslationError("Claude declined to translate part of this page.", false)
+  try {
+    watch()
+    const { betas, ...body } = requestParams(options, fast)
+    const stream = clientFor(apiKey).beta.messages.stream(
+      { ...body, ...(betas ? { betas } : {}) },
+      { signal: controller.signal },
+    )
+    for await (const event of stream) {
+      watch()
+      if (event.type === "content_block_start" && event.content_block.type === "fallback") {
+        parser.discardPartial()
+      } else if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
+        parser.push(event.delta.text)
+      }
+    }
+    parser.end()
+    const message = await stream.finalMessage()
+    if (message.stop_reason === "refusal") {
+      throw new TranslationError("Claude declined to translate part of this page.", false)
+    }
+  } catch (error) {
+    if (stalled && !signal.aborted) throw new TranslationError("Claude stopped responding; retrying.", false, true)
+    throw error
+  } finally {
+    clearTimeout(timer)
+    signal.removeEventListener("abort", abort)
   }
 }
 
@@ -98,12 +138,14 @@ async function run(options: TranslateOptions, fast: boolean): Promise<void> {
 export async function translateBatch(options: TranslateOptions): Promise<void> {
   const fast = options.settings.fastMode
   try {
-    await run(options, fast)
-  } catch (error) {
-    if (fast && error instanceof Anthropic.RateLimitError) {
+    try {
+      await run(options, fast)
+    } catch (error) {
       // Fast output has its own rate limit; fall back to standard speed.
-      return run(options, false)
+      if (fast && error instanceof Anthropic.RateLimitError) await run(options, false)
+      else throw error
     }
+  } catch (error) {
     throw describe(error)
   }
 }
@@ -120,10 +162,13 @@ function describe(error: unknown): unknown {
     return new TranslationError("The selected model isn't available. Choose another model in Settings.", true)
   }
   if (error instanceof Anthropic.RateLimitError) {
-    return new TranslationError("Claude's rate limit was reached. Some text will stay untranslated.", false)
+    return new TranslationError("Claude's rate limit was reached; slowing down.", false, true)
   }
   if (error instanceof Anthropic.APIConnectionError) {
-    return new TranslationError("Can't reach the Claude API. Check your connection.", false)
+    return new TranslationError("Can't reach the Claude API. Check your connection.", false, true)
+  }
+  if (error instanceof Anthropic.InternalServerError) {
+    return new TranslationError("Claude is busy; retrying.", false, true)
   }
   if (error instanceof Anthropic.APIError) {
     return new TranslationError(`Claude API error ${error.status ?? ""}: ${error.message}`.trim(), false)

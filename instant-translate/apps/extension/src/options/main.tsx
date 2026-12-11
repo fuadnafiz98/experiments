@@ -156,6 +156,21 @@ function Options() {
           />
         </Field>
 
+        <Field orientation="horizontal" data-disabled={settings.model === "claude-haiku-5-5" || undefined}>
+          <FieldContent>
+            <FieldLabel htmlFor="quick-model">Quick model for what's on screen</FieldLabel>
+            <FieldDescription>
+              Text on screen when translation starts, and menus, dialogs and tooltips as they open, use Claude Haiku 5.5. It starts answering sooner; the rest of the page uses the model above.
+            </FieldDescription>
+          </FieldContent>
+          <Switch
+            id="quick-model"
+            checked={settings.quickModel || settings.model === "claude-haiku-5-5"}
+            disabled={settings.model === "claude-haiku-5-5"}
+            onCheckedChange={(checked) => void updateSettings({ quickModel: checked })}
+          />
+        </Field>
+
         <FieldSeparator />
 
         <FieldSet>

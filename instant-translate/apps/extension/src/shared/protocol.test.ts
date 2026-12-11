@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { SegmentStreamParser, formatSegments } from "./protocol"
+import { SegmentStreamParser, formatSegments, placeholdersMatch } from "./protocol"
 
 test("formats segments with batch-local markers", () => {
   assert.equal(
@@ -34,4 +34,28 @@ test("ignores text outside markers", () => {
   parser.push("Here is the translation:\n\n⟦1⟧ Hello\n")
   parser.end()
   assert.deepEqual(seen, [[1, "Hello"]])
+})
+
+test("hints go into the marker and are accepted back", () => {
+  assert.equal(formatSegments([{ id: 1, text: "Speichern", hint: "button" }]), "⟦1|button⟧ Speichern")
+  const seen: [number, string][] = []
+  const parser = new SegmentStreamParser((i, t) => seen.push([i, t]))
+  parser.push("⟦1|button⟧ Save\n")
+  assert.deepEqual(seen, [[1, "Save"]])
+})
+
+test("reports the growing line of a streaming segment", () => {
+  const partials: [number, string][] = []
+  const parser = new SegmentStreamParser(() => {}, (i, t) => partials.push([i, t]))
+  parser.push("⟦1⟧ A long")
+  parser.push(" sentence")
+  assert.deepEqual(partials, [
+    [1, "A long"],
+    [1, "A long sentence"],
+  ])
+})
+
+test("checks that placeholders survive translation", () => {
+  assert.equal(placeholdersMatch("a <g1>b</g1> <x2/>", "<x2/> x <g1>y</g1>"), true)
+  assert.equal(placeholdersMatch("a <g1>b</g1>", "a b"), false)
 })

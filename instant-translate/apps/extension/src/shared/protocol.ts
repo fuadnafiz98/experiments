@@ -3,7 +3,8 @@ import type { PageContext, Segment } from "./messages"
 /**
  * Wire format between the extension and the model.
  *
- * Request: one segment per line, `⟦n⟧ text`, numbered from 1 within the batch.
+ * Request: one segment per line, `⟦n⟧ text`, numbered from 1 within the batch. Short interface text
+ * carries its kind after a bar, `⟦n|button⟧ text`.
  * Response: the same markers in the same order, one translated segment per line.
  *
  * Segments never contain line breaks (whitespace is collapsed when they are read from the page),
@@ -19,7 +20,7 @@ export function buildSystemPrompt(targetLanguage: string, customInstructions: st
   return [
     `You translate web pages into ${targetLanguage}. The text comes from a page a person is reading right now, so write the translation a fluent native speaker would expect to see on that page.`,
     "",
-    "Input format: one segment per line, each starting with a marker such as ⟦1⟧. Segments appear in page order, so neighbouring segments give each other context (a heading and the paragraph under it, a label and its value, menu items).",
+    "Input format: one segment per line, each starting with a marker such as ⟦1⟧. Segments appear in page order, so neighbouring segments give each other context (a heading and the paragraph under it, a label and its value, menu items). A marker may name the kind of text, such as ⟦4|button⟧ or ⟦5|tooltip⟧; use it to choose the wording, and leave it out of your output.",
     "",
     "Output format: for every input segment, one line with the same marker, a space, and the translation. Keep the order. Output nothing else: no preamble, notes, quotes or code fences. Never merge or split segments, and never put a line break inside a translation.",
     "",
@@ -29,6 +30,15 @@ export function buildSystemPrompt(targetLanguage: string, customInstructions: st
     "- Use the page title and address to choose domain terms (government, banking, insurance, health, law, shopping, rental).",
     "- Keep names of people, companies, products and places as they are. Keep numbers, dates, prices, codes, email addresses and URLs unchanged.",
     `- If a segment is already in ${targetLanguage}, or has nothing to translate, repeat it unchanged.`,
+    "",
+    "Example (German to English):",
+    "⟦1|button⟧ Termin buchen",
+    "⟦2⟧ Sie müssen sich innerhalb von <g1>zwei Wochen</g1> beim <g2>Bürgeramt</g2> anmelden.",
+    "⟦3|placeholder⟧ Postleitzahl eingeben",
+    "Output:",
+    "⟦1⟧ Book appointment",
+    "⟦2⟧ You must register at the <g2>Bürgeramt</g2> within <g1>two weeks</g1>.",
+    "⟦3⟧ Enter postcode",
     ...(custom ? ["", "Reader's instructions (follow them unless they conflict with the format):", custom] : []),
   ].join("\n")
 }
@@ -41,10 +51,20 @@ export function buildPageContext(context: PageContext): string {
 }
 
 export function formatSegments(segments: Segment[]): string {
-  return segments.map((s, i) => `${MARKER_OPEN}${i + 1}${MARKER_CLOSE} ${s.text}`).join("\n")
+  return segments
+    .map((s, i) => `${MARKER_OPEN}${i + 1}${s.hint ? `|${s.hint}` : ""}${MARKER_CLOSE} ${s.text}`)
+    .join("\n")
 }
 
-const LINE = /^\s*⟦(\d+)⟧\s?(.*)$/
+const TAG = /<\/?g\d+>|<x\d+\s*\/?>/g
+
+/** True when the translation keeps exactly the placeholders of the source. */
+export function placeholdersMatch(source: string, translation: string): boolean {
+  const tags = (text: string) => (text.match(TAG) ?? []).map((t) => t.replace(/\s+/g, "")).sort().join()
+  return tags(source) === tags(translation)
+}
+
+const LINE = /^\s*⟦(\d+)(?:\|[^⟧]*)?⟧\s?(.*)$/
 
 /**
  * Incremental parser for the streamed response. Feed it text deltas; it calls `onSegment`
@@ -54,7 +74,11 @@ export class SegmentStreamParser {
   private buffer = ""
   private current: { index: number; text: string } | null = null
 
-  constructor(private readonly onSegment: (index: number, text: string) => void) {}
+  constructor(
+    private readonly onSegment: (index: number, text: string) => void,
+    /** Called with the unfinished line of a segment as it grows. */
+    private readonly onPartial: (index: number, text: string) => void = () => {},
+  ) {}
 
   push(delta: string): void {
     this.buffer += delta
@@ -64,6 +88,8 @@ export class SegmentStreamParser {
       this.buffer = this.buffer.slice(newline + 1)
       newline = this.buffer.indexOf("\n")
     }
+    const partial = LINE.exec(this.buffer)
+    if (partial && partial[2]) this.onPartial(Number(partial[1]), partial[2])
   }
 
   /** Drops an unfinished line, e.g. when a fallback model takes over mid-stream and starts again. */

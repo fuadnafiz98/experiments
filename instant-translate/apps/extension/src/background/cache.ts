@@ -1,28 +1,89 @@
 /**
- * Translation cache: an in-memory map in front of IndexedDB. Keys are the target language plus
- * the source text, so a phrase translated once (a menu item, a cookie banner) is instant on every
- * later page.
+ * Translation cache: an in-memory map in front of IndexedDB. Keys are the target language, the
+ * reader's instructions and the source text, so a phrase translated once (a menu item, a cookie
+ * banner) is instant on every later page. Short text such as "Konto" or "Abmelden" depends on the
+ * site, so it is also keyed by host.
+ *
+ * Each site also keeps a list of its recent short translations, which a page loads when it starts
+ * so menus and tooltips seen on an earlier visit appear without a round trip.
  */
 
 const DB_NAME = "translations"
 const STORE = "segments"
+const SITES = "sites"
 const MEMORY_LIMIT = 20_000
+const SHORT_TEXT = 40
+const SITE_LIMIT = 1500
 
 const memory = new Map<string, string>()
 let dbPromise: Promise<IDBDatabase> | null = null
 
 function open(): Promise<IDBDatabase> {
   dbPromise ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1)
-    request.onupgradeneeded = () => request.result.createObjectStore(STORE)
+    const request = indexedDB.open(DB_NAME, 2)
+    request.onupgradeneeded = () => {
+      const db = request.result
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE)
+      if (!db.objectStoreNames.contains(SITES)) db.createObjectStore(SITES)
+    }
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error)
   })
   return dbPromise
 }
 
-export function cacheKey(targetLanguage: string, source: string): string {
-  return `${targetLanguage}\u0001${source}`
+export function cacheKey(targetLanguage: string, instructions: string, host: string, source: string): string {
+  const site = source.length < SHORT_TEXT ? host : ""
+  return [targetLanguage, hash(instructions), site, source].join("\u0001")
+}
+
+function hash(text: string): string {
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193)
+  return (h >>> 0).toString(36)
+}
+
+function siteKey(targetLanguage: string, instructions: string, host: string): string {
+  return [targetLanguage, hash(instructions), host].join("\u0001")
+}
+
+const siteMemory = new Map<string, Map<string, string>>()
+const dirtySites = new Set<string>()
+
+async function siteEntries(key: string): Promise<Map<string, string>> {
+  let entries = siteMemory.get(key)
+  if (entries) return entries
+  entries = new Map()
+  try {
+    const db = await open()
+    const stored = await new Promise<unknown>((resolve, reject) => {
+      const request = db.transaction(SITES, "readonly").objectStore(SITES).get(key)
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    if (Array.isArray(stored)) entries = new Map(stored as [string, string][])
+  } catch {
+    // Start empty.
+  }
+  siteMemory.set(key, entries)
+  return entries
+}
+
+/** Recent short translations for a site, for the page to apply without asking. */
+export async function siteTranslations(targetLanguage: string, instructions: string, host: string): Promise<[string, string][]> {
+  if (!host) return []
+  return [...(await siteEntries(siteKey(targetLanguage, instructions, host)))]
+}
+
+async function rememberForSite(targetLanguage: string, instructions: string, host: string, source: string, value: string) {
+  if (!host || source.length > 120) return
+  const key = siteKey(targetLanguage, instructions, host)
+  const entries = await siteEntries(key)
+  entries.delete(source)
+  entries.set(source, value)
+  while (entries.size > SITE_LIMIT) entries.delete(entries.keys().next().value!)
+  dirtySites.add(key)
+  flushTimer ??= setTimeout(() => void flush(), 500)
 }
 
 function remember(key: string, value: string): void {
@@ -64,21 +125,35 @@ export async function getMany(keys: string[]): Promise<(string | undefined)[]> {
 const writes = new Map<string, string>()
 let flushTimer: ReturnType<typeof setTimeout> | null = null
 
-export function put(key: string, value: string): void {
+export function put(
+  targetLanguage: string,
+  instructions: string,
+  host: string,
+  source: string,
+  value: string,
+): void {
+  const key = cacheKey(targetLanguage, instructions, host, source)
   remember(key, value)
   writes.set(key, value)
   flushTimer ??= setTimeout(() => void flush(), 500)
+  void rememberForSite(targetLanguage, instructions, host, source, value)
 }
 
 async function flush(): Promise<void> {
   flushTimer = null
   const entries = [...writes]
   writes.clear()
+  const sites = [...dirtySites].flatMap((key) => {
+    const value = siteMemory.get(key)
+    return value ? [[key, [...value]] as const] : []
+  })
+  dirtySites.clear()
   try {
     const db = await open()
-    const tx = db.transaction(STORE, "readwrite")
+    const tx = db.transaction([STORE, SITES], "readwrite")
     const store = tx.objectStore(STORE)
     for (const [key, value] of entries) store.put(value, key)
+    for (const [key, value] of sites) tx.objectStore(SITES).put(value, key)
   } catch {
     // Not saved; it stays in memory for this session.
   }
@@ -87,10 +162,13 @@ async function flush(): Promise<void> {
 export async function clear(): Promise<void> {
   memory.clear()
   writes.clear()
+  siteMemory.clear()
+  dirtySites.clear()
   const db = await open()
   await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE, "readwrite")
+    const tx = db.transaction([STORE, SITES], "readwrite")
     tx.objectStore(STORE).clear()
+    tx.objectStore(SITES).clear()
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error)
   })

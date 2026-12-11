@@ -4,11 +4,13 @@ A Chrome extension that translates web pages with Claude. It starts with the par
 
 ## How it works
 
-- **Viewport first.** The content script reads the page's text blocks, orders them by distance from what's on screen, and sends a small first batch so the top of the page comes back quickly. Up to four batches stream in parallel, and scrolling moves the remaining text up the queue.
-- **Streaming.** Claude answers one segment per line. Each finished line is written into the page while the rest of the response is still streaming.
+- **On screen first.** Text that is visible when translation starts goes out at once in small batches over up to six parallel requests, so the whole screen fills in together. The rest of the page follows nearest to the viewport first, in batches that grow from 12 to 50 segments. Scrolling moves text that comes into view to the front.
+- **Streaming.** Claude answers one segment per line. Each finished line is written into the page while the rest of the response is still streaming, and long plain paragraphs fill in word by word.
 - **Context.** Each request includes the page title, address and description, and neighbouring segments go together, so terms fit the page (a tax form, a rental listing, a bank). You can add your own instructions in Settings.
-- **Text that appears later.** A `MutationObserver` picks up new and changed text, plus `title`, `placeholder`, `aria-label`, `alt` and `data-tooltip` attributes. Text already translated on the page is applied before the browser paints, so repeated menus never flash in the original language. Hidden content such as closed menus is translated after the visible text, so it's often ready before it opens.
-- **Cache.** Translations are saved in IndexedDB by target language and source text. Phrases seen before (navigation, cookie banners) appear without an API call.
+- **Text that appears later.** A `MutationObserver` picks up new and changed text, including in shadow DOM and frames, plus tooltip attributes (`title`, `placeholder`, `aria-label`, `alt`, and the `data-*` attributes Bootstrap and Tippy use). Menus and dialogs that open on screen take the quick lane. Content added off screen, such as infinite scroll, joins the ordered queue. Text the page keeps rewriting, such as clocks, is left alone after a few changes.
+- **Instant repeats.** Text already translated on the page is applied before the browser paints, so repeated menus never flash in the original language. When a page opens it loads that site's recent short translations, so menus and tooltips from earlier visits appear immediately too. Hidden content such as closed menus is translated after the visible text, so it's often ready before it opens.
+- **Cache.** Translations are saved in IndexedDB by target language, your instructions and source text. Short text such as "Konto" is also keyed by site, because its meaning depends on the site. Lines whose placeholders don't match the source are asked for again and never cached.
+- **Resilient.** Rate limits and network errors pause requests, lower parallelism and send the text again. Streams that stall for 20 seconds are retried. The connection to the API is opened while the page is being read.
 - **Safe for web apps.** The extension changes only the values of existing text nodes and attributes, and moves inline elements among their own siblings when word order changes. It never creates or removes page elements, so links keep their event listeners and React or Vue pages keep working. **Show original** puts everything back.
 
 ## Install
@@ -35,9 +37,11 @@ Open the toolbar popup and select **Translate page**, or press <kbd>Alt</kbd>+<k
 | Claude Sonnet 5.5 | Quick, with strong quality. |
 | Claude Haiku 5.5 | Quickest and lowest cost. |
 
-Requests use low effort, since translation needs little deliberation. With Sonnet 5.5 and Haiku 5.5, thinking is off. For Opus 5.5 and Sonnet 5.5, server-side fallback is on: if the model declines a batch, the API retries it on a fallback model in the same call.
+**Quick model for what's on screen** (Settings, off by default) sends the first screen and newly opened menus, dialogs and tooltips to Claude Haiku 5.5, which starts answering sooner, and keeps your chosen model for the rest of the page.
 
-The API key is stored in `chrome.storage.local` and sent only to `api.anthropic.com`. Requests include the page title, description and address without its query string or fragment.
+Requests use low effort, since translation needs little deliberation. Short interface text is sent with its kind (button, menu item, tooltip, placeholder) so it is worded as interface text. With Sonnet 5.5 and Haiku 5.5, thinking is off. For Opus 5.5 and Sonnet 5.5, server-side fallback is on: if the model declines a batch, the API retries it on a fallback model in the same call.
+
+The API key is stored in `chrome.storage.local` and sent only to `api.anthropic.com`. Requests include the page title, description and address without its query string or fragment. Text typed into form fields is never read.
 
 ## Development
 
@@ -48,7 +52,7 @@ npm test           # unit tests for the page reader and the stream parser
 npm run build && npm run test:e2e -w @instant-translate/extension
 ```
 
-The end-to-end test loads `dist/` in Chromium, translates a German test page with a mocked Claude API, opens a menu, and checks that the original is restored. It needs Playwright with Chromium installed globally. Set `SCREENSHOTS=<dir>` to save screenshots. `node apps/extension/scripts/icons.mjs` redraws the toolbar icons.
+The end-to-end test loads `dist/` in Chromium and translates a German test page with a mocked Claude API. It opens a menu, loads 120 more items, and checks that the original is restored. It needs Playwright with Chromium installed globally. Set `SCREENSHOTS=<dir>` to save screenshots. `node apps/extension/scripts/icons.mjs` redraws the toolbar icons.
 
 | Path | Responsibility |
 | --- | --- |

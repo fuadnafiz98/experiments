@@ -2,6 +2,8 @@
 export interface Segment {
   id: number
   text: string
+  /** Kind of interface text, e.g. "button" or "tooltip"; empty for running text. */
+  hint?: string
 }
 
 export interface PageContext {
@@ -13,14 +15,30 @@ export interface PageContext {
 
 /** Content script -> background, over the "translate" port. */
 export type PortRequest =
-  | { type: "translate"; batchId: number; segments: Segment[]; context: PageContext }
+  | {
+      type: "translate"
+      batchId: number
+      segments: Segment[]
+      context: PageContext
+      /** "quick": text on screen or just shown (menus, tooltips); may go to the quick model. */
+      lane: "quick" | "normal"
+      /** Second attempt for these segments: accept translations even if placeholders don't match. */
+      retry: boolean
+    }
+  | { type: "preload"; host: string }
+  | { type: "ping" }
   | { type: "cancel" }
 
 /** Background -> content script, over the "translate" port. */
 export type PortResponse =
   | { type: "segment"; batchId: number; id: number; text: string; cached: boolean }
+  /** The start of a translation that is still streaming. */
+  | { type: "partial"; batchId: number; id: number; text: string }
   | { type: "done"; batchId: number }
-  | { type: "error"; batchId: number; message: string; fatal: boolean }
+  /** `retryable`: a rate limit, overload or network error; the page sends the text again later. */
+  | { type: "error"; batchId: number; message: string; fatal: boolean; retryable: boolean }
+  /** Translations saved for this site, so text seen before can be applied without a request. */
+  | { type: "preloaded"; entries: [string, string][] }
 
 export type TabState =
   | { status: "idle" }

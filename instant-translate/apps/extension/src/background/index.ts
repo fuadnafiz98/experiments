@@ -1,10 +1,20 @@
 import Anthropic from "@anthropic-ai/sdk"
 import * as cache from "./cache"
-import { translateBatch, TranslationError } from "./claude"
+import { translateBatch, TranslationError, warmConnection } from "./claude"
 import type { PortRequest, PortResponse, RuntimeMessage, TabCommand, TabState } from "../shared/messages"
-import { getApiKey, getSettings } from "../shared/settings"
+import { placeholdersMatch } from "../shared/protocol"
+import { getApiKey, getSettings, hostOf, type Settings } from "../shared/settings"
 
 const tabStates = new Map<number, TabState>()
+/** Partial lines are sent at most this often per segment. */
+const PARTIAL_INTERVAL_MS = 60
+
+// Settings and key are read once and kept until they change, instead of two storage reads per batch.
+let config: Promise<[Settings, string]> | null = null
+const loadConfig = () => (config ??= Promise.all([getSettings(), getApiKey()]))
+chrome.storage.onChanged.addListener(() => {
+  config = null
+})
 
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   if (reason === "install" && !(await getApiKey())) await chrome.runtime.openOptionsPage()
@@ -12,6 +22,8 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
 
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== "translate") return
+  warmConnection()
+  void loadConfig()
   const controllers = new Set<AbortController>()
   const post = (message: PortResponse) => {
     try {
@@ -26,21 +38,30 @@ chrome.runtime.onConnect.addListener((port) => {
   })
 
   port.onMessage.addListener(async (request: PortRequest) => {
+    if (request.type === "ping") return
     if (request.type === "cancel") {
       for (const controller of controllers) controller.abort()
       controllers.clear()
       return
     }
+    const [settings, apiKey] = await loadConfig()
+    const instructions = settings.customInstructions
+    const language = settings.targetLanguage
 
-    const { batchId, segments, context } = request
-    const [settings, apiKey] = await Promise.all([getSettings(), getApiKey()])
-    if (!apiKey) {
-      post({ type: "error", batchId, message: "Add your Claude API key in Settings to translate.", fatal: true })
+    if (request.type === "preload") {
+      post({ type: "preloaded", entries: await cache.siteTranslations(language, instructions, request.host) })
       return
     }
 
+    const { batchId, segments, context, lane, retry } = request
+    if (!apiKey) {
+      post({ type: "error", batchId, message: "Add your Claude API key in Settings to translate.", fatal: true, retryable: false })
+      return
+    }
+    const host = hostOf(context.url)
+
     // Answer what is already known straight away, then translate the rest.
-    const keys = segments.map((s) => cache.cacheKey(settings.targetLanguage, s.text))
+    const keys = segments.map((s) => cache.cacheKey(language, instructions, host, s.text))
     const cached = await cache.getMany(keys)
     const remaining = segments.filter((segment, i) => {
       const hit = cached[i]
@@ -55,24 +76,37 @@ chrome.runtime.onConnect.addListener((port) => {
 
     const controller = new AbortController()
     controllers.add(controller)
+    const partialSentAt = new Map<number, number>()
     try {
       await translateBatch({
         segments: remaining,
         context,
         settings,
+        model: lane === "quick" && settings.quickModel ? "claude-haiku-5-5" : settings.model,
         apiKey,
         signal: controller.signal,
         onSegment: (segment, text) => {
-          cache.put(cache.cacheKey(settings.targetLanguage, segment.text), text)
+          // A line whose placeholders don't match the source is skipped, so the page asks again.
+          // On the second attempt it is used but not saved.
+          const valid = placeholdersMatch(segment.text, text)
+          if (!valid && !retry) return
+          if (valid) cache.put(language, instructions, host, segment.text, text)
           post({ type: "segment", batchId, id: segment.id, text, cached: false })
+        },
+        onPartial: (segment, text) => {
+          if (/[<]/.test(segment.text)) return
+          const now = Date.now()
+          if (now - (partialSentAt.get(segment.id) ?? 0) < PARTIAL_INTERVAL_MS) return
+          partialSentAt.set(segment.id, now)
+          post({ type: "partial", batchId, id: segment.id, text })
         },
       })
       post({ type: "done", batchId })
     } catch (error) {
       if (error instanceof Anthropic.APIUserAbortError || controller.signal.aborted) return
-      const fatal = error instanceof TranslationError && error.fatal
+      const known = error instanceof TranslationError ? error : null
       const message = error instanceof Error ? error.message : String(error)
-      post({ type: "error", batchId, message, fatal })
+      post({ type: "error", batchId, message, fatal: known?.fatal ?? false, retryable: known?.retryable ?? false })
     } finally {
       controllers.delete(controller)
     }
