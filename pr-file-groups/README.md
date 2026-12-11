@@ -24,6 +24,12 @@ Change types come from GitHub's tree icons. Line counts come from each diff's he
 
 The grouping is plain path rules in [`src/classify.js`](src/classify.js). The first matching group wins, checked in this order: Generated, Tests, Docs, Configuration. Anything else is Implementation. To change a rule, edit that file and reload the extension.
 
+## Themes
+
+The panel uses GitHub's own color variables, so it follows whichever theme is active, including when GitHub switches between light and dark with your system. It has been checked in all 14 GitHub themes: light and dark, dark dimmed, high contrast, and the colorblind and tritanopia variants. In the colorblind themes, `+` counts turn blue the same way GitHub's own counts do.
+
+All text meets the WCAG 4.5:1 contrast minimum except deletion counts in **Dark dimmed** (4.0:1). That is GitHub's own red on its own dimmed background, the same color GitHub uses for deletion counts.
+
 ## Install
 
 1. Open `chrome://extensions` (or `brave://extensions`, `edge://extensions`).
@@ -47,5 +53,6 @@ It has been checked on real public pull requests (for example [cli/cli#15235](ht
 
 ```bash
 npm test              # path rules
+npm run check:themes  # applies every GitHub theme to a real pull request, measures contrast and saves screenshots to theme-screenshots/ (needs network)
 npm run test:browser  # loads the extension into mock Files changed pages (React and classic markup) in Chromium (needs Playwright)
 ```

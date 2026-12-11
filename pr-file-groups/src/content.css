@@ -11,7 +11,7 @@
   --prfg-muted: var(--fgColor-muted, var(--color-fg-muted, #59636e));
   --prfg-border: var(--borderColor-default, var(--color-border-default, #d1d9e0));
   --prfg-surface: var(--bgColor-default, var(--color-canvas-default, #ffffff));
-  --prfg-header: var(--bgColor-neutral-muted, var(--color-neutral-muted, #818b981f));
+  --prfg-header: var(--bgColor-muted, var(--color-canvas-subtle, #f6f8fa));
   --prfg-hover: var(--bgColor-neutral-muted, var(--color-neutral-subtle, #818b9814));
   --prfg-success: var(--fgColor-success, var(--color-success-fg, #1a7f37));
   --prfg-danger: var(--fgColor-danger, var(--color-danger-fg, #d1242f));

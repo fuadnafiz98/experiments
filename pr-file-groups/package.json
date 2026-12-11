@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test test/classify.test.js",
-    "test:browser": "node --test test/content.test.js && LAYOUT=classic node --test test/content.test.js"
+    "test:browser": "node --test test/content.test.js && LAYOUT=classic node --test test/content.test.js",
+    "check:themes": "node scripts/check-themes.cjs"
   }
 }
