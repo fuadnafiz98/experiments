@@ -11,7 +11,7 @@ import { startPages } from "./pages/server"
 
 const dists = process.argv.slice(2).map((d) => resolve(d))
 if (!dists.length) dists.push(resolve(import.meta.dirname, "../dist"))
-const only = process.env.ONLY?.split(",")
+const only = process.env.ONLY?.split(";")
 
 const pages = await startPages()
 const stub = await startClaudeStub(REALISTIC)
@@ -36,12 +36,20 @@ async function run(context: BrowserContext, build: string, scenario: string, url
   const started = Date.now()
   while (Date.now() - started < 180_000) {
     await sleep(500)
-    const count = await page.evaluate(() => (window as any).__recorder.all.length as number)
+    const count = await page.evaluate(() => ((window as any).__recorder.all.length + (window as any).__recorder.finals) as number)
     stable = count === last ? stable + 1 : 0
     last = count
     if (stable >= (reuse ? 6 : 10)) break
   }
   const result = await page.evaluate(measure)
+  if (process.env.DEBUG) {
+    const slowest = await page.evaluate(() => (window as any).__slowest as string)
+    console.error("slowest on screen:", slowest)
+    const needle = "⟧ " + (slowest?.split("[EN] ")[1] ?? "~")
+    stub.requests.slice(before).forEach((lines, i) => {
+      if (i < 30 || lines.some((l) => l.endsWith(needle))) console.error(i, lines.length, lines.join("").length, lines.some((l) => l.endsWith(needle)) ? "<== " : "", lines[0]?.slice(0, 50))
+    })
+  }
   const recoverable = await page.evaluate(() => ((window as any).recoverableErrors ?? []).length as number)
   rows.push({ build, scenario, ...result, requests: stub.requests.length - before, errors: errors.length + recoverable })
   console.error(build, scenario, JSON.stringify(rows.at(-1)))

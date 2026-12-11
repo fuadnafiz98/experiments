@@ -136,7 +136,7 @@ export const RECORDER = `(() => {
   const first = new WeakMap()
   const final = new WeakMap()
   const all = []
-  window.__recorder = { first, final, all, longTasks: [] }
+  window.__recorder = { first, final, all, finals: 0, longTasks: [] }
   new PerformanceObserver((list) => {
     for (const entry of list.getEntries()) window.__recorder.longTasks.push([entry.startTime, entry.duration])
   }).observe({ type: "longtask", buffered: true })
@@ -146,7 +146,7 @@ export const RECORDER = `(() => {
       const node = record.target
       if (record.type !== "characterData" || !/\\[(EN|CH)\\] /.test(node.data)) continue
       if (!first.has(node)) { first.set(node, now); all.push(node) }
-      if (node.data.includes("[EN] ") && !final.has(node)) final.set(node, now)
+      if (node.data.includes("[EN] ") && !final.has(node)) { final.set(node, now); window.__recorder.finals++ }
     }
   }).observe(document, { subtree: true, characterData: true })
 })()`
@@ -186,7 +186,9 @@ export function measure(): Measurement {
     if (onScreen) {
       firstOnScreen = Math.min(firstOnScreen, at)
       screenDone = Math.max(screenDone, at)
-      screenFinal = Math.max(screenFinal, recorder.final.get(node) ?? at)
+      const final = recorder.final.get(node) ?? at
+      if (final > screenFinal) (window as any).__slowest = `${Math.round(final)}ms ${node.parentElement?.tagName} ${node.data.slice(0, 60)}`
+      screenFinal = Math.max(screenFinal, final)
     }
   }
   const blocking = recorder.longTasks.reduce((sum, [, d]) => sum + Math.max(0, d - 50), 0)

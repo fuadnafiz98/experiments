@@ -22,7 +22,14 @@ import { getApiKey, getSettings, hostOf } from "../shared/settings"
  * frame for all elements together. Measuring elements one by one would force a layout for each,
  * which freezes dense pages.
  */
-const QUICK = { parallel: 6, units: 8, chars: 500 }
+/**
+ * Claude's output speed per request is the limit, so text on screen is spread over many requests.
+ * Chrome's translator runs on this computer one call at a time, so fewer, larger batches suit it.
+ */
+const QUICK = {
+  claude: { parallel: 20, units: 6, chars: 600 },
+  chrome: { parallel: 6, units: 8, chars: 500 },
+}
 const NORMAL_PARALLEL = 6
 /** Batch sizes for the normal lane: the first ones are small so text just below the fold is quick. */
 const NORMAL_SIZES = [
@@ -35,8 +42,11 @@ const NORMAL_SIZES = [
 const TIER = { near: 0, below: 1, above: 2, hidden: 3 }
 /** "Near" is within one and a half screens above or below. */
 const NEAR_MARGIN = "150% 0px 150% 0px"
-/** Text not placed by then (a tab in the background gets no observer callbacks) goes in page order. */
-const PLACE_TIMEOUT_MS = 200
+/**
+ * Text the observers haven't placed by then goes in page order. A tab in the background gets no
+ * observer callbacks, so there it waits only briefly; a visible page may take a while to render.
+ */
+const PLACE_TIMEOUT_MS = { visible: 1500, hidden: 100 }
 const KNOWN_LIMIT = 5000
 /** Text the page rewrites more often than this is left alone (clocks, "3 seconds ago", live search). */
 const CHURN = { changes: 4, windowMs: 10_000 }
@@ -82,6 +92,8 @@ class PageTranslation {
   private readonly queued = new Map<string, Unit>()
   private readonly laneOf = new Map<Unit, Lane | "unplaced">()
   private readonly tier = new Map<Unit, number>()
+  /** Distance from the top of the screen when last reported, to order text near it. */
+  private readonly position = new Map<Unit, number>()
   private readonly order = new Map<Unit, number>()
   private nextOrder = 0
   private normalUnsorted = false
@@ -210,6 +222,7 @@ class PageTranslation {
     this.queued.clear()
     this.laneOf.clear()
     this.tier.clear()
+    this.position.clear()
     this.order.clear()
     this.inflight.quick = this.inflight.normal = 0
     this.batches.clear()
@@ -310,7 +323,10 @@ class PageTranslation {
       this.unplaced.push(unit)
       fresh = true
     }
-    if (fresh) this.placeTimer ??= setTimeout(() => this.placeRest(), PLACE_TIMEOUT_MS)
+    if (fresh) {
+      const wait = document.visibilityState === "hidden" ? PLACE_TIMEOUT_MS.hidden : PLACE_TIMEOUT_MS.visible
+      this.placeTimer ??= setTimeout(() => this.placeRest(), wait)
+    }
     this.reportState()
   }
 
@@ -368,15 +384,18 @@ class PageTranslation {
           this.tier.set(queued, tier)
           this.normalUnsorted = true
         }
+        if (!hidden) this.position.set(queued, Math.abs(rect.top))
       }
       if (units.size === 0) this.unwatchElement(entry.target)
     }
 
     let leaveNormal = false
+    const placed: Record<Lane, Unit[]> = { quick: [], normal: [] }
     for (const unit of visible) {
       const lane = this.laneOf.get(unit)
       if (lane === "quick") continue
       if (lane === "normal") leaveNormal = true
+      else placed.quick.push(unit)
       this.laneOf.set(unit, "quick")
       this.queues.quick.push(unit)
     }
@@ -387,22 +406,28 @@ class PageTranslation {
         if (!this.tier.has(unit)) return true
         this.laneOf.set(unit, "normal")
         this.queues.normal.push(unit)
+        placed.normal.push(unit)
         return false
       })
     }
+    this.queueDraft(placed.quick, "quick")
+    this.queueDraft(placed.normal, "normal")
     this.schedulePump()
   }
 
   /** Puts units the observers haven't reported on into the normal lane, in page order. */
   private placeRest(): void {
     this.placeTimer = null
+    const placed: Unit[] = []
     for (const unit of this.unplaced) {
       if (this.laneOf.get(unit) !== "unplaced") continue
       this.laneOf.set(unit, "normal")
       this.queues.normal.push(unit)
+      placed.push(unit)
       this.normalUnsorted = true
     }
     this.unplaced = []
+    this.queueDraft(placed, "normal")
     this.schedulePump()
   }
 
@@ -416,7 +441,7 @@ class PageTranslation {
   }
 
   private limit(lane: Lane): number {
-    const base = lane === "quick" ? QUICK.parallel : NORMAL_PARALLEL
+    const base = lane === "quick" ? QUICK[this.engine].parallel : NORMAL_PARALLEL
     return Math.max(1, Math.floor(base * this.parallelScale))
   }
 
@@ -432,14 +457,17 @@ class PageTranslation {
     }
     if (this.normalUnsorted) {
       this.normalUnsorted = false
-      const rank = (unit: Unit) => (this.tier.get(unit) ?? TIER.below) * 1e9 + (this.order.get(unit) ?? 0)
+      // Within a tier, text closer to the screen goes first; hidden text in page order.
+      const rank = (unit: Unit) =>
+        (this.tier.get(unit) ?? TIER.below) * 1e9 + (this.position.get(unit) ?? 0) * 1e3 + ((this.order.get(unit) ?? 0) % 1e3)
       this.queues.normal.sort((a, b) => rank(a) - rank(b))
     }
     // Quick batches are kept small and spread over every free slot.
     while (this.queues.quick.length && this.inflight.quick < this.limit("quick") && !this.paused()) {
       const free = this.limit("quick") - this.inflight.quick
-      const perBatch = Math.max(1, Math.min(QUICK.units, Math.ceil(this.queues.quick.length / free)))
-      this.dispatch("quick", this.take(this.queues.quick, { units: perBatch, chars: QUICK.chars }))
+      const quick = QUICK[this.engine]
+      const perBatch = Math.max(1, Math.min(quick.units, Math.ceil(this.queues.quick.length / free)))
+      this.dispatch("quick", this.take(this.queues.quick, { units: perBatch, chars: quick.chars }))
     }
     while (this.queues.normal.length && this.inflight.normal < this.limit("normal") && !this.paused()) {
       const size = NORMAL_SIZES[Math.min(this.normalBatchesSent, NORMAL_SIZES.length - 1)]!
@@ -469,6 +497,7 @@ class PageTranslation {
       this.queued.delete(unit.source)
       this.laneOf.delete(unit)
       this.tier.delete(unit)
+      this.position.delete(unit)
       this.order.delete(unit)
       for (const id of this.waiting.get(unit.source) ?? [unit.id]) {
         const twin = this.dom.unit(id)
@@ -479,7 +508,6 @@ class PageTranslation {
     this.batches.set(batchId, { lane, unitIds: units.map((u) => u.id), received: new Set(), retried: false })
     this.inflight[lane]++
     this.sendBatch(batchId, units, false)
-    if (this.preview && this.engine === "claude") void this.draft(batchId, units, lane)
   }
 
   private sendBatch(batchId: number, units: Unit[], retry: boolean): void {
@@ -547,31 +575,33 @@ class PageTranslation {
     })
   }
 
-  /** Shows Chrome's on-device translation as a first draft while Claude translates the batch. */
-  private async draft(batchId: number, units: Unit[], lane: Lane): Promise<void> {
+  /**
+   * With Claude, every unit gets Chrome's on-device translation as a first draft as soon as it is
+   * placed, text on screen first, so the whole page reads in the target language within moments
+   * while Claude's translations replace the drafts as they stream in.
+   */
+  private queueDraft(units: Unit[], lane: Lane): void {
+    if (!this.preview || this.engine !== "claude" || !units.length) return
     const controller = new AbortController()
     this.localControllers.add(controller)
-    try {
-      await translateWithChrome(
-        units.map((u) => ({ id: u.id, text: u.source })),
-        this.source,
-        this.target,
-        controller.signal,
-        (segment, text) => {
-          const batch = this.batches.get(batchId)
-          if (!batch || batch.received.has(segment.id)) return
-          for (const id of this.waiting.get(segment.text) ?? [segment.id]) {
-            this.drafts.set(id, text)
-            this.write(id, text, true)
-          }
-        },
-        lane === "quick" ? 0 : 1,
-      )
-    } catch {
-      // No draft; Claude's translation still comes.
-    } finally {
-      this.localControllers.delete(controller)
-    }
+    translateWithChrome(
+      units.map((u) => ({ id: u.id, text: u.source })),
+      this.source,
+      this.target,
+      controller.signal,
+      (segment, text) => {
+        // Claude's translation already arrived, or the text is gone.
+        const ids = this.waiting.get(segment.text)
+        if (!ids) return
+        for (const id of ids) {
+          this.drafts.set(id, text)
+          this.write(id, text, true)
+        }
+      },
+      lane === "quick" ? 0 : 1,
+    )
+      .catch(() => undefined)
+      .finally(() => this.localControllers.delete(controller))
   }
 
   private connect(): chrome.runtime.Port {

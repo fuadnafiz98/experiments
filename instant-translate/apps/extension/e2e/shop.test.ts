@@ -20,7 +20,7 @@ let browser: Launched
 before(async () => {
   pages = await startPages()
   stub = await startClaudeStub({ firstToken: 150, charsPerSecond: 20_000, callMs: 1, charMs: 0.01 })
-  browser = await launch(resolve(import.meta.dirname, "../dist"), stub)
+  browser = await launch(process.env.DIST ?? resolve(import.meta.dirname, "../dist"), stub)
 })
 
 after(async () => {
@@ -52,8 +52,8 @@ async function useShop({ page, errors }: Opened, marker: string): Promise<void> 
   assert.deepEqual(await page.evaluate(() => (window as any).recoverableErrors), [], "React kept the server-rendered page")
 
   // The cart counter updates inside the translated sentence.
-  await page.locator("[data-add='0']").click()
-  await page.locator("[data-add='0']").click()
+  await page.locator("[data-add='1']").click()
+  await page.locator("[data-add='1']").click()
   await page.waitForFunction(() => document.querySelector("[data-testid=cart]")?.getAttribute("data-count") === "2")
   assert.match(await text(page, "[data-testid=cart]"), new RegExp(`^${escape(marker)}\\S.*\\(2 .*\\)$`))
 
@@ -117,7 +117,7 @@ test("the shop keeps working when translated with Chrome's translator", async ()
   await browser.worker.evaluate((id) => chrome.tabs.sendMessage(id, { type: "toggle" }, { frameId: 0 }), tabId)
   await opened.page.waitForFunction(() => document.querySelector("h1")?.textContent === "Alle Produkte im Angebot")
   assert.match(await text(opened.page, "[data-testid=cart]"), /^Warenkorb \(0 Artikel\)$/)
-  await opened.page.locator("[data-add='1']").click()
+  await opened.page.locator("[data-add='2']").click()
   await opened.page.waitForFunction(() => document.querySelector("[data-testid=cart]")?.textContent === "Warenkorb (1 Artikel)")
   assert.equal(await opened.page.locator("select[name=anrede] option").first().getAttribute("value"), null)
   assert.deepEqual(opened.errors, [])
@@ -148,7 +148,7 @@ test("control: a translator that wraps text in <font> elements breaks the same p
       node.replaceWith(outer)
     }
   })
-  await opened.page.locator("[data-add='0']").click()
+  await opened.page.locator("[data-add='1']").click()
   await opened.page.waitForFunction(() => document.querySelector("[data-testid=cart]")?.getAttribute("data-count") === "1")
   const cart = await text(opened.page, "[data-testid=cart]")
   await opened.page.locator("[data-brand='Samsung'][type=checkbox]").check().catch(() => undefined)
