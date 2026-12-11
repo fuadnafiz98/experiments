@@ -13,6 +13,7 @@ A Chrome extension for reviewing GitHub pull requests. On the **Files changed** 
 ## What it does
 
 - Each group shows its file count and total added and deleted lines. Inside a group, files keep their folders, and long merged folder names are shortened to `a… / b… / last-folder`.
+- Each file has a language icon (Python, Go, TypeScript, React, Markdown, Docker, YAML, Terraform and about 60 more) in that language's color.
 - File names are colored by change type: green for added, amber for modified, red for removed, blue for renamed. Each file shows its own `+`/`−` line counts.
 - Hover over a group header and click the eye to hide that group's diffs on the page, for example to review implementation before tests. Click it again to bring them back.
 - Clicking a file jumps to its diff through GitHub's own tree, so GitHub's lazy loading and its active-file highlight keep working.
@@ -29,6 +30,17 @@ The grouping is plain path rules in [`src/classify.js`](src/classify.js). The fi
 The panel uses GitHub's own color variables, so it follows whichever theme is active, including when GitHub switches between light and dark with your system. It has been checked in all 14 GitHub themes: light and dark, dark dimmed, high contrast, and the colorblind and tritanopia variants. In the colorblind themes, `+` counts turn blue the same way GitHub's own counts do.
 
 All text meets the WCAG 4.5:1 contrast minimum except deletion counts in **Dark dimmed** (4.0:1). That is GitHub's own red on its own dimmed background, the same color GitHub uses for deletion counts.
+
+## File icons
+
+The file icons, the rules that pick an icon for each file name and extension, and their colors come from [@pierre/trees](https://www.npmjs.com/package/@pierre/trees), the file tree used on [diffs.com](https://diffs.com), by The Pierre Computer Company (Apache-2.0). They are copied into [`src/file-icons.js`](src/file-icons.js) and [`src/file-icons.css`](src/file-icons.css). The license, notice and version used are in [`vendor/pierre-trees/`](vendor/pierre-trees/). To update them:
+
+```bash
+npm run vendor:icons            # the pinned version
+npm run vendor:icons -- 1.3.0   # another version
+```
+
+Icon colors switch between light and dark with the GitHub theme.
 
 ## Install
 

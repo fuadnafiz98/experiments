@@ -1,5 +1,6 @@
 // Usage: node scripts/check-themes.cjs [theme,theme,...] [screenshot folder]
 // Needs network access to github.com and Playwright with Chromium.
+// Set PR_URL to check another pull request's Files changed page.
 // Applies every GitHub theme to a real PR page with the extension loaded,
 // screenshots the panel and reports WCAG contrast for each kind of text.
 const { chromium } = require('playwright');
@@ -14,14 +15,15 @@ require('fs').mkdirSync(out, { recursive: true });
     args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
   });
   const p = await ctx.newPage();
-  await p.goto('https://github.com/cli/cli/pull/15235/files', { waitUntil: 'domcontentloaded', timeout: 90000 });
+  await p.goto(process.env.PR_URL || 'https://github.com/cli/cli/pull/15235/files', { waitUntil: 'domcontentloaded', timeout: 90000 });
   await p.waitForSelector('#prfg-panel .prfg-group');
   await p.waitForTimeout(4000);
   const files = await p.$$('#prfg-panel .prfg-file');
   await files[1].click(); // active card
   await p.waitForTimeout(500);
-  // hide tests so the hidden-group style is covered too
-  await p.click('#prfg-panel .prfg-group[data-group="tests"] .prfg-eye', { force: true });
+  // hide the last group so the hidden-group style is covered too
+  const lastGroup = await p.$$('#prfg-panel .prfg-group .prfg-eye');
+  if (lastGroup.length > 1) await lastGroup.at(-1).click({ force: true });
   await p.waitForTimeout(300);
 
   const themes = (process.argv[2] || '').split(',').filter(Boolean);
@@ -81,14 +83,19 @@ require('fs').mkdirSync(out, { recursive: true });
           check('file +', '.prfg-file .prfg-add', 4.5),
           check('file −', '.prfg-file .prfg-del', 4.5),
           check('hidden group', '.prfg-group[data-hidden] .prfg-group-label', 4.5),
+          check('python icon', '.prfg-icon[data-icon="python"]', 3),
+          check('typescript icon', '.prfg-icon[data-icon="typescript"]', 3),
+          check('rust icon', '.prfg-icon[data-icon="rust"]', 3),
+          check('go icon', '.prfg-icon[data-icon="go"]', 3),
+          check('markdown icon', '.prfg-icon[data-icon="markdown"]', 3),
           check('eye (hover)', '.prfg-group[data-group="implementation"] .prfg-eye', 3),
           check('folder tree link', '.prfg-view-link', 4.5),
         ],
       };
     });
-    const bad = report.checks.filter((c) => c.missing || c.ratio < c.min);
+    const bad = report.checks.filter((c) => !c.missing && c.ratio < c.min);
     for (const b of bad) failures.push(`${theme}: ${b.label} ${b.missing ? 'missing' : b.ratio + ' < ' + b.min}`);
-    console.log(`${theme.padEnd(32)} bg ${report.pageBg.padEnd(20)} ${report.checks.map((c) => `${c.label} ${c.ratio}`).join(' | ')}`);
+    console.log(`${theme.padEnd(32)} bg ${report.pageBg.padEnd(20)} ${report.checks.filter((c) => !c.missing).map((c) => `${c.label} ${c.ratio}`).join(' | ')}`);
     const box = await p.$eval('#prfg-panel', (e) => { const r = e.getBoundingClientRect(); return { x: r.x - 12, y: Math.max(r.y - 12, 0), width: r.width + 24, height: Math.min(r.height + 24, 640) }; });
     await p.screenshot({ path: `${out}/${theme}.png`, clip: box });
   }

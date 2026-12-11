@@ -15,7 +15,7 @@
   let currentPr = null; // "owner/repo/pull/123"
   let knownPaths = new Set(); // every path seen in the tree for this PR
   let digests = new Map(); // path -> sha256 hex
-  let fileInfo = new Map(); // path -> { status, additions, deletions, icon }
+  let fileInfo = new Map(); // path -> { status, additions, deletions }
   let activePath = null;
   let query = "";
   let scheduled = false;
@@ -197,10 +197,6 @@
         const status = readStatus(item);
         if (status) Object.assign(info, { status }), (changed = true);
       }
-      if (item && !info.icon) {
-        const icon = item.querySelector('.ActionList-item-visual--leading svg, [class*="leadingVisual"] svg, svg[aria-label="File"]');
-        if (icon) (info.icon = icon.cloneNode(true)), (changed = true);
-      }
       if (info.additions == null && digests.has(path)) {
         const container = diffContainer(digests.get(path));
         const counts = container && readLineCounts(container);
@@ -236,6 +232,27 @@
       svg.append(slash);
     }
     return svg;
+  }
+
+  // File-type icons from @pierre/trees (see src/file-icons.js), drawn from
+  // one hidden sprite added to the page.
+  function ensureIconSprite() {
+    if (document.getElementById("prfg-icon-sprite")) return;
+    const holder = document.createElement("div");
+    holder.innerHTML = globalThis.PRFileIcons.SPRITE;
+    document.body.append(holder.firstElementChild);
+  }
+
+  function fileIcon(fileName) {
+    const token = globalThis.PRFileIcons.iconFor(fileName);
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.setAttribute("width", "16");
+    svg.setAttribute("height", "16");
+    const use = document.createElementNS(SVG_NS, "use");
+    use.setAttribute("href", `#prfg-icon-${token}`);
+    svg.append(use);
+    return el("span", { class: "prfg-icon", "data-icon": token, "aria-hidden": "true" }, svg);
   }
 
   function el(tag, attrs = {}, children = []) {
@@ -331,7 +348,7 @@
             onClick: () => openFile(file.path, treeFiles),
           },
           [
-            el("span", { class: "prfg-icon", "aria-hidden": "true" }, info.icon ? info.icon.cloneNode(true) : null),
+            fileIcon(file.name),
             el("span", { class: "prfg-name", text: file.name }),
             lineCounts(info.additions, info.deletions),
           ],
@@ -394,6 +411,7 @@
     if (!tree || !panel) return;
     const treeFiles = readTree(tree);
     updateFileInfo(treeFiles);
+    ensureIconSprite();
 
     const allGroups = groupPaths([...knownPaths]);
     const grouped = settings.view === "grouped";

@@ -21,8 +21,8 @@ before(async () => {
       return res.end(await readFile(new URL("." + req.url, root)));
     }
     res.setHeader("content-type", "text/html");
-    res.end(fixturePage({ classic: LAYOUT === "classic" }).replace("</head>", '<link rel="stylesheet" href="/src/content.css"></head>')
-      .replace("</body>", '<script src="/src/classify.js"></script><script src="/src/content.js"></script></body>'));
+    res.end(fixturePage({ classic: LAYOUT === "classic" }).replace("</head>", '<link rel="stylesheet" href="/src/content.css"><link rel="stylesheet" href="/src/file-icons.css"></head>')
+      .replace("</body>", '<script src="/src/classify.js"></script><script src="/src/file-icons.js"></script><script src="/src/content.js"></script></body>'));
   });
   await new Promise((r) => server.listen(0, r));
   base = `http://localhost:${server.address().port}`;
@@ -77,7 +77,7 @@ test("shows each file's change status and line counts", async () => {
     const { additions, deletions } = countsOf(path);
     const expected = [additions && `+${additions}`, deletions && `−${deletions}`].filter(Boolean).join("");
     assert.equal((await page.textContent(`${row} .prfg-stats`)).trim(), expected, path);
-    assert.ok(await page.$(`${row} .prfg-icon svg`), `${path} has an icon`);
+    assert.ok(await page.$(`${row} .prfg-icon svg use`), `${path} has an icon`);
   }
 });
 
@@ -106,4 +106,17 @@ test("collapsing a group keeps the count", async () => {
   await page.click('#prfg-panel .prfg-group[data-group="docs"] .prfg-group-toggle');
   assert.equal(await page.$('#prfg-panel .prfg-group[data-group="docs"] .prfg-file'), null);
   await page.click('#prfg-panel .prfg-group[data-group="docs"] .prfg-group-toggle');
+});
+
+test("each file gets its language icon", async () => {
+  const icons = Object.fromEntries(
+    await page.$$eval("#prfg-panel .prfg-file", (rows) => rows.map((r) => [r.title, r.querySelector(".prfg-icon").dataset.icon])),
+  );
+  assert.equal(icons["apps/matgpt-backend/src/apps/chat/api/chat_api.py"], "python");
+  assert.equal(icons["apps/web/src/components/WebSearchApproval.tsx"], "react");
+  assert.equal(icons["docs/checkpointing.md"], "markdown");
+  assert.equal(icons["docker-compose.yml"], "docker");
+  assert.equal(await page.$$eval("#prfg-icon-sprite symbol", (s) => s.length), 72);
+  const color = await page.$eval('#prfg-panel .prfg-icon[data-icon="python"]', (e) => getComputedStyle(e).color);
+  assert.equal(color, "rgb(26, 133, 212)"); // Pierre's light-mode blue
 });
