@@ -7,14 +7,18 @@ The shape follows Delphi's search on turbopuffer, rebuilt with open-source parts
   files under MINDS_URI (a folder, or s3:// for object storage), and nothing is loaded
   until someone asks that person.
 * Three company-wide indexes stay warm: content and themes, people and bios, and work
-  history. A question searches all three in parallel. Each search is hybrid (vector plus
-  full-text, both inside LanceDB) with its own fusion, and the people they point to are
-  merged with reciprocal rank fusion.
+  history. A question searches all three in parallel. Each search runs a vector search and
+  a keyword search inside LanceDB and fuses them with its own weights, and the people the
+  three lists point to are merged with reciprocal rank fusion.
 * The chosen minds are then searched in parallel, the passages are reranked together,
   and the local model answers with citations.
 
-Every search is filtered to the departments the asking person can read. Withheld
-passages are counted by department name only; their text never leaves the store.
+Searches use LanceDB's async API, so parallel searches run in LanceDB's own threads
+instead of waiting on each other in Python.
+
+Every search is filtered to the departments the asking person can read. What a person's
+index holds from other departments is reported as fixed totals per department, never
+per question, so the totals say nothing about which hidden passages match a question.
 """
 
 from __future__ import annotations
@@ -24,20 +28,18 @@ import json
 import math
 import re
 import shutil
-import threading
 import time
 from collections import OrderedDict
+from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import httpx
 import lancedb
+import pyarrow as pa
 import yaml
-from lancedb.index import FTS
-from lancedb.embeddings import TextEmbeddingFunction, get_registry, register
-from lancedb.pydantic import LanceModel, Vector
-from lancedb.rerankers import LinearCombinationReranker, RRFReranker
+from lancedb.index import FTS, IvfPq
 
 from .audit import audit
 from .directory import ADMIN_ID, directory
@@ -49,55 +51,31 @@ META_TABLES = {
     "people": "meta__people",
     "work": "meta__work",
 }
+# keyword_weight: share of the fused score that comes from the keyword search.
 LEGS = [
-    {"key": "content", "label": "Content and themes", "fusion": "Reciprocal rank fusion"},
-    {"key": "people", "label": "People and bios", "fusion": "Weighted, 70% keyword"},
-    {"key": "work", "label": "Work history", "fusion": "Reciprocal rank fusion"},
+    {"key": "content", "label": "Content and themes", "fusion": "Reciprocal rank fusion", "keyword_weight": 0.5},
+    {"key": "people", "label": "People and bios", "fusion": "Reciprocal rank fusion, 70% keyword", "keyword_weight": 0.7},
+    {"key": "work", "label": "Work history", "fusion": "Reciprocal rank fusion", "keyword_weight": 0.5},
 ]
 RRF_K = 60
+LEG_LIMIT = 12
 # Documents that name many people are directories (an org chart, an overview). They do
 # not say anything about one person, so they are left out of every mind.
 DIRECTORY_DOC_PEOPLE = 6
+# Company-wide indexes get a vector index once they are this large; below it a full scan is faster.
+VECTOR_INDEX_MIN_ROWS = 10_000
 HISTOGRAM = [(1, 10), (11, 100), (101, 1000), (1001, 10_000), (10_001, 100_000), (100_001, 1_000_000), (1_000_001, 10_000_000)]
 
 
-@register("brain-ollama")
-class OllamaEmbeddings(TextEmbeddingFunction):
-    """LanceDB embedding function backed by the local Ollama embed endpoint.
-
-    Registered with LanceDB, so the table embeds text itself on add and on search,
-    like turbopuffer's built-in embeddings."""
-
-    name: str = "nomic-embed-text:latest"
-    host: str = "http://localhost:11434"
-    _dims: int | None = None
-
-    def ndims(self) -> int:
-        if self._dims is None:
-            self._dims = len(self.generate_embeddings(["dimension probe"])[0])
-        return self._dims
-
-    def generate_embeddings(self, texts) -> list[list[float]]:
-        out: list[list[float]] = []
-        texts = [t if t else " " for t in texts]
-        for i in range(0, len(texts), 64):
-            r = httpx.post(f"{self.host}/api/embed", json={"model": self.name, "input": texts[i:i + 64]}, timeout=300)
-            r.raise_for_status()
-            out.extend(r.json()["embeddings"])
-        return out
+class NotBuilt(LookupError):
+    pass
 
 
-def _schema(fn: OllamaEmbeddings):
-    class Row(LanceModel):
-        text: str = fn.SourceField()
-        vector: Vector(fn.ndims()) = fn.VectorField()  # type: ignore[valid-type]
-        mind: str
-        dataset: str
-        doc: str
-        title: str
-        kind: str
+class NeedsRebuild(RuntimeError):
+    pass
 
-    return Row
+
+# ------------------------------------------------------------------ helpers
 
 
 def _sql_list(values: list[str]) -> str:
@@ -108,15 +86,30 @@ def _words(text: str) -> list[str]:
     return [w.lower() for w in re.findall(r"[A-Za-z0-9][A-Za-z0-9\-]+", text)]
 
 
+def _split_long(block: str, limit: int) -> list[str]:
+    """Split a paragraph longer than the limit at sentence ends."""
+    if len(block) <= limit:
+        return [block]
+    out, buf = [], ""
+    for sentence in re.split(r"(?<=[.!?])\s+", block):
+        if buf and len(buf) + len(sentence) > limit:
+            out.append(buf)
+            buf = ""
+        buf = f"{buf} {sentence}".strip()
+    if buf:
+        out.append(buf)
+    return out
+
+
 def _passages(text: str, limit: int = 700) -> list[tuple[str, str]]:
     """Split a document into (section title, passage) pairs at headings and paragraphs."""
     title, section, out, buf = "", "", [], ""
-    for block in re.split(r"\n\s*\n", text.strip()):
-        block = block.strip()
-        if not block:
+    for raw in re.split(r"\n\s*\n", text.strip()):
+        raw = raw.strip()
+        if not raw:
             continue
-        heading = re.match(r"^(#{1,6})\s+(.*)", block)
-        if heading and "\n" not in block:
+        heading = re.match(r"^(#{1,6})\s+(.*)", raw)
+        if heading and "\n" not in raw:
             if buf:
                 out.append((section or title, buf))
                 buf = ""
@@ -124,10 +117,11 @@ def _passages(text: str, limit: int = 700) -> list[tuple[str, str]]:
                 title = heading.group(2).strip()
             section = heading.group(2).strip()
             continue
-        if buf and len(buf) + len(block) > limit:
-            out.append((section or title, buf))
-            buf = ""
-        buf = f"{buf}\n\n{block}" if buf else block
+        for block in _split_long(raw, limit):
+            if buf and len(buf) + len(block) > limit:
+                out.append((section or title, buf))
+                buf = ""
+            buf = f"{buf}\n\n{block}" if buf else block
     if buf:
         out.append((section or title, buf))
     return out
@@ -137,62 +131,153 @@ def _dir_size(path: Path) -> int:
     return sum(p.stat().st_size for p in path.rglob("*") if p.is_file()) if path.exists() else 0
 
 
-class TableCache:
-    """Open table handles with least-recently-used eviction. Pinned tables never leave.
+def _schema(dims: int) -> pa.Schema:
+    return pa.schema([
+        pa.field("text", pa.string()),
+        pa.field("vector", pa.list_(pa.float32(), dims)),
+        pa.field("mind", pa.string()),
+        pa.field("dataset", pa.string()),
+        pa.field("doc", pa.string()),
+        pa.field("title", pa.string()),
+        pa.field("kind", pa.string()),
+    ])
 
-    A mind that is not in the cache is cold: it is only files in the store. Opening it
-    and running its first query loads its manifest and indexes; that is the cold cost
-    the interface shows next to each mind."""
+
+class Embedder:
+    """Ollama embeddings. Some models are trained with task prefixes; nomic-embed-text
+    expects "search_query: " on questions and "search_document: " on passages."""
+
+    def __init__(self, model: str, host: str) -> None:
+        self.model = model
+        self.host = host
+        nomic = "nomic" in model.lower()
+        self.query_prefix = "search_query: " if nomic else ""
+        self.document_prefix = "search_document: " if nomic else ""
+
+    async def embed(self, texts: list[str], kind: str) -> list[list[float]]:
+        prefix = self.query_prefix if kind == "query" else self.document_prefix
+        out: list[list[float]] = []
+        async with httpx.AsyncClient(timeout=httpx.Timeout(600, connect=10)) as client:
+            for i in range(0, len(texts), 64):
+                batch = [prefix + (t or " ") for t in texts[i:i + 64]]
+                r = await client.post(f"{self.host}/api/embed", json={"model": self.model, "input": batch})
+                r.raise_for_status()
+                out.extend(r.json()["embeddings"])
+        return out
+
+
+class ReadWriteLock:
+    """Many searches at once, or one writer (a rebuild or a delete) with no searches running.
+
+    A writer replaces files under open table handles; letting a search run at the same
+    time would read files that no longer exist."""
+
+    def __init__(self) -> None:
+        self._gate = asyncio.Lock()
+        self._readers = 0
+        self._idle = asyncio.Event()
+        self._idle.set()
+
+    @asynccontextmanager
+    async def read(self):
+        async with self._gate:
+            self._readers += 1
+            self._idle.clear()
+        try:
+            yield
+        finally:
+            self._readers -= 1
+            if self._readers == 0:
+                self._idle.set()
+
+    @asynccontextmanager
+    async def write(self):
+        async with self._gate:
+            await self._idle.wait()
+            yield
+
+
+class HandleCache:
+    """Open async table handles with least-recently-used eviction. Pinned tables never leave.
+
+    A mind that is not in the cache is cold: it is only files in the store. Opening it and
+    running its first query reads its manifest and indexes; that is the cold cost the
+    interface shows next to each mind."""
 
     def __init__(self, capacity: int) -> None:
         self.capacity = capacity
         self.handles: OrderedDict[str, Any] = OrderedDict()
         self.pinned: set[str] = set()
-        self.lock = threading.Lock()
         self.last: dict[str, dict] = {}
 
-    def get(self, db, name: str) -> tuple[Any, bool]:
-        with self.lock:
-            if name in self.handles:
-                self.handles.move_to_end(name)
-                return self.handles[name], False
-        table = db.open_table(name)
-        with self.lock:
-            self.handles[name] = table
+    async def get(self, db, name: str) -> tuple[Any, bool]:
+        if name in self.handles:
             self.handles.move_to_end(name)
-            while len(self.handles) > self.capacity:
-                victim = next((k for k in self.handles if k not in self.pinned), None)
-                if victim is None:
-                    break
-                self.handles.pop(victim)
+            return self.handles[name], False
+        table = await db.open_table(name)
+        self.handles[name] = table
+        self.handles.move_to_end(name)
+        while len(self.handles) > self.capacity:
+            victim = next((k for k in self.handles if k not in self.pinned), None)
+            if victim is None:
+                break
+            self.handles.pop(victim)
         return table, True
 
     def state(self, name: str) -> str:
-        if name in self.pinned:
+        if name in self.pinned and name in self.handles:
             return "pinned"
         return "warm" if name in self.handles else "cold"
 
-    def drop(self, name: str) -> None:
-        with self.lock:
-            self.handles.pop(name, None)
-            self.pinned.discard(name)
+    def forget(self, name: str) -> None:
+        self.handles.pop(name, None)
+
+    def clear(self) -> None:
+        self.handles.clear()
 
     def cool(self) -> int:
-        with self.lock:
-            victims = [k for k in self.handles if k not in self.pinned]
-            for k in victims:
-                self.handles.pop(k)
+        victims = [k for k in self.handles if k not in self.pinned]
+        for k in victims:
+            self.handles.pop(k)
         return len(victims)
+
+
+async def hybrid(table, query: str, vector: list[float], where: str | None, limit: int, keyword_weight: float) -> list[dict]:
+    """One vector search and one keyword search on an async LanceDB table, run together and
+    fused by weighted reciprocal rank. The filter is applied before the search, so hidden
+    rows never take a place in the results."""
+    vq = table.query().nearest_to(vector).distance_type("cosine").limit(limit * 2)
+    fq = table.query().nearest_to_text(query).limit(limit * 2)
+    if where:
+        vq, fq = vq.where(where), fq.where(where)
+    by_vector, by_words = await asyncio.gather(vq.to_list(), fq.to_list(), return_exceptions=True)
+    if isinstance(by_vector, BaseException):
+        raise by_vector
+    if isinstance(by_words, BaseException):
+        by_words = []  # an empty table has no keyword index; the vector results still count
+    fused: dict[tuple, dict] = {}
+    for weight, results in ((1 - keyword_weight, by_vector), (keyword_weight, by_words)):
+        for rank, r in enumerate(results, 1):
+            key = (r["mind"], r["doc"], r["title"], r["text"][:120])
+            entry = fused.setdefault(key, {**r, "_score": 0.0})
+            entry["_score"] += weight / (RRF_K + rank)
+    return sorted(fused.values(), key=lambda r: -r["_score"])[:limit]
+
+
+# -------------------------------------------------------------------- store
 
 
 class MindStore:
     def __init__(self) -> None:
         self.uri = settings.minds_uri
-        self.cache = TableCache(settings.minds_cache_size)
+        self.cache = HandleCache(settings.minds_cache_size)
+        self.lock = ReadWriteLock()
+        self.embedder = Embedder(settings.minds_embedding_model, settings.ollama_url)
         self._db = None
-        self._fn: OllamaEmbeddings | None = None
+        self._adb = None
         self.manifest: dict = {}
-        self._load_manifest()
+        self.deleted: dict[str, dict] = {}
+        self._load()
 
     # ------------------------------------------------------------ plumbing
 
@@ -204,43 +289,77 @@ class MindStore:
     def manifest_path(self) -> Path:
         return settings.data_dir / "minds-manifest.json"
 
-    def _load_manifest(self) -> None:
-        try:
-            self.manifest = json.loads(self.manifest_path.read_text())
-        except (OSError, ValueError):
-            self.manifest = {}
+    @property
+    def deleted_path(self) -> Path:
+        return settings.data_dir / "minds-deleted.json"
 
-    def _save_manifest(self) -> None:
-        self.manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    def _load(self) -> None:
+        for attr, path in (("manifest", self.manifest_path), ("deleted", self.deleted_path)):
+            try:
+                setattr(self, attr, json.loads(path.read_text()))
+            except (OSError, ValueError):
+                setattr(self, attr, {})
+
+    def _save(self) -> None:
+        settings.data_dir.mkdir(parents=True, exist_ok=True)
         self.manifest_path.write_text(json.dumps(self.manifest, indent=1))
+        self.deleted_path.write_text(json.dumps(self.deleted, indent=1))
 
     @property
     def ready(self) -> bool:
         return bool(self.manifest.get("minds"))
 
     def db(self):
+        """Synchronous connection, used for writes (builds and deletes) in worker threads."""
         if self._db is None:
             if self.local_dir:
                 self.local_dir.mkdir(parents=True, exist_ok=True)
             self._db = lancedb.connect(self.uri)
         return self._db
 
-    def fn(self) -> OllamaEmbeddings:
-        if self._fn is None:
-            self._fn = get_registry().get("brain-ollama").create(name=settings.minds_embedding_model, host=settings.ollama_url)
-        return self._fn
+    async def adb(self):
+        """Async connection, used for every search."""
+        if self._adb is None:
+            if self.local_dir:
+                self.local_dir.mkdir(parents=True, exist_ok=True)
+            self._adb = await lancedb.connect_async(self.uri)
+        return self._adb
 
-    def _create(self, name: str, rows: list[dict]):
+    def _table_bytes(self, name: str) -> int:
+        return _dir_size(self.local_dir / f"{name}.lance") if self.local_dir else 0
+
+    def _write(self, name: str, rows: list[dict], dims: int, vector_index: bool = False) -> None:
+        db = self.db()
         # Drop first: overwriting keeps the old versions on disk, and a rebuild would double the size.
         try:
-            self.db().drop_table(name)
+            db.drop_table(name)
         except Exception:
             pass
-        table = self.db().create_table(name, schema=_schema(self.fn()))
+        table = db.create_table(name, data=pa.Table.from_pylist(rows, schema=_schema(dims)) if rows else None, schema=_schema(dims))
         if rows:
-            table.add(rows)
             table.create_index("text", config=FTS(), replace=True)
-        return table
+        if vector_index and len(rows) >= VECTOR_INDEX_MIN_ROWS:
+            partitions = max(16, int(math.sqrt(len(rows))) // 2)
+            table.create_index("vector", config=IvfPq(distance_type="cosine", num_partitions=partitions, num_sub_vectors=max(1, dims // 16)))
+
+    def _all_tables(self) -> list[str]:
+        db, names, token = self.db(), [], None
+        while True:
+            page = db.list_tables(page_token=token, limit=1000)
+            names.extend(page.tables)
+            token = page.page_token
+            if not token:
+                return names
+
+    def _drop_orphans(self, keep: set[str]) -> list[str]:
+        """Remove mind tables for people no longer in the profiles (or deleted)."""
+        db = self.db()
+        dropped = []
+        for name in self._all_tables():
+            if name.startswith("mind__") and name not in keep:
+                db.drop_table(name)
+                dropped.append(name)
+        return dropped
 
     # --------------------------------------------------------------- build
 
@@ -253,20 +372,22 @@ class MindStore:
     async def build(self, job: Job, brain) -> None:
         """Build every mind and the three company-wide indexes from the stored documents."""
         job.start("profiles")
-        people = self.profiles()
-        if not people:
+        everyone = self.profiles()
+        if not everyone:
             raise RuntimeError("corpus/minds.yaml has no people.")
         known = set(directory.state.datasets)
-        for p in people:
+        for p in everyone:
             if p["department"] not in known:
                 raise RuntimeError(f"{p['name']}: department '{p['department']}' is not a dataset.")
-        job.done("profiles", f"{len(people)} people from minds.yaml")
+        people = [p for p in everyone if p["slug"] not in self.deleted]
+        note = f", {len(everyone) - len(people)} deleted and left out" if len(people) < len(everyone) else ""
+        job.done("profiles", f"{len(people)} people from minds.yaml{note}")
 
         job.start("minds")
         names = {p["slug"]: [p["name"], p["name"].removeprefix("Dr. ")] for p in people}
         rows: dict[str, list[dict]] = {p["slug"]: [] for p in people}
         linked: dict[str, set[str]] = {p["slug"]: set() for p in people}
-        skipped: list[str] = []
+        skipped: list[dict] = []
         for name, info in directory.state.datasets.items():
             if info.memory_of or not info.id:
                 continue
@@ -276,7 +397,7 @@ class MindStore:
                     continue
                 named = [s for s, forms in names.items() if any(f in text for f in forms)]
                 if len(named) > DIRECTORY_DOC_PEOPLE:
-                    skipped.append(doc["name"])
+                    skipped.append({"dataset": name, "doc": doc["name"]})
                     continue
                 for section, passage in _passages(text):
                     for s in named:
@@ -285,139 +406,162 @@ class MindStore:
                 for s in named:
                     linked[s].add(f"{name}/{doc['name']}")
         for p in people:
-            for note in p.get("notes", []):
-                rows[p["slug"]].append({"text": note["text"], "mind": p["slug"], "dataset": p["department"],
-                                        "doc": f"note-{p['slug']}", "title": note["title"], "kind": "note"})
-
-        built: dict[str, dict] = {}
-        for i, p in enumerate(people, 1):
-            s = p["slug"]
-            table_name = f"mind__{s}"
-            t0 = time.perf_counter()
-            await asyncio.to_thread(self._create, table_name, rows[s])
-            self.cache.drop(table_name)
-            built[s] = {
-                "slug": s, "name": p["name"], "title": p["title"], "department": p["department"],
-                "table": table_name, "rows": len(rows[s]),
-                "documents": len(linked[s]) + len(p.get("notes", [])),
-                "datasets": sorted({r["dataset"] for r in rows[s]}),
-                "bytes": _dir_size(self.local_dir / f"{table_name}.lance") if self.local_dir else 0,
-                "build_ms": round((time.perf_counter() - t0) * 1000),
-            }
-            job.step("minds").detail = f"{i} of {len(people)} minds"
-        job.done("minds", f"{len(people)} minds, {sum(len(r) for r in rows.values())} passages")
-
-        job.start("meta")
-        content = [dict(r) for rs in rows.values() for r in rs]
-        for p in people:
-            if p.get("themes"):
-                content.append({"text": f"{p['name']} works on " + ", ".join(p["themes"]) + ".", "mind": p["slug"],
-                                "dataset": "company_wide", "doc": f"profile-{p['slug']}", "title": "Themes", "kind": "theme"})
+            for n in p.get("notes", []):
+                rows[p["slug"]].append({"text": n["text"], "mind": p["slug"], "dataset": p["department"],
+                                        "doc": f"note-{p['slug']}", "title": n["title"], "kind": "note"})
+        themes = [{"text": f"{p['name']} works on " + ", ".join(p["themes"]) + ".", "mind": p["slug"],
+                   "dataset": "company_wide", "doc": f"profile-{p['slug']}", "title": "Themes", "kind": "theme"}
+                  for p in people if p.get("themes")]
         bios = [{"text": f"{p['name']}, {p['title']}. {p.get('bio', '')}", "mind": p["slug"], "dataset": "company_wide",
                  "doc": f"profile-{p['slug']}", "title": "Profile", "kind": "profile"} for p in people]
         work = [{"text": f"{w['period']}: {w['text']}", "mind": p["slug"], "dataset": "company_wide",
                  "doc": f"profile-{p['slug']}", "title": "Work history", "kind": "work"}
                 for p in people for w in p.get("work", [])]
-        sizes = {}
-        for key, rows_ in (("content", content), ("people", bios), ("work", work)):
-            name = META_TABLES[key]
-            self.cache.drop(name)
-            await asyncio.to_thread(self._create, name, rows_)
-            sizes[key] = {"table": name, "rows": len(rows_),
-                          "bytes": _dir_size(self.local_dir / f"{name}.lance") if self.local_dir else 0}
-        self.manifest = {"built": time.time(), "minds": built, "meta": sizes, "skipped_directory_docs": sorted(set(skipped)),
-                         "embedding_model": settings.minds_embedding_model, "uri": self.uri}
-        self._save_manifest()
+
+        # Embed every distinct text once. A passage that names three people is stored in
+        # three minds and three content rows, but it is embedded only once.
+        distinct = sorted({r["text"] for rs in rows.values() for r in rs} | {r["text"] for r in themes + bios + work})
+        job.step("minds").detail = f"Embedding {len(distinct)} distinct passages"
+        vectors = dict(zip(distinct, await self.embedder.embed(distinct, "document")))
+        dims = len(next(iter(vectors.values())))
+        for r in [r for rs in rows.values() for r in rs] + themes + bios + work:
+            r["vector"] = vectors[r["text"]]
+
+        async with self.lock.write():
+            self.cache.clear()
+            self.cache.pinned.clear()
+            built: dict[str, dict] = {}
+            for i, p in enumerate(people, 1):
+                s = p["slug"]
+                table_name = f"mind__{s}"
+                t0 = time.perf_counter()
+                await asyncio.to_thread(self._write, table_name, rows[s], dims)
+                per_dataset: dict[str, int] = {}
+                for r in rows[s]:
+                    per_dataset[r["dataset"]] = per_dataset.get(r["dataset"], 0) + 1
+                built[s] = {
+                    "slug": s, "name": p["name"], "title": p["title"], "department": p["department"],
+                    "table": table_name, "rows": len(rows[s]),
+                    "documents": len(linked[s]) + len(p.get("notes", [])),
+                    "datasets": sorted(per_dataset), "dataset_rows": per_dataset,
+                    "bytes": self._table_bytes(table_name),
+                    "build_ms": round((time.perf_counter() - t0) * 1000),
+                }
+                job.step("minds").detail = f"{i} of {len(people)} personal indexes"
+            orphans = await asyncio.to_thread(self._drop_orphans, {f"mind__{p['slug']}" for p in people})
+            job.done("minds", f"{len(people)} personal indexes, {sum(len(r) for r in rows.values())} passages, "
+                              f"{len(distinct)} embedded" + (f", {len(orphans)} old removed" if orphans else ""))
+
+            job.start("meta")
+            content = [dict(r) for rs in rows.values() for r in rs] + themes
+            sizes = {}
+            for key, rows_ in (("content", content), ("people", bios), ("work", work)):
+                name = META_TABLES[key]
+                await asyncio.to_thread(self._write, name, rows_, dims, True)
+                sizes[key] = {"table": name, "rows": len(rows_), "bytes": self._table_bytes(name)}
+            self.manifest = {"built": time.time(), "minds": built, "meta": sizes, "skipped_directory_docs": skipped,
+                             "embedding_model": self.embedder.model, "dims": dims, "uri": self.uri}
+            self._save()
+            self.cache.clear()
         await self.warm_meta()
         job.done("meta", f"{len(content) + len(bios) + len(work)} rows in 3 indexes, kept warm")
         audit.record(ADMIN_ID, "build_minds", datasets=[], minds=len(built))
 
+    def _probe(self) -> list[float]:
+        dims = self.manifest.get("dims", 1)
+        return [1.0] + [0.0] * (dims - 1)
+
     async def warm_meta(self) -> None:
+        """Pin the three company-wide indexes and load them. Needs no model."""
         if not self.ready:
             return
+        self.cache.pinned.update(META_TABLES.values())
         for name in META_TABLES.values():
-            self.cache.pinned.add(name)
-            table, _ = await asyncio.to_thread(self.cache.get, self.db(), name)
-            await asyncio.to_thread(lambda: table.search("warm up", query_type="hybrid").rerank(RRFReranker()).limit(1).to_list())
+            await self._search(name, "warm up", self._probe(), None, 1, 0.5, record=False)
 
     # -------------------------------------------------------------- search
 
-    def _hybrid(self, table_name: str, query: str, readable: list[str] | None, limit: int, reranker,
-                vector: list[float] | None = None) -> tuple[list[dict], bool, float]:
-        """One hybrid search. Pass the query vector when you have it, so a fan-out embeds the question once."""
+    async def _search(self, table_name: str, query: str, vector: list[float], readable: list[str] | None,
+                      limit: int, keyword_weight: float, record: bool = True) -> tuple[list[dict], bool, float]:
         t0 = time.perf_counter()
-        table, cold = self.cache.get(self.db(), table_name)
-        q = table.search(query_type="hybrid").vector(vector).text(query) if vector is not None else table.search(query, query_type="hybrid")
-        if readable is not None:
-            q = q.where(f"dataset IN ({_sql_list(readable)})", prefilter=True)
-        rows = q.rerank(reranker).limit(limit).to_list()
+        table, cold = await self.cache.get(await self.adb(), table_name)
+        where = f"dataset IN ({_sql_list(readable)})" if readable is not None else None
+        rows = await hybrid(table, query, vector, where, limit, keyword_weight)
         ms = (time.perf_counter() - t0) * 1000
-        self.cache.last[table_name] = {"ms": round(ms, 1), "cold": cold, "at": time.time()}
+        if record:
+            self.cache.last[table_name] = {"ms": round(ms, 1), "cold": cold, "at": time.time()}
         return rows, cold, ms
 
-    async def _leg(self, leg: dict, query: str, vector: list[float], readable: list[str], limit: int) -> dict:
-        reranker = LinearCombinationReranker(weight=0.3) if leg["key"] == "people" else RRFReranker()
-        rows, cold, ms = await asyncio.to_thread(self._hybrid, META_TABLES[leg["key"]], query, readable, limit, reranker, vector)
+    async def _leg(self, leg: dict, query: str, vector: list[float], readable: list[str]) -> dict:
+        rows, cold, ms = await self._search(META_TABLES[leg["key"]], query, vector, readable, LEG_LIMIT, leg["keyword_weight"])
         ranked: list[dict] = []
         for r in rows:
             if any(h["mind"] == r["mind"] for h in ranked):
                 continue
-            ranked.append({"mind": r["mind"], "name": self._profile(r["mind"])["name"], "rank": len(ranked) + 1, "title": r["title"], "doc": r["doc"],
-                           "dataset": r["dataset"], "kind": r["kind"], "text": r["text"][:240]})
-        return {**leg, "ms": round(ms, 1), "cold": cold, "hits": ranked}
+            ranked.append({"mind": r["mind"], "name": self._profile(r["mind"])["name"], "rank": len(ranked) + 1,
+                           "title": r["title"], "doc": r["doc"], "dataset": r["dataset"], "kind": r["kind"],
+                           "text": r["text"][:240]})
+        return {"key": leg["key"], "label": leg["label"], "fusion": leg["fusion"], "ms": round(ms, 1), "cold": cold, "hits": ranked}
 
     async def _ask_mind(self, slug: str, query: str, vector: list[float], readable: list[str], per_mind: int) -> dict:
-        table = self.manifest["minds"][slug]["table"]
-        rows, cold, ms = await asyncio.to_thread(self._hybrid, table, query, readable, per_mind, RRFReranker(), vector)
-        # Same search without the filter, to name the departments whose passages were held back.
-        everything, _, _ = await asyncio.to_thread(self._hybrid, table, query, None, per_mind, RRFReranker(), vector)
-        withheld: dict[str, int] = {}
-        for r in everything:
-            if r["dataset"] not in readable:
-                withheld[r["dataset"]] = withheld.get(r["dataset"], 0) + 1
+        m = self.manifest["minds"][slug]
+        withheld = [{"dataset": d, "count": n} for d, n in sorted(m.get("dataset_rows", {}).items()) if d not in readable]
+        if not m["rows"]:
+            return {"mind": slug, "ms": 0.0, "cold": False, "passages": [], "withheld": withheld}
+        rows, cold, ms = await self._search(m["table"], query, vector, readable, per_mind, 0.5)
         return {"mind": slug, "ms": round(ms, 1), "cold": cold, "passages": [
             {"text": r["text"], "title": r["title"], "doc": r["doc"], "dataset": r["dataset"], "kind": r["kind"],
-             "vector": r["vector"], "score": round(float(r.get("_relevance_score", 0)), 5)} for r in rows],
-            "withheld": [{"dataset": d, "count": n} for d, n in sorted(withheld.items())]}
+             "vector": r["vector"], "score": round(r["_score"], 5)} for r in rows],
+            "withheld": withheld}
 
     async def search(self, person: str, question: str, readable: list[str], candidates: int = 4,
                      per_mind: int = 4, answer: bool = True) -> dict:
         if not self.ready:
-            raise LookupError("The expert index is not built yet.")
+            raise NotBuilt("The expert index is not built yet.")
+        if self.manifest.get("embedding_model") != self.embedder.model:
+            raise NeedsRebuild(f"The expert index was built with {self.manifest.get('embedding_model')}, but the embedding model is "
+                               f"now {self.embedder.model}. Rebuild the expert index.")
         timings: dict[str, float] = {}
+        empty = {"question": question, "legs": [], "candidates": [], "fanout": [], "passages": [], "answer": "",
+                 "timings": {"total": 0.0}, "readable": readable}
+        if not readable:
+            return empty
         t0 = time.perf_counter()
-        vector = (await asyncio.to_thread(self.fn().generate_embeddings, [question]))[0]
+        vector = (await self.embedder.embed([question], "query"))[0]
+        if len(vector) != self.manifest.get("dims"):
+            raise NeedsRebuild("The embedding model returns vectors of a different size than the expert index. Rebuild it.")
         timings["embed"] = round((time.perf_counter() - t0) * 1000, 1)
 
-        # Stage 1: three hybrid searches in parallel over the always-warm indexes.
-        t1 = time.perf_counter()
-        legs = await asyncio.gather(*(self._leg(leg, question, vector, readable, 24) for leg in LEGS))
-        timings["indexes"] = round((time.perf_counter() - t1) * 1000, 1)
+        async with self.lock.read():
+            # Stage 1: three searches in parallel over the always-warm indexes.
+            t1 = time.perf_counter()
+            legs = await asyncio.gather(*(self._leg(leg, question, vector, readable) for leg in LEGS))
+            timings["indexes"] = round((time.perf_counter() - t1) * 1000, 1)
 
-        # Fuse the people each leg points to with reciprocal rank fusion.
-        fused: dict[str, dict] = {}
-        for leg in legs:
-            for hit in leg["hits"]:
-                entry = fused.setdefault(hit["mind"], {"mind": hit["mind"], "score": 0.0, "ranks": {}, "why": hit})
-                entry["score"] += 1.0 / (RRF_K + hit["rank"])
-                entry["ranks"][leg["key"]] = hit["rank"]
-        ordered = sorted(fused.values(), key=lambda e: -e["score"])
-        chosen = [e["mind"] for e in ordered[:candidates] if e["mind"] in self.manifest["minds"]]
-        for i, e in enumerate(ordered, 1):
-            e["position"] = i
-            e["chosen"] = e["mind"] in chosen
-            e["score"] = round(e["score"], 5)
-            e.update(self._profile(e["mind"]))
+            # Fuse the people each leg points to with reciprocal rank fusion.
+            fused: dict[str, dict] = {}
+            for leg in legs:
+                for hit in leg["hits"]:
+                    entry = fused.setdefault(hit["mind"], {"mind": hit["mind"], "score": 0.0, "ranks": {}})
+                    entry["score"] += 1.0 / (RRF_K + hit["rank"])
+                    entry["ranks"][leg["key"]] = hit["rank"]
+            ordered = sorted((e for e in fused.values() if e["mind"] in self.manifest["minds"]), key=lambda e: -e["score"])
+            chosen = [e["mind"] for e in ordered[:candidates]]
+            for i, e in enumerate(ordered, 1):
+                e["position"] = i
+                e["chosen"] = e["mind"] in chosen
+                e["score"] = round(e["score"], 5)
+                e.update(self._profile(e["mind"]))
 
-        # Stage 2: fan out to the chosen minds in parallel.
-        t1 = time.perf_counter()
-        fan = await asyncio.gather(*(self._ask_mind(s, question, vector, readable, per_mind) for s in chosen))
-        timings["minds"] = round((time.perf_counter() - t1) * 1000, 1)
+            # Stage 2: fan out to the chosen minds in parallel.
+            t2 = time.perf_counter()
+            fan = await asyncio.gather(*(self._ask_mind(s, question, vector, readable, per_mind) for s in chosen))
+            timings["minds"] = round((time.perf_counter() - t2) * 1000, 1)
 
         # Stage 3: rerank all passages together.
-        t2 = time.perf_counter()
+        t3 = time.perf_counter()
         final = self._rerank(question, vector, fan, chosen)
-        timings["rerank"] = round((time.perf_counter() - t2) * 1000, 1)
+        timings["rerank"] = round((time.perf_counter() - t3) * 1000, 1)
         for f in fan:
             f.update(self._profile(f["mind"]))
             for p in f["passages"]:
@@ -425,9 +569,9 @@ class MindStore:
 
         text = ""
         if answer and final:
-            t3 = time.perf_counter()
+            t4 = time.perf_counter()
             text = await self._answer(question, final)
-            timings["answer"] = round((time.perf_counter() - t3) * 1000, 1)
+            timings["answer"] = round((time.perf_counter() - t4) * 1000, 1)
         timings["total"] = round((time.perf_counter() - t0) * 1000, 1)
         audit.record(person, "ask_experts", datasets=readable, question=question[:200], minds=chosen)
         return {"question": question, "legs": legs, "candidates": ordered[:12], "fanout": fan,
@@ -495,7 +639,7 @@ class MindStore:
 
     # ----------------------------------------------------------- managing
 
-    def stats(self) -> dict:
+    def stats(self, readable: list[str] | None = None) -> dict:
         minds = list(self.manifest.get("minds", {}).values())
         hist = []
         for lo, hi in HISTOGRAM:
@@ -504,52 +648,83 @@ class MindStore:
         meta = [{"key": leg["key"], "label": leg["label"], "fusion": leg["fusion"], **self.manifest.get("meta", {}).get(leg["key"], {}),
                  "state": self.cache.state(META_TABLES[leg["key"]]), "last": self.cache.last.get(META_TABLES[leg["key"]])}
                 for leg in LEGS]
-        rows = []
-        for m in sorted(minds, key=lambda m: m["name"]):
-            rows.append({**m, "state": self.cache.state(m["table"]), "last": self.cache.last.get(m["table"])})
+        rows = [{**{k: v for k, v in m.items() if k != "dataset_rows"}, "state": self.cache.state(m["table"]),
+                 "last": self.cache.last.get(m["table"])} for m in sorted(minds, key=lambda m: m["name"])]
         docs = sorted(m["documents"] for m in minds)
+        skipped = [s["doc"] for s in self.manifest.get("skipped_directory_docs", [])
+                   if isinstance(s, dict) and (readable is None or s["dataset"] in readable)]
         return {
-            "ready": self.ready, "uri": self.uri, "embedding_model": self.manifest.get("embedding_model", settings.minds_embedding_model),
+            "ready": self.ready, "uri": self.uri, "embedding_model": self.manifest.get("embedding_model", self.embedder.model),
+            "needs_rebuild": self.ready and self.manifest.get("embedding_model") != self.embedder.model,
             "built": self.manifest.get("built"), "cache_capacity": self.cache.capacity,
             "minds": rows, "meta": meta, "histogram": hist,
             "warm": sum(1 for r in rows if r["state"] != "cold"),
             "median_documents": docs[len(docs) // 2] if docs else 0,
             "bytes": sum(m["bytes"] for m in minds) + sum(v.get("bytes", 0) for v in self.manifest.get("meta", {}).values()),
-            "skipped_directory_docs": self.manifest.get("skipped_directory_docs", []),
+            "skipped_directory_docs": skipped,
+            "deleted": sorted(self.deleted.values(), key=lambda d: d["name"]),
         }
 
     async def warm(self, slug: str) -> dict:
         m = self.manifest["minds"][slug]
-        probe = [1.0] + [0.0] * (self.fn().ndims() - 1)
-        _, cold, ms = await asyncio.to_thread(self._hybrid, m["table"], "warm up", None, 1, RRFReranker(), probe)
+        async with self.lock.read():
+            _, cold, ms = await self._search(m["table"], "warm up", self._probe(), None, 1, 0.5)
         return {"mind": slug, "cold": cold, "ms": round(ms, 1)}
 
     def cool(self) -> int:
         return self.cache.cool()
 
-    def delete(self, slug: str) -> dict:
-        """Remove a person's mind and every row about them in the company-wide indexes."""
-        m = self.manifest["minds"].pop(slug)
-        self.cache.drop(m["table"])
-        self.db().drop_table(m["table"])
-        removed = 0
+    def _delete_rows(self, slug: str, table_name: str) -> dict[str, int]:
+        db = self.db()
+        try:
+            db.drop_table(table_name)
+        except Exception:
+            pass  # already gone; still clean the company-wide indexes
+        removed: dict[str, int] = {}
         for key, name in META_TABLES.items():
-            table, _ = self.cache.get(self.db(), name)
+            table = db.open_table(name)
             before = table.count_rows()
             table.delete(f"mind = {_sql_list([slug])}")
             after = table.count_rows()
-            removed += before - after
-            self.manifest["meta"][key]["rows"] = after
+            removed[key] = after
             # A delete only marks rows as deleted, and older table versions keep them too. Rewrite the
             # files that held them, rebuild the keyword index from what is left, then remove old
-            # versions and old index files, so the person's text is gone from disk.
+            # versions and old index files, so the person's rows are gone from disk.
             table.to_lance().optimize.compact_files(materialize_deletions_threshold=1e-9)
             table.checkout_latest()
             if after:
                 table.create_index("text", config=FTS(), replace=True)
             table.optimize(cleanup_older_than=timedelta(0))
-        self._save_manifest()
-        return {"mind": slug, "name": m["name"], "index_rows_removed": removed}
+            removed[f"{key}_removed"] = before - after
+        return removed
+
+    async def delete(self, slug: str, by: str) -> dict:
+        """Remove a person's mind and every row about them in the company-wide indexes.
+
+        Company documents that mention them stay in the departments that own them, and in the
+        indexes of other people those documents name. The person stays out of future rebuilds
+        until restored."""
+        m = self.manifest["minds"].get(slug)
+        if not m:
+            raise KeyError(slug)
+        async with self.lock.write():
+            result = await asyncio.to_thread(self._delete_rows, slug, m["table"])
+            self.cache.forget(m["table"])
+            for name in META_TABLES.values():
+                self.cache.forget(name)
+            self.manifest["minds"].pop(slug, None)
+            for key, name in META_TABLES.items():
+                self.manifest["meta"][key]["rows"] = result[key]
+                self.manifest["meta"][key]["bytes"] = self._table_bytes(name)
+            self.deleted[slug] = {"slug": slug, "name": m["name"], "title": m["title"], "by": by, "at": time.time()}
+            self._save()
+        await self.warm_meta()
+        return {"mind": slug, "name": m["name"], "index_rows_removed": sum(v for k, v in result.items() if k.endswith("_removed"))}
+
+    def restore(self, slug: str) -> dict:
+        entry = self.deleted.pop(slug)
+        self._save()
+        return entry
 
     def scale_report(self) -> dict | None:
         for path in (settings.data_dir / "minds-scale.json", settings.root / "docs" / "minds-scale.json"):
@@ -558,12 +733,22 @@ class MindStore:
         return None
 
     def reset(self) -> None:
-        self.cache = TableCache(settings.minds_cache_size)
+        if self.ready or self.local_dir is None:
+            try:
+                db = self.db()
+                for name in self._all_tables():
+                    db.drop_table(name)
+            except Exception:
+                pass
+        self.cache = HandleCache(settings.minds_cache_size)
         self._db = None
+        self._adb = None
         self.manifest = {}
+        self.deleted = {}
         if self.local_dir and self.local_dir.exists():
             shutil.rmtree(self.local_dir)
         self.manifest_path.unlink(missing_ok=True)
+        self.deleted_path.unlink(missing_ok=True)
 
 
 minds = MindStore()

@@ -310,7 +310,9 @@ export type MindInfo = {
   bytes: number
   state: "cold" | "warm" | "pinned"
   last: LastSearch
+  can_delete?: boolean
 }
+export type DeletedMind = { slug: string; name: string; title: string; by: string; at: number }
 export type MetaIndex = { key: string; label: string; fusion: string; table?: string; rows?: number; bytes?: number; state: string; last: LastSearch }
 export type MindStats = {
   ready: boolean
@@ -325,6 +327,10 @@ export type MindStats = {
   median_documents: number
   bytes: number
   skipped_directory_docs: string[]
+  deleted: DeletedMind[]
+  needs_rebuild: boolean
+  can_restore?: boolean
+  building?: boolean
 }
 type Percentiles = { p50: number; p95: number; p99: number; n: number }
 export type ScaleReport = {
@@ -342,6 +348,8 @@ export type ScaleReport = {
   create_ms: Percentiles
   bytes_total: number
   bytes_small_mind_median: number
+  bytes_one_row_mind?: number
+  cold_disk?: boolean
   bytes_meta: number
   meta_hybrid_ms: Percentiles
   mind_cold_ms: Percentiles

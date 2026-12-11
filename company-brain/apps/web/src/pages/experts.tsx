@@ -11,6 +11,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@workspace/ui/components/alert-dialog"
+import { Alert, AlertDescription } from "@workspace/ui/components/alert"
 import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@workspace/ui/components/card"
@@ -22,6 +23,7 @@ import { Spinner } from "@workspace/ui/components/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@workspace/ui/components/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@workspace/ui/components/tabs"
 import { Textarea } from "@workspace/ui/components/textarea"
+import { toast } from "@workspace/ui/components/toast"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@workspace/ui/components/tooltip"
 import { cn } from "@workspace/ui/lib/utils"
 
@@ -48,7 +50,7 @@ import {
   type Source,
 } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
-import { enter, pressable } from "@/lib/motion"
+import { enter } from "@/lib/motion"
 
 const SAMPLES = [
   "Who knows why the NV-7A plate had porosity, and what fixed it?",
@@ -61,7 +63,7 @@ const LEG_SHORT: Record<string, string> = { content: "Content", people: "People"
 
 export function ExpertsPage() {
   const ready = useReady()
-  const { data: stats, reload } = useApi<MindStats>(ready ? "/api/minds" : null)
+  const { data: stats, error: statsError, reload } = useApi<MindStats>(ready ? "/api/minds" : null)
   const [tab, setTab] = React.useState("ask")
 
   if (!ready) {
@@ -78,6 +80,10 @@ export function ExpertsPage() {
       title="Ask the experts"
       description="Every person has their own small LanceDB index of what they know. A question first searches three company-wide indexes to find the right people, then searches each of their indexes in parallel. Only departments you can read are searched."
     >
+      {statsError && <ErrorNote className="mb-4" message={`Could not read the expert index: ${statsError.message}`} />}
+      {stats?.needs_rebuild && (
+        <ErrorNote className="mb-4" message={`The expert index was built with a different embedding model than ${stats.embedding_model}. Rebuild it on the Indexes and storage tab before asking.`} />
+      )}
       <Tabs value={tab} onValueChange={(v) => { setTab(String(v)); reload() }}>
         <TabsList>
           <TabsTrigger value="ask">Ask</TabsTrigger>
@@ -87,10 +93,19 @@ export function ExpertsPage() {
           {stats && !stats.ready ? <BuildFirst onBuilt={reload} /> : <AskExperts onSearched={reload} />}
         </TabsContent>
         <TabsContent value="storage" className="pt-4">
-          {stats && !stats.ready ? <BuildFirst onBuilt={reload} /> : stats ? <Storage stats={stats} reload={reload} /> : <Loading />}
+          {stats && !stats.ready ? <BuildFirst onBuilt={reload} /> : stats ? <Storage stats={stats} reload={reload} /> : statsError ? null : <Loading />}
         </TabsContent>
       </Tabs>
     </Page>
+  )
+}
+
+function ErrorNote({ message, className }: { message: string; className?: string }) {
+  return (
+    <Alert variant="destructive" className={className}>
+      <CircleXIcon />
+      <AlertDescription className="[overflow-wrap:anywhere]">{message}</AlertDescription>
+    </Alert>
   )
 }
 
@@ -117,7 +132,7 @@ function BuildFirst({ onBuilt }: { onBuilt: () => void }) {
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {job && <JobProgress job={job} />}
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        {error && <ErrorNote message={error} />}
       </CardContent>
       <CardFooter>
         <Button
@@ -147,22 +162,36 @@ function AskExperts({ onSearched }: { onSearched: () => void }) {
   const [running, setRunning] = React.useState(false)
   const [error, setError] = React.useState("")
   const [result, setResult] = React.useState<ExpertResult | null>(null)
+  const request = React.useRef(0)
+  const answerRef = React.useRef<HTMLDivElement>(null)
 
   const run = async (q = question) => {
+    const id = ++request.current
     setRunning(true)
     setError("")
     try {
-      setResult(await api<ExpertResult>("/api/minds/search", { method: "POST", json: { question: q, candidates: people } }))
+      const r = await api<ExpertResult>("/api/minds/search", { method: "POST", json: { question: q, candidates: people } })
+      if (id !== request.current) return
+      setResult(r)
       onSearched()
+      // On a phone the answer is below the question card; bring it into view.
+      if (window.matchMedia("(max-width: 1023px)").matches) {
+        requestAnimationFrame(() => answerRef.current?.scrollIntoView({ block: "start" }))
+      }
     } catch (e) {
-      setError((e as Error).message)
+      if (id === request.current) setError((e as Error).message)
     } finally {
-      setRunning(false)
+      if (id === request.current) setRunning(false)
     }
   }
 
-  // A new acting person sees different departments, so an old result would mislead.
-  React.useEffect(() => setResult(null), [me?.id])
+  // A new acting person sees different departments, so an old result, or one still on its way, would mislead.
+  React.useEffect(() => {
+    request.current++
+    setResult(null)
+    setRunning(false)
+    setError("")
+  }, [me?.id])
 
   return (
     <div className="grid gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
@@ -184,13 +213,14 @@ function AskExperts({ onSearched }: { onSearched: () => void }) {
               rows={3}
             />
           </Field>
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-1">
             <span className="text-xs text-muted-foreground">Try one of these</span>
             {SAMPLES.map((s) => (
-              <button
+              <Button
                 key={s}
-                type="button"
-                className={cn("rounded-md px-2 py-1 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground", pressable)}
+                variant="ghost"
+                size="sm"
+                className="h-auto justify-start py-1.5 text-left font-normal whitespace-normal text-muted-foreground"
                 onClick={() => {
                   setQuestion(s)
                   run(s)
@@ -198,7 +228,7 @@ function AskExperts({ onSearched }: { onSearched: () => void }) {
                 disabled={running}
               >
                 {s}
-              </button>
+              </Button>
             ))}
           </div>
           <Field>
@@ -219,12 +249,8 @@ function AskExperts({ onSearched }: { onSearched: () => void }) {
         </CardContent>
       </Card>
 
-      <div className="flex min-w-0 flex-col gap-4">
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive-muted p-3 text-sm text-destructive">
-            <CircleXIcon className="mt-0.5 size-4 shrink-0" /> {error}
-          </div>
-        )}
+      <div ref={answerRef} className="flex min-w-0 scroll-mt-4 flex-col gap-4">
+        {error && <ErrorNote message={error} />}
         {!result && !error && <HowItWorks running={running} />}
         {result && <ExpertAnswer result={result} />}
         {result && <StepOne result={result} />}
@@ -288,10 +314,14 @@ function ExpertAnswer({ result }: { result: ExpertResult }) {
       <CardContent className="flex flex-col gap-4">
         {result.answer ? (
           <CitedText text={result.answer} sources={sources} />
-        ) : (
+        ) : result.passages.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            None of the people found have passages you can read for this question.
+            {result.readable.length === 0
+              ? "You cannot read any department, so nothing was searched."
+              : "None of the people found have passages you can read for this question."}
           </p>
+        ) : (
+          <p className="text-sm text-muted-foreground">The local model returned an empty answer. The passages it was given are below.</p>
         )}
         {result.passages.length > 0 && (
           <div className="grid gap-2 md:grid-cols-2">
@@ -498,8 +528,8 @@ function MindResult({ mind }: { mind: FanOut }) {
         <div className="flex items-start gap-1.5 rounded-md bg-warning-muted px-2 py-1.5 text-xs">
           <EyeIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
           <span>
-            Held back from {mind.withheld.map((w) => `${datasetTitle(datasets, w.dataset)} (${w.count})`).join(", ")}. You
-            cannot read {mind.withheld.length === 1 ? "this department" : "these departments"}; only the names are shown.
+            This index also holds {mind.withheld.map((w) => `${count(w.count, "passage")} from ${datasetTitle(datasets, w.dataset)}`).join(", ")}.
+            You cannot read {mind.withheld.length === 1 ? "that department" : "those departments"}, so {mind.withheld.length === 1 && mind.withheld[0].count === 1 ? "it was" : "they were"} not searched.
           </span>
         </div>
       )}
@@ -531,20 +561,35 @@ function Storage({ stats, reload }: { stats: MindStats; reload: () => void }) {
   const { data: scale } = useApi<ScaleReport | Record<string, never>>("/api/minds/scale")
   const [jobId, setJobId] = React.useState<string | null>(null)
   const [busy, setBusy] = React.useState("")
-  const [message, setMessage] = React.useState("")
-  const job = useJob(jobId, () => reload())
-  const building = !!job && job.status !== "done" && job.status !== "failed"
+  const [message, setMessage] = React.useState<{ text: string; error?: boolean } | null>(null)
+  const job = useJob(jobId, (j) => {
+    reload()
+    toast.add(j.status === "done" ? { title: `${j.title}: done`, type: "success" } : { title: `${j.title} failed`, description: j.error || undefined, type: "error" })
+  })
+  const building = (!!job && job.status !== "done" && job.status !== "failed") || !!stats.building
 
   const act = async (key: string, fn: () => Promise<string>) => {
     setBusy(key)
-    setMessage("")
+    setMessage(null)
     try {
-      setMessage(await fn())
+      toast.add({ title: await fn(), type: "success" })
       reload()
     } catch (e) {
-      setMessage((e as Error).message)
+      setMessage({ text: (e as Error).message, error: true })
+      toast.add({ title: (e as Error).message, type: "error" })
     } finally {
       setBusy("")
+    }
+  }
+  const startJob = async (path: string) => {
+    setMessage(null)
+    try {
+      const started = await api<Job>(path, { method: "POST", json: {} })
+      setJobId(started.id)
+      toast.add({ title: `${started.title} started`, type: "loading" })
+    } catch (e) {
+      setMessage({ text: (e as Error).message, error: true })
+      toast.add({ title: (e as Error).message, type: "error" })
     }
   }
 
@@ -556,7 +601,7 @@ function Storage({ stats, reload }: { stats: MindStats; reload: () => void }) {
         <Stat label="People with an index" value={stats.minds.length.toLocaleString()} note={`median ${count(stats.median_documents, "document")} each`} />
         <Stat label="Loaded now" value={`${stats.warm} of ${stats.minds.length}`} note={`room for ${stats.cache_capacity}; the rest stay on disk`} />
         <Stat label="On disk" value={bytes(stats.bytes)} note="all personal and company indexes" />
-        <Stat label="Embedding model" value={stats.embedding_model} note="computed by LanceDB through Ollama" small />
+        <Stat label="Embedding model" value={stats.embedding_model} note="run by Ollama, with search and passage prefixes" small />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -629,22 +674,15 @@ function Storage({ stats, reload }: { stats: MindStats; reload: () => void }) {
               variant="outline"
               size="sm"
               disabled={!!busy || building}
-              onClick={async () => {
-                setMessage("")
-                try {
-                  setJobId((await api<Job>("/api/minds/build", { method: "POST", json: {} })).id)
-                } catch (e) {
-                  setMessage((e as Error).message)
-                }
-              }}
+              onClick={() => startJob("/api/minds/build")}
             >
               <RefreshIcon /> Rebuild
             </Button>
           </CardAction>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
-          {job && building && <JobProgress job={job} />}
-          {message && <p className="text-sm text-muted-foreground">{message}</p>}
+          {job && job.status !== "done" && <JobProgress job={job} />}
+          {message && (message.error ? <ErrorNote message={message.text} /> : <p className="text-sm text-muted-foreground">{message.text}</p>)}
           <TableFade>
             <Table>
               <TableHeader>
@@ -665,6 +703,35 @@ function Storage({ stats, reload }: { stats: MindStats; reload: () => void }) {
               </TableBody>
             </Table>
           </TableFade>
+          {stats.deleted.length > 0 && (
+            <div className="flex flex-col gap-2 rounded-lg border border-border bg-background p-3 text-sm">
+              <span className="font-medium">Deleted</span>
+              <span className="text-xs text-muted-foreground">
+                Rebuilds leave these people out until an executive restores them.
+              </span>
+              <ul className="flex flex-col gap-1.5">
+                {stats.deleted.map((d) => (
+                  <li key={d.slug} className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                    <span className="flex min-w-0 flex-col">
+                      <span className="truncate">{d.name}</span>
+                      <span className="text-xs text-muted-foreground">
+                        Deleted {new Date(d.at * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                      </span>
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={!stats.can_restore || !!busy || building}
+                      title={stats.can_restore ? undefined : "Only an executive can restore an index."}
+                      onClick={() => startJob(`/api/minds/${d.slug}/restore`)}
+                    >
+                      {building ? <><Spinner /> Rebuilding</> : "Restore"}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {stats.skipped_directory_docs.length > 0 && (
             <p className="text-xs text-muted-foreground">
               Left out of every person's index because they name almost everyone: {stats.skipped_directory_docs.join(", ")}.
@@ -732,14 +799,27 @@ function MindRow({ mind, busy, act }: { mind: MindInfo; busy: boolean; act: (key
             Load
           </Button>
           <AlertDialog>
-            <AlertDialogTrigger render={<Button variant="ghost" size="sm" disabled={busy} className="text-destructive" />}>Delete</AlertDialogTrigger>
+            <AlertDialogTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy || !mind.can_delete}
+                  title={mind.can_delete ? undefined : "Only the person or an executive can delete this index."}
+                  className="text-destructive"
+                />
+              }
+            >
+              Delete
+            </AlertDialogTrigger>
             <AlertDialogContent>
               <AlertDialogHeader>
                 <AlertDialogTitle>Delete {mind.name}'s index?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  This removes their table and every row about them in the three company-wide indexes, in one step. Their source
-                  documents stay in the brain. Only the person or an executive can do this, and it is written to the audit log.
-                  Rebuild to bring the index back.
+                  This removes their own index, their notes, and their profile, themes and work history rows from the
+                  company-wide indexes, and erases them from disk. Company documents that mention them stay in their departments
+                  and in other people's indexes. Rebuilds leave them out until an executive restores them. The delete is written to
+                  the audit log.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
@@ -748,7 +828,7 @@ function MindRow({ mind, busy, act }: { mind: MindInfo; busy: boolean; act: (key
                   variant="destructive"
                   onClick={() => act(`delete-${mind.slug}`, async () => {
                     const r = await api<{ index_rows_removed: number }>(`/api/minds/${mind.slug}`, { method: "DELETE" })
-                    return `Deleted ${mind.name}'s index and ${count(r.index_rows_removed, "row")} in the company-wide indexes.`
+                    return `Deleted ${mind.name}'s index and ${count(r.index_rows_removed, "row")} about them in the company-wide indexes.`
                   })}
                 >
                   Delete
@@ -792,10 +872,10 @@ function Histogram({ rows }: { rows: { range: string; count: number }[] }) {
 
 function ScaleCard({ report }: { report: ScaleReport }) {
   const rows: [string, string, { p50: number; p95: number }][] = [
-    [`Company-wide index, ${report.meta_rows.toLocaleString()} rows, kept loaded`, "Hybrid search with a department filter", report.meta_hybrid_ms],
-    ["Personal index, first search", "Opened from disk with no cache", report.mind_cold_ms],
-    ["Personal index, next search", "Already loaded", report.mind_warm_ms],
-    ["Eight personal indexes in parallel", "Each opened from disk", report.fanout8_ms],
+    [`Company-wide index, ${report.meta_rows.toLocaleString()} rows, kept loaded`, "Vector and keyword search with a department filter", report.meta_hybrid_ms],
+    ["Personal index, first search", report.cold_disk ? "Opened on a new connection, file cache emptied first" : "Opened on a new connection", report.mind_cold_ms],
+    ["Personal index, next search", "Already open", report.mind_warm_ms],
+    ["Eight personal indexes at once", report.cold_disk ? "None open, file cache emptied first" : "None open yet", report.fanout8_ms],
   ]
   return (
     <Card>
@@ -812,8 +892,8 @@ function ScaleCard({ report }: { report: ScaleReport }) {
           <Histogram rows={report.histogram} />
           <dl className="grid grid-cols-2 gap-3 text-sm">
             <div className="flex flex-col gap-0.5">
-              <dt className="text-muted-foreground">Small index on disk</dt>
-              <dd className="font-medium tabular-nums">{bytes(report.bytes_small_mind_median)}</dd>
+              <dt className="text-muted-foreground">Index with 1–10 documents</dt>
+              <dd className="font-medium tabular-nums">{bytes(report.bytes_small_mind_median)} median</dd>
             </div>
             <div className="flex flex-col gap-0.5">
               <dt className="text-muted-foreground">Everything on disk</dt>
@@ -858,7 +938,7 @@ function ScaleCard({ report }: { report: ScaleReport }) {
       <CardFooter className="flex flex-col items-start gap-1 text-xs text-muted-foreground">
         <span>{report.note}</span>
         <span>
-          Run it yourself: <code className="font-mono">uv run python devtools/mind_scale_test.py --minds 10000</code>
+          Run it yourself: <code className="font-mono">uv run python devtools/mind_scale_test.py --minds 10000 --drop-caches</code>
         </span>
       </CardFooter>
     </Card>

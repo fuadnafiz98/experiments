@@ -75,25 +75,25 @@ To load your own company, replace `corpus/` (one folder per dataset) and `corpus
 
 This page follows the search design Delphi describes in turbopuffer's case study: millions of tiny per-person indexes that sit idle until asked, next to a few large indexes that are always in use. Here it is built with LanceDB and Ollama only.
 
-- **One index per person.** [`corpus/minds.yaml`](corpus/minds.yaml) lists 15 people with a bio, themes, work history and a few notes. Each person gets their own LanceDB table with their notes and every passage from a document that names them. Documents that name almost everyone (the org chart, the overview) are left out. A table is only files on disk, so an idle person costs about 12 KB and no memory. A table is opened when someone asks that person and closed again when the cache needs room.
-- **Three company-wide indexes, always loaded.** *Content and themes*, *people and bios* and *work history*. A question searches all three in parallel with hybrid search inside LanceDB (vector plus full-text). Each uses its own fusion: reciprocal rank fusion for content and work history, and a 70% keyword blend for people, because names match on words. The people the three lists point to are merged with reciprocal rank fusion.
-- **Fan-out and rerank.** The best-matching people's own indexes are searched in parallel with the same query vector. All passages are then reranked together by meaning, shared words and how well the person matched, and the local model answers with citations.
-- **Embeddings inside the store.** A LanceDB embedding function calls Ollama, so tables embed text on write and the question is embedded once per search.
-- **Permissions.** Every search is filtered to the departments the asking person can read. Passages held back are counted by department name only. A person's notes belong to their department.
-- **Deleting a person.** One action removes their table and every row about them in the company-wide indexes, then rewrites the files and removes old table versions, so the text is gone from disk. Only the person or an executive can do it, and it is audited.
+- **One index per person.** [`corpus/minds.yaml`](corpus/minds.yaml) lists 15 people with a bio, themes, work history and a few notes. Each person gets their own LanceDB table with their notes and every passage from a document that names them. Documents that name almost everyone (the org chart, the overview) are left out. A table is only files on disk, so an idle person costs disk space and no memory: 17–56 KB each here, about 21 KB for one with up to ten documents in the scale test. A table is opened when someone asks that person and closed again when the cache needs room.
+- **Three company-wide indexes, always loaded.** *Content and themes*, *people and bios* and *work history*. A question searches all three at once. Each search runs a vector search and a keyword search inside LanceDB and fuses them by rank with its own weights: 70% keyword for people, because names match on words, and an even split for the other two. The people the three lists point to are merged with reciprocal rank fusion. Once a company-wide index passes 10,000 rows it also gets a vector index (IVF-PQ).
+- **Fan-out and rerank.** The best-matching people's own indexes are searched at the same time with the same query vector. Searches use LanceDB's async API, so they run in parallel inside LanceDB instead of waiting on each other in Python. All passages are then reranked together by meaning, shared words and how well the person matched, and the local model answers with citations.
+- **Embeddings.** Ollama embeds the question once per search, with nomic-embed-text's `search_query:` and `search_document:` prefixes. At build time each distinct passage is embedded once, even when it is stored in several people's indexes.
+- **Permissions.** Every search is filtered to the departments the asking person can read, before ranking. What a person's index holds from other departments is shown as fixed totals per department, the same for every question, so the totals say nothing about which hidden passages match.
+- **Deleting a person.** One action removes their own index, their notes and their profile, themes and work history rows from the company-wide indexes. It then rewrites the files and removes old table versions, so that text is gone from disk. Company documents that mention them stay in their departments and in other people's indexes. Rebuilds leave the person out until an executive restores them. Only the person or an executive can delete, and both actions are audited.
 
-Settings: `MINDS_URI` (a folder by default; an `s3://` URI keeps the indexes on S3, MinIO or R2), `MINDS_CACHE_SIZE` (how many personal indexes stay loaded, 64 by default) and `MINDS_EMBEDDING_MODEL` (defaults to `EMBEDDING_MODEL`; Delphi uses `bge-m3`, which is on Ollama: `ollama pull bge-m3`, then rebuild the expert index).
+Settings: `MINDS_URI` (a folder by default; an `s3://` URI keeps the indexes on S3, MinIO or R2), `MINDS_CACHE_SIZE` (how many personal indexes stay loaded, 64 by default) and `MINDS_EMBEDDING_MODEL` (defaults to `EMBEDDING_MODEL`; Delphi uses `bge-m3`, which is on Ollama: `ollama pull bge-m3`, then rebuild the expert index). If the model changes, the page asks for a rebuild instead of searching with mismatched vectors.
 
-**Scale test.** [`devtools/mind_scale_test.py`](backend/devtools/mind_scale_test.py) builds 10,000 personal indexes with a long tail of sizes (median 4 documents, largest 4,888; 408,344 in all) next to a 200,000-row company-wide index, and measures them. It uses random vectors, so it measures storage and speed, not answer quality. Results on this container's local disk ([`docs/minds-scale.json`](docs/minds-scale.json)):
+**Scale test.** [`devtools/mind_scale_test.py`](backend/devtools/mind_scale_test.py) builds 10,000 personal indexes with a long tail of sizes (median 4 documents, largest 4,888; 408,344 in all) next to a 200,000-row company-wide index. It uses the app's table layout and search code with 768-dimension vectors, the size nomic-embed-text produces. The vectors are random, so it measures storage and speed, not answer quality. With `--drop-caches` the operating system's file cache is emptied before every first search, so those numbers include reading from disk. Results on this container's local SSD ([`docs/minds-scale.json`](docs/minds-scale.json)):
 
 | | Median | 95th percentile |
 | --- | --- | --- |
-| Company-wide index, 200,000 rows, hybrid search with a department filter | 23 ms | 30 ms |
-| Personal index, first search, opened from disk | 10 ms | 15 ms |
-| Personal index, next search | 7.7 ms | 11 ms |
-| Eight personal indexes in parallel, each opened from disk | 66 ms | 75 ms |
+| Company-wide index, 200,000 rows, with a department filter | 34 ms | 48 ms |
+| Personal index, first search, file cache emptied | 9.6 ms | 13 ms |
+| Personal index, next search | 5.3 ms | 7.4 ms |
+| Eight personal indexes at once, file cache emptied | 42 ms | 60 ms |
 
-A small personal index takes 12 KB on disk and 7.7 ms to create. Run it with `uv run python devtools/mind_scale_test.py --minds 10000 --out .brain/minds-scale.json`; the page reads the result from there.
+A personal index with one document takes 12.7 KB on disk, and one with up to ten takes about 21 KB. Creating one takes 9.7 ms. The 10,000 indexes take 1.4 GB and the company-wide index 0.66 GB. Run it with `uv run python devtools/mind_scale_test.py --minds 10000 --drop-caches --out .brain/minds-scale.json`; the page reads the result from there. On object storage a first search costs a few round trips instead of a local disk read, so expect it to be slower.
 
 ## Tests
 

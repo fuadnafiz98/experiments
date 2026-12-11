@@ -33,7 +33,7 @@ from .audit import audit  # noqa: E402
 from .brain import SEARCH_TYPES, TEXT_SUFFIXES, brain  # noqa: E402
 from .directory import ADMIN_ID, directory, slug  # noqa: E402
 from .jobs import jobs  # noqa: E402
-from .minds import minds  # noqa: E402
+from .minds import NeedsRebuild, minds  # noqa: E402
 from .timeline import timeline  # noqa: E402
 
 
@@ -467,6 +467,24 @@ MIND_STEPS = [
 ]
 
 
+def building_minds() -> bool:
+    return any(j.kind in {"minds", "setup"} and j.status in {"queued", "running"} for j in jobs.jobs.values())
+
+
+def can_delete(person: str, mind: dict) -> bool:
+    if person == ADMIN_ID:
+        return True
+    me = directory.state.people.get(person)
+    if me is None:
+        return False
+    return "executive" in me.roles or me.name == mind["name"].removeprefix("Dr. ")
+
+
+def is_executive(person: str) -> bool:
+    me = directory.state.people.get(person)
+    return person == ADMIN_ID or (me is not None and "executive" in me.roles)
+
+
 @app.post("/api/minds/build")
 async def build_minds():
     if not directory.ready:
@@ -478,8 +496,16 @@ async def build_minds():
 
 
 @app.get("/api/minds")
-async def minds_stats():
-    return minds.stats()
+async def minds_stats(x_person: str | None = Header(default=None)):
+    if not directory.ready:
+        return minds.stats([])
+    person = acting(x_person)
+    stats = minds.stats(await brain.readable_names(person))
+    for row in stats["minds"]:
+        row["can_delete"] = can_delete(person, row)
+    stats["can_restore"] = is_executive(person)
+    stats["building"] = building_minds()
+    return stats
 
 
 @app.get("/api/minds/scale")
@@ -488,7 +514,7 @@ async def minds_scale():
 
 
 class ExpertRequest(BaseModel):
-    question: str
+    question: str = Field(min_length=1, max_length=2000)
     candidates: int = Field(4, ge=1, le=8)
     per_mind: int = Field(4, ge=1, le=10)
     answer: bool = True
@@ -497,10 +523,18 @@ class ExpertRequest(BaseModel):
 @app.post("/api/minds/search")
 async def minds_search(req: ExpertRequest, x_person: str | None = Header(default=None)):
     person = acting(x_person)
+    question = req.question.strip()
+    if not question:
+        raise HTTPException(422, "Type a question.")
     if not minds.ready:
         raise HTTPException(409, "The expert index is not built yet.")
     readable = await brain.readable_names(person)
-    return await minds.search(person, req.question, readable, req.candidates, req.per_mind, req.answer)
+    try:
+        return await minds.search(person, question, readable, req.candidates, req.per_mind, req.answer)
+    except NeedsRebuild as error:
+        raise HTTPException(409, str(error))
+    except httpx.HTTPError as error:
+        raise HTTPException(502, f"The local model did not answer: {error}")
 
 
 @app.post("/api/minds/cool")
@@ -511,7 +545,7 @@ async def minds_cool():
 @app.post("/api/minds/{slug}/warm")
 async def minds_warm(slug: str):
     if slug not in minds.manifest.get("minds", {}):
-        raise HTTPException(404, f"No mind {slug}")
+        raise HTTPException(404, f"No index for {slug}")
     return await minds.warm(slug)
 
 
@@ -520,14 +554,32 @@ async def minds_delete(slug: str, x_person: str | None = Header(default=None)):
     person = acting(x_person)
     mind = minds.manifest.get("minds", {}).get(slug)
     if not mind:
-        raise HTTPException(404, f"No mind {slug}")
-    me = directory.state.people.get(person)
-    own = me is not None and me.name == mind["name"].removeprefix("Dr. ")
-    if person != ADMIN_ID and not own and not (me and "executive" in me.roles):
-        raise HTTPException(403, "Only the person themselves or an executive can delete a mind.")
-    result = await asyncio.to_thread(minds.delete, slug)
+        raise HTTPException(404, f"No index for {slug}")
+    if not can_delete(person, mind):
+        raise HTTPException(403, "Only the person themselves or an executive can delete a personal index.")
+    if building_minds():
+        raise HTTPException(409, "The expert index is being rebuilt. Try again when it finishes.")
+    try:
+        result = await minds.delete(slug, person)
+    except KeyError:
+        raise HTTPException(404, f"No index for {slug}")
     audit.record(person, "delete_mind", datasets=[], mind=slug, rows=result["index_rows_removed"])
     return result
+
+
+@app.post("/api/minds/{slug}/restore")
+async def minds_restore(slug: str, x_person: str | None = Header(default=None)):
+    person = acting(x_person)
+    if not is_executive(person):
+        raise HTTPException(403, "Only an executive can restore a deleted personal index.")
+    if slug not in minds.deleted:
+        raise HTTPException(404, f"{slug} is not deleted")
+    if jobs.busy():
+        raise HTTPException(409, "Another job is running.")
+    entry = minds.restore(slug)
+    audit.record(person, "restore_mind", datasets=[], mind=slug)
+    job = jobs.submit("minds", f"Restore {entry['name']}", MIND_STEPS, lambda j: minds.build(j, brain))
+    return job.to_dict()
 
 
 # --------------------------------------------------------- built interface

@@ -69,6 +69,16 @@ def client():
     server.should_exit = True
 
 
+def wait(c, job: dict) -> dict:
+    deadline = time.time() + 600
+    while time.time() < deadline:
+        job = c.get(f"/api/jobs/{job['id']}").json()
+        if job["status"] in {"done", "failed"}:
+            return job
+        time.sleep(0.5)
+    return job
+
+
 def expected_readable(person: dict) -> set[str]:
     return {d for role in person["roles"] for d in ACCESS["roles"][role]}
 
@@ -154,3 +164,23 @@ def test_deleting_a_mind_needs_the_person_or_an_executive(client):
     note = b"Pores on the fracture surface point to the melt"
     store = Path(os.environ["BRAIN_DATA_DIR"]) / "minds"
     assert not [p for p in store.rglob("*") if p.is_file() and note in p.read_bytes()]
+    assert client.delete("/api/minds/marco-ruiz", headers={"x-person": "sofia.marchetti"}).status_code == 404
+
+    # A rebuild leaves him out until an executive restores him.
+    assert wait(client, client.post("/api/minds/build").json())["status"] == "done"
+    stats = client.get("/api/minds", headers={"x-person": "sofia.marchetti"}).json()
+    assert "marco-ruiz" not in [m["slug"] for m in stats["minds"]]
+    assert [d["slug"] for d in stats["deleted"]] == ["marco-ruiz"]
+    assert client.post("/api/minds/marco-ruiz/restore", headers={"x-person": "jonas.brandt"}).status_code == 403
+    job = client.post("/api/minds/marco-ruiz/restore", headers={"x-person": "sofia.marchetti"}).json()
+    assert wait(client, job)["status"] == "done"
+    stats = client.get("/api/minds", headers={"x-person": "jonas.brandt"}).json()
+    assert "marco-ruiz" in [m["slug"] for m in stats["minds"]] and not stats["deleted"]
+    assert not any(m["can_delete"] for m in stats["minds"] if m["slug"] != "jonas-brandt")
+
+
+def test_expert_search_rejects_bad_input(client):
+    r = client.post("/api/minds/search", headers={"x-person": "jonas.brandt"}, json={"question": "   "})
+    assert r.status_code == 422
+    r = client.post("/api/minds/search", headers={"x-person": "jonas.brandt"}, json={"question": "x", "candidates": 0})
+    assert r.status_code == 422

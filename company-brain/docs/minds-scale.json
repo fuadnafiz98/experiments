@@ -1,8 +1,8 @@
 {
- "ran_at": "2026-12-11 12:25",
+ "ran_at": "2026-12-11 13:01",
  "machine": "cloud container, local disk",
  "lancedb": "0.39.0",
- "dims": 256,
+ "dims": 768,
  "minds": 10000,
  "documents": 408344,
  "median_documents": 4,
@@ -26,40 +26,42 @@
   }
  ],
  "meta_rows": 200000,
- "build_seconds": 86.8,
+ "build_seconds": 115.2,
  "create_ms": {
-  "p50": 7.71,
-  "p95": 14.2,
-  "p99": 25.18,
+  "p50": 9.67,
+  "p95": 19.86,
+  "p99": 49.43,
   "n": 10000
  },
- "meta_build_seconds": 37.0,
- "bytes_total": 781075507,
- "bytes_small_mind_median": 12479,
- "bytes_meta": 226132555,
+ "meta_build_seconds": 61.4,
+ "bytes_total": 2110413726,
+ "bytes_small_mind_median": 21225,
+ "bytes_one_row_mind": 12692,
+ "bytes_meta": 656473870,
+ "cold_disk": true,
  "meta_hybrid_ms": {
-  "p50": 23.28,
-  "p95": 29.76,
-  "p99": 44.69,
-  "n": 200
+  "p50": 33.98,
+  "p95": 48.37,
+  "p99": 57.35,
+  "n": 150
  },
  "mind_cold_ms": {
-  "p50": 10.1,
-  "p95": 15.14,
-  "p99": 18.86,
-  "n": 200
+  "p50": 9.61,
+  "p95": 13.37,
+  "p99": 15.12,
+  "n": 150
  },
  "mind_warm_ms": {
-  "p50": 7.67,
-  "p95": 11.34,
-  "p99": 18.8,
-  "n": 200
+  "p50": 5.31,
+  "p95": 7.36,
+  "p99": 8.49,
+  "n": 150
  },
  "fanout8_ms": {
-  "p50": 65.53,
-  "p95": 74.88,
-  "p99": 76.0,
-  "n": 40
+  "p50": 42.14,
+  "p95": 59.98,
+  "p99": 72.49,
+  "n": 30
  },
- "note": "Random vectors and text from a small vocabulary: this measures storage and speed, not answer quality."
+ "note": "Random vectors and text from a small vocabulary: this measures storage and speed, not answer quality. The file cache was emptied before every first search, so those include reading from disk."
 }
