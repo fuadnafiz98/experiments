@@ -11,7 +11,7 @@
  * frameworks keep working. When a translation changes word order ("within two weeks at the office"),
  * the existing inline elements of a sentence are moved among their own siblings to match.
  *
- * Text nodes without letters next to other text ("Warenkorb (", "3", " Artikel)") are kept as
+ * Numbers in their own text node next to other content ("Warenkorb (", "3", " Artikel)") are kept as
  * placeholders too: frameworks update such numbers in place later, and they must land in the
  * translated sentence instead of being appended to it. Writes never change what a form submits.
  */
@@ -65,6 +65,8 @@ export interface TextUnit {
   elements: (Element | Text)[]
   /** Text node values when the unit was read; a translation is dropped if the page changed them since. */
   snapshot: Map<Text, string>
+  /** Values a draft of this unit wrote, which its final translation may replace. */
+  drafted?: Map<Text, string>
 }
 
 export interface AttributeUnit {
@@ -75,6 +77,8 @@ export interface AttributeUnit {
   anchor: Element
   attribute: string
   snapshot: string
+  /** The value a draft of this unit wrote. */
+  drafted?: string
 }
 
 export type Unit = TextUnit | AttributeUnit
@@ -180,11 +184,16 @@ export class DomTranslator {
     const unit = this.pending.get(id)
     if (!unit) return false
     if (!provisional) this.release(unit)
-    if (unit.kind === "attribute") return this.applyAttribute(unit, translation)
+    // An empty answer would blank the text: keep the original instead.
+    if (!translation.replace(/<[^>]*>/g, "").trim()) {
+      if (!provisional && unit.kind === "text") this.restorePartial(unit)
+      return false
+    }
+    if (unit.kind === "attribute") return this.applyAttribute(unit, translation, provisional)
 
     for (const [node, value] of unit.snapshot) {
       const streamed = this.partials.get(node)
-      const unchanged = node.data === value || node.data === streamed || this.isOwnTextChange(node)
+      const unchanged = node.data === value || node.data === streamed || unit.drafted?.get(node) === node.data
       // Numbers the page changed meanwhile are fine: they are never written.
       if (!node.isConnected || (!unchanged && !unit.elements.includes(node))) {
         if (!provisional) this.restorePartial(unit)
@@ -195,8 +204,12 @@ export class DomTranslator {
     const tree = parseTranslation(translation, unit.containers.length)
     unit.containers.forEach((nodes, container) => {
       const items = tree[container]
-      // The model dropped this placeholder: leave its text as it was.
-      if (items === undefined) return
+      // The translation dropped this placeholder: its text stays as it was, recorded as handled so
+      // it isn't sent again.
+      if (items === undefined) {
+        for (const node of nodes) if (!this.texts.has(node)) this.texts.set(node, { original: node.data, translated: node.data })
+        return
+      }
       const parent = unit.elements[container]!
       // A number keeps the page's own value, which may have changed since it was read.
       if (parent.nodeType === Node.TEXT_NODE) return
@@ -207,6 +220,7 @@ export class DomTranslator {
           piece = [piece, ...pieces.slice(nodes.length)].join(" ")
         }
         this.writeText(node, piece)
+        if (provisional) (unit.drafted ??= new Map()).set(node, node.data)
       })
       this.reorder(parent as Element, nodes, items, unit.elements)
     })
@@ -217,10 +231,34 @@ export class DomTranslator {
   private keepOptionValue(anchor: Element): void {
     const option = anchor.closest("option")
     if (!option || option.hasAttribute("value") || this.optionValues.has(option)) return
-    // What option.value returns without the attribute: its text, with whitespace collapsed.
-    const original = (option.textContent ?? "").replace(/\s+/g, " ").trim()
+    const original = this.originalText(option)
     this.optionValues.set(option, original)
     option.setAttribute("value", original)
+  }
+
+  /** When the page rewrites a translated option's text, the value it submits follows. */
+  private followOptionValue(anchor: Element): void {
+    const option = anchor.closest("option")
+    const pinned = option && this.optionValues.get(option)
+    if (!option || pinned === undefined || option.getAttribute("value") !== pinned) return
+    const original = this.originalText(option)
+    if (original === pinned) return
+    this.optionValues.set(option, original)
+    option.setAttribute("value", original)
+  }
+
+  /** An element's text as the page wrote it, whitespace collapsed (what option.value returns). */
+  private originalText(el: Element): string {
+    let text = ""
+    const walk = (node: Node) => {
+      if (node.nodeType === Node.TEXT_NODE) {
+        const entry = this.texts.get(node as Text)
+        const data = (node as Text).data
+        text += entry && (entry.translated === data || this.partials.get(node as Text) === data) ? entry.original : data
+      } else for (const child of Array.from(node.childNodes)) walk(child)
+    }
+    walk(el)
+    return text.replace(/\s+/g, " ").trim()
   }
 
   /** Moves a container's text nodes and inline elements into the order the translation uses. */
@@ -234,6 +272,8 @@ export class DomTranslator {
     for (const text of texts.slice(nextText)) if (!order.includes(text)) order.push(text)
     const current = Array.from(parent.childNodes).filter((node) => order.includes(node))
     if (current.length !== order.length || current.every((node, i) => node === order[i])) return
+    // Form controls keep their place: which one a person clicks or fills in must not change.
+    if (current.some(holdsFormControl)) return
     this.moved.push(current)
     placeInSlots(current, order)
   }
@@ -252,13 +292,17 @@ export class DomTranslator {
     if (node.data !== snapshot && node.data !== shown) return
     const text = partial.trim()
     if (!text || /<[gx]\d/.test(text)) return
-    const original = snapshot ?? node.data
-    const lead = /^\s+/.exec(original)?.[0] ?? ""
-    const trail = /\s+$/.exec(original)?.[0] ?? ""
+    const read = snapshot ?? node.data
+    // While this unit's own partial line shows, the original is the one recorded with it; otherwise
+    // it is the text as read now (the page may have replaced an earlier translation).
+    const previous = this.texts.get(node)
+    const original = previous && shown !== undefined && shown === node.data ? previous.original : read
+    const lead = /^\s+/.exec(read)?.[0] ?? ""
+    const trail = /\s+$/.exec(read)?.[0] ?? ""
     const value = lead + text + trail
+    this.keepOptionValue(unit.anchor)
     this.partials.set(node, value)
-    if (!this.texts.has(node)) this.texts.set(node, { original, translated: value })
-    else this.texts.get(node)!.translated = value
+    this.texts.set(node, { original, translated: value })
     node.data = value
   }
 
@@ -335,18 +379,23 @@ export class DomTranslator {
     if (node.data !== value) node.data = value
   }
 
-  private applyAttribute(unit: AttributeUnit, translation: string): boolean {
+  private applyAttribute(unit: AttributeUnit, translation: string, provisional: boolean): boolean {
     const el = unit.anchor
     const current = this.currentAttribute(el, unit.attribute)
-    if (!el.isConnected || (current !== unit.snapshot && !this.isOwnAttributeChange(el, unit.attribute))) return false
+    if (!el.isConnected || (current !== unit.snapshot && current !== unit.drafted)) return false
     const value = translation.trim()
     if (!value) return false
     let entries = this.attributes.get(el)
     if (!entries) this.attributes.set(el, (entries = new Map()))
-    const original = entries.get(unit.attribute)?.original ?? unit.snapshot
+    // The recorded original holds only when this unit replaces its own draft; any other value
+    // showing now is the page's own, and the original is what was read.
+    const previous = entries.get(unit.attribute)
+    const replacingDraft = current === unit.drafted && current !== unit.snapshot
+    const original = previous && replacingDraft ? previous.original : unit.snapshot
     entries.set(unit.attribute, { original, translated: value })
     if (unit.attribute === "value" && el instanceof HTMLInputElement) el.value = value
     el.setAttribute(unit.attribute, value)
+    if (provisional) unit.drafted = value
     return true
   }
 
@@ -407,6 +456,7 @@ export class DomTranslator {
       content = Array.from(anchor.childNodes)
     }
 
+    this.followOptionValue(anchor)
     const containers: Text[][] = [[]]
     const elements: (Element | Text)[] = [anchor]
     const snapshot = new Map<Text, string>()
@@ -553,6 +603,14 @@ function placeInSlots(current: Node[], order: Node[]): void {
   slots.forEach((slot, i) => slot.parentNode!.replaceChild(order[i]!, slot))
 }
 
+const FORM_CONTROLS = "input,select,textarea,button"
+
+function holdsFormControl(node: Node): boolean {
+  if (node.nodeType !== Node.ELEMENT_NODE) return false
+  const el = node as Element
+  return el.matches(FORM_CONTROLS) || el.querySelector(FORM_CONTROLS) !== null
+}
+
 /** A button-type input whose value is only its label: one with a name sends its value with the form. */
 function isButtonInput(el: Element): boolean {
   return (
@@ -562,13 +620,15 @@ function isButtonInput(el: Element): boolean {
   )
 }
 
-/** Text without letters ("3", "1.299,00 €", ":") beside other text in the same element. */
+/** A number ("3", "1.299,00 €", "02") in its own text node beside other text or elements. */
 function isLoneNumber(text: Text): boolean {
-  if (LETTER.test(text.data)) return false
+  if (LETTER.test(text.data) || !/\d/.test(text.data)) return false
   for (const step of ["previousSibling", "nextSibling"] as const) {
     let sibling = text[step]
-    while (sibling && sibling.nodeType === Node.COMMENT_NODE) sibling = sibling[step]
-    if (sibling?.nodeType === Node.TEXT_NODE && hasText(sibling)) return true
+    while (sibling && (sibling.nodeType === Node.COMMENT_NODE || (sibling.nodeType === Node.TEXT_NODE && !hasText(sibling)))) {
+      sibling = sibling[step]
+    }
+    if (sibling && (sibling.nodeType === Node.ELEMENT_NODE || hasText(sibling))) return true
   }
   return false
 }

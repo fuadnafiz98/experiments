@@ -16,6 +16,7 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@anomaly/tear": "^0.3.1",
     "@tailwindcss/vite": "^4",
     "@types/chrome": "latest",
     "@types/node": "^24",
