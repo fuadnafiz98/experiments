@@ -11,12 +11,20 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@workspace/ui/components/alert-dialog"
-import { Alert, AlertDescription } from "@workspace/ui/components/alert"
+import { Alert, AlertDescription, AlertTitle } from "@workspace/ui/components/alert"
 import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@workspace/ui/components/card"
 import { Field, FieldDescription, FieldLabel } from "@workspace/ui/components/field"
-import { ArrowRightIcon, CircleXIcon, EyeIcon, RefreshIcon } from "@workspace/ui/components/icons"
+import {
+  ArrowRightIcon,
+  CircleCheckIcon,
+  CircleXIcon,
+  EyeIcon,
+  InfoIcon,
+  RefreshIcon,
+  TriangleAlertIcon,
+} from "@workspace/ui/components/icons"
 import { Input } from "@workspace/ui/components/input"
 import { Progress } from "@workspace/ui/components/progress"
 import { Spinner } from "@workspace/ui/components/spinner"
@@ -40,7 +48,9 @@ import {
   useApi,
   useJob,
   type ExpertPassage,
+  type EvalReport,
   type ExpertResult,
+  type Grounding,
   type FanOut,
   type Job,
   type LastSearch,
@@ -59,7 +69,16 @@ const SAMPLES = [
   "What do our people know about argon alarms during casting?",
 ]
 
-const LEG_SHORT: Record<string, string> = { content: "Content", people: "People", work: "Work" }
+const LEG_SHORT: Record<string, string> = {
+  content: "Content",
+  people: "People",
+  work: "Work",
+}
+const LEG_LABEL: Record<string, string> = {
+  content: "Content and themes",
+  people: "People and bios",
+  work: "Work history",
+}
 
 export function ExpertsPage() {
   const ready = useReady()
@@ -82,9 +101,18 @@ export function ExpertsPage() {
     >
       {statsError && <ErrorNote className="mb-4" message={`Could not read the expert index: ${statsError.message}`} />}
       {stats?.needs_rebuild && (
-        <ErrorNote className="mb-4" message={`The expert index was built with a different embedding model than ${stats.embedding_model}. Rebuild it on the Indexes and storage tab before asking.`} />
+        <ErrorNote
+          className="mb-4"
+          message={`The expert index was built with a different embedding model than ${stats.embedding_model}. Rebuild it on the Indexes and storage tab before asking.`}
+        />
       )}
-      <Tabs value={tab} onValueChange={(v) => { setTab(String(v)); reload() }}>
+      <Tabs
+        value={tab}
+        onValueChange={(v) => {
+          setTab(String(v))
+          reload()
+        }}
+      >
         <TabsList>
           <TabsTrigger value="ask">Ask</TabsTrigger>
           <TabsTrigger value="storage">Indexes and storage</TabsTrigger>
@@ -93,7 +121,13 @@ export function ExpertsPage() {
           {stats && !stats.ready ? <BuildFirst onBuilt={reload} /> : <AskExperts onSearched={reload} />}
         </TabsContent>
         <TabsContent value="storage" className="pt-4">
-          {stats && !stats.ready ? <BuildFirst onBuilt={reload} /> : stats ? <Storage stats={stats} reload={reload} /> : statsError ? null : <Loading />}
+          {stats && !stats.ready ? (
+            <BuildFirst onBuilt={reload} />
+          ) : stats ? (
+            <Storage stats={stats} reload={reload} />
+          ) : statsError ? null : (
+            <Loading />
+          )}
         </TabsContent>
       </Tabs>
     </Page>
@@ -126,8 +160,8 @@ function BuildFirst({ onBuilt }: { onBuilt: () => void }) {
       <CardHeader>
         <CardTitle>Build the expert index</CardTitle>
         <CardDescription>
-          Creates one LanceDB table per person from corpus/minds.yaml and every document that names them, then the three
-          company-wide indexes. It takes under a minute.
+          Creates one LanceDB table per person from corpus/minds.yaml and every document that names them, then the three company-wide
+          indexes. It takes under a minute.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -140,7 +174,14 @@ function BuildFirst({ onBuilt }: { onBuilt: () => void }) {
           onClick={async () => {
             setError("")
             try {
-              setJobId((await api<Job>("/api/minds/build", { method: "POST", json: {} })).id)
+              setJobId(
+                (
+                  await api<Job>("/api/minds/build", {
+                    method: "POST",
+                    json: {},
+                  })
+                ).id
+              )
             } catch (e) {
               setError((e as Error).message)
             }
@@ -170,7 +211,10 @@ function AskExperts({ onSearched }: { onSearched: () => void }) {
     setRunning(true)
     setError("")
     try {
-      const r = await api<ExpertResult>("/api/minds/search", { method: "POST", json: { question: q, candidates: people } })
+      const r = await api<ExpertResult>("/api/minds/search", {
+        method: "POST",
+        json: { question: q, candidates: people },
+      })
       if (id !== request.current) return
       setResult(r)
       onSearched()
@@ -186,7 +230,14 @@ function AskExperts({ onSearched }: { onSearched: () => void }) {
   }
 
   // A new acting person sees different departments, so an old result, or one still on its way, would mislead.
+  const lastPerson = React.useRef(me?.id)
   React.useEffect(() => {
+    // The first load of the acting person is not a switch.
+    if (lastPerson.current === undefined || lastPerson.current === me?.id) {
+      lastPerson.current = me?.id
+      return
+    }
+    lastPerson.current = me?.id
     request.current++
     setResult(null)
     setRunning(false)
@@ -262,9 +313,18 @@ function AskExperts({ onSearched }: { onSearched: () => void }) {
 
 function HowItWorks({ running }: { running: boolean }) {
   const steps = [
-    ["Find the people", "Three hybrid searches run in parallel on company-wide indexes: content and themes, people and bios, and work history. Reciprocal rank fusion merges the people they point to."],
-    ["Search what they know", "Each chosen person's own index is searched in parallel, with the same vector and keyword search, filtered to departments you can read."],
-    ["Rerank and answer", "All passages are reranked together by meaning, shared words and how well the person matched. The local model answers with citations."],
+    [
+      "Find the people",
+      "Three hybrid searches run in parallel on company-wide indexes: content and themes, people and bios, and work history. Reciprocal rank fusion merges the people they point to.",
+    ],
+    [
+      "Search what they know",
+      "Each chosen person's own index is searched in parallel, with the same vector and keyword search, filtered to departments you can read.",
+    ],
+    [
+      "Rerank and answer",
+      "All passages are reranked together by meaning, shared words and how well the person matched. The local model answers with citations.",
+    ],
   ]
   return (
     <Card>
@@ -276,7 +336,9 @@ function HowItWorks({ running }: { running: boolean }) {
           {steps.map(([title, text], i) => (
             <li key={title} className="flex flex-col gap-1.5 rounded-lg border border-border bg-background p-3 text-sm">
               <span className="flex items-center gap-2 font-medium">
-                <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-info-muted text-xs tabular-nums text-info">{i + 1}</span>
+                <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-info-muted text-xs tabular-nums text-info">
+                  {i + 1}
+                </span>
                 {title}
               </span>
               <span className="text-muted-foreground">{text}</span>
@@ -297,7 +359,13 @@ const TIMING_LABELS: [string, string][] = [
 ]
 
 function ExpertAnswer({ result }: { result: ExpertResult }) {
-  const sources: Source[] = result.passages.map((p) => ({ n: p.n, kind: "passage", dataset: p.dataset, document: p.doc, text: p.text }))
+  const sources: Source[] = result.passages.map((p) => ({
+    n: p.n,
+    kind: "passage",
+    dataset: p.dataset,
+    document: p.doc,
+    text: p.text,
+  }))
   return (
     <Card className={enter}>
       <CardHeader>
@@ -313,7 +381,15 @@ function ExpertAnswer({ result }: { result: ExpertResult }) {
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {result.answer ? (
-          <CitedText text={result.answer} sources={sources} />
+          <>
+            <CitedText text={result.answer} sources={sources} />
+            {result.grounding && <GroundingNote grounding={result.grounding} />}
+          </>
+        ) : !result.covered && result.passages.length > 0 ? (
+          <p className="text-sm text-muted-foreground">
+            The passages you can read do not mention the topic of this question, so the model was not asked. Try naming a product, customer,
+            process or document.
+          </p>
         ) : result.passages.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             {result.readable.length === 0
@@ -323,7 +399,7 @@ function ExpertAnswer({ result }: { result: ExpertResult }) {
         ) : (
           <p className="text-sm text-muted-foreground">The local model returned an empty answer. The passages it was given are below.</p>
         )}
-        {result.passages.length > 0 && (
+        {result.passages.length > 0 && result.covered && (
           <div className="grid gap-2 md:grid-cols-2">
             {result.passages.map((p) => (
               <PassageCard key={p.n} passage={p} />
@@ -335,10 +411,55 @@ function ExpertAnswer({ result }: { result: ExpertResult }) {
   )
 }
 
+function GroundingNote({ grounding }: { grounding: Grounding }) {
+  const notes: string[] = []
+  if (grounding.uncited_sentences.length > 0)
+    notes.push(
+      `${grounding.uncited_sentences.length} of ${count(grounding.sentences, "sentence")} ${grounding.uncited_sentences.length === 1 ? "cites" : "cite"} no passage`
+    )
+  if (grounding.invalid.length > 0)
+    notes.push(
+      `${count(grounding.invalid.length, "citation")} to passages that do not exist ${grounding.invalid.length === 1 ? "was" : "were"} removed`
+    )
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border border-border bg-background p-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        {grounding.grounded ? (
+          <Badge variant="secondary">
+            <CircleCheckIcon /> Every sentence cites a passage
+          </Badge>
+        ) : (
+          <Badge variant="outline">
+            <TriangleAlertIcon /> Not fully backed by passages
+          </Badge>
+        )}
+        {notes.length > 0 && <span className="text-xs text-muted-foreground">{notes.join(". ")}.</span>}
+      </div>
+      {grounding.people.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <span className="text-xs text-muted-foreground">Drew on</span>
+          {grounding.people.map((p) => (
+            <span key={p.mind} className="flex min-w-0 items-center gap-1.5">
+              <PersonMark name={p.name} />
+              <span className="min-w-0 truncate">{p.name}</span>
+              <span className="text-xs tabular-nums text-muted-foreground">{p.passages.map((n) => `[${n}]`).join("")}</span>
+            </span>
+          ))}
+        </div>
+      ) : (
+        <span className="text-xs text-muted-foreground">The answer cites no passage, so it may not come from anyone's knowledge.</span>
+      )}
+    </div>
+  )
+}
+
 function PassageCard({ passage }: { passage: ExpertPassage }) {
   const { datasets } = useBrain()
   return (
-    <div id={`source-${passage.n}`} className="flex min-w-0 flex-col gap-1.5 rounded-lg border border-border bg-background p-3 text-sm shadow-tactile-soft">
+    <div
+      id={`source-${passage.n}`}
+      className="flex min-w-0 flex-col gap-1.5 rounded-lg border border-border bg-background p-3 text-sm shadow-tactile-soft"
+    >
       <div className="flex min-w-0 items-center gap-2">
         <Badge variant="outline" className="border-info/30 bg-info-muted text-info tabular-nums">
           {passage.n}
@@ -360,7 +481,15 @@ function PassageCard({ passage }: { passage: ExpertPassage }) {
 function plain(text: string) {
   return text
     .replace(/^[ \t]*\|?([ \t]*:?-{3,}:?[ \t]*\|)+[ \t]*:?-*:?[ \t]*$/gm, "")
-    .replace(/^[ \t]*\|(.*)\|[ \t]*$/gm, (_, row: string) => row.split("|").map((c) => c.trim()).filter(Boolean).join(" · ") + ".")
+    .replace(
+      /^[ \t]*\|(.*)\|[ \t]*$/gm,
+      (_, row: string) =>
+        row
+          .split("|")
+          .map((c) => c.trim())
+          .filter(Boolean)
+          .join(" · ") + "."
+    )
     .replace(/^#{1,6}\s+/gm, "")
     .replace(/\*\*|__/g, "")
     .replace(/^\s*[-*]\s+/gm, "")
@@ -389,8 +518,8 @@ function StepOne({ result }: { result: ExpertResult }) {
       <CardHeader>
         <CardTitle>Step 1 · Find the people</CardTitle>
         <CardDescription>
-          Three company-wide indexes, searched at the same time with vector and keyword search. Each list shows the people its
-          best passages belong to.
+          Three company-wide indexes, searched at the same time with vector and keyword search. Each list shows the people its best passages
+          belong to.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
@@ -401,7 +530,10 @@ function StepOne({ result }: { result: ExpertResult }) {
                 <span className="font-medium">{leg.label}</span>
                 <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{ms(leg.ms)}</span>
               </div>
-              <span className="text-xs text-muted-foreground">{leg.fusion}</span>
+              <span className="text-xs text-muted-foreground">
+                {leg.fusion}. {count(leg.rows, "row")}, {count(leg.hits.length, "person", "people")}
+                {leg.weight !== 1 ? `, counts ${Math.round(leg.weight * 100)}%` : ""}
+              </span>
               <ol className="flex flex-col gap-1.5">
                 {leg.hits.slice(0, 5).map((h) => (
                   <li key={h.mind} className="flex min-w-0 items-start gap-2">
@@ -409,7 +541,7 @@ function StepOne({ result }: { result: ExpertResult }) {
                     <span className="flex min-w-0 flex-col">
                       <span className="truncate">{h.name || names[h.mind] || h.mind}</span>
                       <span className="truncate text-xs text-muted-foreground" title={plain(h.text)}>
-                        {h.title}
+                        {h.keyword ? h.title : `Meaning only · ${h.title}`}
                       </span>
                     </span>
                   </li>
@@ -468,7 +600,8 @@ function StepOne({ result }: { result: ExpertResult }) {
             </Table>
           </TableFade>
           <p className="text-xs text-muted-foreground">
-            Columns show each person's position in that index. Score adds 1 / (60 + position) over the three indexes.
+            Columns show each person's position in that index, ranked by their best three passages. Score adds weight / (60 + position) over
+            the three indexes; a match on meaning alone, with no shared words, counts 30%.
           </p>
         </div>
       </CardContent>
@@ -482,8 +615,8 @@ function StepTwo({ result }: { result: ExpertResult }) {
       <CardHeader>
         <CardTitle>Step 2 · Search what they know</CardTitle>
         <CardDescription>
-          Each person's own index, searched in parallel in {ms(result.timings.minds)}. An index that was not loaded is read
-          from disk on first use.
+          Each person's own index, searched in parallel in {ms(result.timings.minds)}. An index that was not loaded is read from disk on
+          first use.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-3 md:grid-cols-2">
@@ -503,7 +636,9 @@ function MindResult({ mind }: { mind: FanOut }) {
         <PersonMark name={mind.name} />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate font-medium">{mind.name}</span>
-          <span className="truncate text-xs text-muted-foreground" title={mind.title}>{mind.title}</span>
+          <span className="truncate text-xs text-muted-foreground" title={mind.title}>
+            {mind.title}
+          </span>
         </span>
         <LoadBadge cold={mind.cold} />
       </div>
@@ -528,8 +663,10 @@ function MindResult({ mind }: { mind: FanOut }) {
         <div className="flex items-start gap-1.5 rounded-md bg-warning-muted px-2 py-1.5 text-xs">
           <EyeIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
           <span>
-            This index also holds {mind.withheld.map((w) => `${count(w.count, "passage")} from ${datasetTitle(datasets, w.dataset)}`).join(", ")}.
-            You cannot read {mind.withheld.length === 1 ? "that department" : "those departments"}, so {mind.withheld.length === 1 && mind.withheld[0].count === 1 ? "it was" : "they were"} not searched.
+            This index also holds{" "}
+            {mind.withheld.map((w) => `${count(w.count, "passage")} from ${datasetTitle(datasets, w.dataset)}`).join(", ")}. You cannot read{" "}
+            {mind.withheld.length === 1 ? "that department" : "those departments"}, so{" "}
+            {mind.withheld.length === 1 && mind.withheld[0].count === 1 ? "it was" : "they were"} not searched.
           </span>
         </div>
       )}
@@ -561,10 +698,21 @@ function Storage({ stats, reload }: { stats: MindStats; reload: () => void }) {
   const { data: scale } = useApi<ScaleReport | Record<string, never>>("/api/minds/scale")
   const [jobId, setJobId] = React.useState<string | null>(null)
   const [busy, setBusy] = React.useState("")
-  const [message, setMessage] = React.useState<{ text: string; error?: boolean } | null>(null)
+  const [message, setMessage] = React.useState<{
+    text: string
+    error?: boolean
+  } | null>(null)
   const job = useJob(jobId, (j) => {
     reload()
-    toast.add(j.status === "done" ? { title: `${j.title}: done`, type: "success" } : { title: `${j.title} failed`, description: j.error || undefined, type: "error" })
+    toast.add(
+      j.status === "done"
+        ? { title: `${j.title}: done`, type: "success" }
+        : {
+            title: `${j.title} failed`,
+            description: j.error || undefined,
+            type: "error",
+          }
+    )
   })
   const building = (!!job && job.status !== "done" && job.status !== "failed") || !!stats.building
 
@@ -594,12 +742,44 @@ function Storage({ stats, reload }: { stats: MindStats; reload: () => void }) {
   }
 
   const report = scale && "minds" in scale ? (scale as ScaleReport) : null
+  const { data: evalData } = useApi<EvalReport | Record<string, never>>("/api/minds/eval")
+  const quality = evalData && "mrr" in evalData ? (evalData as EvalReport) : null
+  const stale = stats.stale ? stats.stale.added + stats.stale.changed + stats.stale.removed : 0
 
   return (
     <div className="flex flex-col gap-4">
+      {stale > 0 && (
+        <Alert>
+          <InfoIcon />
+          <AlertTitle>{count(stale, "document")} not in the expert index yet</AlertTitle>
+          <AlertDescription>
+            {[
+              stats.stale!.added && `${stats.stale!.added} added`,
+              stats.stale!.changed && `${stats.stale!.changed} changed`,
+              stats.stale!.removed && `${stats.stale!.removed} removed`,
+            ]
+              .filter(Boolean)
+              .join(", ")}
+            . Updating reads and embeds only these documents and rewrites only the people they name.
+            <div className="mt-2">
+              <Button size="sm" variant="outline" disabled={!!busy || building} onClick={() => startJob("/api/minds/update")}>
+                <RefreshIcon /> Update the expert index
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
+      )}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-3">
-        <Stat label="People with an index" value={stats.minds.length.toLocaleString()} note={`median ${count(stats.median_documents, "document")} each`} />
-        <Stat label="Loaded now" value={`${stats.warm} of ${stats.minds.length}`} note={`room for ${stats.cache_capacity}; the rest stay on disk`} />
+        <Stat
+          label="People with an index"
+          value={stats.minds.length.toLocaleString()}
+          note={`median ${count(stats.median_documents, "document")} each`}
+        />
+        <Stat
+          label="Loaded now"
+          value={`${stats.warm} of ${stats.minds.length}`}
+          note={`room for ${stats.cache_capacity}; the rest stay on disk`}
+        />
         <Stat label="On disk" value={bytes(stats.bytes)} note="all personal and company indexes" />
         <Stat label="Embedding model" value={stats.embedding_model} note="run by Ollama, with search and passage prefixes" small />
       </div>
@@ -655,34 +835,35 @@ function Storage({ stats, reload }: { stats: MindStats; reload: () => void }) {
         <CardHeader className="max-sm:has-data-[slot=card-action]:grid-cols-1">
           <CardTitle>Personal indexes</CardTitle>
           <CardDescription>
-            One LanceDB table per person in {stats.uri.includes("://") ? "object storage" : "a local folder"}. Unload them all,
-            then ask a question to see the first-search cost.
+            One LanceDB table per person in {stats.uri.includes("://") ? "object storage" : "a local folder"}. Unload them all, then ask a
+            question to see the first-search cost.
           </CardDescription>
           <CardAction className="flex flex-wrap gap-2 max-sm:col-start-1 max-sm:row-span-1 max-sm:row-start-3 max-sm:justify-self-start max-sm:pt-2">
             <Button
               variant="outline"
               size="sm"
               disabled={!!busy || building}
-              onClick={() => act("cool", async () => {
-                const r = await api<{ cooled: number }>("/api/minds/cool", { method: "POST", json: {} })
-                return `Unloaded ${count(r.cooled, "index", "indexes")}.`
-              })}
+              onClick={() =>
+                act("cool", async () => {
+                  const r = await api<{ cooled: number }>("/api/minds/cool", {
+                    method: "POST",
+                    json: {},
+                  })
+                  return `Unloaded ${count(r.cooled, "index", "indexes")}.`
+                })
+              }
             >
               Unload all
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!!busy || building}
-              onClick={() => startJob("/api/minds/build")}
-            >
+            <Button variant="outline" size="sm" disabled={!!busy || building} onClick={() => startJob("/api/minds/build")}>
               <RefreshIcon /> Rebuild
             </Button>
           </CardAction>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           {job && job.status !== "done" && <JobProgress job={job} />}
-          {message && (message.error ? <ErrorNote message={message.text} /> : <p className="text-sm text-muted-foreground">{message.text}</p>)}
+          {message &&
+            (message.error ? <ErrorNote message={message.text} /> : <p className="text-sm text-muted-foreground">{message.text}</p>)}
           <TableFade>
             <Table>
               <TableHeader>
@@ -706,16 +887,20 @@ function Storage({ stats, reload }: { stats: MindStats; reload: () => void }) {
           {stats.deleted.length > 0 && (
             <div className="flex flex-col gap-2 rounded-lg border border-border bg-background p-3 text-sm">
               <span className="font-medium">Deleted</span>
-              <span className="text-xs text-muted-foreground">
-                Rebuilds leave these people out until an executive restores them.
-              </span>
+              <span className="text-xs text-muted-foreground">Rebuilds leave these people out until an executive restores them.</span>
               <ul className="flex flex-col gap-1.5">
                 {stats.deleted.map((d) => (
                   <li key={d.slug} className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                     <span className="flex min-w-0 flex-col">
                       <span className="truncate">{d.name}</span>
                       <span className="text-xs text-muted-foreground">
-                        Deleted {new Date(d.at * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                        Deleted{" "}
+                        {new Date(d.at * 1000).toLocaleString(undefined, {
+                          month: "short",
+                          day: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
                       </span>
                     </span>
                     <Button
@@ -725,7 +910,13 @@ function Storage({ stats, reload }: { stats: MindStats; reload: () => void }) {
                       title={stats.can_restore ? undefined : "Only an executive can restore an index."}
                       onClick={() => startJob(`/api/minds/${d.slug}/restore`)}
                     >
-                      {building ? <><Spinner /> Rebuilding</> : "Restore"}
+                      {building ? (
+                        <>
+                          <Spinner /> Rebuilding
+                        </>
+                      ) : (
+                        "Restore"
+                      )}
                     </Button>
                   </li>
                 ))}
@@ -740,6 +931,7 @@ function Storage({ stats, reload }: { stats: MindStats; reload: () => void }) {
         </CardContent>
       </Card>
 
+      {quality && <QualityCard report={quality} />}
       {report && <ScaleCard report={report} />}
     </div>
   )
@@ -778,11 +970,7 @@ function MindRow({ mind, busy, act }: { mind: MindInfo; busy: boolean; act: (key
       </TableCell>
       <TableCell className="text-right tabular-nums">{bytes(mind.bytes)}</TableCell>
       <TableCell>
-        {mind.state === "cold" ? (
-          <span className="text-muted-foreground">On disk</span>
-        ) : (
-          <Badge variant="secondary">Loaded</Badge>
-        )}
+        {mind.state === "cold" ? <span className="text-muted-foreground">On disk</span> : <Badge variant="secondary">Loaded</Badge>}
       </TableCell>
       <TableCell className="text-right tabular-nums text-muted-foreground">{lastLabel(mind.last)}</TableCell>
       <TableCell>
@@ -791,10 +979,12 @@ function MindRow({ mind, busy, act }: { mind: MindInfo; busy: boolean; act: (key
             variant="ghost"
             size="sm"
             disabled={busy}
-            onClick={() => act(`warm-${mind.slug}`, async () => {
-              const r = await api<{ cold: boolean; ms: number }>(`/api/minds/${mind.slug}/warm`, { method: "POST", json: {} })
-              return `${mind.name}: ${r.cold ? "loaded from disk" : "already loaded"} in ${ms(r.ms)}.`
-            })}
+            onClick={() =>
+              act(`warm-${mind.slug}`, async () => {
+                const r = await api<{ cold: boolean; ms: number }>(`/api/minds/${mind.slug}/warm`, { method: "POST", json: {} })
+                return `${mind.name}: ${r.cold ? "loaded from disk" : "already loaded"} in ${ms(r.ms)}.`
+              })
+            }
           >
             Load
           </Button>
@@ -816,20 +1006,21 @@ function MindRow({ mind, busy, act }: { mind: MindInfo; busy: boolean; act: (key
               <AlertDialogHeader>
                 <AlertDialogTitle>Delete {mind.name}'s index?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  This removes their own index, their notes, and their profile, themes and work history rows from the
-                  company-wide indexes, and erases them from disk. Company documents that mention them stay in their departments
-                  and in other people's indexes. Rebuilds leave them out until an executive restores them. The delete is written to
-                  the audit log.
+                  This removes their own index, their notes, and their profile, themes and work history rows from the company-wide indexes,
+                  and erases them from disk. Company documents that mention them stay in their departments and in other people's indexes.
+                  Rebuilds leave them out until an executive restores them. The delete is written to the audit log.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
                 <AlertDialogCancel>Cancel</AlertDialogCancel>
                 <AlertDialogAction
                   variant="destructive"
-                  onClick={() => act(`delete-${mind.slug}`, async () => {
-                    const r = await api<{ index_rows_removed: number }>(`/api/minds/${mind.slug}`, { method: "DELETE" })
-                    return `Deleted ${mind.name}'s index and ${count(r.index_rows_removed, "row")} about them in the company-wide indexes.`
-                  })}
+                  onClick={() =>
+                    act(`delete-${mind.slug}`, async () => {
+                      const r = await api<{ index_rows_removed: number }>(`/api/minds/${mind.slug}`, { method: "DELETE" })
+                      return `Deleted ${mind.name}'s index and ${count(r.index_rows_removed, "row")} about them in the company-wide indexes.`
+                    })
+                  }
                 >
                   Delete
                 </AlertDialogAction>
@@ -847,7 +1038,9 @@ function Stat({ label, value, note, small }: { label: string; value: string; not
     <Card size="sm">
       <CardContent className="flex flex-col gap-1">
         <span className="text-muted-foreground">{label}</span>
-        <span className={cn("font-semibold text-title tabular-nums [overflow-wrap:anywhere]", small ? "text-base leading-8" : "text-2xl")}>{value}</span>
+        <span className={cn("font-semibold text-title tabular-nums [overflow-wrap:anywhere]", small ? "text-base leading-8" : "text-2xl")}>
+          {value}
+        </span>
         <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{note}</span>
       </CardContent>
     </Card>
@@ -870,10 +1063,113 @@ function Histogram({ rows }: { rows: { range: string; count: number }[] }) {
   )
 }
 
+const pct = (v: number) => `${Math.round(v * 100)}%`
+
+function QualityCard({ report }: { report: EvalReport }) {
+  const { data: stats } = useApi<MindStats>("/api/minds")
+  const names = Object.fromEntries((stats?.minds ?? []).map((m) => [m.slug, m.name]))
+  const rows: [string, string, number, number | undefined][] = [
+    ["Right person chosen first", "An expected person is the first one searched", report.found_first, report.baseline?.found_first],
+    [
+      "Right person among the four searched",
+      "An expected person is one of the four people searched",
+      report.found_top4,
+      report.baseline?.found_top4,
+    ],
+    ["Mean reciprocal rank", "1 / position of the first expected person, averaged", report.mrr, report.baseline?.mrr],
+    ["Answer passages from an expected person", "The final passages include one of theirs", report.passage_recall, undefined],
+  ]
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Search quality</CardTitle>
+        <CardDescription>
+          {report.questions} questions from corpus/minds-eval.yaml, each with the people who should be found. Run on {report.ran_at}
+          {report.models?.embedding ? ` with ${report.models.embedding}` : ""}.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <TableFade>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Measure</TableHead>
+                <TableHead className="text-right">Now</TableHead>
+                {report.baseline && <TableHead className="text-right">Before</TableHead>}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map(([label, note, now, before]) => (
+                <TableRow key={label}>
+                  <TableCell className="whitespace-normal">
+                    <span className="flex flex-col">
+                      <span className="font-medium">{label}</span>
+                      <span className="text-xs text-muted-foreground">{note}</span>
+                    </span>
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">{label.startsWith("Mean") ? now.toFixed(2) : pct(now)}</TableCell>
+                  {report.baseline && (
+                    <TableCell className="text-right tabular-nums text-muted-foreground">
+                      {before === undefined ? "–" : label.startsWith("Mean") ? before.toFixed(2) : pct(before)}
+                    </TableCell>
+                  )}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableFade>
+        <div className="flex flex-col gap-4 text-sm">
+          <div className="flex flex-col gap-2">
+            <span className="font-medium">Each company-wide index on its own</span>
+            {Object.entries(report.per_index_top4).map(([key, v]) => (
+              <div key={key} className="grid grid-cols-[9rem_minmax(0,1fr)_3rem] items-center gap-3">
+                <span className="text-muted-foreground">{LEG_LABEL[key] ?? key}</span>
+                <Progress value={v * 100} aria-label={`${LEG_LABEL[key] ?? key}: ${pct(v)}`} />
+                <span className="text-right tabular-nums">{pct(v)}</span>
+              </div>
+            ))}
+            <span className="text-xs text-muted-foreground">
+              Share of questions where the index alone has an expected person in its top four.
+            </span>
+          </div>
+          <div className="flex flex-col gap-1">
+            <span className="font-medium">Off-topic questions declined</span>
+            <span className="text-muted-foreground">{report.declined}</span>
+          </div>
+          {report.misses.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <span className="font-medium">Missed</span>
+              {report.misses.map((m) => (
+                <span key={m.q} className="text-muted-foreground">
+                  {m.q} Expected {m.expect.map((s) => names[s] ?? s).join(" or ")}.
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      </CardContent>
+      <CardFooter className="flex flex-col items-start gap-1 text-xs text-muted-foreground">
+        {report.note && <span>{report.note}</span>}
+        <span>
+          Run it yourself: <code className="font-mono">uv run python devtools/mind_eval.py --out .brain/minds-eval.json</code>
+        </span>
+      </CardFooter>
+    </Card>
+  )
+}
+
 function ScaleCard({ report }: { report: ScaleReport }) {
   const rows: [string, string, { p50: number; p95: number }][] = [
-    [`Company-wide index, ${report.meta_rows.toLocaleString()} rows, kept loaded`, "Vector and keyword search with a department filter", report.meta_hybrid_ms],
-    ["Personal index, first search", report.cold_disk ? "Opened on a new connection, file cache emptied first" : "Opened on a new connection", report.mind_cold_ms],
+    [
+      `Company-wide index, ${report.meta_rows.toLocaleString()} rows, kept loaded`,
+      "Vector and keyword search with a department filter",
+      report.meta_hybrid_ms,
+    ],
+    [
+      "Personal index, first search",
+      report.cold_disk ? "Opened on a new connection, file cache emptied first" : "Opened on a new connection",
+      report.mind_cold_ms,
+    ],
     ["Personal index, next search", "Already open", report.mind_warm_ms],
     ["Eight personal indexes at once", report.cold_disk ? "None open, file cache emptied first" : "None open yet", report.fanout8_ms],
   ]
@@ -883,8 +1179,8 @@ function ScaleCard({ report }: { report: ScaleReport }) {
         <CardTitle>Scale test</CardTitle>
         <CardDescription>
           {report.minds.toLocaleString()} personal indexes holding {report.documents.toLocaleString()} documents (median{" "}
-          {report.median_documents}, largest {report.largest_mind.toLocaleString()}), next to one large company-wide index.
-          Run on {report.ran_at}, {report.machine}, LanceDB {report.lancedb}.
+          {report.median_documents}, largest {report.largest_mind.toLocaleString()}), next to one large company-wide index. Run on{" "}
+          {report.ran_at}, {report.machine}, LanceDB {report.lancedb}.
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">

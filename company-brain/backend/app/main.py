@@ -309,12 +309,18 @@ async def upload(
         raise HTTPException(400, f"No supported files. Supported: {', '.join(sorted(TEXT_SUFFIXES))}")
     role_list = [r for r in roles.split(",") if r]
     steps = [("add", "Store files (cognee add)"), ("cognify", "Build the knowledge graph (cognee cognify)"),
-             ("grants", "Grant read access"), ("timeline", "Add to the Graphiti timeline")]
+             ("grants", "Grant read access"), ("timeline", "Add to the Graphiti timeline"),
+             ("minds", "Update the expert index")]
     job = jobs.submit("upload", f"Add {len(saved)} file(s) to {name}", steps,
-                      lambda j: brain.ingest_uploads(j, name, saved, role_list, include_timeline, title, description))
+                      lambda j: ingest_then_update(j, name, saved, role_list, include_timeline, title, description))
     result = job.to_dict()
     result["skipped"] = skipped
     return result
+
+
+async def ingest_then_update(job, name, files, roles, include_timeline, title, description):
+    await brain.ingest_uploads(job, name, files, roles, include_timeline, title, description)
+    await minds.update(job, brain)
 
 
 class PathRequest(BaseModel):
@@ -340,9 +346,10 @@ async def ingest_path(req: PathRequest):
         raise HTTPException(400, "No supported files found")
     name = _dataset_name(req.dataset)
     steps = [("add", "Store files (cognee add)"), ("cognify", "Build the knowledge graph (cognee cognify)"),
-             ("grants", "Grant read access"), ("timeline", "Add to the Graphiti timeline")]
+             ("grants", "Grant read access"), ("timeline", "Add to the Graphiti timeline"),
+             ("minds", "Update the expert index")]
     job = jobs.submit("import", f"Import {len(files)} file(s) from {root} into {name}", steps,
-                      lambda j: brain.ingest_uploads(j, name, files, req.roles, req.include_timeline, req.title, req.description))
+                      lambda j: ingest_then_update(j, name, files, req.roles, req.include_timeline, req.title, req.description))
     return job.to_dict()
 
 
@@ -505,7 +512,27 @@ async def minds_stats(x_person: str | None = Header(default=None)):
         row["can_delete"] = can_delete(person, row)
     stats["can_restore"] = is_executive(person)
     stats["building"] = building_minds()
+    stats["stale"] = await minds.stale(brain) if minds.ready else {"added": 0, "changed": 0, "removed": 0}
     return stats
+
+
+@app.post("/api/minds/update")
+async def update_minds():
+    if not minds.ready:
+        raise HTTPException(409, "The expert index is not built yet.")
+    if jobs.busy():
+        raise HTTPException(409, "Another job is running.")
+    job = jobs.submit("minds", "Update the expert index", [("minds", "Index added, changed and removed documents")],
+                      lambda j: minds.update(j, brain))
+    return job.to_dict()
+
+
+@app.get("/api/minds/eval")
+async def minds_eval():
+    for path in (settings.data_dir / "minds-eval.json", settings.root / "docs" / "minds-eval.json"):
+        if path.exists():
+            return json.loads(path.read_text())
+    return {}
 
 
 @app.get("/api/minds/scale")
@@ -538,15 +565,21 @@ async def minds_search(req: ExpertRequest, x_person: str | None = Header(default
 
 
 @app.post("/api/minds/cool")
-async def minds_cool():
-    return {"cooled": minds.cool()}
+async def minds_cool(x_person: str | None = Header(default=None)):
+    person = acting(x_person)
+    cooled = minds.cool()
+    audit.record(person, "unload_minds", datasets=[], count=cooled)
+    return {"cooled": cooled}
 
 
 @app.post("/api/minds/{slug}/warm")
-async def minds_warm(slug: str):
+async def minds_warm(slug: str, x_person: str | None = Header(default=None)):
+    person = acting(x_person)
     if slug not in minds.manifest.get("minds", {}):
         raise HTTPException(404, f"No index for {slug}")
-    return await minds.warm(slug)
+    result = await minds.warm(slug)
+    audit.record(person, "load_mind", datasets=[], mind=slug)
+    return result
 
 
 @app.delete("/api/minds/{slug}")

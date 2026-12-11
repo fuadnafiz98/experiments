@@ -359,6 +359,12 @@ def chat_reply(body: dict) -> dict:
         answer = cited_answer(question, tool_text)
         if answer:
             return {"role": "assistant", "content": answer}
+    # Numbered passages in the question itself (Ask the experts): answer with citations too.
+    passages = re.match(r"(?s)Passages:\s*(.*)\n\nQuestion:\s*(.*)$", question.strip())
+    if passages:
+        answer = cited_answer(passages.group(2), passages.group(1))
+        if answer:
+            return {"role": "assistant", "content": answer}
     context = "\n".join(message_text(m) for m in messages if m.get("role") in {"tool", "system", "user"})
     if after:
         context = "\n".join(message_text(m) for m in after)

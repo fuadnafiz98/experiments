@@ -52,13 +52,26 @@ META_TABLES = {
     "work": "meta__work",
 }
 # keyword_weight: share of the fused score that comes from the keyword search.
+# weight: how much the leg counts when the three lists of people are merged.
 LEGS = [
-    {"key": "content", "label": "Content and themes", "fusion": "Reciprocal rank fusion", "keyword_weight": 0.5},
-    {"key": "people", "label": "People and bios", "fusion": "Reciprocal rank fusion, 70% keyword", "keyword_weight": 0.7},
-    {"key": "work", "label": "Work history", "fusion": "Reciprocal rank fusion", "keyword_weight": 0.5},
+    {"key": "content", "label": "Content and themes", "fusion": "Reciprocal rank fusion", "keyword_weight": 0.5, "weight": 1.0},
+    {"key": "people", "label": "People and bios", "fusion": "Reciprocal rank fusion, 70% keyword", "keyword_weight": 0.7, "weight": 1.0},
+    {"key": "work", "label": "Work history", "fusion": "Reciprocal rank fusion", "keyword_weight": 0.5, "weight": 0.7},
 ]
 RRF_K = 60
-LEG_LIMIT = 12
+# Rows fetched per leg. A passage that names three people is stored once for each, so a leg
+# fetches several rows per person it should return.
+LEG_ROWS_PER_PERSON = 6
+LEG_MIN_ROWS = 24
+# A person's score in a leg adds up their best few rows, not only the first.
+LEG_TOP_ROWS = 3
+VECTOR_ONLY_WEIGHT = 0.3
+# Question words that say nothing about the topic. A question that shares no other word
+# with the passages found is treated as not covered, and the model is not asked.
+STOPWORDS = set("""a about after all also an and any are as at be been best but by can could did do does
+for from had has have how i if in into is it its me my no not of on or our should so some than that the their
+them then there these they this to us was we were what when where which who whom why will with would you your
+team know knows tell explain anyone someone people person talk ask""".split())
 # Documents that name many people are directories (an org chart, an overview). They do
 # not say anything about one person, so they are left out of every mind.
 DIRECTORY_DOC_PEOPLE = 6
@@ -256,12 +269,91 @@ async def hybrid(table, query: str, vector: list[float], where: str | None, limi
     if isinstance(by_words, BaseException):
         by_words = []  # an empty table has no keyword index; the vector results still count
     fused: dict[tuple, dict] = {}
-    for weight, results in ((1 - keyword_weight, by_vector), (keyword_weight, by_words)):
+    for weight, results, by_keyword in ((1 - keyword_weight, by_vector, False), (keyword_weight, by_words, True)):
         for rank, r in enumerate(results, 1):
             key = (r["mind"], r["doc"], r["title"], r["text"][:120])
-            entry = fused.setdefault(key, {**r, "_score": 0.0})
+            entry = fused.setdefault(key, {**r, "_score": 0.0, "_keyword": False})
             entry["_score"] += weight / (RRF_K + rank)
+            entry["_keyword"] |= by_keyword
     return sorted(fused.values(), key=lambda r: -r["_score"])[:limit]
+
+
+def _name_forms(people: list[dict]) -> dict[str, list[str]]:
+    return {p["slug"]: [p["name"], p["name"].removeprefix("Dr. ")] for p in people}
+
+
+def _signature(doc: dict) -> str:
+    return f"{doc.get('id', '')}:{doc.get('size', 0)}"
+
+
+async def _current_docs(brain) -> dict[str, tuple[str, dict]]:
+    out = {}
+    for name, info in directory.state.datasets.items():
+        if info.memory_of or not info.id:
+            continue
+        for doc in await brain.documents(name):
+            out[f"{name}/{doc['name']}"] = (name, doc)
+    return out
+
+
+def _doc_rows(dataset: str, doc: dict, text: str, names: dict[str, list[str]]) -> tuple[dict, list[dict]]:
+    """The rows one document adds to people's indexes, and what to remember about it."""
+    entry = {"sig": _signature(doc), "minds": []}
+    if not text:
+        return entry, []
+    named = [s for s, forms in names.items() if any(f in text for f in forms)]
+    if len(named) > DIRECTORY_DOC_PEOPLE:
+        return {**entry, "skipped": True}, []
+    entry["minds"] = named
+    rows = [{"text": passage, "mind": s, "dataset": dataset, "doc": doc["name"], "title": section or doc["name"], "kind": "document"}
+            for section, passage in _passages(text) for s in named]
+    return entry, rows
+
+
+def matched_terms(question: str, passages: list[dict]) -> list[str]:
+    """Topic words of the question that appear in the passages found."""
+    terms = {w for w in _words(question) if w not in STOPWORDS and len(w) > 2}
+    found = set()
+    for p in passages:
+        found |= terms & set(_words(p["text"] + " " + p.get("title", "")))
+    return sorted(found)
+
+
+def ground(answer: str, passages: list[dict]) -> tuple[str, dict]:
+    """Check the model's citations against the passages it was given.
+
+    Citation numbers that point at no passage are removed from the text and counted.
+    Sentences with no citation are counted, and the people the cited passages belong to
+    are listed, so the page can show whose knowledge the answer actually used."""
+    by_n = {p["n"]: p for p in passages}
+    invalid: list[int] = []
+
+    def check(m: re.Match) -> str:
+        n = int(m.group(1))
+        if n in by_n:
+            return m.group(0)
+        invalid.append(n)
+        return ""
+
+    text = re.sub(r"\[(\d+)\]", check, answer)
+    text = re.sub(r"[ \t]+([.,;:])", r"\1", text).strip()
+    cited = sorted({int(n) for n in re.findall(r"\[(\d+)\]", text)})
+    # Models put citations both before and after the full stop; read "fact. [1]" as "fact [1]."
+    analysed = re.sub(r"([.!?])((?:\s*\[\d+\])+)", r"\2\1", text)
+    sentences = [s for s in re.split(r"(?<=[.!?])\s+|\n+", analysed) if len(_words(s)) >= 4]
+    uncited = [s.strip() for s in sentences if not re.search(r"\[\d+\]", s)]
+    people: dict[str, dict] = {}
+    for n in cited:
+        p = by_n[n]
+        people.setdefault(p["mind"], {"mind": p["mind"], "name": p["name"], "passages": []})["passages"].append(n)
+    return text, {
+        "cited": cited,
+        "invalid": sorted(set(invalid)),
+        "uncited_sentences": uncited,
+        "sentences": len(sentences),
+        "people": list(people.values()),
+        "grounded": bool(cited) and not invalid and not uncited,
+    }
 
 
 # -------------------------------------------------------------------- store
@@ -384,27 +476,20 @@ class MindStore:
         job.done("profiles", f"{len(people)} people from minds.yaml{note}")
 
         job.start("minds")
-        names = {p["slug"]: [p["name"], p["name"].removeprefix("Dr. ")] for p in people}
+        names = _name_forms(people)
         rows: dict[str, list[dict]] = {p["slug"]: [] for p in people}
         linked: dict[str, set[str]] = {p["slug"]: set() for p in people}
         skipped: list[dict] = []
-        for name, info in directory.state.datasets.items():
-            if info.memory_of or not info.id:
-                continue
-            for doc in await brain.documents(name):
-                text = brain.read_text(doc)
-                if not text:
-                    continue
-                named = [s for s, forms in names.items() if any(f in text for f in forms)]
-                if len(named) > DIRECTORY_DOC_PEOPLE:
-                    skipped.append({"dataset": name, "doc": doc["name"]})
-                    continue
-                for section, passage in _passages(text):
-                    for s in named:
-                        rows[s].append({"text": passage, "mind": s, "dataset": name, "doc": doc["name"],
-                                        "title": section or doc["name"], "kind": "document"})
-                for s in named:
-                    linked[s].add(f"{name}/{doc['name']}")
+        docs_seen: dict[str, dict] = {}
+        for key, (name, doc) in (await _current_docs(brain)).items():
+            entry, doc_rows = _doc_rows(name, doc, brain.read_text(doc), names)
+            docs_seen[key] = entry
+            if entry.get("skipped"):
+                skipped.append({"dataset": name, "doc": doc["name"]})
+            for r in doc_rows:
+                rows[r["mind"]].append(r)
+            for s in entry["minds"]:
+                linked[s].add(key)
         for p in people:
             for n in p.get("notes", []):
                 rows[p["slug"]].append({"text": n["text"], "mind": p["slug"], "dataset": p["department"],
@@ -460,12 +545,111 @@ class MindStore:
                 await asyncio.to_thread(self._write, name, rows_, dims, True)
                 sizes[key] = {"table": name, "rows": len(rows_), "bytes": self._table_bytes(name)}
             self.manifest = {"built": time.time(), "minds": built, "meta": sizes, "skipped_directory_docs": skipped,
-                             "embedding_model": self.embedder.model, "dims": dims, "uri": self.uri}
+                             "embedding_model": self.embedder.model, "dims": dims, "uri": self.uri, "docs": docs_seen}
             self._save()
             self.cache.clear()
         await self.warm_meta()
         job.done("meta", f"{len(content) + len(bios) + len(work)} rows in 3 indexes, kept warm")
         audit.record(ADMIN_ID, "build_minds", datasets=[], minds=len(built))
+
+    async def stale(self, brain) -> dict:
+        """Documents added, changed or removed since the expert index last saw them."""
+        if not self.ready or "docs" not in self.manifest:
+            return {"added": 0, "changed": 0, "removed": 0}
+        known = self.manifest["docs"]
+        current = await _current_docs(brain)
+        return {
+            "added": sum(1 for k in current if k not in known),
+            "changed": sum(1 for k, (_, d) in current.items() if k in known and known[k]["sig"] != _signature(d)),
+            "removed": sum(1 for k in known if k not in current),
+        }
+
+    async def update(self, job: Job, brain, step: str = "minds") -> dict:
+        """Bring the expert index up to date with the stored documents without a rebuild.
+
+        Only documents that were added, changed or removed are read and embedded, and only
+        the people they name and the content index are written. Every other person's
+        table is left as it is."""
+        job.start(step)
+        if not self.ready:
+            job.done(step, "No expert index yet", status="skipped")
+            return {"documents": 0}
+        if self.manifest.get("embedding_model") != self.embedder.model:
+            raise NeedsRebuild("The embedding model changed. Rebuild the expert index.")
+        people = [p for p in self.profiles() if p["slug"] in self.manifest["minds"]]
+        names = _name_forms(people)
+        known: dict[str, dict] = dict(self.manifest.get("docs", {}))
+        current = await _current_docs(brain)
+        changed = [k for k, (_, d) in current.items() if k not in known or known[k]["sig"] != _signature(d)]
+        removed = [k for k in known if k not in current]
+        if not changed and not removed:
+            job.done(step, "Already up to date")
+            return {"documents": 0, "embedded": 0, "minds": []}
+
+        new_rows: list[dict] = []
+        entries: dict[str, dict] = {}
+        for k in changed:
+            name, doc = current[k]
+            entries[k], rows = _doc_rows(name, doc, brain.read_text(doc), names)
+            new_rows += rows
+        distinct = sorted({r["text"] for r in new_rows})
+        vectors = dict(zip(distinct, await self.embedder.embed(distinct, "document"))) if distinct else {}
+        for r in new_rows:
+            r["vector"] = vectors[r["text"]]
+        drop = [(k.split("/", 1)[0], k.split("/", 1)[1]) for k in changed + removed if k in known]
+        touched = sorted({m for k in changed + removed for m in known.get(k, {}).get("minds", [])}
+                         | {r["mind"] for r in new_rows})
+
+        async with self.lock.write():
+            await asyncio.to_thread(self._apply_update, drop, new_rows, touched)
+            for k in removed:
+                known.pop(k, None)
+            known.update(entries)
+            self.manifest["docs"] = known
+            linked: dict[str, int] = {}
+            for entry in known.values():
+                for m in entry.get("minds", []):
+                    linked[m] = linked.get(m, 0) + 1
+            notes = {p["slug"]: len(p.get("notes", [])) for p in people}
+            for m in touched:
+                info = self.manifest["minds"][m]
+                per_dataset = await asyncio.to_thread(self._dataset_counts, info["table"])
+                info.update({"rows": sum(per_dataset.values()), "dataset_rows": per_dataset, "datasets": sorted(per_dataset),
+                             "documents": linked.get(m, 0) + notes.get(m, 0), "bytes": self._table_bytes(info["table"])})
+                self.cache.forget(info["table"])
+            content = self.manifest["meta"]["content"]
+            content["rows"] = await asyncio.to_thread(lambda: self.db().open_table(META_TABLES["content"]).count_rows())
+            content["bytes"] = self._table_bytes(META_TABLES["content"])
+            self.cache.forget(META_TABLES["content"])
+            self._save()
+        await self.warm_meta()
+        names_touched = [self.manifest["minds"][m]["name"] for m in touched]
+        job.done(step, f"{len(changed)} added or changed, {len(removed)} removed, {len(distinct)} passages embedded; "
+                       f"updated {len(touched)} personal " + ("index" if len(touched) == 1 else "indexes"))
+        audit.record(ADMIN_ID, "update_minds", datasets=[], documents=len(changed) + len(removed), minds=touched)
+        return {"documents": len(changed) + len(removed), "embedded": len(distinct), "minds": touched, "names": names_touched}
+
+    def _dataset_counts(self, table_name: str) -> dict[str, int]:
+        table = self.db().open_table(table_name)
+        counts: dict[str, int] = {}
+        for d in table.to_arrow().column("dataset").to_pylist() if table.count_rows() else []:
+            counts[d] = counts.get(d, 0) + 1
+        return counts
+
+    def _apply_update(self, drop: list[tuple[str, str]], rows: list[dict], minds: list[str]) -> None:
+        db = self.db()
+        where = " OR ".join(f"(dataset = {_sql_list([d])} AND doc = {_sql_list([n])})" for d, n in drop)
+        dims = self.manifest["dims"]
+        targets = [(self.manifest["minds"][m]["table"], [r for r in rows if r["mind"] == m]) for m in minds]
+        targets.append((META_TABLES["content"], rows))
+        for name, add in targets:
+            table = db.open_table(name)
+            if where:
+                table.delete(where)
+            if add:
+                table.add(pa.Table.from_pylist(add, schema=_schema(dims)))
+            if table.count_rows():
+                table.create_index("text", config=FTS(), replace=True)
 
     def _probe(self) -> list[float]:
         dims = self.manifest.get("dims", 1)
@@ -492,16 +676,25 @@ class MindStore:
             self.cache.last[table_name] = {"ms": round(ms, 1), "cold": cold, "at": time.time()}
         return rows, cold, ms
 
-    async def _leg(self, leg: dict, query: str, vector: list[float], readable: list[str]) -> dict:
-        rows, cold, ms = await self._search(META_TABLES[leg["key"]], query, vector, readable, LEG_LIMIT, leg["keyword_weight"])
-        ranked: list[dict] = []
+    async def _leg(self, leg: dict, query: str, vector: list[float], readable: list[str], people: int) -> dict:
+        limit = max(LEG_MIN_ROWS, people * LEG_ROWS_PER_PERSON)
+        rows, cold, ms = await self._search(META_TABLES[leg["key"]], query, vector, readable, limit, leg["keyword_weight"])
+        # Score each person by their best few rows, so one person with many matching passages
+        # ranks above one with a single lucky match, and nobody is crowded out by duplicates.
+        per: dict[str, list[dict]] = {}
         for r in rows:
-            if any(h["mind"] == r["mind"] for h in ranked):
-                continue
-            ranked.append({"mind": r["mind"], "name": self._profile(r["mind"])["name"], "rank": len(ranked) + 1,
-                           "title": r["title"], "doc": r["doc"], "dataset": r["dataset"], "kind": r["kind"],
-                           "text": r["text"][:240]})
-        return {"key": leg["key"], "label": leg["label"], "fusion": leg["fusion"], "ms": round(ms, 1), "cold": cold, "hits": ranked}
+            per.setdefault(r["mind"], []).append(r)
+        scored = sorted(per.items(), key=lambda kv: -sum(r["_score"] for r in kv[1][:LEG_TOP_ROWS]))
+        hits = []
+        for rank, (mind, rs) in enumerate(scored, 1):
+            best = rs[0]
+            hits.append({"mind": mind, "name": self._profile(mind)["name"], "rank": rank, "rows": len(rs),
+                         "keyword": any(r["_keyword"] for r in rs[:LEG_TOP_ROWS]),
+                         "score": round(sum(r["_score"] for r in rs[:LEG_TOP_ROWS]), 5),
+                         "title": best["title"], "doc": best["doc"], "dataset": best["dataset"], "kind": best["kind"],
+                         "text": best["text"][:240]})
+        return {"key": leg["key"], "label": leg["label"], "fusion": leg["fusion"], "weight": leg["weight"],
+                "ms": round(ms, 1), "cold": cold, "rows": len(rows), "hits": hits}
 
     async def _ask_mind(self, slug: str, query: str, vector: list[float], readable: list[str], per_mind: int) -> dict:
         m = self.manifest["minds"][slug]
@@ -535,7 +728,7 @@ class MindStore:
         async with self.lock.read():
             # Stage 1: three searches in parallel over the always-warm indexes.
             t1 = time.perf_counter()
-            legs = await asyncio.gather(*(self._leg(leg, question, vector, readable) for leg in LEGS))
+            legs = await asyncio.gather(*(self._leg(leg, question, vector, readable, max(candidates, 4)) for leg in LEGS))
             timings["indexes"] = round((time.perf_counter() - t1) * 1000, 1)
 
             # Fuse the people each leg points to with reciprocal rank fusion.
@@ -543,7 +736,9 @@ class MindStore:
             for leg in legs:
                 for hit in leg["hits"]:
                     entry = fused.setdefault(hit["mind"], {"mind": hit["mind"], "score": 0.0, "ranks": {}})
-                    entry["score"] += 1.0 / (RRF_K + hit["rank"])
+                    # A person matched on meaning alone counts 30% as much as one whose passages
+                    # also share words with the question.
+                    entry["score"] += leg["weight"] * (1.0 if hit["keyword"] else VECTOR_ONLY_WEIGHT) / (RRF_K + hit["rank"])
                     entry["ranks"][leg["key"]] = hit["rank"]
             ordered = sorted((e for e in fused.values() if e["mind"] in self.manifest["minds"]), key=lambda e: -e["score"])
             chosen = [e["mind"] for e in ordered[:candidates]]
@@ -567,15 +762,19 @@ class MindStore:
             for p in f["passages"]:
                 p.pop("vector", None)
 
-        text = ""
-        if answer and final:
+        matched = matched_terms(question, final)
+        covered = bool(final) and bool(matched)
+        text, grounding = "", None
+        if answer and covered:
             t4 = time.perf_counter()
             text = await self._answer(question, final)
             timings["answer"] = round((time.perf_counter() - t4) * 1000, 1)
+            text, grounding = ground(text, final)
         timings["total"] = round((time.perf_counter() - t0) * 1000, 1)
         audit.record(person, "ask_experts", datasets=readable, question=question[:200], minds=chosen)
         return {"question": question, "legs": legs, "candidates": ordered[:12], "fanout": fan,
-                "passages": final, "answer": text, "timings": timings, "readable": readable}
+                "passages": final, "answer": text, "grounding": grounding, "covered": covered,
+                "matched_terms": matched, "timings": timings, "readable": readable}
 
     def _profile(self, slug: str) -> dict:
         m = self.manifest.get("minds", {}).get(slug, {})

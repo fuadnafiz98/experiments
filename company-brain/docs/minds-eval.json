@@ -1,0 +1,544 @@
+{
+ "ran_at": "2026-12-11 13:08",
+ "questions": 30,
+ "found_first": 0.862,
+ "found_top4": 1.0,
+ "mrr": 0.905,
+ "passage_recall": 1.0,
+ "per_index_top4": {
+  "content": 0.966,
+  "people": 0.966,
+  "work": 0.759
+ },
+ "declined": "1 of 1",
+ "misses": [],
+ "rows": [
+  {
+   "q": "Why did the NV-7A plate show hydrogen porosity?",
+   "as": "sofia.marchetti",
+   "expect": [
+    "yusuf-karim"
+   ],
+   "chosen": [
+    "yusuf-karim",
+    "jonas-brandt",
+    "marco-ruiz",
+    "tomasz-wierzbicki"
+   ],
+   "first": true,
+   "top": true,
+   "rr": 1.0,
+   "passage": true
+  },
+  {
+   "q": "What are the rules of thumb for degassing the melt?",
+   "as": "sofia.marchetti",
+   "expect": [
+    "yusuf-karim"
+   ],
+   "chosen": [
+    "yusuf-karim",
+    "tomasz-wierzbicki",
+    "priya-natarajan",
+    "aisha-rahman"
+   ],
+   "first": true,
+   "top": true,
+   "rr": 1.0,
+   "passage": true
+  },
+  {
+   "q": "Why do fatigue tests catch melt problems first?",
+   "as": "sofia.marchetti",
+   "expect": [
+    "yusuf-karim"
+   ],
+   "chosen": [
+    "yusuf-karim",
+    "tomasz-wierzbicki",
+    "mira-halvorsen",
+    "jonas-brandt"
+   ],
+   "first": true,
+   "top": true,
+   "rr": 1.0,
+   "passage": true
+  },
+  {
+   "q": "Who leads the GZ-2 qualification plan?",
+   "as": "sofia.marchetti",
+   "expect": [
+    "hanna-berg"
+   ],
+   "chosen": [
+    "elif-demir",
+    "henrik-aalto",
+    "hanna-berg",
+    "mira-halvorsen"
+   ],
+   "first": false,
+   "top": true,
+   "rr": 0.333,
+   "passage": true
+  },
+  {
+   "q": "How did the TBC-9 coating hold up in thermal cycling?",
+   "as": "sofia.marchetti",
+   "expect": [
+    "hanna-berg"
+   ],
+   "chosen": [
+    "hanna-berg",
+    "rosa-lindgren",
+    "elif-demir",
+    "mira-halvorsen"
+   ],
+   "first": true,
+   "top": true,
+   "rr": 1.0,
+   "passage": true
+  },
+  {
+   "q": "What replaces yttria in our thermal barrier coatings?",
+   "as": "sofia.marchetti",
+   "expect": [
+    "hanna-berg",
+    "rosa-lindgren"
+   ],
+   "chosen": [
+    "hanna-berg",
+    "rosa-lindgren",
+    "elif-demir",
+    "mira-halvorsen"
+   ],
+   "first": true,
+   "top": true,
+   "rr": 1.0,
+   "passage": true
+  },
+  {
+   "q": "Who runs 8D investigations for customer complaints?",
+   "as": "sofia.marchetti",
+   "expect": [
+    "aisha-rahman"
+   ],
+   "chosen": [
+    "aisha-rahman",
+    "henrik-aalto",
+    "sofia-marchetti",
+    "marco-ruiz"
+   ],
+   "first": true,
+   "top": true,
+   "rr": 1.0,
+   "passage": true
+  },
+  {
+   "q": "What goes on the containment checklist after a complaint?",
+   "as": "sofia.marchetti",
+   "expect": [
+    "aisha-rahman"
+   ],
+   "chosen": [
+    "aisha-rahman",
+    "tomasz-wierzbicki",
+    "jonas-brandt",
+    "lena-okafor"
+   ],
+   "first": true,
+   "top": true,
+   "rr": 1.0,
+   "passage": true
+  },
+  {
+   "q": "What do you check first on a failed lot?",
+   "as": "sofia.marchetti",
+   "expect": [
+    "marco-ruiz"
+   ],
+   "chosen": [
+    "yusuf-karim",
+    "aisha-rahman",
+    "marco-ruiz",
+    "lena-okafor"
+   ],
+   "first": false,
+   "top": true,
+   "rr": 0.333,
+   "passage": true
+  },
+  {
+   "q": "What did the supplier audit at Tarn Alloys find?",
+   "as": "sofia.marchetti",
+   "expect": [
+    "aisha-rahman",
+    "lena-okafor",
+    "marco-ruiz"
+   ],
+   "chosen": [
+    "marco-ruiz",
+    "lena-okafor",
+    "mira-halvorsen",
+    "yusuf-karim"
+   ],
+   "first": true,
+   "top": true,
+   "rr": 1.0,
+   "passage": true
+  },
+  {
+   "q": "What does the HT-21 heat treatment specification say?",
+   "as": "sofia.marchetti",
+   "expect": [
+    "tomasz-wierzbicki"
+   ],
+   "chosen": [
+    "tomasz-wierzbicki",
+    "yusuf-karim",
+    "henrik-aalto",
+    "marco-ruiz"
+   ],
+   "first": true,
+   "top": true,
+   "rr": 1.0,
+   "passage": true
+  },
+  {
+   "q": "What happens when a furnace alarm goes off at Plant Duisburg?",
+   "as": "sofia.marchetti",
+   "expect": [
+    "priya-natarajan",
+    "tomasz-wierzbicki"
+   ],
+   "chosen": [
+    "tomasz-wierzbicki",
+    "priya-natarajan",
+    "marco-ruiz",
+    "elif-demir"
+   ],
+   "first": true,
+   "top": true,
+   "rr": 1.0,
+   "passage": true
+  },
+  {
+   "q": "How much spare capacity does the Linz coating line have?",
+   "as": "sofia.marchetti",
+   "expect": [
+    "elif-demir"
+   ],
+   "chosen": [
+    "hanna-berg",
+    "rosa-lindgren",
+    "elif-demir",
+    "mira-halvorsen"
+   ],
+   "first": false,
+   "top": true,
+   "rr": 0.333,
+   "passage": true
+  },
+  {
+   "q": "How do we run test batches on the plasma spray line?",
+   "as": "sofia.marchetti",
+   "expect": [
+    "elif-demir"
+   ],
+   "chosen": [
+    "elif-demir",
+    "marco-ruiz",
+    "yusuf-karim",
+    "tomasz-wierzbicki"
+   ],
+   "first": true,
+   "top": true,
+   "rr": 1.0,
+   "passage": true
+  },
+  {
+   "q": "Why did we switch master alloy supplier under ECN-118?",
+   "as": "sofia.marchetti",
+   "expect": [
+    "lena-okafor"
+   ],
+   "chosen": [
+    "lena-okafor",
+    "marco-ruiz",
+    "mira-halvorsen",
+    "yusuf-karim"
+   ],
+   "first": true,
+   "top": true,
+   "rr": 1.0,
+   "passage": true
+  },
+  {
+   "q": "How risky is our yttria supply?",
+   "as": "sofia.marchetti",
+   "expect": [
+    "lena-okafor",
+    "rosa-lindgren"
+   ],
+   "chosen": [
+    "lena-okafor",
+    "carl-lindqvist",
+    "hanna-berg",
+    "rosa-lindgren"
+   ],
+   "first": true,
+   "top": true,
+   "rr": 1.0,
+   "passage": true
+  },
+  {
+   "q": "What are the terms of the Borealis Metals contract renewal?",
+   "as": "sofia.marchetti",
+   "expect": [
+    "lena-okafor"
+   ],
+   "chosen": [
+    "lena-okafor",
+    "henrik-aalto",
+    "yusuf-karim",
+    "jonas-brandt"
+   ],
+   "first": true,
+   "top": true,
+   "rr": 1.0,
+   "passage": true
+  },
+  {
+   "q": "What is the status of the Kestrel Aerospace quarantine?",
+   "as": "sofia.marchetti",
+   "expect": [
+    "jonas-brandt"
+   ],
+   "chosen": [
+    "jonas-brandt",
+    "aisha-rahman",
+    "henrik-aalto",
+    "lena-okafor"
+   ],
+   "first": true,
+   "top": true,
+   "rr": 1.0,
+   "passage": true
+  },
+  {
+   "q": "What does Kestrel buy from us for its wing brackets?",
+   "as": "sofia.marchetti",
+   "expect": [
+    "jonas-brandt"
+   ],
+   "chosen": [
+    "jonas-brandt",
+    "lena-okafor",
+    "aisha-rahman",
+    "henrik-aalto"
+   ],
+   "first": true,
+   "top": true,
+   "rr": 1.0,
+   "passage": true
+  },
+  {
+   "q": "What does Helios Turbines ask about yttria?",
+   "as": "sofia.marchetti",
+   "expect": [
+    "rosa-lindgren"
+   ],
+   "chosen": [
+    "rosa-lindgren",
+    "hanna-berg",
+    "carl-lindqvist",
+    "lena-okafor"
+   ],
+   "first": true,
+   "top": true,
+   "rr": 1.0,
+   "passage": true
+  },
+  {
+   "q": "How should a team respond to an argon alarm during casting?",
+   "as": "sofia.marchetti",
+   "expect": [
+    "priya-natarajan"
+   ],
+   "chosen": [
+    "priya-natarajan",
+    "tomasz-wierzbicki",
+    "aisha-rahman",
+    "yusuf-karim"
+   ],
+   "first": true,
+   "top": true,
+   "rr": 1.0,
+   "passage": true
+  },
+  {
+   "q": "What are the safety rules for powder handling at Linz?",
+   "as": "sofia.marchetti",
+   "expect": [
+    "elif-demir",
+    "priya-natarajan"
+   ],
+   "chosen": [
+    "priya-natarajan",
+    "elif-demir",
+    "carl-lindqvist",
+    "lena-okafor"
+   ],
+   "first": true,
+   "top": true,
+   "rr": 1.0,
+   "passage": true
+  },
+  {
+   "q": "What does the Kestrel framework contract say about penalties?",
+   "as": "sofia.marchetti",
+   "expect": [
+    "henrik-aalto"
+   ],
+   "chosen": [
+    "henrik-aalto",
+    "jonas-brandt",
+    "lena-okafor",
+    "aisha-rahman"
+   ],
+   "first": true,
+   "top": true,
+   "rr": 1.0,
+   "passage": true
+  },
+  {
+   "q": "Where are we with the GZ-2 patent filing?",
+   "as": "sofia.marchetti",
+   "expect": [
+    "hanna-berg",
+    "henrik-aalto"
+   ],
+   "chosen": [
+    "henrik-aalto",
+    "hanna-berg",
+    "rosa-lindgren",
+    "elif-demir"
+   ],
+   "first": true,
+   "top": true,
+   "rr": 1.0,
+   "passage": true
+  },
+  {
+   "q": "What did the NV-7A failure cost us in quality costs?",
+   "as": "sofia.marchetti",
+   "expect": [
+    "carl-lindqvist"
+   ],
+   "chosen": [
+    "carl-lindqvist",
+    "marco-ruiz",
+    "aisha-rahman",
+    "yusuf-karim"
+   ],
+   "first": true,
+   "top": true,
+   "rr": 1.0,
+   "passage": true
+  },
+  {
+   "q": "How do we count the cost of a failure?",
+   "as": "sofia.marchetti",
+   "expect": [
+    "carl-lindqvist"
+   ],
+   "chosen": [
+    "carl-lindqvist",
+    "yusuf-karim",
+    "jonas-brandt",
+    "tomasz-wierzbicki"
+   ],
+   "first": true,
+   "top": true,
+   "rr": 1.0,
+   "passage": true
+  },
+  {
+   "q": "What is the scope of the quality system audit?",
+   "as": "sofia.marchetti",
+   "expect": [
+    "noah-fischer"
+   ],
+   "chosen": [
+    "marco-ruiz",
+    "carl-lindqvist",
+    "aisha-rahman",
+    "noah-fischer"
+   ],
+   "first": false,
+   "top": true,
+   "rr": 0.25,
+   "passage": true
+  },
+  {
+   "q": "Who decides on alloy research priorities and patents?",
+   "as": "sofia.marchetti",
+   "expect": [
+    "mira-halvorsen"
+   ],
+   "chosen": [
+    "mira-halvorsen",
+    "henrik-aalto",
+    "yusuf-karim",
+    "lena-okafor"
+   ],
+   "first": true,
+   "top": true,
+   "rr": 1.0,
+   "passage": true
+  },
+  {
+   "q": "Why did the NV-7A plate show hydrogen porosity?",
+   "as": "jonas.brandt",
+   "expect": [
+    "aisha-rahman",
+    "jonas-brandt",
+    "yusuf-karim"
+   ],
+   "chosen": [
+    "yusuf-karim",
+    "jonas-brandt",
+    "rosa-lindgren",
+    "aisha-rahman"
+   ],
+   "first": true,
+   "top": true,
+   "rr": 1.0,
+   "passage": true
+  },
+  {
+   "q": "What is the best pizza topping for a team lunch?",
+   "as": "sofia.marchetti",
+   "expect": [],
+   "chosen": [
+    "hanna-berg",
+    "tomasz-wierzbicki",
+    "lena-okafor",
+    "yusuf-karim"
+   ],
+   "declined": true,
+   "matched_terms": []
+  }
+ ],
+ "models": {
+  "chat": "llama3.1:8b",
+  "embedding": "nomic-embed-text:latest",
+  "server": "http://localhost:11435"
+ },
+ "baseline": {
+  "label": "Each person ranked by their first matching row, all indexes equal",
+  "found_first": 0.759,
+  "found_top4": 1.0,
+  "mrr": 0.853
+ },
+ "note": "Measured with the offline stand-in model, whose embeddings are word hashes: keyword matching is real, meaning is not. Run it again with Ollama models for real numbers."
+}

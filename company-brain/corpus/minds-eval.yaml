@@ -1,0 +1,66 @@
+# Questions for measuring Ask the experts: who should be found for each question.
+# A question passes at k when any person in `expect` is among the first k people chosen.
+# `as` is the person asking (default: the CEO, who can read every department).
+# `expect: []` means nobody should be found and the brain should not answer.
+questions:
+  - q: Why did the NV-7A plate show hydrogen porosity?
+    expect: [yusuf-karim]
+  - q: What are the rules of thumb for degassing the melt?
+    expect: [yusuf-karim]
+  - q: Why do fatigue tests catch melt problems first?
+    expect: [yusuf-karim]
+  - q: Who leads the GZ-2 qualification plan?
+    expect: [hanna-berg]
+  - q: How did the TBC-9 coating hold up in thermal cycling?
+    expect: [hanna-berg]
+  - q: What replaces yttria in our thermal barrier coatings?
+    expect: [hanna-berg, rosa-lindgren]
+  - q: Who runs 8D investigations for customer complaints?
+    expect: [aisha-rahman]
+  - q: What goes on the containment checklist after a complaint?
+    expect: [aisha-rahman]
+  - q: What do you check first on a failed lot?
+    expect: [marco-ruiz]
+  - q: What did the supplier audit at Tarn Alloys find?
+    expect: [marco-ruiz, aisha-rahman, lena-okafor]
+  - q: What does the HT-21 heat treatment specification say?
+    expect: [tomasz-wierzbicki]
+  - q: What happens when a furnace alarm goes off at Plant Duisburg?
+    expect: [tomasz-wierzbicki, priya-natarajan]
+  - q: How much spare capacity does the Linz coating line have?
+    expect: [elif-demir]
+  - q: How do we run test batches on the plasma spray line?
+    expect: [elif-demir]
+  - q: Why did we switch master alloy supplier under ECN-118?
+    expect: [lena-okafor]
+  - q: How risky is our yttria supply?
+    expect: [lena-okafor, rosa-lindgren]
+  - q: What are the terms of the Borealis Metals contract renewal?
+    expect: [lena-okafor]
+  - q: What is the status of the Kestrel Aerospace quarantine?
+    expect: [jonas-brandt]
+  - q: What does Kestrel buy from us for its wing brackets?
+    expect: [jonas-brandt]
+  - q: What does Helios Turbines ask about yttria?
+    expect: [rosa-lindgren]
+  - q: How should a team respond to an argon alarm during casting?
+    expect: [priya-natarajan]
+  - q: What are the safety rules for powder handling at Linz?
+    expect: [priya-natarajan, elif-demir]
+  - q: What does the Kestrel framework contract say about penalties?
+    expect: [henrik-aalto]
+  - q: Where are we with the GZ-2 patent filing?
+    expect: [henrik-aalto, hanna-berg]
+  - q: What did the NV-7A failure cost us in quality costs?
+    expect: [carl-lindqvist]
+  - q: How do we count the cost of a failure?
+    expect: [carl-lindqvist]
+  - q: What is the scope of the quality system audit?
+    expect: [noah-fischer]
+  - q: Who decides on alloy research priorities and patents?
+    expect: [mira-halvorsen]
+  - q: Why did the NV-7A plate show hydrogen porosity?
+    as: jonas.brandt
+    expect: [yusuf-karim, aisha-rahman, jonas-brandt]
+  - q: What is the best pizza topping for a team lunch?
+    expect: []

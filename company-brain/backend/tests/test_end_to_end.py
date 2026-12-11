@@ -184,3 +184,84 @@ def test_expert_search_rejects_bad_input(client):
     assert r.status_code == 422
     r = client.post("/api/minds/search", headers={"x-person": "jonas.brandt"}, json={"question": "x", "candidates": 0})
     assert r.status_code == 422
+
+
+def test_expert_search_finds_the_expected_people(client):
+    import mind_eval
+
+    def ask(person, question):
+        r = client.post("/api/minds/search", headers={"x-person": person}, json={"question": question})
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    report = mind_eval.evaluate(ask, mind_eval.load_questions())
+    # Floors recorded with the offline stand-in; a real embedding model should do better.
+    assert report["found_top4"] >= 0.9, report["misses"]
+    assert report["found_first"] >= 0.75
+    assert report["declined"].split(" of ")[0] == report["declined"].split(" of ")[1]
+
+
+def _strings(value, key=""):
+    """Every (key, scalar) pair in a JSON value."""
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield from _strings(v, k)
+    elif isinstance(value, list):
+        for v in value:
+            yield from _strings(v, key)
+    else:
+        yield key, value
+
+
+def test_expert_search_never_shows_unreadable_departments(client):
+    import mind_eval
+
+    questions = [q["q"] for q in mind_eval.load_questions()][::3]
+    people = [p["email"].split("@")[0] for p in ACCESS["people"]]
+    readable = {p["id"]: set(p["readable"]) for p in client.get("/api/people").json()}
+    for question in questions:
+        everything = client.post("/api/minds/search", headers={"x-person": "sofia.marchetti"},
+                                 json={"question": question, "candidates": 8, "per_mind": 10, "answer": False}).json()
+        rows = [p for f in everything["fanout"] for p in f["passages"]] + [h for leg in everything["legs"] for h in leg["hits"]]
+        for person in people:
+            r = client.post("/api/minds/search", headers={"x-person": person}, json={"question": question}).json()
+            dump = json.dumps(r)
+            # Withheld totals name unreadable departments on purpose; everything else must not.
+            shown = {**r, "fanout": [{**f, "withheld": []} for f in r["fanout"]]}
+            for key, value in _strings(shown):
+                if key == "dataset":
+                    assert value in readable[person], (person, question, value)
+            for row in rows:
+                if row["dataset"] not in readable[person]:
+                    assert row["text"][:80] not in dump, (person, question, row["dataset"])
+            assert all(w["dataset"] not in readable[person] for f in r["fanout"] for w in f["withheld"])
+
+
+def test_warm_and_unload_are_audited(client):
+    assert client.post("/api/minds/hanna-berg/warm", headers={"x-person": "jonas.brandt"}).status_code == 200
+    assert client.post("/api/minds/cool", headers={"x-person": "jonas.brandt"}).status_code == 200
+    assert client.post("/api/minds/cool", headers={"x-person": "nobody.here"}).status_code == 404
+
+
+def test_new_documents_update_only_the_people_they_name(client):
+    import lancedb
+
+    store = lancedb.connect(str(Path(os.environ["BRAIN_DATA_DIR"]) / "minds"))
+    before = {t: store.open_table(t).version for t in ("mind__noah-fischer", "mind__marco-ruiz")}
+    note = ("# Lot review\n\nMarco Ruiz found zirconium speckle on lot 7781 during release testing. "
+            "The speckle came from a worn crucible liner and the lot was scrapped.\n")
+    job = client.post("/api/ingest/upload", data={"dataset": "quality", "roles": "quality"},
+                      files=[("files", ("lot-7781-review.md", note.encode(), "text/markdown"))]).json()
+    job = wait(client, job)
+    assert job["status"] == "done", job["log"][-10:]
+    step = next(s for s in job["steps"] if s["key"] == "minds")
+    assert "updated 1 personal index" in step["detail"], step["detail"]
+    after = {t: store.open_table(t).version for t in before}
+    assert after["mind__noah-fischer"] == before["mind__noah-fischer"]
+    assert after["mind__marco-ruiz"] > before["mind__marco-ruiz"]
+
+    stats = client.get("/api/minds", headers={"x-person": "sofia.marchetti"}).json()
+    assert stats["stale"] == {"added": 0, "changed": 0, "removed": 0}
+    r = client.post("/api/minds/search", headers={"x-person": "aisha.rahman"},
+                    json={"question": "Who knows about the zirconium speckle on lot 7781?", "answer": False}).json()
+    assert any("speckle" in p["text"] for f in r["fanout"] if f["mind"] == "marco-ruiz" for p in f["passages"])

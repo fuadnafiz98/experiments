@@ -331,6 +331,7 @@ export type MindStats = {
   needs_rebuild: boolean
   can_restore?: boolean
   building?: boolean
+  stale?: { added: number; changed: number; removed: number }
 }
 type Percentiles = { p50: number; p95: number; p99: number; n: number }
 export type ScaleReport = {
@@ -357,8 +358,42 @@ export type ScaleReport = {
   fanout8_ms: Percentiles
   note: string
 }
-export type LegHit = { mind: string; name: string; rank: number; title: string; doc: string; dataset: string; kind: string; text: string }
-export type Leg = { key: string; label: string; fusion: string; ms: number; cold: boolean; hits: LegHit[] }
+export type LegHit = {
+  mind: string
+  name: string
+  rank: number
+  rows: number
+  score: number
+  keyword: boolean
+  title: string
+  doc: string
+  dataset: string
+  kind: string
+  text: string
+}
+export type Leg = { key: string; label: string; fusion: string; weight: number; ms: number; cold: boolean; rows: number; hits: LegHit[] }
+export type Grounding = {
+  cited: number[]
+  invalid: number[]
+  uncited_sentences: string[]
+  sentences: number
+  people: { mind: string; name: string; passages: number[] }[]
+  grounded: boolean
+}
+export type EvalReport = {
+  ran_at: string
+  questions: number
+  found_first: number
+  found_top4: number
+  mrr: number
+  passage_recall: number
+  per_index_top4: Record<string, number>
+  declined: string
+  misses: { q: string; expect: string[]; chosen: string[] }[]
+  models?: { chat?: string; embedding?: string; server?: string }
+  baseline?: { label: string; found_first: number; found_top4: number; mrr: number }
+  note?: string
+}
 export type Candidate = {
   mind: string
   name: string
@@ -390,6 +425,9 @@ export type ExpertResult = {
   fanout: FanOut[]
   passages: ExpertPassage[]
   answer: string
+  grounding: Grounding | null
+  covered: boolean
+  matched_terms: string[]
   timings: Record<string, number>
   readable: string[]
 }
