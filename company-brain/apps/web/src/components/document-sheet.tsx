@@ -5,6 +5,7 @@ import { CircleXIcon } from "@workspace/ui/components/icons"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@workspace/ui/components/sheet"
 import { Skeleton } from "@workspace/ui/components/skeleton"
 
+import { CitedText } from "@/components/brain-ui"
 import { api, ApiError, datasetTitle } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
 
@@ -27,12 +28,18 @@ export function DocumentSheet({
       .then((d) => setText(d.text))
       .catch(setError)
   }, [target])
+  // A Markdown document shows its own heading as the title and renders the rest; other text stays as written.
+  const markdown = !!text && /^(#{1,6} |[-*+] |\d+[.)] )/m.test(text)
+  const heading = markdown ? text?.match(/^#\s+(.+)$/m) : null
+  const body = heading && text ? text.replace(heading[0], "").trim() : text
   return (
     <Sheet open={!!target} onOpenChange={(open) => !open && onClose()}>
       <SheetContent className="w-full sm:max-w-xl">
         <SheetHeader>
-          <SheetTitle>{target?.document}</SheetTitle>
-          <SheetDescription>{target ? datasetTitle(datasets, target.dataset) : ""}</SheetDescription>
+          <SheetTitle className="[overflow-wrap:anywhere]">{heading?.[1] ?? target?.document}</SheetTitle>
+          <SheetDescription className="[overflow-wrap:anywhere]">
+            {target ? [datasetTitle(datasets, target.dataset), heading ? target.document : ""].filter(Boolean).join(" · ") : ""}
+          </SheetDescription>
         </SheetHeader>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6">
           {error ? (
@@ -48,7 +55,13 @@ export function DocumentSheet({
               <Skeleton className="h-4 w-5/6" />
             </div>
           ) : (
-            <pre className="font-sans text-sm/6 whitespace-pre-wrap">{text}</pre>
+            markdown ? (
+              <div className="text-sm leading-relaxed">
+                <CitedText text={body ?? ""} sources={[]} />
+              </div>
+            ) : (
+              <pre className="font-sans text-sm/6 whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</pre>
+            )
           )}
         </div>
       </SheetContent>

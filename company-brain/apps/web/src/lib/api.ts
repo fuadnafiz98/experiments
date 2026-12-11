@@ -289,7 +289,7 @@ export function count(n: number, one: string, many = `${one}s`) {
 }
 
 /* "quality_assurance_lead" → "Quality assurance lead", "sales_emea" → "Sales EMEA". */
-const acronyms = new Set(["qa", "ip", "hr", "it", "rd", "emea", "apac", "eu", "us", "uk", "ceo", "cfo", "cto"])
+const acronyms = new Set(["qa", "ip", "hr", "it", "rd", "emea", "apac", "eu", "us", "uk", "ceo", "cfo", "cto", "ehs", "hse", "rnd", "ops"])
 export function roleLabel(role: string) {
   const words = role.split(/[_\-\s]+/).filter(Boolean).map((w) => (acronyms.has(w.toLowerCase()) ? w.toUpperCase() : w))
   const text = words.join(" ")

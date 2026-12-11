@@ -28,6 +28,7 @@ import {
 } from "@workspace/ui/components/trace"
 
 import { CitedText, DatasetBadges, SourceCard, WithheldNotice } from "@/components/brain-ui"
+import { ToolPreview } from "@/components/search-result"
 import { api, ask, count, datasetTitle, type AgentEvent, type Source, type Withheld } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
 import { enter } from "@/lib/motion"
@@ -171,11 +172,7 @@ function StepDetail({ step }: { step: Step }) {
       {typeof d.graph_blocks === "number" && d.graph_blocks > 0 && (
         <p className="text-muted-foreground">{count(d.graph_blocks, "graph context")} from the knowledge graph</p>
       )}
-      {step.preview && (
-        <pre className="max-h-64 overflow-y-auto rounded-md bg-panel p-2 font-mono text-xs/5 whitespace-pre-wrap [overflow-wrap:anywhere]">
-          {step.preview}
-        </pre>
-      )}
+      {step.preview && <ToolPreview text={step.preview} />}
     </div>
   )
 }

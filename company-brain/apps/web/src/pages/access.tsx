@@ -12,6 +12,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@workspace/ui/component
 
 import { DeptDot, NeedsSetup, useReady } from "@/components/brain-ui"
 import { Page } from "@/components/site-header"
+import { TableFade } from "@/components/table-fade"
 import { roleLabel, api, datasetTitle, setActingPerson, useApi, type AccessMatrix, type AuditEntry } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
 import { navigate } from "@/lib/router"
@@ -37,6 +38,24 @@ const actions: Record<string, string> = {
   improve: "Consolidated memory",
   feedback: "Rated an answer",
   remember: "Saved to memory",
+}
+
+/*
+  Department column header. The dot sits on the first text line so every dot shares one row however
+  many lines the name takes; names wrap between words only, so a column grows to its longest word.
+*/
+function DeptHead({ name, title }: { name: string; title: string }) {
+  return (
+    <TableHead className="h-auto w-24 min-w-20 px-2 py-2 align-top text-xs leading-snug whitespace-normal">
+      <span className="flex items-start gap-1.5" title={title}>
+        <DeptDot name={name} className="mt-[0.3em]" />
+        {/* Break inside a word only for one too long for a column, like a German compound. */}
+        <span className={`line-clamp-3 ${title.split(/\s+/).some((w) => w.length > 16) ? "max-w-32 [overflow-wrap:anywhere]" : ""}`}>
+          {title}
+        </span>
+      </span>
+    </TableHead>
+  )
 }
 
 export function AccessPage() {
@@ -112,23 +131,16 @@ export function AccessPage() {
               <CardDescription>
                 A tick shows read access and where it comes from. Tick an empty cell to give that person a direct grant; untick a
                 direct grant to remove it. Access that comes from a role is changed on the Roles tab.
-                {datasets.length > 6 && ` Scroll sideways to see all ${datasets.length} departments.`}
               </CardDescription>
             </CardHeader>
-            <CardContent className="overflow-x-auto">
-              <Table>
+            <CardContent>
+              <TableFade>
+                <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="sticky left-0 z-10 min-w-48 bg-card">Person</TableHead>
+                    <TableHead className="sticky left-0 z-10 min-w-36 bg-card align-bottom">Person</TableHead>
                     {datasets.map((d) => (
-                      <TableHead key={d.name} className="h-auto min-w-24 py-2 align-bottom text-xs whitespace-normal">
-                        <span className="mx-auto flex max-w-28 flex-col items-center gap-1 text-center">
-                          <DeptDot name={d.name} />
-                          <span className="line-clamp-3 [overflow-wrap:anywhere]" title={d.title}>
-                            {d.title}
-                          </span>
-                        </span>
-                      </TableHead>
+                      <DeptHead key={d.name} name={d.name} title={d.title} />
                     ))}
                     <TableHead />
                   </TableRow>
@@ -138,7 +150,7 @@ export function AccessPage() {
                     const person = people.find((p) => p.id === row.person)
                     return (
                       <TableRow key={row.person}>
-                        <TableCell className="sticky left-0 z-10 max-w-56 bg-card whitespace-normal">
+                        <TableCell className="sticky left-0 z-10 max-w-48 bg-card whitespace-normal">
                           <div className="flex flex-col">
                             <span className="font-medium [overflow-wrap:anywhere]">{person?.name ?? row.person}</span>
                             <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
@@ -192,7 +204,8 @@ export function AccessPage() {
                     )
                   })}
                 </TableBody>
-              </Table>
+                </Table>
+              </TableFade>
             </CardContent>
           </Card>
         </TabsContent>
@@ -206,27 +219,21 @@ export function AccessPage() {
                 revokes it. Everyone in the role gains or loses access at once.
               </CardDescription>
             </CardHeader>
-            <CardContent className="overflow-x-auto">
-              <Table>
+            <CardContent>
+              <TableFade>
+                <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="sticky left-0 z-10 min-w-40 bg-card">Role</TableHead>
+                    <TableHead className="sticky left-0 z-10 min-w-36 bg-card align-bottom">Role</TableHead>
                     {datasets.map((d) => (
-                      <TableHead key={d.name} className="h-auto min-w-24 py-2 align-bottom text-xs whitespace-normal">
-                        <span className="mx-auto flex max-w-28 flex-col items-center gap-1 text-center">
-                          <DeptDot name={d.name} />
-                          <span className="line-clamp-3 [overflow-wrap:anywhere]" title={d.title}>
-                            {d.title}
-                          </span>
-                        </span>
-                      </TableHead>
+                      <DeptHead key={d.name} name={d.name} title={d.title} />
                     ))}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {roles.map((r) => (
                     <TableRow key={r}>
-                      <TableCell className="sticky left-0 z-10 max-w-56 bg-card whitespace-normal">
+                      <TableCell className="sticky left-0 z-10 max-w-48 bg-card whitespace-normal">
                         <div className="flex flex-col">
                           <span className="font-medium [overflow-wrap:anywhere]">{label(r)}</span>
                           <span className="line-clamp-2 text-xs text-muted-foreground">
@@ -247,7 +254,8 @@ export function AccessPage() {
                     </TableRow>
                   ))}
                 </TableBody>
-              </Table>
+                </Table>
+              </TableFade>
             </CardContent>
           </Card>
         </TabsContent>
@@ -258,8 +266,9 @@ export function AccessPage() {
               <CardTitle>Audit log</CardTitle>
               <CardDescription>Every question, search, graph view and document read, with the datasets it touched and any it was refused.</CardDescription>
             </CardHeader>
-            <CardContent className="overflow-x-auto">
-              <Table>
+            <CardContent>
+              <TableFade>
+                <Table>
                 <TableHeader>
                   <TableRow>
                     <TableHead>Time</TableHead>
@@ -316,7 +325,8 @@ export function AccessPage() {
                     )
                   })}
                 </TableBody>
-              </Table>
+                </Table>
+              </TableFade>
               {audit.data?.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">Nothing yet.</p>}
             </CardContent>
           </Card>

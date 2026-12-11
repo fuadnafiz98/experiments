@@ -44,7 +44,7 @@ function DatasetRow({ dataset, onOpen }: { dataset: Dataset; onOpen: (doc: strin
   const [open, setOpen] = React.useState(false)
   const { data, error } = useApi<DocumentInfo[]>(open && dataset.readable ? `/api/datasets/${dataset.name}/documents` : null)
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="rounded-lg bg-panel ring-1 ring-border">
+    <Collapsible open={open} onOpenChange={setOpen} className="rounded-lg border border-border bg-panel">
       <CollapsibleTrigger className="flex w-full items-start gap-3 rounded-lg p-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/25">
         <ChevronDownIcon className={`mt-0.5 size-4 shrink-0 text-muted-foreground transition-[rotate] duration-200 ease-out ${open ? "" : "-rotate-90"}`} />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -297,8 +297,8 @@ export function SourcesPage() {
           <TargetFields value={target} onChange={setTarget} roles={roles} />
           <Tabs defaultValue="upload">
             <TabsList className="h-auto max-w-full flex-wrap">
-              <TabsTrigger value="upload">Upload from this browser</TabsTrigger>
-              <TabsTrigger value="path">Import a server folder</TabsTrigger>
+              <TabsTrigger value="upload">Upload files</TabsTrigger>
+              <TabsTrigger value="path">Server folder</TabsTrigger>
             </TabsList>
             <TabsContent value="upload" className="flex flex-col gap-3 pt-3">
               <input ref={fileInput} type="file" multiple hidden onChange={(e) => setFiles([...(e.target.files ?? [])])} />

@@ -190,7 +190,7 @@ export function SourceCard({ source, onOpen }: { source: Source; onOpen?: (s: So
   const { datasets } = useBrain()
   const isTimeline = source.kind === "timeline"
   return (
-    <div id={`source-${source.n}`} className="flex min-w-0 flex-col gap-1.5 rounded-lg bg-background p-3 text-sm shadow-tactile-soft ring-1 ring-border">
+    <div id={`source-${source.n}`} className="flex min-w-0 flex-col gap-1.5 rounded-lg bg-background p-3 text-sm border border-border shadow-tactile-soft">
       <div className="flex min-w-0 items-center gap-2">
         <Badge variant="outline" className="border-info/30 bg-info-muted text-info tabular-nums">
           {source.n}
@@ -291,14 +291,14 @@ function markdownBlocks(text: string, known: Set<number>) {
 
 /* Bold, italic, inline code and citations inside one line of text. */
 function inline(text: string, known: Set<number>): React.ReactNode[] {
-  const pattern = /(\[\d+\]|\*\*[^*\n]+?\*\*|__[^_\n]+?__|`[^`\n]+`|\*[^*\s][^*\n]*?\*)/g
+  const pattern = /(\[\d+\]|\*\*[^*\n]+?\*\*|__[^_\n]+?__|`[^`\n]+`|\*[^*\s][^*\n]*?\*|(?<![\w])_[^_\s][^_\n]*?_(?![\w]))/g
   return text.split(pattern).map((part, i) => {
     if (!part) return null
     const cite = part.match(/^\[(\d+)\]$/)
     if (cite && known.has(Number(cite[1]))) return <CitationChip key={i} n={cite[1]} />
     if (/^(\*\*|__).+(\*\*|__)$/.test(part)) return <strong key={i} className="font-semibold text-title">{inline(part.slice(2, -2), known)}</strong>
     if (/^`.+`$/.test(part)) return <code key={i} className="rounded bg-chip px-1 font-mono text-[0.9em]">{part.slice(1, -1)}</code>
-    if (/^\*.+\*$/.test(part)) return <em key={i}>{part.slice(1, -1)}</em>
+    if (/^\*.+\*$/.test(part) || /^_.+_$/.test(part)) return <em key={i}>{part.slice(1, -1)}</em>
     // Unpaired emphasis marks (a cut-off quote, or a pair still streaming in) are noise, not text.
     return <React.Fragment key={i}>{part.replace(/\*\*|__/g, "")}</React.Fragment>
   })

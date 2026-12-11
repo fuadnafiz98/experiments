@@ -101,6 +101,11 @@ function layout(nodes: GraphNode[], edges: GraphEdge[], width: number, height: n
 const W = 1200
 const H = 800
 
+/* Entity names are stored as ids ("tarn_alloys"); show them as words. */
+function nodeLabel(label: string) {
+  return label.replace(/_/g, " ")
+}
+
 export function GraphPage() {
   const ready = useReady()
   const { me, datasets } = useBrain()
@@ -137,7 +142,57 @@ export function GraphPage() {
 
   const match = filter.trim().toLowerCase()
   const focus = selected ? new Set([selected, ...(neighbours.get(selected) ?? [])]) : null
-  const highlighted = (id: string) => (focus ? focus.has(id) : match ? byId.get(id)?.label.toLowerCase().includes(match) : true)
+  const highlighted = (id: string) => (focus ? focus.has(id) : match ? nodeLabel(byId.get(id)?.label ?? "").toLowerCase().includes(match.replace(/_/g, " ")) : true)
+
+  /*
+    Which labels to draw. Candidates go in order of importance (the selected entity, then the most
+    connected) and a label is skipped when its box would cover one already placed, so names never
+    print over each other. Sizes are in graph units, so the check follows the zoom.
+  */
+  const labelled = React.useMemo(() => {
+    type Box = { x1: number; y1: number; x2: number; y2: number }
+    const hit = (a: Box, b: Box) => a.x1 < b.x2 && a.x2 > b.x1 && a.y1 < b.y2 && a.y2 > b.y1
+    const radius = (degree: number) => (5 + Math.min(10, Math.sqrt(degree) * 2)) / Math.sqrt(zoom)
+    const all = data?.nodes ?? []
+    // Every drawn dot is an obstacle too, so a name never runs through another entity.
+    const dots = all
+      .filter((n) => pos.has(n.id))
+      .map((n) => {
+        const p = pos.get(n.id)!
+        const r = radius(n.degree)
+        return { id: n.id, box: { x1: p.x - r, y1: p.y - r, x2: p.x + r, y2: p.y + r } }
+      })
+    const placed: Box[] = []
+    const out = new Map<string, "right" | "left">()
+    const nodes = all
+      .filter((n) => {
+        if (!pos.has(n.id) || !highlighted(n.id)) return false
+        return n.id === selected || (focus && focus.has(n.id)) || (!focus && (n.degree >= 6 || !!match))
+      })
+      .sort((a, b) => (a.id === selected ? -1 : b.id === selected ? 1 : b.degree - a.degree))
+    const font = 17 / zoom
+    for (const n of nodes) {
+      const p = pos.get(n.id)!
+      const r = radius(n.degree)
+      const width = nodeLabel(n.label).length * font * 0.56
+      const gap = r + 3 / zoom
+      const sides = {
+        right: { x1: p.x + gap, y1: p.y - font * 0.75, x2: p.x + gap + width, y2: p.y + font * 0.4 },
+        left: { x1: p.x - gap - width, y1: p.y - font * 0.75, x2: p.x - gap, y2: p.y + font * 0.4 },
+      }
+      const clashes = (box: Box) =>
+        placed.filter((b) => hit(box, b)).length * 10 + dots.filter((d) => d.id !== n.id && hit(box, d.box)).length
+      const right = clashes(sides.right)
+      const left = clashes(sides.left)
+      // The selected entity is always named, on its clearer side; others only where there is room.
+      const side = right === 0 ? "right" : left === 0 ? "left" : n.id === selected ? (left < right ? "left" : "right") : null
+      if (!side) continue
+      placed.push(sides[side])
+      out.set(n.id, side)
+    }
+    return out
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, pos, selected, match, zoom, neighbours])
   const node = selected ? byId.get(selected) : undefined
   const nodeEdges = (data?.edges ?? []).filter((e) => e.source === selected || e.target === selected)
   const topShared = (data?.nodes ?? []).filter((n) => n.datasets.length > 1).sort((a, b) => b.datasets.length - a.datasets.length || b.degree - a.degree).slice(0, 14)
@@ -213,7 +268,6 @@ export function GraphPage() {
                     const r = 5 + Math.min(10, Math.sqrt(n.degree) * 2)
                     const on = highlighted(n.id)
                     const shared = n.datasets.length > 1
-                    const label = on && (n.id === selected || (focus && focus.has(n.id)) || (!focus && (n.degree >= 6 || (match && on))))
                     return (
                       <g
                         key={n.id}
@@ -240,20 +294,30 @@ export function GraphPage() {
                           style={n.type !== "EntityType" && !shared ? { fill: deptColor(datasets, n.datasets[0]) } : undefined}
                           strokeWidth={1.5 / zoom}
                         />
-                        {label && (
-                          <text
-                            x={p.x + r / Math.sqrt(zoom) + 3 / zoom}
-                            y={p.y + 4 / zoom}
-                            fontSize={17 / zoom}
-                            className="fill-foreground font-sans"
-                            paintOrder="stroke"
-                            stroke="var(--color-panel)"
-                            strokeWidth={3 / zoom}
-                          >
-                            {n.label}
-                          </text>
-                        )}
                       </g>
+                    )
+                  })}
+                  {/* Labels last, so no node is drawn over a name. */}
+                  {data?.nodes.map((n) => {
+                    const p = pos.get(n.id)
+                    const side = labelled.get(n.id)
+                    if (!p || !side) return null
+                    const r = 5 + Math.min(10, Math.sqrt(n.degree) * 2)
+                    const gap = r / Math.sqrt(zoom) + 3 / zoom
+                    return (
+                      <text
+                        key={n.id}
+                        x={side === "right" ? p.x + gap : p.x - gap}
+                        textAnchor={side === "right" ? "start" : "end"}
+                        y={p.y + 4 / zoom}
+                        fontSize={17 / zoom}
+                        className="pointer-events-none fill-foreground font-sans"
+                        paintOrder="stroke"
+                        stroke="var(--color-panel)"
+                        strokeWidth={4 / zoom}
+                      >
+                        {nodeLabel(n.label)}
+                      </text>
                     )
                   })}
                 </g>
@@ -340,7 +404,7 @@ export function GraphPage() {
           {node ? (
             <Card size="sm">
               <CardHeader>
-                <CardTitle className="[overflow-wrap:anywhere]">{node.label}</CardTitle>
+                <CardTitle className="[overflow-wrap:anywhere]">{nodeLabel(node.label)}</CardTitle>
                 <CardDescription>
                   {node.type} · {count(node.degree, "relation")}
                 </CardDescription>
@@ -350,12 +414,13 @@ export function GraphPage() {
                 <div className="flex flex-wrap gap-1">
                   {node.datasets.map((d) => (
                     <Badge key={d} variant="secondary">
+                      <DeptDot name={d} />
                       {datasetTitle(datasets, d)}
                     </Badge>
                   ))}
                 </div>
                 {node.ontology_uri && (
-                  <p className="font-mono text-xs break-all text-muted-foreground">Ontology: {node.ontology_uri.split("#").pop()}</p>
+                  <p className="text-xs text-muted-foreground">Ontology class: {nodeLabel(node.ontology_uri.split("#").pop() ?? "")}</p>
                 )}
                 <div className="flex max-h-72 flex-col gap-1 overflow-y-auto">
                   {nodeEdges.slice(0, 40).map((e, i) => {
@@ -368,7 +433,7 @@ export function GraphPage() {
                         onClick={() => other && setSelected(other.id)}
                       >
                         <span className="text-muted-foreground">{e.source === node.id ? "→" : "←"} {e.label.replace(/_/g, " ")} </span>
-                        {other?.label}
+                        {other && nodeLabel(other.label)}
                       </button>
                     )
                   })}
@@ -384,7 +449,7 @@ export function GraphPage() {
               <CardContent className="flex flex-col gap-1 text-sm">
                 {topShared.map((n) => (
                   <button key={n.id} type="button" className={`flex items-center justify-between gap-2 rounded-md px-2 py-1 text-left hover:bg-muted ${pressable}`} onClick={() => setSelected(n.id)}>
-                    <span className="truncate" title={n.label}>{n.label}</span>
+                    <span className="truncate" title={nodeLabel(n.label)}>{nodeLabel(n.label)}</span>
                     <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{count(n.datasets.length, "department")}</span>
                   </button>
                 ))}

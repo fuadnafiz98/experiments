@@ -276,10 +276,26 @@ def cited_answer(question: str, tool_text: str, k: int = 4) -> str | None:
     return " ".join(f"{s}. [{n}]" for _, n, _, s in sorted(best, key=lambda x: (x[1], x[2])))
 
 
+CONTEXT_NOISE = re.compile(
+    r"-->|__node_content|^\[[^\]]*\]|Document chunk mentions|Timestamp:|^(Node|Nodes|Connections|Subquery \d+)\s*:|"
+    r"^The question is|^answer\s*:",
+    re.I,
+)
+
+
 def extractive_answer(question: str, context: str, k: int = 4) -> str:
+    """Answer in plain prose from the best sentences, as a small local model would: no graph notation, no repeats."""
     q = set(tokens(question))
-    scored = []
+    context = re.sub(r"\*\*|__|`", "", context)
+    context = re.sub(r"(?m)^\s*(?:[-*+]|\d+[.)])\s+", "", context)
+    scored, seen = [], set()
     for i, s in enumerate(sentences(context)):
+        if CONTEXT_NOISE.search(s) or len(s) < 25 or s.lstrip().startswith(("#", "|")) or " | " in s:
+            continue
+        norm = " ".join(tokens(s))
+        if norm in seen:
+            continue
+        seen.add(norm)
         t = set(tokens(s))
         if not t:
             continue
@@ -287,7 +303,7 @@ def extractive_answer(question: str, context: str, k: int = 4) -> str:
     best = sorted(scored, reverse=True)[:k]
     if not best or best[0][0] == 0:
         return "I could not find this in the sources available to you."
-    picked = [s for _, _, s in sorted(best, key=lambda x: x[1])]
+    picked = [s.rstrip(".") + "." for _, _, s in sorted(best, key=lambda x: x[1])]
     return " ".join(picked)
 
 

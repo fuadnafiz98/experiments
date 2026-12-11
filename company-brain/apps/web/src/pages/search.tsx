@@ -4,7 +4,6 @@ import { Badge } from "@workspace/ui/components/badge"
 import { Button } from "@workspace/ui/components/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@workspace/ui/components/card"
 import { Checkbox } from "@workspace/ui/components/checkbox"
-import { CodeBlock, CodeBlockActions, CodeBlockContent, CodeBlockCopyButton, CodeBlockHeader, CodeBlockTitle } from "@workspace/ui/components/code-block"
 import { Field, FieldDescription, FieldLabel } from "@workspace/ui/components/field"
 import { ArrowRightIcon, CircleXIcon } from "@workspace/ui/components/icons"
 import { Input } from "@workspace/ui/components/input"
@@ -14,40 +13,15 @@ import { Switch } from "@workspace/ui/components/switch"
 import { Textarea } from "@workspace/ui/components/textarea"
 
 import { DeptDot, DatasetBadges, NeedsSetup, useReady } from "@/components/brain-ui"
+import { ResultBlock, type Block } from "@/components/search-result"
 import { Page } from "@/components/site-header"
-import { count, api, datasetTitle, useApi, type SearchResult, type SearchType } from "@/lib/api"
+import { api, useApi, type SearchResult, type SearchType } from "@/lib/api"
 import { useBrain } from "@/lib/brain"
 import { pressable } from "@/lib/motion"
 
-type Block = { dataset_name?: string; dataset_id?: string; search_result?: unknown; [key: string]: unknown }
-
-function asText(value: unknown): string | null {
-  if (typeof value === "string") return value
-  if (Array.isArray(value) && value.every((v) => typeof v === "string")) return value.join("\n\n")
-  return null
-}
-
-/* One dataset's result: plain text when cognee returned text, otherwise the raw JSON. */
-function ResultBlock({ block, index }: { block: Block; index: number }) {
-  const { datasets } = useBrain()
-  const inner = "search_result" in block ? block.search_result : block
-  const text = asText(inner)
-  const raw = JSON.stringify(inner, null, 2)
-  const title = block.dataset_name ? datasetTitle(datasets, block.dataset_name) : `Result ${index + 1}`
-  return (
-    <CodeBlock>
-      <CodeBlockHeader>
-        <CodeBlockTitle title={title}>{title}</CodeBlockTitle>
-        <CodeBlockActions>
-          {Array.isArray(inner) && <span className="shrink-0 text-xs text-muted-foreground">{count(inner.length, "item")}</span>}
-          <CodeBlockCopyButton value={text ?? raw} />
-        </CodeBlockActions>
-      </CodeBlockHeader>
-      <CodeBlockContent wrap className="max-h-[28rem] text-xs">
-        {text ?? raw}
-      </CodeBlockContent>
-    </CodeBlock>
-  )
+function isEmpty(b: Block) {
+  const inner = "search_result" in b ? b.search_result : b
+  return inner == null || inner === "" || (Array.isArray(inner) && inner.length === 0)
 }
 
 export function SearchPage() {
@@ -196,7 +170,7 @@ export function SearchPage() {
                     {types?.find((t) => t.id === result.search_type)?.label} · {(result.elapsed_ms / 1000).toFixed(1)}s
                   </CardTitle>
                   <CardDescription className="[overflow-wrap:anywhere]">
-                    cognee.search(query_type=SearchType.{result.search_type}) as {me?.name}
+                    <code className="font-mono text-xs">cognee.search(query_type=SearchType.{result.search_type})</code> as {me?.name}
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-2">
@@ -207,18 +181,22 @@ export function SearchPage() {
                     </p>
                   )}
                   {result.error && (
-                    <p className="flex items-start gap-1.5 text-sm text-destructive">
-                      <CircleXIcon className="mt-0.5 size-4 shrink-0" />
-                      {result.error}
-                    </p>
+                    <div className="flex items-start gap-1.5 text-sm">
+                      <CircleXIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
+                      <div className="flex min-w-0 flex-col gap-0.5">
+                        <span className="text-destructive">cognee could not run this search.</span>
+                        <span className="font-mono text-xs break-words text-muted-foreground">{result.error}</span>
+                      </div>
+                    </div>
                   )}
                   {!result.error && result.searched.length === 0 && (
                     <Badge variant="outline">Nothing searched</Badge>
                   )}
                 </CardContent>
               </Card>
-              {blocks.map((block, i) => (
-                <ResultBlock key={i} block={block} index={i} />
+              {/* Departments that found something first; empty ones collapse to one line each. */}
+              {[...blocks.filter((b) => !isEmpty(b)), ...blocks.filter(isEmpty)].map((block, i) => (
+                <ResultBlock key={`${block.dataset_name ?? ""}-${i}`} block={block} index={i} />
               ))}
               {!result.error && blocks.length === 0 && <p className="text-sm text-muted-foreground">No results.</p>}
             </>

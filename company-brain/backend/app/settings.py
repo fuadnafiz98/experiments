@@ -85,6 +85,9 @@ def apply_environment() -> None:
         # LanceDB and Ladybug database files.
         "VECTOR_DB_PROVIDER": "lancedb",
         "GRAPH_DATABASE_PROVIDER": "ladybug",
+        # One process owns each Ladybug file. In cognee's subprocess mode an idle worker can keep a
+        # dataset's file lock, and Cypher search then fails with "Could not set lock on file".
+        "GRAPH_DATABASE_SUBPROCESS_ENABLED": "false",
         "DB_PROVIDER": "sqlite",
         "DATA_ROOT_DIRECTORY": str(s.data_dir / "cognee-data"),
         "SYSTEM_ROOT_DIRECTORY": str(s.data_dir / "cognee-system"),

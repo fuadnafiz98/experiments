@@ -146,7 +146,7 @@ export function OntologyPage() {
                 {individuals.map((i) => {
                   const matched = g?.matched[i.id] ?? []
                   return (
-                    <div key={i.id} className="flex flex-col gap-1.5 rounded-lg bg-panel p-3 text-sm ring-1 ring-border">
+                    <div key={i.id} className="flex flex-col gap-1.5 rounded-lg border border-border bg-panel p-3 text-sm">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-medium">{i.id.replace(/_/g, " ")}</span>
                         {i.types.map((t) => (

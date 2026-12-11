@@ -143,8 +143,8 @@ export function TimelinePage() {
                       {items.map((f) => {
                         const closed = f.invalid_at || f.expired_at
                         return (
-                          <div key={f.id} className="flex flex-col gap-1.5 rounded-lg bg-panel p-3 text-sm ring-1 ring-border sm:flex-row sm:items-start sm:gap-4">
-                            <span className="w-24 shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{day(f.valid_at) || "no date"}</span>
+                          <div key={f.id} className="flex flex-col gap-1.5 rounded-lg border border-border bg-panel p-3 text-sm sm:flex-row sm:items-start sm:gap-4">
+                            <span className={`w-24 shrink-0 text-xs text-muted-foreground tabular-nums ${f.valid_at ? "font-mono" : ""}`}>{day(f.valid_at) || "No date"}</span>
                             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                               <p className={closed ? "text-muted-foreground [overflow-wrap:anywhere]" : "[overflow-wrap:anywhere]"}>{f.fact}</p>
                               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -153,8 +153,8 @@ export function TimelinePage() {
                                   <span className="truncate">{datasetTitle(datasets, f.dataset)}</span>
                                 </Badge>
                                 {f.relation && (
-                                  <Badge variant="outline" className="max-w-full font-mono" title={f.relation}>
-                                    <span className="truncate">{f.relation}</span>
+                                  <Badge variant="outline" className="max-w-full" title={f.relation}>
+                                    <span className="truncate">{f.relation.replace(/_/g, " ").toLowerCase()}</span>
                                   </Badge>
                                 )}
                                 {(repeats.get(f.id) ?? 1) > 1 && (
@@ -185,7 +185,9 @@ export function TimelinePage() {
                     {data?.episodes.map((e) => (
                       <div key={e.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
                         <span className="w-24 shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{day(e.valid_at)}</span>
-                        <span className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">{e.name}</span>
+                        <span className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]" title={e.name}>
+                          {e.name.split("/").pop()}
+                        </span>
                         <Badge variant="outline" className="max-w-full" title={datasetTitle(datasets, e.dataset)}>
                           <DeptDot name={e.dataset} />
                           <span className="truncate">{datasetTitle(datasets, e.dataset)}</span>
