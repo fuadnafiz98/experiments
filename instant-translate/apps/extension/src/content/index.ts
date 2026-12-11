@@ -14,12 +14,16 @@ import { getApiKey, getSettings, hostOf } from "../shared/settings"
 
 /**
  * Two lanes:
- * - quick: text on screen when translation starts, and menus, dialogs and tooltips as they appear.
- *   Small batches spread across parallel requests, so everything visible streams in at once.
+ * - quick: text on screen, and menus, dialogs and tooltips as they appear. Small batches spread
+ *   across parallel requests, so everything visible streams in at once.
  * - normal: the rest of the page, nearest to the viewport first, in batches that grow as it goes.
+ *
+ * Where text is on the page comes from IntersectionObservers, which the browser answers once per
+ * frame for all elements together. Measuring elements one by one would force a layout for each,
+ * which freezes dense pages.
  */
 const QUICK = { parallel: 6, units: 8, chars: 500 }
-const NORMAL_PARALLEL = 4
+const NORMAL_PARALLEL = 6
 /** Batch sizes for the normal lane: the first ones are small so text just below the fold is quick. */
 const NORMAL_SIZES = [
   { units: 12, chars: 900 },
@@ -27,9 +31,18 @@ const NORMAL_SIZES = [
   { units: 30, chars: 2400 },
   { units: 50, chars: 3500 },
 ]
+/** Order of the normal lane: near the screen, then below it, above it, and hidden text last. */
+const TIER = { near: 0, below: 1, above: 2, hidden: 3 }
+/** "Near" is within one and a half screens above or below. */
+const NEAR_MARGIN = "150% 0px 150% 0px"
+/** Text not placed by then (a tab in the background gets no observer callbacks) goes in page order. */
+const PLACE_TIMEOUT_MS = 200
 const KNOWN_LIMIT = 5000
 /** Text the page rewrites more often than this is left alone (clocks, "3 seconds ago", live search). */
 const CHURN = { changes: 4, windowMs: 10_000 }
+/** How long writes wait for React or Vue to take over a server-rendered page. */
+const HYDRATION = { pollMs: 40, maxMs: 8000, notStartedMs: 3000 }
+const LOOKUP_TIMEOUT_MS = 250
 
 const isTopFrame = window === window.top
 
@@ -48,14 +61,32 @@ class PageTranslation {
     (el) => chrome.dom?.openOrClosedShadowRoot?.(el as HTMLElement) ?? el.shadowRoot,
   )
   private observer: MutationObserver | null = null
+  private readonly onScreen = new IntersectionObserver((entries) => this.onIntersect(entries, false))
+  private readonly nearScreen = new IntersectionObserver((entries) => this.onIntersect(entries, true), {
+    rootMargin: NEAR_MARGIN,
+  })
   private port: chrome.runtime.Port | null = null
   private active = false
   private starting = false
   private engine: EngineInUse = "claude"
   private source = ""
   private target = ""
+  /** With Claude: Chrome's translator shows a first draft while Claude works. */
+  private preview = false
   private readonly localControllers = new Set<AbortController>()
   private readonly queues: Record<Lane, Unit[]> = { quick: [], normal: [] }
+  /** Units read but not yet placed by the observers. */
+  private unplaced: Unit[] = []
+  private placeTimer: ReturnType<typeof setTimeout> | null = null
+  /** The queued unit for each source text, and where it is. */
+  private readonly queued = new Map<string, Unit>()
+  private readonly laneOf = new Map<Unit, Lane | "unplaced">()
+  private readonly tier = new Map<Unit, number>()
+  private readonly order = new Map<Unit, number>()
+  private nextOrder = 0
+  private normalUnsorted = false
+  /** Elements being observed, with the units (queued or waiting for the same text) they hold. */
+  private readonly watched = new Map<Element, Set<Unit>>()
   private readonly inflight: Record<Lane, number> = { quick: 0, normal: 0 }
   private readonly batches = new Map<number, Batch>()
   private nextBatchId = 1
@@ -69,13 +100,18 @@ class PageTranslation {
   private readonly waiting = new Map<string, number[]>()
   /** Translations known on this page, applied synchronously when the same text shows up again. */
   private readonly known = new Map<string, string>()
+  /** First drafts shown, by unit id, kept if Claude can't translate the unit. */
+  private readonly drafts = new Map<number, string>()
+  private readonly lookups = new Map<number, (entries: [number, string][]) => void>()
   private readonly churn = new WeakMap<Node, { count: number; since: number }>()
+  /** False while a framework is taking over the page; writes wait in `held` until then. */
+  private writesOpen = true
+  private held: (() => void)[] = []
   private total = 0
   private done = 0
   private error: string | null = null
   private warning: string | undefined
   private scheduled = false
-  private prioritizeTimer: ReturnType<typeof setTimeout> | null = null
   private stateTimer: ReturnType<typeof setTimeout> | null = null
   private housekeeping: ReturnType<typeof setInterval> | null = null
 
@@ -114,12 +150,13 @@ class PageTranslation {
     }
     this.active = true
     // Open the connection first so the service worker starts up while the page is being read.
-    // With Chrome's translator it still serves translations saved for this site.
-    this.send({ type: "preload", host: hostOf(topUrl()) })
+    this.send({ type: "preload", host: hostOf(topUrl()), onDevice: this.engine === "chrome" })
+    // Translation starts at once; writes wait until a framework has taken over the page.
+    this.writesOpen = false
+    void waitForHydration(() => this.active).then(() => this.openWrites())
     this.observer = new MutationObserver((records) => this.onMutations(records))
     this.observe(document)
     this.add(this.dom.collect(document.body ?? document.documentElement))
-    window.addEventListener("scroll", this.onScroll, { passive: true, capture: true })
     this.housekeeping = setInterval(() => this.tidy(), 20_000)
     this.reportState()
   }
@@ -128,15 +165,17 @@ class PageTranslation {
   private async chooseEngine(): Promise<EngineInUse | { error: string }> {
     const [settings, apiKey] = await Promise.all([getSettings(), getApiKey()])
     this.target = settings.targetLanguage
+    this.source = await detectLanguage()
+    const availability = await chromeTranslatorAvailability(this.source, settings.targetLanguage)
     if (settings.engine === "claude") {
+      this.preview = settings.instantPreview && availability === "available"
       return apiKey ? "claude" : { error: "Add your Claude API key in Settings to translate with Claude." }
     }
-    this.source = await detectLanguage()
+    this.preview = false
     const target = languageName(settings.targetLanguage)
     if (this.source === settings.targetLanguage) {
       return apiKey ? "claude" : { error: `This page says it's already in ${target}.` }
     }
-    const availability = await chromeTranslatorAvailability(this.source, settings.targetLanguage)
     if (availability === "available") return "chrome"
     if (apiKey) return "claude"
     const source = this.source ? languageName(this.source) : "this page's language"
@@ -155,18 +194,31 @@ class PageTranslation {
     this.localControllers.clear()
     this.observer?.disconnect()
     this.observer = null
-    window.removeEventListener("scroll", this.onScroll, { capture: true })
+    this.onScreen.disconnect()
+    this.nearScreen.disconnect()
+    this.watched.clear()
     if (this.housekeeping) clearInterval(this.housekeeping)
     if (this.resumeTimer) clearTimeout(this.resumeTimer)
-    this.housekeeping = this.resumeTimer = null
+    if (this.placeTimer) clearTimeout(this.placeTimer)
+    this.housekeeping = this.resumeTimer = this.placeTimer = null
     this.send({ type: "cancel" })
     this.port?.disconnect()
     this.port = null
     this.queues.quick = []
     this.queues.normal = []
+    this.unplaced = []
+    this.queued.clear()
+    this.laneOf.clear()
+    this.tier.clear()
+    this.order.clear()
     this.inflight.quick = this.inflight.normal = 0
     this.batches.clear()
     this.waiting.clear()
+    this.drafts.clear()
+    for (const resolve of this.lookups.values()) resolve([])
+    this.lookups.clear()
+    this.held = []
+    this.writesOpen = true
     this.dom.restore()
     this.total = this.done = 0
     this.normalBatchesSent = this.failures = 0
@@ -221,32 +273,137 @@ class PageTranslation {
     return entry.count > CHURN.changes
   }
 
-  /** Applies known text at once; queues the rest, visible text in the quick lane. */
+  /** Writes now, or once the page's framework has taken over. */
+  private write(id: number, text: string, provisional = false): void {
+    if (this.writesOpen) this.dom.apply(id, text, provisional)
+    else this.held.push(() => this.dom.apply(id, text, provisional))
+  }
+
+  private openWrites(): void {
+    if (!this.active || this.writesOpen) return
+    this.writesOpen = true
+    const held = this.held
+    this.held = []
+    for (const write of held) write()
+  }
+
+  /** Applies known text at once; the rest waits for the observers to say where it is. */
   private add(units: Unit[]): void {
-    let addedNormal = false
+    let fresh = false
     for (const unit of units) {
       const known = this.known.get(unit.source)
       if (known !== undefined) {
-        this.dom.apply(unit.id, known)
+        this.write(unit.id, known)
         continue
       }
       this.total++
+      this.watch(unit)
       const same = this.waiting.get(unit.source)
       if (same) {
         same.push(unit.id)
         continue
       }
       this.waiting.set(unit.source, [unit.id])
-      if (isOnScreen(unit)) {
-        this.queues.quick.push(unit)
-      } else {
-        this.queues.normal.push(unit)
-        addedNormal = true
-      }
+      this.queued.set(unit.source, unit)
+      this.laneOf.set(unit, "unplaced")
+      this.order.set(unit, this.nextOrder++)
+      this.unplaced.push(unit)
+      fresh = true
     }
-    if (addedNormal) this.schedulePrioritize()
-    this.schedulePump()
+    if (fresh) this.placeTimer ??= setTimeout(() => this.placeRest(), PLACE_TIMEOUT_MS)
     this.reportState()
+  }
+
+  private watch(unit: Unit): void {
+    let units = this.watched.get(unit.anchor)
+    if (!units) {
+      this.watched.set(unit.anchor, (units = new Set()))
+      this.onScreen.observe(unit.anchor)
+      this.nearScreen.observe(unit.anchor)
+    }
+    units.add(unit)
+  }
+
+  private unwatch(unit: Unit): void {
+    const units = this.watched.get(unit.anchor)
+    if (!units) return
+    units.delete(unit)
+    if (units.size === 0) this.unwatchElement(unit.anchor)
+  }
+
+  private unwatchElement(el: Element): void {
+    this.watched.delete(el)
+    this.onScreen.unobserve(el)
+    this.nearScreen.unobserve(el)
+  }
+
+  /**
+   * Places units by what the observers report: on screen goes to the quick lane, the rest is
+   * ranked in the normal lane. Text that scrolls into view, or a menu that opens, moves to the
+   * quick lane the same way.
+   */
+  private onIntersect(entries: IntersectionObserverEntry[], near: boolean): void {
+    if (!this.active) return
+    const visible = new Set<Unit>()
+    for (const entry of entries) {
+      const units = this.watched.get(entry.target)
+      if (!units) continue
+      const rect = entry.boundingClientRect
+      const hidden = rect.width === 0 && rect.height === 0
+      const showing = entry.isIntersecting && !hidden
+      for (const unit of units) {
+        const queued = this.queued.get(unit.source)
+        if (!queued) {
+          units.delete(unit)
+          continue
+        }
+        if (showing && !near) {
+          visible.add(queued)
+          continue
+        }
+        if (near && !showing) continue
+        const tier = near ? TIER.near : hidden ? TIER.hidden : rect.bottom <= 0 ? TIER.above : TIER.below
+        const current = this.tier.get(queued)
+        if (current === undefined || tier < current) {
+          this.tier.set(queued, tier)
+          this.normalUnsorted = true
+        }
+      }
+      if (units.size === 0) this.unwatchElement(entry.target)
+    }
+
+    let leaveNormal = false
+    for (const unit of visible) {
+      const lane = this.laneOf.get(unit)
+      if (lane === "quick") continue
+      if (lane === "normal") leaveNormal = true
+      this.laneOf.set(unit, "quick")
+      this.queues.quick.push(unit)
+    }
+    if (leaveNormal) this.queues.normal = this.queues.normal.filter((unit) => this.laneOf.get(unit) === "normal")
+    if (this.unplaced.length) {
+      this.unplaced = this.unplaced.filter((unit) => {
+        if (this.laneOf.get(unit) !== "unplaced") return false
+        if (!this.tier.has(unit)) return true
+        this.laneOf.set(unit, "normal")
+        this.queues.normal.push(unit)
+        return false
+      })
+    }
+    this.schedulePump()
+  }
+
+  /** Puts units the observers haven't reported on into the normal lane, in page order. */
+  private placeRest(): void {
+    this.placeTimer = null
+    for (const unit of this.unplaced) {
+      if (this.laneOf.get(unit) !== "unplaced") continue
+      this.laneOf.set(unit, "normal")
+      this.queues.normal.push(unit)
+      this.normalUnsorted = true
+    }
+    this.unplaced = []
+    this.schedulePump()
   }
 
   private schedulePump(): void {
@@ -256,62 +413,6 @@ class PageTranslation {
       this.scheduled = false
       this.pump()
     })
-  }
-
-  private schedulePrioritize(): void {
-    // The first ordering happens right away; later ones (busy single-page apps) are coalesced.
-    if (this.normalBatchesSent === 0) {
-      this.prioritize()
-      return
-    }
-    this.prioritizeTimer ??= setTimeout(() => {
-      this.prioritizeTimer = null
-      this.prioritize()
-    }, 150)
-  }
-
-  /** Orders the normal lane by distance from the viewport: below first, then above, then hidden. */
-  private prioritize(): void {
-    const height = window.innerHeight
-    const rank = new Map<Unit, number>()
-    this.queues.normal.forEach((unit, order) => {
-      const rect = this.locate(unit)
-      if (!rect) {
-        rank.set(unit, 4e9 + order)
-        return
-      }
-      if (rect.bottom <= 0) rank.set(unit, 2e9 - rect.bottom)
-      else rank.set(unit, Math.max(0, rect.top) + (rect.top < height ? 0 : 1e6))
-    })
-    this.queues.normal.sort((a, b) => rank.get(a)! - rank.get(b)!)
-  }
-
-  /** Where a unit, or a re-rendered copy of it waiting for the same text, is on the page. */
-  private locate(unit: Unit): DOMRect | null {
-    const rect = rectOf(unit)
-    if (rect) return rect
-    for (const id of this.waiting.get(unit.source) ?? []) {
-      const twin = this.dom.unit(id)
-      const twinRect = twin && rectOf(twin)
-      if (twinRect) return twinRect
-    }
-    return null
-  }
-
-  private scrollTimer: ReturnType<typeof setTimeout> | null = null
-  private readonly onScroll = () => {
-    if (this.scrollTimer || this.queues.normal.length === 0) return
-    this.scrollTimer = setTimeout(() => {
-      this.scrollTimer = null
-      // Text that scrolled into view moves to the quick lane.
-      const visible = this.queues.normal.filter(isOnScreen)
-      if (visible.length) {
-        this.queues.normal = this.queues.normal.filter((u) => !visible.includes(u))
-        this.queues.quick.push(...visible)
-      }
-      this.prioritize()
-      this.pump()
-    }, 120)
   }
 
   private limit(lane: Lane): number {
@@ -328,6 +429,11 @@ class PageTranslation {
         this.pump()
       }, wait)
       return
+    }
+    if (this.normalUnsorted) {
+      this.normalUnsorted = false
+      const rank = (unit: Unit) => (this.tier.get(unit) ?? TIER.below) * 1e9 + (this.order.get(unit) ?? 0)
+      this.queues.normal.sort((a, b) => rank(a) - rank(b))
     }
     // Quick batches are kept small and spread over every free slot.
     while (this.queues.quick.length && this.inflight.quick < this.limit("quick") && !this.paused()) {
@@ -359,18 +465,29 @@ class PageTranslation {
 
   private dispatch(lane: Lane, units: Unit[]): void {
     if (units.length === 0) return
+    for (const unit of units) {
+      this.queued.delete(unit.source)
+      this.laneOf.delete(unit)
+      this.tier.delete(unit)
+      this.order.delete(unit)
+      for (const id of this.waiting.get(unit.source) ?? [unit.id]) {
+        const twin = this.dom.unit(id)
+        if (twin) this.unwatch(twin)
+      }
+    }
     const batchId = this.nextBatchId++
     this.batches.set(batchId, { lane, unitIds: units.map((u) => u.id), received: new Set(), retried: false })
     this.inflight[lane]++
     this.sendBatch(batchId, units, false)
+    if (this.preview && this.engine === "claude") void this.draft(batchId, units, lane)
   }
 
   private sendBatch(batchId: number, units: Unit[], retry: boolean): void {
+    const batch = this.batches.get(batchId)
     if (this.engine === "chrome") {
-      void this.translateLocally(batchId, units)
+      void this.translateLocally(batchId, units, batch?.lane ?? "normal")
       return
     }
-    const batch = this.batches.get(batchId)
     this.send({
       type: "translate",
       batchId,
@@ -381,8 +498,57 @@ class PageTranslation {
     })
   }
 
-  /** Runs a batch through Chrome's on-device translator, reporting like the Claude stream does. */
-  private async translateLocally(batchId: number, units: Unit[]): Promise<void> {
+  /**
+   * Runs a batch through Chrome's on-device translator, reporting like the Claude stream does.
+   * Translations saved on an earlier visit are used first, and new ones are saved.
+   */
+  private async translateLocally(batchId: number, units: Unit[], lane: Lane): Promise<void> {
+    const controller = new AbortController()
+    this.localControllers.add(controller)
+    const host = hostOf(topUrl())
+    try {
+      const saved = new Map(await this.lookup(batchId, host, units))
+      if (controller.signal.aborted) return
+      for (const [id, text] of saved) this.onResponse({ type: "segment", batchId, id, text, cached: true })
+      const learned: [string, string][] = []
+      await translateWithChrome(
+        units.filter((u) => !saved.has(u.id)).map((u) => ({ id: u.id, text: u.source })),
+        this.source,
+        this.target,
+        controller.signal,
+        (segment, text) => {
+          learned.push([segment.text, text])
+          this.onResponse({ type: "segment", batchId, id: segment.id, text, cached: false })
+        },
+        lane === "quick" ? 0 : 1,
+      )
+      if (learned.length) this.send({ type: "store", host, entries: learned })
+      if (!controller.signal.aborted) this.onResponse({ type: "done", batchId })
+    } catch (error) {
+      if (controller.signal.aborted) return
+      const message = `Chrome's translator failed: ${error instanceof Error ? error.message : String(error)}`
+      this.onResponse({ type: "error", batchId, message, fatal: false, retryable: false })
+    } finally {
+      this.localControllers.delete(controller)
+    }
+  }
+
+  /** Asks the service worker for saved translations, without waiting long for it. */
+  private lookup(batchId: number, host: string, units: Unit[]): Promise<[number, string][]> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => finish([]), LOOKUP_TIMEOUT_MS)
+      const finish = (entries: [number, string][]) => {
+        clearTimeout(timer)
+        this.lookups.delete(batchId)
+        resolve(entries)
+      }
+      this.lookups.set(batchId, finish)
+      this.send({ type: "lookup", batchId, host, segments: units.map((u) => ({ id: u.id, text: u.source })) })
+    })
+  }
+
+  /** Shows Chrome's on-device translation as a first draft while Claude translates the batch. */
+  private async draft(batchId: number, units: Unit[], lane: Lane): Promise<void> {
     const controller = new AbortController()
     this.localControllers.add(controller)
     try {
@@ -391,13 +557,18 @@ class PageTranslation {
         this.source,
         this.target,
         controller.signal,
-        (segment, text) => this.onResponse({ type: "segment", batchId, id: segment.id, text, cached: false }),
+        (segment, text) => {
+          const batch = this.batches.get(batchId)
+          if (!batch || batch.received.has(segment.id)) return
+          for (const id of this.waiting.get(segment.text) ?? [segment.id]) {
+            this.drafts.set(id, text)
+            this.write(id, text, true)
+          }
+        },
+        lane === "quick" ? 0 : 1,
       )
-      if (!controller.signal.aborted) this.onResponse({ type: "done", batchId })
-    } catch (error) {
-      if (controller.signal.aborted) return
-      const message = `Chrome's translator failed: ${error instanceof Error ? error.message : String(error)}`
-      this.onResponse({ type: "error", batchId, message, fatal: false, retryable: false })
+    } catch {
+      // No draft; Claude's translation still comes.
     } finally {
       this.localControllers.delete(controller)
     }
@@ -432,6 +603,7 @@ class PageTranslation {
 
   /** Puts unfinished batches back at the front of their lanes. */
   private requeueOpenBatches(): void {
+    if (this.engine === "chrome") return
     for (const batchId of [...this.batches.keys()]) this.requeueBatch(batchId)
     this.schedulePump()
   }
@@ -442,6 +614,12 @@ class PageTranslation {
     this.batches.delete(batchId)
     this.inflight[batch.lane] = Math.max(0, this.inflight[batch.lane] - 1)
     const units = batch.unitIds.filter((id) => !batch.received.has(id)).flatMap((id) => this.dom.unit(id) ?? [])
+    for (const unit of units) {
+      this.queued.set(unit.source, unit)
+      this.laneOf.set(unit, batch.lane)
+      this.tier.set(unit, TIER.near)
+      this.order.set(unit, -1)
+    }
     this.queues[batch.lane].unshift(...units)
   }
 
@@ -459,11 +637,17 @@ class PageTranslation {
       this.applyKnownQueued()
       return
     }
+    if (message.type === "found") {
+      this.lookups.get(message.batchId)?.(message.entries)
+      return
+    }
     const batch = this.batches.get(message.batchId)
     if (!batch) return
     if (message.type === "partial") {
-      this.dom.applyPartial(message.id, message.text)
+      // A draft already shows the whole text; a growing partial line would only flicker over it.
+      if (this.writesOpen && !this.drafts.has(message.id)) this.dom.applyPartial(message.id, message.text)
     } else if (message.type === "segment") {
+      if (batch.received.has(message.id)) return
       batch.received.add(message.id)
       const unit = this.dom.unit(message.id)
       if (!unit) return
@@ -471,7 +655,8 @@ class PageTranslation {
       const ids = this.waiting.get(unit.source) ?? [unit.id]
       this.waiting.delete(unit.source)
       for (const id of ids) {
-        this.dom.apply(id, message.text)
+        this.drafts.delete(id)
+        this.write(id, message.text)
         this.done++
       }
       this.reportState()
@@ -514,19 +699,24 @@ class PageTranslation {
 
   /** Applies preloaded translations to text still waiting in the queues. */
   private applyKnownQueued(): void {
-    for (const lane of ["quick", "normal"] as const) {
-      this.queues[lane] = this.queues[lane].filter((unit) => {
-        const text = this.known.get(unit.source)
-        if (text === undefined) return true
-        const ids = this.waiting.get(unit.source) ?? [unit.id]
-        this.waiting.delete(unit.source)
-        for (const id of ids) {
-          this.dom.apply(id, text)
-          this.done++
-        }
-        return false
-      })
+    const settle = (unit: Unit): boolean => {
+      const text = this.known.get(unit.source)
+      if (text === undefined) return false
+      const ids = this.waiting.get(unit.source) ?? [unit.id]
+      this.waiting.delete(unit.source)
+      this.queued.delete(unit.source)
+      this.laneOf.delete(unit)
+      for (const id of ids) {
+        const twin = this.dom.unit(id)
+        if (twin) this.unwatch(twin)
+        this.write(id, text)
+        this.done++
+      }
+      return true
     }
+    this.queues.quick = this.queues.quick.filter((unit) => !settle(unit))
+    this.queues.normal = this.queues.normal.filter((unit) => !settle(unit))
+    this.unplaced = this.unplaced.filter((unit) => !settle(unit))
     this.reportState()
   }
 
@@ -542,7 +732,13 @@ class PageTranslation {
       if (unit) {
         const ids = this.waiting.get(unit.source) ?? [id]
         this.waiting.delete(unit.source)
-        for (const waitingId of ids) this.dom.forget(waitingId)
+        for (const waitingId of ids) {
+          // Keep the draft as the translation rather than going back to the original.
+          const draft = this.drafts.get(waitingId)
+          this.drafts.delete(waitingId)
+          if (draft !== undefined) this.write(waitingId, draft)
+          else this.dom.forget(waitingId)
+        }
         this.done += ids.length
       }
     }
@@ -555,6 +751,7 @@ class PageTranslation {
     if (!this.active) return
     if (this.batches.size || document.visibilityState === "visible") this.send({ type: "ping" })
     this.dom.prune()
+    for (const el of this.watched.keys()) if (!el.isConnected) this.unwatchElement(el)
   }
 
   /** Sends progress to the toolbar badge and an open popup, at most every 150ms. */
@@ -568,28 +765,36 @@ class PageTranslation {
   }
 }
 
-/** The box of a unit's text (not its whole container), or null when it isn't rendered. */
-function rectOf(unit: Unit): DOMRect | null {
-  const el = unit.anchor
-  if (!el.isConnected) return null
-  if (typeof el.checkVisibility === "function" && !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
-    return null
+/**
+ * Resolves once the page's framework has taken over server-rendered HTML (see page-probe.ts), so
+ * changed text doesn't make React throw the page away. Pages without one resolve at once.
+ */
+async function waitForHydration(stillWanted: () => boolean): Promise<void> {
+  const started = Date.now()
+  let loadedAt = document.readyState === "complete" ? started : 0
+  const onLoad = () => (loadedAt = Date.now())
+  if (!loadedAt) window.addEventListener("load", onLoad, { once: true })
+  try {
+    while (stillWanted()) {
+      const state = probeHydration()
+      const waited = Date.now() - started
+      if (state === "ready" || waited > HYDRATION.maxMs) return
+      // A server-rendered page whose framework hasn't started: wait for the page to load, not forever.
+      if (state === "not started" && (waited > HYDRATION.notStartedMs || (loadedAt && Date.now() - loadedAt > 300))) return
+      await new Promise((resolve) => setTimeout(resolve, HYDRATION.pollMs))
+    }
+  } finally {
+    window.removeEventListener("load", onLoad)
   }
-  let rect: DOMRect
-  const first = unit.kind === "text" ? unit.snapshot.keys().next().value : undefined
-  if (first?.isConnected) {
-    const range = document.createRange()
-    range.selectNodeContents(first)
-    rect = range.getBoundingClientRect()
-  } else {
-    rect = el.getBoundingClientRect()
-  }
-  return rect.width === 0 && rect.height === 0 ? null : rect
 }
 
-function isOnScreen(unit: Unit): boolean {
-  const rect = rectOf(unit)
-  return !!rect && rect.bottom > 0 && rect.top < window.innerHeight && rect.right > 0 && rect.left < window.innerWidth
+function probeHydration(): "ready" | "hydrating" | "not started" {
+  let result: string = "ready"
+  const listener = (event: Event) => (result = String((event as CustomEvent).detail))
+  document.addEventListener("instant-translate:probe-result", listener)
+  document.dispatchEvent(new CustomEvent("instant-translate:probe"))
+  document.removeEventListener("instant-translate:probe-result", listener)
+  return result === "hydrating" || result === "not started" ? result : "ready"
 }
 
 function topUrl(): string {

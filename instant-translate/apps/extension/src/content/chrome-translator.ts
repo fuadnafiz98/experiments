@@ -35,8 +35,42 @@ function translatorFor(source: string, target: string): Promise<ChromeTranslator
 }
 
 /**
- * Translates segments one by one, in order. Segments with inline placeholders are translated as one
- * sentence when the translator keeps the placeholders, and piece by piece otherwise.
+ * Calls to Chrome's translator go through one queue here, so text on screen (priority 0) is never
+ * stuck behind the rest of the page (priority 1). Two calls run at once to hide the hand-over cost.
+ */
+const CONCURRENCY = 2
+const jobs: { priority: number; seq: number; run: () => void }[] = []
+let running = 0
+let seq = 0
+
+function schedule<T>(priority: number, signal: AbortSignal, task: () => Promise<T>): Promise<T | undefined> {
+  return new Promise((resolve, reject) => {
+    const run = () => {
+      running++
+      const work = signal.aborted ? Promise.resolve(undefined) : task()
+      work.then(resolve, reject).finally(() => {
+        running--
+        next()
+      })
+    }
+    jobs.push({ priority, seq: seq++, run })
+    jobs.sort((a, b) => a.priority - b.priority || a.seq - b.seq)
+    next()
+  })
+}
+
+function next(): void {
+  while (running < CONCURRENCY && jobs.length) jobs.shift()!.run()
+}
+
+/** Plain lines are sent to the translator together, one per line, up to these limits. */
+const CHUNK = { lines: 16, chars: 1200 }
+
+/**
+ * Translates segments, reporting each as soon as it is done. Plain segments are translated several
+ * at a time, one per line, and one by one when the translator doesn't keep the lines apart.
+ * Segments with inline placeholders are translated as one sentence when the translator keeps the
+ * placeholders, and piece by piece otherwise.
  */
 export async function translateWithChrome(
   segments: Segment[],
@@ -44,12 +78,53 @@ export async function translateWithChrome(
   target: string,
   signal: AbortSignal,
   onSegment: (segment: Segment, text: string) => void,
+  priority = 1,
 ): Promise<void> {
   const translator = await translatorFor(source, target)
-  for (const segment of segments) {
-    if (signal.aborted) return
-    onSegment(segment, await translateSegment(translator, segment.text))
+  const emit = (segment: Segment, text: string | undefined) => {
+    if (text !== undefined && !signal.aborted) onSegment(segment, text)
   }
+  const one = (segment: Segment) =>
+    schedule(priority, signal, () => translateSegment(translator, segment.text)).then((text) => emit(segment, text))
+
+  const chunks: Segment[][] = []
+  const work: Promise<void>[] = []
+  let chunk: Segment[] = []
+  let chars = 0
+  for (const segment of segments) {
+    if (TAG.test(segment.text)) {
+      work.push(one(segment))
+      continue
+    }
+    if (chunk.length && (chunk.length >= CHUNK.lines || chars + segment.text.length > CHUNK.chars)) {
+      chunks.push(chunk)
+      chunk = []
+      chars = 0
+    }
+    chunk.push(segment)
+    chars += segment.text.length
+  }
+  if (chunk.length) chunks.push(chunk)
+
+  for (const lines of chunks) {
+    if (lines.length === 1) {
+      work.push(one(lines[0]!))
+      continue
+    }
+    const joined = lines.map((segment) => segment.text).join("\n")
+    work.push(
+      schedule(priority, signal, () => translator.translate(joined)).then(async (result) => {
+        if (result === undefined) return
+        const parts = result.replace(/\n+$/, "").split("\n")
+        if (parts.length === lines.length && parts.every((part) => part.trim())) {
+          lines.forEach((segment, i) => emit(segment, parts[i]!.trim()))
+        } else {
+          await Promise.all(lines.map(one))
+        }
+      }),
+    )
+  }
+  await Promise.all(work)
 }
 
 async function translateSegment(translator: ChromeTranslator, text: string): Promise<string> {

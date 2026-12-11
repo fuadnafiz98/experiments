@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Instant Translate",
   "version": "0.1.0",
-  "description": "Translates web pages with Claude, starting with the part on screen. Menus, dialogs and tooltips are translated as they appear.",
+  "description": "Translates pages instantly, starting with what's on screen, menus and tooltips included. Free on-device, or with Claude.",
   "minimum_chrome_version": "121",
   "permissions": [
     "storage"
@@ -15,6 +15,19 @@
     "type": "module"
   },
   "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "page-probe.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true,
+      "world": "MAIN"
+    },
     {
       "matches": [
         "<all_urls>"

@@ -180,3 +180,55 @@ test("hints describe interface text", () => {
   const units = new DomTranslator().collect(document.body)
   assert.deepEqual(units.map((u) => u.hint), ["button", "heading", "placeholder"])
 })
+
+test("numbers the page updates in place stay in place inside the translated sentence", () => {
+  const document = page(`<button>Warenkorb (<!-- -->3<!-- --> Artikel)</button>`)
+  const button = document.querySelector("button")!
+  const translator = new DomTranslator()
+  const [unit] = translator.collect(document.body)
+  assert.equal(unit!.source, "Warenkorb (<g1>3</g1> Artikel)")
+  const count = Array.from(button.childNodes).find((n) => n.nodeType === 3 && (n as Text).data === "3") as Text
+  // The page changed the number while the translation was on its way: still applied, number kept.
+  count.data = "4"
+  assert.equal(translator.collect(count, false).length, 0, "a changed number doesn't make the sentence new")
+  assert.equal(translator.apply(unit!.id, "Cart (<g1>3</g1> items)"), true)
+  assert.equal(button.textContent, "Cart (4 items)")
+  count.data = "5"
+  assert.equal(button.textContent, "Cart (5 items)")
+  translator.restore()
+  assert.equal(button.textContent, "Warenkorb (5 Artikel)")
+})
+
+test("translated options and buttons keep submitting their original values", () => {
+  const document = page(`
+    <select name="anrede"><option>Herr</option><option value="f">Frau</option></select>
+    <input type="submit" name="aktion" value="Speichern"><input type="submit" value="Absenden">`)
+  const translator = new DomTranslator()
+  const units = translator.collect(document.body)
+  assert.deepEqual(units.map((u) => u.source), ["Herr", "Frau", "Absenden"], "a named button's value is what the form sends")
+  for (const unit of units) translator.apply(unit.id, `[${unit.source}]`)
+  const [herr, frau] = Array.from(document.querySelectorAll("option"))
+  assert.equal(herr!.textContent, "[Herr]")
+  assert.equal(herr!.getAttribute("value"), "Herr")
+  assert.equal(frau!.getAttribute("value"), "f")
+  translator.restore()
+  assert.equal(herr!.getAttribute("value"), null)
+})
+
+test("a draft can be replaced by the final translation", () => {
+  const document = page(`<p>Klicken Sie <a href="#">hier</a>.</p><input placeholder="Suchen">`)
+  const translator = new DomTranslator()
+  const [text, attribute] = translator.collect(document.body)
+  const p = document.querySelector("p")!
+  assert.equal(translator.apply(text!.id, "Click <g1>here</g1> (draft).", true), true)
+  assert.equal(translator.apply(attribute!.id, "Search (draft)", true), true)
+  assert.equal(p.textContent, "Click here (draft).")
+  assert.ok(translator.unit(text!.id), "still waiting for the final translation")
+  assert.equal(translator.apply(text!.id, "Click <g1>here</g1>."), true)
+  assert.equal(translator.apply(attribute!.id, "Search"), true)
+  assert.equal(p.innerHTML, `Click <a href="#">here</a>.`)
+  assert.equal(document.querySelector("input")!.getAttribute("placeholder"), "Search")
+  translator.restore()
+  assert.equal(p.innerHTML, `Klicken Sie <a href="#">hier</a>.`)
+  assert.equal(document.querySelector("input")!.getAttribute("placeholder"), "Suchen")
+})

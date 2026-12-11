@@ -32,6 +32,9 @@ function open(): Promise<IDBDatabase> {
   return dbPromise
 }
 
+/** Stands in for the reader's instructions in keys of translations made by Chrome's translator. */
+export const ON_DEVICE = "\u0000on-device"
+
 export function cacheKey(targetLanguage: string, instructions: string, host: string, source: string): string {
   const site = source.length < SHORT_TEXT ? host : ""
   return [targetLanguage, hash(instructions), site, source].join("\u0001")

@@ -204,6 +204,21 @@ function Options() {
               />
             </Field>
 
+            <Field orientation="horizontal">
+              <FieldContent>
+                <FieldLabel htmlFor="instant-preview">Show Chrome's translation first</FieldLabel>
+                <FieldDescription>
+                  Where Chrome's on-device translator is available, its translation appears at once and Claude's
+                  replaces it as it arrives. Free, and it needs no extra requests.
+                </FieldDescription>
+              </FieldContent>
+              <Switch
+                id="instant-preview"
+                checked={settings.instantPreview}
+                onCheckedChange={(checked) => void updateSettings({ instantPreview: checked })}
+              />
+            </Field>
+
             <Field orientation="horizontal" data-disabled={settings.model === "claude-haiku-5-5" || undefined}>
               <FieldContent>
                 <FieldLabel htmlFor="quick-model">Quick model for what's on screen</FieldLabel>

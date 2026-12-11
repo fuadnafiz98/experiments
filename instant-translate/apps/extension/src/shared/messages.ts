@@ -25,7 +25,12 @@ export type PortRequest =
       /** Second attempt for these segments: accept translations even if placeholders don't match. */
       retry: boolean
     }
-  | { type: "preload"; host: string }
+  /** `onDevice`: also serve translations made by Chrome's translator (the page is using it). */
+  | { type: "preload"; host: string; onDevice: boolean }
+  /** Saved translations for some of a batch, before Chrome's translator does the rest. */
+  | { type: "lookup"; batchId: number; host: string; segments: Segment[] }
+  /** Translations Chrome's translator made, to save for later visits. */
+  | { type: "store"; host: string; entries: [string, string][] }
   | { type: "ping" }
   | { type: "cancel" }
 
@@ -39,6 +44,8 @@ export type PortResponse =
   | { type: "error"; batchId: number; message: string; fatal: boolean; retryable: boolean }
   /** Translations saved for this site, so text seen before can be applied without a request. */
   | { type: "preloaded"; entries: [string, string][] }
+  /** Saved translations found for a lookup, by segment id. */
+  | { type: "found"; batchId: number; entries: [number, string][] }
 
 export type EngineInUse = "chrome" | "claude"
 

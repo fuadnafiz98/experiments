@@ -11,6 +11,8 @@ export interface Settings {
   fastMode: boolean
   /** Translate text on screen and newly shown menus, dialogs and tooltips with Claude Haiku 5.5. */
   quickModel: boolean
+  /** With Claude: show Chrome's on-device translation at once, then replace it with Claude's. */
+  instantPreview: boolean
   /** "sites": only hosts in `alwaysTranslate`. "foreign": every page not already in the target language. */
   autoTranslate: AutoTranslate
   alwaysTranslate: string[]
@@ -24,6 +26,7 @@ export const DEFAULT_SETTINGS: Settings = {
   model: "claude-opus-5-5",
   fastMode: false,
   quickModel: false,
+  instantPreview: true,
   autoTranslate: "sites",
   alwaysTranslate: [],
   neverTranslate: [],

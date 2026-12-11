@@ -45,7 +45,29 @@ chrome.runtime.onConnect.addListener((port) => {
     const language = settings.targetLanguage
 
     if (request.type === "preload") {
-      post({ type: "preloaded", entries: await cache.siteTranslations(language, instructions, request.host) })
+      const [own, onDevice] = await Promise.all([
+        cache.siteTranslations(language, instructions, request.host),
+        request.onDevice ? cache.siteTranslations(language, cache.ON_DEVICE, request.host) : [],
+      ])
+      // Claude's translations win over Chrome's for the same text.
+      post({ type: "preloaded", entries: [...onDevice, ...own] })
+      return
+    }
+    if (request.type === "store") {
+      for (const [source, text] of request.entries) cache.put(language, cache.ON_DEVICE, request.host, source, text)
+      return
+    }
+    if (request.type === "lookup") {
+      const { segments, host } = request
+      const [own, onDevice] = await Promise.all([
+        cache.getMany(segments.map((s) => cache.cacheKey(language, instructions, host, s.text))),
+        cache.getMany(segments.map((s) => cache.cacheKey(language, cache.ON_DEVICE, host, s.text))),
+      ])
+      const entries = segments.flatMap((s, i): [number, string][] => {
+        const text = own[i] ?? onDevice[i]
+        return text === undefined ? [] : [[s.id, text]]
+      })
+      post({ type: "found", batchId: request.batchId, entries })
       return
     }
 

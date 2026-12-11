@@ -17,6 +17,8 @@ await cp(resolve(root, "public"), dist, { recursive: true })
 const scripts = {
   // Content scripts can't be modules, so this one is a self-contained script.
   content: { entryPoints: [resolve(root, "src/content/index.ts")], format: "iife", outfile: resolve(dist, "content.js") },
+  // Runs in the page's own world to tell when React or Vue has taken over the page.
+  probe: { entryPoints: [resolve(root, "src/content/page-probe.ts")], format: "iife", outfile: resolve(dist, "page-probe.js") },
   background: { entryPoints: [resolve(root, "src/background/index.ts")], format: "esm", outfile: resolve(dist, "background.js") },
 }
 
