@@ -11,6 +11,8 @@ export interface PageContext {
   url: string
   sourceLanguage: string
   description: string
+  /** The whole paragraph, when the segments are pieces of it sent on their own to show sooner. */
+  paragraph?: string
 }
 
 /** Content script -> background, over the "translate" port. */
@@ -30,7 +32,8 @@ export type PortRequest =
   /** Saved translations for some of a batch, before Chrome's translator does the rest. */
   | { type: "lookup"; batchId: number; host: string; segments: Segment[] }
   /** Translations Chrome's translator made, to save for later visits. */
-  | { type: "store"; host: string; entries: [string, string][] }
+  /** `claude`: translations Claude made, put together from pieces; otherwise Chrome's. */
+  | { type: "store"; host: string; entries: [string, string][]; claude?: boolean }
   | { type: "ping" }
   | { type: "cancel" }
 

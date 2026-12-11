@@ -1,5 +1,7 @@
 import { chromeTranslatorAvailability, detectWithChrome, translateWithChrome } from "./chrome-translator"
 import { DomTranslator, TRANSLATED_ATTRIBUTES, type Unit } from "./dom"
+import { adapt, template } from "./numbers"
+import { pieces } from "./sentences"
 import type {
   EngineInUse,
   PageContext,
@@ -30,7 +32,14 @@ const QUICK = {
   claude: { parallel: 20, units: 6, chars: 600 },
   chrome: { parallel: 6, units: 8, chars: 500 },
 }
-const NORMAL_PARALLEL = 6
+/** Claude's API speaks HTTP/2, so many requests share one connection; Chrome's translator is one model. */
+const NORMAL_PARALLEL = { claude: 16, chrome: 4 }
+/**
+ * Claude writes a few hundred characters a second per request, so a long paragraph on screen is
+ * sent as runs of sentences of about this size, in parallel, each with the whole paragraph as
+ * context. It then shows as fast as a short one.
+ */
+const PIECE_CHARS = 160
 /** Batch sizes for the normal lane: the first ones are small so text just below the fold is quick. */
 const NORMAL_SIZES = [
   { units: 12, chars: 900 },
@@ -63,6 +72,14 @@ interface Batch {
   unitIds: number[]
   received: Set<number>
   retried: boolean
+}
+
+/** A long paragraph sent as pieces; `texts` fills in as they come back. */
+interface Pieces {
+  unit: Unit
+  sources: string[]
+  texts: (string | undefined)[]
+  ids: number[]
 }
 
 class PageTranslation {
@@ -102,16 +119,26 @@ class PageTranslation {
   private readonly inflight: Record<Lane, number> = { quick: 0, normal: 0 }
   private readonly batches = new Map<number, Batch>()
   private nextBatchId = 1
+  /** Piece ids (negative, so they never match a unit) and the paragraph each belongs to. */
+  private readonly pieceOf = new Map<number, Pieces>()
+  private nextPieceId = -1
   private normalBatchesSent = 0
   /** Lowered after rate limits, raised again as requests succeed. */
   private parallelScale = 1
   private pausedUntil = 0
   private failures = 0
   private resumeTimer: ReturnType<typeof setTimeout> | null = null
-  /** Units waiting for the same source text; only the first one is sent. */
+  /**
+   * Units waiting for the same text, or text that differs only in its numbers; only the first one
+   * is sent, and the others take its translation with their own numbers.
+   */
   private readonly waiting = new Map<string, number[]>()
   /** Translations known on this page, applied synchronously when the same text shows up again. */
-  private readonly known = new Map<string, string>()
+  private readonly known = new Map<string, { numbers: string[]; text: string }>()
+  /** Each unit's key in `waiting`, `queued` and `known`. */
+  private readonly keys = new WeakMap<Unit, string>()
+  /** The lane each sent key went out in. */
+  private readonly sentLane = new Map<string, Lane>()
   /** First drafts shown, by unit id, kept if Claude can't translate the unit. */
   private readonly drafts = new Map<number, string>()
   private readonly lookups = new Map<number, (entries: [number, string][]) => void>()
@@ -227,6 +254,8 @@ class PageTranslation {
     this.inflight.quick = this.inflight.normal = 0
     this.batches.clear()
     this.waiting.clear()
+    this.sentLane.clear()
+    this.pieceOf.clear()
     this.drafts.clear()
     for (const resolve of this.lookups.values()) resolve([])
     this.lookups.clear()
@@ -304,20 +333,20 @@ class PageTranslation {
   private add(units: Unit[]): void {
     let fresh = false
     for (const unit of units) {
-      const known = this.known.get(unit.source)
+      const known = this.knownFor(unit)
       if (known !== undefined) {
         this.write(unit.id, known)
         continue
       }
       this.total++
       this.watch(unit)
-      const same = this.waiting.get(unit.source)
+      const same = this.waiting.get(this.keyOf(unit))
       if (same) {
         same.push(unit.id)
         continue
       }
-      this.waiting.set(unit.source, [unit.id])
-      this.queued.set(unit.source, unit)
+      this.waiting.set(this.keyOf(unit), [unit.id])
+      this.queued.set(this.keyOf(unit), unit)
       this.laneOf.set(unit, "unplaced")
       this.order.set(unit, this.nextOrder++)
       this.unplaced.push(unit)
@@ -338,6 +367,11 @@ class PageTranslation {
       this.nearScreen.observe(unit.anchor)
     }
     units.add(unit)
+  }
+
+  private unwatchId(id: number): void {
+    const unit = this.dom.unit(id)
+    if (unit) this.unwatch(unit)
   }
 
   private unwatch(unit: Unit): void {
@@ -367,13 +401,23 @@ class PageTranslation {
       const rect = entry.boundingClientRect
       const hidden = rect.width === 0 && rect.height === 0
       const showing = entry.isIntersecting && !hidden
+      // Either observer may report first; whichever does decides on-screen text goes first.
+      const onScreen = showing && (!near || (rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth))
       for (const unit of units) {
-        const queued = this.queued.get(unit.source)
+        const key = this.keyOf(unit)
+        const queued = this.queued.get(key)
         if (!queued) {
-          units.delete(unit)
+          const group = this.waiting.get(key)
+          const at = group?.indexOf(unit.id) ?? -1
+          // Similar text already went out in a background batch; text on screen doesn't wait for it.
+          if (at > 0 && onScreen && this.sentLane.get(key) === "normal") {
+            group!.splice(at, 1)
+            this.requeueAlone(unit.id)
+          }
+          if (at <= 0 || onScreen) units.delete(unit)
           continue
         }
-        if (showing && !near) {
+        if (onScreen) {
           visible.add(queued)
           continue
         }
@@ -441,7 +485,7 @@ class PageTranslation {
   }
 
   private limit(lane: Lane): number {
-    const base = lane === "quick" ? QUICK[this.engine].parallel : NORMAL_PARALLEL
+    const base = lane === "quick" ? QUICK[this.engine].parallel : NORMAL_PARALLEL[this.engine]
     return Math.max(1, Math.floor(base * this.parallelScale))
   }
 
@@ -461,6 +505,9 @@ class PageTranslation {
       const rank = (unit: Unit) =>
         (this.tier.get(unit) ?? TIER.below) * 1e9 + (this.position.get(unit) ?? 0) * 1e3 + ((this.order.get(unit) ?? 0) % 1e3)
       this.queues.normal.sort((a, b) => rank(a) - rank(b))
+    }
+    if (this.engine === "claude" && this.queues.quick.length) {
+      this.queues.quick = this.queues.quick.filter((unit) => !this.sendInPieces(unit))
     }
     // Quick batches are kept small and spread over every free slot.
     while (this.queues.quick.length && this.inflight.quick < this.limit("quick") && !this.paused()) {
@@ -491,19 +538,76 @@ class PageTranslation {
     return from.splice(0, count)
   }
 
+  private sent(unit: Unit, lane: Lane): void {
+    this.queued.delete(this.keyOf(unit))
+    this.laneOf.delete(unit)
+    this.tier.delete(unit)
+    this.position.delete(unit)
+    this.order.delete(unit)
+    // Units with similar text stay watched, in case they show up on screen before it's back.
+    this.unwatch(unit)
+    this.sentLane.set(this.keyOf(unit), lane)
+  }
+
+  /** Sends a long paragraph on screen as several requests; false when it is short or can't be split. */
+  private sendInPieces(unit: Unit): boolean {
+    if (unit.source.length <= PIECE_CHARS * 1.5) return false
+    const sources = pieces(unit.source, PIECE_CHARS)
+    if (sources.length < 2) return false
+    this.sent(unit, "quick")
+    const group: Pieces = { unit, sources, texts: sources.map(() => undefined), ids: [] }
+    const context = { ...pageContext(), paragraph: unit.source }
+    for (const text of sources) {
+      const id = this.nextPieceId--
+      group.ids.push(id)
+      this.pieceOf.set(id, group)
+      const batchId = this.nextBatchId++
+      this.batches.set(batchId, { lane: "quick", unitIds: [id], received: new Set(), retried: false })
+      this.inflight.quick++
+      this.send({
+        type: "translate",
+        batchId,
+        lane: "quick",
+        retry: false,
+        segments: [{ id, text: text.trim(), ...(unit.hint ? { hint: unit.hint } : {}) }],
+        context,
+      })
+    }
+    return true
+  }
+
+  /** Records a piece; once all are in, the paragraph is translated like any other unit. */
+  private pieceDone(id: number, text: string): void {
+    const group = this.pieceOf.get(id)
+    if (!group) return
+    this.pieceOf.delete(id)
+    const index = group.ids.indexOf(id)
+    group.texts[index] = text
+    if (group.texts.some((t) => t === undefined)) return
+    // Each piece keeps the space that followed it in the original.
+    const joined = group.texts.map((t, i) => t!.trim() + /\s*$/.exec(group.sources[i]!)![0]).join("").trim()
+    this.send({ type: "store", host: hostOf(topUrl()), entries: [[group.unit.source, joined]], claude: true })
+    this.deliver(group.unit, joined)
+  }
+
+  /** A piece failed: the paragraph goes again as a whole, keeping any draft meanwhile. */
+  private pieceFailed(id: number): void {
+    const group = this.pieceOf.get(id)
+    if (!group) return
+    for (const other of group.ids) this.pieceOf.delete(other)
+    const unit = group.unit
+    if (!this.dom.unit(unit.id) || !this.waiting.has(this.keyOf(unit))) return
+    this.queued.set(this.keyOf(unit), unit)
+    this.laneOf.set(unit, "normal")
+    this.tier.set(unit, TIER.near)
+    this.order.set(unit, -1)
+    this.queues.normal.unshift(unit)
+    this.normalUnsorted = true
+  }
+
   private dispatch(lane: Lane, units: Unit[]): void {
     if (units.length === 0) return
-    for (const unit of units) {
-      this.queued.delete(unit.source)
-      this.laneOf.delete(unit)
-      this.tier.delete(unit)
-      this.position.delete(unit)
-      this.order.delete(unit)
-      for (const id of this.waiting.get(unit.source) ?? [unit.id]) {
-        const twin = this.dom.unit(id)
-        if (twin) this.unwatch(twin)
-      }
-    }
+    for (const unit of units) this.sent(unit, lane)
     const batchId = this.nextBatchId++
     this.batches.set(batchId, { lane, unitIds: units.map((u) => u.id), received: new Set(), retried: false })
     this.inflight[lane]++
@@ -591,11 +695,15 @@ class PageTranslation {
       controller.signal,
       (segment, text) => {
         // Claude's translation already arrived, or the text is gone.
-        const ids = this.waiting.get(segment.text)
-        if (!ids) return
+        const unit = this.dom.unit(segment.id)
+        const ids = unit && this.waiting.get(this.keyOf(unit))
+        if (!unit || !ids) return
+        const numbers = template(unit.source).numbers
         for (const id of ids) {
-          this.drafts.set(id, text)
-          this.write(id, text, true)
+          const draft = this.textFor(id, unit, text, numbers)
+          if (draft === null) continue
+          this.drafts.set(id, draft)
+          this.write(id, draft, true)
         }
       },
       lane === "quick" ? 0 : 1,
@@ -643,9 +751,11 @@ class PageTranslation {
     if (!batch) return
     this.batches.delete(batchId)
     this.inflight[batch.lane] = Math.max(0, this.inflight[batch.lane] - 1)
-    const units = batch.unitIds.filter((id) => !batch.received.has(id)).flatMap((id) => this.dom.unit(id) ?? [])
+    const missing = batch.unitIds.filter((id) => !batch.received.has(id))
+    for (const id of missing) if (id < 0) this.pieceFailed(id)
+    const units = missing.flatMap((id) => (id < 0 ? [] : (this.dom.unit(id) ?? [])))
     for (const unit of units) {
-      this.queued.set(unit.source, unit)
+      this.queued.set(this.keyOf(unit), unit)
       this.laneOf.set(unit, batch.lane)
       this.tier.set(unit, TIER.near)
       this.order.set(unit, -1)
@@ -675,25 +785,22 @@ class PageTranslation {
     if (!batch) return
     if (message.type === "partial") {
       // A draft already shows the whole text; a growing partial line would only flicker over it.
-      if (this.writesOpen && !this.drafts.has(message.id)) this.dom.applyPartial(message.id, message.text)
+      if (this.writesOpen && message.id >= 0 && !this.drafts.has(message.id)) this.dom.applyPartial(message.id, message.text)
     } else if (message.type === "segment") {
       if (batch.received.has(message.id)) return
       batch.received.add(message.id)
+      if (message.id < 0) {
+        this.pieceDone(message.id, message.text)
+        return
+      }
       const unit = this.dom.unit(message.id)
       if (!unit) return
-      this.learn(unit.source, message.text)
-      const ids = this.waiting.get(unit.source) ?? [unit.id]
-      this.waiting.delete(unit.source)
-      for (const id of ids) {
-        this.drafts.delete(id)
-        this.write(id, message.text)
-        this.done++
-      }
-      this.reportState()
+      this.deliver(unit, message.text)
     } else if (message.type === "done") {
       this.failures = 0
       this.parallelScale = Math.min(1, this.parallelScale * 2)
       const missing = batch.unitIds.filter((id) => !batch.received.has(id))
+      for (const id of missing) if (id < 0) this.pieceFailed(id)
       if (missing.length && !batch.retried) {
         // The model skipped some lines or broke their placeholders; ask once more for just those.
         batch.retried = true
@@ -721,27 +828,107 @@ class PageTranslation {
     }
   }
 
-  private learn(source: string, text: string): void {
-    this.known.delete(source)
-    this.known.set(source, text)
+  /** Writes a translation into the unit and every unit waiting for the same or similar text. */
+  private deliver(unit: Unit, translation: string): void {
+    this.learn(unit, translation)
+    const ids = this.waiting.get(this.keyOf(unit)) ?? [unit.id]
+    this.waiting.delete(this.keyOf(unit))
+    this.sentLane.delete(this.keyOf(unit))
+    for (const id of ids) this.unwatchId(id)
+    const numbers = template(unit.source).numbers
+    for (const id of ids) {
+      const text = this.textFor(id, unit, translation, numbers)
+      if (text === null) {
+        this.requeueAlone(id)
+        continue
+      }
+      this.drafts.delete(id)
+      this.write(id, text)
+      this.done++
+    }
+    this.reportState()
+  }
+
+  private learn(source: Unit | string, text: string): void {
+    const unit = typeof source === "string" ? undefined : source
+    const parts = template(unit ? unit.source : (source as string))
+    const key = unit ? this.keyOf(unit) : parts.key
+    this.known.delete(key)
+    this.known.set(key, { numbers: parts.numbers, text })
     if (this.known.size > KNOWN_LIMIT) this.known.delete(this.known.keys().next().value!)
+  }
+
+  private keyOf(unit: Unit): string {
+    let key = this.keys.get(unit)
+    if (key === undefined) this.keys.set(unit, (key = template(unit.source).key))
+    return key
+  }
+
+  /** A known translation for this unit, with its own numbers put in. */
+  private knownFor(unit: Unit): string | undefined {
+    const known = this.known.get(this.keyOf(unit))
+    if (!known) return undefined
+    const text = adapt(known.text, known.numbers, template(unit.source).numbers)
+    if (text !== null) return text
+    // The numbers can't be swapped safely: this text is translated on its own.
+    this.keys.set(unit, "\u0000" + unit.source)
+    return this.known.get(this.keyOf(unit))?.text
+  }
+
+  /** The translation of `rep` (with `numbers`) for unit `id`, or null when its numbers can't be put in. */
+  private textFor(id: number, rep: Unit, text: string, numbers: string[]): string | null {
+    if (id === rep.id) return text
+    const twin = this.dom.unit(id)
+    if (!twin || twin.source === rep.source) return text
+    return adapt(text, numbers, template(twin.source).numbers)
+  }
+
+  /** Sends text on its own after the translation of similar text couldn't take its numbers. */
+  private requeueAlone(id: number): void {
+    const twin = this.dom.unit(id)
+    if (!twin) return
+    const key = "\u0000" + twin.source
+    this.keys.set(twin, key)
+    const known = this.known.get(key)
+    if (known) {
+      this.drafts.delete(id)
+      this.write(id, known.text)
+      this.done++
+      return
+    }
+    const same = this.waiting.get(key)
+    if (same) {
+      same.push(id)
+      return
+    }
+    this.waiting.set(key, [id])
+    this.queued.set(key, twin)
+    this.laneOf.set(twin, "quick")
+    this.tier.set(twin, TIER.near)
+    this.order.set(twin, -1)
+    this.queues.quick.unshift(twin)
+    this.schedulePump()
   }
 
   /** Applies preloaded translations to text still waiting in the queues. */
   private applyKnownQueued(): void {
     const settle = (unit: Unit): boolean => {
-      const text = this.known.get(unit.source)
-      if (text === undefined) return false
-      const ids = this.waiting.get(unit.source) ?? [unit.id]
-      this.waiting.delete(unit.source)
-      this.queued.delete(unit.source)
+      const known = this.known.get(this.keyOf(unit))
+      if (!known) return false
+      const ids = this.waiting.get(this.keyOf(unit)) ?? [unit.id]
+      const texts = ids.map((id) => this.textFor(id, unit, known.text, known.numbers))
+      if (texts.some((text) => text === null)) return false
+      this.waiting.delete(this.keyOf(unit))
+      this.sentLane.delete(this.keyOf(unit))
+      for (const id of ids) this.unwatchId(id)
+      this.queued.delete(this.keyOf(unit))
       this.laneOf.delete(unit)
-      for (const id of ids) {
+      ids.forEach((id, i) => {
         const twin = this.dom.unit(id)
         if (twin) this.unwatch(twin)
-        this.write(id, text)
+        this.write(id, texts[i]!)
         this.done++
-      }
+      })
       return true
     }
     this.queues.quick = this.queues.quick.filter((unit) => !settle(unit))
@@ -758,10 +945,16 @@ class PageTranslation {
     this.inflight[batch.lane] = Math.max(0, this.inflight[batch.lane] - 1)
     for (const id of batch.unitIds) {
       if (batch.received.has(id)) continue
+      if (id < 0) {
+        this.pieceFailed(id)
+        continue
+      }
       const unit = this.dom.unit(id)
       if (unit) {
-        const ids = this.waiting.get(unit.source) ?? [id]
-        this.waiting.delete(unit.source)
+        const ids = this.waiting.get(this.keyOf(unit)) ?? [id]
+        this.waiting.delete(this.keyOf(unit))
+        this.sentLane.delete(this.keyOf(unit))
+        for (const id of ids) this.unwatchId(id)
         for (const waitingId of ids) {
           // Keep the draft as the translation rather than going back to the original.
           const draft = this.drafts.get(waitingId)

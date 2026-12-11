@@ -47,6 +47,13 @@ export function buildPageContext(context: PageContext): string {
   const lines = [`Page title: ${context.title || "(none)"}`, `Address: ${context.url}`]
   if (context.description) lines.push(`Page description: ${context.description}`)
   if (context.sourceLanguage) lines.push(`Declared page language: ${context.sourceLanguage}`)
+  if (context.paragraph) {
+    lines.push(
+      "",
+      "The segments are sentences from this paragraph, sent on their own so they show sooner. Translate only the segments, so they read naturally where they sit in it:",
+      context.paragraph,
+    )
+  }
   return lines.join("\n")
 }
 

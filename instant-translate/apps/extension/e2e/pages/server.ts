@@ -43,28 +43,16 @@ addEventListener("DOMContentLoaded", () => {
 </script></head><body><div id="root">${html}</div></body></html>`
 }
 
-const SENTENCES = [
-  "Die Stadt liegt am Ufer des Flusses und wurde im Mittelalter als Handelsplatz gegründet.",
-  "Im Laufe des neunzehnten Jahrhunderts wuchs die Bevölkerung durch die Industrialisierung stark an.",
-  "Heute ist die Region für ihre Hochschulen, ihre Museen und ihre zahlreichen Parks bekannt.",
-  "Der öffentliche Nahverkehr wird von Straßenbahnen, Bussen und einer S-Bahn-Linie bedient.",
-  "Nach dem Zweiten Weltkrieg wurde die Altstadt weitgehend nach historischem Vorbild wieder aufgebaut.",
-  "Das Klima ist gemäßigt, mit milden Wintern und warmen, oft regnerischen Sommern.",
-  "Wichtige Arbeitgeber sind die Automobilindustrie, der Maschinenbau und die Verwaltung.",
-  "Jedes Jahr im Herbst findet auf dem Marktplatz ein großes Volksfest statt.",
-  "Die Kirche im Zentrum gilt als eines der bedeutendsten Bauwerke der Spätgotik in Süddeutschland.",
-  "Der Stadtrat besteht aus vierundvierzig Mitgliedern, die alle fünf Jahre gewählt werden.",
-  "Viele Bürgerinnen und Bürger engagieren sich ehrenamtlich in Vereinen und Initiativen.",
-  "Der Fluss war lange Zeit die wichtigste Verkehrsader für den Transport von Holz und Salz.",
-  "Seit einigen Jahren wird die Innenstadt schrittweise für den Autoverkehr gesperrt.",
-  "Die Universität wurde im Jahr 1472 gegründet und zählt heute rund dreißigtausend Studierende.",
-  "In den Vororten entstanden in den sechziger Jahren große Wohnsiedlungen.",
-  "Das Theater bietet ein vielfältiges Programm aus Oper, Schauspiel und Ballett.",
-]
+// Sentences are put together from parts, so (like a real article) almost no two are the same.
+const SUBJECTS = ["Die Stadt", "Der Stadtrat", "Die Universität", "Das Theater", "Die Altstadt", "Der Hafen", "Die Kirche im Zentrum", "Der Bahnhof", "Die Bevölkerung", "Das Museum", "Der Marktplatz", "Die Industrie", "Der Verein", "Die Brücke über den Fluss", "Das Rathaus", "Die Bibliothek", "Der Stadtpark"]
+const VERBS = ["wurde im Mittelalter gegründet", "wuchs während der Industrialisierung stark an", "wurde nach dem Krieg wieder aufgebaut", "gilt heute als wichtiger Arbeitgeber der Region", "zieht jedes Jahr viele Besucher an", "wurde mehrfach erweitert und modernisiert", "spielte im Handel mit Salz und Holz eine große Rolle", "wird von einer Stiftung verwaltet", "stand lange im Schatten der Nachbarstadt", "erhielt im neunzehnten Jahrhundert ein neues Gesicht", "ist für seine Feste im Herbst bekannt", "verlor im Hochwasser einen großen Teil seiner Bestände", "bietet ein vielfältiges Programm für Familien", "wurde von bekannten Baumeistern gestaltet"]
+const TAILS = ["", " und prägt bis heute das Stadtbild", ", obwohl die Mittel knapp waren", " nach langen Verhandlungen mit dem Land", " trotz vieler Proteste aus der Bürgerschaft", " im Rahmen eines großen Förderprogramms", ", wie alte Urkunden belegen", " zur Freude der Einwohnerinnen und Einwohner", " unter der Leitung eines neuen Direktors", " gemeinsam mit den umliegenden Gemeinden"]
+
 const TOPICS = ["Geschichte", "Geographie", "Bevölkerung", "Wirtschaft", "Verkehr", "Kultur", "Bildung", "Politik", "Sport", "Religion", "Architektur", "Persönlichkeiten"]
 
 function articlePage(): string {
-  const sentence = (i: number) => SENTENCES[i % SENTENCES.length]!.replace(/\.$/, ` (Abschnitt ${i}).`)
+  const sentence = (i: number) =>
+    `${SUBJECTS[i % SUBJECTS.length]} ${VERBS[(i * 7 + Math.floor(i / SUBJECTS.length)) % VERBS.length]}${TAILS[(i * 3 + Math.floor(i / 5)) % TAILS.length]}.`
   let body = ""
   for (let s = 0; s < 36; s++) {
     const topic = `${TOPICS[s % TOPICS.length]} ${Math.floor(s / TOPICS.length) + 1}`

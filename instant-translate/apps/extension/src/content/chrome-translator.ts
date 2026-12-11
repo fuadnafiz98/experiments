@@ -1,4 +1,5 @@
 import type { Segment } from "../shared/messages"
+import { sentences } from "./sentences"
 
 /**
  * Chrome's built-in translator runs on this computer: no key, no cost, no network round trip.
@@ -35,42 +36,146 @@ function translatorFor(source: string, target: string): Promise<ChromeTranslator
 }
 
 /**
- * Calls to Chrome's translator go through one queue here, so text on screen (priority 0) is never
- * stuck behind the rest of the page (priority 1). Two calls run at once to hide the hand-over cost.
+ * Every text waiting for Chrome's translator goes into one pool. Each call takes the most urgent
+ * texts, text on screen (priority 0) before the rest of the page (priority 1), from whichever
+ * batch they came, and sends them together, one per line, so the translator's per-call cost is paid
+ * once for many texts. Two calls run at once to hide the hand-over cost.
+ *
+ * Plain paragraphs go in sentence by sentence, and a sentence already translated or on its way is
+ * not translated again: pages repeat sentences, and this translator has no page context to lose.
  */
 const CONCURRENCY = 2
-const jobs: { priority: number; seq: number; run: () => void }[] = []
+/** How much one call takes: smaller for text on screen, so the first lines come back sooner. */
+const CHUNK = [
+  { lines: 8, chars: 600 },
+  { lines: 32, chars: 2400 },
+]
+/** Sentences translated on this page, by language pair. */
+const DONE_LIMIT = 5000
+const done = new Map<string, string>()
+
+interface Waiter {
+  signal: AbortSignal
+  finish: (text: string | undefined, error?: unknown) => void
+}
+
+interface Pending {
+  key: string
+  text: string
+  translator: Promise<ChromeTranslator>
+  priority: number
+  seq: number
+  waiters: Waiter[]
+}
+
+const pool: Pending[] = []
+/** Texts in the pool or being translated, so the same text joins instead of going twice. */
+const open = new Map<string, Pending>()
 let running = 0
 let seq = 0
+let sorted = true
 
-function schedule<T>(priority: number, signal: AbortSignal, task: () => Promise<T>): Promise<T | undefined> {
+const abandoned = (item: Pending) => item.waiters.every((waiter) => waiter.signal.aborted)
+
+function settle(item: Pending, text: string | undefined, error?: unknown): void {
+  open.delete(item.key)
+  if (text !== undefined) {
+    done.set(item.key, text)
+    if (done.size > DONE_LIMIT) done.delete(done.keys().next().value!)
+  }
+  for (const waiter of item.waiters) waiter.finish(text, error)
+}
+
+function request(pair: string, translator: Promise<ChromeTranslator>, text: string, priority: number, signal: AbortSignal): Promise<string | undefined> {
+  const key = `${pair}\u0000${text}`
+  const known = done.get(key)
+  if (known !== undefined) return Promise.resolve(known)
   return new Promise((resolve, reject) => {
-    const run = () => {
-      running++
-      const work = signal.aborted ? Promise.resolve(undefined) : task()
-      work.then(resolve, reject).finally(() => {
-        running--
-        next()
-      })
+    const waiter: Waiter = { signal, finish: (result, error) => (error !== undefined ? reject(error) : resolve(signal.aborted ? undefined : result)) }
+    const joined = open.get(key)
+    if (joined) {
+      joined.waiters.push(waiter)
+      if (priority < joined.priority) {
+        joined.priority = priority
+        sorted = false
+      }
+      return
     }
-    jobs.push({ priority, seq: seq++, run })
-    jobs.sort((a, b) => a.priority - b.priority || a.seq - b.seq)
-    next()
+    const item: Pending = { key, text, translator, priority, seq: seq++, waiters: [waiter] }
+    open.set(key, item)
+    pool.push(item)
+    sorted = false
   })
 }
 
-function next(): void {
-  while (running < CONCURRENCY && jobs.length) jobs.shift()!.run()
+function pump(): void {
+  while (running < CONCURRENCY && pool.length) {
+    if (!sorted) {
+      pool.sort((a, b) => a.priority - b.priority || a.seq - b.seq)
+      sorted = true
+    }
+    const first = pool.shift()!
+    if (abandoned(first)) {
+      settle(first, undefined)
+      continue
+    }
+    const limit = CHUNK[Math.min(first.priority, CHUNK.length - 1)]!
+    const take = [first]
+    let chars = first.text.length
+    // Text with a line break of its own can't share a call.
+    if (!first.text.includes("\n")) {
+      for (let i = 0; i < pool.length && take.length < limit.lines; ) {
+        const item = pool[i]!
+        if (abandoned(item)) {
+          pool.splice(i, 1)
+          settle(item, undefined)
+          continue
+        }
+        if (item.translator !== first.translator || item.text.includes("\n")) {
+          i++
+          continue
+        }
+        if (chars + item.text.length > limit.chars) break
+        take.push(item)
+        chars += item.text.length
+        pool.splice(i, 1)
+      }
+    }
+    running++
+    void run(take).then(() => {
+      running--
+      pump()
+    })
+  }
 }
 
-/** Plain lines are sent to the translator together, one per line, up to these limits. */
-const CHUNK = { lines: 16, chars: 1200 }
+async function run(take: Pending[]): Promise<void> {
+  try {
+    const translator = await take[0]!.translator
+    if (take.length === 1) {
+      settle(take[0]!, await translateSegment(translator, take[0]!.text))
+      return
+    }
+    const result = await translator.translate(take.map((item) => item.text).join("\n"))
+    const parts = result.replace(/\n+$/, "").split("\n")
+    const kept = parts.length === take.length
+    const redo: Pending[] = []
+    take.forEach((item, i) => {
+      const part = kept ? parts[i]!.trim() : ""
+      if (part && sameTags(item.text, part)) settle(item, part)
+      else redo.push(item)
+    })
+    // The translator merged lines or lost placeholders: those go one at a time.
+    for (const item of redo) settle(item, abandoned(item) ? undefined : await translateSegment(translator, item.text))
+  } catch (error) {
+    for (const item of take) if (open.get(item.key) === item) settle(item, undefined, error)
+  }
+}
 
 /**
- * Translates segments, reporting each as soon as it is done. Plain segments are translated several
- * at a time, one per line, and one by one when the translator doesn't keep the lines apart.
- * Segments with inline placeholders are translated as one sentence when the translator keeps the
- * placeholders, and piece by piece otherwise.
+ * Translates segments, reporting each as soon as it is done. Texts are sent several at a time, one
+ * per line, and one by one when the translator doesn't keep the lines or their placeholders apart.
+ * A segment with inline placeholders is translated piece by piece when the translator drops them.
  */
 export async function translateWithChrome(
   segments: Segment[],
@@ -80,51 +185,27 @@ export async function translateWithChrome(
   onSegment: (segment: Segment, text: string) => void,
   priority = 1,
 ): Promise<void> {
-  const translator = await translatorFor(source, target)
-  const emit = (segment: Segment, text: string | undefined) => {
-    if (text !== undefined && !signal.aborted) onSegment(segment, text)
-  }
-  const one = (segment: Segment) =>
-    schedule(priority, signal, () => translateSegment(translator, segment.text)).then((text) => emit(segment, text))
-
-  const chunks: Segment[][] = []
-  const work: Promise<void>[] = []
-  let chunk: Segment[] = []
-  let chars = 0
-  for (const segment of segments) {
-    if (TAG.test(segment.text)) {
-      work.push(one(segment))
-      continue
-    }
-    if (chunk.length && (chunk.length >= CHUNK.lines || chars + segment.text.length > CHUNK.chars)) {
-      chunks.push(chunk)
-      chunk = []
-      chars = 0
-    }
-    chunk.push(segment)
-    chars += segment.text.length
-  }
-  if (chunk.length) chunks.push(chunk)
-
-  for (const lines of chunks) {
-    if (lines.length === 1) {
-      work.push(one(lines[0]!))
-      continue
-    }
-    const joined = lines.map((segment) => segment.text).join("\n")
-    work.push(
-      schedule(priority, signal, () => translator.translate(joined)).then(async (result) => {
-        if (result === undefined) return
-        const parts = result.replace(/\n+$/, "").split("\n")
-        if (parts.length === lines.length && parts.every((part) => part.trim())) {
-          lines.forEach((segment, i) => emit(segment, parts[i]!.trim()))
-        } else {
-          await Promise.all(lines.map(one))
-        }
+  const pair = `${source}>${target}`
+  const translator = translatorFor(source, target)
+  await translator
+  const work = segments.map(async (segment) => {
+    const parts = sentences(segment.text)
+    const translated = await Promise.all(
+      parts.map(async (part) => {
+        if (!/\p{L}/u.test(part)) return part
+        const lead = /^\s*/.exec(part)![0]
+        const trail = /\s*$/.exec(part)![0]
+        const text = await request(pair, translator, part.trim(), priority, signal)
+        return text === undefined ? undefined : lead + text + trail
       }),
     )
-  }
-  await Promise.all(work)
+    if (signal.aborted || translated.some((text) => text === undefined)) return
+    onSegment(segment, translated.join("").trim())
+  })
+  pump()
+  const results = await Promise.allSettled(work)
+  const failed = results.find((result) => result.status === "rejected")
+  if (failed) throw (failed as PromiseRejectedResult).reason
 }
 
 async function translateSegment(translator: ChromeTranslator, text: string): Promise<string> {

@@ -54,7 +54,8 @@ chrome.runtime.onConnect.addListener((port) => {
       return
     }
     if (request.type === "store") {
-      for (const [source, text] of request.entries) cache.put(language, cache.ON_DEVICE, request.host, source, text)
+      const namespace = request.claude ? instructions : cache.ON_DEVICE
+      for (const [source, text] of request.entries) cache.put(language, namespace, request.host, source, text)
       return
     }
     if (request.type === "lookup") {

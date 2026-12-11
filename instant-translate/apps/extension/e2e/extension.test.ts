@@ -108,7 +108,7 @@ test("translates the page, new content and attributes, and restores the original
   await page.close()
 })
 
-test("a burst of new content goes through the ordered lane in bounded batches", async () => {
+test("a burst of new content that differs only in numbers is translated once", async () => {
   const page = await context.newPage()
   await page.goto(pageUrl)
   await page.getByText("Registration is free.").waitFor()
@@ -116,10 +116,10 @@ test("a burst of new content goes through the ordered lane in bounded batches", 
   await page.locator("#load-more").click()
   await page.getByText("Entry number 120").waitFor()
   await page.getByText("Entry number 1", { exact: true }).waitFor()
-  const burst = requests.slice(before)
-  assert.ok(burst.length >= 3, `spread over several requests (${burst.length})`)
-  assert.ok(burst.every((lines) => lines.length <= 50), "no batch is larger than the normal limit")
-  assert.ok(burst[0]!.some((line) => line.includes("Eintrag Nummer 1")), "the nearest items go first")
+  await page.getByText("Entry number 57", { exact: true }).waitFor()
+  const burst = requests.slice(before).flat()
+  const entries = burst.filter((line) => line.includes("Eintrag Nummer"))
+  assert.equal(entries.length, 1, `one request line for all 120 entries (${entries.length})`)
   await page.close()
 })
 

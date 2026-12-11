@@ -7,7 +7,7 @@
  *   fixed cost per call plus a cost per character.
  * Translated text is marked "[EN] " (Claude) or "[CH] " (Chrome) so the page can be measured.
  */
-import { createServer, type IncomingMessage, type Server } from "node:https"
+import { createSecureServer, type Http2SecureServer } from "node:http2"
 import { execFileSync } from "node:child_process"
 import { cp, mkdtemp, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -30,7 +30,7 @@ export interface Timing {
 export const REALISTIC: Timing = { firstToken: 900, charsPerSecond: 320, callMs: 15, charMs: 0.15 }
 
 export interface ClaudeStub {
-  server: Server
+  server: Http2SecureServer
   origin: string
   requests: string[][]
   timing: Timing
@@ -46,7 +46,8 @@ export async function startClaudeStub(timing: Timing): Promise<ClaudeStub> {
     "-keyout", join(dir, "key.pem"), "-out", join(dir, "cert.pem")], { stdio: "ignore" })
   const requests: string[][] = []
   const stub: ClaudeStub = { server: null!, origin: "", requests, timing }
-  stub.server = createServer({ key: await readFile(join(dir, "key.pem")), cert: await readFile(join(dir, "cert.pem")) }, async (req, res) => {
+  // HTTP/2 like the real API, so Chrome isn't held to six connections per host.
+  stub.server = createSecureServer({ allowHTTP1: true, key: await readFile(join(dir, "key.pem")), cert: await readFile(join(dir, "cert.pem")) }, async (req, res) => {
     if (req.method !== "POST") return void res.writeHead(200, { "access-control-allow-origin": "*" }).end()
     const body = JSON.parse(await readBody(req)) as { messages: { content: string }[] }
     const lines = (body.messages[0]?.content ?? "").split("\n").filter((line) => line.startsWith("⟦"))
@@ -62,7 +63,7 @@ export async function startClaudeStub(timing: Timing): Promise<ClaudeStub> {
     event("content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } })
     const chunk = 24
     for (let i = 0; i < output.length; i += chunk) {
-      if (res.destroyed) return
+      if (res.stream?.destroyed ?? res.destroyed) return
       event("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: output.slice(i, i + chunk) } })
       await sleep((chunk / stub.timing.charsPerSecond) * 1000)
     }
@@ -86,7 +87,11 @@ export function translatorStandIn(timing: Timing): string {
   class StandIn {
     async translate(text) {
       globalThis.__translatorCalls++
-      const run = queue.then(() => sleep(${timing.callMs} + text.length * ${timing.charMs}))
+      const cost = ${timing.callMs} + text.length * ${timing.charMs}
+      const run = queue.then(() => sleep(cost))
+      globalThis.__busy = (globalThis.__busy ?? 0) + cost
+      globalThis.__chars = (globalThis.__chars ?? 0) + text.length
+      document.documentElement.setAttribute("data-translator-busy", Math.round(globalThis.__busy) + "ms, " + globalThis.__translatorCalls + " calls, " + globalThis.__chars + " chars")
       queue = run
       await run
       return text.split("\\n").map((line) => line.split(/(<\\/?g\\d+>|<x\\d+\\s*\\/?>)/).map((part) => (/^</.test(part) || !/\\p{L}/u.test(part) ? part : part.replace(/^(\\s*)/, "$1[CH] "))).join("")).join("\\n")
@@ -136,7 +141,20 @@ export const RECORDER = `(() => {
   const first = new WeakMap()
   const final = new WeakMap()
   const all = []
-  window.__recorder = { first, final, all, finals: 0, longTasks: [] }
+  const opening = new WeakSet()
+  window.__recorder = { first, final, all, finals: 0, longTasks: [], opening }
+  // The first screen: text on screen when the page first renders, before anything is translated.
+  const markOpening = () => {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!/\\p{L}/u.test(node.data)) continue
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      const r = range.getBoundingClientRect()
+      if ((r.width || r.height) && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth) opening.add(node)
+    }
+  }
+  document.addEventListener("DOMContentLoaded", () => requestAnimationFrame(markOpening))
   new PerformanceObserver((list) => {
     for (const entry of list.getEntries()) window.__recorder.longTasks.push([entry.startTime, entry.duration])
   }).observe({ type: "longtask", buffered: true })
@@ -152,6 +170,8 @@ export const RECORDER = `(() => {
 })()`
 
 export interface Measurement {
+  /** When the page itself first painted text, translated or not. */
+  pagePaint: number
   firstOnScreen: number
   screenDone: number
   screenMissing: number
@@ -176,7 +196,7 @@ export function measure(): Measurement {
     if (rect.width === 0 && rect.height === 0) continue
     total++
     const at = recorder.first.get(node)
-    const onScreen = rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth
+    const onScreen = (recorder as any).opening.has(node)
     if (at === undefined) {
       if (onScreen) screenMissing++
       continue
@@ -193,15 +213,14 @@ export function measure(): Measurement {
   }
   const blocking = recorder.longTasks.reduce((sum, [, d]) => sum + Math.max(0, d - 50), 0)
   const longest = recorder.longTasks.reduce((max, [, d]) => Math.max(max, d), 0)
-  return { firstOnScreen, screenDone, screenMissing, screenFinal, allDone, coverage: total ? translated / total : 0, units: total, blocking, longest }
+  const pagePaint = performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? NaN
+  return { pagePaint, firstOnScreen, screenDone, screenMissing, screenFinal, allDone, coverage: total ? translated / total : 0, units: total, blocking, longest }
 }
 
-function readBody(req: IncomingMessage): Promise<string> {
-  return new Promise((done) => {
-    let data = ""
-    req.on("data", (chunk) => (data += chunk))
-    req.on("end", () => done(data))
-  })
+async function readBody(req: AsyncIterable<Buffer | string>): Promise<string> {
+  let data = ""
+  for await (const chunk of req) data += chunk
+  return data
 }
 
 export const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms))

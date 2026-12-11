@@ -43,6 +43,7 @@ async function run(context: BrowserContext, build: string, scenario: string, url
   }
   const result = await page.evaluate(measure)
   if (process.env.DEBUG) {
+    console.error("translator busy ms:", await page.evaluate(() => document.documentElement.getAttribute("data-translator-busy")))
     const slowest = await page.evaluate(() => (window as any).__slowest as string)
     console.error("slowest on screen:", slowest)
     const needle = "⟧ " + (slowest?.split("[EN] ")[1] ?? "~")
@@ -74,10 +75,10 @@ for (const dist of dists) {
 }
 
 const ms = (n: number) => (Number.isFinite(n) && n > 0 ? `${(n / 1000).toFixed(2)}s` : "–")
-console.log("\n| Build | Scenario | First text on screen | Screen done | Screen final | All done | Covered | Main thread blocked | Requests | Page errors |")
-console.log("|---|---|---|---|---|---|---|---|---|---|")
+console.log("\n| Build | Scenario | Page first paint | First text on screen | Screen done | Screen final | All done | Covered | Main thread blocked | Requests | Page errors |")
+console.log("|---|---|---|---|---|---|---|---|---|---|---|")
 for (const r of rows) {
-  console.log(`| ${r.build} | ${r.scenario} | ${ms(r.firstOnScreen)} | ${ms(r.screenDone)}${r.screenMissing ? ` (${r.screenMissing} missed)` : ""} | ${ms(r.screenFinal)} | ${ms(r.allDone)} | ${(r.coverage * 100).toFixed(0)}% of ${r.units} | ${Math.round(r.blocking)}ms (longest ${Math.round(r.longest)}ms) | ${r.requests} | ${r.errors} |`)
+  console.log(`| ${r.build} | ${r.scenario} | ${ms(r.pagePaint)} | ${ms(r.firstOnScreen)} | ${ms(r.screenDone)}${r.screenMissing ? ` (${r.screenMissing} missed)` : ""} | ${ms(r.screenFinal)} | ${ms(r.allDone)} | ${(r.coverage * 100).toFixed(0)}% of ${r.units} | ${Math.round(r.blocking)}ms (longest ${Math.round(r.longest)}ms) | ${r.requests} | ${r.errors} |`)
 }
 pages.server.close()
 stub.server.close()
