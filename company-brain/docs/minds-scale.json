@@ -1,0 +1,65 @@
+{
+ "ran_at": "2026-12-11 12:25",
+ "machine": "cloud container, local disk",
+ "lancedb": "0.39.0",
+ "dims": 256,
+ "minds": 10000,
+ "documents": 408344,
+ "median_documents": 4,
+ "largest_mind": 4888,
+ "histogram": [
+  {
+   "range": "1\u201310",
+   "count": 7500
+  },
+  {
+   "range": "11\u2013100",
+   "count": 2000
+  },
+  {
+   "range": "101\u20131,000",
+   "count": 450
+  },
+  {
+   "range": "1,001\u201310,000",
+   "count": 50
+  }
+ ],
+ "meta_rows": 200000,
+ "build_seconds": 86.8,
+ "create_ms": {
+  "p50": 7.71,
+  "p95": 14.2,
+  "p99": 25.18,
+  "n": 10000
+ },
+ "meta_build_seconds": 37.0,
+ "bytes_total": 781075507,
+ "bytes_small_mind_median": 12479,
+ "bytes_meta": 226132555,
+ "meta_hybrid_ms": {
+  "p50": 23.28,
+  "p95": 29.76,
+  "p99": 44.69,
+  "n": 200
+ },
+ "mind_cold_ms": {
+  "p50": 10.1,
+  "p95": 15.14,
+  "p99": 18.86,
+  "n": 200
+ },
+ "mind_warm_ms": {
+  "p50": 7.67,
+  "p95": 11.34,
+  "p99": 18.8,
+  "n": 200
+ },
+ "fanout8_ms": {
+  "p50": 65.53,
+  "p95": 74.88,
+  "p99": 76.0,
+  "n": 40
+ },
+ "note": "Random vectors and text from a small vocabulary: this measures storage and speed, not answer quality."
+}

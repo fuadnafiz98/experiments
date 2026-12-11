@@ -12,6 +12,7 @@ from .settings import apply_environment, settings
 
 apply_environment()
 
+import asyncio  # noqa: E402
 import json  # noqa: E402
 import re  # noqa: E402
 import shutil  # noqa: E402
@@ -32,12 +33,17 @@ from .audit import audit  # noqa: E402
 from .brain import SEARCH_TYPES, TEXT_SUFFIXES, brain  # noqa: E402
 from .directory import ADMIN_ID, directory, slug  # noqa: E402
 from .jobs import jobs  # noqa: E402
+from .minds import minds  # noqa: E402
 from .timeline import timeline  # noqa: E402
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     await brain.start()
+    try:
+        await minds.warm_meta()
+    except Exception as error:  # the expert index can be rebuilt from the interface
+        print(f"Could not warm the expert indexes: {error}")
     yield
 
 
@@ -124,8 +130,13 @@ async def setup(req: SetupRequest):
         ("cognify", "Build knowledge graphs with the ontology (cognee cognify)"),
         ("grants", "Grant roles read access to datasets"),
         ("timeline", "Build the timeline with Graphiti"),
-    ]
-    job = jobs.submit("setup", "Load the sample company", steps, lambda j: brain.ingest_corpus(j, req.include_timeline))
+    ] + MIND_STEPS
+
+    async def run(j):
+        await brain.ingest_corpus(j, req.include_timeline)
+        await minds.build(j, brain)
+
+    job = jobs.submit("setup", "Load the sample company", steps, run)
     return job.to_dict()
 
 
@@ -144,6 +155,7 @@ async def reset():
     if jobs.busy():
         raise HTTPException(409, "Another job is running.")
     await brain.reset()
+    minds.reset()
     uploads = settings.data_dir / "uploads"
     if uploads.exists():
         shutil.rmtree(uploads)
@@ -444,6 +456,78 @@ async def get_timeline(query: str = "", x_person: str | None = Header(default=No
     audit.record(person, "timeline", datasets=groups, query=query)
     hidden = [d for d, info in directory.state.datasets.items() if d not in groups and not info.memory_of]
     return {"datasets": groups, "not_readable": hidden, "facts": facts, "episodes": episodes}
+
+
+# ------------------------------------------------------------- experts
+
+MIND_STEPS = [
+    ("profiles", "Read people profiles"),
+    ("minds", "Build one LanceDB table per person"),
+    ("meta", "Build the content, people and work history indexes"),
+]
+
+
+@app.post("/api/minds/build")
+async def build_minds():
+    if not directory.ready:
+        raise HTTPException(409, "The brain is not set up yet. Run setup from the home page.")
+    if jobs.busy():
+        raise HTTPException(409, "Another job is running.")
+    job = jobs.submit("minds", "Build the expert index", MIND_STEPS, lambda j: minds.build(j, brain))
+    return job.to_dict()
+
+
+@app.get("/api/minds")
+async def minds_stats():
+    return minds.stats()
+
+
+@app.get("/api/minds/scale")
+async def minds_scale():
+    return minds.scale_report() or {}
+
+
+class ExpertRequest(BaseModel):
+    question: str
+    candidates: int = Field(4, ge=1, le=8)
+    per_mind: int = Field(4, ge=1, le=10)
+    answer: bool = True
+
+
+@app.post("/api/minds/search")
+async def minds_search(req: ExpertRequest, x_person: str | None = Header(default=None)):
+    person = acting(x_person)
+    if not minds.ready:
+        raise HTTPException(409, "The expert index is not built yet.")
+    readable = await brain.readable_names(person)
+    return await minds.search(person, req.question, readable, req.candidates, req.per_mind, req.answer)
+
+
+@app.post("/api/minds/cool")
+async def minds_cool():
+    return {"cooled": minds.cool()}
+
+
+@app.post("/api/minds/{slug}/warm")
+async def minds_warm(slug: str):
+    if slug not in minds.manifest.get("minds", {}):
+        raise HTTPException(404, f"No mind {slug}")
+    return await minds.warm(slug)
+
+
+@app.delete("/api/minds/{slug}")
+async def minds_delete(slug: str, x_person: str | None = Header(default=None)):
+    person = acting(x_person)
+    mind = minds.manifest.get("minds", {}).get(slug)
+    if not mind:
+        raise HTTPException(404, f"No mind {slug}")
+    me = directory.state.people.get(person)
+    own = me is not None and me.name == mind["name"].removeprefix("Dr. ")
+    if person != ADMIN_ID and not own and not (me and "executive" in me.roles):
+        raise HTTPException(403, "Only the person themselves or an executive can delete a mind.")
+    result = await asyncio.to_thread(minds.delete, slug)
+    audit.record(person, "delete_mind", datasets=[], mind=slug, rows=result["index_rows_removed"])
+    return result
 
 
 # --------------------------------------------------------- built interface

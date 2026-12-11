@@ -1,0 +1,205 @@
+# People profiles for "Ask the experts".
+#
+# Each person gets a mind: their own small LanceDB table with their notes and every
+# passage from the corpus that names them. Three company-wide indexes (content and
+# themes, people and bios, work history) are searched first to pick whose minds to read.
+#
+# - department: the dataset a person's own notes belong to. Notes follow the same read
+#   permissions as that department's documents.
+# - Profiles and work history are company-wide, like an internal staff directory.
+people:
+  - slug: sofia-marchetti
+    name: Sofia Marchetti
+    title: Chief Executive Officer
+    department: company_wide
+    bio: Runs Northvale Materials. Previously led the specialty alloys division of a steel group for nine years.
+    themes: [company strategy, customer escalations, board reporting]
+    work:
+      - { period: 2021–today, text: Chief Executive Officer of Northvale Materials. }
+      - { period: 2012–2021, text: General manager of a specialty alloys division, responsible for aerospace sales. }
+    notes:
+      - title: What I ask in every quality escalation
+        text: When a key customer quarantines parts, I want three answers in the first week. What failed, which batches and customers are exposed, and what it costs us including penalties. I ask Aisha for the first, Lena for the second and Carl for the third.
+
+  - slug: carl-lindqvist
+    name: Carl Lindqvist
+    title: Chief Financial Officer
+    department: finance
+    bio: Owns budgets, cost of quality and the board finance pack. Former audit manager.
+    themes: [cost of quality, penalties and credits, supply risk exposure]
+    work:
+      - { period: 2022–today, text: Chief Financial Officer. Introduced the quarterly cost-of-quality report. }
+      - { period: 2015–2022, text: Audit manager covering manufacturing clients. }
+    notes:
+      - title: How I count the cost of a failure
+        text: Cost of quality for a failure includes scrap, rework, quarantine handling, retesting, customer credits and contract penalties. Lost margin on delayed orders is reported separately so it is not counted twice.
+
+  - slug: mira-halvorsen
+    name: Dr. Mira Halvorsen
+    title: Head of R&D
+    department: research
+    bio: Leads alloy and coating development at the Research Centre in Aachen. Approves development reports before release.
+    themes: [alloy development, aluminium-scandium alloys, research planning, patents]
+    work:
+      - { period: 2020–today, text: Head of R&D, Northvale Research Centre Aachen. Approved the NV-7A development report. }
+      - { period: 2013–2020, text: Group leader for light alloys at a university materials institute. }
+    notes:
+      - title: Release rule for development reports
+        text: A development report is only released when the test plan, the raw data location and the approving reviewer are named. Fatigue data needs at least five specimens per condition.
+
+  - slug: yusuf-karim
+    name: Dr. Yusuf Karim
+    title: Principal Scientist, Aluminium Alloys
+    department: research
+    bio: Developed NV-7A, the aluminium-scandium alloy. Expert in melt quality, hydrogen in aluminium and fatigue testing.
+    themes: [NV-7A, hydrogen porosity, degassing, fatigue testing, master alloys]
+    work:
+      - { period: 2019–today, text: Principal Scientist, Aluminium Alloys. Author of the NV-7A development report and the fatigue retest notebook. }
+      - { period: 2016–2019, text: Process metallurgist at a rolling mill, responsible for melt degassing practice. }
+    notes:
+      - title: Hydrogen and degassing rules of thumb
+        text: Master alloys differ in hydrogen pick-up. When a master alloy supplier changes, measure hydrogen in every lot and extend degassing until the melt reaches the limit, rather than trusting the old fixed degassing time. Porosity above 0.1% is enough to cut fatigue life sharply.
+      - title: Why fatigue tests catch melt problems first
+        text: Tensile results often stay within specification when there is pore-driven damage. Fatigue specimens fail early because cracks start at pores, so fatigue testing is the earliest warning of a melt quality problem.
+
+  - slug: hanna-berg
+    name: Dr. Hanna Berg
+    title: Principal Scientist, Ceramic Coatings
+    department: research
+    bio: Leads thermal barrier coating work, including TBC-9 and the GZ-2 gadolinium zirconate top coat.
+    themes: [thermal barrier coatings, TBC-9, GZ-2, yttria replacement, thermal cycling]
+    work:
+      - { period: 2018–today, text: Principal Scientist, Ceramic Coatings. Owner of project GZ-2 and co-inventor on the GZ-2 patent filing. }
+      - { period: 2014–2018, text: Coatings engineer at a turbine repair shop. }
+    notes:
+      - title: GZ-2 qualification plan
+        text: GZ-2 qualification needs thermal cycling, erosion and bond coat compatibility tests. Erosion resistance is the open risk because gadolinium zirconate is softer than yttria-stabilised zirconia. I would not promise customers a date before the erosion tests finish.
+
+  - slug: aisha-rahman
+    name: Aisha Rahman
+    title: Head of Quality
+    department: quality
+    bio: Runs quality for both plants. Leads 8D investigations and customer complaints for key accounts.
+    themes: [8D investigations, nonconformance reports, customer complaints, supplier audits]
+    work:
+      - { period: 2021–today, text: Head of Quality. Led the 8D investigation for NCR-0457 and the Kestrel complaint CCR-112. }
+      - { period: 2016–2021, text: Supplier quality engineer for aerospace castings. }
+    notes:
+      - title: Containment checklist
+        text: For any failed lot, quarantine stock at the plant, trace every lot made from the same raw material lot, tell affected customers within 48 hours and put production on hold until the root cause is confirmed.
+
+  - slug: marco-ruiz
+    name: Marco Ruiz
+    title: Quality Engineer, Plant Duisburg
+    department: quality
+    bio: Quality engineer at Plant Duisburg. Opens nonconformance reports and runs supplier audits.
+    themes: [lot release testing, nonconformance reports, supplier audits, Tarn Alloys]
+    work:
+      - { period: 2022–today, text: Quality Engineer at Plant Duisburg. Opened NCR-0457 and audited Tarn Alloys. }
+      - { period: 2019–2022, text: Laboratory technician, mechanical testing. }
+    notes:
+      - title: What I check first on a failed lot
+        text: First the lot release data and the specimen fracture surfaces, then the shift log for the cast date, then the raw material certificates. Pores on the fracture surface point to the melt, not to heat treatment.
+
+  - slug: tomasz-wierzbicki
+    name: Tomasz Wierzbicki
+    title: Plant Manager, Plant Duisburg
+    department: manufacturing
+    bio: Runs Plant Duisburg, which melts, casts, rolls and heat treats aluminium alloys.
+    themes: [Plant Duisburg, casting, heat treatment, HT-21, furnaces]
+    work:
+      - { period: 2018–today, text: Plant Manager, Plant Duisburg. Owner of process specification HT-21. }
+      - { period: 2010–2018, text: Casthouse shift leader. }
+    notes:
+      - title: Furnace alarms and batch records
+        text: Every furnace alarm goes into the shift log with the batch on the furnace at that time. If an alarm overlaps a batch, quality reviews that batch before release, even when the alarm was reset quickly.
+
+  - slug: elif-demir
+    name: Elif Demir
+    title: Site Lead, Plant Linz
+    department: manufacturing
+    bio: Runs Plant Linz, which applies ceramic thermal barrier coatings by atmospheric plasma spray.
+    themes: [Plant Linz, plasma spray, coating line capacity, powder handling]
+    work:
+      - { period: 2020–today, text: Site Lead, Plant Linz. Responsible for coating line capacity planning. }
+      - { period: 2015–2020, text: Plasma spray process engineer. }
+    notes:
+      - title: Running test batches on the coating line
+        text: Test batches for new coatings like GZ-2 take a full shift for setup and cleaning, so I schedule them at the end of the week. Powder changeovers need the extraction checks from the powder handling procedure.
+
+  - slug: lena-okafor
+    name: Lena Okafor
+    title: Head of Procurement
+    department: supply_chain
+    bio: Buys raw materials and master alloys. Manages supplier contracts and supply risk.
+    themes: [master alloy suppliers, Tarn Alloys, Borealis Metals, yttria supply, supplier contracts]
+    work:
+      - { period: 2021–today, text: Head of Procurement. Raised ECN-118 and negotiated the Borealis Metals renewal. }
+      - { period: 2014–2021, text: Category manager for metals at an automotive supplier. }
+    notes:
+      - title: Supplier switches need an approved change
+        text: A supplier switch for a qualified product needs an approved engineering change notice and, for aerospace customers, written customer agreement before the first delivery. A lower price is never a reason to skip that.
+
+  - slug: jonas-brandt
+    name: Jonas Brandt
+    title: Key Account Director, Aerospace
+    department: sales
+    bio: Owns the Kestrel Aerospace account and the aerospace pipeline.
+    themes: [Kestrel Aerospace, aerospace customers, customer visits, wing brackets]
+    work:
+      - { period: 2020–today, text: Key Account Director, Aerospace. Account owner for Kestrel Aerospace. }
+      - { period: 2015–2020, text: Sales engineer for aluminium plate. }
+    notes:
+      - title: Talking to Kestrel about the quarantine
+        text: Kestrel wants one weekly update with dates, not daily calls. They care most about when they can lift the quarantine on order KA-7731 and whether the replacement plate ships on time.
+
+  - slug: rosa-lindgren
+    name: Rosa Lindgren
+    title: Account Manager, Energy
+    department: sales
+    bio: Manages energy customers, including Helios Turbines and its coating business.
+    themes: [Helios Turbines, energy customers, coatings sales, GZ-2 qualification]
+    work:
+      - { period: 2022–today, text: Account Manager, Energy. Commercial contact for the Helios Turbines GZ-2 qualification. }
+      - { period: 2018–2022, text: Inside sales for industrial coatings. }
+    notes:
+      - title: What Helios asks about yttria
+        text: Helios asks every quarter whether yttria export licences could stop TBC-9 deliveries. My answer points to safety stock and the GZ-2 programme, but I do not give dates before R&D confirms them.
+
+  - slug: priya-natarajan
+    name: Priya Natarajan
+    title: EHS Manager
+    department: safety
+    bio: Owns environment, health and safety for both plants, including argon handling and powder safety.
+    themes: [safety incidents, argon handling, powder handling, procedures]
+    work:
+      - { period: 2021–today, text: EHS Manager. Investigated the argon alarm of 2026-03-02. }
+      - { period: 2016–2021, text: Safety engineer at a chemical plant. }
+    notes:
+      - title: Gas alarms are also process events
+        text: An argon flow alarm is a safety event, but it can also change the melt atmosphere. I copy quality on every gas alarm on a furnace that was running a batch.
+
+  - slug: henrik-aalto
+    name: Henrik Aalto
+    title: General Counsel
+    department: legal
+    bio: Leads legal and IP, including customer contracts and patent filings.
+    themes: [customer contracts, penalty clauses, patents, GZ-2 patent]
+    work:
+      - { period: 2019–today, text: General Counsel. Negotiated the Kestrel framework contract and filed the GZ-2 patent. }
+      - { period: 2011–2019, text: Commercial lawyer at an industrial law firm. }
+    notes:
+      - title: Change notification clauses
+        text: Most aerospace framework contracts require written notice before any change to materials, suppliers or processes. Breaking that clause usually triggers penalties even when the product still meets specification.
+
+  - slug: noah-fischer
+    name: Noah Fischer
+    title: External auditor (contractor)
+    department: company_wide
+    bio: External quality system auditor. Reviews audit trails and document control.
+    themes: [quality system audits, document control]
+    work:
+      - { period: 2024–today, text: External auditor for Northvale Materials, contracted for the annual quality system audit. }
+    notes:
+      - title: Audit scope
+        text: The annual audit covers document control, training records and the corrective action process. Product data stays with the departments and is not part of the audit sample.

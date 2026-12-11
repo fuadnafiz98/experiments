@@ -225,6 +225,8 @@ export function SourceCard({ source, onOpen }: { source: Source; onOpen?: (s: So
 /* Passages are raw document text; drop Markdown heading and emphasis marks so the preview reads as prose. */
 function plainExcerpt(text: string) {
   return text
+    .replace(/^[ \t]*\|?([ \t]*:?-{3,}:?[ \t]*\|)+[ \t]*:?-*:?[ \t]*$/gm, "")
+    .replace(/^[ \t]*\|(.*)\|[ \t]*$/gm, (_, row: string) => row.split("|").map((c) => c.trim()).filter(Boolean).join(" · ") + ".")
     .replace(/^#{1,6}\s+/gm, "")
     .replace(/\*\*|__/g, "")
     .replace(/^\s*[-*]\s+/gm, "")

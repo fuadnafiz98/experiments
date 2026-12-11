@@ -9,6 +9,7 @@ import { useLocation } from "@/lib/router"
 import { AccessPage } from "@/pages/access"
 import { AskPage } from "@/pages/ask"
 import { ComparePage } from "@/pages/compare"
+import { ExpertsPage } from "@/pages/experts"
 import { GraphPage } from "@/pages/graph"
 import { HomePage } from "@/pages/home"
 import { OntologyPage } from "@/pages/ontology"
@@ -19,6 +20,7 @@ import { TimelinePage } from "@/pages/timeline"
 const pages: Record<string, React.ComponentType> = {
   "/": HomePage,
   "/ask": AskPage,
+  "/experts": ExpertsPage,
   "/compare": ComparePage,
   "/graph": GraphPage,
   "/timeline": TimelinePage,

@@ -295,3 +295,112 @@ export function roleLabel(role: string) {
   const text = words.join(" ")
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
+
+/* Ask the experts: a person's own index ("mind") and the three company-wide indexes that pick whose minds to search. */
+export type LastSearch = { ms: number; cold: boolean; at: number } | null
+export type MindInfo = {
+  slug: string
+  name: string
+  title: string
+  department: string
+  table: string
+  rows: number
+  documents: number
+  datasets: string[]
+  bytes: number
+  state: "cold" | "warm" | "pinned"
+  last: LastSearch
+}
+export type MetaIndex = { key: string; label: string; fusion: string; table?: string; rows?: number; bytes?: number; state: string; last: LastSearch }
+export type MindStats = {
+  ready: boolean
+  uri: string
+  embedding_model: string
+  built: number | null
+  cache_capacity: number
+  minds: MindInfo[]
+  meta: MetaIndex[]
+  histogram: { range: string; min: number; max: number; count: number }[]
+  warm: number
+  median_documents: number
+  bytes: number
+  skipped_directory_docs: string[]
+}
+type Percentiles = { p50: number; p95: number; p99: number; n: number }
+export type ScaleReport = {
+  ran_at: string
+  machine: string
+  lancedb: string
+  dims: number
+  minds: number
+  documents: number
+  median_documents: number
+  largest_mind: number
+  histogram: { range: string; count: number }[]
+  meta_rows: number
+  build_seconds: number
+  create_ms: Percentiles
+  bytes_total: number
+  bytes_small_mind_median: number
+  bytes_meta: number
+  meta_hybrid_ms: Percentiles
+  mind_cold_ms: Percentiles
+  mind_warm_ms: Percentiles
+  fanout8_ms: Percentiles
+  note: string
+}
+export type LegHit = { mind: string; name: string; rank: number; title: string; doc: string; dataset: string; kind: string; text: string }
+export type Leg = { key: string; label: string; fusion: string; ms: number; cold: boolean; hits: LegHit[] }
+export type Candidate = {
+  mind: string
+  name: string
+  title: string
+  department: string
+  documents: number
+  score: number
+  ranks: Record<string, number>
+  position: number
+  chosen: boolean
+}
+export type MindPassage = { text: string; title: string; doc: string; dataset: string; kind: string; score: number }
+export type FanOut = {
+  mind: string
+  name: string
+  title: string
+  department: string
+  documents: number
+  ms: number
+  cold: boolean
+  passages: MindPassage[]
+  withheld: { dataset: string; count: number }[]
+}
+export type ExpertPassage = MindPassage & { n: number; mind: string; name: string; fused: number }
+export type ExpertResult = {
+  question: string
+  legs: Leg[]
+  candidates: Candidate[]
+  fanout: FanOut[]
+  passages: ExpertPassage[]
+  answer: string
+  timings: Record<string, number>
+  readable: string[]
+}
+
+/* 1,116,534 → "1.1 MB". */
+export function bytes(n: number) {
+  if (n < 1024) return `${n} B`
+  const units = ["KB", "MB", "GB", "TB"]
+  let v = n / 1024
+  let i = 0
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024
+    i++
+  }
+  return `${v.toLocaleString(undefined, { maximumFractionDigits: v < 10 ? 1 : 0 })} ${units[i]}`
+}
+
+/* 12.345 → "12 ms", 0.42 → "0.4 ms", 1834 → "1.8 s". */
+export function ms(n: number) {
+  if (n >= 1000) return `${(n / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} s`
+  return `${n.toLocaleString(undefined, { maximumFractionDigits: n < 10 ? 1 : 0 })} ms`
+}

@@ -10,6 +10,7 @@ import {
   SearchIcon,
   UsersIcon,
   FrameIcon,
+  UserIcon,
 } from "@workspace/ui/components/icons"
 import { Logo } from "@workspace/ui/components/logo"
 import {
@@ -32,6 +33,7 @@ import { Link, useLocation } from "@/lib/router"
 const icons: Record<string, React.ReactNode> = {
   "/": <HouseIcon />,
   "/ask": <BotIcon />,
+  "/experts": <UserIcon />,
   "/compare": <FrameIcon />,
   "/graph": <LayersIcon />,
   "/timeline": <HistoryIcon />,

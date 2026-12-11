@@ -52,8 +52,18 @@ class Settings:
     allow_cypher: bool = _bool("ALLOW_CYPHER_QUERY", True)
     agent_max_steps: int = int(os.environ.get("AGENT_MAX_STEPS", "4"))
     web_dist: Path = ROOT / "apps" / "web" / "dist"
+    root: Path = ROOT
+    # Ask the experts: one LanceDB table per person. A folder by default; an s3:// URI
+    # (S3, MinIO, R2) keeps the minds on object storage instead.
+    minds_uri_env: str = os.environ.get("MINDS_URI", "")
+    minds_cache_size: int = int(os.environ.get("MINDS_CACHE_SIZE", "64"))
+    minds_embedding_model: str = os.environ.get("MINDS_EMBEDDING_MODEL", os.environ.get("EMBEDDING_MODEL", "nomic-embed-text:latest"))
     admin_email: str = "brain-admin@northvale.example"
     extra: dict = field(default_factory=dict)
+
+    @property
+    def minds_uri(self) -> str:
+        return self.minds_uri_env or str(self.data_dir / "minds")
 
     @property
     def openai_base_url(self) -> str:

@@ -121,3 +121,36 @@ def test_graph_connects_departments(client):
     assert not g["errors"]
     assert g["shared_entities"] > 0
     assert len(g["datasets"]) == len(ACCESS["datasets"])
+
+
+def test_experts_find_people_and_respect_access(client):
+    stats = client.get("/api/minds").json()
+    assert stats["ready"] and len(stats["minds"]) >= 10
+    assert all(m["state"] == "cold" for m in stats["minds"]) or stats["warm"] < len(stats["minds"])
+    assert {m["state"] for m in stats["meta"]} == {"pinned"}
+
+    question = "Who knows why the NV-7A plate had porosity, and what fixed it?"
+    jonas = client.post("/api/minds/search", headers={"x-person": "jonas.brandt"}, json={"question": question}).json()
+    readable = set(jonas["readable"])
+    assert len(jonas["legs"]) == 3 and jonas["fanout"]
+    # Every passage Jonas gets is from a department he can read; the rest are only counted.
+    assert all(p["dataset"] in readable for f in jonas["fanout"] for p in f["passages"])
+    assert all(p["dataset"] in readable for p in jonas["passages"])
+    assert all(w["dataset"] not in readable for f in jonas["fanout"] for w in f["withheld"])
+    assert any(f["withheld"] for f in jonas["fanout"])
+
+    sofia = client.post("/api/minds/search", headers={"x-person": "sofia.marchetti"}, json={"question": question}).json()
+    assert "yusuf-karim" in [c["mind"] for c in sofia["candidates"] if c["chosen"]]
+    assert not any(f["withheld"] for f in sofia["fanout"])
+
+
+def test_deleting_a_mind_needs_the_person_or_an_executive(client):
+    assert client.delete("/api/minds/marco-ruiz", headers={"x-person": "jonas.brandt"}).status_code == 403
+    r = client.delete("/api/minds/marco-ruiz", headers={"x-person": "sofia.marchetti"}).json()
+    assert r["index_rows_removed"] > 0
+    stats = client.get("/api/minds").json()
+    assert "marco-ruiz" not in [m["slug"] for m in stats["minds"]]
+    # His own note must be gone from disk too, including older table versions.
+    note = b"Pores on the fracture surface point to the melt"
+    store = Path(os.environ["BRAIN_DATA_DIR"]) / "minds"
+    assert not [p for p in store.rglob("*") if p.is_file() and note in p.read_bytes()]

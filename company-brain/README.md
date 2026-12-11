@@ -4,7 +4,7 @@ A company brain that runs on your machine. Documents from a fictional materials 
 
 ![The home page with system status, the pipeline and guided tours](../docs/screenshots/company-brain-home.png)
 
-Demo videos recorded from the running app: [setup](docs/demo/1-setup.mp4), [permissions](docs/demo/2-permissions.mp4), [exploring the graph, timeline, search lab, ontology and uploads](docs/demo/3-explore.mp4) [the worst-case data set](docs/demo/4-worst-case.mp4) and [a full review of every page in light and dark mode](docs/demo/5-full-review.mp4). They use the offline stand-in model described under Tests, so the answer text is rough.
+Demo videos recorded from the running app: [setup](docs/demo/1-setup.mp4), [permissions](docs/demo/2-permissions.mp4), [exploring the graph, timeline, search lab, ontology and uploads](docs/demo/3-explore.mp4), [the worst-case data set](docs/demo/4-worst-case.mp4), [a full review of every page in light and dark mode](docs/demo/5-full-review.mp4) and [Ask the experts](docs/demo/6-ask-the-experts.mp4). They use the offline stand-in model described under Tests, so the answer text is rough.
 
 ## What you can try
 
@@ -12,6 +12,7 @@ Demo videos recorded from the running app: [setup](docs/demo/1-setup.mp4), [perm
 | --- | --- |
 | Home | Model and storage status, one-click setup of the sample company, guided tours |
 | Ask the brain | An agent on Ollama with three tools (knowledge graph, timeline, read document). Live steps, cited sources, departments it could not search, 1–5 ratings stored as cognee feedback, and memory consolidation with `cognee.improve` |
+| Ask the experts | Finds the people who know, then searches what each of them knows: three company-wide indexes in parallel, fused people ranking, parallel search of each person's own index, final rerank and answer. A second tab shows every index, what is loaded, deletion of one person's data, and the scale test |
 | Compare access | One question asked as two people side by side |
 | Knowledge graph | Entities from every department you can read, and the entities shared between departments |
 | Timeline | Graphiti facts with the dates they were true, including facts later documents closed |
@@ -69,6 +70,30 @@ Settings go in `backend/.env` (all optional):
 | `ALLOW_CYPHER_QUERY` | `true`: enables the Cypher search types in the search lab |
 
 To load your own company, replace `corpus/` (one folder per dataset) and `corpus/access.yaml`, or add folders from the Sources page.
+
+## Ask the experts
+
+This page follows the search design Delphi describes in turbopuffer's case study: millions of tiny per-person indexes that sit idle until asked, next to a few large indexes that are always in use. Here it is built with LanceDB and Ollama only.
+
+- **One index per person.** [`corpus/minds.yaml`](corpus/minds.yaml) lists 15 people with a bio, themes, work history and a few notes. Each person gets their own LanceDB table with their notes and every passage from a document that names them. Documents that name almost everyone (the org chart, the overview) are left out. A table is only files on disk, so an idle person costs about 12 KB and no memory. A table is opened when someone asks that person and closed again when the cache needs room.
+- **Three company-wide indexes, always loaded.** *Content and themes*, *people and bios* and *work history*. A question searches all three in parallel with hybrid search inside LanceDB (vector plus full-text). Each uses its own fusion: reciprocal rank fusion for content and work history, and a 70% keyword blend for people, because names match on words. The people the three lists point to are merged with reciprocal rank fusion.
+- **Fan-out and rerank.** The best-matching people's own indexes are searched in parallel with the same query vector. All passages are then reranked together by meaning, shared words and how well the person matched, and the local model answers with citations.
+- **Embeddings inside the store.** A LanceDB embedding function calls Ollama, so tables embed text on write and the question is embedded once per search.
+- **Permissions.** Every search is filtered to the departments the asking person can read. Passages held back are counted by department name only. A person's notes belong to their department.
+- **Deleting a person.** One action removes their table and every row about them in the company-wide indexes, then rewrites the files and removes old table versions, so the text is gone from disk. Only the person or an executive can do it, and it is audited.
+
+Settings: `MINDS_URI` (a folder by default; an `s3://` URI keeps the indexes on S3, MinIO or R2), `MINDS_CACHE_SIZE` (how many personal indexes stay loaded, 64 by default) and `MINDS_EMBEDDING_MODEL` (defaults to `EMBEDDING_MODEL`; Delphi uses `bge-m3`, which is on Ollama: `ollama pull bge-m3`, then rebuild the expert index).
+
+**Scale test.** [`devtools/mind_scale_test.py`](backend/devtools/mind_scale_test.py) builds 10,000 personal indexes with a long tail of sizes (median 4 documents, largest 4,888; 408,344 in all) next to a 200,000-row company-wide index, and measures them. It uses random vectors, so it measures storage and speed, not answer quality. Results on this container's local disk ([`docs/minds-scale.json`](docs/minds-scale.json)):
+
+| | Median | 95th percentile |
+| --- | --- | --- |
+| Company-wide index, 200,000 rows, hybrid search with a department filter | 23 ms | 30 ms |
+| Personal index, first search, opened from disk | 10 ms | 15 ms |
+| Personal index, next search | 7.7 ms | 11 ms |
+| Eight personal indexes in parallel, each opened from disk | 66 ms | 75 ms |
+
+A small personal index takes 12 KB on disk and 7.7 ms to create. Run it with `uv run python devtools/mind_scale_test.py --minds 10000 --out .brain/minds-scale.json`; the page reads the result from there.
 
 ## Tests
 
