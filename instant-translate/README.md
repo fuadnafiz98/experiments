@@ -17,14 +17,23 @@ This is not Chrome's own "Translate this page" feature, which sends pages to Goo
 
 ## How it works
 
-- **On screen first.** Text that is visible when translation starts goes out at once in small batches over up to six parallel requests, so the whole screen fills in together. The rest of the page follows nearest to the viewport first, in batches that grow from 12 to 50 segments. Scrolling moves text that comes into view to the front.
+- **On screen first.** The browser's `IntersectionObserver` reports where text is, for all of it at once, so dense pages are never measured element by element. Text on screen goes out at once: with Claude, in small batches over up to twenty parallel requests, so the whole screen fills in together. The rest follows by distance from the screen, in batches that grow from 12 to 50 segments. Text that scrolls into view, or a menu that opens, moves to the front.
+- **Instant draft (Claude).** Where Chrome's on-device translator is available, every paragraph shows its translation within moments, and Claude's context-aware translation replaces it as it streams in. If Claude fails for some text, the draft stays. **Show Chrome's translation first** in Settings turns this off.
+- **Chrome's translator, tuned.** Calls go through one queue, so text on screen is never stuck behind the rest of the page. Short lines are sent together, one per line, and one at a time only when the translator doesn't keep them apart. Its translations are saved too, so a site's repeated text is instant on the next page.
 - **Streaming.** Claude answers one segment per line. Each finished line is written into the page while the rest of the response is still streaming, and long plain paragraphs fill in word by word.
 - **Context (Claude).** Each request includes the page title, address and description, and neighbouring segments go together, so terms fit the page (a tax form, a rental listing, a bank). You can add your own instructions in Settings.
 - **Text that appears later.** A `MutationObserver` picks up new and changed text, including in shadow DOM and frames, plus tooltip attributes (`title`, `placeholder`, `aria-label`, `alt`, and the `data-*` attributes Bootstrap and Tippy use). Menus and dialogs that open on screen take the quick lane. Content added off screen, such as infinite scroll, joins the ordered queue. Text the page keeps rewriting, such as clocks, is left alone after a few changes.
 - **Instant repeats.** Text already translated on the page is applied before the browser paints, so repeated menus never flash in the original language. When a page opens it loads that site's recent short translations, so menus and tooltips from earlier visits appear immediately too. Hidden content such as closed menus is translated after the visible text, so it's often ready before it opens.
 - **Cache.** Translations are saved in IndexedDB by target language, your instructions and source text. Short text such as "Konto" is also keyed by site, because its meaning depends on the site. Lines whose placeholders don't match the source are asked for again and never cached.
 - **Resilient.** Rate limits and network errors pause requests, lower parallelism and send the text again. Streams that stall for 20 seconds are retried. The connection to the API is opened while the page is being read.
-- **Safe for web apps.** The extension changes only the values of existing text nodes and attributes, and moves inline elements among their own siblings when word order changes. It never creates or removes page elements, so links keep their event listeners and React or Vue pages keep working. **Show original** puts everything back.
+- **Safe for web apps.** Many page translators break shops and web apps: they wrap text in new elements that React no longer finds, or change text before React has taken over the server-rendered page, which makes React throw the page away. This extension:
+  - changes only the values of existing text nodes and attributes, and never creates, removes or re-parents an element;
+  - waits to write until React or Vue has taken over a server-rendered page (`page-probe.js` checks from the page's own world), translating in the meantime so everything appears at once;
+  - keeps numbers the page updates in place (`Warenkorb (3 Artikel)`, countdowns, prices) in their own text nodes, so a changed count lands inside the translated sentence;
+  - never changes what a form sends: options keep submitting their original text, named buttons keep their values, and form controls are never reordered;
+  - turns down empty answers instead of blanking text, and drops a translation if the page changed the text meanwhile.
+
+  Inline elements may move among their own siblings when word order changes. **Show original** puts back exactly what the page shows now, including text the page changed while it was translated.
 
 ## Install
 
@@ -65,7 +74,17 @@ npm test           # unit tests for the page reader and the stream parser
 npm run build && npm run test:e2e -w @instant-translate/extension
 ```
 
-The end-to-end test loads `dist/` in Chromium and translates a German test page with a mocked Claude API. It opens a menu, loads 120 more items, and checks that the original is restored. It also checks that the default translator either works or asks for the language pack download. It needs Playwright with Chromium installed globally. Set `SCREENSHOTS=<dir>` to save screenshots. `node --import tsx apps/extension/e2e/record-demo.ts demo.mp4` records a demo video with simulated Claude answers. `node apps/extension/scripts/icons.mjs` redraws the toolbar icons.
+### Tests
+
+| Layer | Command | What it checks |
+| --- | --- | --- |
+| Unit | `npm test` | Page reader, writer and stream parser, plus [tear](https://github.com/anomalyco/tear) property tests: for any generated page and any translation, good or broken (reordered, missing, unknown or unbalanced placeholders, empty), elements stay under their parents, numbers and form values never change, and **Show original** gives back the exact HTML; any split of the stream gives the same lines. |
+| Model | `npm run test:tear` | A tear model test: the page (rewriting text, updating numbers, adding and removing blocks, changing tooltips) and the extension (reading, drafts, streamed lines, translations, giving up, **Show original**) take turns in random orders. A twin page gets only the page's changes, and the translated page must match it after every step. Runs as 500 runs of 30 steps; it has passed 2,000 runs of 60 steps on six seeds. |
+| Browser | `npm run test:e2e` | Chromium with the built extension: the German test page, and a dense server-rendered React shop used like a shopper would (cart, filters, sorting, menus, load more, the newsletter form, restore), with each translator. A control translator that wraps text in `<font>` elements breaks the same page, and the previous version of this extension fails it with React's hydration error. |
+| Browser model | `npm run test:tear:browser` | tear drives the same shop in Chromium in random orders while translation is turned on and off, checking after every step that the cart, filter, sort, counters and form are right and the page is fully in one language. |
+| Speed | `npm run bench -- dist [other-dist]` | First text, first screen and whole page on a dense article (1,800 text blocks) and the shop, with stand-ins timed like the real translators. |
+
+Browser tests need Playwright with Chromium installed globally (`NODE_PATH=$(npm root -g)`), and tear model tests need [Bun](https://bun.sh). The end-to-end test loads `dist/` in Chromium and translates a German test page with a mocked Claude API. It opens a menu, loads 120 more items, and checks that the original is restored. It also checks that the default translator either works or asks for the language pack download. It needs Playwright with Chromium installed globally. Set `SCREENSHOTS=<dir>` to save screenshots. `node --import tsx apps/extension/e2e/record-demo.ts demo.mp4` records a demo video with simulated Claude answers. `node apps/extension/scripts/icons.mjs` redraws the toolbar icons.
 
 | Path | Responsibility |
 | --- | --- |
