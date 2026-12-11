@@ -62,9 +62,8 @@
   // Text of the item's own row, without nested children or screen-reader text.
   function itemLabel(item) {
     const row =
-      [...item.children].find((c) => c.getAttribute("role") !== "group" && c.tagName !== "UL") || item;
-    const textEl =
-      row.querySelector('[class*="item-content-text"], .ActionList-item-label, [data-filterable-item-text]') || row;
+      [...item.children].find((c) => c.getAttribute("role") !== "group" && c.tagName !== "UL" && !c.hidden) || item;
+    const textEl = row.querySelector('[class*="item-content-text"], .ActionList-item-label') || row;
     let text = "";
     const walker = document.createTreeWalker(textEl, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -84,6 +83,12 @@
     const files = new Map();
     for (const item of tree.querySelectorAll('[role="treeitem"]')) {
       if (isFolder(item)) continue;
+      // The classic page keeps the full path in a hidden filter span.
+      const fullPath = item.querySelector(":scope > [data-filterable-item-text]")?.textContent.trim();
+      if (fullPath) {
+        files.set(fullPath, item);
+        continue;
+      }
       const parts = [itemLabel(item)];
       for (let el = item.parentElement; el && el !== tree; el = el.parentElement) {
         if (el.getAttribute("role") === "treeitem") parts.unshift(itemLabel(el));
@@ -134,9 +139,24 @@
     } else if (digests.has(path)) {
       location.hash = `diff-${digests.get(path)}`;
     }
-    const el = digests.has(path) && diffContainer(digests.get(path));
-    if (el && !item) el.scrollIntoView({ block: "start" });
+    scrollToDiff(path);
     render();
+  }
+
+  // GitHub skips scrolling while its tree is hidden, and it may still be
+  // loading the diff, so wait for the diff to appear and finish the jump.
+  let scrollTimer = null;
+  function scrollToDiff(path, deadline = performance.now() + 4000) {
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(() => {
+      const target = digests.has(path) && diffContainer(digests.get(path));
+      if (!target) {
+        if (performance.now() < deadline) scrollToDiff(path, deadline);
+        return;
+      }
+      const top = target.getBoundingClientRect().top;
+      if (top < 0 || top > window.innerHeight / 3) target.scrollIntoView({ block: "start", behavior: "instant" });
+    }, 150);
   }
 
   // ---------- panel ----------

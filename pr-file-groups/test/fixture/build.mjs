@@ -19,7 +19,7 @@ export const PATHS = [
 
 const digest = (p) => createHash("sha256").update(p).digest("hex");
 
-function tree(paths) {
+function tree(paths, classic) {
   const root = { dirs: new Map(), files: [] };
   for (const p of paths) {
     const parts = p.split("/");
@@ -38,17 +38,22 @@ function tree(paths) {
         name += "/" + cn;
         c = cc;
       }
-      html += `<li role="treeitem" aria-expanded="true"><div class="PRIVATE_TreeView-item-content"><svg aria-hidden="true"></svg><span class="PRIVATE_TreeView-item-content-text"><span>${name}</span></span></div><ul role="group">${render(c)}</ul></li>`;
+      html += classic
+        ? `<li class="ActionList-item" role="treeitem" data-tree-entry-type="directory"><button class="ActionList-content" aria-expanded="true"><span class="ActionList-item-label">${name}</span></button><ul class="ActionList--subGroup" role="group">${render(c)}</ul></li>`
+        : `<li role="treeitem" aria-expanded="true"><div class="PRIVATE_TreeView-item-content"><svg aria-hidden="true"></svg><span class="PRIVATE_TreeView-item-content-text"><span>${name}</span></span></div><ul role="group">${render(c)}</ul></li>`;
     }
     for (const [name, p] of n.files) {
-      html += `<li role="treeitem" data-path="${p}"><div class="PRIVATE_TreeView-item-content"><span class="PRIVATE_TreeView-item-content-text"><span>${name}</span></span><span class="sr-only">modified</span></div></li>`;
+      html += classic
+        ? `<li class="ActionList-item" role="treeitem" data-tree-entry-type="file" data-path="${p}"><span data-filterable-item-text hidden>${p}</span><a class="ActionList-content" href="#diff-${digest(p)}"><span class="ActionList-item-label">${name}</span></a></li>`
+        : `<li role="treeitem" data-path="${p}"><div class="PRIVATE_TreeView-item-content"><span class="PRIVATE_TreeView-item-content-text"><span>${name}</span></span><span class="sr-only">modified</span></div></li>`;
     }
     return html;
   };
   return `<ul role="tree" aria-label="File tree">${render(root)}</ul>`;
 }
 
-export function page() {
+// classic: the server-rendered page GitHub serves when logged out.
+export function page({ classic = false } = {}) {
   const diffs = PATHS.map(
     (p) => `<div id="diff-${digest(p)}" class="Diff-module__file" style="border:1px solid #d1d9e0;border-radius:6px;margin:0 0 16px">
       <div style="padding:8px 16px;background:#f6f8fa;font:12px monospace">${p}</div>
@@ -64,7 +69,7 @@ export function page() {
   .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0) }
 </style></head><body>
 <aside><input placeholder="Filter files…" aria-label="Filter files" style="width:100%;margin-bottom:8px;padding:4px 8px;box-sizing:border-box">
-<nav aria-label="File tree"><div>${tree(PATHS)}</div></nav></aside>
+<nav aria-label="File tree"><div>${tree(PATHS, classic)}</div></nav></aside>
 <main>${diffs}</main>
 <script>
   for (const li of document.querySelectorAll('li[data-path]')) li.addEventListener('click', async () => {

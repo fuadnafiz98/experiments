@@ -8,7 +8,7 @@ A Chrome extension for reviewing GitHub pull requests. On the **Files changed** 
 - **Docs**: Markdown and reStructuredText files, `docs/`, `README`, `CHANGELOG`, `LICENSE`
 - **Generated**: lock files, `dist/`, `__generated__/`, protobuf output, snapshots, migration versions
 
-![The grouped panel next to a pull request's diffs](../docs/screenshots/pr-file-groups.png)
+![The grouped panel on a cli/cli pull request, with a test file open](../docs/screenshots/pr-file-groups.png)
 
 ## What it does
 
@@ -38,11 +38,11 @@ GitHub renders this page with React, so the extension does not change GitHub's e
 - finds each diff at `#diff-<sha256(path)>`, the anchor GitHub uses for file links,
 - adds its own panel just before the tree, and syncs again when the page changes (including in-app navigation between pull requests).
 
-If GitHub changes the tree markup, check `findTree` and `itemLabel` in [`src/content.js`](src/content.js) first.
+It has been checked on real public pull requests (for example [cli/cli#15235](https://github.com/cli/cli/pull/15235/files)) as GitHub serves them to signed-out visitors. Signed-in accounts may get GitHub's newer React page, which uses the same `role="tree"` and `#diff-` anchors but hasn't been checked yet. If GitHub changes the tree markup, check `findTree` and `itemLabel` in [`src/content.js`](src/content.js) first.
 
 ## Tests
 
 ```bash
 npm test              # path rules
-npm run test:browser  # loads the extension into a mock Files changed page in Chromium (needs Playwright)
+npm run test:browser  # loads the extension into mock Files changed pages (React and classic markup) in Chromium (needs Playwright)
 ```

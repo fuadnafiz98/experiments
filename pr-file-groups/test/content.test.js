@@ -11,6 +11,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
 const root = new URL("../", import.meta.url);
 
+const LAYOUT = process.env.LAYOUT || "react";
 let server, browser, page, base;
 
 before(async () => {
@@ -20,7 +21,7 @@ before(async () => {
       return res.end(await readFile(new URL("." + req.url, root)));
     }
     res.setHeader("content-type", "text/html");
-    res.end(fixturePage().replace("</head>", '<link rel="stylesheet" href="/src/content.css"></head>')
+    res.end(fixturePage({ classic: LAYOUT === "classic" }).replace("</head>", '<link rel="stylesheet" href="/src/content.css"></head>')
       .replace("</body>", '<script src="/src/classify.js"></script><script src="/src/content.js"></script></body>'));
   });
   await new Promise((r) => server.listen(0, r));
@@ -52,6 +53,7 @@ test("hides GitHub's tree in grouped view", async () => {
 
 test("clicking a file clicks GitHub's tree item", async () => {
   await page.click('#prfg-panel .prfg-file[title$="test_chat_api.py"]');
+  await page.waitForTimeout(50);
   assert.equal(await page.evaluate(() => window.lastClicked), "apps/matgpt-backend/tests/test_chat_api.py");
   assert.equal(await page.getAttribute('#prfg-panel .prfg-file[title$="test_chat_api.py"]', "aria-current"), "true");
 });
