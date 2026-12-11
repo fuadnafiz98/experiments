@@ -16,7 +16,28 @@ import { LANGUAGES, languageName } from "../shared/languages"
 import type { RuntimeMessage, TabCommand, TabState } from "../shared/messages"
 import { getApiKey, hostOf } from "../shared/settings"
 
-type PageStatus = TabState | { status: "loading" } | { status: "unavailable" }
+type PageStatus = TabState | { status: "loading" } | { status: "unavailable" } | { status: "downloading"; percent: number }
+
+/**
+ * Downloads Chrome's on-device language pack for the page. Chrome only starts a download after a
+ * click, so this runs in the popup's click handler before the page is asked to translate.
+ */
+async function prepareChromeTranslator(tabId: number, target: string, onProgress: (percent: number) => void) {
+  if (typeof Translator === "undefined") return
+  const source = (await chrome.tabs
+    .sendMessage(tabId, { type: "getLanguage" } satisfies TabCommand, { frameId: 0 })
+    .catch(() => "")) as string
+  if (!source || source === target) return
+  const availability = await Translator.availability({ sourceLanguage: source, targetLanguage: target }).catch(() => "unavailable")
+  if (availability !== "downloadable" && availability !== "downloading") return
+  onProgress(0)
+  const translator = await Translator.create({
+    sourceLanguage: source,
+    targetLanguage: target,
+    monitor: (monitor) => monitor.addEventListener("downloadprogress", (event) => onProgress(Math.round(event.loaded * 100))),
+  }).catch(() => null)
+  translator?.destroy()
+}
 
 async function activeTab(): Promise<chrome.tabs.Tab | undefined> {
   // popup.html?tab=<id> shows the popup for a given tab; the end-to-end tests open it that way.
@@ -70,7 +91,10 @@ function Popup() {
     (settings.autoTranslate === "foreign" && !settings.neverTranslate.includes(host))
 
   async function toggle() {
-    if (tab?.id === undefined) return
+    if (tab?.id === undefined || !settings) return
+    if (!active && settings.engine === "chrome") {
+      await prepareChromeTranslator(tab.id, settings.targetLanguage, (percent) => setPage({ status: "downloading", percent }))
+    }
     // Every frame of the tab follows the command; the top frame reports progress.
     await chrome.tabs.sendMessage(tab.id, { type: active ? "restore" : "translate" } satisfies TabCommand).catch(() => undefined)
     const state = await sendCommand(tab.id, { type: "getState" })
@@ -101,7 +125,7 @@ function Popup() {
         </Tooltip>
       </header>
 
-      {!hasKey && (
+      {settings.engine === "claude" && !hasKey && (
         <Alert>
           <CircleAlertIcon />
           <AlertTitle>Add your Claude API key</AlertTitle>
@@ -135,7 +159,12 @@ function Popup() {
       <Button
         size="lg"
         variant={active ? "secondary" : "default"}
-        disabled={page.status === "unavailable" || page.status === "loading" || !hasKey}
+        disabled={
+          page.status === "unavailable" ||
+          page.status === "loading" ||
+          page.status === "downloading" ||
+          (settings.engine === "claude" && !hasKey)
+        }
         onClick={() => void toggle()}
       >
         {active ? "Show original" : "Translate page"}
@@ -147,7 +176,7 @@ function Popup() {
             <FieldLabel htmlFor="always">Translate this site automatically</FieldLabel>
             <FieldDescription className="truncate">{host}</FieldDescription>
           </FieldContent>
-          <Switch id="always" checked={automatic} disabled={!hasKey} onCheckedChange={(checked) => void setAutomatic(checked)} />
+          <Switch id="always" checked={automatic} onCheckedChange={(checked) => void setAutomatic(checked)} />
         </Field>
       )}
 
@@ -167,6 +196,16 @@ function PageStatusView({ page, target }: { page: PageStatus; target: string }) 
   switch (page.status) {
     case "loading":
       return null
+    case "downloading":
+      return (
+        <Progress value={page.percent} aria-label="Language pack download">
+          <ProgressLabel className="flex items-center gap-1.5">
+            <Spinner className="size-3.5" />
+            Downloading Chrome's language pack
+          </ProgressLabel>
+          <ProgressValue />
+        </Progress>
+      )
     case "unavailable":
       return <p className="text-sm text-muted-foreground">This page can't be translated. Reload the tab if it was open before the extension was installed.</p>
     case "idle":
@@ -194,7 +233,7 @@ function PageStatusView({ page, target }: { page: PageStatus; target: string }) 
             </Progress>
           ) : (
             <p className="text-sm text-muted-foreground">
-              Translated into {target}. New text on the page is translated as it appears.
+              Translated into {target} {page.engine === "chrome" ? "on this computer" : "with Claude"}. New text on the page is translated as it appears.
             </p>
           )}
           {page.warning && (

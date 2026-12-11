@@ -1,12 +1,25 @@
 # Instant Translate
 
-A Chrome extension that translates web pages with Claude. It starts with the part of the page on screen and streams each paragraph into place as soon as it's ready. Menus, dialogs, tooltips, placeholders and other text that appears later are translated as they show up.
+A Chrome extension that translates web pages instantly, with Chrome's free on-device translator or with Claude. It starts with the part of the page on screen and streams each paragraph into place as soon as it's ready. Menus, dialogs, tooltips, placeholders and other text that appears later are translated as they show up.
+
+## Translators
+
+| | Chrome's built-in translator (default) | Claude |
+| --- | --- | --- |
+| Cost | Free | Billed per use to your Claude Console account |
+| Setup | None. Chrome downloads a language pack the first time you translate a language. | API key in Settings |
+| Speed | Runs on your computer, no network round trip | Streams from the API; the first words arrive in about a second |
+| Context | Each paragraph on its own | Reads the page title, address and neighbouring text, so forms, letters and official pages read naturally |
+| Privacy | Page text never leaves your computer | Page text is sent to the Claude API |
+| Requirements | Chrome 138 or later on Windows, macOS, Linux or ChromeOS | Any Chrome 121 or later |
+
+This is not Chrome's own "Translate this page" feature, which sends pages to Google's servers. If Chrome's translator doesn't support a language pair and a Claude key is set, the extension uses Claude for that page.
 
 ## How it works
 
 - **On screen first.** Text that is visible when translation starts goes out at once in small batches over up to six parallel requests, so the whole screen fills in together. The rest of the page follows nearest to the viewport first, in batches that grow from 12 to 50 segments. Scrolling moves text that comes into view to the front.
 - **Streaming.** Claude answers one segment per line. Each finished line is written into the page while the rest of the response is still streaming, and long plain paragraphs fill in word by word.
-- **Context.** Each request includes the page title, address and description, and neighbouring segments go together, so terms fit the page (a tax form, a rental listing, a bank). You can add your own instructions in Settings.
+- **Context (Claude).** Each request includes the page title, address and description, and neighbouring segments go together, so terms fit the page (a tax form, a rental listing, a bank). You can add your own instructions in Settings.
 - **Text that appears later.** A `MutationObserver` picks up new and changed text, including in shadow DOM and frames, plus tooltip attributes (`title`, `placeholder`, `aria-label`, `alt`, and the `data-*` attributes Bootstrap and Tippy use). Menus and dialogs that open on screen take the quick lane. Content added off screen, such as infinite scroll, joins the ordered queue. Text the page keeps rewriting, such as clocks, is left alone after a few changes.
 - **Instant repeats.** Text already translated on the page is applied before the browser paints, so repeated menus never flash in the original language. When a page opens it loads that site's recent short translations, so menus and tooltips from earlier visits appear immediately too. Hidden content such as closed menus is translated after the visible text, so it's often ready before it opens.
 - **Cache.** Translations are saved in IndexedDB by target language, your instructions and source text. Short text such as "Konto" is also keyed by site, because its meaning depends on the site. Lines whose placeholders don't match the source are asked for again and never cached.
@@ -25,11 +38,11 @@ npm run build
 
 1. Open `chrome://extensions` and turn on **Developer mode**.
 2. Select **Load unpacked** and choose `instant-translate/apps/extension/dist`.
-3. The settings page opens. Paste a Claude API key from the [Claude Console](https://platform.claude.com/settings/keys). Usage is billed to that Console account.
+3. Open a page in another language, open the toolbar popup and select **Translate page**. The first time, Chrome downloads its language pack. Later, <kbd>Alt</kbd>+<kbd>T</kbd> translates or restores a page.
 
-Open the toolbar popup and select **Translate page**, or press <kbd>Alt</kbd>+<kbd>T</kbd>. Turn on **Translate this site automatically** for sites you visit often. To translate every page that isn't in your language, choose **Every page that isn't in English** in Settings.
+To use Claude, open Settings, choose **Claude** and paste an API key from the [Claude Console](https://platform.claude.com/settings/keys). Usage is billed to that Console account. Turn on **Translate this site automatically** for sites you visit often. To translate every page that isn't in your language, choose **Every page that isn't in English** in Settings.
 
-## Models and speed
+## Claude models and speed
 
 | Model | Use it for |
 | --- | --- |
@@ -52,7 +65,7 @@ npm test           # unit tests for the page reader and the stream parser
 npm run build && npm run test:e2e -w @instant-translate/extension
 ```
 
-The end-to-end test loads `dist/` in Chromium and translates a German test page with a mocked Claude API. It opens a menu, loads 120 more items, and checks that the original is restored. It needs Playwright with Chromium installed globally. Set `SCREENSHOTS=<dir>` to save screenshots. `node apps/extension/scripts/icons.mjs` redraws the toolbar icons.
+The end-to-end test loads `dist/` in Chromium and translates a German test page with a mocked Claude API. It opens a menu, loads 120 more items, and checks that the original is restored. It also checks that the default translator either works or asks for the language pack download. It needs Playwright with Chromium installed globally. Set `SCREENSHOTS=<dir>` to save screenshots. `node --import tsx apps/extension/e2e/record-demo.ts demo.mp4` records a demo video with simulated Claude answers. `node apps/extension/scripts/icons.mjs` redraws the toolbar icons.
 
 | Path | Responsibility |
 | --- | --- |

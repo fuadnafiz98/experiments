@@ -40,10 +40,12 @@ export type PortResponse =
   /** Translations saved for this site, so text seen before can be applied without a request. */
   | { type: "preloaded"; entries: [string, string][] }
 
+export type EngineInUse = "chrome" | "claude"
+
 export type TabState =
   | { status: "idle" }
-  | { status: "translating"; done: number; total: number; warning?: string }
-  | { status: "translated"; done: number; total: number; warning?: string }
+  | { status: "translating"; done: number; total: number; engine: EngineInUse; warning?: string }
+  | { status: "translated"; done: number; total: number; engine: EngineInUse; warning?: string }
   | { status: "error"; message: string }
 
 /** Popup or background -> content script (chrome.tabs.sendMessage). */
@@ -52,6 +54,8 @@ export type TabCommand =
   | { type: "restore" }
   | { type: "toggle" }
   | { type: "getState" }
+  /** The page's language, so the popup can download Chrome's language pack after a click. */
+  | { type: "getLanguage" }
 
 /** Content script -> background (chrome.runtime.sendMessage). */
 export type RuntimeMessage =

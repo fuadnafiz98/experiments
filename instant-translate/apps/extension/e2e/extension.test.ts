@@ -11,64 +11,13 @@ import { createServer, type Server } from "node:http"
 import { readFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
-import type { BrowserContext, Page, Route, Worker } from "playwright"
+import type { BrowserContext, Page, Worker } from "playwright"
+import { mockClaude, requests } from "./mock-claude"
 
 const { chromium } = createRequire(import.meta.url)("playwright") as typeof import("playwright")
 
 const root = resolve(import.meta.dirname, "..")
 const screenshots = process.env.SCREENSHOTS
-
-const DICTIONARY: Record<string, string> = {
-  "Startseite": "Home",
-  "Alle Dienstleistungen anzeigen": "Show all services",
-  "Dienstleistungen": "Services",
-  "Kontakt": "Contact",
-  "Wohnsitz anmelden": "Register your address",
-  "Wenn Sie in eine Wohnung einziehen, müssen Sie sich innerhalb von <g1>zwei Wochen</g1> beim <g2>Bürgeramt</g2> anmelden.":
-    "When you move into a flat, you must register at the <g2>Bürgeramt</g2> (citizens' office) within <g1>two weeks</g1>.",
-  "Bringen Sie Ihren Ausweis und die Wohnungsgeberbestätigung mit.":
-    "Bring your ID and the landlord's confirmation (Wohnungsgeberbestätigung).",
-  "Dienstleistung suchen": "Search services",
-  "Weitere Optionen": "More options",
-  "Mehr anzeigen": "Show more",
-  "Termin vereinbaren": "Book an appointment",
-  "Formular herunterladen": "Download the form",
-  "Häufige Fragen": "Frequently asked questions",
-  "Die Anmeldung ist kostenlos.": "Registration is free.",
-}
-
-const requests: string[][] = []
-
-/** Answers a Messages API request with a server-sent event stream, one translated line at a time. */
-async function mockClaude(route: Route): Promise<void> {
-  // The extension warms the connection with a HEAD request.
-  if (route.request().method() !== "POST") return route.fulfill({ status: 200 })
-  const body = JSON.parse(route.request().postData() ?? "{}") as { messages: { content: string }[] }
-  const prompt = body.messages[0]?.content ?? ""
-  const lines = prompt.split("\n").filter((line) => line.startsWith("⟦"))
-  requests.push(lines)
-  const output = lines
-    .map((line) => {
-      const [, index, text] = /^⟦(\d+)(?:\|[^⟧]*)?⟧ (.*)$/.exec(line) ?? []
-      return `⟦${index}⟧ ${DICTIONARY[text ?? ""] ?? `[EN] ${text}`}`
-    })
-    .join("\n")
-
-  const events: [string, unknown][] = [
-    ["message_start", { type: "message_start", message: { id: "msg_test", type: "message", role: "assistant", model: "claude-opus-5-5", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 0 } } }],
-    ["content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }],
-    // Split mid-line so the client has to join partial lines.
-    ...output.match(/[\s\S]{1,17}/g)!.map((chunk): [string, unknown] => ["content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: chunk } }]),
-    ["content_block_stop", { type: "content_block_stop", index: 0 }],
-    ["message_delta", { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 50 } }],
-    ["message_stop", { type: "message_stop" }],
-  ]
-  await route.fulfill({
-    status: 200,
-    headers: { "content-type": "text/event-stream", "access-control-allow-origin": "*" },
-    body: events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join(""),
-  })
-}
 
 let server: Server
 let pageUrl: string
@@ -96,7 +45,7 @@ before(async () => {
   for (const page of context.pages()) if (page.url().includes("options.html")) await page.close()
   await worker.evaluate(async () => {
     await chrome.storage.local.set({ apiKey: "sk-ant-test" })
-    await chrome.storage.sync.set({ alwaysTranslate: ["localhost"] })
+    await chrome.storage.sync.set({ engine: "claude", alwaysTranslate: ["localhost"] })
   })
 })
 
@@ -165,12 +114,42 @@ test("a burst of new content goes through the ordered lane in bounded batches", 
   await page.getByText("Registration is free.").waitFor()
   const before = requests.length
   await page.locator("#load-more").click()
-  await page.getByText("[EN] Eintrag Nummer 120").waitFor()
-  await page.getByText("[EN] Eintrag Nummer 1", { exact: true }).waitFor()
+  await page.getByText("Entry number 120").waitFor()
+  await page.getByText("Entry number 1", { exact: true }).waitFor()
   const burst = requests.slice(before)
   assert.ok(burst.length >= 3, `spread over several requests (${burst.length})`)
   assert.ok(burst.every((lines) => lines.length <= 50), "no batch is larger than the normal limit")
   assert.ok(burst[0]!.some((line) => line.includes("Eintrag Nummer 1")), "the nearest items go first")
+  await page.close()
+})
+
+test("the default engine is Chrome's on-device translator, with a clear message where it's missing", async (t) => {
+  await worker.evaluate(async () => {
+    await chrome.storage.local.set({ apiKey: "" })
+    await chrome.storage.sync.set({ engine: "chrome", alwaysTranslate: [] })
+  })
+  const page = await context.newPage()
+  t.after(() =>
+    worker.evaluate(async () => {
+      await chrome.storage.local.set({ apiKey: "sk-ant-test" })
+      await chrome.storage.sync.set({ engine: "claude", alwaysTranslate: ["localhost"] })
+    }),
+  )
+  await page.goto(pageUrl)
+  const hasTranslator = await page.evaluate(() => "Translator" in self)
+  const before = requests.length
+  const state = await worker.evaluate(
+    (id) => chrome.tabs.sendMessage(id, { type: "translate" }, { frameId: 0 }),
+    await tabIdOf(page),
+  )
+  if (hasTranslator) {
+    // Translates, or asks for the click that lets Chrome download its language pack.
+    if (state.status === "error") assert.match(state.message, /download its German language pack/)
+  } else {
+    assert.equal(state.status, "error")
+    assert.match(state.message, /Chrome's built-in translator can't translate German into English/)
+  }
+  assert.equal(requests.length, before, "no Claude requests without a key")
   await page.close()
 })
 

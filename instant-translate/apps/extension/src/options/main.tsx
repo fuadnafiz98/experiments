@@ -23,7 +23,22 @@ import { mount } from "../pages/root"
 import { useSettings } from "../pages/use-settings"
 import { LANGUAGES, languageName } from "../shared/languages"
 import type { RuntimeMessage } from "../shared/messages"
-import { getApiKey, MODELS, setApiKey, type AutoTranslate, type ModelId } from "../shared/settings"
+import { getApiKey, MODELS, setApiKey, type AutoTranslate, type Engine, type ModelId } from "../shared/settings"
+
+const ENGINES: { id: Engine; name: string; description: string }[] = [
+  {
+    id: "chrome",
+    name: "Chrome's built-in translator",
+    description:
+      "Free and instant. Runs on this computer, so pages never leave it. Translates each paragraph on its own. Needs Chrome 138 or later on a desktop computer.",
+  },
+  {
+    id: "claude",
+    name: "Claude",
+    description:
+      "Reads the whole page for context, so forms, letters and official pages read naturally. Needs an API key; billed per use.",
+  },
+]
 
 function Options() {
   const [settings, updateSettings] = useSettings()
@@ -69,11 +84,33 @@ function Options() {
       <header className="flex flex-col gap-1">
         <h1 className="text-2xl font-semibold tracking-tight text-title">Instant Translate settings</h1>
         <p className="text-base text-muted-foreground sm:text-sm">
-          Pages are translated by Claude, starting with the part on screen. Changes save automatically unless a field has its own button.
+          Pages are translated starting with the part on screen. Changes save automatically unless a field has its own
+          button.
         </p>
       </header>
 
       <FieldGroup>
+        <FieldSet>
+          <FieldLegend variant="label">Translator</FieldLegend>
+          <RadioGroup
+            name="engine"
+            value={settings.engine}
+            onValueChange={(value) => void updateSettings({ engine: value as Engine })}
+          >
+            {ENGINES.map((engine) => (
+              <FieldLabel key={engine.id} htmlFor={`engine-${engine.id}`} className="bg-background">
+                <Field orientation="horizontal">
+                  <FieldContent>
+                    <FieldTitle>{engine.name}</FieldTitle>
+                    <FieldDescription>{engine.description}</FieldDescription>
+                  </FieldContent>
+                  <RadioGroupItem value={engine.id} id={`engine-${engine.id}`} />
+                </Field>
+              </FieldLabel>
+            ))}
+          </RadioGroup>
+        </FieldSet>
+
         <Field>
           <FieldLabel htmlFor="api-key">Claude API key</FieldLabel>
           <div className="flex gap-2">
@@ -93,10 +130,18 @@ function Options() {
           </div>
           <FieldDescription>
             Create a key in the{" "}
-            <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noreferrer" className="underline underline-offset-4">
+            <a
+              href="https://platform.claude.com/settings/keys"
+              target="_blank"
+              rel="noreferrer"
+              className="underline underline-offset-4"
+            >
               Claude Console
             </a>
-            . It's stored in this browser profile only and sent only to the Claude API. Usage is billed to your Console account.
+            . It's stored in this browser profile only and sent only to the Claude API. Usage is billed to your Console
+            account.
+            {settings.engine === "chrome" &&
+              " With Chrome's translator selected, Claude is used only for languages Chrome can't translate."}
           </FieldDescription>
         </Field>
 
@@ -120,56 +165,62 @@ function Options() {
           </NativeSelect>
         </Field>
 
-        <FieldSet>
-          <FieldLegend variant="label">Model</FieldLegend>
-          <RadioGroup
-            name="model"
-            value={settings.model}
-            onValueChange={(value) => void updateSettings({ model: value as ModelId })}
-          >
-            {MODELS.map((model) => (
-              <FieldLabel key={model.id} htmlFor={`model-${model.id}`} className="bg-background">
-                <Field orientation="horizontal">
-                  <FieldContent>
-                    <FieldTitle>{model.name}</FieldTitle>
-                    <FieldDescription>{model.description}</FieldDescription>
-                  </FieldContent>
-                  <RadioGroupItem value={model.id} id={`model-${model.id}`} />
-                </Field>
-              </FieldLabel>
-            ))}
-          </RadioGroup>
-        </FieldSet>
+        {settings.engine === "claude" && (
+          <>
+            <FieldSet>
+              <FieldLegend variant="label">Model</FieldLegend>
+              <RadioGroup
+                name="model"
+                value={settings.model}
+                onValueChange={(value) => void updateSettings({ model: value as ModelId })}
+              >
+                {MODELS.map((model) => (
+                  <FieldLabel key={model.id} htmlFor={`model-${model.id}`} className="bg-background">
+                    <Field orientation="horizontal">
+                      <FieldContent>
+                        <FieldTitle>{model.name}</FieldTitle>
+                        <FieldDescription>{model.description}</FieldDescription>
+                      </FieldContent>
+                      <RadioGroupItem value={model.id} id={`model-${model.id}`} />
+                    </Field>
+                  </FieldLabel>
+                ))}
+              </RadioGroup>
+            </FieldSet>
 
-        <Field orientation="horizontal" data-disabled={settings.model !== "claude-opus-5-5" || undefined}>
-          <FieldContent>
-            <FieldLabel htmlFor="fast-mode">Fast output</FieldLabel>
-            <FieldDescription>
-              Claude Opus 5.5 writes up to 2.5 times faster at double the price. Falls back to standard speed when its rate limit is reached.
-            </FieldDescription>
-          </FieldContent>
-          <Switch
-            id="fast-mode"
-            checked={settings.fastMode && settings.model === "claude-opus-5-5"}
-            disabled={settings.model !== "claude-opus-5-5"}
-            onCheckedChange={(checked) => void updateSettings({ fastMode: checked })}
-          />
-        </Field>
+            <Field orientation="horizontal" data-disabled={settings.model !== "claude-opus-5-5" || undefined}>
+              <FieldContent>
+                <FieldLabel htmlFor="fast-mode">Fast output</FieldLabel>
+                <FieldDescription>
+                  Claude Opus 5.5 writes up to 2.5 times faster at double the price. Falls back to standard speed when
+                  its rate limit is reached.
+                </FieldDescription>
+              </FieldContent>
+              <Switch
+                id="fast-mode"
+                checked={settings.fastMode && settings.model === "claude-opus-5-5"}
+                disabled={settings.model !== "claude-opus-5-5"}
+                onCheckedChange={(checked) => void updateSettings({ fastMode: checked })}
+              />
+            </Field>
 
-        <Field orientation="horizontal" data-disabled={settings.model === "claude-haiku-5-5" || undefined}>
-          <FieldContent>
-            <FieldLabel htmlFor="quick-model">Quick model for what's on screen</FieldLabel>
-            <FieldDescription>
-              Text on screen when translation starts, and menus, dialogs and tooltips as they open, use Claude Haiku 5.5. It starts answering sooner; the rest of the page uses the model above.
-            </FieldDescription>
-          </FieldContent>
-          <Switch
-            id="quick-model"
-            checked={settings.quickModel || settings.model === "claude-haiku-5-5"}
-            disabled={settings.model === "claude-haiku-5-5"}
-            onCheckedChange={(checked) => void updateSettings({ quickModel: checked })}
-          />
-        </Field>
+            <Field orientation="horizontal" data-disabled={settings.model === "claude-haiku-5-5" || undefined}>
+              <FieldContent>
+                <FieldLabel htmlFor="quick-model">Quick model for what's on screen</FieldLabel>
+                <FieldDescription>
+                  Text on screen when translation starts, and menus, dialogs and tooltips as they open, use Claude Haiku
+                  5.5. It starts answering sooner; the rest of the page uses the model above.
+                </FieldDescription>
+              </FieldContent>
+              <Switch
+                id="quick-model"
+                checked={settings.quickModel || settings.model === "claude-haiku-5-5"}
+                disabled={settings.model === "claude-haiku-5-5"}
+                onCheckedChange={(checked) => void updateSettings({ quickModel: checked })}
+              />
+            </Field>
+          </>
+        )}
 
         <FieldSeparator />
 
@@ -183,7 +234,11 @@ function Options() {
             {(
               [
                 ["sites", "Only sites I choose", "Turn on “Translate this site automatically” in the toolbar popup."],
-                ["foreign", `Every page that isn't in ${languageName(settings.targetLanguage)}`, "Uses your API key on every such page you open."],
+                [
+                  "foreign",
+                  `Every page that isn't in ${languageName(settings.targetLanguage)}`,
+                  "Uses your API key on every such page you open.",
+                ],
               ] as const
             ).map(([value, title, description]) => (
               <Field key={value} orientation="horizontal">
@@ -215,33 +270,37 @@ function Options() {
 
         <FieldSeparator />
 
-        <Field>
-          <FieldLabel htmlFor="instructions">Instructions for the translator</FieldLabel>
-          <Textarea
-            id="instructions"
-            rows={4}
-            placeholder="For example: I live in Germany. After official terms such as Anmeldung or Bürgeramt, add the German word in brackets."
-            value={instructionsValue}
-            onChange={(event) => setInstructions(event.target.value)}
-          />
-          <FieldDescription>Saving clears saved translations so pages pick up the new instructions.</FieldDescription>
-          <div>
-            <Button
-              variant="secondary"
-              disabled={instructionsValue.trim() === settings.customInstructions}
-              onClick={() => void saveInstructions()}
-            >
-              Save instructions
-            </Button>
-          </div>
-        </Field>
+        {settings.engine === "claude" && (
+          <Field>
+            <FieldLabel htmlFor="instructions">Instructions for the translator</FieldLabel>
+            <Textarea
+              id="instructions"
+              rows={4}
+              placeholder="For example: I live in Germany. After official terms such as Anmeldung or Bürgeramt, add the German word in brackets."
+              value={instructionsValue}
+              onChange={(event) => setInstructions(event.target.value)}
+            />
+            <FieldDescription>Saving clears saved translations so pages pick up the new instructions.</FieldDescription>
+            <div>
+              <Button
+                variant="secondary"
+                disabled={instructionsValue.trim() === settings.customInstructions}
+                onClick={() => void saveInstructions()}
+              >
+                Save instructions
+              </Button>
+            </div>
+          </Field>
+        )}
 
         <FieldSeparator />
 
         <Field orientation="horizontal">
           <FieldContent>
             <FieldTitle>Saved translations</FieldTitle>
-            <FieldDescription>Text translated before appears instantly. Clear this to translate everything again.</FieldDescription>
+            <FieldDescription>
+              Text translated before appears instantly. Clear this to translate everything again.
+            </FieldDescription>
           </FieldContent>
           <Button variant="outline" onClick={() => void clearCache()}>
             Clear

@@ -1,7 +1,16 @@
+import { chromeTranslatorAvailability, detectWithChrome, translateWithChrome } from "./chrome-translator"
 import { DomTranslator, TRANSLATED_ATTRIBUTES, type Unit } from "./dom"
-import type { PageContext, PortRequest, PortResponse, RuntimeMessage, TabCommand, TabState } from "../shared/messages"
-import { primaryTag } from "../shared/languages"
-import { getSettings, hostOf } from "../shared/settings"
+import type {
+  EngineInUse,
+  PageContext,
+  PortRequest,
+  PortResponse,
+  RuntimeMessage,
+  TabCommand,
+  TabState,
+} from "../shared/messages"
+import { languageName, primaryTag } from "../shared/languages"
+import { getApiKey, getSettings, hostOf } from "../shared/settings"
 
 /**
  * Two lanes:
@@ -41,6 +50,11 @@ class PageTranslation {
   private observer: MutationObserver | null = null
   private port: chrome.runtime.Port | null = null
   private active = false
+  private starting = false
+  private engine: EngineInUse = "claude"
+  private source = ""
+  private target = ""
+  private readonly localControllers = new Set<AbortController>()
   private readonly queues: Record<Lane, Unit[]> = { quick: [], normal: [] }
   private readonly inflight: Record<Lane, number> = { quick: 0, normal: 0 }
   private readonly batches = new Map<number, Batch>()
@@ -72,17 +86,35 @@ class PageTranslation {
   state(): TabState {
     if (this.error) return { status: "error", message: this.error }
     if (!this.active) return { status: "idle" }
-    const progress = { done: this.done, total: this.total, ...(this.warning ? { warning: this.warning } : {}) }
+    const progress = {
+      done: this.done,
+      total: this.total,
+      engine: this.engine,
+      ...(this.warning ? { warning: this.warning } : {}),
+    }
     if (this.done < this.total) return { status: "translating", ...progress }
     return { status: "translated", ...progress }
   }
 
-  start(): void {
-    if (this.active) return
-    this.active = true
+  async start(): Promise<void> {
+    if (this.active || this.starting) return
+    this.starting = true
     this.error = null
     this.warning = undefined
+    try {
+      const choice = await this.chooseEngine()
+      if (typeof choice !== "string") {
+        this.error = choice.error
+        this.reportState()
+        return
+      }
+      this.engine = choice
+    } finally {
+      this.starting = false
+    }
+    this.active = true
     // Open the connection first so the service worker starts up while the page is being read.
+    // With Chrome's translator it still serves translations saved for this site.
     this.send({ type: "preload", host: hostOf(topUrl()) })
     this.observer = new MutationObserver((records) => this.onMutations(records))
     this.observe(document)
@@ -92,9 +124,35 @@ class PageTranslation {
     this.reportState()
   }
 
+  /** Chrome's on-device translator when it supports the language pair, otherwise Claude if a key is set. */
+  private async chooseEngine(): Promise<EngineInUse | { error: string }> {
+    const [settings, apiKey] = await Promise.all([getSettings(), getApiKey()])
+    this.target = settings.targetLanguage
+    if (settings.engine === "claude") {
+      return apiKey ? "claude" : { error: "Add your Claude API key in Settings to translate with Claude." }
+    }
+    this.source = await detectLanguage()
+    const target = languageName(settings.targetLanguage)
+    if (this.source === settings.targetLanguage) {
+      return apiKey ? "claude" : { error: `This page says it's already in ${target}.` }
+    }
+    const availability = await chromeTranslatorAvailability(this.source, settings.targetLanguage)
+    if (availability === "available") return "chrome"
+    if (apiKey) return "claude"
+    const source = this.source ? languageName(this.source) : "this page's language"
+    if (availability === "downloadable" || availability === "downloading") {
+      return { error: `Chrome needs to download its ${source} language pack. Select Translate page in the toolbar popup.` }
+    }
+    return {
+      error: `Chrome's built-in translator can't translate ${source} into ${target} here (it needs Chrome 138 or later on a desktop computer). Add a Claude API key in Settings to use Claude instead.`,
+    }
+  }
+
   stop(): void {
     if (!this.active && !this.error) return
     this.active = false
+    for (const controller of this.localControllers) controller.abort()
+    this.localControllers.clear()
     this.observer?.disconnect()
     this.observer = null
     window.removeEventListener("scroll", this.onScroll, { capture: true })
@@ -308,6 +366,10 @@ class PageTranslation {
   }
 
   private sendBatch(batchId: number, units: Unit[], retry: boolean): void {
+    if (this.engine === "chrome") {
+      void this.translateLocally(batchId, units)
+      return
+    }
     const batch = this.batches.get(batchId)
     this.send({
       type: "translate",
@@ -317,6 +379,28 @@ class PageTranslation {
       segments: units.map((u) => ({ id: u.id, text: u.source, ...(u.hint ? { hint: u.hint } : {}) })),
       context: pageContext(),
     })
+  }
+
+  /** Runs a batch through Chrome's on-device translator, reporting like the Claude stream does. */
+  private async translateLocally(batchId: number, units: Unit[]): Promise<void> {
+    const controller = new AbortController()
+    this.localControllers.add(controller)
+    try {
+      await translateWithChrome(
+        units.map((u) => ({ id: u.id, text: u.source })),
+        this.source,
+        this.target,
+        controller.signal,
+        (segment, text) => this.onResponse({ type: "segment", batchId, id: segment.id, text, cached: false }),
+      )
+      if (!controller.signal.aborted) this.onResponse({ type: "done", batchId })
+    } catch (error) {
+      if (controller.signal.aborted) return
+      const message = `Chrome's translator failed: ${error instanceof Error ? error.message : String(error)}`
+      this.onResponse({ type: "error", batchId, message, fatal: false, retryable: false })
+    } finally {
+      this.localControllers.delete(controller)
+    }
   }
 
   private connect(): chrome.runtime.Port {
@@ -532,6 +616,8 @@ async function detectLanguage(): Promise<string> {
   if (declared) return declared
   const sample = (document.body?.innerText ?? "").slice(0, 3000)
   if (!sample.trim()) return ""
+  const onDevice = primaryTag(await detectWithChrome(sample))
+  if (onDevice) return onDevice
   const result = await chrome.i18n.detectLanguage(sample).catch(() => null)
   const best = result?.languages.sort((a, b) => b.percentage - a.percentage)[0]
   return best && result?.isReliable ? primaryTag(best.language) : ""
@@ -556,16 +642,21 @@ async function shouldTranslateAutomatically(): Promise<boolean> {
 const page = new PageTranslation()
 
 chrome.runtime.onMessage.addListener((command: TabCommand, _sender, sendResponse) => {
-  if (command.type === "translate" && !isTinyFrame()) page.start()
+  if (command.type === "getLanguage") {
+    void detectLanguage().then(sendResponse)
+    return true
+  }
+  let starting: Promise<void> = Promise.resolve()
+  if (command.type === "translate" && !isTinyFrame()) starting = page.start()
   else if (command.type === "restore") page.stop()
   else if (command.type === "toggle") {
     if (page.isActive) page.stop()
-    else if (!isTinyFrame()) page.start()
+    else if (!isTinyFrame()) starting = page.start()
   }
-  sendResponse(page.state())
-  return false
+  void starting.then(() => sendResponse(page.state()))
+  return true
 })
 
 void shouldTranslateAutomatically().then((yes) => {
-  if (yes) page.start()
+  if (yes) void page.start()
 })

@@ -1,7 +1,10 @@
 export type ModelId = "claude-opus-5-5" | "claude-sonnet-5-5" | "claude-haiku-5-5"
 export type AutoTranslate = "sites" | "foreign"
+/** "chrome": Chrome's free on-device translator. "claude": context-aware translation with an API key. */
+export type Engine = "chrome" | "claude"
 
 export interface Settings {
+  engine: Engine
   targetLanguage: string
   model: ModelId
   /** Opus 5.5 only: faster output at a higher price. */
@@ -16,6 +19,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  engine: "chrome",
   targetLanguage: "en",
   model: "claude-opus-5-5",
   fastMode: false,

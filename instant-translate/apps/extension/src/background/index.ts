@@ -16,10 +16,6 @@ chrome.storage.onChanged.addListener(() => {
   config = null
 })
 
-chrome.runtime.onInstalled.addListener(async ({ reason }) => {
-  if (reason === "install" && !(await getApiKey())) await chrome.runtime.openOptionsPage()
-})
-
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== "translate") return
   warmConnection()

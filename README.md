@@ -18,7 +18,7 @@ Run Microsoft’s Freehand harness against a small Python project. Watch its Bas
 
 ## [Instant Translate](instant-translate/)
 
-A Chrome extension that translates pages with Claude, starting with the part on screen and streaming each paragraph in as it's ready. Menus, dialogs and tooltips are translated as they appear, and links and formatting keep working.
+A Chrome extension that translates pages instantly, with Chrome's free on-device translator or with Claude for context-aware wording. It starts with the part on screen and streams each paragraph in as it's ready. Menus, dialogs and tooltips are translated as they appear, and links and formatting keep working.
 
 ![A German test page translated into English, including a menu that opened after translation](docs/screenshots/instant-translate-page.png)
 
