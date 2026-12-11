@@ -10,10 +10,16 @@
   --prfg-fg: var(--fgColor-default, var(--color-fg-default, #1f2328));
   --prfg-muted: var(--fgColor-muted, var(--color-fg-muted, #59636e));
   --prfg-border: var(--borderColor-default, var(--color-border-default, #d1d9e0));
-  --prfg-hover: var(--bgColor-neutral-muted, var(--color-neutral-subtle, #818b981f));
-  --prfg-active: var(--bgColor-accent-muted, var(--color-accent-subtle, #ddf4ff));
+  --prfg-surface: var(--bgColor-default, var(--color-canvas-default, #ffffff));
+  --prfg-header: var(--bgColor-neutral-muted, var(--color-neutral-muted, #818b981f));
+  --prfg-hover: var(--bgColor-neutral-muted, var(--color-neutral-subtle, #818b9814));
+  --prfg-success: var(--fgColor-success, var(--color-success-fg, #1a7f37));
+  --prfg-danger: var(--fgColor-danger, var(--color-danger-fg, #d1242f));
+  --prfg-attention: var(--fgColor-attention, var(--color-attention-fg, #9a6700));
   --prfg-accent: var(--fgColor-accent, var(--color-accent-fg, #0969da));
+  --prfg-shadow: var(--shadow-resting-small, 0 1px 1px 0 #1f23280a, 0 1px 2px 0 #1f232808);
   --prfg-radius: var(--borderRadius-medium, 6px);
+  --prfg-indent: 16px;
 
   color: var(--prfg-fg);
   font-size: 14px;
@@ -26,132 +32,155 @@
   color: inherit;
   background: none;
   border: 0;
+  margin: 0;
   cursor: pointer;
+  text-align: left;
 }
 
-.prfg-toolbar {
+/* ---------- groups ---------- */
+
+.prfg-group + .prfg-group {
+  margin-top: 16px;
+}
+
+.prfg-group-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 4px 8px;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 9px 0 0;
+  border-radius: var(--prfg-radius);
+  background: var(--prfg-header);
 }
 
-.prfg-title {
-  font-weight: 600;
-}
-
-#prfg-panel .prfg-link {
-  color: var(--prfg-accent);
-  font-size: 12px;
-  padding: 0;
-}
-
-#prfg-panel .prfg-link:hover {
-  text-decoration: underline;
-}
-
-.prfg-chips {
+#prfg-panel .prfg-group-toggle {
+  flex: 1;
+  min-width: 0;
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 4px 8px 8px;
-  border-bottom: 1px solid var(--prfg-border);
-  margin-bottom: 4px;
-}
-
-#prfg-panel .prfg-chip {
-  display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  line-height: 18px;
-  padding: 1px 8px;
-  border: 1px solid var(--prfg-border);
-  border-radius: 999px;
-  color: var(--prfg-muted);
+  gap: 6px;
+  align-self: stretch;
+  padding: 0 0 0 6px;
 }
 
-#prfg-panel .prfg-chip[aria-pressed="true"] {
-  color: var(--prfg-fg);
-  background: var(--prfg-active);
-  border-color: transparent;
-}
-
-#prfg-panel .prfg-chip[aria-pressed="false"] .prfg-count {
-  text-decoration: line-through;
-}
-
-#prfg-panel .prfg-chip:disabled {
+#prfg-panel .prfg-group-toggle:disabled {
   cursor: default;
-  opacity: 0.5;
+}
+
+.prfg-group-label {
+  font-weight: 600;
 }
 
 .prfg-count {
   color: var(--prfg-muted);
-  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
-.prfg-group + .prfg-group {
-  margin-top: 4px;
-}
-
-#prfg-panel .prfg-group-header {
-  display: flex;
+#prfg-panel .prfg-eye {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  width: 100%;
-  padding: 6px 8px;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
   border-radius: var(--prfg-radius);
-  text-align: left;
+  color: var(--prfg-muted);
+  opacity: 0;
 }
 
-.prfg-group-label {
-  flex: 1;
-  font-weight: 600;
+#prfg-panel .prfg-group-header:hover .prfg-eye,
+#prfg-panel .prfg-eye:focus-visible,
+#prfg-panel .prfg-eye[aria-pressed="true"] {
+  opacity: 1;
 }
+
+#prfg-panel .prfg-eye:hover {
+  color: var(--prfg-fg);
+  background: var(--prfg-hover);
+}
+
+.prfg-group[data-hidden] .prfg-group-label,
+.prfg-group[data-hidden] .prfg-count {
+  color: var(--prfg-muted);
+  font-weight: 400;
+}
+
+.prfg-rows {
+  padding-top: 4px;
+}
+
+/* ---------- rows ---------- */
 
 #prfg-panel .prfg-row {
   display: flex;
   align-items: center;
   gap: 6px;
   width: 100%;
-  min-height: 28px;
-  padding: 2px 8px 2px calc(8px + var(--depth, 0) * 16px + 16px);
+  min-height: 32px;
+  padding: 0 8px 0 calc(8px + (var(--depth, 0) + 1) * var(--prfg-indent));
+  border: 1px solid transparent;
   border-radius: var(--prfg-radius);
-  text-align: left;
-  position: relative;
 }
 
-#prfg-panel .prfg-dir {
-  padding-left: calc(8px + var(--depth, 0) * 16px);
-  color: var(--prfg-muted);
-}
-
-#prfg-panel .prfg-row:hover,
-#prfg-panel .prfg-group-header:hover {
+#prfg-panel .prfg-row:hover {
   background: var(--prfg-hover);
 }
 
-#prfg-panel .prfg-file[aria-current="true"] {
-  background: var(--prfg-active);
+#prfg-panel .prfg-dir {
+  color: var(--prfg-muted);
 }
 
-#prfg-panel .prfg-file[aria-current="true"]::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 6px;
-  bottom: 6px;
-  width: 4px;
-  border-radius: 2px;
-  background: var(--prfg-accent);
+#prfg-panel .prfg-file[aria-current="true"] {
+  background: var(--prfg-surface);
+  border-color: var(--prfg-border);
+  box-shadow: var(--prfg-shadow);
+}
+
+.prfg-icon {
+  flex: none;
+  display: inline-flex;
+  width: 16px;
+  color: var(--prfg-muted);
 }
 
 .prfg-name {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.prfg-file[data-status="added"] .prfg-name {
+  color: var(--prfg-success);
+}
+
+.prfg-file[data-status="modified"] .prfg-name {
+  color: var(--prfg-attention);
+}
+
+.prfg-file[data-status="removed"] .prfg-name {
+  color: var(--prfg-danger);
+  text-decoration: line-through;
+}
+
+.prfg-file[data-status="renamed"] .prfg-name {
+  color: var(--prfg-accent);
+}
+
+.prfg-stats {
+  flex: none;
+  display: inline-flex;
+  gap: 6px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.prfg-add {
+  color: var(--prfg-success);
+}
+
+.prfg-del {
+  color: var(--prfg-danger);
 }
 
 .prfg-chevron {
@@ -169,13 +198,32 @@
   height: 6px;
   border-right: 1.5px solid currentColor;
   border-bottom: 1.5px solid currentColor;
-  transform: rotate(-45deg);
+  transform: translateX(-1px) rotate(-45deg);
   transition: transform 0.1s;
   color: var(--prfg-muted);
 }
 
 [aria-expanded="true"] > .prfg-chevron::before {
-  transform: rotate(45deg);
+  transform: translateY(-1px) rotate(45deg);
+}
+
+/* ---------- footer ---------- */
+
+#prfg-panel .prfg-view-link {
+  display: block;
+  margin: 12px 0 0;
+  padding: 0 8px;
+  color: var(--prfg-muted);
+  font-size: 12px;
+}
+
+#prfg-panel[data-view="tree"] .prfg-view-link {
+  margin: 0 0 8px;
+}
+
+#prfg-panel .prfg-view-link:hover {
+  color: var(--prfg-accent);
+  text-decoration: underline;
 }
 
 .prfg-empty {

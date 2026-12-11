@@ -19,6 +19,12 @@ export const PATHS = [
 
 const digest = (p) => createHash("sha256").update(p).digest("hex");
 
+const STATUSES = ["modified", "added", "removed", "renamed"];
+export const statusOf = (p) => STATUSES[PATHS.indexOf(p) % STATUSES.length];
+export const countsOf = (p) => ({ additions: (PATHS.indexOf(p) + 1) * 3, deletions: PATHS.indexOf(p) % 3 });
+const fileIcon = '<svg aria-label="File" class="octicon octicon-file" width="16" height="16" viewBox="0 0 16 16"><rect x="3" y="1" width="10" height="14" rx="2" fill="currentColor"/></svg>';
+const statusIcon = (p) => `<svg title="${statusOf(p)}" class="octicon octicon-diff-${statusOf(p)}" width="16" height="16"></svg>`;
+
 function tree(paths, classic) {
   const root = { dirs: new Map(), files: [] };
   for (const p of paths) {
@@ -44,8 +50,8 @@ function tree(paths, classic) {
     }
     for (const [name, p] of n.files) {
       html += classic
-        ? `<li class="ActionList-item" role="treeitem" data-tree-entry-type="file" data-path="${p}"><span data-filterable-item-text hidden>${p}</span><a class="ActionList-content" href="#diff-${digest(p)}"><span class="ActionList-item-label">${name}</span></a></li>`
-        : `<li role="treeitem" data-path="${p}"><div class="PRIVATE_TreeView-item-content"><span class="PRIVATE_TreeView-item-content-text"><span>${name}</span></span><span class="sr-only">modified</span></div></li>`;
+        ? `<li class="ActionList-item" role="treeitem" data-tree-entry-type="file" data-path="${p}"><span data-filterable-item-text hidden>${p}</span><a class="ActionList-content" href="#diff-${digest(p)}"><span class="ActionList-item-visual ActionList-item-visual--leading">${fileIcon}</span><span class="ActionList-item-label">${name}</span><span class="ActionList-item-visual--trailing">${statusIcon(p)}</span></a></li>`
+        : `<li role="treeitem" data-path="${p}"><div class="PRIVATE_TreeView-item-content"><span class="PRIVATE_TreeView-item-content-text"><span>${name}</span></span><span class="sr-only">${statusOf(p)}</span><span class="leadingVisual">${fileIcon}</span>${statusIcon(p)}</div></li>`;
     }
     return html;
   };
@@ -56,7 +62,7 @@ function tree(paths, classic) {
 export function page({ classic = false } = {}) {
   const diffs = PATHS.map(
     (p) => `<div id="diff-${digest(p)}" class="Diff-module__file" style="border:1px solid #d1d9e0;border-radius:6px;margin:0 0 16px">
-      <div style="padding:8px 16px;background:#f6f8fa;font:12px monospace">${p}</div>
+      <div class="file-header" style="padding:8px 16px;background:#f6f8fa;font:12px monospace"><span class="sr-only">${countsOf(p).additions + countsOf(p).deletions} changes: ${countsOf(p).additions} additions &amp; ${countsOf(p).deletions} deletions</span>${p}</div>
       <pre style="margin:0;padding:16px;height:260px">+ changes in ${p}</pre></div>`,
   ).join("");
   return `<!doctype html><html data-color-mode="light"><head><meta charset="utf-8"><title>PR</title>

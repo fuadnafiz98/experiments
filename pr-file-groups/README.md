@@ -12,12 +12,15 @@ A Chrome extension for reviewing GitHub pull requests. On the **Files changed** 
 
 ## What it does
 
-- Each group keeps the folder structure, with single-child folders merged the way GitHub shows them.
-- The chips at the top turn a group off. That hides its files in the panel **and** its diffs on the page, so you can review only implementation files first.
+- Each group shows its file count and total added and deleted lines. Inside a group, files keep their folders, and long merged folder names are shortened to `a… / b… / last-folder`.
+- File names are colored by change type: green for added, amber for modified, red for removed, blue for renamed. Each file shows its own `+`/`−` line counts.
+- Hover over a group header and click the eye to hide that group's diffs on the page, for example to review implementation before tests. Click it again to bring them back.
 - Clicking a file jumps to its diff through GitHub's own tree, so GitHub's lazy loading and its active-file highlight keep working.
 - GitHub's **Filter files** box also filters the panel.
-- **Folder view** brings back GitHub's tree, and hidden groups stay hidden there too.
-- The chips you turned off, plus collapsed groups and folders, are remembered between pull requests.
+- **Show folder tree** at the bottom of the panel brings back GitHub's tree. Hidden groups stay hidden there too.
+- Hidden groups, plus collapsed groups and folders, are remembered between pull requests.
+
+Change types come from GitHub's tree icons. Line counts come from each diff's header, so a diff GitHub hasn't loaded yet shows its counts once it loads.
 
 The grouping is plain path rules in [`src/classify.js`](src/classify.js). The first matching group wins, checked in this order: Generated, Tests, Docs, Configuration. Anything else is Implementation. To change a rule, edit that file and reload the extension.
 

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { page as fixturePage, PATHS, digest } from "./fixture/build.mjs";
+import { page as fixturePage, PATHS, digest, statusOf, countsOf } from "./fixture/build.mjs";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
@@ -58,14 +58,33 @@ test("clicking a file clicks GitHub's tree item", async () => {
   assert.equal(await page.getAttribute('#prfg-panel .prfg-file[title$="test_chat_api.py"]', "aria-current"), "true");
 });
 
-test("a group chip hides that group's files and diffs", async () => {
+test("the eye button hides a group's diffs and collapses it", async () => {
   const testDiff = `#diff-${digest("apps/matgpt-backend/tests/test_chat_api.py")}`;
+  const eye = '#prfg-panel .prfg-group[data-group="tests"] .prfg-eye';
   assert.equal(await page.isVisible(testDiff), true);
-  await page.click('#prfg-panel .prfg-chip[data-group="tests"]');
+  await page.click(eye);
   assert.equal(await page.isVisible(testDiff), false);
-  assert.equal(await page.$('#prfg-panel .prfg-group[data-group="tests"]'), null);
-  await page.click('#prfg-panel .prfg-chip[data-group="tests"]');
+  assert.equal(await page.$('#prfg-panel .prfg-group[data-group="tests"] .prfg-file'), null);
+  assert.equal(await page.getAttribute(eye, "aria-pressed"), "true");
+  await page.click(eye);
   assert.equal(await page.isVisible(testDiff), true);
+});
+
+test("shows each file's change status and line counts", async () => {
+  for (const path of PATHS) {
+    const row = `#prfg-panel .prfg-file[title="${path}"]`;
+    assert.equal(await page.getAttribute(row, "data-status"), statusOf(path), path);
+    const { additions, deletions } = countsOf(path);
+    const expected = [additions && `+${additions}`, deletions && `−${deletions}`].filter(Boolean).join("");
+    assert.equal((await page.textContent(`${row} .prfg-stats`)).trim(), expected, path);
+    assert.ok(await page.$(`${row} .prfg-icon svg`), `${path} has an icon`);
+  }
+});
+
+test("a group header sums its files' line counts", async () => {
+  const tests = PATHS.filter((p) => p.includes("test"));
+  const additions = tests.reduce((n, p) => n + countsOf(p).additions, 0);
+  assert.equal(await page.textContent('#prfg-panel .prfg-group[data-group="tests"] .prfg-group-header .prfg-add'), `+${additions}`);
 });
 
 test("GitHub's filter box filters the grouped panel", async () => {
@@ -76,15 +95,15 @@ test("GitHub's filter box filters the grouped panel", async () => {
 });
 
 test("folder view restores GitHub's tree", async () => {
-  await page.click("#prfg-panel .prfg-link");
+  await page.click("#prfg-panel .prfg-view-link");
   assert.equal(await page.isVisible('[role="tree"]'), true);
   assert.equal(await page.$("#prfg-panel .prfg-group"), null);
-  await page.click("#prfg-panel .prfg-link");
+  await page.click("#prfg-panel .prfg-view-link");
   assert.equal(await page.isVisible('[role="tree"]'), false);
 });
 
 test("collapsing a group keeps the count", async () => {
-  await page.click('#prfg-panel .prfg-group[data-group="docs"] .prfg-group-header');
+  await page.click('#prfg-panel .prfg-group[data-group="docs"] .prfg-group-toggle');
   assert.equal(await page.$('#prfg-panel .prfg-group[data-group="docs"] .prfg-file'), null);
-  await page.click('#prfg-panel .prfg-group[data-group="docs"] .prfg-group-header');
+  await page.click('#prfg-panel .prfg-group[data-group="docs"] .prfg-group-toggle');
 });
