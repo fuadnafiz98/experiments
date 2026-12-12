@@ -90,3 +90,9 @@
   .atlas-view-header h2 { font-size:1.6rem; }
   .atlas-console-header { padding:.7rem 3vw; }
 }
+.atlas-terrain { cursor: grab; touch-action: none; }
+.atlas-terrain:active { cursor: grabbing; }
+.atlas-controls { color:var(--muted-foreground); text-align:center; font-size:.8rem; margin:.25rem 0 1.25rem; }
+.atlas-view:has(.atlas-terrain) {
+  background: radial-gradient(ellipse at 50% 56%, #113452 0%, #06162a 44%, #030a13 82%);
+}

@@ -29,7 +29,7 @@ async function processTiles() {
       pending = undefined;
       try {
         if (!source) throw new Error("Open a checkpoint first.");
-        const tile = await readTile(source.file, source.inventory, request.name, request.row, request.column, request.singleRow);
+        const tile = await readTile(source.file, source.inventory, request.name, request.row, request.column, request.singleRow, request.landscape);
         self.postMessage({ id: request.id, tile });
       } catch (error) {
         self.postMessage({ id: request.id, error: error instanceof Error ? error.message : "The tile could not be read." });

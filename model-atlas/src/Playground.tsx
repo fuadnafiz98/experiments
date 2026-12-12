@@ -1,3 +1,4 @@
+import { WeightTerrain } from "./WeightTerrain.tsx";
 import { useEffect, useRef, useState } from "react";
 import { NativeSelect, NativeSelectOption } from "@workspace/ui/components/native-select";
 import { Input } from "@workspace/ui/components/input";
@@ -44,7 +45,7 @@ export default function Playground(props: Props) {
           if (file) props.drop(file);
           e.target.value = "";
         }} />
-        <Button size="sm" variant="ghost" onClick={props.explore}>3D inspector</Button>
+        <Button size="sm" variant="ghost" onClick={props.explore}>Model structure</Button>
         <Button size="sm" variant="outline" onClick={() => input.current?.click()}>Open SafeTensors</Button>
       </div>
     </header>
@@ -68,6 +69,8 @@ function Matrix({tensor, reader, header, picker}: {picker: React.ReactNode; tens
   const limit = reader ? height : 12;
   const [r, setRow] = useState(reader ? 0 : 5);
   const [col, setCol] = useState(0);
+  const [landscape, setLandscape] = useState(true);
+  const [spread, setSpread] = useState(false);
   const [open, setOpen] = useState(false);
   const [mask, setMask] = useState(0);
   const [tile, setTile] = useState<Tile>();
@@ -76,7 +79,7 @@ function Matrix({tensor, reader, header, picker}: {picker: React.ReactNode; tens
   const stage = useRef<HTMLCanvasElement>(null);
   const page = Math.floor(r / 12) * 12;
   const start = Math.floor(col / 768) * 768;
-  const ready = tile?.row === page && tile.column === start;
+  const ready = tile?.row === page && tile.column === start && tile.columns === Math.min(width-start, landscape ? 768 : 32);
   const expanded = open && detail?.row === r && detail.column === start;
   const targetRow = open ? r : page;
   useEffect(() => {
@@ -93,17 +96,17 @@ function Matrix({tensor, reader, header, picker}: {picker: React.ReactNode; tens
     }
     if (reader) {
       reader.addEventListener("message", receive);
-      reader.postMessage({id, name: tensor.name, row, column: start, singleRow});
+      reader.postMessage({id, name: tensor.name, row, column: start, singleRow, landscape});
     } else {
       const file = new Blob([Uint8Array.from(atob(demos.get(tensor.name)!.split(",")[1]), c => c.charCodeAt(0))]);
       const sample = {...tensor, shape: [12, width], start: 0, end: file.size};
-      readTile(file, {headerBytes: 0, payloadBytes: file.size, tensors: [sample]}, tensor.name, row, start, singleRow)
+      readTile(file, {headerBytes: 0, payloadBytes: file.size, tensors: [sample]}, tensor.name, row, start, singleRow, landscape)
         .then(result => {
           if (live) (singleRow ? setDetail : setTile)({...result, offset: result.offset + header + tensor.start});
         }).catch(e => { if (live) fail(String(e)); });
     }
     return () => { live = false; reader?.removeEventListener("message", receive); };
-  }, [reader, tensor, header, page, start, width, open, targetRow, ready]);
+  }, [reader, tensor, header, page, start, width, open, targetRow, ready, landscape]);
 
   const progress = useRef(0);
   const selected = expanded ? detail.values[col - start] : undefined;
@@ -112,7 +115,8 @@ function Matrix({tensor, reader, header, picker}: {picker: React.ReactNode; tens
   const value = bytes && decode(new DataView(Uint8Array.from(bytes).buffer), 0, tensor.dtype);
 
   useEffect(() => {
-    const canvas = stage.current!;
+    const canvas = stage.current;
+    if (!canvas) { progress.current = 0; return; }
     if (!ready || (open && !expanded)) {
       canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
       return;
@@ -121,6 +125,7 @@ function Matrix({tensor, reader, header, picker}: {picker: React.ReactNode; tens
     const scene = { tile, detail: expanded ? detail : undefined, row: r, column: col, value };
     const render = () => drawSchematic(canvas, progress.current, scene);
     const observer = new ResizeObserver(render);
+    if (landscape && expanded) progress.current = 1;
     if (expanded && progress.current < 1 && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
       const begin = performance.now() - progress.current * 520;
       function tick(now: number) {
@@ -133,7 +138,7 @@ function Matrix({tensor, reader, header, picker}: {picker: React.ReactNode; tens
     render();
     observer.observe(canvas);
     return () => { cancelAnimationFrame(frame); observer.disconnect(); };
-  }, [ready, expanded, tile, detail, open, r, col, value]);
+  }, [ready, expanded, tile, detail, open, r, col, value, landscape]);
 
   function pick(row: number, column: number, expand = open) {
     const nextRow = Math.max(0, Math.min(limit - 1, row));
@@ -154,19 +159,26 @@ function Matrix({tensor, reader, header, picker}: {picker: React.ReactNode; tens
     if (hit) pick(hit.row, hit.col, open || down);
   }
 
-  const preview = ready ? tile.values.slice((r-page)*tile.columns, (r-page+1)*tile.columns) : [];
+  const sampleStart = Math.floor((col-start)/32)*32;
+  const offset = ready ? (r-page)*tile.columns+sampleStart : 0;
+  const preview = ready ? tile.values.slice(offset,offset+Math.min(32,tile.columns-sampleStart)) : [];
   const peak = Math.max(1e-30,...preview.map(({value}) => Number.isFinite(value) ? Math.abs(value) : 0));
   return <>
     <section className="atlas-view">
       <div className="atlas-view-header">
         <div>
-          <p className="atlas-caption">{open ? "Row detail" : "Matrix overview"}</p>
+          <p className="atlas-caption">{open ? "Row detail" : landscape ? "3D weight landscape" : "Radial map"}</p>
           <h2>{open ? `Row ${fmt(r)}` : aliases[tensor.name] ?? "Weight matrix"}</h2>
         </div>
-        {open && <Button size="sm" variant="outline" onClick={() => pick(r,start,false)}>Back to matrix</Button>}
+        {open ? <Button size="sm" variant="outline" onClick={() => pick(r,start,false)}>Back to matrix</Button> :
+          <div className="flex flex-wrap gap-2">
+            {landscape && <Button size="sm" variant="secondary" aria-pressed={spread} onClick={() => setSpread(!spread)}>{spread ? "Rejoin rows" : "Separate rows"}</Button>}
+            <Button size="sm" variant="outline" onClick={() => {setCol(start); setLandscape(!landscape);}}>{landscape ? "Radial map" : "3D landscape"}</Button>
+          </div>}
       </div>
       {(error || !ready || (open && !expanded)) &&
         <p className="atlas-view-status" role={error ? "alert" : "status"}>{error || "Reading weights…"}</p>}
+      {!open && landscape ? ready && <WeightTerrain tile={tile} row={r} column={col} spread={spread} onPick={pick} /> :
       <canvas className="atlas-schematic" ref={stage} tabIndex={0}
         aria-label={`Weight matrix. Row ${r}, column ${col}. Arrow keys navigate. Enter opens row. Escape returns to matrix.`}
         onPointerDown={pointer} onPointerMove={pointer} onKeyDown={e => {
@@ -178,7 +190,8 @@ function Matrix({tensor, reader, header, picker}: {picker: React.ReactNode; tens
           else if (e.key === "ArrowDown") pick(r+1,col);
           else return;
           e.preventDefault();
-        }} />
+        }} />}
+      {!open && landscape && <p className="atlas-controls">Drag to rotate　·　Scroll to zoom　·　Click a point to inspect</p>}
       <div className="atlas-view-footer">
         <div className="atlas-legend"><span>Negative</span><i aria-hidden="true" /><span>Positive</span></div>
         <span>{open && detail ? `Columns ${fmt(start)}–${fmt(start + detail.columns - 1)}`
@@ -206,12 +219,12 @@ function Matrix({tensor, reader, header, picker}: {picker: React.ReactNode; tens
       </dl>
       </div>
       {!open && <div className="atlas-section">
-        <div className="atlas-profile-heading"><h3>Row {r}</h3><span>{preview.length} sampled weights</span></div>
+        <div className="atlas-profile-heading"><h3>Row {r}</h3><span>Columns {start+sampleStart}–{start+sampleStart+preview.length-1}</span></div>
         <div className="atlas-profile" aria-label="Sampled weights, positive above the line and negative below">
-          {preview.map(({value}, i) => <i key={i} data-negative={value < 0} data-active={i + start === col}
+          {preview.map(({value}, i) => <i key={i} data-negative={value < 0} data-active={i + start + sampleStart === col}
             style={{height: (Number.isFinite(value) ? Math.max(2,Math.abs(value)/peak*48) : 48) + "%"}} />)}
         </div>
-        <p className="atlas-help">Rows run from the center out. Columns run clockwise from the top. Select a segment to inspect one weight.</p>
+        <p className="atlas-help">{landscape ? "Each point is one weight. Height shows magnitude. The highlighted row wraps into strips of up to 128 weights." : "Rows run from the center out. Columns run clockwise from the top. Select a segment to inspect one weight."}</p>
       </div>}
       {selected && bytes && <div className="atlas-section">
         <h3 className="atlas-caption">Bytes · file order</h3>

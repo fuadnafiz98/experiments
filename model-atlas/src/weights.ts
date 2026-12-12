@@ -7,7 +7,7 @@ export function canReadMatrix(tensor: Tensor) {
   return tensor.shape.length === 2 && tensor.shape.every(size => size > 0) && widths.has(tensor.dtype);
 }
 
-export async function readTile(file: Blob, inventory: Inventory, name: string, row: number, column: number, singleRow = false) {
+export async function readTile(file: Blob, inventory: Inventory, name: string, row: number, column: number, singleRow = false, landscape = false) {
   const tensor = inventory.tensors.find(item => item.name === name);
   if (!tensor || !canReadMatrix(tensor)) throw new Error("This tensor has no supported matrix layout.");
   const [height, width] = tensor.shape;
@@ -16,8 +16,8 @@ export async function readTile(file: Blob, inventory: Inventory, name: string, r
   }
 
   const bytes = widths.get(tensor.dtype)!;
-  const rows = Math.min(singleRow ? 1 : tileSize, height - row);
-  const columns = Math.min(singleRow ? 768 : tileSize, width - column);
+  const rows = Math.min(singleRow ? 1 : landscape ? 12 : tileSize, height - row);
+  const columns = Math.min(singleRow || landscape ? 768 : tileSize, width - column);
   const offset = inventory.headerBytes + tensor.start + (row * width + column) * bytes;
   const stride = width * bytes;
   const end = offset + (rows - 1) * stride + columns * bytes;
@@ -62,4 +62,4 @@ export function decode(line: DataView, position: number, dtype: string, scratch 
 }
 
 export type Tile = Awaited<ReturnType<typeof readTile>>;
-export type TileRequest = { id: string; name: string; row: number; column: number; singleRow?: boolean };
+export type TileRequest = { id: string; name: string; row: number; column: number; singleRow?: boolean; landscape?: boolean };
