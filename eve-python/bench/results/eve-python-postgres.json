@@ -1,0 +1,62 @@
+{
+  "b6": {
+    "sessions": 1000,
+    "park_all_s": 3.04,
+    "tasks_while_parked": 0,
+    "rss_growth_mb": 13.3,
+    "resume_all_s": 3.57
+  },
+  "b2": {
+    "approval_to_tool_start": {
+      "n": 20,
+      "p50_ms": 4.14,
+      "p95_ms": 9.58
+    }
+  },
+  "b1": {
+    "per_step_engine": {
+      "n": 20,
+      "p50_ms": 7.06,
+      "p95_ms": 8.03
+    },
+    "accept_to_first_model_call": {
+      "n": 20,
+      "p50_ms": 13.9,
+      "p95_ms": 17.64
+    }
+  },
+  "b4": {
+    "trials": [
+      {
+        "cancel_to_turn_settled_ms": 16.9,
+        "partial_tokens_kept": 96,
+        "deltas_seen_before_cancel": 96
+      },
+      {
+        "cancel_to_turn_settled_ms": 17.0,
+        "partial_tokens_kept": 97,
+        "deltas_seen_before_cancel": 97
+      },
+      {
+        "cancel_to_turn_settled_ms": 16.4,
+        "partial_tokens_kept": 97,
+        "deltas_seen_before_cancel": 96
+      },
+      {
+        "cancel_to_turn_settled_ms": 6.2,
+        "partial_tokens_kept": 97,
+        "deltas_seen_before_cancel": 96
+      },
+      {
+        "cancel_to_turn_settled_ms": 6.1,
+        "partial_tokens_kept": 97,
+        "deltas_seen_before_cancel": 96
+      }
+    ]
+  },
+  "b5": {
+    "sessions": 200,
+    "steps_per_s": 2083.9,
+    "wall_s": 0.48
+  }
+}

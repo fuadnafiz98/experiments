@@ -124,6 +124,7 @@ class Actor:
         capacity: int = 1000,
         sweep_s: float = 0.25,
         build: str = "dev",
+        retry_s: float = 5.0,
     ) -> None:
         self.store = store
         self.agents = {agents.name: agents} if isinstance(agents, Agent) else dict(agents)
@@ -133,6 +134,7 @@ class Actor:
         self.capacity = capacity
         self.sweep_s = sweep_s
         self.build = build
+        self.retry_s = retry_s
         self.driving: dict[str, _Driving] = {}
         self._bg: list[asyncio.Task[None]] = []
         self._stopping = False
@@ -190,7 +192,7 @@ class Actor:
     async def _try_claim(self, session_id: str) -> None:
         if session_id in self.driving or self._stopping or len(self.driving) >= self.capacity:
             return
-        c = await self.store.claim(session_id, self.worker_id)
+        c = await self.store.claim(session_id, self.worker_id, list(self.agents))
         if c is not None and session_id not in self.driving:
             self._spawn(session_id, c.fence)
 
@@ -201,7 +203,7 @@ class Actor:
                 again = await self._drive_once(d)
                 if not again:
                     return
-                c = await self.store.claim(d.session_id, self.worker_id)
+                c = await self.store.claim(d.session_id, self.worker_id, list(self.agents))
                 if c is None:
                     return
                 d.fence = c.fence
@@ -215,9 +217,12 @@ class Actor:
                     d.session_id, d.fence, self.worker_id, seen_inbox_seq=None))
             raise
         except Exception:
-            log.exception("driving %s failed; releasing it runnable", d.session_id)
+            # Back off: the session wakes again after `retry_s`, not in a hot loop.
+            log.exception("driving %s failed; retrying in %.0fs", d.session_id, self.retry_s)
             with contextlib.suppress(Exception):
-                await self.store.release(d.session_id, d.fence, self.worker_id, seen_inbox_seq=None)
+                await self.store.release(
+                    d.session_id, d.fence, self.worker_id, seen_inbox_seq=d.inbox_seq,
+                    wake_at_ms=int((time.time() + self.retry_s) * 1000))
         finally:
             if self.driving.get(d.session_id) is d:
                 del self.driving[d.session_id]
@@ -292,7 +297,7 @@ class Actor:
             if free <= 0:
                 continue
             try:
-                for sid in await self.store.sweep(self.worker_id, free):
+                for sid in await self.store.sweep(self.worker_id, free, list(self.agents)):
                     await self._try_claim(sid)
             except Exception:
                 log.exception("sweep failed")

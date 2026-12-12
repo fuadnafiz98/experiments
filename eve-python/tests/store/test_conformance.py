@@ -184,3 +184,13 @@ async def test_taken_and_consumed_in_one_commit_is_done(store):
     await start(store)
     await store.commit(Commit("s1", 1, "w1", 0, {}, {}, taken=["d1"], consumed=["d1"]))
     assert (await store.pending_inbox("s1"))[1] == []
+
+
+async def test_claim_and_sweep_filter_by_agent(store):
+    await start(store)
+    await store.commit(Commit("s1", 1, "w1", 0, {}, {}, keep_lease=False, runnable=True,
+                              consumed=["d1"]))
+    assert await store.sweep("w1", 10, ["other"]) == []
+    assert await store.claim("s1", "w1", ["other"]) is None
+    assert await store.sweep("w1", 10, ["a"]) == ["s1"]
+    assert await store.claim("s1", "w1", ["a"]) is not None

@@ -194,14 +194,19 @@ class SQLiteStore:
         self.hub.publish("wake", session_id)
         return AcceptResult(False, created, acquired, fence, s["version"])
 
-    async def claim(self, session_id: str, owner: str) -> Claim | None:
+    async def claim(
+        self, session_id: str, owner: str, agents: Sequence[str] | None = None
+    ) -> Claim | None:
         now = _now()
         async with self._wlock:
             rows = await self.db.execute_fetchall(
-                "select fence, version, owner_id, lease_until, ended from eve_sessions where id = ?",
+                "select fence, version, owner_id, lease_until, ended, agent from eve_sessions"
+                " where id = ?",
                 (session_id,),
             )
             if not rows or rows[0]["ended"]:
+                return None
+            if agents is not None and rows[0]["agent"] not in agents:
                 return None
             s = rows[0]
             if not self._owner_dead(s["owner_id"], s["lease_until"]):
@@ -362,14 +367,17 @@ class SQLiteStore:
             self.hub.publish("wake", session_id)
         return runnable
 
-    async def sweep(self, owner: str, limit: int) -> list[str]:
+    async def sweep(
+        self, owner: str, limit: int, agents: Sequence[str] | None = None
+    ) -> list[str]:
         now = _now()
         rows = await self._fetch(
-            "select id, owner_id, lease_until from eve_sessions where ended = 0 and"
+            "select id, owner_id, lease_until, agent from eve_sessions where ended = 0 and"
             " ((runnable = 1) or (wake_at <= ? and owner_id is null)) order by updated_at limit ?",
             (now, limit * 4),
         )
-        return [r["id"] for r in rows if self._owner_dead(r["owner_id"], r["lease_until"])][:limit]
+        return [r["id"] for r in rows if self._owner_dead(r["owner_id"], r["lease_until"])
+                and (agents is None or r["agent"] in agents)][:limit]
 
     async def request_cancel(self, session_id: str) -> None:
         async with self._wlock:

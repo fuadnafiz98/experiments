@@ -246,15 +246,18 @@ class PostgresStore:
         acquired = owner is not None and row["owner_id"] == owner
         return AcceptResult(False, created, acquired, row["fence"], row["version"])
 
-    async def claim(self, session_id: str, owner: str) -> Claim | None:
+    async def claim(
+        self, session_id: str, owner: str, agents: Sequence[str] | None = None
+    ) -> Claim | None:
         row = await self.pool.fetchrow(
             f"""update eve_sessions s
                    set fence = fence + 1, owner_id = $2,
                        lease_until = now() + make_interval(secs => $3), updated_at = now()
                  where id = $1 and not ended
+                   and ($4::text[] is null or agent = any($4::text[]))
                    and (owner_id is null or lease_until < now() or not {_LIVE_OWNER})
                 returning fence, version""",
-            session_id, owner, self.lease_s,
+            session_id, owner, self.lease_s, None if agents is None else list(agents),
         )
         return None if row is None else Claim(session_id, row["fence"], row["version"])
 
@@ -367,16 +370,20 @@ class PostgresStore:
         )
         return None if row is None else bool(row["runnable"])
 
-    async def sweep(self, owner: str, limit: int) -> list[str]:
+    async def sweep(
+        self, owner: str, limit: int, agents: Sequence[str] | None = None
+    ) -> list[str]:
         rows = await self.pool.fetch(
             f"""(select id from eve_sessions s
                   where runnable and not ended
+                    and ($2::text[] is null or agent = any($2::text[]))
                     and (owner_id is null or lease_until < now() or not {_LIVE_OWNER})
                   order by updated_at limit $1)
                 union
                 (select id from eve_sessions s
-                  where wake_at <= now() and owner_id is null and not ended limit $1)""",
-            limit,
+                  where wake_at <= now() and owner_id is null and not ended
+                    and ($2::text[] is null or agent = any($2::text[])) limit $1)""",
+            limit, None if agents is None else list(agents),
         )
         return [r["id"] for r in rows]
 

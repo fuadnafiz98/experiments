@@ -217,8 +217,11 @@ class Store(Protocol):
         when no live owner holds the lease. One transaction."""
         ...
 
-    async def claim(self, session_id: str, owner: str) -> Claim | None:
-        """Claim a session whose lease is free, expired, or held by a dead worker."""
+    async def claim(
+        self, session_id: str, owner: str, agents: Sequence[str] | None = None
+    ) -> Claim | None:
+        """Claim a session whose lease is free, expired, or held by a dead worker.
+        With `agents`, only a session of one of those agents."""
         ...
 
     async def load(self, session_id: str, fence: int) -> Checkpoint | None: ...
@@ -246,7 +249,9 @@ class Store(Protocol):
         """
         ...
 
-    async def sweep(self, owner: str, limit: int) -> list[str]:
+    async def sweep(
+        self, owner: str, limit: int, agents: Sequence[str] | None = None
+    ) -> list[str]:
         """Sessions that need a driver: runnable and free, timer due, or owner dead."""
         ...
 
