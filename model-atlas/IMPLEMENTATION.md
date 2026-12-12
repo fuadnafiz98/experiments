@@ -57,7 +57,11 @@ Chromium verified the score view, an 81.3% attention weight for the strongest ke
 
 The default screen now shows a light isometric assembly and linked inspector. A group can be selected in the drawing, byte share strip or list. The drawing is schematic. The strip encodes bytes and the inspector uses the checkpoint's exact tensor descriptors. Imported architectures use name-based groups and keep the local Three.js exact-value viewer.
 
-The opening sample stores the first 32 F32 values of GPT-2's embedding row zero. The public [checkpoint revision](https://huggingface.co/openai-community/gpt2/blob/607a30d783dfa663caf39e06633721c8d4cfcd7e/model.safetensors) returned HTTP 206 for bytes 287223763–287226834 inclusive. The header from that revision was checked against the bundled inventory. [Overview capture](../docs/screenshots/model-atlas-internals.png) · [Block capture](../docs/screenshots/model-atlas-internals-block.png)
+The opening sample stores all 768 F32 values of GPT-2's embedding row zero. The public [checkpoint revision](https://huggingface.co/openai-community/gpt2/blob/607a30d783dfa663caf39e06633721c8d4cfcd7e/model.safetensors) returned HTTP 206 for bytes 287223763–287226834 inclusive. The header from that revision was checked against the bundled inventory. [Overview capture](../docs/screenshots/model-atlas-internals.png) · [Block capture](../docs/screenshots/model-atlas-internals-block.png)
+
+## Exploded tensor view
+
+The opening diagram uses a Three.js orthographic camera with Canvas 2D drawing. Drag to rotate and click a tensor to select it. Opening a group separates its tensors. Sizes are compressed for legibility. The visible window follows the selected group and draws up to 16 groups and up to 24 representative tensors per group. The inventory includes all tensors. The embedding view wraps the pinned 768-value row into 32 columns.
 
 ## Resume here
 

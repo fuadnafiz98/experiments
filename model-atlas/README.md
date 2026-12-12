@@ -4,7 +4,7 @@
 
 [**Cinematic browser experience and graphics plan**](CINEMATIC.md) · Follow one token from disk to prediction, explore related projects and review the Three.js rendering strategy, mobile fallbacks and performance tests.
 
-Model Atlas opens on checkpoint internals. Select a group in the assembly, byte share strip or group list. The inspector reports tensor names, shapes, types and sizes. The GPT-2 example includes 32 real embedding weights from row zero.
+Model Atlas opens on checkpoint internals. Drag to rotate. Select a tensor directly on the assembly, or choose a group from the byte share strip or list. The drawing compresses size differences to keep biases visible. The strip shows actual byte proportions. The inspector reports tensor names, shapes, types and sizes. The GPT-2 example includes all 768 embedding weights from row zero, wrapped into 32 columns.
 
 Drop a single local SafeTensors checkpoint to inspect groups inferred from its tensor names. **Show local tensor viewer** opens the Three.js storage view and exact-value inspector for nonempty F32, F16 and BF16 matrices. Imports use a worker and stay in the browser.
 

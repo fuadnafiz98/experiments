@@ -143,7 +143,7 @@ function App() {
     }
   }
 
-  return <main className="mx-auto max-w-6xl space-y-5 px-4 py-8 sm:px-8 sm:py-12"
+  return <main className="mx-auto max-w-screen-2xl space-y-4 px-4 py-4 sm:px-8"
     onDragOver={event => {
       if (event.dataTransfer.types.includes("Files")) event.preventDefault();
     }}
@@ -158,10 +158,10 @@ function App() {
         setError("Open one SafeTensors file at a time.");
       }
     }}>
-    <header className="flex flex-wrap items-end justify-between gap-5">
+    <header className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
       <div>
-        <h1 className="text-4xl tracking-tight text-title">Model Atlas</h1>
-        <p className="mt-2 text-base text-muted-foreground">Inspect checkpoint structure and stored weights.</p>
+        <h1 className="text-2xl tracking-tight text-title">Model Atlas</h1>
+
       </div>
       <div className="flex flex-wrap gap-2">
         <Input ref={input} type="file" accept=".safetensors" tabIndex={-1} aria-label="SafeTensors file" hidden
@@ -176,7 +176,7 @@ function App() {
           importModel(new File([bytes], "tiny-demo.safetensors"));
         }}>Open tiny demo</Button>}
         <Button onClick={() => input.current?.click()}>Open SafeTensors</Button>
-        <Button variant="outline" onClick={() => {
+        {!example && <Button variant="outline" onClick={() => {
           worker.current?.terminate();
           worker.current = null;
           setError("");
@@ -185,10 +185,10 @@ function App() {
           currentReader.current = null;
           setActiveReader(null);
           show(gpt2, "GPT-2 example", true);
-        }}>Reset to GPT-2</Button>
+        }}>Reset to GPT-2</Button>}
       </div>
     </header>
-    <p className="text-sm text-muted-foreground" role="status">{loading ? "Reading the checkpoint header…" : "Drop one SafeTensors file anywhere on this explorer. It stays in your browser."}</p>
+    {loading && <p role="status">Reading checkpoint…</p>}
     {error && <p role="alert" className="break-words text-sm text-destructive">Could not open file. {error}</p>}
     <ModelInternals key={sourceGeneration} inventory={inventory} source={source} example={example}
       selected={selected} select={setSelection}
