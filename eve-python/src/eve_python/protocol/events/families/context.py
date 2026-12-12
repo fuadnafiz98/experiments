@@ -100,7 +100,7 @@ def context_settled(
     change_id: str,
     kind: ContextKind,
     outcome: ContextOutcome,
-    selects: Selection | None | _Unchanged = UNCHANGED,
+    selects: Selection | _Unchanged | None = UNCHANGED,
     error: ErrorInfo | None = None,
     scope: Scope | None = None,
 ) -> ContextSettled:
@@ -140,9 +140,7 @@ CONTEXT_SCHEMAS = {
                     "cause": cause_schema.optional(),
                     "changeId": id,
                     "kind": Str(),
-                    "trigger": Obj(
-                        {"inputTokens": Num(integer=True, nonnegative=True)}
-                    ).optional(),
+                    "trigger": Obj({"inputTokens": Num(integer=True, nonnegative=True)}).optional(),
                     "turnId": id.optional(),
                 }
             ),

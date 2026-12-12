@@ -34,7 +34,14 @@ from eve_python.protocol.events.common import (
     known,
     value_reference,
 )
-from eve_python.protocol.events.envelope import Cause, ErrorInfo, Scope, ValueReference, envelope, put
+from eve_python.protocol.events.envelope import (
+    Cause,
+    ErrorInfo,
+    Scope,
+    ValueReference,
+    envelope,
+    put,
+)
 from eve_python.protocol.events.families.call_types import (
     CallCallOwner,
     CallFact,

@@ -32,6 +32,10 @@ class Agent:
     max_retries: int = 2
     #: Upper bound on model steps in one turn.
     max_steps: int = 50
+    #: The `agent/` directory it was loaded from, when loaded from files.
+    root: str | None = None
+    #: The configured model id ("provider:model"), when known.
+    model_id: str | None = None
 
     def resolve_model(self) -> Any:
         m = self.model

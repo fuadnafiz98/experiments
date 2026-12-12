@@ -30,8 +30,11 @@ def count(counter: Path, name: str) -> int:
 
 
 async def all_facts(store, sid="s1"):
-    return [f for _, line in await store.read_lines(sid, 0, 10_000)
-            for f in json.loads(line)["facts"]]
+    return [
+        f
+        for _, line in await store.read_lines(sid, 0, 10_000)
+        for f in json.loads(line).get("facts", [])
+    ]
 
 
 async def wait_settled(store, timeout=10.0):
@@ -50,8 +53,13 @@ def run_worker(store, failpoint: str, scenario: str, counter: Path) -> None:
     else:
         args = ["sqlite", store.path, "-"]
     env = {**os.environ, "EVE_FAILPOINTS": f"{failpoint}=exit"}
-    p = subprocess.run([sys.executable, str(WORKER), *args, scenario, str(counter)], env=env,
-                       capture_output=True, text=True, timeout=60)
+    p = subprocess.run(
+        [sys.executable, str(WORKER), *args, scenario, str(counter)],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
     assert p.returncode == 137, (p.returncode, p.stdout, p.stderr[-2000:])
 
 
@@ -67,8 +75,11 @@ async def survivor(store, *, tools=(), idempotent=frozenset(), steps=("Done.",))
         return "value-again"
 
     model = ScriptedModel(list(steps))
-    actor = Actor(store, Agent("a", "Test.", model, tools=[charge, lookup],
-                               idempotent=frozenset({"lookup"})), sweep_s=0.05)
+    actor = Actor(
+        store,
+        Agent("a", "Test.", model, tools=[charge, lookup], idempotent=frozenset({"lookup"})),
+        sweep_s=0.05,
+    )
     return actor, model
 
 
@@ -160,9 +171,13 @@ async def test_T6_zombie_tool_result_is_discarded(store):
     from eve_python.store.port import Delivery
     from eve_python.testing import Call, Step
 
-    zombie = Actor(store, Agent("a", "T.", ScriptedModel([Step(calls=[Call("charge",
-                                                                          {"amount": 5})])]),
-                                tools=[charge]), sweep_s=0.05)
+    zombie = Actor(
+        store,
+        Agent(
+            "a", "T.", ScriptedModel([Step(calls=[Call("charge", {"amount": 5})])]), tools=[charge]
+        ),
+        sweep_s=0.05,
+    )
     await zombie.start()
     await zombie.accept("s1", Delivery("d1", "message", {"message": "go"}, turn_policy="steer"))
     while not ran:

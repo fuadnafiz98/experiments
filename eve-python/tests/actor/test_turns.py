@@ -4,9 +4,7 @@ import asyncio
 import json
 
 import ai
-import pytest
 
-from eve_python.actor.actor import Actor
 from eve_python.agent.spec import Agent
 from eve_python.store.port import Delivery
 from eve_python.testing import Call, ScriptedModel, Step
@@ -35,7 +33,7 @@ def msg(i: str, text: str, policy: str = "steer") -> Delivery:
 async def facts(store, sid):
     out = []
     for _, line in await store.read_lines(sid, 0, 10_000):
-        out.extend(f["type"] for f in json.loads(line)["facts"])
+        out.extend(f["type"] for f in json.loads(line).get("facts", []))
     return out
 
 
@@ -64,8 +62,9 @@ async def test_text_turn(store, make_actor):
 
 async def test_tool_turn_and_second_turn_keeps_history(store, make_actor):
     calls.clear()
-    model = ScriptedModel([Step(calls=[Call("get_weather", {"city": "Oslo"})]), "It is 21C.",
-                           "Bye."])
+    model = ScriptedModel(
+        [Step(calls=[Call("get_weather", {"city": "Oslo"})]), "It is 21C.", "Bye."]
+    )
     actor = await make_actor(Agent("a", "Weather.", model, tools=[get_weather]))
     await actor.accept("s1", msg("d1", "weather in Oslo?"))
     f = await settle(store, "s1")
@@ -91,10 +90,16 @@ async def test_approval_parks_and_resumes(store, make_actor):
         await asyncio.sleep(0.02)
     assert "s1" not in actor.driving  # a parked session holds no task
     lines = await store.read_lines("s1", 0, 100)
-    iid = next(x["data"]["interactionId"] for _, l in lines for x in json.loads(l)["facts"]
-               if x["type"] == "interaction.opened")
-    await actor.accept("s1", Delivery("a1", "answers",
-                                      {"answers": [{"interactionId": iid, "optionId": "approve"}]}))
+    iid = next(
+        x["data"]["interactionId"]
+        for _, l in lines
+        for x in json.loads(l).get("facts", [])
+        if x["type"] == "interaction.opened"
+    )
+    await actor.accept(
+        "s1",
+        Delivery("a1", "answers", {"answers": [{"interactionId": iid, "optionId": "approve"}]}),
+    )
     f = await settle(store, "s1")
     assert calls == ["delete:/x"]
     assert "interaction.settled" in f and f.count("call.settled") == 1
@@ -106,8 +111,12 @@ async def test_approval_declined(store, make_actor):
     actor = await make_actor(Agent("a", "Files.", model, tools=[delete_file]))
     await actor.accept("s1", msg("d1", "delete /x"))
     await settle(store, "s1", want="turn.paused")
-    await actor.accept("s1", Delivery("a1", "answers", {"answers": [
-        {"interactionId": "interaction_0", "optionId": "deny"}]}))
+    await actor.accept(
+        "s1",
+        Delivery(
+            "a1", "answers", {"answers": [{"interactionId": "interaction_0", "optionId": "deny"}]}
+        ),
+    )
     await settle(store, "s1")
     assert calls == []
     tool_msg = model.requests[-1][-1]
@@ -123,7 +132,7 @@ async def test_cancel_keeps_partial_text(store, make_actor):
     await actor.accept("s1", Delivery("c1", "cancel", {}))
     await settle(store, "s1")
     lines = [json.loads(l) for _, l in await store.read_lines("s1", 0, 100)]
-    allf = [x for l in lines for x in l["facts"]]
+    allf = [x for l in lines for x in l.get("facts", [])]
     part = next(x for x in allf if x["type"] == "content.completed")
     assert part["data"].get("interrupted") is True and 0 < len(part["data"]["value"]) < 999
     turn = next(x for x in allf if x["type"] == "turn.settled")
@@ -182,8 +191,9 @@ async def test_duplicate_delivery_is_ignored(store, make_actor):
 
 
 async def test_unknown_tool_and_bad_input_are_results(store, make_actor):
-    model = ScriptedModel([Step(calls=[Call("nope", {}), Call("get_weather", {"town": 1})]),
-                           "Sorry."])
+    model = ScriptedModel(
+        [Step(calls=[Call("nope", {}), Call("get_weather", {"town": 1})]), "Sorry."]
+    )
     actor = await make_actor(Agent("a", "W.", model, tools=[get_weather]))
     await actor.accept("s1", msg("d1", "x"))
     await settle(store, "s1")

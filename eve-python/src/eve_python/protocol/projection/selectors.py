@@ -259,16 +259,14 @@ def waiting(view: SessionView, turn_id: str) -> Waiting | None:
                 response["introducedAt"]
                 for response in view["responses"].values()
                 if response.get("status") != "submitted"
-                and (view["deliveries"].get(response["deliveryId"]) or {}).get("turnId")
-                == turn_id
+                and (view["deliveries"].get(response["deliveryId"]) or {}).get("turnId") == turn_id
             ),
         ]
     )
     unread = any(
         delivery.get("status") == "consumed"
         and delivery.get("turnId") == turn_id
-        and (delivery.get("consumedAt") if delivery.get("consumedAt") is not None else -1)
-        > decided
+        and (delivery.get("consumedAt") if delivery.get("consumedAt") is not None else -1) > decided
         for delivery in view["deliveries"].values()
     )
     if unread:

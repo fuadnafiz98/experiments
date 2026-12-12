@@ -19,8 +19,9 @@ async def collect(store, bus, sid, **kw):
 
 async def test_live_stream_has_deltas_then_the_completed_text(store):
     text = " ".join(f"w{i}" for i in range(30))
-    actor = Actor(store, Agent("a", "T.", ScriptedModel([Step(text=text, delay=0.005)])),
-                  sweep_s=0.05)
+    actor = Actor(
+        store, Agent("a", "T.", ScriptedModel([Step(text=text, delay=0.005)])), sweep_s=0.05
+    )
     await actor.start()
     try:
         await actor.accept("s1", Delivery("d1", "message", {"message": "hi"}))
@@ -33,8 +34,11 @@ async def test_live_stream_has_deltas_then_the_completed_text(store):
     assert deltas and "".join(deltas) == done["data"]["value"] == text
     # deltas come before the line that completes their part
     first_delta = next(i for i, r in enumerate(recs) if "progress" in r)
-    completing = next(i for i, r in enumerate(recs)
-                      if "facts" in r and any(f["type"] == "content.completed" for f in r["facts"]))
+    completing = next(
+        i
+        for i, r in enumerate(recs)
+        if "facts" in r and any(f["type"] == "content.completed" for f in r["facts"])
+    )
     assert first_delta < completing
 
 
@@ -48,10 +52,13 @@ async def test_resume_at_every_line_gives_the_same_tail(store):
         await asyncio.sleep(0.3)
     finally:
         await actor.stop()
-    full = [r for r in await collect(store, actor.bus, "s1") if "facts" in r]
-    assert len(full) == 2  # a text-only turn is one commit
+    # Every record, progress included, is a stored line with a position:
+    # eve's client counts each one, so a resume at position i must give
+    # exactly the records from i on.
+    full = await collect(store, actor.bus, "s1")
+    # a text turn is two commits: the run's start at first output, then its result
+    assert len([r for r in full if "facts" in r]) == 4
+    assert any("progress" in r for r in full)
     for i in range(len(full)):
-        tail = [r for r in await collect(store, actor.bus, "s1", start=i) if "facts" in r]
-        assert tail == full[i:]
-    last = [r for r in await collect(store, actor.bus, "s1", start=-1) if "facts" in r]
-    assert last == full[-1:]
+        assert await collect(store, actor.bus, "s1", start=i) == full[i:]
+    assert await collect(store, actor.bus, "s1", start=-1) == full[-1:]

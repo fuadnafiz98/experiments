@@ -131,9 +131,7 @@ def fold_received_event(
         line = view["position"]
     type = event.get("type")
     trailing = (
-        is_progress_type(type)
-        and line == view["position"] - 1
-        and (position.get("index") or 0) > 0
+        is_progress_type(type) and line == view["position"] - 1 and (position.get("index") or 0) > 0
     )
     if line < view["position"] and not trailing:
         return
@@ -342,7 +340,7 @@ def _fold_lifecycle(
     id = data.get(descriptor.id_field)
     if not isinstance(id, str):
         return False
-    rows: dict[str, Row] = view[rule["table"]]
+    rows: dict[str, Row] = view[rule["table"]]  # type: ignore[literal-required]
     row = rows.get(id)
     if "status" in rule:
         data["status"] = rule["status"]
@@ -447,9 +445,7 @@ def _fold_part(
         turn_id = (fact.get("scope") or {}).get("turnId")
     else:
         turn_id = (
-            run_owner["turnId"]
-            if isinstance(run_owner, dict) and "turnId" in run_owner
-            else None
+            run_owner["turnId"] if isinstance(run_owner, dict) and "turnId" in run_owner else None
         )
     if run_id is None and turn_id is not None:
         view["parts"][part_id] = {**view["parts"][part_id], "turnId": turn_id}
@@ -467,14 +463,15 @@ def _fold_progress(view: SessionView, previews: SessionPreviews, raw: object) ->
     if not isinstance(raw, Mapping):
         return
     type = raw.get("type")
-    data = raw.get("data")
-    if not is_progress_type(type) or not isinstance(data, dict):
+    if not is_progress_type(type) or not isinstance(raw.get("data"), dict):
         return
+    data: dict[str, Any] = raw["data"]
     if view["session"]["status"] == "ended":
         return
     scope = raw.get("scope") or {}
     if type == "content.delta":
-        part_id, delta, kind = data.get("partId"), data.get("delta"), data.get("kind")
+        part_id: Any = data.get("partId")
+        delta, kind = data.get("delta"), data.get("kind")
         if part_id in view["parts"] or not isinstance(delta, str):
             return
         preview = previews["parts"].get(part_id)
@@ -491,7 +488,8 @@ def _fold_progress(view: SessionView, previews: SessionPreviews, raw: object) ->
                 "text": delta,
             }
     elif type == "call.input":
-        call_id, delta = data.get("callId"), data.get("delta")
+        call_id: Any = data.get("callId")
+        delta = data.get("delta")
         kind, name = data.get("kind"), data.get("name")
         if call_id in view["calls"] or not isinstance(delta, str):
             return
@@ -507,7 +505,7 @@ def _fold_progress(view: SessionView, previews: SessionPreviews, raw: object) ->
                 announced["kind"] = kind
             previews["calls"][call_id] = announced
     elif type == "call.progress":
-        call_id = data.get("callId")
+        call_id = data["callId"] if isinstance(data.get("callId"), str) else ""
         call = view["calls"].get(call_id)
         if call is None or call.get("status") == "settled":
             return

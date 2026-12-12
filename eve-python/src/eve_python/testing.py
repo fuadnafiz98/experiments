@@ -80,7 +80,9 @@ class _Provider:
             yield events.ToolDelta(chunk=args, tool_call_id=cid)
             yield events.ToolEnd(
                 tool_call_id=cid,
-                tool_call=messages_.ToolCallPart(tool_call_id=cid, tool_name=c.name, tool_args=args),
+                tool_call=messages_.ToolCallPart(
+                    tool_call_id=cid, tool_name=c.name, tool_args=args
+                ),
             )
         yield events.StreamEnd(finish_reason="tool_call" if step.calls else "stop")
 

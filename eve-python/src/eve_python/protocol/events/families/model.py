@@ -92,7 +92,9 @@ class ModelSettled(TypedDict):
 type ModelFact = ModelRequested | ModelStarted | ModelRetried | ModelSettled
 
 
-def model_requested(*, run_id: str, owner: ModelOwner, scope: Scope | None = None) -> ModelRequested:
+def model_requested(
+    *, run_id: str, owner: ModelOwner, scope: Scope | None = None
+) -> ModelRequested:
     """``model.requested``. ``owner`` is ``{"turnId": ...}`` or ``{"changeId": ...}``."""
     return envelope("model.requested", {"owner": owner, "runId": run_id}, scope)  # type: ignore[return-value]
 

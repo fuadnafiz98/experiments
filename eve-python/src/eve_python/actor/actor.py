@@ -66,8 +66,15 @@ class _Driving:
 class _StepHost:
     """What the engine sees of the actor for one session (`engine.core.Host`)."""
 
-    def __init__(self, actor: Actor, d: _Driving, session: Session, version: int,
-                 next_line: int, history_len: int) -> None:
+    def __init__(
+        self,
+        actor: Actor,
+        d: _Driving,
+        session: Session,
+        version: int,
+        next_line: int,
+        history_len: int,
+    ) -> None:
         self.actor = actor
         self.d = d
         self.session = session
@@ -77,6 +84,53 @@ class _StepHost:
         self.interrupt = d.interrupt
         self.cancel = d.cancel
         self._lock = asyncio.Lock()
+        self._progress: list[dict[str, Any]] = []
+        self._flusher: asyncio.Task[None] | None = None
+
+    async def _flush_locked(self) -> None:
+        """Store buffered progress as lines; adjacent deltas of one part are
+        merged into one record. Called with the lock held."""
+        if not self._progress:
+            return
+        merged: list[dict[str, Any]] = []
+        for rec in self._progress:
+            prev = merged[-1] if merged else None
+            if (
+                prev is not None
+                and rec.get("type") == "content.delta"
+                and prev.get("type") == "content.delta"
+                and prev.get("scope") == rec.get("scope")
+                and prev["data"]["partId"] == rec["data"]["partId"]
+                and "kind" not in rec["data"]
+            ):
+                delta = prev["data"]["delta"] + rec["data"]["delta"]
+                prev["data"] = {**prev["data"], "delta": delta}
+            else:
+                merged.append({**rec, "data": dict(rec["data"])})
+        self._progress.clear()
+        if self.d.lost:
+            raise LeaseLost(self.d.session_id)
+        lines = [json.dumps({"progress": r}, separators=(",", ":")) for r in merged]
+        base = await self.actor.store.append_progress(
+            self.d.session_id, self.d.fence, self.actor.worker_id, lines
+        )
+        if base is None:
+            self.d.lost = True
+            raise LeaseLost(self.d.session_id)
+        self.lines_committed += len(lines)
+
+    async def _flush_later(self) -> None:
+        await asyncio.sleep(self.actor.progress_flush_s)
+        async with self._lock:
+            self._flusher = None
+            with contextlib.suppress(LeaseLost):
+                await self._flush_locked()
+
+    async def close(self) -> None:
+        if self._flusher is not None:
+            self._flusher.cancel()
+            self._flusher = None
+        self._progress.clear()
 
     async def commit(
         self,
@@ -88,18 +142,27 @@ class _StepHost:
     ) -> None:
         # One committer per session: concurrent tool results queue here.
         async with self._lock:
-            if self.d.lost:
-                raise LeaseLost(self.d.session_id)
+            await self._flush_locked()
             encoded = [encode_line(f) for f in lines if f]
             failpoints.hit("commit.before")
-            res = await self.actor.store.commit(Commit(
-                session_id=self.d.session_id, fence=self.d.fence, owner=self.actor.worker_id,
-                version=self.version, state=self.session.state, context={}, lines=encoded,
-                history_append=list(history_append),
-                history_len=self.history_len + len(history_append), consumed=list(consumed),
-                taken=list(taken), runnable=True, keep_lease=True,
-                commit_id=uuid.uuid4().hex,
-            ))
+            res = await self.actor.store.commit(
+                Commit(
+                    session_id=self.d.session_id,
+                    fence=self.d.fence,
+                    owner=self.actor.worker_id,
+                    version=self.version,
+                    state=self.session.state,
+                    context={},
+                    lines=encoded,
+                    history_append=list(history_append),
+                    history_len=self.history_len + len(history_append),
+                    consumed=list(consumed),
+                    taken=list(taken),
+                    runnable=True,
+                    keep_lease=True,
+                    commit_id=uuid.uuid4().hex,
+                )
+            )
             if res is None:
                 self.d.lost = True
                 raise LeaseLost(self.d.session_id)
@@ -110,7 +173,13 @@ class _StepHost:
             self.session.history.extend(history_append)
 
     def progress(self, record: dict[str, Any]) -> None:
+        """Buffer a progress record; it is stored within `progress_flush_s`,
+        or before the next commit, whichever comes first."""
+        rec = record.get("progress", record)
+        self._progress.append(rec)
         self.actor.bus.publish(self.d.session_id, record)
+        if self._flusher is None:
+            self._flusher = asyncio.get_running_loop().create_task(self._flush_later())
 
 
 class Actor:
@@ -125,6 +194,7 @@ class Actor:
         sweep_s: float = 0.25,
         build: str = "dev",
         retry_s: float = 5.0,
+        progress_flush_s: float = 0.03,
     ) -> None:
         self.store = store
         self.agents = {agents.name: agents} if isinstance(agents, Agent) else dict(agents)
@@ -135,6 +205,8 @@ class Actor:
         self.sweep_s = sweep_s
         self.build = build
         self.retry_s = retry_s
+        #: How long token progress may wait before it is stored as a line.
+        self.progress_flush_s = progress_flush_s
         self.driving: dict[str, _Driving] = {}
         self._bg: list[asyncio.Task[None]] = []
         self._stopping = False
@@ -159,19 +231,27 @@ class Actor:
         for d in list(self.driving.values()):
             if d.task is not None:
                 d.task.cancel()
-        await asyncio.gather(*(d.task for d in self.driving.values() if d.task),
-                             return_exceptions=True)
+        await asyncio.gather(
+            *(d.task for d in self.driving.values() if d.task), return_exceptions=True
+        )
         await self.store.unregister_worker(self.worker_id)
 
     # -- accept -----------------------------------------------------------------------
-    async def accept(self, session_id: str, delivery: Delivery, *, agent: str | None = None,
-                     create: bool = True) -> dict[str, Any]:
+    async def accept(
+        self, session_id: str, delivery: Delivery, *, agent: str | None = None, create: bool = True
+    ) -> dict[str, Any]:
         name = agent or next(iter(self.agents))
-        new = NewSession(agent=name, state=Session.new_state(),
-                         schema_version=SCHEMA_VERSION) if create else None
+        new = (
+            NewSession(agent=name, state=Session.new_state(), schema_version=SCHEMA_VERSION)
+            if create
+            else None
+        )
         local = self.driving.get(session_id)
-        owner = None if (self._stopping or len(self.driving) >= self.capacity or local) \
+        owner = (
+            None
+            if (self._stopping or len(self.driving) >= self.capacity or local)
             else self.worker_id
+        )
         res = await self.store.accept(session_id, delivery, owner=owner, create=new)
         if not res.accepted:
             return {"accepted": False}
@@ -213,16 +293,21 @@ class Actor:
         except asyncio.CancelledError:
             # Shutdown: hand the session to the next worker at its next step.
             with contextlib.suppress(Exception):
-                await asyncio.shield(self.store.release(
-                    d.session_id, d.fence, self.worker_id, seen_inbox_seq=None))
+                await asyncio.shield(
+                    self.store.release(d.session_id, d.fence, self.worker_id, seen_inbox_seq=None)
+                )
             raise
         except Exception:
             # Back off: the session wakes again after `retry_s`, not in a hot loop.
             log.exception("driving %s failed; retrying in %.0fs", d.session_id, self.retry_s)
             with contextlib.suppress(Exception):
                 await self.store.release(
-                    d.session_id, d.fence, self.worker_id, seen_inbox_seq=d.inbox_seq,
-                    wake_at_ms=int((time.time() + self.retry_s) * 1000))
+                    d.session_id,
+                    d.fence,
+                    self.worker_id,
+                    seen_inbox_seq=d.inbox_seq,
+                    wake_at_ms=int((time.time() + self.retry_s) * 1000),
+                )
         finally:
             if self.driving.get(d.session_id) is d:
                 del self.driving[d.session_id]
@@ -239,27 +324,38 @@ class Actor:
         host = _StepHost(self, d, session, cp.version, cp.next_line, len(cp.history))
         if cp.cancel_requested:
             d.cancel.set()
-        while True:
-            d.interrupt.clear()
-            seq, rows = await self.store.pending_inbox(d.session_id)
-            d.inbox_seq = seq
-            inputs = [Input(r.delivery_id, r.kind, r.payload, r.turn_policy,
-                            admitted=_admitted(session.state, r.delivery_id))
-                      for r in rows]
-            if any(i.kind == "cancel" and not i.admitted for i in inputs):
-                d.cancel.set()
-            outcome = await engine.step(session, inputs, host)
-            if any(i.kind == "cancel" for i in inputs):
-                # Every commit writes cancel_requested = false; the cancel row is now consumed.
-                d.cancel.clear()
-            if outcome == "continue":
-                continue
-            if outcome in ("park", "idle", "ended"):
-                still = await self.store.release(d.session_id, d.fence, self.worker_id,
-                                                 seen_inbox_seq=seq)
-                if still is None:
-                    raise LeaseLost(d.session_id)
-                return bool(still)
+        try:
+            while True:
+                d.interrupt.clear()
+                seq, rows = await self.store.pending_inbox(d.session_id)
+                d.inbox_seq = seq
+                inputs = [
+                    Input(
+                        r.delivery_id,
+                        r.kind,
+                        r.payload,
+                        r.turn_policy,
+                        admitted=_admitted(session.state, r.delivery_id),
+                    )
+                    for r in rows
+                ]
+                if any(i.kind == "cancel" and not i.admitted for i in inputs):
+                    d.cancel.set()
+                outcome = await engine.step(session, inputs, host)
+                if any(i.kind == "cancel" for i in inputs):
+                    # Every commit writes cancel_requested = false; the cancel row is now consumed.
+                    d.cancel.clear()
+                if outcome == "continue":
+                    continue
+                if outcome in ("park", "idle", "ended"):
+                    still = await self.store.release(
+                        d.session_id, d.fence, self.worker_id, seen_inbox_seq=seq
+                    )
+                    if still is None:
+                        raise LeaseLost(d.session_id)
+                    return bool(still)
+        finally:
+            await host.close()
 
     # -- background loops ------------------------------------------------------------------
     async def _lease_keeper(self) -> None:

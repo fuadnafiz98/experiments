@@ -65,11 +65,7 @@ def _stringify(value: object) -> str:
     if isinstance(value, float):
         return js_number(value)
     if isinstance(value, dict):
-        return (
-            "{"
-            + ",".join(f"{_dumps(str(k))}:{_stringify(v)}" for k, v in value.items())
-            + "}"
-        )
+        return "{" + ",".join(f"{_dumps(str(k))}:{_stringify(v)}" for k, v in value.items()) + "}"
     if isinstance(value, list | tuple):
         return "[" + ",".join(_stringify(v) for v in value) + "]"
     return _dumps(value)

@@ -234,10 +234,29 @@ class Store(Protocol):
         """Fenced write. `None` means the lease is lost and nothing was written."""
         ...
 
+    async def append_progress(
+        self, session_id: str, fence: int, owner: str, lines: Sequence[str]
+    ) -> int | None:
+        """Append progress lines (`{"progress": ...}`) at the next positions.
+
+        Fenced by `(fence, owner)` but not by version: state, history and the
+        inbox are untouched, so a crash after it never exposes a half-made
+        step. eve's client counts progress records as stream positions, so
+        they must be stored lines for a reconnect to resume at the right
+        place (docs/design/http-contract.md, section 6). Returns the first
+        new position, or `None` if the lease is lost.
+        """
+        ...
+
     async def heartbeat(self, owner: str, session_ids: Sequence[str]) -> list[LeaseState]: ...
 
     async def release(
-        self, session_id: str, fence: int, owner: str, *, seen_inbox_seq: int | None,
+        self,
+        session_id: str,
+        fence: int,
+        owner: str,
+        *,
+        seen_inbox_seq: int | None,
         wake_at_ms: int | None = None,
     ) -> bool | None:
         """Give up the lease without changing the checkpoint.
@@ -249,9 +268,7 @@ class Store(Protocol):
         """
         ...
 
-    async def sweep(
-        self, owner: str, limit: int, agents: Sequence[str] | None = None
-    ) -> list[str]:
+    async def sweep(self, owner: str, limit: int, agents: Sequence[str] | None = None) -> list[str]:
         """Sessions that need a driver: runnable and free, timer due, or owner dead."""
         ...
 
@@ -260,7 +277,9 @@ class Store(Protocol):
     # -- reading ----------------------------------------------------------------
     async def info(self, session_id: str) -> SessionInfo | None: ...
 
-    async def read_lines(self, session_id: str, start: int, limit: int) -> list[tuple[int, str]]: ...
+    async def read_lines(
+        self, session_id: str, start: int, limit: int
+    ) -> list[tuple[int, str]]: ...
 
     # -- outbox -----------------------------------------------------------------
     async def claim_outbox(self, owner: str, limit: int) -> list[OutboxRow]: ...

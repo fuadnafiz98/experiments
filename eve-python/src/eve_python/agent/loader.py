@@ -44,11 +44,13 @@ def resolve_model(name: str) -> Any:
     if not sep or not model_id:
         raise AgentLoadError(
             f"Model {name!r} has no provider. Write it as provider:model, for example "
-            "anthropic:claude-sonnet-4-5, openai:gpt-5 or ollama:llama3.1."
+            "anthropic:<model>, openai:<model> or ollama:<model>."
         )
     if provider == "ollama":
         base = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434/v1")
-        p = ai.get_provider("openai", base_url=base, api_key=os.environ.get("OLLAMA_API_KEY", "ollama"))
+        p = ai.get_provider(
+            "openai", base_url=base, api_key=os.environ.get("OLLAMA_API_KEY", "ollama")
+        )
         return ai.Model(id=model_id, provider=p)
     if provider in ("gateway", "ai_gateway", "vercel"):
         raise AgentLoadError("eve-python does not use Vercel's AI Gateway.")
@@ -76,13 +78,17 @@ def load_agent(directory: str | os.PathLike[str], *, model: Any = None) -> Agent
     if (root / "agent.py").exists():
         config = _import(root / "agent.py", f"eve_agent_{abs(hash(root))}.agent")
     name = getattr(config, "NAME", None) or root.resolve().parent.name
+    model_id = getattr(model, "id", None)
     if model is None:
         configured = getattr(config, "MODEL", None) or os.environ.get("EVE_MODEL")
         if configured is None:
             raise AgentLoadError(
                 f"No model: set MODEL in {root / 'agent.py'} or the EVE_MODEL environment variable."
             )
-        model = (lambda m=configured: resolve_model(m)) if isinstance(configured, str) else configured
+        model_id = configured if isinstance(configured, str) else getattr(configured, "id", None)
+        model = (
+            (lambda m=configured: resolve_model(m)) if isinstance(configured, str) else configured
+        )
     tools = _tools(root / "tools", f"eve_agent_{abs(hash(root))}.tools")
     return Agent(
         name=name,
@@ -91,6 +97,8 @@ def load_agent(directory: str | os.PathLike[str], *, model: Any = None) -> Agent
         tools=tools,
         idempotent=frozenset(getattr(config, "IDEMPOTENT", ())),
         max_steps=int(getattr(config, "MAX_STEPS", 50)),
+        root=str(root.resolve()),
+        model_id=model_id,
     )
 
 

@@ -64,6 +64,7 @@ check_untyped_defs = true
 
 [tool.importlinter]
 root_package = "eve_python"
+include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "protocol imports nothing of ours"
@@ -82,11 +83,4 @@ name = "only store.postgres imports asyncpg"
 type = "forbidden"
 source_modules = ["eve_python.protocol", "eve_python.engine", "eve_python.actor", "eve_python.runtime", "eve_python.http", "eve_python.agent", "eve_python.bus.memory"]
 forbidden_modules = ["asyncpg"]
-allow_indirect_imports = true
-
-[[tool.importlinter.contracts]]
-name = "never the Vercel AI Gateway provider"
-type = "forbidden"
-source_modules = ["eve_python"]
-forbidden_modules = ["ai.providers.ai_gateway"]
 allow_indirect_imports = true

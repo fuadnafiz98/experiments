@@ -56,8 +56,11 @@ def agent() -> Agent:
 
 
 async def main() -> None:
-    store = (SQLiteStore(arg, lease_s=1.0) if kind == "sqlite"
-             else PostgresStore(arg, schema=schema, lease_s=1.0, pool_size=4))
+    store = (
+        SQLiteStore(arg, lease_s=1.0)
+        if kind == "sqlite"
+        else PostgresStore(arg, schema=schema, lease_s=1.0, pool_size=4)
+    )
     await store.open()
     actor = Actor(store, agent(), sweep_s=0.05)
     await actor.start()

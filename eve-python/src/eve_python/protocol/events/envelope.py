@@ -93,13 +93,13 @@ MAX_SAFE_INTEGER = 2**53 - 1
 
 
 def classify_record(value: object) -> ReadRecord:
-    """Classifies one parsed NDJSON record as a commit, progress line, transport record, or invalid."""
+    """What one parsed NDJSON record is: a commit, progress line, transport record, or invalid."""
     if not isinstance(value, dict):
         return {"kind": "invalid", "value": value}
     eve = value.get("$eve")
     if isinstance(eve, str):
         if eve == "position":
-            nxt = value.get("next")
+            nxt: Any = value.get("next")
             if _is_safe_integer(nxt):
                 return {"kind": "transport", "record": {"$eve": "position", "next": int(nxt)}}
             return {"kind": "unknown-transport", "name": eve}

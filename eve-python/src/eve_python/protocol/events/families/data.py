@@ -67,7 +67,9 @@ def validate_custom_data_payload(
     try:
         serialized = js_stringify(value)
     except (TypeError, ValueError) as error:
-        raise TypeError(f'emitData("{kind}"): "value" must be JSON-serializable: {error}') from error
+        raise TypeError(
+            f'emitData("{kind}"): "value" must be JSON-serializable: {error}'
+        ) from error
     normalized = json.loads(serialized)
     payload: DataEmittedData = (
         {"kind": kind, "value": normalized}

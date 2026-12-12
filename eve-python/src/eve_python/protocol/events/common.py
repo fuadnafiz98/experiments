@@ -71,9 +71,7 @@ cause = Union(
     Obj({"hook": Str()}),
 )
 
-principal = conforming(
-    Principal, Obj({"id": id, "issuer": Str().optional(), "type": Str()})
-)
+principal = conforming(Principal, Obj({"id": id, "issuer": Str().optional(), "type": Str()}))
 
 error_info = conforming(
     ErrorInfo,

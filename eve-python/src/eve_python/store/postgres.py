@@ -118,6 +118,20 @@ select s.version, s.base,
 """
 
 
+_PROGRESS_SQL = """
+with s as (
+  update eve_sessions set next_line = next_line + cardinality($4::text[])
+   where id = $1 and fence = $2 and owner_id = $3
+  returning next_line - cardinality($4::text[]) as base
+), l as (
+  insert into eve_lines (session_id, seq, fence, line)
+  select $1, s.base + t.ord - 1, $2, t.line
+    from s, unnest($4::text[]) with ordinality as t(line, ord)
+)
+select s.base, pg_notify('eve_lines', $1) from s
+"""
+
+
 def _j(v: Any) -> str | None:
     return None if v is None else json.dumps(v, separators=(",", ":"))
 
@@ -179,14 +193,18 @@ class PostgresStore:
                     "create table if not exists eve_migrations (version integer primary key,"
                     " name text not null, applied_at timestamptz not null default now())"
                 )
-                done = {r["version"] for r in await conn.fetch("select version from eve_migrations")}
+                done = {
+                    r["version"] for r in await conn.fetch("select version from eve_migrations")
+                }
                 for version, name, sql in _migrations("postgres"):
                     if version in done:
                         continue
                     async with conn.transaction():
                         await conn.execute(sql)
                         await conn.execute(
-                            "insert into eve_migrations (version, name) values ($1, $2)", version, name
+                            "insert into eve_migrations (version, name) values ($1, $2)",
+                            version,
+                            name,
                         )
             finally:
                 await conn.execute("select pg_advisory_unlock($1, $2)", *MIGRATE_LOCK)
@@ -206,7 +224,10 @@ class PostgresStore:
         await self.pool.execute(
             "insert into eve_workers (id, lock_key, build, capacity) values ($1, $2, $3, $4)"
             " on conflict (id) do update set lock_key = excluded.lock_key, seen_at = now()",
-            worker_id, key, build, capacity,
+            worker_id,
+            key,
+            build,
+            capacity,
         )
 
     async def unregister_worker(self, worker_id: str) -> None:
@@ -226,14 +247,27 @@ class PostgresStore:
                     "insert into eve_sessions (id, root_id, parent_id, parent_call_id, kind, agent,"
                     " schema_version, state, context) values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb,"
                     " $9::jsonb) on conflict (id) do nothing returning true",
-                    session_id, create.root_id or session_id, create.parent_id,
-                    create.parent_call_id, create.kind, create.agent, create.schema_version,
-                    _j(create.state), _j(create.context),
+                    session_id,
+                    create.root_id or session_id,
+                    create.parent_id,
+                    create.parent_call_id,
+                    create.kind,
+                    create.agent,
+                    create.schema_version,
+                    _j(create.state),
+                    _j(create.context),
                 )
             )
         row = await self.pool.fetchrow(
-            _ACCEPT_SQL, session_id, delivery.delivery_id, delivery.kind, delivery.turn_policy,
-            _j(delivery.payload), _j(delivery.auth), owner, self.lease_s,
+            _ACCEPT_SQL,
+            session_id,
+            delivery.delivery_id,
+            delivery.kind,
+            delivery.turn_policy,
+            _j(delivery.payload),
+            _j(delivery.auth),
+            owner,
+            self.lease_s,
         )
         assert row is not None
         if row["inserted"] == 0:
@@ -257,7 +291,10 @@ class PostgresStore:
                    and ($4::text[] is null or agent = any($4::text[]))
                    and (owner_id is null or lease_until < now() or not {_LIVE_OWNER})
                 returning fence, version""",
-            session_id, owner, self.lease_s, None if agents is None else list(agents),
+            session_id,
+            owner,
+            self.lease_s,
+            None if agents is None else list(agents),
         )
         return None if row is None else Claim(session_id, row["fence"], row["version"])
 
@@ -269,15 +306,25 @@ class PostgresStore:
             hist = await conn.fetch(
                 "select message from eve_history where session_id = $1 and epoch = $2"
                 " and idx < $3 order by idx",
-                session_id, row["history_epoch"], row["history_len"],
+                session_id,
+                row["history_epoch"],
+                row["history_len"],
             )
         return Checkpoint(
-            session_id=session_id, agent=row["agent"], fence=row["fence"], version=row["version"],
-            schema_version=row["schema_version"], state=json.loads(row["state"]),
-            context=json.loads(row["context"]), history=[json.loads(h["message"]) for h in hist],
-            history_epoch=row["history_epoch"], next_line=row["next_line"],
-            lines_closed=row["lines_closed"], cancel_requested=row["cancel_requested"],
-            inbox_seq=row["inbox_seq"], ended=row["ended"],
+            session_id=session_id,
+            agent=row["agent"],
+            fence=row["fence"],
+            version=row["version"],
+            schema_version=row["schema_version"],
+            state=json.loads(row["state"]),
+            context=json.loads(row["context"]),
+            history=[json.loads(h["message"]) for h in hist],
+            history_epoch=row["history_epoch"],
+            next_line=row["next_line"],
+            lines_closed=row["lines_closed"],
+            cancel_requested=row["cancel_requested"],
+            inbox_seq=row["inbox_seq"],
+            ended=row["ended"],
         )
 
     async def pending_inbox(self, session_id: str) -> tuple[int, list[InboxRow]]:
@@ -291,7 +338,11 @@ class PostgresStore:
         )
         return seq or 0, [
             InboxRow(
-                r["seq"], r["delivery_id"], r["kind"], json.loads(r["payload"]), r["turn_policy"],
+                r["seq"],
+                r["delivery_id"],
+                r["kind"],
+                json.loads(r["payload"]),
+                r["turn_policy"],
                 None if r["auth"] is None else json.loads(r["auth"]),
             )
             for r in rows
@@ -301,18 +352,48 @@ class PostgresStore:
         if c.history_new_epoch is not None:
             return await self._commit_new_epoch(c)
         sends = [
-            _j({"channel": s.channel, "address": s.address, "dedupe_key": s.dedupe_key,
-                "op": s.op, "payload": s.payload})
+            _j(
+                {
+                    "channel": s.channel,
+                    "address": s.address,
+                    "dedupe_key": s.dedupe_key,
+                    "op": s.op,
+                    "payload": s.payload,
+                }
+            )
             for s in c.sends
         ]
         row = await self.pool.fetchrow(
-            _COMMIT_SQL, c.session_id, c.fence, c.owner, c.version, _j(c.state), _j(c.context),
-            c.commit_id, list(c.lines), c.history_len - len(c.history_append), c.history_len,
-            [_j(m) for m in c.history_append], c.runnable, c.wake_at_ms, c.cancel_requested,
-            c.keep_lease, c.ended, c.lines_closed, sends, self.lease_s, list(c.consumed),
+            _COMMIT_SQL,
+            c.session_id,
+            c.fence,
+            c.owner,
+            c.version,
+            _j(c.state),
+            _j(c.context),
+            c.commit_id,
+            list(c.lines),
+            c.history_len - len(c.history_append),
+            c.history_len,
+            [_j(m) for m in c.history_append],
+            c.runnable,
+            c.wake_at_ms,
+            c.cancel_requested,
+            c.keep_lease,
+            c.ended,
+            c.lines_closed,
+            sends,
+            self.lease_s,
+            list(c.consumed),
             list(c.taken),
         )
         return None if row is None else CommitResult(row["version"], row["base"])
+
+    async def append_progress(
+        self, session_id: str, fence: int, owner: str, lines: Sequence[str]
+    ) -> int | None:
+        row = await self.pool.fetchrow(_PROGRESS_SQL, session_id, fence, owner, list(lines))
+        return None if row is None else int(row["base"])
 
     async def _commit_new_epoch(self, c: Commit) -> CommitResult | None:
         """Compaction and clear: write a new history epoch, then the normal commit."""
@@ -322,7 +403,10 @@ class PostgresStore:
                 "update eve_sessions set history_epoch = history_epoch + 1"
                 " where id = $1 and fence = $2 and owner_id = $3 and version = $4"
                 " returning history_epoch",
-                c.session_id, c.fence, c.owner, c.version,
+                c.session_id,
+                c.fence,
+                c.owner,
+                c.version,
             )
             if epoch is None:
                 return None
@@ -331,15 +415,40 @@ class PostgresStore:
                 [(c.session_id, epoch, i, _j(m)) for i, m in enumerate(c.history_new_epoch)],
             )
             sends = [
-                _j({"channel": s.channel, "address": s.address, "dedupe_key": s.dedupe_key,
-                    "op": s.op, "payload": s.payload})
+                _j(
+                    {
+                        "channel": s.channel,
+                        "address": s.address,
+                        "dedupe_key": s.dedupe_key,
+                        "op": s.op,
+                        "payload": s.payload,
+                    }
+                )
                 for s in c.sends
             ]
             row = await conn.fetchrow(
-                _COMMIT_SQL, c.session_id, c.fence, c.owner, c.version, _j(c.state),
-                _j(c.context), c.commit_id, list(c.lines), 0, len(c.history_new_epoch), [],
-                c.runnable, c.wake_at_ms, c.cancel_requested, c.keep_lease, c.ended,
-                c.lines_closed, sends, self.lease_s, list(c.consumed), list(c.taken),
+                _COMMIT_SQL,
+                c.session_id,
+                c.fence,
+                c.owner,
+                c.version,
+                _j(c.state),
+                _j(c.context),
+                c.commit_id,
+                list(c.lines),
+                0,
+                len(c.history_new_epoch),
+                [],
+                c.runnable,
+                c.wake_at_ms,
+                c.cancel_requested,
+                c.keep_lease,
+                c.ended,
+                c.lines_closed,
+                sends,
+                self.lease_s,
+                list(c.consumed),
+                list(c.taken),
             )
             return None if row is None else CommitResult(row["version"], row["base"])
 
@@ -348,12 +457,21 @@ class PostgresStore:
             "update eve_sessions set lease_until = now() + make_interval(secs => $3)"
             " where owner_id = $1 and id = any($2::text[])"
             " returning id, fence, inbox_seq, cancel_requested",
-            owner, list(session_ids), self.lease_s,
+            owner,
+            list(session_ids),
+            self.lease_s,
         )
-        return [LeaseState(r["id"], r["fence"], r["inbox_seq"], r["cancel_requested"]) for r in rows]
+        return [
+            LeaseState(r["id"], r["fence"], r["inbox_seq"], r["cancel_requested"]) for r in rows
+        ]
 
     async def release(
-        self, session_id: str, fence: int, owner: str, *, seen_inbox_seq: int | None,
+        self,
+        session_id: str,
+        fence: int,
+        owner: str,
+        *,
+        seen_inbox_seq: int | None,
         wake_at_ms: int | None = None,
     ) -> bool | None:
         row = await self.pool.fetchrow(
@@ -366,13 +484,15 @@ class PostgresStore:
                   where id = $1 and fence = $2 and owner_id = $3
                  returning runnable)
                select runnable, case when runnable then pg_notify('eve_wake', $1) end from s""",
-            session_id, fence, owner, seen_inbox_seq, wake_at_ms,
+            session_id,
+            fence,
+            owner,
+            seen_inbox_seq,
+            wake_at_ms,
         )
         return None if row is None else bool(row["runnable"])
 
-    async def sweep(
-        self, owner: str, limit: int, agents: Sequence[str] | None = None
-    ) -> list[str]:
+    async def sweep(self, owner: str, limit: int, agents: Sequence[str] | None = None) -> list[str]:
         rows = await self.pool.fetch(
             f"""(select id from eve_sessions s
                   where runnable and not ended
@@ -383,7 +503,8 @@ class PostgresStore:
                 (select id from eve_sessions s
                   where wake_at <= now() and owner_id is null and not ended
                     and ($2::text[] is null or agent = any($2::text[])) limit $1)""",
-            limit, None if agents is None else list(agents),
+            limit,
+            None if agents is None else list(agents),
         )
         return [r["id"] for r in rows]
 
@@ -402,7 +523,12 @@ class PostgresStore:
         if r is None:
             return None
         return SessionInfo(
-            session_id, r["agent"], r["next_line"], r["lines_closed"], r["ended"], r["owner_id"],
+            session_id,
+            r["agent"],
+            r["next_line"],
+            r["lines_closed"],
+            r["ended"],
+            r["owner_id"],
             r["runnable"],
         )
 
@@ -410,7 +536,9 @@ class PostgresStore:
         rows = await self.pool.fetch(
             "select seq, line from eve_lines where session_id = $1 and seq >= $2"
             " order by seq limit $3",
-            session_id, start, limit,
+            session_id,
+            start,
+            limit,
         )
         return [(r["seq"], r["line"]) for r in rows]
 
@@ -424,11 +552,20 @@ class PostgresStore:
                                 and (locked_until is null or locked_until < now())
                               order by id limit $2 for update skip locked)
                returning id, session_id, channel, address, dedupe_key, op, payload, attempts""",
-            owner, limit,
+            owner,
+            limit,
         )
         return [
-            OutboxRow(r["id"], r["session_id"], r["channel"], r["address"], r["dedupe_key"],
-                      r["op"], json.loads(r["payload"]), r["attempts"])
+            OutboxRow(
+                r["id"],
+                r["session_id"],
+                r["channel"],
+                r["address"],
+                r["dedupe_key"],
+                r["op"],
+                json.loads(r["payload"]),
+                r["attempts"],
+            )
             for r in rows
         ]
 
@@ -439,7 +576,8 @@ class PostgresStore:
             await self.pool.execute(
                 "update eve_outbox set status = 'sent', sent_at = now(), provider_id = $2,"
                 " locked_by = null, locked_until = null where id = $1",
-                row_id, provider_id,
+                row_id,
+                provider_id,
             )
         else:
             await self.pool.execute(
@@ -447,7 +585,8 @@ class PostgresStore:
                           status = case when attempts >= 8 then 'dead' else 'pending' end,
                           next_attempt_at = now() + make_interval(secs => least(300, 2 ^ attempts))
                     where id = $1""",
-                row_id, error,
+                row_id,
+                error,
             )
 
     async def drop_schema(self) -> None:
@@ -467,4 +606,3 @@ def _migrations(kind: str) -> list[tuple[int, str, str]]:
             version = int(entry.name.split("_", 1)[0])
             out.append((version, entry.name, entry.read_text()))
     return out
-

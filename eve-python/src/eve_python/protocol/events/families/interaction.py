@@ -18,7 +18,7 @@ Lifecycle, keyed by ``interactionId``:
 A person's answer is a ``response`` (see :mod:`.response`).
 """
 
-from typing import Literal, NotRequired, TypedDict
+from typing import Literal, NotRequired, TypedDict, get_args
 
 from eve_python.protocol.events.common import cause as cause_schema
 from eve_python.protocol.events.common import conforming, envelope_of, id, json_value, known
@@ -120,6 +120,9 @@ class InteractionOpenedData(TypedDict):
 InteractionOutcome = Literal[
     "accepted", "declined", "invalid", "failed", "withdrawn", "interrupted", "abandoned", "expired"
 ]
+
+
+INTERACTION_OUTCOMES_LIST: tuple[str, ...] = get_args(InteractionOutcome)
 
 
 class InteractionSettledData(TypedDict):

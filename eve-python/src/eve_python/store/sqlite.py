@@ -116,7 +116,8 @@ class SQLiteStore:
             if version in done:
                 continue
             await self.db.executescript(
-                "begin immediate;\n" + entry.read_text()
+                "begin immediate;\n"
+                + entry.read_text()
                 + f"\ninsert into eve_migrations values ({version}, '{entry.name}', {_now()});\ncommit;"
             )
 
@@ -153,9 +154,19 @@ class SQLiteStore:
                         "insert or ignore into eve_sessions (id, root_id, parent_id, parent_call_id,"
                         " kind, agent, schema_version, state, context, created_at, updated_at)"
                         " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        (session_id, create.root_id or session_id, create.parent_id,
-                         create.parent_call_id, create.kind, create.agent, create.schema_version,
-                         _j(create.state), _j(create.context), now, now),
+                        (
+                            session_id,
+                            create.root_id or session_id,
+                            create.parent_id,
+                            create.parent_call_id,
+                            create.kind,
+                            create.agent,
+                            create.schema_version,
+                            _j(create.state),
+                            _j(create.context),
+                            now,
+                            now,
+                        ),
                     )
                     created = cur.rowcount == 1
                 rows = await db.execute_fetchall(
@@ -170,8 +181,16 @@ class SQLiteStore:
                 cur = await db.execute(
                     "insert or ignore into eve_inbox (session_id, seq, delivery_id, kind,"
                     " turn_policy, payload, auth, received_at) values (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (session_id, s["inbox_seq"] + 1, delivery.delivery_id, delivery.kind,
-                     delivery.turn_policy, _j(delivery.payload), _j(delivery.auth), now),
+                    (
+                        session_id,
+                        s["inbox_seq"] + 1,
+                        delivery.delivery_id,
+                        delivery.kind,
+                        delivery.turn_policy,
+                        _j(delivery.payload),
+                        _j(delivery.auth),
+                        now,
+                    ),
                 )
                 if cur.rowcount == 0:
                     await db.execute("rollback")
@@ -180,7 +199,12 @@ class SQLiteStore:
                 acquired = False
                 lease_until = s["lease_until"]
                 if owner is not None and (cur_owner is None or (lease_until or 0) < now):
-                    fence, cur_owner, lease_until, acquired = fence + 1, owner, now + self.lease_ms, True
+                    fence, cur_owner, lease_until, acquired = (
+                        fence + 1,
+                        owner,
+                        now + self.lease_ms,
+                        True,
+                    )
                 await db.execute(
                     "update eve_sessions set inbox_seq = inbox_seq + 1, runnable = 1,"
                     " cancel_requested = cancel_requested or ?, fence = ?, owner_id = ?,"
@@ -231,16 +255,26 @@ class SQLiteStore:
             (session_id, r["history_epoch"], r["history_len"]),
         )
         return Checkpoint(
-            session_id=session_id, agent=r["agent"], fence=r["fence"], version=r["version"],
-            schema_version=r["schema_version"], state=json.loads(r["state"]),
-            context=json.loads(r["context"]), history=[json.loads(h["message"]) for h in hist],
-            history_epoch=r["history_epoch"], next_line=r["next_line"],
-            lines_closed=bool(r["lines_closed"]), cancel_requested=bool(r["cancel_requested"]),
-            inbox_seq=r["inbox_seq"], ended=bool(r["ended"]),
+            session_id=session_id,
+            agent=r["agent"],
+            fence=r["fence"],
+            version=r["version"],
+            schema_version=r["schema_version"],
+            state=json.loads(r["state"]),
+            context=json.loads(r["context"]),
+            history=[json.loads(h["message"]) for h in hist],
+            history_epoch=r["history_epoch"],
+            next_line=r["next_line"],
+            lines_closed=bool(r["lines_closed"]),
+            cancel_requested=bool(r["cancel_requested"]),
+            inbox_seq=r["inbox_seq"],
+            ended=bool(r["ended"]),
         )
 
     async def pending_inbox(self, session_id: str) -> tuple[int, list[InboxRow]]:
-        seq_rows = await self._fetch("select inbox_seq from eve_sessions where id = ?", (session_id,))
+        seq_rows = await self._fetch(
+            "select inbox_seq from eve_sessions where id = ?", (session_id,)
+        )
         seq = seq_rows[0]["inbox_seq"] if seq_rows else 0
         rows = await self._fetch(
             "select seq, delivery_id, kind, payload, turn_policy, auth from eve_inbox"
@@ -248,8 +282,14 @@ class SQLiteStore:
             (session_id,),
         )
         return seq, [
-            InboxRow(r["seq"], r["delivery_id"], r["kind"], json.loads(r["payload"]),
-                     r["turn_policy"], None if r["auth"] is None else json.loads(r["auth"]))
+            InboxRow(
+                r["seq"],
+                r["delivery_id"],
+                r["kind"],
+                json.loads(r["payload"]),
+                r["turn_policy"],
+                None if r["auth"] is None else json.loads(r["auth"]),
+            )
             for r in rows
         ]
 
@@ -272,25 +312,45 @@ class SQLiteStore:
                     epoch += 1
                     await db.executemany(
                         "insert into eve_history (session_id, epoch, idx, message) values (?, ?, ?, ?)",
-                        [(c.session_id, epoch, i, _j(m)) for i, m in enumerate(c.history_new_epoch)],
+                        [
+                            (c.session_id, epoch, i, _j(m))
+                            for i, m in enumerate(c.history_new_epoch)
+                        ],
                     )
                     history_len = len(c.history_new_epoch)
                 else:
                     first = c.history_len - len(c.history_append)
                     await db.executemany(
                         "insert into eve_history (session_id, epoch, idx, message) values (?, ?, ?, ?)",
-                        [(c.session_id, epoch, first + i, _j(m)) for i, m in enumerate(c.history_append)],
+                        [
+                            (c.session_id, epoch, first + i, _j(m))
+                            for i, m in enumerate(c.history_append)
+                        ],
                     )
                     history_len = c.history_len
                 await db.executemany(
                     "insert into eve_lines (session_id, seq, fence, at, line) values (?, ?, ?, ?, ?)",
-                    [(c.session_id, base + i, c.fence, now, line) for i, line in enumerate(c.lines)],
+                    [
+                        (c.session_id, base + i, c.fence, now, line)
+                        for i, line in enumerate(c.lines)
+                    ],
                 )
                 await db.executemany(
                     "insert or ignore into eve_outbox (session_id, channel, address, dedupe_key, op,"
                     " payload, next_attempt_at, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)",
-                    [(c.session_id, s.channel, s.address, s.dedupe_key, s.op, _j(s.payload), now, now)
-                     for s in c.sends],
+                    [
+                        (
+                            c.session_id,
+                            s.channel,
+                            s.address,
+                            s.dedupe_key,
+                            s.op,
+                            _j(s.payload),
+                            now,
+                            now,
+                        )
+                        for s in c.sends
+                    ],
                 )
                 if c.consumed:
                     await db.executemany(
@@ -308,11 +368,23 @@ class SQLiteStore:
                     " commit_id = ?, next_line = ?, history_epoch = ?, history_len = ?,"
                     " runnable = ?, wake_at = ?, cancel_requested = ?, owner_id = ?,"
                     " lease_until = ?, ended = ?, lines_closed = ?, updated_at = ? where id = ?",
-                    (_j(c.state), _j(c.context), c.commit_id, base + len(c.lines), epoch,
-                     history_len, c.runnable, c.wake_at_ms, c.cancel_requested,
-                     c.owner if c.keep_lease else None,
-                     now + self.lease_ms if c.keep_lease else None, c.ended, c.lines_closed, now,
-                     c.session_id),
+                    (
+                        _j(c.state),
+                        _j(c.context),
+                        c.commit_id,
+                        base + len(c.lines),
+                        epoch,
+                        history_len,
+                        c.runnable,
+                        c.wake_at_ms,
+                        c.cancel_requested,
+                        c.owner if c.keep_lease else None,
+                        now + self.lease_ms if c.keep_lease else None,
+                        c.ended,
+                        c.lines_closed,
+                        now,
+                        c.session_id,
+                    ),
                 )
                 await db.execute("commit")
             except BaseException:
@@ -341,11 +413,18 @@ class SQLiteStore:
                         (sid,),
                     )
                     r = rows[0]
-                    out.append(LeaseState(sid, r["fence"], r["inbox_seq"], bool(r["cancel_requested"])))
+                    out.append(
+                        LeaseState(sid, r["fence"], r["inbox_seq"], bool(r["cancel_requested"]))
+                    )
         return out
 
     async def release(
-        self, session_id: str, fence: int, owner: str, *, seen_inbox_seq: int | None,
+        self,
+        session_id: str,
+        fence: int,
+        owner: str,
+        *,
+        seen_inbox_seq: int | None,
         wake_at_ms: int | None = None,
     ) -> bool | None:
         async with self._wlock:
@@ -356,8 +435,11 @@ class SQLiteStore:
             )
             if not rows:
                 return None
-            runnable = (seen_inbox_seq is None or rows[0]["inbox_seq"] != seen_inbox_seq
-                        or bool(rows[0]["cancel_requested"]))
+            runnable = (
+                seen_inbox_seq is None
+                or rows[0]["inbox_seq"] != seen_inbox_seq
+                or bool(rows[0]["cancel_requested"])
+            )
             await self.db.execute(
                 "update eve_sessions set owner_id = null, lease_until = null, runnable = ?,"
                 " wake_at = ?, updated_at = ? where id = ?",
@@ -367,17 +449,19 @@ class SQLiteStore:
             self.hub.publish("wake", session_id)
         return runnable
 
-    async def sweep(
-        self, owner: str, limit: int, agents: Sequence[str] | None = None
-    ) -> list[str]:
+    async def sweep(self, owner: str, limit: int, agents: Sequence[str] | None = None) -> list[str]:
         now = _now()
         rows = await self._fetch(
             "select id, owner_id, lease_until, agent from eve_sessions where ended = 0 and"
             " ((runnable = 1) or (wake_at <= ? and owner_id is null)) order by updated_at limit ?",
             (now, limit * 4),
         )
-        return [r["id"] for r in rows if self._owner_dead(r["owner_id"], r["lease_until"])
-                and (agents is None or r["agent"] in agents)][:limit]
+        return [
+            r["id"]
+            for r in rows
+            if self._owner_dead(r["owner_id"], r["lease_until"])
+            and (agents is None or r["agent"] in agents)
+        ][:limit]
 
     async def request_cancel(self, session_id: str) -> None:
         async with self._wlock:
@@ -394,8 +478,46 @@ class SQLiteStore:
         if not rows:
             return None
         r = rows[0]
-        return SessionInfo(session_id, r["agent"], r["next_line"], bool(r["lines_closed"]),
-                           bool(r["ended"]), r["owner_id"], bool(r["runnable"]))
+        return SessionInfo(
+            session_id,
+            r["agent"],
+            r["next_line"],
+            bool(r["lines_closed"]),
+            bool(r["ended"]),
+            r["owner_id"],
+            bool(r["runnable"]),
+        )
+
+    async def append_progress(
+        self, session_id: str, fence: int, owner: str, lines: Sequence[str]
+    ) -> int | None:
+        now = _now()
+        async with self._wlock:
+            db = self.db
+            await db.execute("begin immediate")
+            try:
+                rows = await db.execute_fetchall(
+                    "select next_line from eve_sessions where id = ? and fence = ? and owner_id = ?",
+                    (session_id, fence, owner),
+                )
+                if not rows:
+                    await db.execute("rollback")
+                    return None
+                base = rows[0]["next_line"]
+                await db.executemany(
+                    "insert into eve_lines (session_id, seq, fence, at, line) values (?, ?, ?, ?, ?)",
+                    [(session_id, base + i, fence, now, line) for i, line in enumerate(lines)],
+                )
+                await db.execute(
+                    "update eve_sessions set next_line = ? where id = ?",
+                    (base + len(lines), session_id),
+                )
+                await db.execute("commit")
+            except BaseException:
+                await db.execute("rollback")
+                raise
+        self.hub.publish("lines", session_id)
+        return int(base)
 
     async def read_lines(self, session_id: str, start: int, limit: int) -> list[tuple[int, str]]:
         rows = await self._fetch(
@@ -419,8 +541,19 @@ class SQLiteStore:
                     " attempts = attempts + 1 where id = ?",
                     (owner, now + 30_000, r["id"]),
                 )
-        return [OutboxRow(r["id"], r["session_id"], r["channel"], r["address"], r["dedupe_key"],
-                          r["op"], json.loads(r["payload"]), r["attempts"] + 1) for r in rows]
+        return [
+            OutboxRow(
+                r["id"],
+                r["session_id"],
+                r["channel"],
+                r["address"],
+                r["dedupe_key"],
+                r["op"],
+                json.loads(r["payload"]),
+                r["attempts"] + 1,
+            )
+            for r in rows
+        ]
 
     async def settle_outbox(
         self, row_id: int, *, ok: bool, provider_id: str | None = None, error: str | None = None
@@ -441,7 +574,10 @@ class SQLiteStore:
                 await self.db.execute(
                     "update eve_outbox set last_error = ?, locked_by = null, locked_until = null,"
                     " status = ?, next_attempt_at = ? where id = ?",
-                    (error, "dead" if attempts >= 8 else "pending",
-                     now + min(300, 2**attempts) * 1000, row_id),
+                    (
+                        error,
+                        "dead" if attempts >= 8 else "pending",
+                        now + min(300, 2**attempts) * 1000,
+                        row_id,
+                    ),
                 )
-

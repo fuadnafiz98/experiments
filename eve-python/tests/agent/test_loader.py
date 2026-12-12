@@ -18,7 +18,7 @@ def test_loads_weather_example():
 
 def test_model_needs_a_provider():
     with pytest.raises(AgentLoadError, match="provider"):
-        resolve_model("claude-sonnet")
+        resolve_model("some-model")
     with pytest.raises(AgentLoadError, match="Gateway"):
         resolve_model("gateway:x")
 

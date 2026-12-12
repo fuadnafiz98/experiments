@@ -152,33 +152,71 @@ class Engine:
             if inp.admitted:
                 continue
             if inp.kind == "message":
-                line.append(fact("delivery.admitted", {
-                    "deliveryId": inp.delivery_id, "source": {"channel": "http"}}))
-                st["queue"].append({"id": inp.delivery_id, "parts": _parts(inp.payload),
-                                    "policy": inp.turn_policy or "steer"})
+                line.append(
+                    fact(
+                        "delivery.admitted",
+                        {"deliveryId": inp.delivery_id, "source": {"channel": "http"}},
+                    )
+                )
+                st["queue"].append(
+                    {
+                        "id": inp.delivery_id,
+                        "parts": _parts(inp.payload),
+                        "policy": inp.turn_policy or "steer",
+                    }
+                )
                 taken.append(inp.delivery_id)
             elif inp.kind == "cancel":
-                line.append(fact("delivery.admitted", {
-                    "deliveryId": inp.delivery_id, "source": {"control": "cancel"}}))
+                line.append(
+                    fact(
+                        "delivery.admitted",
+                        {"deliveryId": inp.delivery_id, "source": {"control": "cancel"}},
+                    )
+                )
                 consumed.append(inp.delivery_id)
                 if st["turn"] is not None:
                     cancel_turn = True
-                    line.append(fact("delivery.settled", {
-                        "deliveryId": inp.delivery_id, "outcome": "applied",
-                        "turnId": st["turn"]["id"]}))
+                    line.append(
+                        fact(
+                            "delivery.settled",
+                            {
+                                "deliveryId": inp.delivery_id,
+                                "outcome": "applied",
+                                "turnId": st["turn"]["id"],
+                            },
+                        )
+                    )
                 else:
-                    line.append(fact("delivery.settled", {
-                        "deliveryId": inp.delivery_id, "outcome": "ignored",
-                        "reason": "no-active-turn"}))
+                    line.append(
+                        fact(
+                            "delivery.settled",
+                            {
+                                "deliveryId": inp.delivery_id,
+                                "outcome": "ignored",
+                                "reason": "no-active-turn",
+                            },
+                        )
+                    )
             elif inp.kind == "answers":
                 consumed.append(inp.delivery_id)
                 line.extend(self._apply_answers(st, inp))
             else:
-                line.append(fact("delivery.admitted", {
-                    "deliveryId": inp.delivery_id, "source": {"control": inp.kind}}))
-                line.append(fact("delivery.settled", {
-                    "deliveryId": inp.delivery_id, "outcome": "refused",
-                    "reason": "unsupported"}))
+                line.append(
+                    fact(
+                        "delivery.admitted",
+                        {"deliveryId": inp.delivery_id, "source": {"control": inp.kind}},
+                    )
+                )
+                line.append(
+                    fact(
+                        "delivery.settled",
+                        {
+                            "deliveryId": inp.delivery_id,
+                            "outcome": "refused",
+                            "reason": "unsupported",
+                        },
+                    )
+                )
                 consumed.append(inp.delivery_id)
 
         if cancel_turn:
@@ -192,20 +230,44 @@ class Engine:
         if turn is None and st["queue"]:
             d = st["queue"].pop(0)
             turn_id = self._id(st, "turn")
-            st["turn"] = turn = {"id": turn_id, "deliveries": [d["id"]], "calls": {},
-                                 "reply": [], "steps": 0, "awaiting": []}
-            line.append(fact("turn.started", {"turnId": turn_id, "cause": {"deliveryId": d["id"]},
-                                              "follows": st["latest_turn"]}))
-            line.append(fact("delivery.consumed", {"deliveryId": d["id"], "turnId": turn_id,
-                                                   "parts": d["parts"]}, {"turnId": turn_id}))
+            st["turn"] = turn = {
+                "id": turn_id,
+                "deliveries": [d["id"]],
+                "calls": {},
+                "reply": [],
+                "steps": 0,
+                "awaiting": [],
+            }
+            line.append(
+                fact(
+                    "turn.started",
+                    {
+                        "turnId": turn_id,
+                        "cause": {"deliveryId": d["id"]},
+                        "follows": st["latest_turn"],
+                    },
+                )
+            )
+            line.append(
+                fact(
+                    "delivery.consumed",
+                    {"deliveryId": d["id"], "turnId": turn_id, "parts": d["parts"]},
+                    {"turnId": turn_id},
+                )
+            )
             history_append.append(_user_message(d["parts"]))
             consumed.append(d["id"])
         elif turn is not None and st["queue"] and not turn["awaiting"] and not _open_calls(turn):
             while st["queue"] and st["queue"][0]["policy"] == "steer":
                 d = st["queue"].pop(0)
                 turn["deliveries"].append(d["id"])
-                line.append(fact("delivery.consumed", {"deliveryId": d["id"], "turnId": turn["id"],
-                                                       "parts": d["parts"]}, {"turnId": turn["id"]}))
+                line.append(
+                    fact(
+                        "delivery.consumed",
+                        {"deliveryId": d["id"], "turnId": turn["id"], "parts": d["parts"]},
+                        {"turnId": turn["id"]},
+                    )
+                )
                 history_append.append(_user_message(d["parts"]))
                 consumed.append(d["id"])
 
@@ -214,6 +276,22 @@ class Engine:
                 await host.commit([line] if line else [], consumed=consumed, taken=taken)
             return "idle"
 
+        # Recovery: a model run a crash left open (its start and some tokens are
+        # stored, its result is not). Model calls are at-least-once: settle it
+        # as failed and run the step again.
+        open_run = turn.pop("open_run", None)
+        if open_run is not None:
+            line.append(
+                fact(
+                    "model.settled",
+                    {
+                        "runId": open_run,
+                        "outcome": "failed",
+                        "error": _err("worker-lost", "The worker running this model call stopped."),
+                    },
+                    {"turnId": turn["id"], "runId": open_run},
+                )
+            )
         # Recovery: calls a crash left started but unsettled.
         repair = self._repair_unknown(turn)
         line.extend(repair)
@@ -221,8 +299,9 @@ class Engine:
         # Calls cleared to run (no approval needed, or approved) that have not started.
         if turn["awaiting"]:
             if line or consumed or taken or history_append:
-                await host.commit([line], history_append=history_append, consumed=consumed,
-                                  taken=taken)
+                await host.commit(
+                    [line], history_append=history_append, consumed=consumed, taken=taken
+                )
             return "park"
 
         ready = [c for c in turn["calls"].values() if c["status"] == "cleared"]
@@ -230,8 +309,13 @@ class Engine:
         if ready or rerun:
             for c in ready:
                 c["status"] = "started"
-                line.append(fact("call.started", {"callId": c["id"], "clearedBy": c.get("cleared_by")},
-                                 {"turnId": turn["id"]}))
+                line.append(
+                    fact(
+                        "call.started",
+                        {"callId": c["id"], "clearedBy": c.get("cleared_by")},
+                        {"turnId": turn["id"]},
+                    )
+                )
             for c in rerun:
                 c["status"] = "started"
             await host.commit([line], history_append=history_append, consumed=consumed, taken=taken)
@@ -247,13 +331,26 @@ class Engine:
 
     # -- the model step ----------------------------------------------------------------
     async def _model_step(
-        self, s: Session, turn: dict[str, Any], line: list[dict[str, Any]],
-        history_append: list[dict[str, Any]], consumed: list[str], taken: list[str], host: Host,
+        self,
+        s: Session,
+        turn: dict[str, Any],
+        line: list[dict[str, Any]],
+        history_append: list[dict[str, Any]],
+        consumed: list[str],
+        taken: list[str],
+        host: Host,
     ) -> Outcome:
         st = s.state
         if turn["steps"] >= self.agent.max_steps:
-            line.extend(self._settle_turn(st, "failed", error=_err(
-                "max-steps", f"The turn reached its limit of {self.agent.max_steps} steps.")))
+            line.extend(
+                self._settle_turn(
+                    st,
+                    "failed",
+                    error=_err(
+                        "max-steps", f"The turn reached its limit of {self.agent.max_steps} steps."
+                    ),
+                )
+            )
             await host.commit([line], history_append=history_append, consumed=consumed, taken=taken)
             return "continue" if st["queue"] else "idle"
 
@@ -269,28 +366,67 @@ class Engine:
         text: list[str] = []
         started_output = False
         announced = False
-        after = host.lines_committed  # type: ignore[attr-defined]
         message: messages_.Message | None = None
         finish: str | None = None
         attempt = 0
         cancelled = False
+        head = [
+            fact(
+                "model.requested",
+                {"runId": run_id, "owner": {"turnId": turn_id}},
+                {"turnId": turn_id},
+            ),
+            fact(
+                "model.started",
+                {"runId": run_id, "modelId": getattr(model, "id", "model"), "attempt": attempt},
+                scope,
+            ),
+        ]
+        open_fut: asyncio.Future[None] | None = None
+
+        async def open_run() -> None:
+            # Output has started: store the run's start (and what the step
+            # decided so far) so the token progress lines that follow refer
+            # to an open run, as eve's stream contract requires.
+            turn["open_run"] = run_id
+            await host.commit(
+                [[*line, *head]],
+                history_append=list(history_append),
+                consumed=list(consumed),
+                taken=list(taken),
+            )
+            line.clear()
+            history_append.clear()
+            consumed.clear()
+            taken.clear()
+
+        async def opened() -> None:
+            nonlocal open_fut
+            if open_fut is None:
+                # Shielded: a cancel must never interrupt a commit in flight.
+                open_fut = asyncio.ensure_future(open_run())
+            await asyncio.shield(open_fut)
 
         async def consume() -> None:
             nonlocal started_output, announced, message, finish
-            async with ai.stream(model, messages, tools=tools,
-                                 max_retries=self.agent.max_retries) as stream:
+            async with ai.stream(
+                model, messages, tools=tools, max_retries=self.agent.max_retries
+            ) as stream:
                 async for event in stream:
                     if isinstance(event, ev.TextDelta):
                         started_output = True
+                        await opened()
                         text.append(event.chunk)
                         rec = {"partId": part_id, "delta": event.chunk}
                         if not announced:
                             rec["kind"] = "text"
                             announced = True
-                        host.progress({"after": after, "progress": {
-                            "type": "content.delta", "scope": scope, "data": rec}})
+                        host.progress(
+                            {"progress": {"type": "content.delta", "scope": scope, "data": rec}}
+                        )
                     elif isinstance(event, ev.ToolStart):
                         started_output = True
+                        await opened()
                     elif isinstance(event, ev.StreamEnd):
                         finish = event.finish_reason
                 message = stream.message
@@ -317,21 +453,36 @@ class Engine:
                 st["n"]["part"] -= 1
                 # Keep what this step already decided (a started turn, admitted input).
                 if line or history_append or consumed or taken:
-                    await host.commit([line] if line else [], history_append=history_append,
-                                      consumed=consumed, taken=taken)
+                    await host.commit(
+                        [line] if line else [],
+                        history_append=history_append,
+                        consumed=consumed,
+                        taken=taken,
+                    )
                 return "continue"
             # output has started: keep going, the input waits for the step boundary
 
-        head = [fact("model.requested", {"runId": run_id, "owner": {"turnId": turn_id}},
-                     {"turnId": turn_id}),
-                fact("model.started", {"runId": run_id, "modelId": getattr(model, "id", "model"),
-                                       "attempt": attempt}, scope)]
+        if open_fut is not None:
+            await open_fut  # raises LeaseLost if the opening commit lost the lease
+            head = []
+        turn.pop("open_run", None)
         if cancelled:
             line.extend(head)
             if text:
-                line.append(fact("content.completed", {
-                    "partId": part_id, "runId": run_id, "kind": "text", "value": "".join(text),
-                    "phase": "narration", "interrupted": True}, scope))
+                line.append(
+                    fact(
+                        "content.completed",
+                        {
+                            "partId": part_id,
+                            "runId": run_id,
+                            "kind": "text",
+                            "value": "".join(text),
+                            "phase": "narration",
+                            "interrupted": True,
+                        },
+                        scope,
+                    )
+                )
                 history_append.append(ai.assistant_message("".join(text)).model_dump(mode="json"))
             line.append(fact("model.settled", {"runId": run_id, "outcome": "interrupted"}, scope))
             line.extend(self._settle_turn(st, "cancelled"))
@@ -342,12 +493,24 @@ class Engine:
         if exc is not None:
             line.extend(head)
             if text:
-                line.append(fact("content.completed", {
-                    "partId": part_id, "runId": run_id, "kind": "text", "value": "".join(text),
-                    "phase": "narration", "interrupted": True}, scope))
+                line.append(
+                    fact(
+                        "content.completed",
+                        {
+                            "partId": part_id,
+                            "runId": run_id,
+                            "kind": "text",
+                            "value": "".join(text),
+                            "phase": "narration",
+                            "interrupted": True,
+                        },
+                        scope,
+                    )
+                )
             error = _err("model-failed", str(exc) or type(exc).__name__, type(exc).__name__)
-            line.append(fact("model.settled", {"runId": run_id, "outcome": "failed", "error": error},
-                             scope))
+            line.append(
+                fact("model.settled", {"runId": run_id, "outcome": "failed", "error": error}, scope)
+            )
             line.extend(self._settle_turn(st, "failed", error=error))
             await host.commit([line], history_append=history_append, consumed=consumed, taken=taken)
             return "continue" if st["queue"] else "idle"
@@ -359,9 +522,19 @@ class Engine:
         line.extend(head)
         reply_text = message.text
         if reply_text:
-            line.append(fact("content.completed", {
-                "partId": part_id, "runId": run_id, "kind": "text", "value": reply_text,
-                "phase": "narration" if calls else "reply"}, scope))
+            line.append(
+                fact(
+                    "content.completed",
+                    {
+                        "partId": part_id,
+                        "runId": run_id,
+                        "kind": "text",
+                        "value": reply_text,
+                        "phase": "narration" if calls else "reply",
+                    },
+                    scope,
+                )
+            )
             if not calls:
                 turn["reply"].append(part_id)
         msg_json = message.model_dump(mode="json")
@@ -371,13 +544,21 @@ class Engine:
         for part in calls:
             call_id = self._id(st, "call")
             tool = self.agent.tool(part.tool_name)
-            c = {"id": call_id, "tool_call_id": part.tool_call_id, "name": part.tool_name,
-                 "args": part.tool_args, "status": "requested"}
+            c = {
+                "id": call_id,
+                "tool_call_id": part.tool_call_id,
+                "name": part.tool_name,
+                "args": part.tool_args,
+                "status": "requested",
+            }
             turn["calls"][call_id] = c
             input_value, input_error = _parse_input(part.tool_args)
-            data: dict[str, Any] = {"callId": call_id, "owner": {"runId": run_id},
-                                    "capability": {"kind": "tool", "name": part.tool_name},
-                                    "input": input_value}
+            data: dict[str, Any] = {
+                "callId": call_id,
+                "owner": {"runId": run_id},
+                "capability": {"kind": "tool", "name": part.tool_name},
+                "input": input_value,
+            }
             if tool is None:
                 input_error = _err("unknown-tool", f"No tool named {part.tool_name!r}.")
             elif input_error is None:
@@ -385,10 +566,16 @@ class Engine:
             if input_error is not None:
                 data["inputError"] = input_error
                 line.append(fact("call.requested", data, scope))
-                c.update(status="settled", outcome="failed", output=None,
-                         error=input_error["message"])
-                line.append(fact("call.settled", {"callId": call_id, "outcome": "failed",
-                                                  "error": input_error}, {"turnId": turn_id}))
+                c.update(
+                    status="settled", outcome="failed", output=None, error=input_error["message"]
+                )
+                line.append(
+                    fact(
+                        "call.settled",
+                        {"callId": call_id, "outcome": "failed", "error": input_error},
+                        {"turnId": turn_id},
+                    )
+                )
                 continue
             line.append(fact("call.requested", data, scope))
             assert tool is not None
@@ -397,22 +584,56 @@ class Engine:
                 c["status"] = "awaiting"
                 c["interaction"] = iid
                 awaiting.append(iid)
-                line.append(fact("interaction.opened", {
-                    "interactionId": iid, "subject": {"callId": call_id},
-                    "request": {"kind": "approval", "prompt": f"Allow {part.tool_name}?",
-                                "options": [{"id": "approve", "label": "Approve", "style": "primary"},
-                                            {"id": "deny", "label": "Deny", "style": "danger"}],
-                                "display": "confirmation"}}, {"turnId": turn_id}))
+                line.append(
+                    fact(
+                        "interaction.opened",
+                        {
+                            "interactionId": iid,
+                            "subject": {"callId": call_id},
+                            "request": {
+                                "kind": "approval",
+                                "prompt": f"Allow {part.tool_name}?",
+                                "options": [
+                                    {"id": "approve", "label": "Approve", "style": "primary"},
+                                    {"id": "deny", "label": "Deny", "style": "danger"},
+                                ],
+                                "display": "confirmation",
+                            },
+                        },
+                        {"turnId": turn_id},
+                    )
+                )
             else:
                 c["status"] = "cleared"
         if message.usage is not None:
             u = message.usage
-            line.append(fact("usage.recorded", {"owner": {"runId": run_id}, "kind": "model", "usage": {
-                "inputTokens": u.input_tokens or 0, "outputTokens": u.output_tokens or 0,
-                "cacheReadTokens": getattr(u, "cache_read_tokens", 0) or 0,
-                "cacheWriteTokens": getattr(u, "cache_write_tokens", 0) or 0}}, scope))
-        line.append(fact("model.settled", {"runId": run_id, "outcome": "completed",
-                                           "finishReason": _finish(finish, bool(calls))}, scope))
+            line.append(
+                fact(
+                    "usage.recorded",
+                    {
+                        "owner": {"runId": run_id},
+                        "kind": "model",
+                        "usage": {
+                            "inputTokens": u.input_tokens or 0,
+                            "outputTokens": u.output_tokens or 0,
+                            "cacheReadTokens": getattr(u, "cache_read_tokens", 0) or 0,
+                            "cacheWriteTokens": getattr(u, "cache_write_tokens", 0) or 0,
+                        },
+                    },
+                    scope,
+                )
+            )
+        line.append(
+            fact(
+                "model.settled",
+                {
+                    "runId": run_id,
+                    "outcome": "completed",
+                    "finishReason": _finish(finish, bool(calls)),
+                },
+                scope,
+            )
+        )
 
         if not calls:
             line.extend(self._settle_turn(st, "completed"))
@@ -425,9 +646,13 @@ class Engine:
             line.append(fact("call.started", {"callId": c["id"]}, {"turnId": turn_id}))
         if awaiting:
             turn["awaiting"] = awaiting
-            line.append(fact("turn.paused", {"turnId": turn_id,
-                                             "awaiting": [{"interactionId": i} for i in awaiting]},
-                             {"turnId": turn_id}))
+            line.append(
+                fact(
+                    "turn.paused",
+                    {"turnId": turn_id, "awaiting": [{"interactionId": i} for i in awaiting]},
+                    {"turnId": turn_id},
+                )
+            )
         # Commit 1: the model reply with the start records. Tools run only after it.
         await host.commit([line], history_append=history_append, consumed=consumed, taken=taken)
         if cleared:
@@ -435,8 +660,9 @@ class Engine:
         return "park" if awaiting else "continue"
 
     # -- tools ----------------------------------------------------------------------------
-    async def _run_calls(self, s: Session, turn: dict[str, Any], calls: list[dict[str, Any]],
-                         host: Host) -> None:
+    async def _run_calls(
+        self, s: Session, turn: dict[str, Any], calls: list[dict[str, Any]], host: Host
+    ) -> None:
         async def run(c: dict[str, Any]) -> None:
             tool = self.agent.tool(c["name"])
             assert tool is not None
@@ -450,11 +676,18 @@ class Engine:
             except asyncio.CancelledError:
                 raise
             except Exception as e:  # a tool failure is a result the model sees
-                out, outcome, error = None, "failed", _err("tool-failed", str(e) or type(e).__name__,
-                                                          type(e).__name__)
+                out, outcome, error = (
+                    None,
+                    "failed",
+                    _err("tool-failed", str(e) or type(e).__name__, type(e).__name__),
+                )
             failpoints.hit("tool.after")
-            c.update(status="settled", outcome=outcome, output=out,
-                     error=None if error is None else error["message"])
+            c.update(
+                status="settled",
+                outcome=outcome,
+                output=out,
+                error=None if error is None else error["message"],
+            )
             data: dict[str, Any] = {"callId": c["id"], "outcome": outcome}
             if error is None:
                 data["output"] = out
@@ -473,39 +706,72 @@ class Engine:
             if c["name"] in self.agent.idempotent:
                 c["status"] = "rerun"
                 continue
-            msg = ("The tool call started but the process stopped before its result was saved. "
-                   "It may or may not have run.")
+            msg = (
+                "The tool call started but the process stopped before its result was saved. "
+                "It may or may not have run."
+            )
             c.update(status="settled", outcome="failed", output=None, error=msg)
-            out.append(fact("call.settled", {"callId": c["id"], "outcome": "failed",
-                                             "error": _err("outcome-unknown", msg)},
-                            {"turnId": turn["id"]}))
+            out.append(
+                fact(
+                    "call.settled",
+                    {"callId": c["id"], "outcome": "failed", "error": _err("outcome-unknown", msg)},
+                    {"turnId": turn["id"]},
+                )
+            )
         return out
 
     # -- answers ------------------------------------------------------------------------
     def _apply_answers(self, st: dict[str, Any], inp: Input) -> list[dict[str, Any]]:
-        out = [fact("delivery.admitted", {"deliveryId": inp.delivery_id,
-                                          "source": {"channel": "http"}})]
+        out = [
+            fact(
+                "delivery.admitted", {"deliveryId": inp.delivery_id, "source": {"channel": "http"}}
+            )
+        ]
         turn = st["turn"]
         applied = False
         for ans in inp.payload.get("answers", []):
             iid = ans.get("interactionId")
             rid = self._id(st, "response")
             value = {k: ans[k] for k in ("optionId", "text") if k in ans}
-            out.append(fact("response.submitted", {"responseId": rid, "interactionId": iid,
-                                                   "deliveryId": inp.delivery_id, "value": value}))
+            out.append(
+                fact(
+                    "response.submitted",
+                    {
+                        "responseId": rid,
+                        "interactionId": iid,
+                        "deliveryId": inp.delivery_id,
+                        "value": value,
+                    },
+                )
+            )
             call = None
             if turn is not None and iid in turn["awaiting"]:
-                call = next((c for c in turn["calls"].values() if c.get("interaction") == iid), None)
+                call = next(
+                    (c for c in turn["calls"].values() if c.get("interaction") == iid), None
+                )
             if call is None:
-                out.append(fact("response.settled", {"responseId": rid, "outcome": "refused",
-                                                     "reason": "stale"}))
+                out.append(
+                    fact(
+                        "response.settled",
+                        {"responseId": rid, "outcome": "refused", "reason": "stale"},
+                    )
+                )
                 continue
             assert turn is not None
             approved = ans.get("optionId", "approve") == "approve" or ans.get("approved") is True
             out.append(fact("response.admitted", {"responseId": rid}))
-            out.append(fact("interaction.settled", {
-                "interactionId": iid, "outcome": "accepted" if approved else "declined",
-                "cause": {"responseId": rid}, "response": value}, {"turnId": turn["id"]}))
+            out.append(
+                fact(
+                    "interaction.settled",
+                    {
+                        "interactionId": iid,
+                        "outcome": "accepted" if approved else "declined",
+                        "cause": {"responseId": rid},
+                        "response": value,
+                    },
+                    {"turnId": turn["id"]},
+                )
+            )
             out.append(fact("response.settled", {"responseId": rid, "outcome": "applied"}))
             turn["awaiting"].remove(iid)
             applied = True
@@ -514,42 +780,81 @@ class Engine:
             else:
                 msg = "The user declined this tool call."
                 call.update(status="settled", outcome="rejected", output=None, error=msg)
-                out.append(fact("call.settled", {"callId": call["id"], "outcome": "rejected",
-                                                 "cause": {"interactionId": iid}},
-                                {"turnId": turn["id"]}))
-        out.append(fact("delivery.settled", {
-            "deliveryId": inp.delivery_id, "outcome": "applied" if applied else "refused",
-            **({"turnId": turn["id"]} if turn and applied else {"reason": "stale"})}))
+                out.append(
+                    fact(
+                        "call.settled",
+                        {
+                            "callId": call["id"],
+                            "outcome": "rejected",
+                            "cause": {"interactionId": iid},
+                        },
+                        {"turnId": turn["id"]},
+                    )
+                )
+        out.append(
+            fact(
+                "delivery.settled",
+                {
+                    "deliveryId": inp.delivery_id,
+                    "outcome": "applied" if applied else "refused",
+                    **({"turnId": turn["id"]} if turn and applied else {"reason": "stale"}),
+                },
+            )
+        )
         return out
 
     # -- endings ---------------------------------------------------------------------------
-    def _settle_turn(self, st: dict[str, Any], outcome: str,
-                     error: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    def _settle_turn(
+        self, st: dict[str, Any], outcome: str, error: dict[str, Any] | None = None
+    ) -> list[dict[str, Any]]:
         turn = st["turn"]
-        out = [fact("turn.settled", {"turnId": turn["id"], "outcome": outcome,
-                                     "reply": turn["reply"] or None, "error": error},
-                    {"turnId": turn["id"]})]
+        out = [
+            fact(
+                "turn.settled",
+                {
+                    "turnId": turn["id"],
+                    "outcome": outcome,
+                    "reply": turn["reply"] or None,
+                    "error": error,
+                },
+                {"turnId": turn["id"]},
+            )
+        ]
         d_outcome = {"completed": "handled", "cancelled": "handled", "failed": "failed"}[outcome]
         for d in turn["deliveries"]:
-            out.append(fact("delivery.settled", {"deliveryId": d, "outcome": d_outcome,
-                                                 "turnId": turn["id"]}))
+            out.append(
+                fact(
+                    "delivery.settled",
+                    {"deliveryId": d, "outcome": d_outcome, "turnId": turn["id"]},
+                )
+            )
         st["latest_turn"] = turn["id"]
         st["turn"] = None
         return out
 
-    def _cancel_turn(self, st: dict[str, Any], s: Session,
-                     history_append: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def _cancel_turn(
+        self, st: dict[str, Any], s: Session, history_append: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
         turn = st["turn"]
         out = []
         for iid in list(turn["awaiting"]):
-            out.append(fact("interaction.settled", {"interactionId": iid, "outcome": "withdrawn",
-                                                    "reason": "turn-cancelled"},
-                            {"turnId": turn["id"]}))
+            out.append(
+                fact(
+                    "interaction.settled",
+                    {"interactionId": iid, "outcome": "withdrawn", "reason": "turn-cancelled"},
+                    {"turnId": turn["id"]},
+                )
+            )
         for c in turn["calls"].values():
             if c["status"] in ("requested", "awaiting", "cleared", "started", "rerun"):
                 c["status"] = "settled"
-                out.append(fact("call.settled", {"callId": c["id"], "outcome": "interrupted",
-                                                 "reason": "turn-cancelled"}, {"turnId": turn["id"]}))
+                out.append(
+                    fact(
+                        "call.settled",
+                        {"callId": c["id"], "outcome": "interrupted", "reason": "turn-cancelled"},
+                        {"turnId": turn["id"]},
+                    )
+                )
         if turn["calls"] and not turn.get("results_flushed"):
             history_append.append(_tool_message(turn, cancelled=True))
         out.extend(self._settle_turn(st, "cancelled"))
@@ -558,9 +863,25 @@ class Engine:
 
 # -- helpers -----------------------------------------------------------------------------------
 def _parts(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    """The HTTP `message` field (a string, or text and file parts) as wire `UserPart`s."""
     msg = payload.get("message")
     if isinstance(msg, str):
         return [{"kind": "text", "text": msg}]
+    if isinstance(msg, list):
+        out = []
+        for p in msg:
+            if isinstance(p, dict) and p.get("type") == "text":
+                out.append({"kind": "text", "text": p.get("text", "")})
+            elif isinstance(p, dict) and p.get("type") == "file":
+                out.append(
+                    {
+                        "kind": "file",
+                        "mediaType": p.get("mediaType", ""),
+                        **({"filename": p["filename"]} if "filename" in p else {}),
+                        "unavailable": True,
+                    }
+                )
+        return out
     if isinstance(msg, dict) and isinstance(msg.get("text"), str):
         return [{"kind": "text", "text": msg["text"]}]
     if isinstance(payload.get("text"), str):
@@ -586,12 +907,18 @@ def _tool_message(turn: dict[str, Any], cancelled: bool = False) -> dict[str, An
         if c["status"] != "settled" and not cancelled:
             continue
         if c.get("outcome") == "completed":
-            parts.append(ai.tool_result_part(c["tool_call_id"], result=c.get("output"),
-                                             tool_name=c["name"]))
+            parts.append(
+                ai.tool_result_part(c["tool_call_id"], result=c.get("output"), tool_name=c["name"])
+            )
         else:
-            parts.append(ai.tool_result_part(
-                c["tool_call_id"], tool_name=c["name"], is_error=True,
-                result=c.get("error") or "The turn was cancelled before this call finished."))
+            parts.append(
+                ai.tool_result_part(
+                    c["tool_call_id"],
+                    tool_name=c["name"],
+                    is_error=True,
+                    result=c.get("error") or "The turn was cancelled before this call finished.",
+                )
+            )
     return messages_.Message(role="tool", parts=parts).model_dump(mode="json")
 
 
@@ -632,8 +959,9 @@ def _jsonable(v: Any) -> Any:
 def _finish(reason: str | None, calls: bool) -> str:
     if calls:
         return "tool-calls"
-    return {"stop": "stop", "length": "length", "tool_call": "tool-calls"}.get(reason or "stop",
-                                                                             reason or "stop")
+    return {"stop": "stop", "length": "length", "tool_call": "tool-calls"}.get(
+        reason or "stop", reason or "stop"
+    )
 
 
 __all__ = ["Engine", "Host", "Input", "LeaseLost", "Outcome", "Session", "fact"]

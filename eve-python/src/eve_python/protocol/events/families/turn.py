@@ -87,9 +87,7 @@ def turn_started(
     return envelope("turn.started", data, scope)  # type: ignore[return-value]
 
 
-def turn_paused(
-    *, turn_id: str, awaiting: list[str], scope: Scope | None = None
-) -> TurnPaused:
+def turn_paused(*, turn_id: str, awaiting: list[str], scope: Scope | None = None) -> TurnPaused:
     """``turn.paused``. ``awaiting`` lists interaction ids; each becomes ``{interactionId}``."""
     data = {"awaiting": [{"interactionId": i} for i in awaiting], "turnId": turn_id}
     return envelope("turn.paused", data, scope)  # type: ignore[return-value]

@@ -43,16 +43,37 @@ async def test_second_owner_does_not_claim_live_lease(store):
 
 async def test_commit_writes_lines_history_outbox_and_consumes(store):
     await start(store)
-    res = await store.commit(Commit(
-        "s1", 1, "w1", 0, {"n": 1}, {}, lines=["a", "b"], history_append=[{"role": "user"}],
-        history_len=1, consumed=["d1"],
-        sends=[OutboxSend("fake", "addr", "k1", "post", {"text": "hi"})],
-    ))
+    res = await store.commit(
+        Commit(
+            "s1",
+            1,
+            "w1",
+            0,
+            {"n": 1},
+            {},
+            lines=["a", "b"],
+            history_append=[{"role": "user"}],
+            history_len=1,
+            consumed=["d1"],
+            sends=[OutboxSend("fake", "addr", "k1", "post", {"text": "hi"})],
+        )
+    )
     assert res is not None and res.first_line == 0 and res.version == 1
     assert await store.read_lines("s1", 0, 10) == [(0, "a"), (1, "b")]
     assert (await store.pending_inbox("s1"))[1] == []
-    res2 = await store.commit(Commit("s1", 1, "w1", 1, {"n": 2}, {}, lines=["c"],
-                                     history_append=[{"role": "assistant"}], history_len=2))
+    res2 = await store.commit(
+        Commit(
+            "s1",
+            1,
+            "w1",
+            1,
+            {"n": 2},
+            {},
+            lines=["c"],
+            history_append=[{"role": "assistant"}],
+            history_len=2,
+        )
+    )
     assert res2 is not None and res2.first_line == 2
     cp = await store.load("s1", 1)
     assert cp.state == {"n": 2} and cp.history == [{"role": "user"}, {"role": "assistant"}]
@@ -65,8 +86,14 @@ async def test_stale_fence_and_version_write_nothing(store):
     await start(store)
     assert await store.commit(Commit("s1", 1, "w1", 5, {}, {}, lines=["x"])) is None
     assert await store.commit(Commit("s1", 2, "w1", 0, {}, {}, lines=["x"])) is None
-    assert await store.commit(Commit("s1", 1, "w9", 0, {}, {}, lines=["x"],
-                                     sends=[OutboxSend("f", "a", "z", "post", {})])) is None
+    assert (
+        await store.commit(
+            Commit(
+                "s1", 1, "w9", 0, {}, {}, lines=["x"], sends=[OutboxSend("f", "a", "z", "post", {})]
+            )
+        )
+        is None
+    )
     assert await store.read_lines("s1", 0, 10) == []
     assert await store.claim_outbox("w1", 10) == []
 
@@ -86,9 +113,22 @@ async def test_expired_lease_is_taken_over_and_old_owner_is_fenced(store):
 async def test_release_and_wake_at(store):
     await start(store)
     import time
+
     due = int(time.time() * 1000) + 300
-    await store.commit(Commit("s1", 1, "w1", 0, {}, {}, keep_lease=False, runnable=False,
-                              wake_at_ms=due, consumed=["d1"]))
+    await store.commit(
+        Commit(
+            "s1",
+            1,
+            "w1",
+            0,
+            {},
+            {},
+            keep_lease=False,
+            runnable=False,
+            wake_at_ms=due,
+            consumed=["d1"],
+        )
+    )
     assert await store.sweep("w1", 10) == []
     await asyncio.sleep(0.4)
     assert await store.sweep("w1", 10) == ["s1"]
@@ -107,8 +147,9 @@ async def test_heartbeat_reports_input_and_cancel(store):
 
 async def test_new_history_epoch(store):
     await start(store)
-    await store.commit(Commit("s1", 1, "w1", 0, {}, {}, history_append=[{"m": 1}, {"m": 2}],
-                              history_len=2))
+    await store.commit(
+        Commit("s1", 1, "w1", 0, {}, {}, history_append=[{"m": 1}, {"m": 2}], history_len=2)
+    )
     await store.commit(Commit("s1", 1, "w1", 1, {}, {}, history_new_epoch=[{"summary": True}]))
     cp = await store.load("s1", 1)
     assert cp.history == [{"summary": True}] and cp.history_epoch == 1
@@ -118,8 +159,9 @@ async def test_new_history_epoch(store):
 
 async def test_ended_session_refuses_input(store):
     await start(store)
-    await store.commit(Commit("s1", 1, "w1", 0, {}, {}, ended=True, keep_lease=False,
-                              consumed=["d1"]))
+    await store.commit(
+        Commit("s1", 1, "w1", 0, {}, {}, ended=True, keep_lease=False, consumed=["d1"])
+    )
     r = await store.accept("s1", msg("d9"), owner="w1", create=None)
     assert not r.accepted
 
@@ -134,8 +176,20 @@ async def test_notifications(store):
 
 async def test_outbox_retry_and_settle(store):
     await start(store)
-    await store.commit(Commit("s1", 1, "w1", 0, {}, {}, sends=[
-        OutboxSend("f", "a", "k1", "post", {"t": 1}), OutboxSend("f", "a", "k2", "post", {"t": 2})]))
+    await store.commit(
+        Commit(
+            "s1",
+            1,
+            "w1",
+            0,
+            {},
+            {},
+            sends=[
+                OutboxSend("f", "a", "k1", "post", {"t": 1}),
+                OutboxSend("f", "a", "k2", "post", {"t": 2}),
+            ],
+        )
+    )
     rows = await store.claim_outbox("w1", 10)
     assert len(rows) == 2 and await store.claim_outbox("w1", 10) == []
     await store.settle_outbox(rows[0].id, ok=True, provider_id="p1")
@@ -188,8 +242,9 @@ async def test_taken_and_consumed_in_one_commit_is_done(store):
 
 async def test_claim_and_sweep_filter_by_agent(store):
     await start(store)
-    await store.commit(Commit("s1", 1, "w1", 0, {}, {}, keep_lease=False, runnable=True,
-                              consumed=["d1"]))
+    await store.commit(
+        Commit("s1", 1, "w1", 0, {}, {}, keep_lease=False, runnable=True, consumed=["d1"])
+    )
     assert await store.sweep("w1", 10, ["other"]) == []
     assert await store.claim("s1", "w1", ["other"]) is None
     assert await store.sweep("w1", 10, ["a"]) == ["s1"]

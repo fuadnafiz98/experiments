@@ -272,7 +272,10 @@ class Obj(Schema):
             raw = value.get(key, _MISSING)
             if raw is _MISSING and not isinstance(schema, Optional):
                 issues.append(
-                    Issue((*path, key), f"Invalid input: expected {_expected(schema)}, received undefined")
+                    Issue(
+                        (*path, key),
+                        f"Invalid input: expected {_expected(schema)}, received undefined",
+                    )
                 )
                 continue
             parsed = schema._check(raw, (*path, key), issues)
