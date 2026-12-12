@@ -2,7 +2,9 @@
 
 [Graphics review and next visual direction](GRAPHICS-REVIEW.md) · [Agent assignments and acceptance criteria](GRAPHICS-GATES.md)
 
-Select a matrix and click a number to unfold its row. Drag across the squares or enter a column to compare weights. Click individual binary digits or use **Flip sign** to experiment on a temporary copy. **Restore** or selecting a different weight discards changes. The file stays unchanged.
+Choose a weight matrix in the checkpoint panel. Click a cell on the projected matrix to unfold its row. Click or drag across the grid to inspect a weight. The readout shows its value, file offset and bytes. Use the row and column fields to jump directly to a weight.
+
+Click a bit or use **Flip sign** to edit a temporary copy. **Restore** or selecting a different weight discards the edit. The readout rounds the decimal to nine significant digits. Hover over the value for the full decimal representation.
 
 GPT-2 includes the first 12 rows of two matrices. Open a local SafeTensors file for arbitrary rows in supported F32, F16 and BF16 matrices. The grid displays up to 768 weights at a time. Color intensity scales with the square root of magnitude relative to the original window peak.
 
