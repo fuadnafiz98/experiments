@@ -1,0 +1,780 @@
+{
+  "config": {
+    "name": "eve-python-postgres",
+    "side": "eve-python",
+    "store": "postgres",
+    "port": 4303,
+    "how": "eve-python start (uvicorn, Postgres 16 in Docker)"
+  },
+  "environment": {
+    "date": "2026-12-12T19:07:54.737Z",
+    "node": "v26.15.0",
+    "python": "Python 3.13.18",
+    "eve": "1.11.0",
+    "evePythonCommit": "a3bc162",
+    "evePythonDirty": 103,
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "cpus": 4,
+    "memGB": 15.7,
+    "quick": false
+  },
+  "startupMs": 492.56,
+  "idleRssAtStart": {
+    "cpuS": 0.44,
+    "rss": 60014592,
+    "procs": 1
+  },
+  "rssAfterWarmup": {
+    "cpuS": 0.72,
+    "rss": 63029248,
+    "procs": 1
+  },
+  "latency": {
+    "text_new_session": {
+      "post": {
+        "n": 200,
+        "p50": 2.26,
+        "p95": 3.7,
+        "p99": 5.17,
+        "mean": 2.45,
+        "sd": 0.62,
+        "min": 1.65,
+        "max": 5.46
+      },
+      "firstRecord": {
+        "n": 200,
+        "p50": 6.08,
+        "p95": 8.91,
+        "p99": 9.81,
+        "mean": 6.45,
+        "sd": 1.16,
+        "min": 4.34,
+        "max": 11.05
+      },
+      "firstDelta": {
+        "n": 200,
+        "p50": 6.89,
+        "p95": 10.16,
+        "p99": 11.61,
+        "mean": 7.38,
+        "sd": 1.33,
+        "min": 5.58,
+        "max": 12.98
+      },
+      "settled": {
+        "n": 200,
+        "p50": 7.69,
+        "p95": 11.39,
+        "p99": 13.08,
+        "mean": 8.17,
+        "sd": 1.47,
+        "min": 6.18,
+        "max": 13.62
+      },
+      "notCompleted": 0,
+      "errors": 0
+    },
+    "text": {
+      "post": {
+        "n": 200,
+        "p50": 2.48,
+        "p95": 3.4,
+        "p99": 4.58,
+        "mean": 2.6,
+        "sd": 0.45,
+        "min": 1.97,
+        "max": 5.07
+      },
+      "firstRecord": {
+        "n": 200,
+        "p50": 6.28,
+        "p95": 8.12,
+        "p99": 9.3,
+        "mean": 6.48,
+        "sd": 0.78,
+        "min": 5.4,
+        "max": 10.04
+      },
+      "firstDelta": {
+        "n": 200,
+        "p50": 7.2,
+        "p95": 9.03,
+        "p99": 9.97,
+        "mean": 7.36,
+        "sd": 0.84,
+        "min": 6.13,
+        "max": 11.27
+      },
+      "settled": {
+        "n": 200,
+        "p50": 7.96,
+        "p95": 9.86,
+        "p99": 10.94,
+        "mean": 8.15,
+        "sd": 0.87,
+        "min": 6.76,
+        "max": 12.08
+      },
+      "notCompleted": 0,
+      "errors": 0
+    },
+    "tool": {
+      "post": {
+        "n": 200,
+        "p50": 2.64,
+        "p95": 4.37,
+        "p99": 6.26,
+        "mean": 2.86,
+        "sd": 0.79,
+        "min": 1.88,
+        "max": 7.06
+      },
+      "firstRecord": {
+        "n": 200,
+        "p50": 6.06,
+        "p95": 8.48,
+        "p99": 10.09,
+        "mean": 6.36,
+        "sd": 1.21,
+        "min": 4.67,
+        "max": 14.15
+      },
+      "firstDelta": {
+        "n": 200,
+        "p50": 11.85,
+        "p95": 15.32,
+        "p99": 17.95,
+        "mean": 12.26,
+        "sd": 1.89,
+        "min": 9.53,
+        "max": 24.02
+      },
+      "settled": {
+        "n": 200,
+        "p50": 12.59,
+        "p95": 16.79,
+        "p99": 18.78,
+        "mean": 13.08,
+        "sd": 2.07,
+        "min": 10.11,
+        "max": 27.55
+      },
+      "notCompleted": 0,
+      "errors": 0
+    },
+    "text_streamed_10ms": {
+      "post": {
+        "n": 50,
+        "p50": 3.16,
+        "p95": 4.62,
+        "p99": 5.29,
+        "mean": 3.31,
+        "sd": 0.55,
+        "min": 2.61,
+        "max": 5.29
+      },
+      "firstRecord": {
+        "n": 50,
+        "p50": 6.29,
+        "p95": 8.09,
+        "p99": 9.01,
+        "mean": 6.47,
+        "sd": 0.87,
+        "min": 5.23,
+        "max": 9.01
+      },
+      "firstDelta": {
+        "n": 50,
+        "p50": 38.75,
+        "p95": 41.33,
+        "p99": 43.87,
+        "mean": 39.08,
+        "sd": 1.25,
+        "min": 37.39,
+        "max": 43.87
+      },
+      "settled": {
+        "n": 50,
+        "p50": 348.9,
+        "p95": 353.6,
+        "p99": 354.69,
+        "mean": 349.39,
+        "sd": 2.12,
+        "min": 345.82,
+        "max": 354.69
+      },
+      "notCompleted": 0,
+      "errors": 0
+    }
+  },
+  "steps": {
+    "k1": {
+      "n": 30,
+      "p50": 11.04,
+      "p95": 14.34,
+      "p99": 15.64,
+      "mean": 11.45,
+      "sd": 1.45,
+      "min": 9.44,
+      "max": 15.64
+    },
+    "k5": {
+      "n": 30,
+      "p50": 27.82,
+      "p95": 33.7,
+      "p99": 35.73,
+      "mean": 28.28,
+      "sd": 2.41,
+      "min": 24.8,
+      "max": 35.73
+    },
+    "k20": {
+      "n": 30,
+      "p50": 110.52,
+      "p95": 143.15,
+      "p99": 157.52,
+      "mean": 115.11,
+      "sd": 16.97,
+      "min": 88.31,
+      "max": 157.52
+    },
+    "perStepFromMedians": {
+      "slope": 5.312,
+      "intercept": 3.76
+    },
+    "perStepAllPoints": {
+      "slope": 5.547,
+      "intercept": 3.54
+    }
+  },
+  "approval": {
+    "respondPost": {
+      "n": 50,
+      "p50": 4.27,
+      "p95": 5.12,
+      "p99": 5.68,
+      "mean": 4.32,
+      "sd": 0.49,
+      "min": 3.6,
+      "max": 5.68
+    },
+    "respondToToolStarted": {
+      "n": 50,
+      "p50": 7.9,
+      "p95": 9.19,
+      "p99": 10.26,
+      "mean": 7.78,
+      "sd": 1,
+      "min": 5.93,
+      "max": 10.26
+    },
+    "respondToToolSettled": {
+      "n": 50,
+      "p50": 11.84,
+      "p95": 14.5,
+      "p99": 17,
+      "mean": 11.81,
+      "sd": 1.68,
+      "min": 9.11,
+      "max": 17
+    },
+    "respondToTurnSettled": {
+      "n": 50,
+      "p50": 14.75,
+      "p95": 18.12,
+      "p99": 26.53,
+      "mean": 14.76,
+      "sd": 2.54,
+      "min": 10.63,
+      "max": 26.53
+    },
+    "trials": 50,
+    "pausedTurnDeliveryHadNoSettled": 50,
+    "respondDeliveryStreamReachedTurnSettled": 0,
+    "respondDeliverySettledOutcomes": {
+      "applied": 50
+    }
+  },
+  "cancel": {
+    "trials": 30,
+    "cancelPost": {
+      "n": 30,
+      "p50": 3.12,
+      "p95": 4.34,
+      "p99": 5.3,
+      "mean": 3.22,
+      "sd": 0.57,
+      "min": 2.24,
+      "max": 5.3
+    },
+    "cancelToModelStopped": {
+      "n": 30,
+      "p50": 7.61,
+      "p95": 9.78,
+      "p99": 10,
+      "mean": 7.74,
+      "sd": 1.06,
+      "min": 5.53,
+      "max": 10
+    },
+    "cancelToTurnSettled": {
+      "n": 30,
+      "p50": 7.62,
+      "p95": 9.79,
+      "p99": 10.01,
+      "mean": 7.75,
+      "sd": 1.06,
+      "min": 5.54,
+      "max": 10.01
+    },
+    "deltasAfterCancel": {
+      "n": 30,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "mean": 1,
+      "sd": 0,
+      "min": 1,
+      "max": 1
+    },
+    "outcomes": {
+      "cancelled": 30
+    },
+    "partialKept": 30,
+    "partialMarkedInterrupted": 30,
+    "nextTurnOk": 30
+  },
+  "steer": {
+    "during_text": {
+      "trials": 20,
+      "steerPost": {
+        "n": 20,
+        "p50": 3.71,
+        "p95": 4.56,
+        "p99": 4.63,
+        "mean": 3.79,
+        "sd": 0.38,
+        "min": 3.13,
+        "max": 4.63
+      },
+      "steerToOldModelSettled": {
+        "n": 20,
+        "p50": 963.62,
+        "p95": 971.3,
+        "p99": 971.43,
+        "mean": 964.21,
+        "sd": 3.58,
+        "min": 958.16,
+        "max": 971.43
+      },
+      "steerToConsumed": {
+        "n": 20,
+        "p50": 969.09,
+        "p95": 978.64,
+        "p99": 981.18,
+        "mean": 970.49,
+        "sd": 4.62,
+        "min": 962.86,
+        "max": 981.18
+      },
+      "steerToFirstNewDelta": {
+        "n": 20,
+        "p50": 970.17,
+        "p95": 979.75,
+        "p99": 982.43,
+        "mean": 971.8,
+        "sd": 4.72,
+        "min": 964.01,
+        "max": 982.43
+      },
+      "steerToSettled": {
+        "n": 20,
+        "p50": 971.28,
+        "p95": 981.55,
+        "p99": 983.66,
+        "mean": 973.14,
+        "sd": 4.68,
+        "min": 965.49,
+        "max": 983.66
+      },
+      "appliedInSameTurn": 0,
+      "firstAnswerTokensP50": 300,
+      "firstAnswerInterrupted": 0,
+      "toolCallsP50": 0
+    },
+    "during_tool": {
+      "trials": 20,
+      "steerPost": {
+        "n": 20,
+        "p50": 4.13,
+        "p95": 6.89,
+        "p99": 8.22,
+        "mean": 4.57,
+        "sd": 1.18,
+        "min": 3.61,
+        "max": 8.22
+      },
+      "steerToOldModelSettled": {
+        "n": 20,
+        "p50": 1708.69,
+        "p95": 1712.26,
+        "p99": 1713.97,
+        "mean": 1709.4,
+        "sd": 1.75,
+        "min": 1707.28,
+        "max": 1713.97
+      },
+      "steerToConsumed": {
+        "n": 20,
+        "p50": 1706.13,
+        "p95": 1708.72,
+        "p99": 1709.45,
+        "mean": 1706.4,
+        "sd": 1.19,
+        "min": 1704.84,
+        "max": 1709.45
+      },
+      "steerToFirstNewDelta": {
+        "n": 20,
+        "p50": 1707.63,
+        "p95": 1710.94,
+        "p99": 1712.06,
+        "mean": 1708.24,
+        "sd": 1.62,
+        "min": 1706.21,
+        "max": 1712.06
+      },
+      "steerToSettled": {
+        "n": 20,
+        "p50": 1708.7,
+        "p95": 1712.26,
+        "p99": 1713.97,
+        "mean": 1709.4,
+        "sd": 1.75,
+        "min": 1707.28,
+        "max": 1713.97
+      },
+      "appliedInSameTurn": 20,
+      "firstAnswerTokensP50": 4,
+      "firstAnswerInterrupted": 0,
+      "toolCallsP50": 1
+    }
+  },
+  "reconnect": {
+    "trials": 20,
+    "resumedToSettled": 20,
+    "identicalToStoredStream": 20,
+    "trialsWithLostFacts": 0,
+    "trialsWithDuplicatedFacts": 0,
+    "deltaTextMatchesFinal": 20,
+    "progressLinesInStoredStreamP50": 34,
+    "reopenToFirstLine": {
+      "n": 20,
+      "p50": 31.24,
+      "p95": 32.82,
+      "p99": 33.35,
+      "mean": 31.56,
+      "sd": 0.69,
+      "min": 30.85,
+      "max": 33.35
+    }
+  },
+  "throughput": {
+    "c1": {
+      "turnsPerSecond": 30.8,
+      "turns": 616,
+      "errors": 0,
+      "notCompleted": 0,
+      "latency": {
+        "n": 616,
+        "p50": 28.88,
+        "p95": 61.02,
+        "p99": 76.39,
+        "mean": 32.24,
+        "sd": 15.11,
+        "min": 10.8,
+        "max": 97.02
+      },
+      "server": {
+        "cpuPercent": 83.9,
+        "rssPeakMB": 75.2,
+        "rssEndMB": 75.1
+      },
+      "clientCpuPercent": 9.8
+    },
+    "c10": {
+      "turnsPerSecond": 77.1,
+      "turns": 1549,
+      "errors": 0,
+      "notCompleted": 0,
+      "latency": {
+        "n": 1549,
+        "p50": 120.59,
+        "p95": 210.87,
+        "p99": 234.37,
+        "mean": 129.26,
+        "sd": 40.75,
+        "min": 56.26,
+        "max": 248.89
+      },
+      "server": {
+        "cpuPercent": 99.4,
+        "rssPeakMB": 93.4,
+        "rssEndMB": 93.4
+      },
+      "clientCpuPercent": 19.7
+    },
+    "c50": {
+      "turnsPerSecond": 89.4,
+      "turns": 2129,
+      "errors": 0,
+      "notCompleted": 0,
+      "latency": {
+        "n": 2129,
+        "p50": 447.88,
+        "p95": 776.15,
+        "p99": 931.97,
+        "mean": 474.89,
+        "sd": 229.72,
+        "min": 114.3,
+        "max": 6063.35
+      },
+      "server": {
+        "cpuPercent": 84,
+        "rssPeakMB": 102.3,
+        "rssEndMB": 102.3
+      },
+      "clientCpuPercent": 19.3
+    },
+    "c200": {
+      "turnsPerSecond": 103.9,
+      "turns": 2201,
+      "errors": 0,
+      "notCompleted": 0,
+      "latency": {
+        "n": 2201,
+        "p50": 1708.16,
+        "p95": 3563.1,
+        "p99": 5214,
+        "mean": 1872.02,
+        "sd": 990.28,
+        "min": 156.83,
+        "max": 18417.09
+      },
+      "server": {
+        "cpuPercent": 99.6,
+        "rssPeakMB": 106,
+        "rssEndMB": 106
+      },
+      "clientCpuPercent": 21
+    },
+    "idleRss": {
+      "cpuS": 98.47,
+      "rss": 111198208,
+      "procs": 1
+    }
+  },
+  "crash": {
+    "during_tool": [
+      {
+        "variant": "during_tool",
+        "restartMs": 599.13,
+        "outcome": "completed",
+        "settled": true,
+        "killToSettledMs": 865.84,
+        "linesReadBeforeKill": 2,
+        "beforeKillStillStored": true,
+        "clientViewMatchesStored": true,
+        "clientDeltaTextMatchesFinal": true,
+        "turnSettledCount": 1,
+        "modelStarts": 2,
+        "callSettled": [
+          "failed"
+        ],
+        "replies": [
+          "8 tokens"
+        ],
+        "toolBodyStarts": 1,
+        "toolBodyEnds": 0,
+        "nextTurnOk": true
+      },
+      {
+        "variant": "during_tool",
+        "restartMs": 593.34,
+        "outcome": "completed",
+        "settled": true,
+        "killToSettledMs": 854.45,
+        "linesReadBeforeKill": 2,
+        "beforeKillStillStored": true,
+        "clientViewMatchesStored": true,
+        "clientDeltaTextMatchesFinal": true,
+        "turnSettledCount": 1,
+        "modelStarts": 2,
+        "callSettled": [
+          "failed"
+        ],
+        "replies": [
+          "8 tokens"
+        ],
+        "toolBodyStarts": 1,
+        "toolBodyEnds": 0,
+        "nextTurnOk": true
+      }
+    ],
+    "during_stream": [
+      {
+        "variant": "during_stream",
+        "restartMs": 572.27,
+        "outcome": "completed",
+        "settled": true,
+        "killToSettledMs": 5086.58,
+        "linesReadBeforeKill": 51,
+        "beforeKillStillStored": true,
+        "clientViewMatchesStored": true,
+        "clientDeltaTextMatchesFinal": false,
+        "turnSettledCount": 1,
+        "modelStarts": 2,
+        "callSettled": [],
+        "replies": [
+          "400 tokens"
+        ],
+        "toolBodyStarts": 0,
+        "toolBodyEnds": 0,
+        "nextTurnOk": true
+      },
+      {
+        "variant": "during_stream",
+        "restartMs": 571.25,
+        "outcome": "completed",
+        "settled": true,
+        "killToSettledMs": 5087.39,
+        "linesReadBeforeKill": 51,
+        "beforeKillStillStored": true,
+        "clientViewMatchesStored": true,
+        "clientDeltaTextMatchesFinal": false,
+        "turnSettledCount": 1,
+        "modelStarts": 2,
+        "callSettled": [],
+        "replies": [
+          "400 tokens"
+        ],
+        "toolBodyStarts": 0,
+        "toolBodyEnds": 0,
+        "nextTurnOk": true
+      }
+    ]
+  },
+  "checker": {
+    "sessions": 638,
+    "lines": 49857,
+    "sessionsWithViolations": 638,
+    "violationsByRule": {
+      "schema": 638,
+      "introduce-before-reference": 3165,
+      "paused-on-person": 50
+    },
+    "firstViolationPerSession": {
+      "schema: turn.started turn.started: ✖ Invalid input: expected string, received undefined   → at data.follows": 638
+    },
+    "examples": [
+      {
+        "session": "s_63d5e887da27415ab525a07ef8a7e0e5",
+        "message": "turn.started: ✖ Invalid input: expected string, received undefined\n  → at data.follows",
+        "position": 0,
+        "rule": "schema",
+        "index": 2,
+        "type": "turn.started"
+      },
+      {
+        "session": "s_63d5e887da27415ab525a07ef8a7e0e5",
+        "message": "delivery.consumed names turn \"turn_0\" before it was introduced.",
+        "position": 0,
+        "rule": "introduce-before-reference",
+        "index": 3,
+        "type": "delivery.consumed"
+      },
+      {
+        "session": "s_63d5e887da27415ab525a07ef8a7e0e5",
+        "message": "model.requested names turn \"turn_0\" before it was introduced.",
+        "position": 0,
+        "rule": "introduce-before-reference",
+        "index": 4,
+        "type": "model.requested"
+      },
+      {
+        "session": "s_63d5e887da27415ab525a07ef8a7e0e5",
+        "message": "turn.settled ends turn \"turn_0\" before it was introduced.",
+        "position": 2,
+        "rule": "introduce-before-reference",
+        "index": 2,
+        "type": "turn.settled"
+      },
+      {
+        "session": "s_63d5e887da27415ab525a07ef8a7e0e5",
+        "message": "delivery.settled names turn \"turn_0\" before it was introduced.",
+        "position": 2,
+        "rule": "introduce-before-reference",
+        "index": 3,
+        "type": "delivery.settled"
+      },
+      {
+        "session": "s_3063267d809147d4b3cbdac3323e9bdf",
+        "message": "turn.started: ✖ Invalid input: expected string, received undefined\n  → at data.follows",
+        "position": 0,
+        "rule": "schema",
+        "index": 2,
+        "type": "turn.started"
+      },
+      {
+        "session": "s_3063267d809147d4b3cbdac3323e9bdf",
+        "message": "delivery.consumed names turn \"turn_0\" before it was introduced.",
+        "position": 0,
+        "rule": "introduce-before-reference",
+        "index": 3,
+        "type": "delivery.consumed"
+      },
+      {
+        "session": "s_3063267d809147d4b3cbdac3323e9bdf",
+        "message": "model.requested names turn \"turn_0\" before it was introduced.",
+        "position": 0,
+        "rule": "introduce-before-reference",
+        "index": 4,
+        "type": "model.requested"
+      },
+      {
+        "session": "s_3063267d809147d4b3cbdac3323e9bdf",
+        "message": "turn.settled ends turn \"turn_0\" before it was introduced.",
+        "position": 2,
+        "rule": "introduce-before-reference",
+        "index": 2,
+        "type": "turn.settled"
+      },
+      {
+        "session": "s_3063267d809147d4b3cbdac3323e9bdf",
+        "message": "delivery.settled names turn \"turn_0\" before it was introduced.",
+        "position": 2,
+        "rule": "introduce-before-reference",
+        "index": 3,
+        "type": "delivery.settled"
+      },
+      {
+        "session": "s_bf7449d3209a4f559a6f493f01c66348",
+        "message": "turn.started: ✖ Invalid input: expected string, received undefined\n  → at data.follows",
+        "position": 0,
+        "rule": "schema",
+        "index": 2,
+        "type": "turn.started"
+      },
+      {
+        "session": "s_bf7449d3209a4f559a6f493f01c66348",
+        "message": "delivery.consumed names turn \"turn_0\" before it was introduced.",
+        "position": 0,
+        "rule": "introduce-before-reference",
+        "index": 3,
+        "type": "delivery.consumed"
+      }
+    ],
+    "streamsDir": "/home/user/experiments/eve-python/bench/compare/.scratch/streams/eve-python-postgres"
+  },
+  "errors": []
+}
