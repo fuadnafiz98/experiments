@@ -7,6 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { TooltipProvider } from "@workspace/ui/components/tooltip";
 import gpt2 from "./gpt2.json";
 import type { Inventory, Tensor } from "./safetensors.ts";
+import { MatrixStage } from "./MatrixStage.tsx";
 import "./styles.css";
 
 const TransformerScene = lazy(() => import("./TransformerScene.tsx").catch(() => ({
@@ -73,14 +74,25 @@ function App() {
   const [inventory, setInventory] = useState<Inventory>(gpt2);
   const [source, setSource] = useState("GPT-2 example");
   const [example, setExample] = useState(true);
-  const [selection, setSelection] = useState("wte.weight");
+  const [focus, setFocus] = useState<{ name?: string; block?: number }>({ name: "wte.weight" });
+  const [sourceGeneration, setSourceGeneration] = useState(0);
+  const [activeReader, setActiveReader] = useState<Worker | null>(null);
+  const currentReader = useRef<Worker | null>(null);
+  const selection = focus.name;
+  const roleMatch = example ? /^h\.(\d+)\.(attn|mlp)\./.exec(selection ?? "") : null;
+  const block = roleMatch ? Number(roleMatch[1]) : focus.block ?? null;
+  const part = roleMatch ? (roleMatch[2] === "attn" ? "attention" as const : "feed-forward" as const) : null;
+  const setSelection = (name: string) => setFocus({ name });
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const worker = useRef<Worker | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  useEffect(() => () => worker.current?.terminate(), []);
+  useEffect(() => () => {
+    worker.current?.terminate();
+    currentReader.current?.terminate();
+  }, []);
 
   const ordered = useMemo(() => [...inventory.tensors].sort((a, b) => tensorBytes(b) - tensorBytes(a)), [inventory]);
   const selected = ordered.find(tensor => tensor.name === selection);
@@ -92,6 +104,7 @@ function App() {
       !best || tensorBytes(tensor) > tensorBytes(best) ? tensor : best, undefined);
     setInventory(next);
     setSource(name);
+    setSourceGeneration(generation => generation + 1);
     setExample(isExample);
     setSelection(largest?.name ?? "");
     setQuery("");
@@ -113,8 +126,17 @@ function App() {
       worker.current = reader;
       reader.onmessage = ({ data }: MessageEvent<{ inventory?: Inventory; error?: string }>) => {
         if (worker.current !== reader) return;
-        if (data.inventory) show(data.inventory, file.name);
-        finish(data.error ?? "");
+        if (!data.inventory) {
+          finish(data.error ?? "The header could not be read.");
+          return;
+        }
+        reader.onmessage = null;
+        currentReader.current?.terminate();
+        currentReader.current = reader;
+        setActiveReader(reader);
+        worker.current = null;
+        setLoading(false);
+        show(data.inventory, file.name);
       };
       reader.onerror = () => {
         if (worker.current === reader) finish("The background reader stopped. Try opening the file again.");
@@ -158,6 +180,9 @@ function App() {
           worker.current = null;
           setError("");
           setLoading(false);
+          currentReader.current?.terminate();
+          currentReader.current = null;
+          setActiveReader(null);
           show(gpt2, "GPT-2 example", true);
         }}>Reset to GPT-2</Button>
       </div>
@@ -165,8 +190,14 @@ function App() {
     <p className="text-sm text-muted-foreground" role="status">{loading ? "Reading the checkpoint header…" : "Drop one SafeTensors file anywhere on this explorer. It stays in your browser."}</p>
     {error && <p role="alert" className="break-words text-sm text-destructive">Could not open file. {error}</p>}
     {example && <Suspense fallback={<div className="h-[30rem] rounded-xl bg-card sm:h-[37rem]" role="status">Loading 3D architecture…</div>}>
-      <TransformerScene selectTensor={setSelection} />
+      <TransformerScene block={block} part={part} selectTensor={setSelection}
+        selectBlock={next => {
+          const name = `h.${next}.${part === "attention" ? "attn.c_attn" : "mlp.c_fc"}.weight`;
+          setFocus(part && inventory.tensors.some(tensor => tensor.name === name) ? { name } : { block: next });
+        }} />
     </Suspense>}
+    {activeReader && <MatrixStage key={sourceGeneration} reader={activeReader} source={source} inventory={inventory}
+      selected={selected} selectTensor={setSelection} />}
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <Card>
         <CardHeader>
@@ -197,7 +228,7 @@ function App() {
               {inventory.payloadBytes > 0 && ` · ${(tensorBytes(selected) / inventory.payloadBytes * 100).toFixed(2)}%`}</dd></div>
             {example && selected.name === "wte.weight" && <div><dt className="text-muted-foreground">Role in GPT-2</dt>
               <dd>One row of 768 values for each token ID.</dd></div>}
-          </dl> : <p>The checkpoint contains no tensors.</p>}
+          </dl> : <p>{block === null ? "The checkpoint contains no tensors." : `Block ${block + 1} · Choose Attention or Feed-forward to inspect a weight.`}</p>}
         </CardContent>
       </Card>
     </div>

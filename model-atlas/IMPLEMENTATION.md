@@ -23,7 +23,7 @@ Use this page to resume work from GitHub after a session ends. The product and v
 
 ## Verification
 
-Run `node --test model-atlas/src/safetensors.test.ts` from the repository root with Node 24. The 30 GB fixture is synthetic. It proves read boundaries without measuring filesystem speed. Known types have shape-to-byte checks. Unknown types can be listed with their byte ranges. Value decoding is a separate milestone.
+Run `node --test model-atlas/src/safetensors.test.ts` from the repository root with Node 24. The 30 GB fixture is synthetic. It proves read boundaries without measuring filesystem speed. Known types have shape-to-byte checks. Unknown types can be listed with their byte ranges. Matrix tiles support the three floating-point formats listed below.
 
 ## Browser prototype checkpoint
 
@@ -32,6 +32,14 @@ Run `node --test model-atlas/src/safetensors.test.ts` from the repository root w
 - The prototype exceeds the initial 250 KiB transfer target when the design-system fonts load cold. Record a trace on hardware and measure font, JavaScript and renderer transfer separately before setting a release budget.
 - The 3D scene is a schematic of GPT-2. The header verifies stored tensor metadata. Actual embedding values and activations require the next phases.
 
+## Storage and matrix checkpoint
+
+- Package A now uses a shared tensor or block selection. Advancing a block preserves the selected operation when its canonical matrix exists. Choosing an inventory row updates the GPT-2 scene.
+- Local imports open a CSS perspective assembly of up to six byte ranges. The exact byte ruler remains visible while the selected matrix opens. The assembly and matrix use separate surfaces with a reversible view toggle. The continuous extraction and row ribbon still need implementation.
+- Package C can read bounded 32 × 32 F32, F16 and BF16 windows in the worker. Requests keep only the latest pending window. New sources replace the worker and remount the stage. Failed header reads preserve the previous source.
+- Verified build, typecheck and unit tests. Chromium exercised block navigation, selection from search, import, row 3 column 5 at file offset 1204, last cell at 1852, Escape, invalid-file recovery, reduced motion at 390 px and operation with WebGL disabled.
+- [Storage capture](../docs/screenshots/model-atlas-storage.png) · [Exact cell capture](../docs/screenshots/model-atlas-exact-cell.png)
+
 ## Resume here
 
-Start with package A in [the graphics delivery checklist](GRAPHICS-GATES.md). Fix selection drift and keep a viewport available after local import. The first visual milestone follows the six-tensor fixture from its storage ruler to an exact F32 cell. Build the camera studies and bounded value reader alongside that work. The linked review supersedes the earlier order for the next milestone. All new graphics gates are pending.
+Start with the continuous extraction from the selected byte span into the same deforming surface. Match projected anchors during the move, preserve focus on reversal, and record a mid-transition frame. Compare two compositions before committing to the camera. The CSS prototype establishes the data and interaction path. The full cinematic sequence, hardware profiling and viewer review remain pending.

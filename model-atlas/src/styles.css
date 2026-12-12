@@ -8,3 +8,71 @@
     radial-gradient(circle, var(--border) 1px, transparent 1px) center / 20px 20px,
     var(--background);
 }
+
+.atlas-workspace {
+  position: relative;
+  min-height: min(76svh, 52rem);
+  background-image: radial-gradient(ellipse at 48% 54%, color-mix(in srgb, var(--foreground) 12%, transparent), transparent 70%);
+}
+
+.atlas-viewport {
+  display: grid;
+  min-height: clamp(24rem, 55svh, 39rem);
+  align-items: center;
+  perspective: 1100px;
+}
+
+.atlas-assembly, .atlas-matrix {
+  grid-area: 1 / 1;
+  transition: transform 620ms var(--ease-out), opacity 380ms var(--ease-out);
+}
+
+.atlas-assembly {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: .65rem;
+  transform: rotateX(29deg) rotateZ(-11deg);
+}
+
+.atlas-assembly[data-open="true"] {
+  opacity: 0;
+  transform: translate3d(-12%, 12%, -170px) rotateX(58deg) rotateZ(-11deg);
+  pointer-events: none;
+}
+
+.atlas-plane {
+  width: calc(44% + 50% * var(--extent));
+  min-height: clamp(2.6rem, 8svh, 4.5rem);
+  border-bottom: .28rem solid color-mix(in srgb, var(--foreground) 24%, var(--border));
+  background-image: linear-gradient(119deg, transparent 12%, color-mix(in srgb, var(--foreground) 14%, transparent) 57%, transparent 85%);
+}
+
+.atlas-matrix[data-open="false"] {
+  opacity: 0;
+  transform: translateY(3rem) rotateX(-30deg) scale(.8);
+  pointer-events: none;
+}
+
+.atlas-cell {
+  background: color-mix(in srgb, var(--foreground) calc(10% + 73% * var(--magnitude)), var(--panel));
+  border: 1px solid var(--panel);
+}
+
+.atlas-cell[data-sign="negative"] {
+  background-image: repeating-linear-gradient(135deg, transparent 0 3px, var(--panel) 3px 4px);
+}
+
+.atlas-cell[data-sign="nonfinite"] {
+  background-image: repeating-conic-gradient(var(--muted-foreground) 0% 25%, var(--panel) 0% 50%);
+  background-size: 4px 4px;
+}
+
+.atlas-cell[aria-pressed="true"], .atlas-cell:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .atlas-assembly, .atlas-matrix { transition: none; }
+}

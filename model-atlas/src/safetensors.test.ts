@@ -41,3 +41,34 @@ test("rejects duplicate keys, invalid ranges, inconsistent shapes and truncated 
   const prefix = header('{"a":{"dtype":"U8","shape":[1],"data_offsets":[1,2]}}');
   await assert.rejects(inspectCheckpoint(new Blob([prefix, new Uint8Array(2)])), /gap or overlap/);
 });
+
+test("reads exact fixture values and clips matrix tiles", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { readTile } = await import("./weights.ts");
+  const file = new Blob([await readFile(new URL("../fixtures/tiny-demo.safetensors", import.meta.url))]);
+  const inventory = await inspectCheckpoint(file);
+  const name = "block.0.attn.qkv.weight";
+  const tile = await readTile(file, inventory, name, 0, 0);
+  assert.equal(tile.values.length, 192);
+  assert.deepEqual(tile.values[3 * tile.columns + 5], { value: -0.14696428179740906, hex: "ce 7d 16 be" });
+  assert.equal(tile.offset + 3 * tile.stride + 5 * tile.bytes, 1204);
+  const edge = await readTile(file, inventory, name, 23, 7);
+  assert.equal(edge.values.length, 1);
+  await assert.rejects(readTile(file, inventory, name, 24, 0), /outside/);
+});
+
+test("decodes IEEE half and bfloat16 edge values", async () => {
+  const { readTile } = await import("./weights.ts");
+  for (const [dtype, one, infinity, subnormal] of [
+    ["F16", 0x3c00, 0x7c00, 2 ** -24],
+    ["BF16", 0x3f80, 0x7f80, 2 ** -133],
+  ] as const) {
+    const data = new ArrayBuffer(10);
+    [0x8000, 1, one | 0x8000, infinity, infinity | 1].forEach((bits, i) =>
+      new DataView(data).setUint16(i * 2, bits, true));
+    const file = new Blob([data]);
+    const inventory = { headerBytes: 0, payloadBytes: 10, tensors: [{ name: "test", dtype, shape: [1, 5], start: 0, end: 10 }] };
+    const tile = await readTile(file, inventory, "test", 0, 0);
+    assert.deepEqual(tile.values.map(cell => cell.value), [-0, subnormal, -1, Infinity, NaN]);
+  }
+});

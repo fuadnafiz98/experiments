@@ -223,28 +223,36 @@ function mountScene(host: HTMLDivElement, select: (block: number) => void, finis
   };
 }
 
-export default function TransformerScene({ selectTensor }: { selectTensor: (name: string) => void }) {
+export default function TransformerScene({ block, part, selectTensor, selectBlock }: {
+  block: number | null;
+  part: Part | null;
+  selectTensor: (name: string) => void;
+  selectBlock: (block: number) => void;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const controller = useRef<ReturnType<typeof mountScene> | null>(null);
   const [unavailable, setUnavailable] = useState(false);
-  const [view, setView] = useState<View>({ block: null, part: null, playing: false });
+  const [playing, setPlaying] = useState(false);
+  const onBlock = useRef(selectBlock);
+  useEffect(() => { onBlock.current = selectBlock; }, [selectBlock]);
   useEffect(() => {
     if (unavailable) return;
     try {
       controller.current = mountScene(host.current!, block => {
-        setView({ block, part: null, playing: false });
-      }, () => setView(view => ({ ...view, playing: false })), () => setUnavailable(true));
+        setPlaying(false);
+        onBlock.current(block);
+      }, () => setPlaying(false), () => setUnavailable(true));
     } catch {
       setUnavailable(true);
     }
     return () => { controller.current?.dispose(); controller.current = null; };
   }, [unavailable]);
-  useEffect(() => controller.current?.update(view), [view]);
+  useEffect(() => controller.current?.update({ block, part, playing }), [block, part, playing]);
 
   function selectPart(part: Part) {
-    if (view.block === null) return;
-    setView({ ...view, part });
-    selectTensor(`h.${view.block}.${part === "attention" ? "attn.c_attn" : "mlp.c_fc"}.weight`);
+    if (block === null) return;
+    setPlaying(false);
+    selectTensor(`h.${block}.${part === "attention" ? "attn.c_attn" : "mlp.c_fc"}.weight`);
   }
 
   return <section aria-label="GPT-2 architecture" className="relative isolate overflow-hidden rounded-xl bg-card">
@@ -255,23 +263,23 @@ export default function TransformerScene({ selectTensor }: { selectTensor: (name
         <h2 className="mt-1 text-2xl tracking-tight text-title sm:text-3xl">Inside the transformer</h2>
         <p className="mt-2 text-sm text-muted-foreground" aria-live="polite">
           {unavailable ? "3D is unavailable. Use the block controls and tensor inventory." :
-            view.block === null ? "Drag to orbit. Select a block to open it." : `Block ${view.block + 1} of 12 · Select a sublayer to inspect its weights.`}
+            block === null ? "Drag to orbit. Select a block to open it." : `Block ${block + 1} of 12 · Select a sublayer to inspect its weights.`}
         </p>
       </div>
       <div className="space-y-2 self-start pointer-events-auto">
         <p className="text-xs text-muted-foreground">Architecture diagram · illustrative signal</p>
         <div className="flex flex-wrap gap-2">
-          {!unavailable && <Button variant="outline" aria-pressed={view.playing}
-            onClick={() => setView({ block: null, part: null, playing: !view.playing })}>{view.playing ? "Stop path" : "Show token path"}</Button>}
-          <Button variant="outline" onClick={() => setView({ block: ((view.block ?? -1) + 1) % blockCount, part: null, playing: false })}>
-            {view.block === null ? "Open first block" : "Next block"}
+          {!unavailable && <Button variant="outline" aria-pressed={playing}
+            onClick={() => setPlaying(!playing)}>{playing ? "Stop path" : "Show token path"}</Button>}
+          <Button variant="outline" onClick={() => { setPlaying(false); selectBlock(((block ?? -1) + 1) % blockCount); }}>
+            {block === null ? "Open first block" : "Next block"}
           </Button>
-          {view.block !== null && <>
-            <Button variant="outline" aria-pressed={view.part === "attention"} onClick={() => selectPart("attention")}>Attention</Button>
-            <Button variant="outline" aria-pressed={view.part === "feed-forward"} onClick={() => selectPart("feed-forward")}>Feed-forward</Button>
+          {block !== null && <>
+            <Button variant="outline" aria-pressed={part === "attention"} onClick={() => selectPart("attention")}>Attention</Button>
+            <Button variant="outline" aria-pressed={part === "feed-forward"} onClick={() => selectPart("feed-forward")}>Feed-forward</Button>
           </>}
           <Button variant="ghost" onClick={() => {
-            setView({ block: null, part: null, playing: false });
+            setPlaying(false);
             controller.current?.reset();
             selectTensor("wte.weight");
           }}>Overview</Button>
