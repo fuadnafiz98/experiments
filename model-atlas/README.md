@@ -1,5 +1,7 @@
 # Model Atlas
 
+[**Cinematic browser experience and graphics plan**](CINEMATIC.md) · Follow one token from disk to prediction, explore related projects and review the Three.js rendering strategy, mobile fallbacks and performance tests.
+
 A design and feasibility experiment for an interactive explorer of open-weight models. The file experiment works today. The visual interface and live controls are planned.
 
 **Can I drop a 30 GB file and explore it immediately?** Yes for a SafeTensors checkpoint with a reasonably sized header. We can draw a storage map before reading the numbers, then fetch patches of numbers as you zoom. Watching a model answer questions requires a compatible implementation, tokenizer and enough compute to run it. Start that experience with a small supported model.
