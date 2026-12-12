@@ -2,6 +2,17 @@
 
 [Graphics review and next visual direction](GRAPHICS-REVIEW.md) · [Agent assignments and acceptance criteria](GRAPHICS-GATES.md)
 
+## Three.js gallery
+
+The opening gallery uses [Three.js r187](https://github.com/mrdoob/three.js/tree/r187/examples). Drag to orbit, scroll or pinch to zoom, and select a tensor for its original name, shape, format and byte count. Use **Guide** to open the existing learning and inspection pages. Local files with supported matrices use the same gallery.
+
+- [CSS3D periodic table](https://github.com/mrdoob/three.js/blob/r187/examples/css3d_periodictable.html) supplies the CSS3D object and sphere, helix, table and grid layout techniques. Tiles represent stored arrays. Positions are illustrative. Files larger than 180 tensors are paged in batches.
+- [Point waves](https://github.com/mrdoob/three.js/blob/r187/examples/webgl_points_waves.html) and [custom particle attributes](https://github.com/mrdoob/three.js/blob/r187/examples/webgl_buffergeometry_custom_attributes_particles.html) are combined in the WebGL 2 **Waves** scene. Select a readable matrix before opening Waves, or it uses the first available matrix. Each dot represents one element from up to 12 rows and 768 columns. Sign controls color, magnitude controls base size, and sine displacement is an animation effect. Gray marks zero or nonfinite values.
+
+These ports use the [Three.js MIT license](public/three-license.txt). No runtime example assets or CDN downloads are required.
+
+## Other views
+
 The **Guide** opens with a breakdown by function. Choose Embeddings to look up a GPT-2 vocabulary entry or Attention to multiply a stored weight by a sample input. Inspect any of the 160 GPT-2 directory entries. Two sampled matrices include real bytes. Local checkpoints use name groups and show a 5 × 5 corner of supported matrices. The guide reads a bounded tile in the browser.
 
 The **Architecture** stack groups tensors by checkpoint name. Drag to rotate and click a plate or use the arrows to select a group. **Expand stack** increases spacing. **Split tensors** gives each tensor its own plate. The stack displays 18 plates at a time, and the arrows continue through all groups. The etched pattern is decorative. Use the displayed byte counts and payload bar for storage comparisons.

@@ -1,3 +1,4 @@
+import ThreeGallery from "./ThreeGallery.tsx";
 import Guide from "./Guide.tsx";
 import Resonance from "./Resonance.tsx";
 import { Architecture } from "./Architecture.tsx";
@@ -38,7 +39,8 @@ export default function Playground(props: Props) {
   },[]);
   const lab=page==="#resonance";
   const overview=page==="#architecture";
-  const guide=!lab && !overview && page!=="#weights";
+  const gallery=!page || page==="#gallery";
+  const guide=!gallery && !lab && !overview && page!=="#weights";
   function inspect(name:string) {
     props.choose(name);
     location.hash="weights";
@@ -52,24 +54,27 @@ export default function Playground(props: Props) {
   return <main className={guide?"guide-mode":"atlas-console dark bg-background text-foreground"+(lab?" res-mode":"")}
     onDragOver={e => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }}
     onDrop={e => { e.preventDefault(); if (e.dataTransfer.files.length === 1) props.drop(e.dataTransfer.files[0]); }}>
-    <header className="atlas-console-header">
+        <Input hidden ref={input} type="file" aria-label="SafeTensors file" accept=".safetensors" onChange={e => {
+          const file = e.target.files?.[0];
+          if (file) props.drop(file);
+          e.target.value = "";
+        }} />
+    {gallery && <ThreeGallery inventory={props.inventory} matrices={matrices} demos={demos} reader={props.reader}
+      source={props.source} open={()=>input.current?.click()} inspect={inspect} notice={props.loading?"Reading checkpoint…":props.error} />}
+    {!gallery && <header className="atlas-console-header">
       <div className="atlas-brand">
         <span className="atlas-emblem" aria-hidden="true"><i /></span>
         <h1>Model Atlas</h1>
         <span className="atlas-model">{props.reader ? props.source : "GPT-2"}</span>
       </div>
       <div className="flex flex-wrap gap-2">
-        <Input hidden ref={input} type="file" aria-label="SafeTensors file" accept=".safetensors" onChange={e => {
-          const file = e.target.files?.[0];
-          if (file) props.drop(file);
-          e.target.value = "";
-        }} />
-        {([["","Guide"],["#architecture","Architecture"],["#weights","Weight explorer"],["#resonance","Resonance"]] as const).map(([hash,title])=>
+        {([["#gallery","3D gallery"],["#guide","Guide"],["#architecture","Architecture"],["#weights","Weight explorer"],["#resonance","Resonance"]] as const).map(([hash,title])=>
           <Button size="sm" key={title} variant={page===hash?"secondary":"ghost"} onClick={()=>{location.hash=hash;}}>{title}</Button>)}
         <Button size="sm" variant="ghost" onClick={props.explore}>Inventory</Button>
         <Button size="sm" variant="outline" onClick={() => input.current?.click()}>Open SafeTensors</Button>
       </div>
-    </header>
+    </header>}
+    {!gallery && <>
     {props.loading && <p className="atlas-notice" role="status">Reading checkpoint…</p>}
     {props.error && <p className="atlas-notice text-destructive" role="alert">{props.error}</p>}
     {guide ? <Guide inventory={props.inventory} source={props.source} reader={props.reader} demos={demos} explore={inspect}/> : lab ? <Resonance key={tensor.name} tensor={tensor} reader={props.reader} demo={demos.get(tensor.name)} picker={picker} /> : overview ? <Architecture source={props.source} demo={!props.reader} inventory={props.inventory} matrices={matrices}
@@ -81,6 +86,7 @@ export default function Playground(props: Props) {
         <span>{fmt(props.inventory.tensors.length)} tensors　 /　 {fmt(props.inventory.payloadBytes)} payload bytes</span>
       </footer>
     </div>}
+    </>}
   </main>;
 }
 

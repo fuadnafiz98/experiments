@@ -6,7 +6,7 @@ Use this page to resume work from GitHub after a session ends. The product and v
 
 ## Guided inspection
 
-The default page is Guide.tsx. It uses GPT-2-specific role labels only for the bundled checkpoint. Verify all five classes total 548,090,880 payload bytes. The fixed attention masks occupy 50,331,648 bytes. The sample query projection uses the GPT-2 Conv1D storage orientation [input, output]. For row 3, column 4, expect 0.24987126886844635 at file offset 270724067. The exercise displays one product, not the complete query. Other views are available via #architecture, #weights and #resonance.
+The default route and #gallery open ThreeGallery.tsx. Guide.tsx is at #guide. Verify the four layouts, selecting wte.weight in Table, switching to Waves and back, and local file loading. CSS3D uses OrbitControls and DOM picking. Waves uses a custom WebGL 2 shader and a bounded worker tile. It uses GPT-2-specific role labels only for the bundled checkpoint. Verify all five classes total 548,090,880 payload bytes. The fixed attention masks occupy 50,331,648 bytes. The sample query projection uses the GPT-2 Conv1D storage orientation [input, output]. For row 3, column 4, expect 0.24987126886844635 at file offset 270724067. The exercise displays one product, not the complete query. Other views are available via #architecture, #weights and #resonance.
 
 ## Row comparison
 
