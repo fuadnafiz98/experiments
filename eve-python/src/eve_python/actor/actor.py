@@ -195,6 +195,7 @@ class Actor:
             self._spawn(session_id, c.fence)
 
     async def _drive(self, d: _Driving) -> None:
+        failpoints.hit("drive.start")
         try:
             while True:
                 again = await self._drive_once(d)
