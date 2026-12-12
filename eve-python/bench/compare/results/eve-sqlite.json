@@ -1,0 +1,679 @@
+{
+  "config": {
+    "name": "eve-sqlite",
+    "side": "eve",
+    "store": "sqlite",
+    "port": 4301,
+    "how": "eve build + eve start, local Workflow world (SQLite file .eve/.workflow-data/world.db)"
+  },
+  "environment": {
+    "date": "2026-12-12T18:57:01.823Z",
+    "node": "v26.15.0",
+    "python": "Python 3.13.18",
+    "eve": "1.11.0",
+    "evePythonCommit": "a3bc162",
+    "evePythonDirty": 78,
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "cpus": 4,
+    "memGB": 15.7,
+    "quick": false
+  },
+  "startupMs": 727.62,
+  "idleRssAtStart": {
+    "cpuS": 0.75,
+    "rss": 252473344,
+    "procs": 2
+  },
+  "rssAfterWarmup": {
+    "cpuS": 3.35,
+    "rss": 378281984,
+    "procs": 2
+  },
+  "latency": {
+    "text_new_session": {
+      "post": {
+        "n": 200,
+        "p50": 4.38,
+        "p95": 9.21,
+        "p99": 14.37,
+        "mean": 5.14,
+        "sd": 2.41,
+        "min": 2.31,
+        "max": 20.86
+      },
+      "firstRecord": {
+        "n": 200,
+        "p50": 29.77,
+        "p95": 38.18,
+        "p99": 47.1,
+        "mean": 30.91,
+        "sd": 4.81,
+        "min": 22.25,
+        "max": 66.69
+      },
+      "firstDelta": {
+        "n": 200,
+        "p50": 29.85,
+        "p95": 38.26,
+        "p99": 47.21,
+        "mean": 31,
+        "sd": 4.82,
+        "min": 22.33,
+        "max": 66.9
+      },
+      "settled": {
+        "n": 200,
+        "p50": 33.16,
+        "p95": 41.68,
+        "p99": 48.21,
+        "mean": 34.01,
+        "sd": 4.92,
+        "min": 25.54,
+        "max": 67.14
+      },
+      "notCompleted": 0,
+      "errors": 0
+    },
+    "text": {
+      "post": {
+        "n": 200,
+        "p50": 3.9,
+        "p95": 12.68,
+        "p99": 22.83,
+        "mean": 5.47,
+        "sd": 3.59,
+        "min": 2.87,
+        "max": 24.54
+      },
+      "firstRecord": {
+        "n": 200,
+        "p50": 31.26,
+        "p95": 44.15,
+        "p99": 54,
+        "mean": 31.98,
+        "sd": 6.62,
+        "min": 21.61,
+        "max": 66.07
+      },
+      "firstDelta": {
+        "n": 200,
+        "p50": 31.33,
+        "p95": 44.23,
+        "p99": 54.07,
+        "mean": 32.05,
+        "sd": 6.62,
+        "min": 21.67,
+        "max": 66.16
+      },
+      "settled": {
+        "n": 200,
+        "p50": 36.12,
+        "p95": 48.33,
+        "p99": 58.6,
+        "mean": 36.72,
+        "sd": 6.71,
+        "min": 26.05,
+        "max": 71.98
+      },
+      "notCompleted": 0,
+      "errors": 0
+    },
+    "tool": {
+      "post": {
+        "n": 200,
+        "p50": 4.45,
+        "p95": 13.13,
+        "p99": 21.55,
+        "mean": 6.05,
+        "sd": 4,
+        "min": 3,
+        "max": 32.68
+      },
+      "firstRecord": {
+        "n": 200,
+        "p50": 30.6,
+        "p95": 50.83,
+        "p99": 60.5,
+        "mean": 32.31,
+        "sd": 9.19,
+        "min": 17.62,
+        "max": 64.37
+      },
+      "firstDelta": {
+        "n": 200,
+        "p50": 48.12,
+        "p95": 68.52,
+        "p99": 80.9,
+        "mean": 50.69,
+        "sd": 12.6,
+        "min": 32.53,
+        "max": 164.77
+      },
+      "settled": {
+        "n": 200,
+        "p50": 52.6,
+        "p95": 73.69,
+        "p99": 87.34,
+        "mean": 55.3,
+        "sd": 12.87,
+        "min": 36.77,
+        "max": 170.81
+      },
+      "notCompleted": 0,
+      "errors": 0
+    },
+    "text_streamed_10ms": {
+      "post": {
+        "n": 50,
+        "p50": 3.97,
+        "p95": 9.81,
+        "p99": 11.24,
+        "mean": 4.97,
+        "sd": 2.12,
+        "min": 3.57,
+        "max": 11.24
+      },
+      "firstRecord": {
+        "n": 50,
+        "p50": 24.2,
+        "p95": 37.17,
+        "p99": 43.8,
+        "mean": 25.18,
+        "sd": 5.92,
+        "min": 17.9,
+        "max": 43.8
+      },
+      "firstDelta": {
+        "n": 50,
+        "p50": 24.28,
+        "p95": 37.26,
+        "p99": 43.91,
+        "mean": 25.32,
+        "sd": 5.91,
+        "min": 17.98,
+        "max": 43.91
+      },
+      "settled": {
+        "n": 50,
+        "p50": 353.79,
+        "p95": 369.67,
+        "p99": 378.58,
+        "mean": 355.79,
+        "sd": 6.84,
+        "min": 344.87,
+        "max": 378.58
+      },
+      "notCompleted": 0,
+      "errors": 0
+    }
+  },
+  "steps": {
+    "k1": {
+      "n": 30,
+      "p50": 41.55,
+      "p95": 63.99,
+      "p99": 99.21,
+      "mean": 44.58,
+      "sd": 13.15,
+      "min": 30.6,
+      "max": 99.21
+    },
+    "k5": {
+      "n": 30,
+      "p50": 94.14,
+      "p95": 109.54,
+      "p99": 116.2,
+      "mean": 95.2,
+      "sd": 9.32,
+      "min": 81.82,
+      "max": 116.2
+    },
+    "k20": {
+      "n": 30,
+      "p50": 322.6,
+      "p95": 436.88,
+      "p99": 474.99,
+      "mean": 329.31,
+      "sd": 50.73,
+      "min": 251.72,
+      "max": 474.99
+    },
+    "perStepFromMedians": {
+      "slope": 14.912,
+      "intercept": 23.52
+    },
+    "perStepAllPoints": {
+      "slope": 15.157,
+      "intercept": 25
+    }
+  },
+  "approval": {
+    "respondPost": {
+      "n": 50,
+      "p50": 4.52,
+      "p95": 6.77,
+      "p99": 9.14,
+      "mean": 4.89,
+      "sd": 0.97,
+      "min": 4.1,
+      "max": 9.14
+    },
+    "respondToToolStarted": {
+      "n": 50,
+      "p50": 23.91,
+      "p95": 29.3,
+      "p99": 34.69,
+      "mean": 24.89,
+      "sd": 2.57,
+      "min": 22.19,
+      "max": 34.69
+    },
+    "respondToToolSettled": {
+      "n": 50,
+      "p50": 23.92,
+      "p95": 29.31,
+      "p99": 34.7,
+      "mean": 24.9,
+      "sd": 2.57,
+      "min": 22.2,
+      "max": 34.7
+    },
+    "respondToTurnSettled": {
+      "n": 50,
+      "p50": 29.13,
+      "p95": 34.79,
+      "p99": 40.3,
+      "mean": 30.02,
+      "sd": 2.73,
+      "min": 26.79,
+      "max": 40.3
+    },
+    "trials": 50,
+    "pausedTurnDeliveryHadNoSettled": 0,
+    "respondDeliveryStreamReachedTurnSettled": 50,
+    "respondDeliverySettledOutcomes": {
+      "handled": 50
+    }
+  },
+  "cancel": {
+    "trials": 30,
+    "cancelPost": {
+      "n": 30,
+      "p50": 2.65,
+      "p95": 4.19,
+      "p99": 4.64,
+      "mean": 2.7,
+      "sd": 0.55,
+      "min": 1.98,
+      "max": 4.64
+    },
+    "cancelToModelStopped": {
+      "n": 30,
+      "p50": 1894.9,
+      "p95": 1899.75,
+      "p99": 1906.21,
+      "mean": 1895,
+      "sd": 3.58,
+      "min": 1887.65,
+      "max": 1906.21
+    },
+    "cancelToTurnSettled": {
+      "n": 30,
+      "p50": 1894.91,
+      "p95": 1899.76,
+      "p99": 1906.31,
+      "mean": 1895.01,
+      "sd": 3.59,
+      "min": 1887.66,
+      "max": 1906.31
+    },
+    "deltasAfterCancel": {
+      "n": 30,
+      "p50": 365,
+      "p95": 368,
+      "p99": 368,
+      "mean": 365.37,
+      "sd": 1.71,
+      "min": 362,
+      "max": 368
+    },
+    "outcomes": {
+      "cancelled": 30
+    },
+    "partialKept": 30,
+    "partialMarkedInterrupted": 30,
+    "nextTurnOk": 30
+  },
+  "steer": {
+    "during_text": {
+      "trials": 20,
+      "steerPost": {
+        "n": 20,
+        "p50": 3.1,
+        "p95": 3.6,
+        "p99": 3.78,
+        "mean": 3.17,
+        "sd": 0.3,
+        "min": 2.75,
+        "max": 3.78
+      },
+      "steerToOldModelSettled": {
+        "n": 20,
+        "p50": 1452.42,
+        "p95": 1470.28,
+        "p99": 1473.84,
+        "mean": 1453.92,
+        "sd": 9.76,
+        "min": 1440.39,
+        "max": 1473.84
+      },
+      "steerToConsumed": {
+        "n": 20,
+        "p50": 1466.39,
+        "p95": 1487.06,
+        "p99": 1490.24,
+        "mean": 1468.7,
+        "sd": 10.37,
+        "min": 1453.04,
+        "max": 1490.24
+      },
+      "steerToFirstNewDelta": {
+        "n": 20,
+        "p50": 1466.41,
+        "p95": 1487.08,
+        "p99": 1490.26,
+        "mean": 1468.72,
+        "sd": 10.36,
+        "min": 1453.06,
+        "max": 1490.26
+      },
+      "steerToSettled": {
+        "n": 20,
+        "p50": 1472.41,
+        "p95": 1492.56,
+        "p99": 1495.67,
+        "mean": 1474.31,
+        "sd": 10.34,
+        "min": 1459.11,
+        "max": 1495.67
+      },
+      "appliedInSameTurn": 0,
+      "firstAnswerTokensP50": 300,
+      "firstAnswerInterrupted": 0,
+      "toolCallsP50": 0
+    },
+    "during_tool": {
+      "trials": 20,
+      "steerPost": {
+        "n": 20,
+        "p50": 4.1,
+        "p95": 5.57,
+        "p99": 6,
+        "mean": 4.3,
+        "sd": 0.65,
+        "min": 3.63,
+        "max": 6
+      },
+      "steerToOldModelSettled": {
+        "n": 20,
+        "p50": 1704.98,
+        "p95": 1706.95,
+        "p99": 1707.69,
+        "mean": 1705.33,
+        "sd": 1.08,
+        "min": 1703.52,
+        "max": 1707.69
+      },
+      "steerToConsumed": {
+        "n": 20,
+        "p50": 1718.46,
+        "p95": 1725.59,
+        "p99": 1726.78,
+        "mean": 1719.95,
+        "sd": 3.77,
+        "min": 1714.53,
+        "max": 1726.78
+      },
+      "steerToFirstNewDelta": {
+        "n": 20,
+        "p50": 1718.48,
+        "p95": 1725.61,
+        "p99": 1726.8,
+        "mean": 1719.97,
+        "sd": 3.77,
+        "min": 1714.55,
+        "max": 1726.8
+      },
+      "steerToSettled": {
+        "n": 20,
+        "p50": 1725.84,
+        "p95": 1736,
+        "p99": 1736.42,
+        "mean": 1727.1,
+        "sd": 4.99,
+        "min": 1719.15,
+        "max": 1736.42
+      },
+      "appliedInSameTurn": 20,
+      "firstAnswerTokensP50": 4,
+      "firstAnswerInterrupted": 0,
+      "toolCallsP50": 1
+    }
+  },
+  "reconnect": {
+    "trials": 20,
+    "resumedToSettled": 20,
+    "identicalToStoredStream": 20,
+    "trialsWithLostFacts": 0,
+    "trialsWithDuplicatedFacts": 0,
+    "deltaTextMatchesFinal": 20,
+    "progressLinesInStoredStreamP50": 201,
+    "reopenToFirstLine": {
+      "n": 20,
+      "p50": 5.06,
+      "p95": 5.56,
+      "p99": 5.58,
+      "mean": 5.03,
+      "sd": 0.4,
+      "min": 4.24,
+      "max": 5.58
+    }
+  },
+  "throughput": {
+    "c1": {
+      "turnsPerSecond": 7.4,
+      "turns": 150,
+      "errors": 0,
+      "notCompleted": 0,
+      "latency": {
+        "n": 150,
+        "p50": 122.93,
+        "p95": 253.17,
+        "p99": 297.28,
+        "mean": 134.39,
+        "sd": 64.9,
+        "min": 37.25,
+        "max": 328.78
+      },
+      "server": {
+        "cpuPercent": 113,
+        "rssPeakMB": 596.6,
+        "rssEndMB": 580.1
+      },
+      "clientCpuPercent": 2.9
+    },
+    "c10": {
+      "turnsPerSecond": 16.8,
+      "turns": 343,
+      "errors": 0,
+      "notCompleted": 0,
+      "latency": {
+        "n": 343,
+        "p50": 606.61,
+        "p95": 769.94,
+        "p99": 842.47,
+        "mean": 589.31,
+        "sd": 129.93,
+        "min": 101.86,
+        "max": 848.64
+      },
+      "server": {
+        "cpuPercent": 114.7,
+        "rssPeakMB": 672.3,
+        "rssEndMB": 665
+      },
+      "clientCpuPercent": 5.2
+    },
+    "c50": {
+      "turnsPerSecond": 21.8,
+      "turns": 479,
+      "errors": 0,
+      "notCompleted": 0,
+      "latency": {
+        "n": 479,
+        "p50": 2114.78,
+        "p95": 3512.37,
+        "p99": 4882.36,
+        "mean": 2196.85,
+        "sd": 923.5,
+        "min": 497.12,
+        "max": 5311.32
+      },
+      "server": {
+        "cpuPercent": 114.6,
+        "rssPeakMB": 762.8,
+        "rssEndMB": 753.9
+      },
+      "clientCpuPercent": 6.3
+    },
+    "c200": {
+      "turnsPerSecond": 26.5,
+      "turns": 661,
+      "errors": 0,
+      "notCompleted": 0,
+      "latency": {
+        "n": 661,
+        "p50": 6023.01,
+        "p95": 12641.92,
+        "p99": 16570.3,
+        "mean": 6848.32,
+        "sd": 3712.87,
+        "min": 421.68,
+        "max": 16788.81
+      },
+      "server": {
+        "cpuPercent": 111.8,
+        "rssPeakMB": 909.5,
+        "rssEndMB": 908.2
+      },
+      "clientCpuPercent": 7.1
+    },
+    "idleRss": {
+      "cpuS": 196.1,
+      "rss": 952365056,
+      "procs": 2
+    }
+  },
+  "crash": {
+    "during_tool": [
+      {
+        "variant": "during_tool",
+        "restartMs": 3331.96,
+        "outcome": "completed",
+        "settled": true,
+        "killToSettledMs": 8007.98,
+        "linesReadBeforeKill": 7,
+        "beforeKillStillStored": true,
+        "clientViewMatchesStored": true,
+        "clientDeltaTextMatchesFinal": true,
+        "turnSettledCount": 1,
+        "modelStarts": 3,
+        "callSettled": [
+          "abandoned",
+          "completed"
+        ],
+        "replies": [
+          "8 tokens"
+        ],
+        "toolBodyStarts": 2,
+        "toolBodyEnds": 1,
+        "nextTurnOk": true
+      },
+      {
+        "variant": "during_tool",
+        "restartMs": 2941.12,
+        "outcome": "completed",
+        "settled": true,
+        "killToSettledMs": 7374.31,
+        "linesReadBeforeKill": 7,
+        "beforeKillStillStored": true,
+        "clientViewMatchesStored": true,
+        "clientDeltaTextMatchesFinal": true,
+        "turnSettledCount": 1,
+        "modelStarts": 3,
+        "callSettled": [
+          "abandoned",
+          "completed"
+        ],
+        "replies": [
+          "8 tokens"
+        ],
+        "toolBodyStarts": 2,
+        "toolBodyEnds": 1,
+        "nextTurnOk": true
+      }
+    ],
+    "during_stream": [
+      {
+        "variant": "during_stream",
+        "restartMs": 2952.24,
+        "outcome": "completed",
+        "settled": true,
+        "killToSettledMs": 8610.09,
+        "linesReadBeforeKill": 54,
+        "beforeKillStillStored": true,
+        "clientViewMatchesStored": true,
+        "clientDeltaTextMatchesFinal": false,
+        "turnSettledCount": 1,
+        "modelStarts": 2,
+        "callSettled": [],
+        "replies": [
+          "400 tokens"
+        ],
+        "toolBodyStarts": 0,
+        "toolBodyEnds": 0,
+        "nextTurnOk": true
+      },
+      {
+        "variant": "during_stream",
+        "restartMs": 2931.89,
+        "outcome": "completed",
+        "settled": true,
+        "killToSettledMs": 8243.11,
+        "linesReadBeforeKill": 54,
+        "beforeKillStillStored": true,
+        "clientViewMatchesStored": true,
+        "clientDeltaTextMatchesFinal": false,
+        "turnSettledCount": 1,
+        "modelStarts": 2,
+        "callSettled": [],
+        "replies": [
+          "400 tokens"
+        ],
+        "toolBodyStarts": 0,
+        "toolBodyEnds": 0,
+        "nextTurnOk": true
+      }
+    ]
+  },
+  "checker": {
+    "sessions": 638,
+    "lines": 86848,
+    "sessionsWithViolations": 0,
+    "violationsByRule": {},
+    "firstViolationPerSession": {},
+    "examples": [],
+    "streamsDir": "/home/user/experiments/eve-python/bench/compare/.scratch/streams/eve-sqlite"
+  },
+  "errors": []
+}

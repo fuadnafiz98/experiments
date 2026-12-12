@@ -177,5 +177,5 @@ class KernelConfig:
     instrumentation: Any = None
     set_attributes: Callable[[Mapping[str, Any]], Awaitable[None]] | None = None
     sign_in_completions: Any = None
-    typed_answers: bool = False
+    typed_answers: bool | None = None
     runtime_identity: Mapping[str, Any] | None = None

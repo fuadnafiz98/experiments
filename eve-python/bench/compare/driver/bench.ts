@@ -6,7 +6,7 @@
 // Configs: eve-sqlite, eve-python-sqlite, eve-python-postgres, eve-postgres.
 // Results: ../results/<config>.json. Run ../run.sh for the whole thing.
 import { Client } from "eve/client";
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import os from "node:os";
@@ -48,6 +48,8 @@ const ALL_SCENARIOS = ["latency", "steps", "approval", "cancel", "steer", "recon
 const configs = (opt("configs") ?? "eve-sqlite,eve-python-sqlite,eve-python-postgres,eve-postgres").split(",");
 const scenarios = (opt("scenarios") ?? ALL_SCENARIOS.join(",")).split(",");
 const N = (full: number, quick: number) => (QUICK ? quick : full);
+// eve's Postgres world releases a dead worker's job after 300 s, so wait longer than that.
+const CRASH_WAIT_MS = Number(opt("crash-wait-ms") ?? 400_000);
 
 const bench = (d: Record<string, unknown>) => `bench ${JSON.stringify(d)}`;
 const sessionIds = new Set<string>();
@@ -572,7 +574,7 @@ async function crash(cfg: ConfigDef, serverRef: { s: Server }) {
   const out: Record<string, unknown> = {};
   for (const variant of ["during_tool", "during_stream"]) {
     const rows: any[] = [];
-    for (let i = 0; i < N(3, 2); i++) {
+    for (let i = 0; i < N(2, 1); i++) {
       const row: any = { variant };
       try {
         const c = client(serverRef.s);
@@ -588,10 +590,13 @@ async function crash(cfg: ConfigDef, serverRef: { s: Server }) {
         let deltas = 0;
         let turnId: string | undefined;
         let killAt = 0;
+        const before: string[] = [];
+        const after: string[] = [];
         const ac = new AbortController();
         try {
           for await (const l of rawStream(serverRef.s.base, session.id, { startIndex: start, signal: ac.signal })) {
             index++;
+            before.push(l.text);
             for (const f of factsOf(l.json)) if (f.type === "turn.started") turnId = f.data.turnId;
             const types = typesOf(l.json);
             if (variant === "during_tool" && types.includes("call.started")) {
@@ -609,11 +614,12 @@ async function crash(cfg: ConfigDef, serverRef: { s: Server }) {
         row.restartMs = round(now() - killAt);
         // Reconnect and wait for the turn to settle.
         let settled = false;
-        await withTimeout(120_000, "crash recovery", async (signal) => {
+        await withTimeout(CRASH_WAIT_MS, "crash recovery", async (signal) => {
           for (;;) {
             try {
               for await (const l of rawStream(serverRef.s.base, session.id, { startIndex: index, signal })) {
                 index++;
+                after.push(l.text);
                 for (const f of factsOf(l.json)) {
                   if (f.type === "turn.settled" && f.data.turnId === turnId) {
                     settled = true;
@@ -634,7 +640,16 @@ async function crash(cfg: ConfigDef, serverRef: { s: Server }) {
         row.settled = settled;
         row.killToSettledMs = settled ? round(now() - killAt) : null;
         await sleep(300);
-        const full = (await fullStream(serverRef.s.base, session.id)).slice(start).map((l) => l.json);
+        const fullLines = (await fullStream(serverRef.s.base, session.id)).slice(start);
+        const full = fullLines.map((l) => l.json);
+        // Lines the client read before the kill must still be the stored lines
+        // at the same positions, or a reconnecting client gets a gap or repeats.
+        row.linesReadBeforeKill = before.length;
+        row.beforeKillStillStored = before.every((t, k) => fullLines[k]?.text === t);
+        row.clientViewMatchesStored = [...before, ...after].every((t, k) => fullLines[k]?.text === t);
+        const deltaText = (xs: any[]) => xs.filter((j) => j.progress?.type === "content.delta").map((j) => j.progress.data.delta).join("");
+        const finalText = full.flatMap((j) => factsOf(j)).filter((f) => f.type === "content.completed").map((f) => f.data.value).join("");
+        row.clientDeltaTextMatchesFinal = deltaText([...before, ...after].map((t) => JSON.parse(t))) === finalText;
         const facts = full.flatMap((j) => factsOf(j));
         row.turnSettledCount = facts.filter((f) => f.type === "turn.settled").length;
         row.modelStarts = facts.filter((f) => f.type === "model.started").length;
@@ -666,6 +681,7 @@ async function checker(server: Server, cfg: ConfigDef) {
   const { createStreamChecker } = await import(new URL("checker.js", evePath).href);
   const { schemaViolation } = await import(new URL("schemas.js", evePath).href);
   const dir = join(SCRATCH, "streams", cfg.name);
+  rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   const byRule: Record<string, number> = {};
   // The first violation in each session is the root cause; later ones are

@@ -1,0 +1,780 @@
+{
+  "config": {
+    "name": "eve-python-sqlite",
+    "side": "eve-python",
+    "store": "sqlite",
+    "port": 4302,
+    "how": "eve-python dev (uvicorn, SQLite file .eve-python/dev.db)"
+  },
+  "environment": {
+    "date": "2026-12-12T19:03:28.966Z",
+    "node": "v26.15.0",
+    "python": "Python 3.13.18",
+    "eve": "1.11.0",
+    "evePythonCommit": "a3bc162",
+    "evePythonDirty": 103,
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "cpus": 4,
+    "memGB": 15.7,
+    "quick": false
+  },
+  "startupMs": 444.36,
+  "idleRssAtStart": {
+    "cpuS": 0.42,
+    "rss": 54243328,
+    "procs": 1
+  },
+  "rssAfterWarmup": {
+    "cpuS": 0.7,
+    "rss": 57167872,
+    "procs": 1
+  },
+  "latency": {
+    "text_new_session": {
+      "post": {
+        "n": 200,
+        "p50": 1.64,
+        "p95": 2.46,
+        "p99": 3.36,
+        "mean": 1.75,
+        "sd": 0.57,
+        "min": 1.38,
+        "max": 8.04
+      },
+      "firstRecord": {
+        "n": 200,
+        "p50": 6.25,
+        "p95": 9.17,
+        "p99": 10.36,
+        "mean": 6.59,
+        "sd": 1.14,
+        "min": 5.6,
+        "max": 15.44
+      },
+      "firstDelta": {
+        "n": 200,
+        "p50": 6.35,
+        "p95": 9.44,
+        "p99": 10.74,
+        "mean": 6.71,
+        "sd": 1.19,
+        "min": 5.73,
+        "max": 15.57
+      },
+      "settled": {
+        "n": 200,
+        "p50": 6.45,
+        "p95": 9.48,
+        "p99": 11.27,
+        "mean": 6.81,
+        "sd": 1.22,
+        "min": 5.8,
+        "max": 15.67
+      },
+      "notCompleted": 0,
+      "errors": 0
+    },
+    "text": {
+      "post": {
+        "n": 200,
+        "p50": 2.31,
+        "p95": 2.79,
+        "p99": 4.92,
+        "mean": 2.4,
+        "sd": 0.47,
+        "min": 2.02,
+        "max": 6.2
+      },
+      "firstRecord": {
+        "n": 200,
+        "p50": 5.51,
+        "p95": 6.69,
+        "p99": 7.83,
+        "mean": 5.69,
+        "sd": 0.97,
+        "min": 4.83,
+        "max": 17.11
+      },
+      "firstDelta": {
+        "n": 200,
+        "p50": 7.02,
+        "p95": 8.51,
+        "p99": 9.7,
+        "mean": 7.26,
+        "sd": 0.95,
+        "min": 6.16,
+        "max": 17.24
+      },
+      "settled": {
+        "n": 200,
+        "p50": 7.11,
+        "p95": 8.57,
+        "p99": 9.76,
+        "mean": 7.34,
+        "sd": 1,
+        "min": 6.23,
+        "max": 18.2
+      },
+      "notCompleted": 0,
+      "errors": 0
+    },
+    "tool": {
+      "post": {
+        "n": 200,
+        "p50": 2.24,
+        "p95": 2.66,
+        "p99": 3.59,
+        "mean": 2.31,
+        "sd": 0.29,
+        "min": 1.93,
+        "max": 4.31
+      },
+      "firstRecord": {
+        "n": 200,
+        "p50": 4.99,
+        "p95": 6.11,
+        "p99": 6.93,
+        "mean": 5.09,
+        "sd": 0.51,
+        "min": 4.04,
+        "max": 7.25
+      },
+      "firstDelta": {
+        "n": 200,
+        "p50": 10.12,
+        "p95": 11.88,
+        "p99": 12.39,
+        "mean": 10.22,
+        "sd": 0.82,
+        "min": 8.78,
+        "max": 13.99
+      },
+      "settled": {
+        "n": 200,
+        "p50": 11.38,
+        "p95": 13.18,
+        "p99": 13.95,
+        "mean": 11.47,
+        "sd": 0.91,
+        "min": 9.81,
+        "max": 15.56
+      },
+      "notCompleted": 0,
+      "errors": 0
+    },
+    "text_streamed_10ms": {
+      "post": {
+        "n": 50,
+        "p50": 2.99,
+        "p95": 3.64,
+        "p99": 4.91,
+        "mean": 3.04,
+        "sd": 0.38,
+        "min": 2.4,
+        "max": 4.91
+      },
+      "firstRecord": {
+        "n": 50,
+        "p50": 5.5,
+        "p95": 6.56,
+        "p99": 7.55,
+        "mean": 5.58,
+        "sd": 0.57,
+        "min": 4.63,
+        "max": 7.55
+      },
+      "firstDelta": {
+        "n": 50,
+        "p50": 37.61,
+        "p95": 39.3,
+        "p99": 40.02,
+        "mean": 37.74,
+        "sd": 0.78,
+        "min": 36.34,
+        "max": 40.02
+      },
+      "settled": {
+        "n": 50,
+        "p50": 348.54,
+        "p95": 351.64,
+        "p99": 352.96,
+        "mean": 348.68,
+        "sd": 1.63,
+        "min": 345.69,
+        "max": 352.96
+      },
+      "notCompleted": 0,
+      "errors": 0
+    }
+  },
+  "steps": {
+    "k1": {
+      "n": 30,
+      "p50": 10.25,
+      "p95": 12.01,
+      "p99": 12.21,
+      "mean": 10.36,
+      "sd": 0.84,
+      "min": 8.77,
+      "max": 12.21
+    },
+    "k5": {
+      "n": 30,
+      "p50": 27.26,
+      "p95": 31.88,
+      "p99": 35.44,
+      "mean": 27.21,
+      "sd": 2.74,
+      "min": 22.68,
+      "max": 35.44
+    },
+    "k20": {
+      "n": 30,
+      "p50": 105.03,
+      "p95": 148.11,
+      "p99": 211.7,
+      "mean": 111.38,
+      "sd": 24.89,
+      "min": 81.63,
+      "max": 211.7
+    },
+    "perStepFromMedians": {
+      "slope": 5.042,
+      "intercept": 3.81
+    },
+    "perStepAllPoints": {
+      "slope": 5.397,
+      "intercept": 2.87
+    }
+  },
+  "approval": {
+    "respondPost": {
+      "n": 50,
+      "p50": 3.7,
+      "p95": 4.63,
+      "p99": 4.92,
+      "mean": 3.78,
+      "sd": 0.39,
+      "min": 3.06,
+      "max": 4.92
+    },
+    "respondToToolStarted": {
+      "n": 50,
+      "p50": 5.7,
+      "p95": 6.92,
+      "p99": 7.68,
+      "mean": 5.84,
+      "sd": 0.56,
+      "min": 5.01,
+      "max": 7.68
+    },
+    "respondToToolSettled": {
+      "n": 50,
+      "p50": 9.8,
+      "p95": 12.89,
+      "p99": 14.19,
+      "mean": 9.93,
+      "sd": 1.34,
+      "min": 7.46,
+      "max": 14.19
+    },
+    "respondToTurnSettled": {
+      "n": 50,
+      "p50": 11.42,
+      "p95": 15.8,
+      "p99": 18.87,
+      "mean": 12.1,
+      "sd": 1.83,
+      "min": 9.65,
+      "max": 18.87
+    },
+    "trials": 50,
+    "pausedTurnDeliveryHadNoSettled": 50,
+    "respondDeliveryStreamReachedTurnSettled": 0,
+    "respondDeliverySettledOutcomes": {
+      "applied": 50
+    }
+  },
+  "cancel": {
+    "trials": 30,
+    "cancelPost": {
+      "n": 30,
+      "p50": 2.16,
+      "p95": 2.89,
+      "p99": 3.28,
+      "mean": 2.25,
+      "sd": 0.3,
+      "min": 1.9,
+      "max": 3.28
+    },
+    "cancelToModelStopped": {
+      "n": 30,
+      "p50": 5.31,
+      "p95": 6.46,
+      "p99": 7.43,
+      "mean": 5.39,
+      "sd": 0.67,
+      "min": 4.58,
+      "max": 7.43
+    },
+    "cancelToTurnSettled": {
+      "n": 30,
+      "p50": 5.33,
+      "p95": 6.48,
+      "p99": 7.44,
+      "mean": 5.4,
+      "sd": 0.67,
+      "min": 4.59,
+      "max": 7.44
+    },
+    "deltasAfterCancel": {
+      "n": 30,
+      "p50": 1,
+      "p95": 1,
+      "p99": 1,
+      "mean": 1,
+      "sd": 0,
+      "min": 1,
+      "max": 1
+    },
+    "outcomes": {
+      "cancelled": 30
+    },
+    "partialKept": 30,
+    "partialMarkedInterrupted": 30,
+    "nextTurnOk": 30
+  },
+  "steer": {
+    "during_text": {
+      "trials": 20,
+      "steerPost": {
+        "n": 20,
+        "p50": 3.19,
+        "p95": 4.8,
+        "p99": 5.93,
+        "mean": 3.5,
+        "sd": 0.78,
+        "min": 2.7,
+        "max": 5.93
+      },
+      "steerToOldModelSettled": {
+        "n": 20,
+        "p50": 963.68,
+        "p95": 966.82,
+        "p99": 968.59,
+        "mean": 963.69,
+        "sd": 2.72,
+        "min": 956.9,
+        "max": 968.59
+      },
+      "steerToConsumed": {
+        "n": 20,
+        "p50": 967.27,
+        "p95": 970.51,
+        "p99": 972.36,
+        "mean": 967.51,
+        "sd": 2.69,
+        "min": 960.73,
+        "max": 972.36
+      },
+      "steerToFirstNewDelta": {
+        "n": 20,
+        "p50": 969.65,
+        "p95": 973.41,
+        "p99": 974.78,
+        "mean": 969.67,
+        "sd": 2.83,
+        "min": 962.72,
+        "max": 974.78
+      },
+      "steerToSettled": {
+        "n": 20,
+        "p50": 969.68,
+        "p95": 973.47,
+        "p99": 974.83,
+        "mean": 969.72,
+        "sd": 2.82,
+        "min": 962.85,
+        "max": 974.83
+      },
+      "appliedInSameTurn": 0,
+      "firstAnswerTokensP50": 300,
+      "firstAnswerInterrupted": 0,
+      "toolCallsP50": 0
+    },
+    "during_tool": {
+      "trials": 20,
+      "steerPost": {
+        "n": 20,
+        "p50": 3.8,
+        "p95": 5.85,
+        "p99": 5.95,
+        "mean": 4.12,
+        "sd": 0.8,
+        "min": 3.25,
+        "max": 5.95
+      },
+      "steerToOldModelSettled": {
+        "n": 20,
+        "p50": 1707.94,
+        "p95": 1710.87,
+        "p99": 1711.81,
+        "mean": 1708.39,
+        "sd": 1.32,
+        "min": 1706.56,
+        "max": 1711.81
+      },
+      "steerToConsumed": {
+        "n": 20,
+        "p50": 1705.55,
+        "p95": 1709.16,
+        "p99": 1709.8,
+        "mean": 1706.23,
+        "sd": 1.43,
+        "min": 1704.46,
+        "max": 1709.8
+      },
+      "steerToFirstNewDelta": {
+        "n": 20,
+        "p50": 1707.53,
+        "p95": 1709.23,
+        "p99": 1709.86,
+        "mean": 1707.73,
+        "sd": 0.92,
+        "min": 1706.51,
+        "max": 1709.86
+      },
+      "steerToSettled": {
+        "n": 20,
+        "p50": 1707.94,
+        "p95": 1710.87,
+        "p99": 1711.82,
+        "mean": 1708.39,
+        "sd": 1.32,
+        "min": 1706.56,
+        "max": 1711.82
+      },
+      "appliedInSameTurn": 20,
+      "firstAnswerTokensP50": 4,
+      "firstAnswerInterrupted": 0,
+      "toolCallsP50": 1
+    }
+  },
+  "reconnect": {
+    "trials": 20,
+    "resumedToSettled": 20,
+    "identicalToStoredStream": 20,
+    "trialsWithLostFacts": 0,
+    "trialsWithDuplicatedFacts": 0,
+    "deltaTextMatchesFinal": 20,
+    "progressLinesInStoredStreamP50": 34,
+    "reopenToFirstLine": {
+      "n": 20,
+      "p50": 31.26,
+      "p95": 32.42,
+      "p99": 32.67,
+      "mean": 31.5,
+      "sd": 0.54,
+      "min": 30.87,
+      "max": 32.67
+    }
+  },
+  "throughput": {
+    "c1": {
+      "turnsPerSecond": 33.9,
+      "turns": 680,
+      "errors": 0,
+      "notCompleted": 0,
+      "latency": {
+        "n": 680,
+        "p50": 28.17,
+        "p95": 56,
+        "p99": 64.89,
+        "mean": 29.21,
+        "sd": 12.3,
+        "min": 10.49,
+        "max": 78.95
+      },
+      "server": {
+        "cpuPercent": 93.9,
+        "rssPeakMB": 66.4,
+        "rssEndMB": 66.4
+      },
+      "clientCpuPercent": 9.9
+    },
+    "c10": {
+      "turnsPerSecond": 64.7,
+      "turns": 1300,
+      "errors": 0,
+      "notCompleted": 0,
+      "latency": {
+        "n": 1300,
+        "p50": 154.57,
+        "p95": 210.25,
+        "p99": 225.47,
+        "mean": 154.16,
+        "sd": 32.37,
+        "min": 90.04,
+        "max": 246.03
+      },
+      "server": {
+        "cpuPercent": 92.2,
+        "rssPeakMB": 71.8,
+        "rssEndMB": 71.8
+      },
+      "clientCpuPercent": 15.4
+    },
+    "c50": {
+      "turnsPerSecond": 78.5,
+      "turns": 1600,
+      "errors": 0,
+      "notCompleted": 0,
+      "latency": {
+        "n": 1600,
+        "p50": 635,
+        "p95": 781.25,
+        "p99": 813.2,
+        "mean": 636,
+        "sd": 67.53,
+        "min": 510.7,
+        "max": 818.94
+      },
+      "server": {
+        "cpuPercent": 90.2,
+        "rssPeakMB": 82.2,
+        "rssEndMB": 82.2
+      },
+      "clientCpuPercent": 16.1
+    },
+    "c200": {
+      "turnsPerSecond": 75.1,
+      "turns": 1600,
+      "errors": 0,
+      "notCompleted": 0,
+      "latency": {
+        "n": 1600,
+        "p50": 2671.53,
+        "p95": 2866.62,
+        "p99": 2873.21,
+        "mean": 2656.13,
+        "sd": 187.08,
+        "min": 2224.79,
+        "max": 2878.49
+      },
+      "server": {
+        "cpuPercent": 90.7,
+        "rssPeakMB": 97.8,
+        "rssEndMB": 97.8
+      },
+      "clientCpuPercent": 14.7
+    },
+    "idleRss": {
+      "cpuS": 96.67,
+      "rss": 102531072,
+      "procs": 1
+    }
+  },
+  "crash": {
+    "during_tool": [
+      {
+        "variant": "during_tool",
+        "restartMs": 544.46,
+        "outcome": "completed",
+        "settled": true,
+        "killToSettledMs": 801.12,
+        "linesReadBeforeKill": 2,
+        "beforeKillStillStored": true,
+        "clientViewMatchesStored": true,
+        "clientDeltaTextMatchesFinal": true,
+        "turnSettledCount": 1,
+        "modelStarts": 2,
+        "callSettled": [
+          "failed"
+        ],
+        "replies": [
+          "8 tokens"
+        ],
+        "toolBodyStarts": 1,
+        "toolBodyEnds": 0,
+        "nextTurnOk": true
+      },
+      {
+        "variant": "during_tool",
+        "restartMs": 516.84,
+        "outcome": "completed",
+        "settled": true,
+        "killToSettledMs": 772.64,
+        "linesReadBeforeKill": 2,
+        "beforeKillStillStored": true,
+        "clientViewMatchesStored": true,
+        "clientDeltaTextMatchesFinal": true,
+        "turnSettledCount": 1,
+        "modelStarts": 2,
+        "callSettled": [
+          "failed"
+        ],
+        "replies": [
+          "8 tokens"
+        ],
+        "toolBodyStarts": 1,
+        "toolBodyEnds": 0,
+        "nextTurnOk": true
+      }
+    ],
+    "during_stream": [
+      {
+        "variant": "during_stream",
+        "restartMs": 542.17,
+        "outcome": "completed",
+        "settled": true,
+        "killToSettledMs": 5057.74,
+        "linesReadBeforeKill": 51,
+        "beforeKillStillStored": true,
+        "clientViewMatchesStored": true,
+        "clientDeltaTextMatchesFinal": false,
+        "turnSettledCount": 1,
+        "modelStarts": 2,
+        "callSettled": [],
+        "replies": [
+          "400 tokens"
+        ],
+        "toolBodyStarts": 0,
+        "toolBodyEnds": 0,
+        "nextTurnOk": true
+      },
+      {
+        "variant": "during_stream",
+        "restartMs": 571.38,
+        "outcome": "completed",
+        "settled": true,
+        "killToSettledMs": 5060.91,
+        "linesReadBeforeKill": 51,
+        "beforeKillStillStored": true,
+        "clientViewMatchesStored": true,
+        "clientDeltaTextMatchesFinal": false,
+        "turnSettledCount": 1,
+        "modelStarts": 2,
+        "callSettled": [],
+        "replies": [
+          "400 tokens"
+        ],
+        "toolBodyStarts": 0,
+        "toolBodyEnds": 0,
+        "nextTurnOk": true
+      }
+    ]
+  },
+  "checker": {
+    "sessions": 638,
+    "lines": 41967,
+    "sessionsWithViolations": 638,
+    "violationsByRule": {
+      "schema": 638,
+      "introduce-before-reference": 3165,
+      "paused-on-person": 50
+    },
+    "firstViolationPerSession": {
+      "schema: turn.started turn.started: ✖ Invalid input: expected string, received undefined   → at data.follows": 638
+    },
+    "examples": [
+      {
+        "session": "s_097c343e20204f9cbc4d157ce89aee79",
+        "message": "turn.started: ✖ Invalid input: expected string, received undefined\n  → at data.follows",
+        "position": 0,
+        "rule": "schema",
+        "index": 2,
+        "type": "turn.started"
+      },
+      {
+        "session": "s_097c343e20204f9cbc4d157ce89aee79",
+        "message": "delivery.consumed names turn \"turn_0\" before it was introduced.",
+        "position": 0,
+        "rule": "introduce-before-reference",
+        "index": 3,
+        "type": "delivery.consumed"
+      },
+      {
+        "session": "s_097c343e20204f9cbc4d157ce89aee79",
+        "message": "model.requested names turn \"turn_0\" before it was introduced.",
+        "position": 0,
+        "rule": "introduce-before-reference",
+        "index": 4,
+        "type": "model.requested"
+      },
+      {
+        "session": "s_097c343e20204f9cbc4d157ce89aee79",
+        "message": "turn.settled ends turn \"turn_0\" before it was introduced.",
+        "position": 2,
+        "rule": "introduce-before-reference",
+        "index": 2,
+        "type": "turn.settled"
+      },
+      {
+        "session": "s_097c343e20204f9cbc4d157ce89aee79",
+        "message": "delivery.settled names turn \"turn_0\" before it was introduced.",
+        "position": 2,
+        "rule": "introduce-before-reference",
+        "index": 3,
+        "type": "delivery.settled"
+      },
+      {
+        "session": "s_528f4dbb90574ec4a7ad181621f63020",
+        "message": "turn.started: ✖ Invalid input: expected string, received undefined\n  → at data.follows",
+        "position": 0,
+        "rule": "schema",
+        "index": 2,
+        "type": "turn.started"
+      },
+      {
+        "session": "s_528f4dbb90574ec4a7ad181621f63020",
+        "message": "delivery.consumed names turn \"turn_0\" before it was introduced.",
+        "position": 0,
+        "rule": "introduce-before-reference",
+        "index": 3,
+        "type": "delivery.consumed"
+      },
+      {
+        "session": "s_528f4dbb90574ec4a7ad181621f63020",
+        "message": "model.requested names turn \"turn_0\" before it was introduced.",
+        "position": 0,
+        "rule": "introduce-before-reference",
+        "index": 4,
+        "type": "model.requested"
+      },
+      {
+        "session": "s_528f4dbb90574ec4a7ad181621f63020",
+        "message": "turn.settled ends turn \"turn_0\" before it was introduced.",
+        "position": 2,
+        "rule": "introduce-before-reference",
+        "index": 2,
+        "type": "turn.settled"
+      },
+      {
+        "session": "s_528f4dbb90574ec4a7ad181621f63020",
+        "message": "delivery.settled names turn \"turn_0\" before it was introduced.",
+        "position": 2,
+        "rule": "introduce-before-reference",
+        "index": 3,
+        "type": "delivery.settled"
+      },
+      {
+        "session": "s_b6a7027011884cd6b3cae18248490b6a",
+        "message": "turn.started: ✖ Invalid input: expected string, received undefined\n  → at data.follows",
+        "position": 0,
+        "rule": "schema",
+        "index": 2,
+        "type": "turn.started"
+      },
+      {
+        "session": "s_b6a7027011884cd6b3cae18248490b6a",
+        "message": "delivery.consumed names turn \"turn_0\" before it was introduced.",
+        "position": 0,
+        "rule": "introduce-before-reference",
+        "index": 3,
+        "type": "delivery.consumed"
+      }
+    ],
+    "streamsDir": "/home/user/experiments/eve-python/bench/compare/.scratch/streams/eve-python-sqlite"
+  },
+  "errors": []
+}
