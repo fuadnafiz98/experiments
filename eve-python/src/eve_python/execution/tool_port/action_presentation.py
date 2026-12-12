@@ -47,9 +47,15 @@ def project_tool_label(
     if project is None or input is None or input is MISSING:
         return None
     try:
-        label = normalize_presentation_text(
-            project(parse_json_object(input), None if output is MISSING else output)
+        # JS ignores the extra argument; ``start`` takes the input alone
+        # (``InternalToolLabelDefinition``).
+        parsed = parse_json_object(input)
+        text = (
+            project(parsed)
+            if phase == "start"
+            else project(parsed, None if output is MISSING else output)
         )
+        label = normalize_presentation_text(text)
     except Exception:
         return None
     return None if label == "" else label

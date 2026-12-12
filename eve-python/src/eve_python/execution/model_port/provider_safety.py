@@ -88,7 +88,9 @@ _PROMPT_CACHE_KEY_PROVIDERS = frozenset({"openai", "codex"})
 def _merge_openai_prompt_cache_key(
     provider_options: Mapping[str, Any] | None, session_id: str
 ) -> dict[str, Any]:
-    return merge_objects({"openai": {"promptCacheKey": sha256_base64_url(session_id)}}, provider_options)
+    return merge_objects(
+        {"openai": {"promptCacheKey": sha256_base64_url(session_id)}}, provider_options
+    )
 
 
 def _merge_gateway_session_id(

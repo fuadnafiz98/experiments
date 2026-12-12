@@ -30,7 +30,9 @@ _IMAGE_REJECTION_RE = re.compile(
 
 
 def _image_rejection_text(link: ErrorLink) -> bool:
-    return _IMAGE_REJECTION_RE.search(f"{link['message']} {link.get('bodyMessage') or ''}") is not None
+    return (
+        _IMAGE_REJECTION_RE.search(f"{link['message']} {link.get('bodyMessage') or ''}") is not None
+    )
 
 
 _is_image_rejection_link = all_of(status_code_is(400, 413, 422), _image_rejection_text)

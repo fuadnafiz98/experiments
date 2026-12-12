@@ -30,7 +30,9 @@ def is_turn_steered(ctx: Any | None) -> bool:
     return len((None if ctx is None else ctx.get(SteeredByKey)) or []) > 0
 
 
-def session_auth_summary(ctx: Any, *, fallback_initiator_to_current: bool = False) -> dict[str, Any]:
+def session_auth_summary(
+    ctx: Any, *, fallback_initiator_to_current: bool = False
+) -> dict[str, Any]:
     authority = read_turn_authority(ctx)
     initiator = (
         (authority["initiator"] or authority["current"])

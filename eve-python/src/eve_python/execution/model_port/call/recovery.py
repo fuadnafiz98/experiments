@@ -30,7 +30,7 @@ _OUTPUT_WINDOW_HEADROOM_TOKENS = 4_096
 def resolve_max_output_tokens(
     context_window_tokens: int | None,
     estimated_input_tokens: float,
-    override: int | None | Missing = MISSING,
+    override: int | Missing | None = MISSING,
     default_target: int = _DEFAULT_MAX_OUTPUT_TOKENS,
 ) -> int | None:
     """``override`` is ``MISSING`` when not given (TS ``undefined``) and ``None`` to send no cap."""
@@ -57,7 +57,7 @@ def resolve_max_output_tokens(
 
 def next_max_output_tokens_override(
     error: Any,
-    current_override: int | None | Missing,
+    current_override: int | Missing | None,
     attempted_max_output_tokens: int | None,
 ) -> dict[str, Any] | None:
     """``{"next": int | None, "maxAllowed"?: int}``, or ``None``."""
@@ -129,7 +129,11 @@ async def recover_call[T](
 ) -> T:
     prepared: HarnessCallRequest = initial
     for rule in span.rules:
-        patch = None if rule.initial is None else rule.initial(dataclasses.replace(base, request=prepared))
+        patch = (
+            None
+            if rule.initial is None
+            else rule.initial(dataclasses.replace(base, request=prepared))
+        )
         if patch is not None:
             prepared = {**prepared, **patch}  # type: ignore[typeddict-item]
     request: HarnessCallRequest = {**prepared, **span.overrides}  # type: ignore[typeddict-item]
@@ -145,7 +149,7 @@ async def recover_call[T](
             ctx = dataclasses.replace(base, request=request)
             handled = False
             for rule in span.rules:
-                patch = rule.recover(ctx, error, state)
+                patch = rule.recover(ctx, error, state)  # type: ignore[assignment]
                 if inspect.isawaitable(patch):
                     patch = await patch
                 if patch is None:

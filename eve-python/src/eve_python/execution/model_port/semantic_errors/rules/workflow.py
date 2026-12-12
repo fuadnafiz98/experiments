@@ -23,7 +23,7 @@ WORKFLOW_RULES: tuple[SemanticErrorRule, ...] = (
         name="Local session store inaccessible",
         tags=("workflow",),
         when=name_is("DataDirAccessError"),
-        message="The local workflow store (`.eve/.workflow-data`) could not be created or accessed.",
+        message="The local workflow store (`.eve/.workflow-data`) could not be created or accessed.",  # noqa: E501
         hint="Check filesystem permissions and free disk space, then retry.",
     ),
     SemanticErrorRule(

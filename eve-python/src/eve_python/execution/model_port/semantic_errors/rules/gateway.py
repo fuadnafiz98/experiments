@@ -77,8 +77,7 @@ GATEWAY_RULES: tuple[SemanticErrorRule, ...] = (
         when=message_matches(re.compile(r"Free tier users do not have access to this model")),
         message=lambda link: link["message"],
         hint=(
-            "Switch to a model available on the free tier or upgrade your Vercel plan, "
-            "then retry."
+            "Switch to a model available on the free tier or upgrade your Vercel plan, then retry."
         ),
     ),
     SemanticErrorRule(
@@ -192,8 +191,6 @@ GATEWAY_RULES: tuple[SemanticErrorRule, ...] = (
             code_is("gateway_stream_terminated"),
             message_is("Upstream stream ended before terminal chunk"),
         ),
-        message=(
-            "AI Gateway's stream from the model provider ended before the response finished."
-        ),
+        message=("AI Gateway's stream from the model provider ended before the response finished."),
     ),
 )

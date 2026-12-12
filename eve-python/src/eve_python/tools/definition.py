@@ -29,9 +29,7 @@ class ToolExecuteOptions:
     skill_load_provenance: Any = field(default=None, repr=False)
 
 
-type ToolExecuteFn = Callable[
-    [Any, ToolExecuteOptions], Awaitable[Any] | AsyncIterable[Any] | Any
-]
+type ToolExecuteFn = Callable[[Any, ToolExecuteOptions], Awaitable[Any] | AsyncIterable[Any] | Any]
 
 
 class InternalToolLabelDefinition(TypedDict, total=False):

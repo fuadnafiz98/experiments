@@ -57,7 +57,9 @@ def omit_gateway_auto_caching(provider_options: Mapping[str, Any]) -> dict[str, 
     return {**provider_options, "gateway": rest if gateway.get("caching") == "auto" else gateway}
 
 
-_OPENAI_CACHE_OPTION_KEYS = frozenset({"promptCacheKey", "promptCacheOptions", "promptCacheRetention"})
+_OPENAI_CACHE_OPTION_KEYS = frozenset(
+    {"promptCacheKey", "promptCacheOptions", "promptCacheRetention"}
+)
 _VERTEX_CACHE_OPTION_KEYS = frozenset({"cacheControl", "cache_control", "cachedContent"})
 _PROMPT_CACHE_OPTION_KEYS: Mapping[str, frozenset[str]] = MappingProxyType(
     {

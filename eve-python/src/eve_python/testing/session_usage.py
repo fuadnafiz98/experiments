@@ -43,7 +43,10 @@ def accept_session_budget[T: Mapping[str, Any]](session: T) -> T:
                 "request": {"kind": "budget", "prompt": "Continue?"},
             },
         },
-        {"type": "interaction.settled", "data": {"interactionId": interaction_id, "outcome": "accepted"}},
+        {
+            "type": "interaction.settled",
+            "data": {"interactionId": interaction_id, "outcome": "accepted"},
+        },
     ]
     out: Any = {
         **session,

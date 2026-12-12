@@ -78,3 +78,18 @@ UploadPolicyKey: ContextKey[Any] = ContextKey("eve.uploadPolicy")
 # The session's agent (``runtime/sessions/session-agent-key.ts``); its ``harness()`` returns the
 # session's ``HarnessStack``. Appended by the model-port port.
 SessionAgentKey: ContextKey[Any] = ContextKey("eve.sessionAgent")
+
+# Keys the execution core reads (appended by the execution/core port).
+LiveCacheScopeKey: ContextKey[str] = ContextKey("eve.liveCacheScope")
+ContinuationTokenKey: ContextKey[str] = ContextKey("eve.continuationToken")
+OccurrenceIdKey: ContextKey[str] = ContextKey("eve.scheduleOccurrenceId")
+ScheduleIdKey: ContextKey[str] = ContextKey("eve.scheduleId")
+ScheduleInstanceKey: ContextKey[str] = ContextKey("eve.scheduleInstance")
+ChannelInstrumentationKey: ContextKey[dict[str, Any]] = ContextKey("eve.channelInstrumentation")
+ParentSessionKey: ContextKey[dict[str, Any]] = ContextKey("eve.parentSession")
+SessionPredecessorKey: ContextKey[dict[str, Any]] = ContextKey("eve.sessionPredecessor")
+CapabilitiesKey: ContextKey[dict[str, Any]] = ContextKey("eve.capabilities")
+SessionCallbackKey: ContextKey[dict[str, Any]] = ContextKey("eve.sessionCallback")
+DynamicSubagentAgentConfigKey: ContextKey[dict[str, Any]] = ContextKey(
+    "eve.dynamicSubagentAgentConfig"
+)

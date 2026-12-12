@@ -10,9 +10,10 @@ to be JSON, as eve checks it.
 
 from __future__ import annotations
 
+import dataclasses
 import inspect
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
-from typing import Any, NotRequired, TypeGuard
+from typing import Any, NotRequired, TypeGuard, cast
 
 from eve_python.approval.definition import resolve_approval_policy
 from eve_python.approval.evaluation import ApprovalMemory, evaluate_approval
@@ -25,6 +26,7 @@ from eve_python.harness.execute_tool import HarnessToolDefinition
 from eve_python.shared.abort import AbortController, AbortSignal
 from eve_python.shared.async_iterable import is_async_iterable
 from eve_python.shared.guards import is_object
+from eve_python.shared.json import JsonObject
 from eve_python.shared.missing import MISSING
 from eve_python.shared.tool_output_serialization import normalize_tool_json_output
 from eve_python.shared.value_delta import snapshot_value
@@ -129,9 +131,7 @@ async def _normalize_tool_execute_output(
                 tool_call_id=options.tool_call_id,
                 tool_name=tool_name,
             )
-            from dataclasses import replace
-
-            return replace(output, handoff=handoff)
+            return dataclasses.replace(output, handoff=cast(JsonObject, handoff))
         except Exception:
             await call_cancel(read_task_promotion_cancel(output))
             raise

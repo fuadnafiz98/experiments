@@ -60,10 +60,18 @@ def model_identity(model: Any) -> dict[str, str]:
     return {"provider": _provider_name(model), "modelId": _model_id(model)}
 
 
-def resolve_model_profile(model: Any, prompt_cache: Mapping[str, Any] | None = None) -> ModelProfile:
+def resolve_model_profile(
+    model: Any, prompt_cache: Mapping[str, Any] | None = None
+) -> ModelProfile:
     identity = model_identity(model)
-    provider = "gateway" if identity["provider"] == "gateway" else _lower_case_or_empty(identity["provider"])
-    model_id = identity["modelId"] if provider == "gateway" else _lower_case_or_empty(identity["modelId"])
+    provider = (
+        "gateway"
+        if identity["provider"] == "gateway"
+        else _lower_case_or_empty(identity["provider"])
+    )
+    model_id = (
+        identity["modelId"] if provider == "gateway" else _lower_case_or_empty(identity["modelId"])
+    )
     top_level_provider = provider.split(".")[0]
     anthropic_options = (prompt_cache or {}).get("anthropic")
     if top_level_provider == "gateway":

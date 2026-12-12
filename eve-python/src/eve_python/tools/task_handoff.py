@@ -45,7 +45,9 @@ def promote_to_task(
     on_cancel: TaskPromotionCancel | None = None,
     preview: str | None = None,
 ) -> Any:
-    return TaskPromotion(handoff=handoff, workflow_id=workflow_id, preview=preview, on_cancel=on_cancel)
+    return TaskPromotion(
+        handoff=handoff, workflow_id=workflow_id, preview=preview, on_cancel=on_cancel
+    )
 
 
 def is_task_promotion(value: Any) -> bool:

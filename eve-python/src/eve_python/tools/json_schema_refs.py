@@ -66,7 +66,9 @@ def rebase_local_json_schema_refs(schema: JsonObject, prefix: str) -> JsonObject
         node["$ref"] = prefix + ref[1:]
 
     def rebase(value: JsonValue) -> JsonValue:
-        return rebase_local_json_schema_refs(value, prefix) if is_json_object_value(value) else value
+        return (
+            rebase_local_json_schema_refs(value, prefix) if is_json_object_value(value) else value
+        )
 
     for keyword in ("items", *_SUBSCHEMA_KEYWORDS, *_SUBSCHEMA_LIST_KEYWORDS):
         if keyword in node:

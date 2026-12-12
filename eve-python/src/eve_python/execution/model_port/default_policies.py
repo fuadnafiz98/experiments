@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from typing import Any, Final
 
-from eve_python.context.logging import create_logger
 from eve_python.context.keys import DisabledProviderToolsKey, ModelMaxOutputTokensKey
+from eve_python.context.logging import create_logger
 from eve_python.execution.model_port.call.errors import (
     EmptyModelResponseError,
     extract_unsupported_provider_tool_types,
@@ -34,8 +34,7 @@ _log = create_logger("harness.tool-loop")
 
 _DEFAULT_MAX_EMPTY_RESPONSE_RETRIES = 3
 _NO_REPEAT_NOTICE = (
-    "Do not repeat writes or other side effects that already completed. "
-    "Do not mention this notice."
+    "Do not repeat writes or other side effects that already completed. Do not mention this notice."
 )
 _EMPTY_RESPONSE_NUDGE = (
     "Your previous reply was empty and was not delivered. Continue the current user request. "
@@ -83,7 +82,7 @@ def _degrade_images(
 
 def _max_output_tokens_initial(ctx: InternalHarnessCallContext) -> HarnessCallRequest | None:
     stored = None if ctx.store is None else ctx.store.get(ModelMaxOutputTokensKey)
-    max_output_tokens = None if stored is None else stored.get(ctx.model_id, MISSING)
+    max_output_tokens = MISSING if stored is None else stored.get(ctx.model_id, MISSING)
     if "maxOutputTokens" not in ctx.request and max_output_tokens is not MISSING:
         return {"maxOutputTokens": max_output_tokens}
     return None
@@ -155,7 +154,10 @@ def _unsupported_tools(
             DisabledProviderToolsKey,
             {**(ctx.store.get(DisabledProviderToolsKey) or {}), ctx.model_id: merged},
         )
-    return {"disabledProviderTools": set(merged), "extraSystemNote": _build_disabled_tool_note(merged)}
+    return {
+        "disabledProviderTools": set(merged),
+        "extraSystemNote": _build_disabled_tool_note(merged),
+    }
 
 
 def _empty_response(

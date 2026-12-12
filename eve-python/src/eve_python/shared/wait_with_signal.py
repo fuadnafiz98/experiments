@@ -21,7 +21,7 @@ async def wait_with_signal[T](awaitable: Awaitable[T], signal: AbortSignal | Non
     work: asyncio.Future[T] = asyncio.ensure_future(awaitable)
     aborted = asyncio.ensure_future(signal.wait())
     try:
-        await asyncio.wait({work, aborted}, return_when=asyncio.FIRST_COMPLETED)
+        await asyncio.wait({work, aborted}, return_when=asyncio.FIRST_COMPLETED)  # type: ignore[type-var]
     except BaseException:
         work.cancel()
         aborted.cancel()

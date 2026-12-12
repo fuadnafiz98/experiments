@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict
 from eve_python.context.container import context_scope_value, with_context_scope_value
 from eve_python.context.logging import create_logger, log_error
 from eve_python.context.model_call_scope import with_model_call
+from eve_python.execution.core.continuation_driver import start_continuation
 from eve_python.execution.tasks.tool_entry_point import is_workflow_tool
 from eve_python.execution.tool_port.action_presentation import project_tool_label
 from eve_python.execution.tool_port.coordination import resolve_tool_call_input_object
@@ -128,7 +129,9 @@ class _ToolStartCheckpointKey:
 TOOL_START_CHECKPOINT = _ToolStartCheckpointKey()
 
 
-def with_tool_start_checkpoint[T](checkpoint: Callable[[], Awaitable[None]], run: Callable[[], T]) -> T:
+def with_tool_start_checkpoint[T](
+    checkpoint: Callable[[], Awaitable[None]], run: Callable[[], T]
+) -> T:
     return with_context_scope_value(TOOL_START_CHECKPOINT, checkpoint, run)
 
 
@@ -230,25 +233,12 @@ class CallInput:
     on_started: Callable[[], None] | None = None
 
 
-def _start_continuation(drivers: Sequence[Any] | None, start: Mapping[str, Any]) -> Any:
-    """``startContinuation`` from ``execution/core/continuation-driver.ts`` (ported with
-    ``execution/core``): the first driver whose ``start`` returns a continuation."""
-    if drivers is None:
-        return None
-    for driver in drivers:
-        begin = getattr(driver, "start", None)
-        started = None if begin is None else begin(start)
-        if started is not None:
-            return started
-    return None
-
-
 def _call_target(drivers: Sequence[Any] | None, start: Mapping[str, Any]) -> dict[str, Any] | None:
     definition = start.get("definition")
     event = start.get("event")
     if definition is None:
         return None
-    continuation = None if event is None else _start_continuation(drivers, start)
+    continuation = None if event is None else start_continuation(drivers, start)  # type: ignore[arg-type]
     if continuation is not None:
         return {"continuation": continuation, "kind": "continuation"}
     if is_runnable_tool(definition):
@@ -420,7 +410,10 @@ async def _execute_tool_call(
         throw_if_session_stream_dead(error)
         if input.abort_signal is not None and input.abort_signal.aborted:
             throw_if_turn_aborted(input.abort_signal)
-            return {"settled": [_interrupted_result(call_id, tool_name)], "toolResults": tool_results}
+            return {
+                "settled": [_interrupted_result(call_id, tool_name)],
+                "toolResults": tool_results,
+            }
         return await _fail_tool_call(
             {"callId": call_id, "toolName": tool_name}, error, input, False, tool_results
         )
@@ -577,7 +570,9 @@ async def _run_cleared_tool_call(
             )
             throw_if_session_stream_dead(error)
             throw_if_turn_aborted(input.abort_signal)
-            log_error(_log, "tool execution failed", error, {"toolName": tool_name, "toolCallId": call_id})
+            log_error(
+                _log, "tool execution failed", error, {"toolName": tool_name, "toolCallId": call_id}
+            )
             failed = True
             thrown = to_error(error)
             output = str(thrown)
@@ -655,9 +650,7 @@ async def _run_cleared_tool_call(
         completed = {"part": part}
         settled.append(completed)
         if input.before_result is not None:
-            await input.before_result(
-                {"failure": thrown if failed else None, "invoked": invoked}
-            )
+            await input.before_result({"failure": thrown if failed else None, "invoked": invoked})
         await input.publish(
             settle_call(
                 create_runtime_tool_result_from_value(
@@ -666,9 +659,7 @@ async def _run_cleared_tool_call(
                     output=thrown if thrown is not None else output,
                     tool_name=tool_name,
                 ),
-                label=None
-                if failed
-                else project_tool_label(definition, "complete", args, output),
+                label=None if failed else project_tool_label(definition, "complete", args, output),
             )
         )
         return {"settled": settled, "toolResults": tool_results}
@@ -679,7 +670,10 @@ async def _run_cleared_tool_call(
                 throw_if_turn_aborted(input.abort_signal)
             if completed is not None:
                 return {"settled": [completed], "toolResults": tool_results}
-            return {"settled": [_interrupted_result(call_id, tool_name)], "toolResults": tool_results}
+            return {
+                "settled": [_interrupted_result(call_id, tool_name)],
+                "toolResults": tool_results,
+            }
         return await _fail_tool_call(
             {"callId": call_id, "toolName": tool_name}, error, input, invoked, tool_results
         )
@@ -727,8 +721,9 @@ async def race_abort[T](awaitable: Awaitable[T], signal: AbortSignal | None) -> 
         cancel_late_promotion()
         signal.throw_if_aborted()
     waiter = asyncio.ensure_future(signal.wait())
+    racers: set[asyncio.Future[Any]] = {task, waiter}
     try:
-        await asyncio.wait({task, waiter}, return_when=asyncio.FIRST_COMPLETED)
+        await asyncio.wait(racers, return_when=asyncio.FIRST_COMPLETED)
     except asyncio.CancelledError:
         task.cancel()
         raise
@@ -1104,7 +1099,9 @@ async def execute_calls(
         "signIns": [
             entry["outcome"]["signIn"] for entry in completed if "signIn" in entry["outcome"]
         ],
-        "toolResults": [result for entry in completed for result in entry["outcome"]["toolResults"]],
+        "toolResults": [
+            result for entry in completed for result in entry["outcome"]["toolResults"]
+        ],
         "workflow": [
             entry["outcome"]["workflow"] for entry in completed if "workflow" in entry["outcome"]
         ],

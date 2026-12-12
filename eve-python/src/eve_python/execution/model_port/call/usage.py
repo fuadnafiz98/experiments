@@ -44,7 +44,9 @@ def extract_token_usage_delta(
     }
 
 
-def run_usage_of(*, cost_usd: float | None, usage: Mapping[str, Any] | None) -> dict[str, Any] | None:
+def run_usage_of(
+    *, cost_usd: float | None, usage: Mapping[str, Any] | None
+) -> dict[str, Any] | None:
     if usage is None and cost_usd is None:
         return None
     return usage_of(

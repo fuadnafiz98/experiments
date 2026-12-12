@@ -111,7 +111,9 @@ def extract_tool_result_call_ids(messages: Sequence[ModelMessage]) -> set[str]:
 
 
 def _is_local_or_workflow_tool(definition: Any) -> bool:
-    return is_runnable_tool(definition) or is_workflow_tool(definition) or is_program_tool(definition)
+    return (
+        is_runnable_tool(definition) or is_workflow_tool(definition) or is_program_tool(definition)
+    )
 
 
 def answer_skipped_tool_calls(

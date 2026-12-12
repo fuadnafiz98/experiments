@@ -201,7 +201,9 @@ def _extract_upstream_rejection(
             "message": _truncate_snippet(masked_message, _API_ERROR_SUMMARY_LIMIT),
         }
     status = model_signals.get("statusCode")
-    if _is_transient_http_status(status if status is not None else model_signals.get("upstreamStatusCode")):
+    if _is_transient_http_status(
+        status if status is not None else model_signals.get("upstreamStatusCode")
+    ):
         return None
     api_error_message = model_signals.get("apiErrorMessage")
     if api_error_message is not None:
@@ -277,9 +279,7 @@ def extract_model_call_error_details(error: Any) -> dict[str, Any]:
     for key in _DETAIL_KEYS:
         value = model_signals.get(key)
         if (isinstance(value, str) and len(value) > 0) or (
-            isinstance(value, (int, float))
-            and not isinstance(value, bool)
-            and math.isfinite(value)
+            isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
         ):
             details[key] = value
     return details
@@ -347,7 +347,7 @@ class EmptyModelResponseError(Exception):
 
 class ModelStreamStalledError(Exception):
     is_retryable = True
-    isRetryable = True  # noqa: N815 - the signal eve reads on errors
+    isRetryable = True
 
     def __init__(self, *, cause: Any) -> None:
         super().__init__("The model stopped responding. Please try again.")
@@ -524,7 +524,7 @@ def _read_model_call_signals(signals: ErrorSignals) -> _ModelCallErrorSignals:
 
 
 def _read_upstream_body(link: ErrorLink | None) -> dict[str, Any] | None:
-    for body in (link or {}).get("bodies") or []:
+    for body in (link or {}).get("bodies") or []:  # type: ignore[call-overload]
         if not is_object(body):
             continue
         error = _read_object_field(body, "error")
@@ -536,7 +536,11 @@ def _read_upstream_body(link: ErrorLink | None) -> dict[str, Any] | None:
         if type_ is None:
             type_ = _read_string_field(body, "type")
         api_error_message = _first_informative_api_message(
-            [message, *_read_nested_api_error_messages(error), *_read_nested_api_error_messages(body)]
+            [
+                message,
+                *_read_nested_api_error_messages(error),
+                *_read_nested_api_error_messages(body),
+            ]
         )
         if (
             message is not None

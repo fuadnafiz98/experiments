@@ -1,7 +1,7 @@
 """Port of ``shared/async-iterable.ts`` (upstream-eve/packages/eve/src)."""
 
-from typing import Any, TypeGuard
 from collections.abc import AsyncIterable
+from typing import Any, TypeGuard
 
 
 def is_async_iterable(value: Any) -> TypeGuard[AsyncIterable[Any]]:

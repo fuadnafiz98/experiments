@@ -61,18 +61,17 @@ def _is_no_such_tool(error: object) -> bool:
 
 
 def _is_json_parse_error(error: object) -> bool:
-    return isinstance(error, (json.JSONDecodeError, SyntaxError)) or getattr(
-        error, "name", None
-    ) == "AI_JSONParseError"
+    return (
+        isinstance(error, (json.JSONDecodeError, SyntaxError))
+        or getattr(error, "name", None) == "AI_JSONParseError"
+    )
 
 
 def is_invalid_tool_call(tool_call: Mapping[str, Any]) -> bool:
     return tool_call.get("invalid") is True
 
 
-def create_invalid_tool_call_input_error(
-    tool_call: Mapping[str, Any], error: Any
-) -> ToolCallError:
+def create_invalid_tool_call_input_error(tool_call: Mapping[str, Any], error: Any) -> ToolCallError:
     return {
         "error": error,
         "toolCallId": tool_call["toolCallId"],

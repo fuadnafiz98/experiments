@@ -11,7 +11,6 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-
 type ModelMessage = Mapping[str, Any]
 
 RECORD_KIND = "openai.compaction"
@@ -23,10 +22,7 @@ def supports_openai_compaction(model: Mapping[str, str]) -> bool:
     return (
         provider == "openai"
         or provider == "openai.responses"
-        or (
-            provider.split(".")[0] == "gateway"
-            and model["modelId"].lower().startswith("openai/")
-        )
+        or (provider.split(".")[0] == "gateway" and model["modelId"].lower().startswith("openai/"))
     )
 
 
@@ -53,7 +49,9 @@ def without_openai_compaction[M: ModelMessage](messages: Sequence[M]) -> list[M]
         if message.get("role") != "assistant" or not isinstance(content, list):
             out.append(message)
             continue
-        kept = [p for p in content if not (p.get("type") == "custom" and p.get("kind") == RECORD_KIND)]
+        kept = [
+            p for p in content if not (p.get("type") == "custom" and p.get("kind") == RECORD_KIND)
+        ]
         if len(kept) == len(content):
             out.append(message)
         elif len(kept) > 0:

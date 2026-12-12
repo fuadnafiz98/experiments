@@ -50,9 +50,7 @@ def repair_tool_history(
         for call in content:
             if call.get("type") != "tool-call" or call["toolCallId"] in protected_ids:
                 continue
-            call_index = next(
-                (i for i, m in enumerate(repaired_messages) if m is message), -1
-            )
+            call_index = next((i for i, m in enumerate(repaired_messages) if m is message), -1)
             repaired = with_result(
                 repaired_messages,
                 {
@@ -72,7 +70,9 @@ def repair_tool_history(
     return {"messages": repaired_messages, "insertionIndex": insertion_index}
 
 
-def _close_provider_calls(messages: Sequence[ModelMessage], ends_request: bool) -> list[ModelMessage]:
+def _close_provider_calls(
+    messages: Sequence[ModelMessage], ends_request: bool
+) -> list[ModelMessage]:
     answered = extract_tool_result_call_ids(messages)
     awaited = awaited_provider_tool_call_ids(messages) if ends_request else set()
     asked = {

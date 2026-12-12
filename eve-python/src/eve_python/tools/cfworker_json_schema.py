@@ -96,7 +96,6 @@ _ABSOLUTE_RECURSIVE_REF = "__absolute_recursive_ref__"
 _HIDDEN = (_ABSOLUTE_URI, _ABSOLUTE_REF, _ABSOLUTE_RECURSIVE_REF)
 
 
-
 class _Notes:
     """The lookup key under which ``dereference`` keeps its per-schema annotations."""
 
@@ -109,9 +108,7 @@ def escape_pointer(text: str) -> str:
 
 
 def encode_pointer(text: str) -> str:
-    return urllib.parse.quote(escape_pointer(text), safe=";,/?:@&=+$-_.!~*'()").replace(
-        "#", "%23"
-    )
+    return urllib.parse.quote(escape_pointer(text), safe=";,/?:@&=+$-_.!~*'()").replace("#", "%23")
 
 
 _URI_CHAR = re.compile(r"^[A-Za-z0-9._~!$&'()*+,;=:@/?-]$")
@@ -265,7 +262,7 @@ def _num(value: Any) -> str:
 
 
 def _decompose(value: float) -> tuple[int, int]:
-    sign, digits, exponent = Decimal(repr(abs(value))).as_tuple()
+    _sign, digits, exponent = Decimal(repr(abs(value))).as_tuple()
     assert isinstance(exponent, int)
     return int("".join(str(d) for d in digits) or "0"), exponent
 
@@ -646,7 +643,9 @@ def _validate_object(
     if "propertyNames" in s:
         keyword_location = f"{loc}/propertyNames"
         for key in instance:
-            result = sub(key, s["propertyNames"], f"{at}/{encode_pointer(key)}", keyword_location, anchor)
+            result = sub(
+                key, s["propertyNames"], f"{at}/{encode_pointer(key)}", keyword_location, anchor
+            )
             if not result["valid"]:
                 errors.append(
                     unit(
@@ -858,7 +857,11 @@ def _validate_array(
         bound = min(len(prefix), length)
         while index < bound:
             result = sub(
-                instance[index], prefix[index], f"{at}/{index}", f"{keyword_location}/{index}", anchor
+                instance[index],
+                prefix[index],
+                f"{at}/{index}",
+                f"{keyword_location}/{index}",
+                anchor,
             )
             evaluated[index] = True
             if not result["valid"]:
@@ -942,7 +945,9 @@ def _validate_array(
             start = len(errors)
             found = 0
             for position in range(length):
-                result = sub(instance[position], s["contains"], f"{at}/{position}", keyword_location, anchor)
+                result = sub(
+                    instance[position], s["contains"], f"{at}/{position}", keyword_location, anchor
+                )
                 if result["valid"]:
                     evaluated[position] = True
                     found += 1
@@ -953,7 +958,9 @@ def _validate_array(
             if min_contains is None and found == 0:
                 errors.insert(
                     start,
-                    unit("contains", keyword_location, "Array does not contain item matching schema."),
+                    unit(
+                        "contains", keyword_location, "Array does not contain item matching schema."
+                    ),
                 )
             elif min_contains is not None and found < min_contains:
                 errors.append(
@@ -1048,9 +1055,7 @@ def _validate_number(
         ):
             between = "or equal to " if exclusive_maximum else ""
             errors.append(
-                unit(
-                    "maximum", f"{loc}/maximum", f"{n} is greater than {between} {_num(maximum)}."
-                )
+                unit("maximum", f"{loc}/maximum", f"{n} is greater than {between} {_num(maximum)}.")
             )
     else:
         if minimum is not None and instance < minimum:

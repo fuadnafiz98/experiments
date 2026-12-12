@@ -12,13 +12,13 @@ import inspect
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
-from eve_python.context.logging import create_logger
 from eve_python.context.container import (
     AlsContext,
     context_scope_value,
     context_storage,
     with_context_scope_value,
 )
+from eve_python.context.logging import create_logger
 from eve_python.harness.facts import usage_of
 from eve_python.harness.session_machine.runs import record_usage as record_usage_fact
 from eve_python.harness.types import SessionPublication
@@ -93,8 +93,10 @@ async def record_usage(usage: Mapping[str, Any], *, kind: str | None = None) -> 
     publish = (call_scope or {}).get("publish") or sink.publish
     counted = usage_of(usage)
     publication: SessionPublication = record_usage_fact(
-        call_id=call_id, kind=kind or "auxiliary", usage=counted
-    )  # type: ignore[arg-type]
+        call_id=call_id,
+        kind=kind or "auxiliary",  # type: ignore[arg-type]
+        usage=counted,
+    )
     published = publish(publication)
     if not in_effect:
         await published

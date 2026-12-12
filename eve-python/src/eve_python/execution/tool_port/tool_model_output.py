@@ -128,9 +128,7 @@ def _parse_file_url(value: str) -> str:
         received = (
             "a value that is not a URL" if parsed is None else f"a {parsed.scheme.lower()}: URL"
         )
-        raise TypeError(
-            f"Expected file content part url to be an https: URL, received {received}."
-        )
+        raise TypeError(f"Expected file content part url to be an https: URL, received {received}.")
     return value
 
 
@@ -281,4 +279,3 @@ def _format_issues(issues: list[tuple[str, list[Any]]]) -> str:
         message if len(path) == 0 else f'{message} at "{_format_path(path)}"'
         for message, path in issues
     )
-

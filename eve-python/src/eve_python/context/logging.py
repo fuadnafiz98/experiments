@@ -38,3 +38,10 @@ def create_logger(name: str) -> Logger:
 
 def log_error(log: Logger, message: str, error: Any, fields: dict[str, Any] | None = None) -> None:
     log.error(message, {**(fields or {}), "error": error})
+
+
+def create_error_id() -> str:
+    """``createErrorId()``: a random UUID (appended by the execution/core port)."""
+    import uuid
+
+    return str(uuid.uuid4())

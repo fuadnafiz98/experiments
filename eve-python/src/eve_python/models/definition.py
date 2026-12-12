@@ -39,7 +39,7 @@ def define_model(
         raise ValueError('defineModel: The "authKey" field must be a non-empty string.')
     if auth_key is None and (auth or {}).get("vercelConnect") is None:
         raise ValueError(
-            'defineModel: Set "authKey" to key the credential: "auth" has no Vercel Connect connector.'
+            'defineModel: Set "authKey" to key the credential: "auth" has no Vercel Connect connector.'  # noqa: E501
         )
     model = DefinedModel(auth=auth, create=create, id=id)
     if auth_key is not None:

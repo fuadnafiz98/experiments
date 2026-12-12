@@ -97,5 +97,7 @@ async def tool_call_model_output(
     if isinstance(output, str):
         return {"type": "text", "value": output}
     return normalize_tool_model_output(
-        output=default_tool_model_output(output), tool_call_id=tool_call_id, tool_name=definition.name
+        output=default_tool_model_output(output),
+        tool_call_id=tool_call_id,
+        tool_name=definition.name,
     )

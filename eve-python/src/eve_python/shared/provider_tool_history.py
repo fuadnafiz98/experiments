@@ -51,7 +51,7 @@ def normalize_provider_tool_history(
             for part in content
         )
 
-        def flush_assistant() -> None:
+        def flush_assistant(message: Mapping[str, Any] = message) -> None:
             nonlocal assistant_content
             if len(assistant_content) == 0:
                 return

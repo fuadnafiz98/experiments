@@ -3,7 +3,9 @@
 The property helpers (seeded RNG, shrinking, the async property runner, the fold-from-scratch
 and chunked-fold helpers and the trajectory generator) are ported. Four of the five cases drive
 real sessions through eve's ``createCoreSession`` with ``memory()`` storage, the scripted
-model, approval tools and durable tools; that runtime is not ported yet, so they skip.
+model, approval tools and durable tools. Three need the fenced host (``memory()`` storage,
+restarts, agent redeploys) and durable tools, which are not ported, so they skip; the
+lost-fact case runs over ``run_core_step`` with ``testing/core_session.py``.
 """
 
 import inspect
@@ -219,8 +221,62 @@ def test_preserves_durable_sleep_wake_and_restart_recovery_across_real_memory_se
     pytest.skip(_REAL_SESSIONS)
 
 
-def test_flags_a_committed_stream_that_loses_a_fact_the_real_session_committed() -> None:
-    pytest.skip(_REAL_SESSIONS)
+async def test_flags_a_committed_stream_that_loses_a_fact_the_real_session_committed() -> None:
+    # eve runs ``[send tool_approval, answer approve open]`` through ``runRealSessionTrajectory``;
+    # eve-python drives the same two inputs through ``run_core_step`` with ``CoreSession``.
+    from eve_python.harness.execute_tool import HarnessToolDefinition
+    from eve_python.protocol.events.checker import create_stream_checker
+    from eve_python.testing.core_agent import create_core_agent
+    from eve_python.testing.core_session import CoreSession
+    from eve_python.testing.scripted_model import create_scripted_model
+    from eve_python.tools.schema import define_json_schema
+
+    async def deploy(input: Any, _options: Any) -> Any:
+        return {"deployed": input["target"]}
+
+    handle = create_scripted_model(
+        [{"toolCall": {"id": "dep-1", "input": {"target": "env-1"}, "name": "deploy"}}, "ok"]
+    )
+    session = CoreSession(
+        create_core_agent(
+            instructions="Trajectory test agent.",
+            model=handle.model,
+            model_context_window_tokens=128_000,
+            tools={
+                "deploy": HarnessToolDefinition(
+                    name="deploy",
+                    description="Deploy.",
+                    input_schema=define_json_schema(
+                        {"properties": {"target": {"type": "string"}}, "type": "object"}
+                    ),
+                    execute=deploy,
+                    approval=lambda _context: "user-approval",
+                )
+            },
+        )
+    )
+    await session.send("Deploy env-1")
+    await session.approve()
+    session.assert_stream_valid()
+    lines = session.lines
+
+    def without(type: str) -> list[dict[str, Any]]:
+        return [
+            {**line, "facts": [fact for fact in line["facts"] if fact["type"] != type]}
+            if "facts" in line
+            else line
+            for line in lines
+        ]
+
+    for type in ("session.started", "turn.started", "call.requested"):
+        checker = create_stream_checker()
+        violations = [
+            violation
+            for position, line in enumerate(without(type))
+            if not ("facts" in line and len(line["facts"]) == 0)
+            for violation in checker.check(line, position)
+        ]
+        assert len(violations) > 0, f"dropping {type}"
 
 
 async def test_shrinks_a_failing_trajectory_to_a_minimal_counterexample() -> None:

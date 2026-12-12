@@ -13,6 +13,10 @@ import inspect
 from collections.abc import Mapping, Sequence, Set
 from typing import Any
 
+from eve_python.execution.core.workflow_tool_runs import (
+    find_blocking_workflow_tool_run,
+    remove_blocking_workflow_tool_runs,
+)
 from eve_python.execution.tasks.tool_entry_point import starts_tasks
 from eve_python.execution.tool_port.tool_model_output import (
     normalize_tool_model_output,
@@ -39,38 +43,25 @@ def assert_unique_coordination_call_ids(requests: Sequence[Mapping[str, Any]]) -
     seen: set[str] = set()
     for request in requests:
         if request["callId"] in seen:
-            raise Exception(
-                f'Coordination batch contains duplicate callId "{request["callId"]}".'
-            )
+            raise Exception(f'Coordination batch contains duplicate callId "{request["callId"]}".')
         seen.add(request["callId"])
-
-
-def _workflow_tool_runs() -> Any:
-    """``execution/core/workflow-tool-runs`` is ported with ``execution/core``; until then no
-    blocking workflow tool runs exist."""
-    try:
-        from eve_python.execution.core import workflow_tool_runs  # type: ignore[import-not-found]
-    except ImportError:
-        return None
-    return workflow_tool_runs
 
 
 def forget_finished_runs(
     session: HarnessSession, results: Sequence[Mapping[str, Any]], turn_id: str
 ) -> dict[str, Any]:
-    runs = _workflow_tool_runs()
     next: Any = session
     request_ids: list[str] = []
     for result in results:
-        if result["kind"] != "tool-result" or runs is None:
+        if result["kind"] != "tool-result":
             continue
-        record = runs.find_blocking_workflow_tool_run(next.get("state"), result["callId"], turn_id)
+        record = find_blocking_workflow_tool_run(next.get("state"), result["callId"], turn_id)
         if record is None:
             continue
         for request_id, route in read_hitl_state(next.get("state"))["relays"].items():
             if route.get("runId") == record["address"]["runId"]:
                 request_ids.append(request_id)
-        next = runs.remove_blocking_workflow_tool_runs(next, turn_id, record["callId"])
+        next = remove_blocking_workflow_tool_runs(next, turn_id, record["callId"])
     return {"requestIds": request_ids, "session": next}
 
 
@@ -109,7 +100,9 @@ async def runtime_result_calls(
                     result, None if tools is None else tools.get(result["toolName"]), ctx
                 )
             )
-            settled.append({"part": _tool_result(result, result["toolName"], output), "result": result})
+            settled.append(
+                {"part": _tool_result(result, result["toolName"], output), "result": result}
+            )
             continue
         raise Exception(f'Unsupported runtime action result kind "{result}".')
     return settled

@@ -61,7 +61,8 @@ def _backoff(question: RetryQuestion) -> RetryDecision:
     attempt = question["attempt"]
     backoff = min(
         _MODEL_CALL_RETRY_MAX_DELAY_MS,
-        int(_MODEL_CALL_RETRY_BASE_DELAY_MS * 2 ** (attempt - 1)) + math.floor(random.random() * 250),
+        int(_MODEL_CALL_RETRY_BASE_DELAY_MS * 2 ** (attempt - 1))
+        + math.floor(random.random() * 250),
     )
     retry_after = _extract_retry_after_ms(question["error"])
     return {
@@ -138,7 +139,11 @@ async def retry_transient_error(
     policies: Sequence[RetryPolicy] | None = None,
     signal: AbortSignal | None = None,
 ) -> bool:
-    decision = decide(_retry_law, [*_BUILT_IN, *(policies or [])], {"attempt": attempt, "error": error})
+    decision = decide(
+        _retry_law,
+        [*_BUILT_IN, *(policies or [])],
+        {"attempt": attempt, "error": error},  # type: ignore[list-item]
+    )
     if not decision["retry"]:
         return False
     delay_ms = decision["delayMs"]

@@ -9,6 +9,7 @@ or one progress record.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any, Literal, NotRequired, Protocol, TypedDict
 
 type SessionEvent = dict[str, Any]
@@ -119,3 +120,62 @@ def with_state[T: Mapping[str, Any]](session: T, state: Mapping[str, Any] | None
     if state is not None:
         out["state"] = state
     return out  # type: ignore[no-any-return]
+
+
+# --- Appended by the execution/core port: the step and kernel-config types of
+# ``harness/types.ts`` (``StepOutcome``, ``StepResult``, ``StepFn``, ``HarnessToolMap``,
+# ``KernelConfig``). Outcomes and results are JSON-shaped dicts with eve's keys; the kernel
+# config holds callbacks, so it is a dataclass with snake_case fields.
+
+type StepOutcome = dict[str, Any]
+"""``{"kind": "continue", "checkpoint"?: True}`` | ``{"kind": "waiting", "hold"?, "wakeAt"?}``
+| ``{"kind": "settled", "turn"?: {"output", "isError"?}}`` | ``{"kind": "idle"}``
+| ``{"kind": "ended", "output", "isError"?}``."""
+
+
+class StepResult(TypedDict):
+    session: HarnessSession
+    outcome: StepOutcome
+
+
+type StepFn = Callable[[HarnessSession, HarnessStepInput | None], Awaitable[StepResult]]
+
+type HarnessToolMap = Mapping[str, Any]
+"""Tool name to ``eve_python.harness.execute_tool.HarnessToolDefinition``."""
+
+
+@dataclass(frozen=True, kw_only=True, eq=False)
+class KernelConfig:
+    """``KernelConfig``: what one kernel step runs with.
+
+    ``control`` is ``async (runtime, store) -> StepResult``; ``checkpoint`` is
+    ``async (session) -> None``; ``handle_event`` is ``async (publication, messages) -> None``;
+    ``resolve_model`` is ``async (reference) -> RuntimeModel``; ``external_usage`` is
+    ``async (session_id) -> TokenUsage | None``. ``continuations`` are
+    ``execution.core.continuation_driver.ContinuationDriver`` objects.
+    """
+
+    ctx: Any
+    resolve_model: Callable[[Any], Awaitable[Any]]
+    tools: HarnessToolMap
+    steering_signal: Any = None
+    abort_signal: Any = None
+    capabilities: Mapping[str, Any] | None = None
+    checkpoint: Callable[[HarnessSession], Awaitable[None]] | None = None
+    continuations: Sequence[Any] | None = None
+    now: Callable[[], int] | None = None
+    environment: str | None = None
+    eve_version: str | None = None
+    session_usage_limit: Any = None
+    external_usage: Callable[[str], Awaitable[Any]] | None = None
+    control: Callable[[Any, Any], Awaitable[StepResult]] | None = None
+    control_delivery: ControlDelivery | None = None
+    defer_caller_steered_clear: bool = False
+    eager_tool_execution: bool = False
+    handle_event: HandleEventFn | None = None
+    host_ports: Any = None
+    instrumentation: Any = None
+    set_attributes: Callable[[Mapping[str, Any]], Awaitable[None]] | None = None
+    sign_in_completions: Any = None
+    typed_answers: bool = False
+    runtime_identity: Mapping[str, Any] | None = None

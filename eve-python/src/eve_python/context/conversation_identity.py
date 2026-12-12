@@ -32,5 +32,5 @@ def read_conversation_id(value: object) -> str | None:
 
 def resolve_conversation_id(fallback: str) -> str:
     store = context_storage.get_store()
-    found = read_conversation_id(None if store is None else store.get(ConversationIdKey))
+    found = read_conversation_id(None if store is None else store.get(ConversationIdKey))  # type: ignore[arg-type]
     return fallback if found is None else found

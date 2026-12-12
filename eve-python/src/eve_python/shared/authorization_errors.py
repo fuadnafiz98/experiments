@@ -18,7 +18,9 @@ class ScopedAuthorization(TypedDict):
 
 
 class ScopedAuthorizationRequiredError(Exception):
-    def __init__(self, scoped: ScopedAuthorization, just_authorized: bool, cause: Any = None) -> None:
+    def __init__(
+        self, scoped: ScopedAuthorization, just_authorized: bool, cause: Any = None
+    ) -> None:
         super().__init__("Authorization required.")
         self.name = "ScopedAuthorizationRequiredError"
         self.scoped = scoped

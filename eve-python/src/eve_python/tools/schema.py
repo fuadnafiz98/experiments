@@ -205,10 +205,12 @@ def _close_object_schemas(schema: Any) -> Any:
         listed = node.get(keyword)
         if isinstance(listed, list):
             node[keyword] = [_close_object_schemas(entry) for entry in listed]
-    if is_object(node.get("definitions")):
-        node["definitions"] = {
-            key: _close_object_schemas(value) for key, value in node["definitions"].items()
-        }
+    # eve-python also closes ``$defs``, where pydantic puts nested models (Zod inlines them).
+    for keyword in ("definitions", "$defs"):
+        if is_object(node.get(keyword)):
+            node[keyword] = {
+                key: _close_object_schemas(value) for key, value in node[keyword].items()
+            }
     return node
 
 
@@ -238,7 +240,27 @@ def _to_schema(source: Any, direction: SchemaDirection) -> ToolSchema | None:
         return None
     if isinstance(source, ToolSchema) and is_tool_schema(source):
         return source
+    if _is_pydantic_model(source):
+        return _pydantic_schema(source)
     return define_json_schema(_to_json_object(source, direction))
+
+
+def _is_pydantic_model(source: Any) -> bool:
+    return isinstance(source, type) and hasattr(source, "model_json_schema")
+
+
+def _pydantic_schema(model: type) -> ToolSchema:
+    """A pydantic model class as a live (library) schema, eve's Zod counterpart: values are
+    checked against its emitted JSON Schema, and the model port closes its object schemas."""
+    checked = define_json_schema(emit_json_schema(model, "input"))
+    return ToolSchema(
+        validate=checked.validate,
+        json_schema={
+            "input": lambda: emit_json_schema(model, "input"),
+            "output": lambda: emit_json_schema(model, "output"),
+        },
+        vendor="pydantic",
+    )
 
 
 def _serialize_schema(source: Any, direction: SchemaDirection) -> JsonObject | None:
@@ -254,7 +276,7 @@ def _to_json_object(source: Any, direction: SchemaDirection) -> JsonObject:
 def emit_json_schema(source: Any, direction: SchemaDirection) -> JsonObject:
     if isinstance(source, ToolSchema):
         return _without_schema_version(parse_json_object(source.json_schema(direction)))
-    if isinstance(source, type) and hasattr(source, "model_json_schema"):
+    if _is_pydantic_model(source):
         mode = "validation" if direction == "input" else "serialization"
         return _without_schema_version(parse_json_object(source.model_json_schema(mode=mode)))
     return _without_schema_version(parse_json_object(source))

@@ -121,3 +121,19 @@ def _check(entry: Mapping[str, Any], stages: Sequence[str]) -> HarnessDefinition
             use if isinstance(use, Harness) else define_harness(use) for use in layer["use"]
         ]
     return layer
+
+
+def define_internal_intake_harness(
+    name: str | None, intake: Callable[..., Awaitable[Any]], *, extends: bool | None = None
+) -> Harness:
+    """An internal layer with an ``intake`` stage (eve's ``defineInternalHarness({ name,
+    intake })``), used by the human-in-the-loop intake policies
+    (``harness/hitl/default_intake.py``). Appended by the tool-execution port."""
+    definition: dict[str, Any] = {"intake": intake}
+    if name is not None:
+        definition["name"] = name
+    if extends is not None:
+        definition["extends"] = extends
+    layer = HarnessDefinition(definition)
+    _internal_layers[id(layer)] = layer
+    return Harness((layer,))

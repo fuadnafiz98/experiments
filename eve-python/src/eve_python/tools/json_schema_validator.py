@@ -295,7 +295,9 @@ def _to_issues(errors: Sequence[OutputUnit]) -> list[dict[str, Any]]:
                 continue
         path = decode_json_pointer(failure.get("object", failure["location"]))
         issues.append(
-            {"message": failure["message"]} if len(path) == 0 else {
+            {"message": failure["message"]}
+            if len(path) == 0
+            else {
                 "message": failure["message"],
                 "path": path,
             }
