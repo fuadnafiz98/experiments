@@ -23,7 +23,6 @@ SESSION_STATE_KEYS: Final = {
 type SessionStateKey = str
 type StateMap = Mapping[str, Any]
 
-T = TypeVar("T")
 S = TypeVar("S", bound=Mapping[str, Any])
 
 
@@ -45,7 +44,7 @@ class SessionStateSlot[V]:
         value: V | None = state.get(self.key)
         return value
 
-    def write(self, state: S | None, value: V | None | Missing) -> S | None:
+    def write(self, state: S | None, value: V | Missing | None) -> S | None:
         next: dict[str, Any] = {} if state is None else dict(state)
         if value is MISSING or value is None:
             next.pop(self.key, None)
@@ -89,7 +88,7 @@ def turn_interruptions(state: StateMap | None, turn_id: str) -> int:
     return stored["count"] if stored is not None and stored.get("turnId") == turn_id else 0
 
 
-def with_turn_interruptions(session: S, turn_id: str, count: int) -> S:
+def with_turn_interruptions[S: Mapping[str, Any]](session: S, turn_id: str, count: int) -> S:
     state = _TURN_INTERRUPTIONS.write(session.get("state"), {"count": count, "turnId": turn_id})
     out: Any = {**session, "state": state}
     return out

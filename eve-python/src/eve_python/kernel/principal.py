@@ -26,11 +26,11 @@ class PrincipalAuth(TypedDict):
 
 type TurnPrincipalPolicy = Literal["match", "retain"]
 
-type MaybeAuth = PrincipalAuth | None | Missing
+type MaybeAuth = PrincipalAuth | Missing | None
 """``PrincipalAuth | null | undefined``."""
 
 
-def _undefined_if_none[V](value: V | None | Missing) -> V | Missing:
+def _undefined_if_none[V](value: V | Missing | None) -> V | Missing:
     """For a parameter whose TS type has no ``null``: ``None`` also means ``undefined``."""
     return MISSING if value is None else value
 
@@ -117,11 +117,11 @@ def _put(out: dict[str, object], key: str, value: object) -> None:
 def resolve_pre_deliver_principal(
     *,
     delivery_auth: MaybeAuth = MISSING,
-    delivery_steered_by: Sequence[PrincipalAuth] | None | Missing = MISSING,
+    delivery_steered_by: Sequence[PrincipalAuth] | Missing | None = MISSING,
     has_delivery: bool,
-    principal_policy: TurnPrincipalPolicy | None | Missing = MISSING,
+    principal_policy: TurnPrincipalPolicy | Missing | None = MISSING,
     previous_auth: MaybeAuth = MISSING,
-    previous_steered_by: Sequence[PrincipalAuth] | None | Missing = MISSING,
+    previous_steered_by: Sequence[PrincipalAuth] | Missing | None = MISSING,
     session_started: bool,
     started_between_turns: bool,
     has_message_payload: bool,
@@ -160,7 +160,9 @@ def resolve_pre_deliver_principal(
         elif (
             not started_between_turns
             and not defer_caller_steered_clear
-            and (principal_policy == "retain" or (delivery_auth is not MISSING and same_as_previous))
+            and (
+                principal_policy == "retain" or (delivery_auth is not MISSING and same_as_previous)
+            )
         ):
             steered_by = steered_by_after(
                 [] if isinstance(previous_steered_by, Missing) else previous_steered_by,
@@ -178,11 +180,11 @@ def resolve_pre_deliver_principal(
 def resolve_post_deliver_principal(
     *,
     delivery_auth: MaybeAuth = MISSING,
-    delivery_steered_by: Sequence[PrincipalAuth] | None | Missing = MISSING,
+    delivery_steered_by: Sequence[PrincipalAuth] | Missing | None = MISSING,
     has_delivery: bool,
-    principal_policy: TurnPrincipalPolicy | None | Missing = MISSING,
+    principal_policy: TurnPrincipalPolicy | Missing | None = MISSING,
     previous_auth: MaybeAuth = MISSING,
-    previous_steered_by: Sequence[PrincipalAuth] | None | Missing = MISSING,
+    previous_steered_by: Sequence[PrincipalAuth] | Missing | None = MISSING,
     session_started: bool,
     started_between_turns: bool,
     current_auth: MaybeAuth = MISSING,

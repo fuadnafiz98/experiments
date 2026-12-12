@@ -21,7 +21,7 @@ _EVENT_CHANNEL_KINDS: Final = frozenset({"channel-subscriptions", "mcp-events"})
 
 
 class SteeringTurn(TypedDict):
-    callerCallId: NotRequired[str]
+    callerCallId: NotRequired[str | None]
     principal: str
 
 
@@ -150,9 +150,7 @@ def classify_repeated_stale_answers(
 ) -> StaleAnswerDisposition:
     """``deliveries`` rows carry ``deliveryId``, ``hasHistory`` and ``hasParts``;
     ``stale_answers`` rows carry ``previouslyAnswered`` and maybe ``deliveryId``."""
-    repeats_only = not has_message and all(
-        answer["previouslyAnswered"] for answer in stale_answers
-    )
+    repeats_only = not has_message and all(answer["previouslyAnswered"] for answer in stale_answers)
     if not awaiting_person or not repeats_only:
         return {"action": "convert_to_message"}
     kept_delivery_ids = set(current_delivery_ids)

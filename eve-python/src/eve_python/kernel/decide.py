@@ -87,10 +87,7 @@ def queue_turn_input_first(snapshot: Mapping[str, Any], decided: Mapping[str, An
     return (
         decided["approvedCount"] > 0
         or bool(decided["settledApprovals"])
-        or (
-            bool(snapshot["awaitsProviderToolResult"])
-            and snapshot.get("activeTurnId") is not None
-        )
+        or (bool(snapshot["awaitsProviderToolResult"]) and snapshot.get("activeTurnId") is not None)
     )
 
 
