@@ -16,6 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceIcon, TraceLine, TraceTitle } from "@workspace/ui/components/trace";
 import type { Metrics, RunEvent } from "../../lib/agent";
 import { modes, tasks, type Mode, type TaskId } from "../../lib/tasks";
+import { ContextWindowCard, TurnChart, type Turn } from "./context-view";
 import { MountPanel } from "../mount-panel";
 import { Header } from "../navigation";
 import { useHealth } from "../use-health";
@@ -24,7 +25,7 @@ type Step = { name: string; input: string; output?: string; ok?: boolean };
 type Run = {
   status: "running" | "done" | "error";
   toolCount?: number; fixedTokens?: number; turn: number; promptTokens: number;
-  steps: Step[]; warnings: string[]; answer?: string; correct?: boolean; error?: string; metrics?: Metrics;
+  steps: Step[]; turns: Turn[]; warnings: string[]; answer?: string; correct?: boolean; error?: string; metrics?: Metrics;
 };
 const modeOrder: Mode[] = ["mcpfs", "search", "gateway"];
 const fmt = (n?: number) => n === undefined ? "–" : n.toLocaleString("en-US");
@@ -37,6 +38,7 @@ export default function Playground() {
   const [selected, setSelected] = useState<Mode[]>(modeOrder);
   const [runs, setRuns] = useState<Partial<Record<Mode, Run>>>({});
   const [error, setError] = useState("");
+  const [windowTokens, setWindowTokens] = useState(200_000);
   const controller = useRef<AbortController | null>(null);
   const busy = Object.values(runs).some(run => run?.status === "running");
   const mounted = Boolean(health.mount?.mounted);
@@ -48,7 +50,7 @@ export default function Playground() {
     update(mode, run => {
       switch (event.type) {
         case "start": return { ...run, toolCount: event.toolCount, fixedTokens: event.fixedTokens };
-        case "turn": return { ...run, turn: event.turn, promptTokens: run.promptTokens + event.promptTokens };
+        case "turn": return { ...run, turn: event.turn, promptTokens: run.promptTokens + event.promptTokens, turns: [...run.turns, { turn: event.turn, ...event.context, total: event.promptTokens, estimated: event.estimated }] };
         case "call": return { ...run, steps: [...run.steps, { name: event.name, input: event.input }] };
         case "result": return { ...run, steps: run.steps.map((step, index) => index === run.steps.length - 1 ? { ...step, output: event.output, ok: event.ok } : step) };
         case "warning": return { ...run, warnings: [...run.warnings, event.text] };
@@ -84,7 +86,7 @@ export default function Playground() {
     const next = new AbortController();
     controller.current = next;
     const order = modeOrder.filter(mode => selected.includes(mode));
-    setRuns(Object.fromEntries(order.map(mode => [mode, { status: "running", turn: 0, promptTokens: 0, steps: [], warnings: [] } satisfies Run])));
+    setRuns(Object.fromEntries(order.map(mode => [mode, { status: "running", turn: 0, promptTokens: 0, steps: [], turns: [], warnings: [] } satisfies Run])));
     // Offline runs are instant, so run modes side by side. Live models run one mode at a time to respect rate limits.
     if (model === "offline") await Promise.all(order.map(mode => runMode(mode, next.signal)));
     else for (const mode of order) await runMode(mode, next.signal);
@@ -170,8 +172,10 @@ export default function Playground() {
             </Table>
           </CardContent>
         </Card>}
+        {Object.keys(runs).length > 0 && <ContextWindowCard windowTokens={windowTokens} onWindow={setWindowTokens}
+          rows={modeOrder.flatMap(mode => runs[mode] ? [{ title: modes[mode].title, turns: runs[mode]!.turns }] : [])} />}
         <div className="grid items-start gap-3 lg:grid-cols-3">
-          {modeOrder.map(mode => runs[mode] && <ModeCard key={mode} mode={mode} run={runs[mode]!} />)}
+          {modeOrder.map(mode => runs[mode] && <ModeCard key={mode} mode={mode} run={runs[mode]!} windowTokens={windowTokens} />)}
         </div>
       </section>
     </div>
@@ -185,7 +189,7 @@ function Outcome({ run }: { run: Run }) {
     <Badge variant="secondary" className="bg-warning-muted text-warning"><TriangleAlertIcon /> Incorrect</Badge>;
 }
 
-function ModeCard({ mode, run }: { mode: Mode; run: Run }) {
+function ModeCard({ mode, run, windowTokens }: { mode: Mode; run: Run; windowTokens: number }) {
   return <Card size="sm" className="min-w-0">
     <CardHeader>
       <div className="flex items-center justify-between gap-2"><CardTitle>{modes[mode].title}</CardTitle><Outcome run={run} /></div>
@@ -198,6 +202,7 @@ function ModeCard({ mode, run }: { mode: Mode; run: Run }) {
         <Metric label="Turns" value={fmt(run.turn)} />
         <Metric label="Tool calls" value={fmt(run.steps.length)} />
       </dl>
+      {run.turns.length > 0 && <TurnChart title={modes[mode].title} turns={run.turns} windowTokens={windowTokens} />}
       {run.warnings.map(text => <Alert key={text}><TriangleAlertIcon /><AlertDescription>{text}</AlertDescription></Alert>)}
       <Trace>
         {run.steps.map((step, index) => <TraceCollapsible key={index}>

@@ -7,12 +7,15 @@ import { countJson } from "./tokens";
 
 export type RunEvent =
   | { type: "start"; mode: Mode; model: string; toolCount: number; fixedTokens: number }
-  | { type: "turn"; turn: number; promptTokens: number; completionTokens: number; estimated: boolean }
+  | { type: "turn"; turn: number; promptTokens: number; completionTokens: number; estimated: boolean; context: ContextParts }
   | { type: "call"; name: string; input: string }
   | { type: "result"; output: string; ok: boolean }
   | { type: "warning"; text: string }
   | { type: "finish"; answer: string; correct: boolean; expected: string[]; metrics: Metrics }
   | { type: "error"; text: string; metrics: Metrics };
+
+/** What one request's input is made of, estimated with o200k_base. Live runs also report the provider's own total. */
+export type ContextParts = { tools: number; instructions: number; conversation: number };
 
 export type Metrics = { turns: number; toolCalls: number; promptTokens: number; completionTokens: number; peakPromptTokens: number; elapsedMs: number; estimated: boolean };
 
@@ -65,7 +68,7 @@ ${toolCount.toLocaleString("en-US")} tools are available through search_tools an
   return `${common} Tool names have the form SERVICE__TOOL.`;
 }
 
-type Setup = { tools: FunctionTool[]; catalog: CatalogTool[]; fixedTokens: number };
+type Setup = { tools: FunctionTool[]; catalog: CatalogTool[]; fixedTokens: number; toolTokens: number };
 const setups = new Map<string, Promise<Setup>>();
 
 function setup(mode: Mode, scale: number) {
@@ -75,7 +78,8 @@ function setup(mode: Mode, scale: number) {
     result = (async () => {
       const catalog = await catalogTools(scale);
       const tools = mode === "mcpfs" ? [shellTool] : mode === "search" ? metaTools : catalog.map(asFunction);
-      return { tools, catalog, fixedTokens: countJson(tools) + countJson(systemPrompt(mode, catalog.length)) };
+      const toolTokens = countJson(tools);
+      return { tools, catalog, toolTokens, fixedTokens: toolTokens + countJson(systemPrompt(mode, catalog.length)) };
     })();
     setups.set(key, result);
     result.catch(() => setups.delete(key));
@@ -88,10 +92,11 @@ export async function fixedContext(mode: Mode, scale: number) {
   return { fixedTokens, toolCount: catalog.length, servers: new Set(catalog.map(tool => tool.server)).size };
 }
 
-export async function runAgent(options: { task: TaskId; mode: Mode; model: string; scale: number; signal?: AbortSignal; emit: (event: RunEvent) => void }) {
+/** paceMs spaces out offline turns so a viewer can watch the context grow. */
+export async function runAgent(options: { task: TaskId; mode: Mode; model: string; scale: number; signal?: AbortSignal; paceMs?: number; emit: (event: RunEvent) => void }) {
   const { mode, model, scale, signal, emit } = options;
   const task = tasks[options.task];
-  const { tools, catalog, fixedTokens } = await setup(mode, scale);
+  const { tools, catalog, fixedTokens, toolTokens } = await setup(mode, scale);
   const byName = new Map(catalog.map(tool => [tool.functionName, tool]));
   const offline = model === "offline";
   const started = Date.now();
@@ -108,7 +113,13 @@ export async function runAgent(options: { task: TaskId; mode: Mode; model: strin
   try {
     for (let turn = 1; turn <= maxTurns; turn++) {
       signal?.throwIfAborted();
-      const estimate = countJson(tools) + countJson(messages);
+      if (offline && options.paceMs && turn > 1) await new Promise(resolve => setTimeout(resolve, options.paceMs));
+      const context: ContextParts = {
+        tools: toolTokens,
+        instructions: countJson(messages.slice(0, 2)),
+        conversation: messages.length > 2 ? countJson(messages.slice(2)) : 0,
+      };
+      const estimate = context.tools + context.instructions + context.conversation;
       let content = "";
       let calls: ToolCall[] = [];
       let completion = 0;
@@ -130,7 +141,7 @@ export async function runAgent(options: { task: TaskId; mode: Mode; model: strin
       metrics.promptTokens += prompt;
       metrics.completionTokens += completion;
       metrics.peakPromptTokens = Math.max(metrics.peakPromptTokens, prompt);
-      emit({ type: "turn", turn, promptTokens: prompt, completionTokens: completion, estimated: offline || metrics.estimated });
+      emit({ type: "turn", turn, promptTokens: prompt, completionTokens: completion, estimated: offline || metrics.estimated, context });
 
       if (!calls.length) {
         const correct = isCorrect(task, content);

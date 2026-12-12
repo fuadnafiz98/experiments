@@ -15,7 +15,15 @@ npm run setup   # clones mcpfs at the revision in MCPFS_REVISION, builds it, and
 npm run dev
 ```
 
-Open [the overview](http://localhost:3000), then choose **Open playground → Mount catalog → Brief an incident → Run task**. The offline example finishes in about a second and needs no API key. Every mode should answer correctly; compare the input tokens in **Comparison**.
+Open [the overview](http://localhost:3000), then choose **Open playground → Mount catalog → Brief an incident → Run task**. The offline example needs no API key and takes a few seconds. Every mode should answer correctly.
+
+The playground shows how each mode fills the model’s context:
+
+- **Context window** puts each mode’s largest request on one shared scale. Pick a 32k, 128k, 200k, or 1M window to see which modes fit.
+- **Input per request**, in each mode’s card, stacks every request from three parts: tool definitions, instructions and task, and the conversation so far. Each chart has its own scale. Hover or focus a column for exact counts and the growth since the previous request, or choose **Show as table**. A dashed line marks the window when it is near the chart’s scale.
+- **Comparison** adds up the input tokens across the whole run.
+
+Offline runs are paced at half a second per request so you can watch the context grow. The parts are estimated with the o200k_base tokenizer; on live runs the column total is the provider’s count.
 
 **Catalog** lets you browse the mount as the mcpfs agent sees it. Open `tools/list_invoices` to read a tool’s help, or search for `oncall`.
 

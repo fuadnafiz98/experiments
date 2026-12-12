@@ -22,7 +22,7 @@ Mount 1,853 MCP tools from 53 sample services as one folder with OpenAI’s mcpf
 
 ![The overview compares the context each mode sends for catalogs of 1,853 to 18,530 tools](docs/screenshots/mcpfs-home.png)
 
-![A playground run where all three modes answer correctly and mcpfs uses 208 times fewer input tokens than sending every tool](docs/screenshots/mcpfs-playground.png)
+![Context window meters and per-request charts: the all-tools gateway fills 90% of a 200k window on every request, while mcpfs stays under 1,000 tokens](docs/screenshots/mcpfs-playground.png)
 
 ## [Model Atlas](model-atlas/)
 

@@ -28,7 +28,7 @@ export async function POST(request: Request) {
     async start(output) {
       const emit = (event: RunEvent) => output.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
       try {
-        await runAgent({ task: task as TaskId, mode: mode as Mode, model, scale, signal: controller.signal, emit });
+        await runAgent({ task: task as TaskId, mode: mode as Mode, model, scale, signal: controller.signal, paceMs: 500, emit });
       } catch {
         if (!request.signal.aborted) emit({ type: "error", text: "The run was stopped after three minutes.", metrics: { turns: 0, toolCalls: 0, promptTokens: 0, completionTokens: 0, peakPromptTokens: 0, elapsedMs: 0, estimated: true } });
       } finally {
