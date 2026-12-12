@@ -3,10 +3,10 @@ import { Button } from "@workspace/ui/components/button";
 import type { Inventory, Tensor } from "./safetensors.ts";
 import sample from "./gpt2-row-sample.json";
 
-type Group = { name: string; tensors: Tensor[]; bytes: number };
+export type Group = { name: string; tensors: Tensor[]; bytes: number };
 const size = (tensor: Tensor) => tensor.end - tensor.start;
 const number = new Intl.NumberFormat("en");
-function human(bytes: number) {
+export function human(bytes: number) {
   for (const [unit, scale] of [["GB", 1e9], ["MB", 1e6], ["KB", 1e3]] as const) {
     if (bytes >= scale) return `${number.format(Math.round(bytes / scale * 100) / 100)} ${unit}`;
   }
@@ -26,15 +26,7 @@ function section(name: string, example: boolean) {
 
 import { Assembly } from "./Assembly.tsx";
 
-export default function ModelInternals({ inventory, source, example, selected, select, onValues }: {
-  inventory: Inventory;
-  source: string;
-  example: boolean;
-  selected?: Tensor;
-  select: (name: string) => void;
-  onValues?: () => void;
-}) {
-  const groups = useMemo(() => {
+export function groupTensors(inventory: Inventory, example: boolean) {
     const map = new Map<string, Group>();
     for (const tensor of inventory.tensors) {
       const name = section(tensor.name, example);
@@ -48,7 +40,17 @@ export default function ModelInternals({ inventory, source, example, selected, s
         : group.name.startsWith("Block ") ? Number(group.name.slice(6)) : Infinity;
       return order(a) === order(b) ? a.name.localeCompare(b.name) : order(a) - order(b);
     }).map(group => ({ ...group, tensors: group.tensors.sort((a, b) => size(b) - size(a)) }));
-  }, [inventory, example]);
+}
+
+export default function ModelInternals({ inventory, source, example, selected, select, onValues }: {
+  inventory: Inventory;
+  source: string;
+  example: boolean;
+  selected?: Tensor;
+  select: (name: string) => void;
+  onValues?: () => void;
+}) {
+  const groups = useMemo(() => groupTensors(inventory, example), [inventory, example]);
   const active = selected ? groups.find(group => group.name === section(selected.name, example)) : groups[0];
   const [cell, setCell] = useState(0);
   const peak = Math.max(...sample.values.map(Math.abs));

@@ -2,6 +2,10 @@
 
 [Graphics review and next visual direction](GRAPHICS-REVIEW.md) · [Agent assignments and acceptance criteria](GRAPHICS-GATES.md)
 
+The opening stack groups tensors by checkpoint name. Drag to rotate and click a plate or use the arrows to select a group. **Expand stack** increases spacing. **Split tensors** gives each tensor its own plate. The stack displays 18 plates at a time, and the arrows continue through all groups. The etched pattern is decorative. Use the displayed byte counts and payload bar for storage comparisons.
+
+**Explore weights** opens an available matrix in the selection. The demo has metadata for 160 tensors and values from two matrices. **Weight explorer** provides direct access to those matrices. **Inventory** opens the full file browser.
+
 Drag the landscape to rotate, scroll to zoom, and click a peak to inspect its bytes. Each sample covers up to 12 rows and 768 columns. Height scales with the square root of absolute weight relative to the sample maximum. Cyan represents positive values and orange represents negative values. Rows wrap into strips of up to 128 consecutive columns. The strips show storage order, so proximity across folds has no learned meaning. **Separate rows** lifts the highlighted row above the others.
 
 Choose **Radial map** for a smaller window of up to 32 columns. Each ring represents one sampled row, starting with the innermost ring. Columns run clockwise from the top. Hover to preview a value or click a segment to unfold its row. The outer bars show magnitude in row-major order. The side chart shows the selected row’s sampled weights. Click or drag across the grid to inspect a weight. The readout shows its value, file offset and bytes. Use the row and column fields to jump directly to a weight.
@@ -12,7 +16,7 @@ GPT-2 includes the first 12 rows of two matrices. Open a local SafeTensors file 
 
 ![The selected weight and its four stored bytes](../docs/screenshots/model-atlas-bytes.png)
 
-**Model structure** opens the 3D inspector. Drag to rotate. Select a tensor directly on the assembly, or choose a group from the byte share strip or list. The drawing compresses size differences to keep biases visible. The strip shows actual byte proportions. The inspector reports tensor names, shapes, types and sizes. The GPT-2 example includes all 768 embedding weights from row zero, wrapped into 32 columns.
+The inventory includes a 3D inspector. Drag to rotate. Select a tensor directly on the assembly, or choose a group from the byte share strip or list. The drawing compresses size differences to keep biases visible. The strip shows actual byte proportions. The inspector reports tensor names, shapes, types and sizes. The GPT-2 example includes all 768 embedding weights from row zero, wrapped into 32 columns.
 
 Drop a single local SafeTensors checkpoint to inspect groups inferred from its tensor names. **Show local tensor viewer** opens the Three.js storage view and exact-value inspector for nonempty F32, F16 and BF16 matrices. Imports use a worker and stay in the browser.
 

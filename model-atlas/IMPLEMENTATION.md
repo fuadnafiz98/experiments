@@ -6,6 +6,8 @@ Use this page to resume work from GitHub after a session ends. The product and v
 
 ## Current priority — stored weights
 
+Architecture.tsx renders the opening stack from the same name groups as ModelInternals.tsx. The canvas projects plates in depth order and uses the visible face paths for picking. The selected tensor group can be split into individual tensors. The weight explorer is available for groups with readable samples.
+
 WeightTerrain.tsx projects up to 9,216 weights with a Three.js orthographic camera and draws the depth-ordered strips on a canvas. Pointer selection uses the projected point coordinates. The worker bounds this view to 12 rows by 768 columns. The alternate radial view uses a sample of up to 12 rows and 32 columns. Each ring encodes one row and each sector one column. MatrixSchematic.ts shares the same geometry for rendering and pointer selection. The row animates into a flat grid on selection, with a direct switch for reduced motion. The readout and byte controls are standard HTML elements. Matrix selection in Playground.tsx requests a bounded tile. Opening a row requests one window of up to 768 values. Local data uses the worker. The two samples share the tile decoder. Bit changes are an XOR mask on one selected value, discarded on navigation.
 
 The [pinned GPT-2 checkpoint](https://huggingface.co/openai-community/gpt2/blob/607a30d783dfa663caf39e06633721c8d4cfcd7e/model.safetensors) supplied bytes 287223763–287260626 inclusive. Decode 12 rows of 768 little-endian F32s. Row 0 matches `gpt2-row-sample.json`. The complete 12 rows are in embedding.bin. attention.bin contains bytes 270696403–270806994 inclusive from h.0.attn.c_attn.weight, 12 rows of 2,304 F32s.
