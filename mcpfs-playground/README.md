@@ -102,6 +102,10 @@ npm run bench -- --model ollama:qwen3:8b --modes mcpfs,search --scale 2
 
 The benchmark mounts the catalog if needed, prints a Markdown table, and saves JSON in `results/`.
 
+## FastAPI deep dive
+
+[`fastapi/`](fastapi/) tests mcpfs against real FastAPI apps over HTTP: one exposed with fastapi-mcp, one with the MCP Python SDK 2.x mounted inside FastAPI. 46 pytest checks cover discovery, argument encoding, errors, resource caching, timeouts, bearer tokens, size limits, several servers in one mount, thousands of routes and latency. [`fastapi/REPORT.md`](fastapi/REPORT.md) has the findings and numbers.
+
 ## How it is built
 
 | Path | Purpose |

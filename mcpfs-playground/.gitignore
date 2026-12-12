@@ -8,3 +8,6 @@ next-env.d.ts
 .env.local
 __pycache__/
 *.tsbuildinfo
+.venv/
+.venv-fastapi-mcp/
+.pytest_cache/
