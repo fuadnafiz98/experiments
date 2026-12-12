@@ -49,21 +49,6 @@ async def settle(store, sid, want="turn.settled", n=1, timeout=5.0):
     raise AssertionError(f"timed out waiting for {want} x{n}: {await facts(store, sid)}")
 
 
-@pytest.fixture
-async def make_actor(store):
-    actors = []
-
-    async def make(agent):
-        a = Actor(store, agent, sweep_s=0.05)
-        await a.start()
-        actors.append(a)
-        return a
-
-    yield make
-    for a in actors:
-        await a.stop()
-
-
 async def test_text_turn(store, make_actor):
     model = ScriptedModel(["Hello there."])
     actor = await make_actor(Agent("a", "Be brief.", model))

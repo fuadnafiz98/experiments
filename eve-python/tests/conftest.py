@@ -40,3 +40,20 @@ async def store(request, tmp_path):
         await s.close()
         if isinstance(s, PostgresStore):
             await s.drop_schema()
+
+
+@pytest.fixture
+async def make_actor(store):
+    from eve_python.actor.actor import Actor
+
+    actors = []
+
+    async def make(agent):
+        a = Actor(store, agent, sweep_s=0.05)
+        await a.start()
+        actors.append(a)
+        return a
+
+    yield make
+    for a in actors:
+        await a.stop()
