@@ -227,7 +227,17 @@ the next batch (`bench/vercel-stack.md`, section 2.1, "Stream group-commit")
 - An effect that depends on a fact waits for that fact's commit: starting a
   tool, sending to a channel, parking, releasing the lease. Output facts
   that nothing depends on never block the model stream.
-- Progress records (token deltas) never enter the committer. They go to the
+- **Amended after the phase-1 review (docs/review/phase1-review.md):** progress
+  records are now stored lines. eve's client counts every NDJSON record as a
+  stream position (`client/open-stream.ts`), so a record that is not stored
+  shifts its cursor and a reconnect skips committed lines. The owner buffers
+  deltas, merges adjacent ones and stores them with `Store.append_progress`
+  (fenced by fence and owner, not version; state is untouched) every 30 ms or
+  before the next commit. A run's `model.requested` and `model.started` are
+  committed at its first output, so stored deltas always refer to an open
+  run; a run a crash left open is settled `abandoned` on recovery. See
+  [plan amendment 1](../plan.md#amendment-1-progress-records-are-stored-lines).
+- (Superseded) Progress records (token deltas) never enter the committer. They go to the
   delta bus with the line number they follow
   ([streaming-and-api.md](streaming-and-api.md)).
 

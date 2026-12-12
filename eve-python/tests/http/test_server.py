@@ -153,3 +153,17 @@ def test_eves_typescript_client(server):
         timeout=60,
     )
     assert out.returncode == 0, out.stdout + out.stderr
+
+
+def test_review_http_fixes(server):
+    """Review F12: public health, a stored message-free create, idempotent operationId."""
+    base = server if isinstance(server, str) else server[0]
+    assert httpx.get(base + "/eve/v1/health").status_code == 200
+    r = httpx.post(base + "/eve/v1/session", json={})
+    sid = r.json()["sessionId"]
+    assert r.status_code == 202
+    assert httpx.post(f"{base}/eve/v1/session/{sid}", json={"message": "hi"}).status_code == 202
+    r1 = httpx.post(base + "/eve/v1/session", json={"message": "hi", "operationId": "op-1"})
+    r2 = httpx.post(base + "/eve/v1/session", json={"message": "hi", "operationId": "op-1"})
+    assert r1.json()["sessionId"] == r2.json()["sessionId"]
+    assert r1.json().get("deliveryId") == r2.json().get("deliveryId")

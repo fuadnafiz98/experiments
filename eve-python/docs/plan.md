@@ -2,6 +2,35 @@
 
 Written 2026-12-12. Version 4 (a fenced session actor on Postgres).
 
+## Amendment 1: progress records are stored lines
+
+Found while running eve's own TypeScript client against the first
+implementation, and confirmed by the phase-1 review
+([docs/review/phase1-review.md](review/phase1-review.md)). eve's client
+moves its cursor by one for every commit *or progress* record
+(`client/open-stream.ts`), so progress records that are only sent live
+make a reconnect, or the next turn's stream, start past the end. eve's own
+fenced host has the same gap; its workflow host stores progress.
+
+What changes from the text below:
+
+- Token deltas are buffered by the session's committer, adjacent deltas of
+  one part are merged, and the result is stored in `eve_lines` with
+  `Store.append_progress` every 30 ms or before the next commit. This is
+  fenced by fence and owner but not version, and writes no state, history
+  or inbox change.
+- A model run's `model.requested` and `model.started` (and what the step
+  decided so far) are committed at its first output, so stored deltas
+  always belong to an open run. A run a crash left open is settled
+  `abandoned` on recovery and the step runs again.
+- The "writes per delta: 0" target no longer holds. Measured in the review
+  with 200 sessions streaming on Postgres: store writes rise from 210 to
+  2,017 per second and commit p95 from 6.5 ms to 34 ms. Before a second node:
+  one progress statement per worker per tick, group-commit timing, and a
+  separate connection for progress (review, "Can wait for phase 2").
+- The delta bus is no longer needed for `/stream`. It may come back for
+  channel adapters that edit messages as tokens arrive.
+
 - **Reference:** eve 1.11.0, `upstream-eve/` at `e73aa67`. Paths like
   `hosts/fenced/fenced-actor.ts` are relative to
   `upstream-eve/packages/eve/src/`; paths starting with `docs/` or

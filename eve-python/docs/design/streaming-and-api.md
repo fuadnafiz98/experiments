@@ -8,6 +8,17 @@ Marks: **[V]** read in source or measured here. **[J]** my judgment.
 
 ## 1. Two paths, two contracts
 
+> **Amended after the phase-1 review (docs/review/phase1-review.md):** progress
+> records are now stored lines. eve's client counts every NDJSON record as a
+> stream position (`client/open-stream.ts`), so a record that is not stored
+> shifts its cursor and a reconnect skips committed lines. The owner buffers
+> deltas, merges adjacent ones and stores them with `Store.append_progress`
+> (fenced by fence and owner, not version; state is untouched) every 30 ms or
+> before the next commit. A run's `model.requested` and `model.started` are
+> committed at its first output, so stored deltas always refer to an open
+> run; a run a crash left open is settled `abandoned` on recovery. See
+> [plan amendment 1](../plan.md#amendment-1-progress-records-are-stored-lines).
+
 | | Durable log | Live token bus |
 |---|---|---|
 | Carries | event lines `{at, facts}`: every state change | progress records `{progress}`: text and reasoning deltas, streamed tool input, preliminary tool output |

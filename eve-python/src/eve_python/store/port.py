@@ -217,6 +217,11 @@ class Store(Protocol):
         when no live owner holds the lease. One transaction."""
         ...
 
+    async def create(self, session_id: str, new: NewSession) -> bool:
+        """Create an idle session with no input (a prewarmed create). True if it
+        was created, False if it already existed."""
+        ...
+
     async def claim(
         self, session_id: str, owner: str, agents: Sequence[str] | None = None
     ) -> Claim | None:

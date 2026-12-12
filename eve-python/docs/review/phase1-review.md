@@ -533,3 +533,27 @@ In this order:
 5. **1.20** benchmarks with a streaming case (b7), so the progress cost is tracked.
 6. **1.11, 1.12, 1.14** come out of the kernel port; then **1.21** checkpoint fixtures before
    the checkpoint shape changes again.
+
+## 5. Status after the fixes
+
+Applied the same day, with a regression test for each finding in
+`tests/actor/test_review_*.py`, `tests/store/test_conformance.py` and
+`tests/http/test_server.py`:
+
+| Finding | Status |
+|---|---|
+| F1 SQLite wedge | Fixed: write transactions run to their end even when the caller is cancelled; `BEGIN` is inside the `try`. |
+| F3, F4 history | Fixed: each tool result enters history once, and before any steering input. `ScriptedModel` now rejects history a provider would reject. |
+| F5, F6, F11 (first two) cancel | Fixed in the slice: a cancel is applied by the step that consumes its inbox row; its delivery is settled `applied` and the turn's `cause` names it; a `turnId` guard for another turn is ignored with `turn-mismatch`; recovery runs before input. |
+| F7 approvals | Fixed: only `optionId: "approve"` authorizes; a text answer declines and its text reaches the model. |
+| F8 retries | Partly fixed: a model or history that cannot be built fails the turn; other failures back off exponentially (up to 300 s). The interruption count across crashes is left to the kernel port. |
+| F9 orphaned work | Fixed: the model call and sibling tools are cancelled with their step; the progress flusher is awaited on close. |
+| F12 HTTP | The three bugs are fixed (public health, stored message-free create, idempotent `operationId`). Prewarm, the control routes, the first heartbeat and 500 bodies are roadmap 1.17. |
+| Open run outcome | `abandoned`, recorded at the next step of the recovered session. |
+| Docs | Plan amendment 1 and notes in streaming-and-api, actor-runtime and crash-matrix. |
+
+Still open: F2, F10, F11 (tools not aborted by cancel; `cancel_requested`
+cleared by commits), F13, F14, F15, the crash rows listed under "Test gaps",
+and progress batching. These are scheduled as the review recommends: the
+kernel port (1.1 to 1.3, 1.9) next, and F2, F10, F13 and batching before a
+second node.

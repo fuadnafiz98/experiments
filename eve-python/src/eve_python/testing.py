@@ -45,6 +45,38 @@ def call(name: str, **args: Any) -> Step:
     return Step(calls=[Call(name, args)])
 
 
+class HistoryError(ValueError):
+    """History a real provider would reject (raised like a 400)."""
+
+
+def check_history(messages: Sequence[messages_.Message]) -> None:
+    """The ordering rules providers enforce on tool use: the results of an
+    assistant message's tool calls come right after it, one per call, each
+    exactly once."""
+    pending: list[str] = []  # tool calls waiting for results
+    seen: set[str] = set()
+    for i, m in enumerate(messages):
+        if m.role == "tool":
+            for part in m.parts:
+                cid = getattr(part, "tool_call_id", None)
+                if cid is None:
+                    continue
+                if cid in seen:
+                    raise HistoryError(f"message {i}: duplicate result for {cid}")
+                if cid not in pending:
+                    raise HistoryError(f"message {i}: result for {cid} follows no open call")
+                pending.remove(cid)
+                seen.add(cid)
+            continue
+        if pending:
+            raise HistoryError(f"message {i} ({m.role}) comes before the results of {pending}")
+        if m.role == "assistant":
+            pending = [p.tool_call_id for p in m.parts if getattr(p, "tool_call_id", None)
+                       and type(p).__name__ == "ToolCallPart"]
+    if pending:
+        raise HistoryError(f"the history ends with unanswered calls {pending}")
+
+
 class _Provider:
     name = "scripted"
 
@@ -52,11 +84,14 @@ class _Provider:
         self.steps = [text(s) if isinstance(s, str) else s for s in steps]
         self.played = 0
         self.requests: list[list[messages_.Message]] = []
+        self.validate = True
 
     async def stream(
         self, model: Any, messages: list[messages_.Message], /, *, tools: Any = None, **_: Any
     ) -> AsyncGenerator[events.Event]:
         self.requests.append(list(messages))
+        if self.validate:
+            check_history(messages)
         if self.played >= len(self.steps):
             step = Step(text="(script ended)")
         else:

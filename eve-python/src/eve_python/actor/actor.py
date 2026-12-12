@@ -122,14 +122,16 @@ class _StepHost:
     async def _flush_later(self) -> None:
         await asyncio.sleep(self.actor.progress_flush_s)
         async with self._lock:
-            self._flusher = None
+            if self._flusher is asyncio.current_task():
+                self._flusher = None
             with contextlib.suppress(LeaseLost):
                 await self._flush_locked()
 
     async def close(self) -> None:
-        if self._flusher is not None:
-            self._flusher.cancel()
-            self._flusher = None
+        flusher, self._flusher = self._flusher, None
+        if flusher is not None:
+            flusher.cancel()
+            await asyncio.gather(flusher, return_exceptions=True)
         self._progress.clear()
 
     async def commit(
@@ -205,6 +207,8 @@ class Actor:
         self.sweep_s = sweep_s
         self.build = build
         self.retry_s = retry_s
+        #: Consecutive failed drives per session, for the retry backoff.
+        self._failures: dict[str, int] = {}
         #: How long token progress may wait before it is stored as a line.
         self.progress_flush_s = progress_flush_s
         self.driving: dict[str, _Driving] = {}
@@ -263,6 +267,14 @@ class Actor:
                 local.cancel.set()
         return {"accepted": True, "duplicate": res.duplicate, "created": res.created}
 
+    async def create(self, session_id: str, agent: str | None = None) -> bool:
+        """Create an idle session with no input (eve's message-free create)."""
+        name = agent or next(iter(self.agents))
+        return await self.store.create(
+            session_id,
+            NewSession(agent=name, state=Session.new_state(), schema_version=SCHEMA_VERSION),
+        )
+
     # -- driving ------------------------------------------------------------------------
     def _spawn(self, session_id: str, fence: int) -> None:
         d = _Driving(session_id, fence)
@@ -281,6 +293,7 @@ class Actor:
         try:
             while True:
                 again = await self._drive_once(d)
+                self._failures.pop(d.session_id, None)
                 if not again:
                     return
                 c = await self.store.claim(d.session_id, self.worker_id, list(self.agents))
@@ -298,15 +311,18 @@ class Actor:
                 )
             raise
         except Exception:
-            # Back off: the session wakes again after `retry_s`, not in a hot loop.
-            log.exception("driving %s failed; retrying in %.0fs", d.session_id, self.retry_s)
+            # Back off exponentially: the session wakes again later, not in a hot loop.
+            n = self._failures.get(d.session_id, 0)
+            self._failures[d.session_id] = n + 1
+            delay = min(self.retry_s * 2**n, 300.0)
+            log.exception("driving %s failed (%d); retrying in %.1fs", d.session_id, n + 1, delay)
             with contextlib.suppress(Exception):
                 await self.store.release(
                     d.session_id,
                     d.fence,
                     self.worker_id,
                     seen_inbox_seq=d.inbox_seq,
-                    wake_at_ms=int((time.time() + self.retry_s) * 1000),
+                    wake_at_ms=int((time.time() + delay) * 1000),
                 )
         finally:
             if self.driving.get(d.session_id) is d:
@@ -339,8 +355,12 @@ class Actor:
                     )
                     for r in rows
                 ]
+                # The cancel flag only says "look at the inbox": it is set while a
+                # cancel row is pending and cleared once the inbox shows none.
                 if any(i.kind == "cancel" and not i.admitted for i in inputs):
                     d.cancel.set()
+                else:
+                    d.cancel.clear()
                 outcome = await engine.step(session, inputs, host)
                 if any(i.kind == "cancel" for i in inputs):
                     # Every commit writes cancel_requested = false; the cancel row is now consumed.

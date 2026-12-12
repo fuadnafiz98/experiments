@@ -237,27 +237,30 @@ class PostgresStore:
             await conn.close()
 
     # -- hot path --------------------------------------------------------------------
+    async def create(self, session_id: str, new: NewSession) -> bool:
+        return bool(
+            await self.pool.fetchval(
+                "insert into eve_sessions (id, root_id, parent_id, parent_call_id, kind, agent,"
+                " schema_version, state, context) values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb,"
+                " $9::jsonb) on conflict (id) do nothing returning true",
+                session_id,
+                new.root_id or session_id,
+                new.parent_id,
+                new.parent_call_id,
+                new.kind,
+                new.agent,
+                new.schema_version,
+                _j(new.state),
+                _j(new.context),
+            )
+        )
+
     async def accept(
         self, session_id: str, delivery: Delivery, *, owner: str | None, create: NewSession | None
     ) -> AcceptResult:
         created = False
         if create is not None:
-            created = bool(
-                await self.pool.fetchval(
-                    "insert into eve_sessions (id, root_id, parent_id, parent_call_id, kind, agent,"
-                    " schema_version, state, context) values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb,"
-                    " $9::jsonb) on conflict (id) do nothing returning true",
-                    session_id,
-                    create.root_id or session_id,
-                    create.parent_id,
-                    create.parent_call_id,
-                    create.kind,
-                    create.agent,
-                    create.schema_version,
-                    _j(create.state),
-                    _j(create.context),
-                )
-            )
+            created = await self.create(session_id, create)
         row = await self.pool.fetchrow(
             _ACCEPT_SQL,
             session_id,

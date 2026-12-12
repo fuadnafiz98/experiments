@@ -20,6 +20,7 @@ The auth walk, verifiers and principals are roadmap 3.13.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import secrets
@@ -65,8 +66,7 @@ def create_app(
         return bool(token) and secrets.compare_digest(got, f"Bearer {token}")
 
     async def health(request: Request) -> Response:
-        if not authorized(request):
-            return _err(H.unauthorized_error())
+        # No auth: eve's health route is public (http-contract.md, section 2).
         return JSONResponse({"ok": True, "status": "ready", "workflowId": actor.worker_id})
 
     async def info(request: Request) -> Response:
@@ -83,15 +83,22 @@ def create_app(
         parsed = H.parse_create_body(payload)
         if isinstance(parsed, H.HttpError):
             return _err(parsed)
-        sid = f"s_{uuid.uuid4().hex}"
+        op = parsed.get("operationId")
+        if op:
+            # Idempotent create: a retry with the same operationId names the same
+            # session and delivery, so it is a duplicate, not a second turn.
+            digest = hashlib.sha256(f"create:{op}".encode()).hexdigest()
+            sid, delivery_id = f"s_{digest[:32]}", f"d_{digest[32:64]}"
+        else:
+            sid, delivery_id = f"s_{uuid.uuid4().hex}", f"d_{uuid.uuid4().hex}"
         if parsed.get("message") is None:
-            # prewarm: create the session idle
+            # A message-free create: the session exists, idle, until its first send.
+            await actor.create(sid)
             return JSONResponse(
                 H.created_session_body(sid),
                 status_code=202,
                 headers=H.delivery_response_headers(sid),
             )
-        delivery_id = f"d_{uuid.uuid4().hex}"
         await actor.accept(
             sid,
             Delivery(delivery_id, "message", {"message": parsed["message"]}, turn_policy="steer"),

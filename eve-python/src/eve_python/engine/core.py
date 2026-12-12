@@ -147,7 +147,7 @@ class Engine:
             st["started"] = True
             line.append(fact("session.started", {}))
 
-        cancel_turn = False
+        cancel_turn: str | bool = False
         for inp in inputs:
             if inp.admitted:
                 continue
@@ -174,18 +174,11 @@ class Engine:
                     )
                 )
                 consumed.append(inp.delivery_id)
-                if st["turn"] is not None:
-                    cancel_turn = True
-                    line.append(
-                        fact(
-                            "delivery.settled",
-                            {
-                                "deliveryId": inp.delivery_id,
-                                "outcome": "applied",
-                                "turnId": st["turn"]["id"],
-                            },
-                        )
-                    )
+                guard = inp.payload.get("turnId") if isinstance(inp.payload, dict) else None
+                current = st["turn"]
+                if current is not None and not cancel_turn and guard in (None, current["id"]):
+                    # Settled after the turn, with the turn's cause naming it.
+                    cancel_turn = inp.delivery_id
                 else:
                     line.append(
                         fact(
@@ -193,7 +186,8 @@ class Engine:
                             {
                                 "deliveryId": inp.delivery_id,
                                 "outcome": "ignored",
-                                "reason": "no-active-turn",
+                                "reason": "no-active-turn" if current is None or cancel_turn
+                                else "turn-mismatch",
                             },
                         )
                     )
@@ -219,8 +213,37 @@ class Engine:
                 )
                 consumed.append(inp.delivery_id)
 
+        # Recovery comes before any input is applied (eve's settleInterruptedCalls).
+        current = st["turn"]
+        if current is not None:
+            # A model run a crash left open (its start and some tokens are stored,
+            # its result is not). Model calls are at-least-once: it is abandoned
+            # and the step runs again.
+            open_run = current.pop("open_run", None)
+            if open_run is not None:
+                line.append(
+                    fact(
+                        "model.settled",
+                        {"runId": open_run, "outcome": "abandoned"},
+                        {"turnId": current["id"], "runId": open_run},
+                    )
+                )
+            # A run the previous step stopped for a cancel: close it now.
+            stopped = current.pop("interrupted_run", None)
+            if stopped is not None:
+                line.extend(stopped["facts"])
+                history_append.extend(stopped["history"])
+
         if cancel_turn:
-            line.extend(self._cancel_turn(st, s, history_append))
+            assert isinstance(cancel_turn, str)
+            turn_id = st["turn"]["id"]
+            line.extend(self._cancel_turn(st, s, history_append, cause=cancel_turn))
+            line.append(
+                fact(
+                    "delivery.settled",
+                    {"deliveryId": cancel_turn, "outcome": "applied", "turnId": turn_id},
+                )
+            )
             await host.commit([line], history_append=history_append, consumed=consumed, taken=taken)
             return "continue" if st["queue"] else "idle"
 
@@ -258,6 +281,10 @@ class Engine:
             history_append.append(_user_message(d["parts"]))
             consumed.append(d["id"])
         elif turn is not None and st["queue"] and not turn["awaiting"] and not _open_calls(turn):
+            if st["queue"][0]["policy"] == "steer":
+                # Tool results must follow the assistant message that made the
+                # calls, so they go into history before the steering input.
+                _flush_results(turn, history_append)
             while st["queue"] and st["queue"][0]["policy"] == "steer":
                 d = st["queue"].pop(0)
                 turn["deliveries"].append(d["id"])
@@ -276,22 +303,6 @@ class Engine:
                 await host.commit([line] if line else [], consumed=consumed, taken=taken)
             return "idle"
 
-        # Recovery: a model run a crash left open (its start and some tokens are
-        # stored, its result is not). Model calls are at-least-once: settle it
-        # as failed and run the step again.
-        open_run = turn.pop("open_run", None)
-        if open_run is not None:
-            line.append(
-                fact(
-                    "model.settled",
-                    {
-                        "runId": open_run,
-                        "outcome": "failed",
-                        "error": _err("worker-lost", "The worker running this model call stopped."),
-                    },
-                    {"turnId": turn["id"], "runId": open_run},
-                )
-            )
         # Recovery: calls a crash left started but unsettled.
         repair = self._repair_unknown(turn)
         line.extend(repair)
@@ -322,10 +333,9 @@ class Engine:
             await self._run_calls(s, turn, ready + rerun, host)
             return "continue"
 
-        if _open_calls(turn) == [] and turn["calls"] and not turn.get("results_flushed"):
+        if not _open_calls(turn):
             # every call settled: hand the results to the model
-            history_append.append(_tool_message(turn))
-            turn["results_flushed"] = True
+            _flush_results(turn, history_append)
 
         return await self._model_step(s, turn, line, history_append, consumed, taken, host)
 
@@ -357,11 +367,20 @@ class Engine:
         run_id = self._id(st, "run")
         turn_id = turn["id"]
         scope = {"turnId": turn_id, "runId": run_id}
-        model = self.agent.resolve_model()
-        messages = [ai.system_message(self.agent.instructions)] + [
-            messages_.Message.model_validate(m) for m in (*s.history, *history_append)
-        ]
-        tools = [t.tool for t in self.agent.tools]
+        try:
+            model = self.agent.resolve_model()
+            messages = [ai.system_message(self.agent.instructions)] + [
+                messages_.Message.model_validate(m) for m in (*s.history, *history_append)
+            ]
+            tools = [t.tool for t in self.agent.tools]
+        except Exception as exc:
+            # A model that cannot be built or a history that no longer loads
+            # fails the turn instead of being retried for ever (review F8).
+            st["n"]["run"] -= 1
+            error = _err("step-failed", str(exc) or type(exc).__name__, type(exc).__name__)
+            line.extend(self._settle_turn(st, "failed", error=error))
+            await host.commit([line], history_append=history_append, consumed=consumed, taken=taken)
+            return "continue" if st["queue"] else "idle"
         part_id = self._id(st, "part")
         text: list[str] = []
         started_output = False
@@ -432,44 +451,58 @@ class Engine:
                 message = stream.message
 
         task = asyncio.create_task(consume())
-        while True:
-            waiter = asyncio.create_task(host.interrupt.wait())
-            done, _ = await asyncio.wait({task, waiter}, return_when=asyncio.FIRST_COMPLETED)
-            if task in done:
+        waiter: asyncio.Task[Any] | None = None
+        try:
+            while True:
+                waiter = asyncio.create_task(host.interrupt.wait())
+                done, _ = await asyncio.wait({task, waiter}, return_when=asyncio.FIRST_COMPLETED)
+                if task in done:
+                    waiter.cancel()
+                    break
+                # new input or a cancel arrived while the model runs
+                host.interrupt.clear()
+                if host.cancel.is_set():
+                    cancelled = True
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+                    break
+                if not started_output:
+                    # steer before output: drop this attempt; the next step takes the input
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+                    st["n"]["run"] -= 1
+                    st["n"]["part"] -= 1
+                    # Keep what this step already decided (a started turn, admitted input).
+                    if line or history_append or consumed or taken:
+                        await host.commit(
+                            [line] if line else [],
+                            history_append=history_append,
+                            consumed=consumed,
+                            taken=taken,
+                        )
+                    return "continue"
+                # output has started: keep going, the input waits for the step boundary
+        finally:
+            # The model call never outlives its step: a cancelled drive (lease
+            # lost, shutdown) stops it here (review F9).
+            if waiter is not None:
                 waiter.cancel()
-                break
-            # new input or a cancel arrived while the model runs
-            host.interrupt.clear()
-            if host.cancel.is_set():
-                cancelled = True
+            if not task.done():
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
-                break
-            if not started_output:
-                # steer before output: drop this attempt; the next step takes the input
-                task.cancel()
-                await asyncio.gather(task, return_exceptions=True)
-                st["n"]["run"] -= 1
-                st["n"]["part"] -= 1
-                # Keep what this step already decided (a started turn, admitted input).
-                if line or history_append or consumed or taken:
-                    await host.commit(
-                        [line] if line else [],
-                        history_append=history_append,
-                        consumed=consumed,
-                        taken=taken,
-                    )
-                return "continue"
-            # output has started: keep going, the input waits for the step boundary
 
         if open_fut is not None:
             await open_fut  # raises LeaseLost if the opening commit lost the lease
             head = []
         turn.pop("open_run", None)
         if cancelled:
-            line.extend(head)
+            # The partial text is kept. The turn is settled by the next step, in
+            # the commit that consumes the cancel's inbox row, so the cancel is
+            # applied exactly once and names the turn it ended (review F5, F11).
+            closure = list(head)
+            stopped_history = []
             if text:
-                line.append(
+                closure.append(
                     fact(
                         "content.completed",
                         {
@@ -483,11 +516,12 @@ class Engine:
                         scope,
                     )
                 )
-                history_append.append(ai.assistant_message("".join(text)).model_dump(mode="json"))
-            line.append(fact("model.settled", {"runId": run_id, "outcome": "interrupted"}, scope))
-            line.extend(self._settle_turn(st, "cancelled"))
-            await host.commit([line], history_append=history_append, consumed=consumed, taken=taken)
-            return "continue" if st["queue"] else "idle"
+                stopped_history.append(ai.assistant_message("".join(text)).model_dump(mode="json"))
+            closure.append(fact("model.settled", {"runId": run_id, "outcome": "interrupted"}, scope))
+            turn["interrupted_run"] = {"facts": closure, "history": stopped_history}
+            await host.commit([line] if line else [], history_append=history_append,
+                              consumed=consumed, taken=taken)
+            return "continue"
 
         exc = task.exception()
         if exc is not None:
@@ -517,7 +551,6 @@ class Engine:
 
         assert message is not None
         turn["steps"] += 1
-        turn.pop("results_flushed", None)
         calls = message.tool_calls
         line.extend(head)
         reply_text = message.text
@@ -696,7 +729,15 @@ class Engine:
             # Each result is committed as its tool finishes.
             await host.commit([[fact("call.settled", data, {"turnId": turn["id"]})]])
 
-        await asyncio.gather(*(run(c) for c in calls))
+        tasks = [asyncio.create_task(run(c)) for c in calls]
+        try:
+            await asyncio.gather(*tasks)
+        finally:
+            # One result commit that loses the lease stops the sibling tools too.
+            for t in tasks:
+                if not t.done():
+                    t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     def _repair_unknown(self, turn: dict[str, Any]) -> list[dict[str, Any]]:
         out = []
@@ -758,7 +799,10 @@ class Engine:
                 )
                 continue
             assert turn is not None
-            approved = ans.get("optionId", "approve") == "approve" or ans.get("approved") is True
+            # Fail closed: only the explicit "approve" option authorizes the call.
+            # A text answer that names no option declines it, and the text is
+            # passed to the model as the reason (review F7).
+            approved = ans.get("optionId") == "approve"
             out.append(fact("response.admitted", {"responseId": rid}))
             out.append(
                 fact(
@@ -779,6 +823,8 @@ class Engine:
                 call.update(status="cleared", cleared_by={"interactionId": iid})
             else:
                 msg = "The user declined this tool call."
+                if isinstance(ans.get("text"), str) and ans["text"].strip():
+                    msg += f" They said: {ans['text'].strip()}"
                 call.update(status="settled", outcome="rejected", output=None, error=msg)
                 out.append(
                     fact(
@@ -805,7 +851,11 @@ class Engine:
 
     # -- endings ---------------------------------------------------------------------------
     def _settle_turn(
-        self, st: dict[str, Any], outcome: str, error: dict[str, Any] | None = None
+        self,
+        st: dict[str, Any],
+        outcome: str,
+        error: dict[str, Any] | None = None,
+        cause: str | None = None,
     ) -> list[dict[str, Any]]:
         turn = st["turn"]
         out = [
@@ -816,6 +866,7 @@ class Engine:
                     "outcome": outcome,
                     "reply": turn["reply"] or None,
                     "error": error,
+                    **({"cause": {"deliveryId": cause}} if cause else {}),
                 },
                 {"turnId": turn["id"]},
             )
@@ -833,7 +884,11 @@ class Engine:
         return out
 
     def _cancel_turn(
-        self, st: dict[str, Any], s: Session, history_append: list[dict[str, Any]]
+        self,
+        st: dict[str, Any],
+        s: Session,
+        history_append: list[dict[str, Any]],
+        cause: str | None = None,
     ) -> list[dict[str, Any]]:
         turn = st["turn"]
         out = []
@@ -855,9 +910,8 @@ class Engine:
                         {"turnId": turn["id"]},
                     )
                 )
-        if turn["calls"] and not turn.get("results_flushed"):
-            history_append.append(_tool_message(turn, cancelled=True))
-        out.extend(self._settle_turn(st, "cancelled"))
+        _flush_results(turn, history_append, cancelled=True)
+        out.extend(self._settle_turn(st, "cancelled", cause=cause))
         return out
 
 
@@ -901,11 +955,22 @@ def _open_calls(turn: dict[str, Any]) -> list[dict[str, Any]]:
     return [c for c in turn["calls"].values() if c["status"] != "settled"]
 
 
-def _tool_message(turn: dict[str, Any], cancelled: bool = False) -> dict[str, Any]:
+def _flush_results(
+    turn: dict[str, Any], history_append: list[dict[str, Any]], cancelled: bool = False
+) -> None:
+    """Append one tool message with the results not yet in history. Each call's
+    result goes into history exactly once (review F3)."""
+    msg = _tool_message(turn, cancelled)
+    if msg is not None:
+        history_append.append(msg)
+
+
+def _tool_message(turn: dict[str, Any], cancelled: bool = False) -> dict[str, Any] | None:
     parts = []
     for c in turn["calls"].values():
-        if c["status"] != "settled" and not cancelled:
+        if c.get("flushed") or (c["status"] != "settled" and not cancelled):
             continue
+        c["flushed"] = True
         if c.get("outcome") == "completed":
             parts.append(
                 ai.tool_result_part(c["tool_call_id"], result=c.get("output"), tool_name=c["name"])
@@ -919,6 +984,8 @@ def _tool_message(turn: dict[str, Any], cancelled: bool = False) -> dict[str, An
                     result=c.get("error") or "The turn was cancelled before this call finished.",
                 )
             )
+    if not parts:
+        return None
     return messages_.Message(role="tool", parts=parts).model_dump(mode="json")
 
 

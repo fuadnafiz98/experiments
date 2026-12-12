@@ -15,14 +15,15 @@ Same port and same fence rules as Postgres (docs/design/storage.md, section
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import fcntl
 import json
 import os
 import sqlite3
 import time
-from collections.abc import Sequence
+from collections.abc import Coroutine, Sequence
 from importlib import resources
-from typing import Any
+from typing import Any, TypeVar
 
 import aiosqlite
 
@@ -40,6 +41,8 @@ from eve_python.store.port import (
     OutboxRow,
     SessionInfo,
 )
+
+_T = TypeVar("_T")
 
 
 def _now() -> int:
@@ -140,14 +143,32 @@ class SQLiteStore:
         return owner is None or owner not in self._workers or (lease_until or 0) < _now()
 
     # -- hot path ----------------------------------------------------------------------
+    async def create(self, session_id: str, new: NewSession) -> bool:
+        now = _now()
+        async with self._wlock:
+            cur = await self.db.execute(
+                "insert or ignore into eve_sessions (id, root_id, parent_id, parent_call_id,"
+                " kind, agent, schema_version, state, context, created_at, updated_at)"
+                " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (session_id, new.root_id or session_id, new.parent_id, new.parent_call_id,
+                 new.kind, new.agent, new.schema_version, _j(new.state), _j(new.context),
+                 now, now),
+            )
+            return cur.rowcount == 1
+
     async def accept(
+        self, session_id: str, delivery: Delivery, *, owner: str | None, create: NewSession | None
+    ) -> AcceptResult:
+        return await _uncancellable(self._accept(session_id, delivery, owner=owner, create=create))
+
+    async def _accept(
         self, session_id: str, delivery: Delivery, *, owner: str | None, create: NewSession | None
     ) -> AcceptResult:
         now = _now()
         async with self._wlock:
             db = self.db
-            await db.execute("begin immediate")
             try:
+                await db.execute("begin immediate")
                 created = False
                 if create is not None:
                     cur = await db.execute(
@@ -213,7 +234,8 @@ class SQLiteStore:
                 )
                 await db.execute("commit")
             except BaseException:
-                await db.execute("rollback")
+                with contextlib.suppress(sqlite3.Error):
+                    await db.execute("rollback")
                 raise
         self.hub.publish("wake", session_id)
         return AcceptResult(False, created, acquired, fence, s["version"])
@@ -294,11 +316,14 @@ class SQLiteStore:
         ]
 
     async def commit(self, c: Commit) -> CommitResult | None:
+        return await _uncancellable(self._commit(c))
+
+    async def _commit(self, c: Commit) -> CommitResult | None:
         now = _now()
         async with self._wlock:
             db = self.db
-            await db.execute("begin immediate")
             try:
+                await db.execute("begin immediate")
                 rows = await db.execute_fetchall(
                     "select next_line, history_epoch from eve_sessions"
                     " where id = ? and fence = ? and owner_id = ? and version = ?",
@@ -388,7 +413,8 @@ class SQLiteStore:
                 )
                 await db.execute("commit")
             except BaseException:
-                await db.execute("rollback")
+                with contextlib.suppress(sqlite3.Error):
+                    await db.execute("rollback")
                 raise
         if c.lines:
             self.hub.publish("lines", c.session_id)
@@ -491,11 +517,16 @@ class SQLiteStore:
     async def append_progress(
         self, session_id: str, fence: int, owner: str, lines: Sequence[str]
     ) -> int | None:
+        return await _uncancellable(self._append_progress(session_id, fence, owner, lines))
+
+    async def _append_progress(
+        self, session_id: str, fence: int, owner: str, lines: Sequence[str]
+    ) -> int | None:
         now = _now()
         async with self._wlock:
             db = self.db
-            await db.execute("begin immediate")
             try:
+                await db.execute("begin immediate")
                 rows = await db.execute_fetchall(
                     "select next_line from eve_sessions where id = ? and fence = ? and owner_id = ?",
                     (session_id, fence, owner),
@@ -514,7 +545,8 @@ class SQLiteStore:
                 )
                 await db.execute("commit")
             except BaseException:
-                await db.execute("rollback")
+                with contextlib.suppress(sqlite3.Error):
+                    await db.execute("rollback")
                 raise
         self.hub.publish("lines", session_id)
         return int(base)
@@ -581,3 +613,21 @@ class SQLiteStore:
                         row_id,
                     ),
                 )
+
+
+async def _uncancellable(coro: Coroutine[Any, Any, _T]) -> _T:
+    """Run a write transaction to its end even if the caller is cancelled.
+
+    aiosqlite runs each statement in its thread whatever happens to the
+    awaiting task, so a cancel between `BEGIN` and `COMMIT` would leave the one
+    connection inside an open transaction and wedge every later write. The
+    caller still sees the cancel, after the transaction committed or rolled
+    back.
+    """
+    task = asyncio.ensure_future(coro)
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        with contextlib.suppress(BaseException):
+            await task
+        raise
