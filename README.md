@@ -18,8 +18,8 @@ Run Microsoft’s Freehand harness against a small Python project. Watch its Bas
 
 ## [Model Atlas](model-atlas/)
 
-Follow one token through attention, then explore the architecture and exact values of local model checkpoints.
+Explore model layers, tensor shapes, payload sizes and exact checkpoint weights.
 
-![An interactive diagram shows how attention weights combine value vectors](docs/screenshots/model-atlas-attention-mix.png)
+![Model Atlas shows GPT-2 groups beside a sample of stored embedding weights](docs/screenshots/model-atlas-internals.png)
 
-![The matrix inspector displays an exact float and its four file bytes](docs/screenshots/model-atlas-exact-cell.png)
+![The selected GPT-2 block lists its tensors and stored sizes](docs/screenshots/model-atlas-internals-block.png)

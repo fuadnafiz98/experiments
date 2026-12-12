@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Button, ButtonDefs } from "@workspace/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@workspace/ui/components/card";
@@ -11,11 +11,7 @@ import type { Inventory, Tensor } from "./safetensors.ts";
 import { MatrixStage } from "./MatrixStage.tsx";
 import "./styles.css";
 
-import AttentionLesson from "./AttentionLesson.tsx";
-
-const TransformerScene = lazy(() => import("./TransformerScene.tsx").catch(() => ({
-  default: () => <p role="status">The 3D view could not load. The storage map and inventory are available below.</p>,
-})));
+import ModelInternals from "./ModelInternals.tsx";
 
 const format = new Intl.NumberFormat("en");
 const pageSize = 20;
@@ -77,15 +73,11 @@ function App() {
   const [inventory, setInventory] = useState<Inventory>(gpt2);
   const [source, setSource] = useState("GPT-2 example");
   const [example, setExample] = useState(true);
-  const [focus, setFocus] = useState<{ name?: string; block?: number }>({ name: "wte.weight" });
+  const [selection, setSelection] = useState("wte.weight");
+  const [showValues, setShowValues] = useState(false);
   const [sourceGeneration, setSourceGeneration] = useState(0);
   const [activeReader, setActiveReader] = useState<Worker | null>(null);
   const currentReader = useRef<Worker | null>(null);
-  const selection = focus.name;
-  const roleMatch = example ? /^h\.(\d+)\.(attn|mlp)\./.exec(selection ?? "") : null;
-  const block = roleMatch ? Number(roleMatch[1]) : focus.block ?? null;
-  const part = roleMatch ? (roleMatch[2] === "attn" ? "attention" as const : "feed-forward" as const) : null;
-  const setSelection = (name: string) => setFocus({ name });
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
   const [error, setError] = useState("");
@@ -107,6 +99,7 @@ function App() {
       !best || tensorBytes(tensor) > tensorBytes(best) ? tensor : best, undefined);
     setInventory(next);
     setSource(name);
+    setShowValues(false);
     setSourceGeneration(generation => generation + 1);
     setExample(isExample);
     setSelection(largest?.name ?? "");
@@ -168,7 +161,7 @@ function App() {
     <header className="flex flex-wrap items-end justify-between gap-5">
       <div>
         <h1 className="text-4xl tracking-tight text-title">Model Atlas</h1>
-        <p className="mt-2 text-base text-muted-foreground">Explore what an open-weight model stores.</p>
+        <p className="mt-2 text-base text-muted-foreground">Inspect checkpoint structure and stored weights.</p>
       </div>
       <div className="flex flex-wrap gap-2">
         <Input ref={input} type="file" accept=".safetensors" tabIndex={-1} aria-label="SafeTensors file" hidden
@@ -181,7 +174,7 @@ function App() {
           const encoded = tiny.slice(tiny.indexOf(",") + 1);
           const bytes = Uint8Array.from(atob(encoded), byte => byte.charCodeAt(0));
           importModel(new File([bytes], "tiny-demo.safetensors"));
-        }}>Open 3D demo</Button>}
+        }}>Open tiny demo</Button>}
         <Button onClick={() => input.current?.click()}>Open SafeTensors</Button>
         <Button variant="outline" onClick={() => {
           worker.current?.terminate();
@@ -197,14 +190,10 @@ function App() {
     </header>
     <p className="text-sm text-muted-foreground" role="status">{loading ? "Reading the checkpoint header…" : "Drop one SafeTensors file anywhere on this explorer. It stays in your browser."}</p>
     {error && <p role="alert" className="break-words text-sm text-destructive">Could not open file. {error}</p>}
-    {example && <Suspense fallback={<div className="h-[30rem] rounded-xl bg-card sm:h-[37rem]" role="status">Loading 3D architecture…</div>}>
-      <TransformerScene block={block} part={part} selectTensor={setSelection}
-        selectBlock={next => {
-          const name = `h.${next}.${part === "attention" ? "attn.c_attn" : "mlp.c_fc"}.weight`;
-          setFocus(part && inventory.tensors.some(tensor => tensor.name === name) ? { name } : { block: next });
-        }} />
-    </Suspense>}
-    {activeReader && <MatrixStage key={sourceGeneration} reader={activeReader} source={source} inventory={inventory}
+    <ModelInternals key={sourceGeneration} inventory={inventory} source={source} example={example}
+      selected={selected} select={setSelection}
+      onValues={activeReader && !showValues ? () => setShowValues(true) : undefined} />
+    {activeReader && showValues && <MatrixStage key={sourceGeneration} reader={activeReader} source={source} inventory={inventory}
       selected={selected} selectTensor={setSelection} />}
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <Card>
@@ -236,7 +225,7 @@ function App() {
               {inventory.payloadBytes > 0 && ` · ${(tensorBytes(selected) / inventory.payloadBytes * 100).toFixed(2)}%`}</dd></div>
             {example && selected.name === "wte.weight" && <div><dt className="text-muted-foreground">Role in GPT-2</dt>
               <dd>One row of 768 values for each token ID.</dd></div>}
-          </dl> : <p>{block === null ? "The checkpoint contains no tensors." : `Block ${block + 1} · Choose Attention or Feed-forward to inspect a weight.`}</p>}
+          </dl> : <p>The checkpoint contains no tensors.</p>}
         </CardContent>
       </Card>
     </div>
@@ -272,21 +261,6 @@ function App() {
   </main>;
 }
 
-function Workspace() {
-  const [explore, setExplore] = useState(false);
-  return <>
-    <nav className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 pt-4 sm:px-8" aria-label="Model Atlas">
-      <span className="font-mono text-sm text-title">Model Atlas</span>
-      <div className="flex gap-2">
-        <Button size="sm" variant={explore ? "ghost" : "outline"} aria-pressed={!explore} onClick={() => setExplore(false)}>Attention lesson</Button>
-        <Button size="sm" variant={explore ? "outline" : "ghost"} aria-pressed={explore} onClick={() => setExplore(true)}>Checkpoint explorer</Button>
-      </div>
-    </nav>
-    <main hidden={explore}><AttentionLesson /></main>
-    {explore && <App />}
-  </>;
-}
-
 createRoot(document.getElementById("root")!).render(
-  <TooltipProvider><Workspace /><ButtonDefs /></TooltipProvider>,
+  <TooltipProvider><App /><ButtonDefs /></TooltipProvider>,
 );

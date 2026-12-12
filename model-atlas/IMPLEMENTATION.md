@@ -53,6 +53,12 @@ The default screen now follows one token through scores, causal masking and the 
 
 Chromium verified the score view, an 81.3% attention weight for the strongest key in the default example, a zero weight for the masked position, the output [0.77, −0.19], and 100% weight on the first token when selected. The checkpoint explorer still supports import and exact cell inspection. [Scores capture](../docs/screenshots/model-atlas-attention.png) · [Weighted sum capture](../docs/screenshots/model-atlas-attention-mix.png)
 
+## Model internals is the opening view
+
+The default screen now shows a light isometric assembly and linked inspector. A group can be selected in the drawing, byte share strip or list. The drawing is schematic. The strip encodes bytes and the inspector uses the checkpoint's exact tensor descriptors. Imported architectures use name-based groups and keep the local Three.js exact-value viewer.
+
+The opening sample stores the first 32 F32 values of GPT-2's embedding row zero. The public [checkpoint revision](https://huggingface.co/openai-community/gpt2/blob/607a30d783dfa663caf39e06633721c8d4cfcd7e/model.safetensors) returned HTTP 206 for bytes 287223763–287226834 inclusive. The header from that revision was checked against the bundled inventory. [Overview capture](../docs/screenshots/model-atlas-internals.png) · [Block capture](../docs/screenshots/model-atlas-internals-block.png)
+
 ## Resume here
 
-Prototype the detached row and match the animated surface to its source footprint during the full camera move. Capture the midpoint and compare it with the graphics acceptance gates. The built-in GPT-2 architecture still uses its separate prototype renderer.
+Continue from the structure view. Add tensor-shape diagrams and bounded weight previews for more selected matrices. Keep semantic roles separate from names inferred on import. The compact panel and live selection take precedence over a narrated runtime tour.
