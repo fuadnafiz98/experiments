@@ -557,3 +557,26 @@ cleared by commits), F13, F14, F15, the crash rows listed under "Test gaps",
 and progress batching. These are scheduled as the review recommends: the
 kernel port (1.1 to 1.3, 1.9) next, and F2, F10, F13 and batching before a
 second node.
+
+## 6. Status after the kernel port
+
+`engine/core.py`, which most findings point at, is replaced by eve's ported
+core (plan amendment 2). Each finding against it is now decided by eve's own
+logic:
+
+| Finding | Now |
+|---|---|
+| F3, F4 history | eve's session machine owns history; the regression tests pass. |
+| F5, F6, F11 cancel | eve's semantics: a cancel aborts the running slice and settles the turn `cancelled`; it is not a delivery. The `turnId` guard is kept and checked against the turn the slice is running. |
+| F7 approvals | eve's: only an `optionId` settles an approval; free text leaves it held. |
+| F8 interruptions | eve's `STEP_INTERRUPTED` limit counts interruptions across crashes. |
+| F9 model stream | Fixed in the ai-python adapter: a cancelled drive stops its model stream. |
+
+New coverage: eve's TypeScript client drives approvals (approve and deny),
+steering into a running turn, cancel mid-reply, resuming the stream at its
+own cursor, and a `kill -9` mid-reply with a restart; the recovered stream
+passes eve's stream checker (`tests/client/test_client_gate.py`).
+
+Still open: F2, F10, F13, F14, F15, progress batching, and re-running
+`idempotent` tools on recovery (`tests/crash/test_crash_matrix.py` marks it
+`xfail`).

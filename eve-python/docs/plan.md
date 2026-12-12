@@ -2,6 +2,37 @@
 
 Written 2026-12-12. Version 4 (a fenced session actor on Postgres).
 
+## Amendment 2: the engine is eve's ported core
+
+The phase-1 slice engine (`engine/core.py`) is gone. The actor now runs eve's
+own conversation logic, ported to Python: the kernel (`kernel/`), the session
+machine (`harness/session_machine/`), the model step on ai-python
+(`execution/model_port/`, `execution/step/`), tools and approvals
+(`execution/tool_port/`, `execution/hitl/`) and `run_core_step`
+(`execution/core/`). The actor drives it slice by slice as eve's fenced host
+does (`actor/slice.py`): each slice takes one inbox row, a cancel or a
+control; a checkpoint is committed before any tool starts; input that
+arrives mid-slice steers the slice or, for a cancel, aborts it.
+
+Where this changes the text below, eve's behaviour wins:
+
+- **A crashed tool call settles `interrupted`** (reason `step-interrupted`),
+  and the model gets eve's note that an infrastructure failure interrupted
+  the step. The `outcome-unknown` error code is not used. Running an
+  `idempotent=True` tool again on recovery (decision 4) is not ported yet;
+  `reconcile()` neither. Both are kept as plan items on top of eve's recovery.
+- **A model run a crash left open settles `interrupted`**, not `abandoned`,
+  and the step runs again.
+- **A cancel is a request, not a delivery.** It writes no delivery facts;
+  the turn settles `cancelled`, and the cancelled turn's partial reply does
+  not enter history.
+- **A free-text answer does not settle an approval.** Only an answer with
+  an `optionId` does; the call stays held, so a tool never runs on "no".
+- **Steering before output** abandons the call that had not streamed and
+  asks again with both messages, in the same turn.
+- **Slices run one model step** (eve's `maxStepsPerSlice` default of 1);
+  `Actor(max_steps_per_slice=...)` changes it.
+
 ## Amendment 1: progress records are stored lines
 
 Found while running eve's own TypeScript client against the first
