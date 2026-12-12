@@ -1,0 +1,3 @@
+[submodule "eve-python/upstream-eve"]
+	path = eve-python/upstream-eve
+	url = https://github.com/vercel/eve.git

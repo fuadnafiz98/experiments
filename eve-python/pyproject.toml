@@ -1,0 +1,12 @@
+[project]
+name = "eve-python"
+version = "0.0.0"
+description = "Feasibility study for a Python port of eve"
+requires-python = ">=3.12"
+dependencies = [
+    "vercel-workflow==0.13.4",
+    "vercel-ai-sdk==0.0.1.dev10",
+]
+
+[tool.uv]
+package = false

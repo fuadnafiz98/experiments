@@ -15,3 +15,7 @@ Run Microsoft’s Freehand harness against a small Python project. Watch its Bas
 ![Freehand Playground landing page and getting-started guide](docs/screenshots/freehand-home.png)
 
 ![A completed Freehand run showing its code diff](docs/screenshots/freehand-run.png)
+
+## [eve Python](eve-python/)
+
+A study of porting Vercel's eve agent framework to Python. It records what eve depends on, what exists in Python already, and a working spike of a durable agent turn on the Python Workflow SDK.
