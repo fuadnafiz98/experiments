@@ -6,7 +6,7 @@
 
 The browser prototype opens an interactive GPT-2 architecture diagram. Orbit the stack, open a transformer block and select Attention or Feed-forward to highlight its weights in the storage map. The token path illustrates the computation order. The built-in example contains header metadata from the file experiment below.
 
-Drop a single local SafeTensors checkpoint to browse its tensors and byte ranges. Choose **Open matrix** to inspect exact values and file bytes in nonempty F32, F16 and BF16 matrices. Imports use a worker and stay in the browser.
+Choose **Open 3D demo** to explore the tiny bundled checkpoint. Drop a single local SafeTensors checkpoint to browse your own tensors and byte ranges in the same Three.js view. Choose **Open matrix** to inspect exact values and file bytes in nonempty F32, F16 and BF16 matrices. Imports use a worker and stay in the browser.
 
 ## Run locally
 

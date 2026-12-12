@@ -6,6 +6,7 @@ import { Input } from "@workspace/ui/components/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@workspace/ui/components/table";
 import { TooltipProvider } from "@workspace/ui/components/tooltip";
 import gpt2 from "./gpt2.json";
+import tiny from "../fixtures/tiny-demo.safetensors?url&inline";
 import type { Inventory, Tensor } from "./safetensors.ts";
 import { MatrixStage } from "./MatrixStage.tsx";
 import "./styles.css";
@@ -174,6 +175,11 @@ function App() {
             event.currentTarget.value = "";
             if (file) importModel(file);
           }} />
+        {example && <Button variant="outline" onClick={() => {
+          const encoded = tiny.slice(tiny.indexOf(",") + 1);
+          const bytes = Uint8Array.from(atob(encoded), byte => byte.charCodeAt(0));
+          importModel(new File([bytes], "tiny-demo.safetensors"));
+        }}>Open 3D demo</Button>}
         <Button onClick={() => input.current?.click()}>Open SafeTensors</Button>
         <Button variant="outline" onClick={() => {
           worker.current?.terminate();

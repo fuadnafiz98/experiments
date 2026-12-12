@@ -1,9 +1,17 @@
-import { useEffect, useId, useMemo, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useId, useMemo, useState, lazy, Suspense, type CSSProperties } from "react";
 import { Button } from "@workspace/ui/components/button";
 import { Input } from "@workspace/ui/components/input";
 import type { Inventory, Tensor } from "./safetensors.ts";
 import { canReadMatrix, tileSize, type Tile } from "./weights.ts";
 
+const TensorScene = lazy(() => import("./TensorScene.tsx").catch(() => ({
+  default: ({ fail }: { fail: () => void }) => {
+    useEffect(fail, [fail]);
+    return <span hidden />;
+  },
+})));
+type CellView = { tile?: Tile; row?: number; column?: number };
+type CellPick = { row: number; column: number };
 const number = new Intl.NumberFormat("en");
 const showValue = (value: number) => Object.is(value, -0) ? "−0" : String(value);
 
@@ -14,15 +22,25 @@ export function MatrixStage({ reader, source, inventory, selected, selectTensor 
   selected?: Tensor;
   selectTensor: (name: string) => void;
 }) {
-  const footprint = useMemo(() => inventory.tensors
+  const largest = useMemo(() => inventory.tensors
     .filter(tensor => tensor.end > tensor.start)
     .sort((a, b) => (b.end - b.start) - (a.end - a.start))
-    .slice(0, 6)
-    .sort((a, b) => a.start - b.start), [inventory]);
+    .slice(0, 6), [inventory]);
+  const added = selected && selected.end > selected.start && !largest.includes(selected) ? selected : undefined;
+  const footprint = useMemo(() => {
+    const ranges = added ? [...largest.slice(0, 5), added] : [...largest];
+    return ranges.sort((a, b) => a.start - b.start);
+  }, [largest, added]);
   const [open, setOpen] = useState(false);
+  const [flat, setFlat] = useState(false);
+  const [cellPick, setCellPick] = useState<CellPick>();
+  const [display, setDisplay] = useState<CellView & { name: string }>();
+  const fail = useCallback(() => setFlat(true), []);
+  const matrixOpen = !!(open && selected && canReadMatrix(selected));
+  const cellView = matrixOpen && display?.name === selected?.name ? display : undefined;
   return <section aria-label="Checkpoint visualization" className="atlas-workspace rounded-xl bg-panel p-4 sm:p-7"
     onKeyDown={event => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") { setOpen(false); setCellPick(undefined); setDisplay(undefined); }
     }}>
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
@@ -30,28 +48,33 @@ export function MatrixStage({ reader, source, inventory, selected, selectTensor 
         <h2 className="text-2xl tracking-tight text-title">{open ? "Tensor values" : "Checkpoint in storage order"}</h2>
       </div>
       {selected && <Button variant={open ? "outline" : "default"} aria-expanded={open}
-        disabled={!open && !canReadMatrix(selected)} onClick={() => setOpen(!open)}>
+        disabled={!open && !canReadMatrix(selected)} onClick={() => { setOpen(!open); setCellPick(undefined); setDisplay(undefined); }}>
         {open ? "Return to storage" : "Open matrix"}
       </Button>}
     </div>
 
-    <div className="atlas-viewport">
-      <div className="atlas-assembly" data-open={open} aria-hidden={open} inert={open}>
-        {footprint.map(tensor => <Button variant={tensor === selected ? "default" : "secondary"}
-          className="atlas-plane h-auto justify-between gap-1 overflow-hidden rounded-sm text-left font-mono"
-          key={tensor.name} aria-pressed={tensor === selected} onClick={() => selectTensor(tensor.name)}
-          style={{ "--extent": Math.sqrt((tensor.end - tensor.start) / inventory.payloadBytes) } as CSSProperties}>
-          <span className="min-w-0 truncate">{tensor.name}</span>
-          <span className="shrink-0">{number.format(tensor.end - tensor.start)} B</span>
-        </Button>)}
-        {!footprint.length && <p className="text-muted-foreground">No nonempty tensor ranges.</p>}
-      </div>
-      <div className="atlas-matrix" data-open={open} aria-hidden={!open} inert={!open}>
-        {open && selected && (canReadMatrix(selected) ?
-          <Matrix key={selected.name} reader={reader} tensor={selected} /> :
-          <p className="text-muted-foreground">Exact values require a nonempty two-dimensional F32, F16 or BF16 tensor.</p>)}
-      </div>
+    <div className="atlas-render-stage relative my-3 overflow-hidden rounded-lg">
+      {!flat && inventory.payloadBytes > 0 && <Suspense fallback={<p role="status" className="p-4">Loading 3D view…</p>}>
+        <TensorScene ranges={footprint} total={inventory.payloadBytes}
+          view={{ ...cellView, selected, open: matrixOpen }} fail={fail}
+          pick={(name, row, column) => {
+            if (row !== undefined && column !== undefined) setCellPick({ row, column });
+            else selectTensor(name);
+          }} />
+      </Suspense>}
+      {flat && <p className="p-4 text-sm text-muted-foreground">3D is unavailable. The matrix and file bytes are available below.</p>}
+      {!inventory.payloadBytes && <p className="p-4 text-sm text-muted-foreground">No nonempty tensor ranges.</p>}
+      {!flat && inventory.payloadBytes > 0 && <p className="pointer-events-none absolute bottom-3 left-4 font-mono text-xs text-muted-foreground">
+        {matrixOpen ? "Select a cell · Hatched values are negative" : "Select a tensor on the byte deck"}
+      </p>}
     </div>
+    {!matrixOpen && <div className="mb-4 flex flex-wrap gap-2">
+      {footprint.map(tensor => <Button key={tensor.name} variant="outline" size="sm"
+        aria-pressed={tensor === selected} className="h-auto max-w-full whitespace-normal break-all text-left font-mono"
+        onClick={() => selectTensor(tensor.name)}>{tensor.name}</Button>)}
+    </div>}
+    {matrixOpen && selected && <Matrix key={selected.name} reader={reader} tensor={selected}
+      flat={flat} pick={cellPick} publish={setDisplay} />}
     {selected && <p className="break-all font-mono text-sm text-title">{selected.name} · {number.format(selected.end - selected.start)} B
       <span className="block text-xs text-muted-foreground">Payload [{number.format(selected.start)}, {number.format(selected.end)})</span>
     </p>}
@@ -66,9 +89,21 @@ export function MatrixStage({ reader, source, inventory, selected, selectTensor 
   </section>;
 }
 
-function Matrix({ reader, tensor }: { reader: Worker; tensor: Tensor }) {
+function Matrix({ reader, tensor, flat, pick, publish }: {
+  reader: Worker;
+  tensor: Tensor;
+  flat: boolean;
+  pick?: CellPick;
+  publish: (view: CellView & { name: string }) => void;
+}) {
   const [row, setRow] = useState("0");
   const [column, setColumn] = useState("0");
+  useEffect(() => {
+    if (pick) {
+      setRow(String(pick.row));
+      setColumn(String(pick.column));
+    }
+  }, [pick]);
   const currentRow = row === "" ? NaN : Number(row);
   const currentColumn = column === "" ? NaN : Number(column);
   const firstRow = Math.floor(currentRow / tileSize) * tileSize;
@@ -94,14 +129,17 @@ function Matrix({ reader, tensor }: { reader: Worker; tensor: Tensor }) {
   }, [reader, tensor.name, firstRow, firstColumn, requestId, valid]);
 
   const tile = valid && result?.id === requestId ? result.tile : undefined;
+  useEffect(() => {
+    publish({ name: tensor.name, tile, row: currentRow, column: currentColumn });
+  }, [publish, tensor.name, tile, currentRow, currentColumn]);
   const rowIndex = currentRow - firstRow;
   const columnIndex = currentColumn - firstColumn;
   const cell = tile?.values[rowIndex * tile.columns + columnIndex];
   const address = tile && tile.offset + rowIndex * tile.stride + columnIndex * tile.bytes;
   const max = tile ? Math.max(...tile.values.map(({ value }) => Number.isFinite(value) ? Math.abs(value) : 0)) : 0;
 
-  return <div className="grid min-w-0 items-center gap-4 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-    <div className="min-w-0">
+  return <div className={`mb-4 grid min-w-0 gap-4 ${flat ? "sm:grid-cols-2" : ""}`}>
+    {flat && <div className="min-w-0">
       {tile && <div className="atlas-cells grid mx-auto"
         style={{ gridTemplateColumns: `repeat(${tile.columns}, minmax(0,1fr))`, width: `min(100%, ${tile.columns / tile.rows * 19}rem)` }}>
         {tile.values.map(({ value }, i) => {
@@ -118,8 +156,8 @@ function Matrix({ reader, tensor }: { reader: Worker; tensor: Tensor }) {
         })}
       </div>}
       {tile && <p className="mt-2 text-center font-mono text-xs text-muted-foreground">Rows {tile.row}–{tile.row + tile.rows - 1} · columns {tile.column}–{tile.column + tile.columns - 1}</p>}
-    </div>
-    <div className="min-w-0 space-y-3">
+    </div>}
+    <div className="grid min-w-0 items-end gap-3 rounded-lg bg-card p-4 sm:grid-cols-[auto_1fr_1.2fr]">
       <p className="font-mono text-sm text-title">{tensor.shape.join(" × ")} · {tensor.dtype}</p>
       <div className="grid grid-cols-2 gap-2">
         <label className="text-sm">Row<Input type="number" min={0} max={tensor.shape[0] - 1} value={row} onChange={event => setRow(event.target.value)} /></label>
@@ -133,7 +171,10 @@ function Matrix({ reader, tensor }: { reader: Worker; tensor: Tensor }) {
         </> : <p className="text-sm text-muted-foreground">{!valid ? "Enter zero-based coordinates within the matrix." :
           result?.id === requestId && result.error ? result.error : "Reading exact values…"}</p>}
       </div>
-      <p className="text-xs text-muted-foreground">Exact values · Brightness shows magnitude within this tile. Hatched cells are negative. Crosshatching marks nonfinite values.</p>
+      <p className="text-xs text-muted-foreground sm:col-span-3">Exact values · Brightness shows magnitude within this tile.
+        {flat ? " Hatched cells are negative. Crosshatching marks nonfinite values." : " Warm hatched cells are negative. Purple marks nonfinite values."}
+        {tile && ` Rows ${tile.row}–${tile.row + tile.rows - 1} · columns ${tile.column}–${tile.column + tile.columns - 1}.`}
+      </p>
     </div>
   </div>;
 }

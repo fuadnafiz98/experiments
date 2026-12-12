@@ -40,6 +40,13 @@ Run `node --test model-atlas/src/safetensors.test.ts` from the repository root w
 - Verified build, typecheck and unit tests. Chromium exercised block navigation, selection from search, import, row 3 column 5 at file offset 1204, last cell at 1852, Escape, invalid-file recovery, reduced motion at 390 px and operation with WebGL disabled.
 - [Storage capture](../docs/screenshots/model-atlas-storage.png) · [Exact cell capture](../docs/screenshots/model-atlas-exact-cell.png)
 
+## Three.js storage scene
+
+- The local checkpoint opens on a WebGL byte deck. Each solid occupies the width of its actual byte range. The floor retains the footprint while the selected mesh rises and rotates toward the camera. The same mesh returns to the deck.
+- The active face uses a texture generated from the worker's exact value tile. Raycasting translates click coordinates to a zero-based row and column. The existing text inputs and flat matrix remain available for keyboard navigation and browsers without WebGL.
+- The device pixel ratio is capped. Rendering stops between interactions, and source changes dispose GPU resources. Reduced motion skips the camera move. The opening scene and exact cell are documented in the linked browser captures.
+- Verified typecheck, unit tests, production build and Chromium with WebGL enabled and disabled. Physical-device performance and first-time viewer review are pending.
+
 ## Resume here
 
-Start with the continuous extraction from the selected byte span into the same deforming surface. Match projected anchors during the move, preserve focus on reversal, and record a mid-transition frame. Compare two compositions before committing to the camera. The CSS prototype establishes the data and interaction path. The full cinematic sequence, hardware profiling and viewer review remain pending.
+Prototype the detached row and match the animated surface to its source footprint during the full camera move. Capture the midpoint and compare it with the graphics acceptance gates. The built-in GPT-2 architecture still uses its separate prototype renderer.
