@@ -16,6 +16,14 @@ Run Microsoft’s Freehand harness against a small Python project. Watch its Bas
 
 ![A completed Freehand run showing its code diff](docs/screenshots/freehand-run.png)
 
+## [mcpfs Playground](mcpfs-playground/)
+
+Mount 1,853 MCP tools from 53 sample services as one folder with OpenAI’s mcpfs. Run the same tasks through mcpfs, a tool-search gateway, and an all-tools gateway with OpenRouter, Ollama, or an offline example, and compare their token use.
+
+![The overview compares the context each mode sends for catalogs of 1,853 to 18,530 tools](docs/screenshots/mcpfs-home.png)
+
+![Context window meters and per-request charts: the all-tools gateway fills 90% of a 200k window on every request, while mcpfs stays under 1,000 tokens](docs/screenshots/mcpfs-playground.png)
+
 ## [Model Atlas](model-atlas/)
 
 Explore GPT-2 or local SafeTensors matrices and flip individual bits in a temporary copy of a weight.
