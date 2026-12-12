@@ -257,8 +257,13 @@ async def test_cancelled_writes_leave_the_store_usable(store):
     r = await start(store)
     for spins in range(6):
         cp = await store.load("s1", r.fence)
-        t = asyncio.create_task(store.commit(Commit(
-            "s1", r.fence, "w1", cp.version, {"n": spins}, {}, lines=["{}"], runnable=True)))
+        t = asyncio.create_task(
+            store.commit(
+                Commit(
+                    "s1", r.fence, "w1", cp.version, {"n": spins}, {}, lines=["{}"], runnable=True
+                )
+            )
+        )
         for _ in range(spins):
             await asyncio.sleep(0)
         t.cancel()
@@ -271,8 +276,12 @@ async def test_cancelled_writes_leave_the_store_usable(store):
     acc = await store.accept("s1", msg("d9"), owner=None, create=None)
     assert acc.accepted
     cp = await store.load("s1", r.fence)
-    assert await store.commit(Commit("s1", r.fence, "w1", cp.version, {}, {}, lines=["{}"],
-                                     runnable=True)) is not None
+    assert (
+        await store.commit(
+            Commit("s1", r.fence, "w1", cp.version, {}, {}, lines=["{}"], runnable=True)
+        )
+        is not None
+    )
     info = await store.info("s1")
     assert [s for s, _ in await store.read_lines("s1", 0, 1000)] == list(range(info.next_line))
 
@@ -285,7 +294,8 @@ async def test_append_progress_is_fenced_and_positioned(store):
     assert await store.append_progress("s1", r.fence + 1, "w1", ["x"]) is None
     assert await store.append_progress("s1", r.fence, "w2", ["x"]) is None
     cp = await store.load("s1", r.fence)
-    res = await store.commit(Commit("s1", r.fence, "w1", cp.version, {}, {}, lines=["b"],
-                                    runnable=True))
+    res = await store.commit(
+        Commit("s1", r.fence, "w1", cp.version, {}, {}, lines=["b"], runnable=True)
+    )
     assert res is not None and res.first_line == 3
     assert [line for _, line in await store.read_lines("s1", 0, 10)] == ["a", "p1", "p2", "b"]

@@ -61,7 +61,10 @@ def test_replaces_images_with_text_and_keeps_other_parts_without_sandbox_refs() 
                     "text": "Omitted image thumb.png (image/png): rejected by the model provider.",
                     "type": "text",
                 },
-                {"text": "Omitted image file (image): rejected by the model provider.", "type": "text"},
+                {
+                    "text": "Omitted image file (image): rejected by the model provider.",
+                    "type": "text",
+                },
                 messages[0]["content"][3],
             ],
             "role": "user",
@@ -74,7 +77,7 @@ def test_replaces_images_with_text_and_keeps_other_parts_without_sandbox_refs() 
                         "value": [
                             {"text": "Screenshot taken.", "type": "text"},
                             {
-                                "text": "Omitted image file (image/png): rejected by the model provider.",
+                                "text": "Omitted image file (image/png): rejected by the model provider.",  # noqa: E501
                                 "type": "text",
                             },
                         ],

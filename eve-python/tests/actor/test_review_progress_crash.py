@@ -7,7 +7,6 @@ from eve_python.actor.actor import Actor
 from eve_python.agent.spec import Agent
 from eve_python.store.port import Delivery
 from eve_python.testing import ScriptedModel, Step
-
 from tests.actor.test_stream_contract import check_stream
 from tests.actor.test_turns import msg, settle
 
@@ -25,7 +24,9 @@ async def crash(actor, store):
             t.cancel()
         for d in list(actor.driving.values()):
             d.task.cancel()
-        await asyncio.gather(*(d.task for d in actor.driving.values()), *actor._bg, return_exceptions=True)
+        await asyncio.gather(
+            *(d.task for d in actor.driving.values()), *actor._bg, return_exceptions=True
+        )
         await store.unregister_worker(actor.worker_id)
     finally:
         store.release = real
@@ -36,9 +37,28 @@ async def dump(store, sid="s1"):
     for seq, line in await store.read_lines(sid, 0, 10_000):
         j = json.loads(line)
         if "progress" in j:
-            out.append((seq, "progress", j["progress"]["data"].get("partId"), j["progress"]["data"]["delta"][:20]))
+            out.append(
+                (
+                    seq,
+                    "progress",
+                    j["progress"]["data"].get("partId"),
+                    j["progress"]["data"]["delta"][:20],
+                )
+            )
         else:
-            out.append((seq, [(f["type"], f["data"].get("outcome"), f["data"].get("runId") or f["data"].get("partId")) for f in j["facts"]]))
+            out.append(
+                (
+                    seq,
+                    [
+                        (
+                            f["type"],
+                            f["data"].get("outcome"),
+                            f["data"].get("runId") or f["data"].get("partId"),
+                        )
+                        for f in j["facts"]
+                    ],
+                )
+            )
     return out
 
 

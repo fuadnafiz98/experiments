@@ -22,6 +22,7 @@ from eve_python.execution.model_port.call.recovery import (
     recovery_layer,
 )
 from eve_python.execution.model_port.call.retry import retry_transient_error
+from eve_python.execution.model_port.provider_tools import resolve_framework_tool_from_upstream_type
 from eve_python.harness.strip_inline_images import strip_inline_images
 from eve_python.shared.harness_definition import (
     Harness,
@@ -42,12 +43,6 @@ _EMPTY_RESPONSE_NUDGE = (
     "insufficient, use the appropriate read tools to get fresh results. "
     f"{_NO_REPEAT_NOTICE}"
 )
-
-_UPSTREAM_TOOL_TYPE_TO_FRAMEWORK_NAME: Final = {
-    "web_search_20250305": "web_search",
-    "web_search": "web_search",
-    "web_search_call.action.sources": "web_search",
-}
 
 
 def _compact_on_overflow(
@@ -84,7 +79,7 @@ def _max_output_tokens_initial(ctx: InternalHarnessCallContext) -> HarnessCallRe
     stored = None if ctx.store is None else ctx.store.get(ModelMaxOutputTokensKey)
     max_output_tokens = MISSING if stored is None else stored.get(ctx.model_id, MISSING)
     if "maxOutputTokens" not in ctx.request and max_output_tokens is not MISSING:
-        return {"maxOutputTokens": max_output_tokens}
+        return {"maxOutputTokens": max_output_tokens}  # type: ignore[return-value]
     return None
 
 
@@ -134,7 +129,7 @@ def _unsupported_tools(
     disabled = dict.fromkeys(ctx.request.get("disabledProviderTools") or ())
     previous_size = len(disabled)
     for type_ in unsupported_types:
-        name = _UPSTREAM_TOOL_TYPE_TO_FRAMEWORK_NAME.get(type_)
+        name = resolve_framework_tool_from_upstream_type(type_)
         if name is not None:
             disabled[name] = None
     if len(disabled) == previous_size:

@@ -55,8 +55,8 @@ async def test_text_turn(store, make_actor):
     assert f[:3] == ["session.started", "delivery.admitted", "turn.started"]
     assert "content.completed" in f and f[-2:] == ["turn.settled", "delivery.settled"]
     cp_lines = await store.read_lines("s1", 0, 100)
-    last = json.loads(cp_lines[-1][1])["facts"]
-    reply = [x for x in last if x["type"] == "content.completed"][0]
+    every = [x for _, line in cp_lines for x in json.loads(line).get("facts", [])]
+    reply = [x for x in every if x["type"] == "content.completed"][0]
     assert reply["data"]["value"] == "Hello there." and reply["data"]["phase"] == "reply"
 
 
@@ -114,7 +114,9 @@ async def test_approval_declined(store, make_actor):
     await actor.accept(
         "s1",
         Delivery(
-            "a1", "answers", {"answers": [{"interactionId": "interaction_0", "optionId": "deny"}]}
+            "a1",
+            "answers",
+            {"answers": [{"interactionId": await opened(store, "s1"), "optionId": "deny"}]},
         ),
     )
     await settle(store, "s1")
@@ -133,8 +135,11 @@ async def test_cancel_keeps_partial_text(store, make_actor):
     await settle(store, "s1")
     lines = [json.loads(l) for _, l in await store.read_lines("s1", 0, 100)]
     allf = [x for l in lines for x in l.get("facts", [])]
+    # eve keeps what streamed as the completed part and settles the run interrupted.
     part = next(x for x in allf if x["type"] == "content.completed")
-    assert part["data"].get("interrupted") is True and 0 < len(part["data"]["value"]) < 999
+    assert 0 < len(part["data"]["value"]) < len(" ".join(["word"] * 200))
+    run = next(x for x in allf if x["type"] == "model.settled")
+    assert run["data"]["outcome"] == "interrupted", run
     turn = next(x for x in allf if x["type"] == "turn.settled")
     assert turn["data"]["outcome"] == "cancelled"
 
@@ -163,7 +168,8 @@ async def test_steer_before_output_restarts_model(store, make_actor):
     gate.set()
     f = await settle(store, "s1")
     assert f.count("turn.started") == 1 and f.count("delivery.consumed") == 2
-    assert f.count("model.requested") == 1
+    # eve abandons the call that had not streamed yet and asks again with both messages.
+    assert f.count("model.requested") == 2
     texts = [m.text for m in model.requests[-1] if m.role == "user"]
     assert texts == ["one", "two"]
 
@@ -199,3 +205,14 @@ async def test_unknown_tool_and_bad_input_are_results(store, make_actor):
     await settle(store, "s1")
     tool_msg = model.requests[-1][-1]
     assert tool_msg.role == "tool" and all(p.is_error for p in tool_msg.parts)
+
+
+async def opened(store, sid):
+    """The id of the interaction the session opened last."""
+    lines = await store.read_lines(sid, 0, 10_000)
+    return [
+        x["data"]["interactionId"]
+        for _, l in lines
+        for x in json.loads(l).get("facts", [])
+        if x["type"] == "interaction.opened"
+    ][-1]

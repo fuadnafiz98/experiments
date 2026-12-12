@@ -87,11 +87,13 @@ async def handle_step_result(runtime: Any, store: Any, input: Any) -> Any:
             **store.session(),
             "compaction": with_prompt_measurement(
                 store.session().get("compaction") or {},
-                model_id=input.model_id,
-                prompt_messages=prompt_messages,
-                input_tokens=usage.get("inputTokens"),
-                prompt_message_count=input.durable_model_prompt_message_count,
-                request_envelope_tokens=input.request_envelope_tokens,
+                {
+                    "inputTokens": usage.get("inputTokens"),
+                    "modelId": input.model_id,
+                    "promptMessageCount": input.durable_model_prompt_message_count,
+                    "promptMessages": prompt_messages,
+                    "requestEnvelopeTokens": input.request_envelope_tokens,
+                },
             ),
         }
     )

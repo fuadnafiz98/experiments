@@ -6,7 +6,8 @@ the SQL store. docs/design/actor-runtime.md describes it in full. In short:
 - **Accept and claim** are one store call. If it claimed, this process
   drives the session in a task of its own; the HTTP route has already
   answered.
-- **Drive** loops `engine.step` until the session parks or goes idle,
+- **Drive** runs eve's core step (`execution/core/core_step.py`) slice by
+  slice (`actor/slice.py`) until the session parks or goes idle,
   then releases the lease in one statement that keeps the session runnable
   if input arrived meanwhile.
 - **Lease keeper**: one heartbeat statement per worker every `lease_s / 3`.
@@ -31,14 +32,37 @@ import json
 import logging
 import time
 import uuid
-from collections.abc import Callable, Sequence
-from typing import Any
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any, cast
 
 from eve_python import failpoints
+from eve_python.actor.slice import (
+    DEFAULT_MAX_STEPS_PER_SLICE,
+    SCHEMA_VERSION,
+    SlicePlan,
+    active_turn_id,
+    can_admit_during_active_turn,
+    harness_session,
+    history_change,
+    is_ended,
+    new_state,
+    plan_slice,
+    step_input,
+    stored_state,
+    turn_steps_after,
+)
 from eve_python.agent.spec import Agent
 from eve_python.bus.memory import MemoryBus
-from eve_python.engine.core import SCHEMA_VERSION, Engine, Input, LeaseLost, Session
-from eve_python.store.port import Commit, Delivery, NewSession, Store
+from eve_python.embed.core_agent import CoreAgent, create_core_agent
+from eve_python.execution.core.core_step import run_core_step
+from eve_python.execution.model_port.semantic_errors import register_semantic_error_rules
+from eve_python.execution.model_port.semantic_errors.rules.sandbox import SANDBOX_RULES
+from eve_python.execution.tool_port.call_executor import running_step_checkpoint
+from eve_python.harness.publication import events_of
+from eve_python.protocol.lines import lines_of
+from eve_python.shared.abort import AbortController
+from eve_python.store.port import Commit, Delivery, InboxRow, LeaseLost, NewSession, Store
+from eve_python.tools.ai_python import harness_tool_definitions
 
 log = logging.getLogger(__name__)
 
@@ -57,95 +81,137 @@ class _Driving:
     session_id: str
     fence: int
     task: asyncio.Task[None] | None = None
+    #: Set when new input or a cancel arrived for this session.
     interrupt: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
     cancel: asyncio.Event = dataclasses.field(default_factory=asyncio.Event)
     inbox_seq: int = -1
     lost: bool = False
 
 
-class _StepHost:
-    """What the engine sees of the actor for one session (`engine.core.Host`)."""
+def _merge_progress(queue: list[dict[str, Any]], record: dict[str, Any]) -> None:
+    """Append a progress record, merging it into an adjacent delta of the same part."""
+    prev = queue[-1] if queue else None
+    if (
+        prev is not None
+        and "progress" in prev
+        and record.get("type") == "content.delta"
+        and prev["progress"].get("type") == "content.delta"
+        and prev["progress"].get("scope") == record.get("scope")
+        and prev["progress"]["data"].get("partId") == record["data"].get("partId")
+        and "kind" not in record["data"]
+        and isinstance(prev["progress"]["data"].get("delta"), str)
+        and isinstance(record["data"].get("delta"), str)
+    ):
+        data = prev["progress"]["data"]
+        prev["progress"] = {
+            **prev["progress"],
+            "data": {**data, "delta": data["delta"] + record["data"]["delta"]},
+        }
+        return
+    queue.append({"progress": record})
 
-    def __init__(
-        self,
-        actor: Actor,
-        d: _Driving,
-        session: Session,
-        version: int,
-        next_line: int,
-        history_len: int,
-    ) -> None:
+
+class _SliceHost:
+    """The writes of one driven session: eve's fenced-actor ``commit`` and ``onEvent``.
+
+    Lines are kept in publication order. Commits (facts) are written with the next fenced
+    commit; progress is written within ``progress_flush_s`` through ``append_progress``,
+    unless facts are waiting, in which case it waits for them and an opening checkpoint is
+    scheduled, as eve's ``createOpeningCheckpointScheduler`` does.
+    """
+
+    def __init__(self, actor: Actor, d: _Driving, cp: Any) -> None:
         self.actor = actor
         self.d = d
-        self.session = session
-        self.version = version
-        self.lines_committed = next_line
-        self.history_len = history_len
-        self.interrupt = d.interrupt
-        self.cancel = d.cancel
+        self.version: int = cp.version
+        self.history: list[Any] = list(cp.history)
+        self.lines_committed: int = cp.next_line
+        self.queue: list[dict[str, Any]] = []
+        self.consumed: list[str] = []
+        self.stored: dict[str, Any] = dict(cp.state)
         self._lock = asyncio.Lock()
-        self._progress: list[dict[str, Any]] = []
         self._flusher: asyncio.Task[None] | None = None
+        self._opening: asyncio.Task[None] | None = None
+        self._open = False
+        #: The turn the running slice started, from its published facts.
+        self.live_turn_id: str | None = None
 
-    async def _flush_locked(self) -> None:
-        """Store buffered progress as lines; adjacent deltas of one part are
-        merged into one record. Called with the lock held."""
-        if not self._progress:
+    # -- publications ------------------------------------------------------------------------
+    def on_event(self, publication: Any, _messages: Any = None) -> None:
+        if not self._open:
             return
-        merged: list[dict[str, Any]] = []
-        for rec in self._progress:
-            prev = merged[-1] if merged else None
-            if (
-                prev is not None
-                and rec.get("type") == "content.delta"
-                and prev.get("type") == "content.delta"
-                and prev.get("scope") == rec.get("scope")
-                and prev["data"]["partId"] == rec["data"]["partId"]
-                and "kind" not in rec["data"]
-            ):
-                delta = prev["data"]["delta"] + rec["data"]["delta"]
-                prev["data"] = {**prev["data"], "delta": delta}
-            else:
-                merged.append({**rec, "data": dict(rec["data"])})
-        self._progress.clear()
-        if self.d.lost:
-            raise LeaseLost(self.d.session_id)
-        lines = [json.dumps({"progress": r}, separators=(",", ":")) for r in merged]
-        base = await self.actor.store.append_progress(
-            self.d.session_id, self.d.fence, self.actor.worker_id, lines
-        )
-        if base is None:
-            self.d.lost = True
-            raise LeaseLost(self.d.session_id)
-        self.lines_committed += len(lines)
+        if isinstance(publication, list):
+            at = _now_iso()
+            for line in cast(list[dict[str, Any]], lines_of(events_of(publication), at)):
+                if "facts" in line:
+                    for fact in line["facts"]:
+                        if fact.get("type") == "turn.started":
+                            self.live_turn_id = fact["data"].get("turnId")
+                    self.queue.append({"at": line["at"], "facts": list(line["facts"])})
+                else:
+                    _merge_progress(self.queue, line["progress"])
+            return
+        record = dict(publication)
+        self.actor.bus.publish(self.d.session_id, {"progress": record})
+        _merge_progress(self.queue, record)
+        if any("facts" in entry for entry in self.queue) or self._lock.locked():
+            opener = running_step_checkpoint()
+            if opener is not None and self._opening is None:
+                self._opening = asyncio.get_running_loop().create_task(self._open_soon(opener))
+            return
+        if self._flusher is None:
+            self._flusher = asyncio.get_running_loop().create_task(self._flush_later())
+
+    async def _open_soon(self, opener: Any) -> None:
+        try:
+            await asyncio.sleep(0)
+            if self._open and any("progress" in entry for entry in self.queue):
+                await opener()
+        except LeaseLost:
+            pass
+        except Exception:
+            log.warning("an opening checkpoint failed for %s", self.d.session_id, exc_info=True)
+        finally:
+            self._opening = None
 
     async def _flush_later(self) -> None:
         await asyncio.sleep(self.actor.progress_flush_s)
         async with self._lock:
             if self._flusher is asyncio.current_task():
                 self._flusher = None
-            with contextlib.suppress(LeaseLost):
-                await self._flush_locked()
+            if not self.queue or any("facts" in entry for entry in self.queue):
+                return
+            lines = [_encode(entry) for entry in self.queue]
+            self.queue.clear()
+            if self.d.lost:
+                return
+            base = await self.actor.store.append_progress(
+                self.d.session_id, self.d.fence, self.actor.worker_id, lines
+            )
+            if base is None:
+                self.d.lost = True
+                return
+            self.lines_committed += len(lines)
 
-    async def close(self) -> None:
-        flusher, self._flusher = self._flusher, None
-        if flusher is not None:
-            flusher.cancel()
-            await asyncio.gather(flusher, return_exceptions=True)
-        self._progress.clear()
-
+    # -- commits -----------------------------------------------------------------------------
     async def commit(
         self,
-        lines: Sequence[Sequence[dict[str, Any]]],
+        snapshot: Mapping[str, Any],
         *,
-        history_append: Sequence[dict[str, Any]] = (),
-        consumed: Sequence[str] = (),
-        taken: Sequence[str] = (),
+        turn_steps: Mapping[str, Any] | None,
+        runnable: bool,
+        wake_at_ms: int | None = None,
     ) -> None:
-        # One committer per session: concurrent tool results queue here.
         async with self._lock:
-            await self._flush_locked()
-            encoded = [encode_line(f) for f in lines if f]
+            if self.d.lost:
+                raise LeaseLost(self.d.session_id)
+            session = snapshot["session"]
+            ended = is_ended(session)
+            entries, self.queue = self.queue, []
+            encoded = [_encode(entry) for entry in entries]
+            append, new_epoch = history_change(self.history, session["history"])
+            state = stored_state(session, turn_steps=turn_steps, runnable=runnable and not ended)
+            consumed, self.consumed = self.consumed, []
             failpoints.hit("commit.before")
             res = await self.actor.store.commit(
                 Commit(
@@ -153,15 +219,18 @@ class _StepHost:
                     fence=self.d.fence,
                     owner=self.actor.worker_id,
                     version=self.version,
-                    state=self.session.state,
-                    context={},
+                    state=state,
+                    context=dict(snapshot.get("serializedContext") or {}),
                     lines=encoded,
-                    history_append=list(history_append),
-                    history_len=self.history_len + len(history_append),
-                    consumed=list(consumed),
-                    taken=list(taken),
-                    runnable=True,
+                    history_append=append,
+                    history_len=len(self.history) + len(append),
+                    history_new_epoch=new_epoch,
+                    consumed=consumed,
+                    runnable=runnable and not ended,
+                    wake_at_ms=None if ended else wake_at_ms,
                     keep_lease=True,
+                    ended=ended,
+                    lines_closed=ended,
                     commit_id=uuid.uuid4().hex,
                 )
             )
@@ -171,17 +240,23 @@ class _StepHost:
             failpoints.hit("commit.after")
             self.version = res.version
             self.lines_committed += len(encoded)
-            self.history_len += len(history_append)
-            self.session.history.extend(history_append)
+            self.history = list(session["history"])
+            self.stored = state
 
-    def progress(self, record: dict[str, Any]) -> None:
-        """Buffer a progress record; it is stored within `progress_flush_s`,
-        or before the next commit, whichever comes first."""
-        rec = record.get("progress", record)
-        self._progress.append(rec)
-        self.actor.bus.publish(self.d.session_id, record)
-        if self._flusher is None:
-            self._flusher = asyncio.get_running_loop().create_task(self._flush_later())
+    async def close(self) -> None:
+        self._open = False
+        for task in (self._flusher, self._opening):
+            if task is not None and task is not asyncio.current_task():
+                task.cancel()
+        await asyncio.gather(
+            *(t for t in (self._flusher, self._opening) if t is not None),
+            return_exceptions=True,
+        )
+        self._flusher = self._opening = None
+
+
+def _encode(entry: Mapping[str, Any]) -> str:
+    return json.dumps(entry, separators=(",", ":"))
 
 
 class Actor:
@@ -197,10 +272,11 @@ class Actor:
         build: str = "dev",
         retry_s: float = 5.0,
         progress_flush_s: float = 0.03,
+        max_steps_per_slice: int = DEFAULT_MAX_STEPS_PER_SLICE,
     ) -> None:
         self.store = store
         self.agents = {agents.name: agents} if isinstance(agents, Agent) else dict(agents)
-        self.engines = {name: Engine(a) for name, a in self.agents.items()}
+        self.cores = {name: core_agent_of(a) for name, a in self.agents.items()}
         self.bus = bus or MemoryBus()
         self.worker_id = worker_id or f"w_{uuid.uuid4().hex[:10]}"
         self.capacity = capacity
@@ -211,6 +287,8 @@ class Actor:
         self._failures: dict[str, int] = {}
         #: How long token progress may wait before it is stored as a line.
         self.progress_flush_s = progress_flush_s
+        #: Model steps one core slice may run before it commits (eve's ``maxStepsPerSlice``).
+        self.max_steps_per_slice = max_steps_per_slice
         self.driving: dict[str, _Driving] = {}
         self._bg: list[asyncio.Task[None]] = []
         self._stopping = False
@@ -219,6 +297,7 @@ class Actor:
 
     # -- lifecycle ------------------------------------------------------------------
     async def start(self) -> None:
+        _register_host_rules()
         await self.store.register_worker(self.worker_id, build=self.build, capacity=self.capacity)
         self._bg = [
             asyncio.create_task(self._lease_keeper(), name="eve-lease-keeper"),
@@ -246,7 +325,7 @@ class Actor:
     ) -> dict[str, Any]:
         name = agent or next(iter(self.agents))
         new = (
-            NewSession(agent=name, state=Session.new_state(), schema_version=SCHEMA_VERSION)
+            NewSession(agent=name, state=new_state(session_id), schema_version=SCHEMA_VERSION)
             if create
             else None
         )
@@ -272,7 +351,7 @@ class Actor:
         name = agent or next(iter(self.agents))
         return await self.store.create(
             session_id,
-            NewSession(agent=name, state=Session.new_state(), schema_version=SCHEMA_VERSION),
+            NewSession(agent=name, state=new_state(session_id), schema_version=SCHEMA_VERSION),
         )
 
     # -- driving ------------------------------------------------------------------------
@@ -331,51 +410,121 @@ class Actor:
                 self.on_idle(d.session_id)
 
     async def _drive_once(self, d: _Driving) -> bool:
-        """Drive until the session parks or goes idle. True if it must be claimed again."""
+        """Run core slices until the session parks or goes idle. True if it must be claimed
+        again (input arrived while it was being released)."""
         cp = await self.store.load(d.session_id, d.fence)
         if cp is None:
             raise LeaseLost(d.session_id)
-        engine = self.engines[cp.agent]
-        session = Session(d.session_id, cp.state, cp.history)
-        host = _StepHost(self, d, session, cp.version, cp.next_line, len(cp.history))
-        if cp.cancel_requested:
-            d.cancel.set()
+        core = self.cores[cp.agent]
+        spec = self.agents[cp.agent]
+        host = _SliceHost(self, d, cp)
+        session: dict[str, Any] = harness_session(d.session_id, cp.state, cp.history)
+        context: dict[str, Any] | None = cp.context or None
         try:
             while True:
                 d.interrupt.clear()
                 seq, rows = await self.store.pending_inbox(d.session_id)
                 d.inbox_seq = seq
-                inputs = [
-                    Input(
-                        r.delivery_id,
-                        r.kind,
-                        r.payload,
-                        r.turn_policy,
-                        admitted=_admitted(session.state, r.delivery_id),
+                plan = plan_slice(session, host.stored, rows, max_steps_per_turn=spec.max_steps)
+                host.consumed = list(plan.consumed)
+                host.live_turn_id = None
+                abort, steering = AbortController(), AbortController()
+                watcher = asyncio.create_task(
+                    self._watch(
+                        d, host, session, plan, {r.delivery_id for r in rows}, abort, steering
                     )
-                    for r in rows
+                )
+                turn_steps = host.stored.get("turnSteps")
+
+                async def checkpoint(snapshot: Mapping[str, Any], steps: Any = turn_steps) -> None:
+                    await host.commit(snapshot, turn_steps=steps, runnable=True)
+
+                host._open = True
+                try:
+                    result = await run_core_step(
+                        abort_signal=abort.signal,
+                        agent=core.agent,
+                        capabilities={"requestInput": True},
+                        checkpoint=checkpoint,
+                        control=plan.control,
+                        input=None if plan.taken is None else cast(Any, step_input(plan.taken)),
+                        max_steps=self.max_steps_per_slice,
+                        on_event=host.on_event,
+                        resolve_model=core.resolve_model,
+                        serialized_context=context,
+                        session=session,  # type: ignore[arg-type]
+                        steering_signal=steering.signal,
+                        stop=plan.stop,
+                        tools=core.tools,
+                    )
+                finally:
+                    host._open = False
+                    watcher.cancel()
+                    await asyncio.gather(watcher, return_exceptions=True)
+                if d.lost:
+                    raise LeaseLost(d.session_id)
+                session = dict(result["session"])
+                context = dict(result["serializedContext"] or {})
+                outcome = result["outcome"]
+                wakes = [
+                    w
+                    for w in (outcome.get("wakeAt"), result.get("idleWakeAt"))
+                    if isinstance(w, int | float)
                 ]
-                # The cancel flag only says "look at the inbox": it is set while a
-                # cancel row is pending and cleared once the inbox shows none.
-                if any(i.kind == "cancel" and not i.admitted for i in inputs):
-                    d.cancel.set()
-                else:
-                    d.cancel.clear()
-                outcome = await engine.step(session, inputs, host)
-                if any(i.kind == "cancel" for i in inputs):
-                    # Every commit writes cancel_requested = false; the cancel row is now consumed.
-                    d.cancel.clear()
-                if outcome == "continue":
+                wake_at = int(min(wakes)) if wakes else None
+                runnable = outcome["kind"] == "continue"
+                await host.commit(
+                    result,
+                    turn_steps=turn_steps_after(plan, session, result["stepsRun"]),
+                    runnable=runnable,
+                    wake_at_ms=wake_at,
+                )
+                if runnable or (not is_ended(session) and _has_deliverable(session, rows, plan)):
                     continue
-                if outcome in ("park", "idle", "ended"):
-                    still = await self.store.release(
-                        d.session_id, d.fence, self.worker_id, seen_inbox_seq=seq
-                    )
-                    if still is None:
-                        raise LeaseLost(d.session_id)
-                    return bool(still)
+                still = await self.store.release(
+                    d.session_id, d.fence, self.worker_id, seen_inbox_seq=seq, wake_at_ms=wake_at
+                )
+                if still is None:
+                    raise LeaseLost(d.session_id)
+                return bool(still)
         finally:
             await host.close()
+
+    async def _watch(
+        self,
+        d: _Driving,
+        host: _SliceHost,
+        session: Mapping[str, Any],
+        plan: SlicePlan,
+        known: set[str],
+        abort: AbortController,
+        steering: AbortController,
+    ) -> None:
+        """Stop the running slice for input that arrives while it runs.
+
+        A cancel for the active turn aborts the slice (the turn settles cancelled); input the
+        active turn can admit, or a control, steers it: the slice ends at its next boundary
+        and the next slice takes the input (eve's ``local.slice`` and ``local.steering``).
+        """
+        while True:
+            await d.interrupt.wait()
+            d.interrupt.clear()
+            if d.lost:
+                abort.abort(LeaseLost(d.session_id))
+                return
+            _, rows = await self.store.pending_inbox(d.session_id)
+            fresh = [r for r in rows if r.delivery_id not in known]
+            known.update(r.delivery_id for r in fresh)
+            turn_id = plan.turn_id or host.live_turn_id
+            if any(
+                r.kind == "cancel" and r.payload.get("turnId") in (None, turn_id) for r in fresh
+            ):
+                abort.abort()
+                return
+            if any(r.kind == "control" for r in fresh) or (
+                turn_id is not None and any(can_admit_during_active_turn(session, r) for r in fresh)
+            ):
+                steering.abort()
 
     # -- background loops ------------------------------------------------------------------
     async def _lease_keeper(self) -> None:
@@ -431,11 +580,42 @@ class Actor:
                     log.exception("claim on wake failed")
 
 
-def _admitted(state: dict[str, Any], delivery_id: str) -> bool:
-    if any(q["id"] == delivery_id for q in state.get("queue", [])):
+def _has_deliverable(session: Mapping[str, Any], rows: Sequence[InboxRow], plan: SlicePlan) -> bool:
+    """``computeCommitTransition``'s ``hasDeliverablePending`` over rows this slice left."""
+    rest = [r for r in rows if r.delivery_id not in plan.consumed]
+    if any(r.kind in ("cancel", "control") for r in rest):
         return True
-    turn = state.get("turn")
-    return bool(turn and delivery_id in turn.get("deliveries", []))
+    if active_turn_id(session) is None:
+        return any(r.kind in ("message", "answers") for r in rest)
+    return any(can_admit_during_active_turn(session, r) for r in rest)
 
 
-__all__ = ["Actor", "encode_line"]
+_host_rules_registered = False
+
+
+def _register_host_rules() -> None:
+    """The semantic error rules of this host (eve's ``register-eve-host``). eve-python uses no
+    AI Gateway or Vercel Workflow, so only the sandbox rules apply."""
+    global _host_rules_registered
+    if not _host_rules_registered:
+        register_semantic_error_rules(SANDBOX_RULES)
+        _host_rules_registered = True
+
+
+def core_agent_of(agent: Agent) -> CoreAgent:
+    """The core agent (eve's ``createCoreAgent``) for an authored agent."""
+
+    async def resolve_model(_reference: Mapping[str, Any]) -> Any:
+        return agent.resolve_model()
+
+    return create_core_agent(
+        model=agent.model_id or "model",
+        resolve_model=resolve_model,
+        id=agent.name,
+        name=agent.name,
+        instructions=agent.instructions or None,
+        tools=harness_tool_definitions(agent.tools, idempotent=agent.idempotent),
+    )
+
+
+__all__ = ["Actor", "core_agent_of", "encode_line"]

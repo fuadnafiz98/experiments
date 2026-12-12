@@ -45,7 +45,9 @@ def eve_host_rules() -> Iterator[None]:
 
 
 class _Error(Exception):
-    def __init__(self, message: str, *, cause: Any = None, name: str = "Error", **fields: Any) -> None:
+    def __init__(
+        self, message: str, *, cause: Any = None, name: str = "Error", **fields: Any
+    ) -> None:
         super().__init__(message)
         self.message = message
         self.name = name
@@ -91,7 +93,9 @@ def type_validation_error(*, cause: Any, value: Any) -> _Error:
 
 
 def stream_provider_error(*, message: str, code: str | None = None) -> _Error:
-    return _Error(message, name="AI_StreamProviderError", **({} if code is None else {"code": code}))
+    return _Error(
+        message, name="AI_StreamProviderError", **({} if code is None else {"code": code})
+    )
 
 
 cyber_policy_body = {
@@ -176,7 +180,8 @@ def gateway_routed_error(
     message = (
         upstream_message
         if upstream_message is not None
-        else "The encrypted content for item rs_1 could not be verified (invalid_encrypted_content)."
+        else "The encrypted content for item rs_1 could not be verified "
+        "(invalid_encrypted_content)."
     )
     type = upstream_type or "invalid_request_error"
     attempts = (
@@ -441,7 +446,9 @@ def test_returns_retry_for_an_ai_gateway_stream_the_provider_ended_before_its_fi
         == "retry"
     )
     assert (
-        classify_model_call_error(normalize_model_stream_error(stream_provider_error(message=message)))
+        classify_model_call_error(
+            normalize_model_stream_error(stream_provider_error(message=message))
+        )
         == "retry"
     )
 
@@ -502,7 +509,8 @@ def test_returns_recoverable_for_the_ai_gateway_plan_error(message: str) -> None
 
 def test_keeps_a_policy_refusal_terminal_and_reports_ai_gateways_message() -> None:
     upstream_message = (
-        "Your team (acme-test) has restricted access to this provider. Providers considered: mistral"
+        "Your team (acme-test) has restricted access to this provider. "
+        "Providers considered: mistral"
     )
     err = gateway_model_call_error(
         gateway_type="internal_server_error",
@@ -676,20 +684,26 @@ def test_treats_known_network_failures_as_retry_worthy_by_structural_signals_onl
     assert classify_model_call_error(econnreset) == "retry"
     assert classify_model_call_error(_Error("fetch failed")) == "retry"
     for code in ("UND_ERR_BODY_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT"):
-        timeout = _Error("request aborted", name="TypeError", cause=_Error("undici timeout", code=code))
+        timeout = _Error(
+            "request aborted", name="TypeError", cause=_Error("undici timeout", code=code)
+        )
         assert classify_model_call_error(timeout) == "retry"
     assert classify_model_call_error(_Error("terminated", name="TypeError")) == "retry"
     assert classify_model_call_error(_Error("network configuration invalid")) == "recoverable"
     assert classify_model_call_error(_Error("provider terminated the request")) == "recoverable"
 
 
-def test_falls_back_to_recoverable_for_unknown_errors_so_the_session_parks_instead_of_dying() -> None:
+def test_falls_back_to_recoverable_for_unknown_errors_so_the_session_parks_instead_of_dying() -> (
+    None
+):
     assert classify_model_call_error(_Error("mystery")) == "recoverable"
     assert classify_model_call_error("weird string throw") == "recoverable"
     assert classify_model_call_error(None) == "recoverable"
 
 
-def test_retries_a_transient_byok_failure_masked_by_ai_gateways_system_credential_400_retry() -> None:
+def test_retries_a_transient_byok_failure_masked_by_ai_gateways_system_credential_400_retry() -> (
+    None
+):
     for status_code in (408, 409, 429, 503):
         err = gateway_routed_error(
             provider_attempts=[
@@ -710,7 +724,9 @@ def test_retries_a_transient_byok_failure_masked_by_ai_gateways_system_credentia
         assert classify_model_call_error(err) == "retry"
 
 
-def test_retries_a_masked_byok_attempt_with_no_http_status_when_routing_is_only_in_the_body() -> None:
+def test_retries_a_masked_byok_attempt_with_no_http_status_when_routing_is_only_in_the_body() -> (
+    None
+):
     err = gateway_routed_error(
         omit_data=True,
         provider_attempts=[
@@ -845,7 +861,9 @@ def test_uses_nested_openai_error_code_messages_when_the_top_level_api_message_i
 
 def test_uses_the_direct_api_error_message_when_there_is_no_response_body() -> None:
     summary = extract_upstream_rejection_message(
-        direct_api_call_error(message="No endpoints found for anthropic/test-model", status_code=404)
+        direct_api_call_error(
+            message="No endpoints found for anthropic/test-model", status_code=404
+        )
     )
     assert summary == {
         "name": "Model provider API error",
@@ -863,7 +881,8 @@ def test_falls_back_to_http_status_and_response_body_for_direct_generic_api_call
     )
     assert summary == {
         "name": "Model provider API error",
-        "message": f"Model provider API request failed (HTTP 400, invalid_request_error): {response_body}",
+        "message": "Model provider API request failed (HTTP 400, invalid_request_error): "
+        f"{response_body}",
     }
 
 
@@ -891,7 +910,9 @@ def test_keeps_the_generic_framing_for_transient_upstream_failures() -> None:
     assert summary is None
 
 
-def test_names_a_masked_byok_failure_by_the_byok_attempt_even_when_the_retry_looks_like_a_rate_limit() -> None:
+def test_names_a_masked_byok_failure_by_the_byok_attempt_even_when_the_retry_looks_like_a_rat() -> (
+    None
+):
     err = gateway_routed_error(
         gateway_name="GatewayRateLimitError",
         gateway_type="rate_limit_exceeded",
@@ -984,7 +1005,10 @@ def test_preserves_refused_turn_cleanup_on_masked_byok_policy_refusals() -> None
     )
     match_object(
         describe_model_call_error(blank_byok_error),
-        {"message": "AI Gateway rate-limited the request.", "summary": {"id": "gateway-rate-limited"}},
+        {
+            "message": "AI Gateway rate-limited the request.",
+            "summary": {"id": "gateway-rate-limited"},
+        },
     )
 
 
@@ -996,7 +1020,9 @@ def test_returns_the_upstream_tool_type_from_a_bedrock_fallback_rejection() -> N
     assert extract_unsupported_provider_tool_types(error) == ["web_search_20250305"]
 
 
-def test_returns_the_upstream_tool_type_from_bedrocks_raw_rejection_when_every_host_failed() -> None:
+def test_returns_the_upstream_tool_type_from_bedrocks_raw_rejection_when_every_host_failed() -> (
+    None
+):
     upstream = _Error(
         "Bad Request",
         data={
@@ -1119,7 +1145,9 @@ def test_returns_only_the_rejected_value_not_the_supported_values_listed_after_i
     assert extract_unsupported_provider_tool_types(upstream) == ["file_search_call.results"]
 
 
-def test_returns_openais_web_search_type_when_ai_gateway_routed_it_to_a_host_without_web_search() -> None:
+def test_returns_openais_web_search_type_when_ai_gateway_routed_it_to_a_host_without_web_sear() -> (
+    None
+):
     body = {
         "error": {
             "message": "web search is not supported for this request",
@@ -1219,12 +1247,16 @@ IMAGE_REJECTIONS = [
 ]
 
 
-@pytest.mark.parametrize(("title", "message"), IMAGE_REJECTIONS, ids=[c[0] for c in IMAGE_REJECTIONS])
+@pytest.mark.parametrize(
+    ("title", "message"), IMAGE_REJECTIONS, ids=[c[0] for c in IMAGE_REJECTIONS]
+)
 def test_recognizes_a_recoverable_image_rejection(title: str, message: str) -> None:
     response_body = json.dumps(
         {"error": {"message": message, "type": "invalid_request_error"}, "type": "error"}
     )
-    error = direct_api_call_error(message="Bad Request", response_body=response_body, status_code=400)
+    error = direct_api_call_error(
+        message="Bad Request", response_body=response_body, status_code=400
+    )
     assert is_image_rejection_error(error) is True
     assert classify_model_call_error(error) == "recoverable"
 

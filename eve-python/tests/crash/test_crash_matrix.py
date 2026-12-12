@@ -134,12 +134,19 @@ async def test_T2_killed_while_tool_runs(crash_store, tmp_path):
     f = await wait_settled(store)
     await actor.stop()
     settled = [x for x in f if x["type"] == "call.settled"]
-    assert len(settled) == 1 and settled[0]["data"]["error"]["code"] == "outcome-unknown"
+    # eve settles a call whose outcome a crash made unknown as interrupted, and tells the model.
+    assert len(settled) == 1 and settled[0]["data"]["outcome"] == "interrupted"
     assert count(tmp_path / "c", "charge") == 0  # killed before the body; never re-run
-    tool_msg = model.requests[-1][-1]
-    assert tool_msg.role == "tool" and tool_msg.parts[0].is_error
+    note = model.requests[-1][-1]
+    assert note.role == "user" and "interrupted your previous attempt" in note.text
+    assert "charge" in note.text
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="idempotent tools are settled interrupted like eve; running them again on recovery "
+    "is plan v4 decision 4, not ported yet (docs/review/phase1-review.md)",
+)
 async def test_T2_idempotent_tool_runs_again(crash_store, tmp_path):
     store = crash_store
     run_worker(store, "tool.after", "T2-idempotent", tmp_path / "c")
@@ -198,6 +205,6 @@ async def test_T6_zombie_tool_result_is_discarded(store):
     zombie._bg = []
     await zombie.stop()
     settled = [x for x in await all_facts(store) if x["type"] == "call.settled"]
-    assert len(settled) == 1 and settled[0]["data"]["error"]["code"] == "outcome-unknown"
+    assert len(settled) == 1 and settled[0]["data"]["outcome"] == "interrupted"
     assert len(ran) == 1
     assert [x["type"] for x in f].count("turn.settled") == 1

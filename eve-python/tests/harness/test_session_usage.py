@@ -50,7 +50,10 @@ def test_attributes_own_models_and_summaries_to_the_turn_but_not_delegated_spend
             "type": "turn.started",
         },
         {"data": {"owner": {"turnId": "t_1"}, "runId": "r_1"}, "type": "model.requested"},
-        {"data": {"kind": "model", "owner": {"runId": "r_1"}, "usage": usage(10)}, "type": "usage.recorded"},
+        {
+            "data": {"kind": "model", "owner": {"runId": "r_1"}, "usage": usage(10)},
+            "type": "usage.recorded",
+        },
         {
             "data": {
                 "callId": "c_1",
@@ -59,10 +62,19 @@ def test_attributes_own_models_and_summaries_to_the_turn_but_not_delegated_spend
             },
             "type": "call.requested",
         },
-        {"data": {"kind": "model", "owner": {"callId": "c_1"}, "usage": usage(500)}, "type": "usage.recorded"},
-        {"data": {"changeId": "x_1", "kind": "compaction", "turnId": "t_1"}, "type": "context.started"},
+        {
+            "data": {"kind": "model", "owner": {"callId": "c_1"}, "usage": usage(500)},
+            "type": "usage.recorded",
+        },
+        {
+            "data": {"changeId": "x_1", "kind": "compaction", "turnId": "t_1"},
+            "type": "context.started",
+        },
         {"data": {"owner": {"changeId": "x_1"}, "runId": "r_2"}, "type": "model.requested"},
-        {"data": {"kind": "model", "owner": {"runId": "r_2"}, "usage": usage(5)}, "type": "usage.recorded"},
+        {
+            "data": {"kind": "model", "owner": {"runId": "r_2"}, "usage": usage(5)},
+            "type": "usage.recorded",
+        },
     ]
     fold_line(view, {"at": "2026-01-01T00:00:00.000Z", "facts": facts}, 0)
     result = turn_usage(view, "t_1")
@@ -70,14 +82,19 @@ def test_attributes_own_models_and_summaries_to_the_turn_but_not_delegated_spend
     assert view["usage"]["total"]["inputTokens"] == 515
 
 
-def test_retains_its_anchor_after_pruning_and_neither_replay_nor_a_childs_acceptance_renews_it() -> None:
+def test_retains_its_anchor_after_pruning_and_neither_replay_nor_a_childs_acceptance_renews_i() -> (
+    None
+):
     session = accept_session_budget(with_session_usage(make_session(), spent(35)))
     projection = stored_projection(copy.deepcopy(session["state"]))
     anchor = projection["usageWindow"]
     assert anchor is not None
     interaction_id = anchor["interactionId"]
     facts: list[Any] = [
-        {"type": "interaction.settled", "data": {"interactionId": interaction_id, "outcome": "accepted"}},
+        {
+            "type": "interaction.settled",
+            "data": {"interactionId": interaction_id, "outcome": "accepted"},
+        },
         {
             "type": "interaction.opened",
             "data": {
@@ -87,13 +104,21 @@ def test_retains_its_anchor_after_pruning_and_neither_replay_nor_a_childs_accept
                 "request": {"kind": "budget", "prompt": "Continue?"},
             },
         },
-        {"type": "interaction.settled", "data": {"interactionId": "child-budget", "outcome": "accepted"}},
+        {
+            "type": "interaction.settled",
+            "data": {"interactionId": "child-budget", "outcome": "accepted"},
+        },
     ]
-    projection = advance(projection, {"at": "later", "facts": facts}, projection["view"]["position"], facts)
+    projection = advance(
+        projection, {"at": "later", "facts": facts}, projection["view"]["position"], facts
+    )
     assert interaction_id not in projection["view"]["interactions"]
     assert projection["usageWindow"] == anchor
     match_object(projection["usageWindow"], {"index": 1, "start": spent(35)})
-    accepted = {"type": "interaction.settled", "data": {"interactionId": "own", "outcome": "accepted"}}
+    accepted = {
+        "type": "interaction.settled",
+        "data": {"interactionId": "own", "outcome": "accepted"},
+    }
     own: list[Any] = [
         {
             "type": "interaction.opened",
@@ -133,7 +158,9 @@ def test_starts_distinct_cost_only_windows_even_when_token_counts_never_change()
     reset = accept_session_budget(session)
     later = with_session_usage(reset, {"costUsd": 0.5})
     match_object(
-        usage_since(session_usage(later), stored_projection(later["state"])["usageWindow"]["start"]),
+        usage_since(
+            session_usage(later), stored_projection(later["state"])["usageWindow"]["start"]
+        ),
         {"inputTokens": 0, "costUsd": 0.25},
     )
     second = accept_session_budget(later)

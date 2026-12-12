@@ -34,7 +34,7 @@ def create_session() -> dict[str, Any]:
     }
 
 
-async def test_sends_the_trace_conversation_id_to_gateway_without_changing_direct_provider_options() -> (
+async def test_sends_the_trace_conversation_id_to_gateway_without_changing_direct_provider_op() -> (
     None
 ):
     session = {**create_session(), "rootSessionId": "root-session"}
@@ -114,7 +114,7 @@ def test_gives_a_gateway_anthropic_model_a_1_hour_cache_on_every_breakpoint() ->
     ]
 
 
-def test_removes_an_authored_automatic_caching_option_from_a_gateway_model_with_a_1_hour_cache() -> (
+def test_removes_an_authored_automatic_caching_option_from_a_gateway_model_with_a_1_hour_cach() -> (
     None
 ):
     prepared = prepare_step_request(

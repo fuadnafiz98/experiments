@@ -656,6 +656,9 @@ async def _next_event(
         done, _ = await asyncio.wait(
             waiters, timeout=timeout_s, return_when=asyncio.FIRST_COMPLETED
         )
+    except BaseException:
+        next_task.cancel()
+        raise
     finally:
         if remove is not None:
             remove()

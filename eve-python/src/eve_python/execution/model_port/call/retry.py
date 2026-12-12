@@ -141,8 +141,8 @@ async def retry_transient_error(
 ) -> bool:
     decision = decide(
         _retry_law,
-        [*_BUILT_IN, *(policies or [])],
-        {"attempt": attempt, "error": error},  # type: ignore[list-item]
+        [*_BUILT_IN, *(policies or [])],  # type: ignore[list-item]
+        {"attempt": attempt, "error": error},
     )
     if not decision["retry"]:
         return False

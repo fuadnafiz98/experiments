@@ -94,7 +94,8 @@ def test_recognizes_the_exceed_context_limit_wording() -> None:
         400,
         {
             "error": {
-                "message": "input length and `max_tokens` exceed context limit: 188240 + 21333 > 200000",
+                "message": "input length and `max_tokens` exceed context limit: "
+                "188240 + 21333 > 200000",
                 "type": "invalid_request_error",
             }
         },

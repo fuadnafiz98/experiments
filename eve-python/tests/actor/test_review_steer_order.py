@@ -6,7 +6,6 @@ import ai
 
 from eve_python.agent.spec import Agent
 from eve_python.testing import Call, ScriptedModel, Step
-
 from tests.actor.test_turns import msg, settle
 
 

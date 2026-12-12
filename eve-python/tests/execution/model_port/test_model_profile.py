@@ -160,7 +160,8 @@ CASES: list[tuple[str, Any, ModelProfile, Any]] = [
         {"anthropic": {"ttl": "1h"}},
     ),
     (
-        "a Gateway Anthropic model with the default 5-minute cache, which stays on automatic caching",
+        "a Gateway Anthropic model with the default 5-minute cache, "
+        "which stays on automatic caching",
         "anthropic/test-model",
         replace(direct, gateway=True, provider="anthropic", rejects_assistant_final_prompt=True),
         {"anthropic": {}},

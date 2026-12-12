@@ -67,14 +67,16 @@ def get_input_token_count(
 
 
 def with_prompt_measurement(
-    config: Mapping[str, Any],
-    *,
-    model_id: str,
-    prompt_messages: Sequence[Mapping[str, Any]] | None = None,
-    input_tokens: float | None = None,
-    prompt_message_count: int | None = None,
-    request_envelope_tokens: int | None = None,
+    config: Mapping[str, Any], measurement: Mapping[str, Any]
 ) -> dict[str, Any]:
+    """``measurement`` is eve's ``PromptMeasurement``: ``modelId`` and, when the provider
+    reported them, ``inputTokens``, ``promptMessageCount``, ``promptMessages`` and
+    ``requestEnvelopeTokens``."""
+    model_id: str = measurement["modelId"]
+    prompt_messages: Sequence[Mapping[str, Any]] | None = measurement.get("promptMessages")
+    input_tokens: float | None = measurement.get("inputTokens")
+    prompt_message_count: int | None = measurement.get("promptMessageCount")
+    request_envelope_tokens: int | None = measurement.get("requestEnvelopeTokens")
     stripped = dict(without_prompt_measurement(config))
     recent_rewrite = stripped.pop("recentRewrite", None)
     stripped.pop("requestEnvelopeTokens", None)
@@ -92,12 +94,12 @@ def with_prompt_measurement(
         if prompt_messages is None
         else estimate_tokens(list(prompt_messages)) + (request_envelope_tokens or 0)
     )
-    measurement: dict[str, Any] = {
+    stored: dict[str, Any] = {
         "inputTokens": input_tokens,
         "promptMessageCount": prompt_message_count,
     }
     if request_envelope_tokens is not None:
-        measurement["requestEnvelopeTokens"] = request_envelope_tokens
+        stored["requestEnvelopeTokens"] = request_envelope_tokens
     return {
         **next,
         **(
@@ -117,7 +119,7 @@ def with_prompt_measurement(
             if request_envelope_tokens is not None
             else {}
         ),
-        "measurementsByModel": {**(measurements_by_model or {}), model_id: measurement},
+        "measurementsByModel": {**(measurements_by_model or {}), model_id: stored},
     }
 
 

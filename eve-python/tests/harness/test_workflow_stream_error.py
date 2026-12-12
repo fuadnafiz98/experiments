@@ -13,7 +13,7 @@ class _Error(Exception):
 
 def test_parses_status_url_and_vercel_headers_from_the_timeout_signature() -> None:
     error = _Error(
-        "Stream write failed: HTTP 504 (PUT https://vercel-workflow.com/api/v2/runs/wrun_x/stream/strm_x_user; "
+        "Stream write failed: HTTP 504 (PUT https://vercel-workflow.com/api/v2/runs/wrun_x/stream/strm_x_user; "  # noqa: E501
         "x-vercel-id=iad1:iad1::jgpkw-1780499981373-7a2add4f423f; "
         "x-vercel-error=FUNCTION_INVOCATION_TIMEOUT): An error occurred with your deployment"
     )
@@ -40,9 +40,10 @@ def test_parses_through_a_wrapped_cause_chain() -> None:
 
 
 def test_returns_operation_only_when_no_request_context_is_present() -> None:
-    assert extract_workflow_stream_write_error_details(
-        _Error("Stream write failed: HTTP 503")
-    ) == {"operation": "write", "statusCode": 503}
+    assert extract_workflow_stream_write_error_details(_Error("Stream write failed: HTTP 503")) == {
+        "operation": "write",
+        "statusCode": 503,
+    }
 
 
 def test_returns_null_for_genuine_model_call_errors() -> None:
@@ -52,7 +53,9 @@ def test_returns_null_for_genuine_model_call_errors() -> None:
 
 
 def test_returns_null_for_stream_read_fetch_failures() -> None:
-    assert extract_workflow_stream_write_error_details(_Error("Failed to fetch stream: 504")) is None
+    assert (
+        extract_workflow_stream_write_error_details(_Error("Failed to fetch stream: 504")) is None
+    )
 
 
 def test_returns_null_for_non_error_inputs() -> None:

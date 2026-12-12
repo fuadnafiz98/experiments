@@ -27,32 +27,57 @@ _MIN_MAX_OUTPUT_TOKENS = 4_096
 _OUTPUT_WINDOW_HEADROOM_TOKENS = 4_096
 
 
+def _js_min(*values: float) -> float:
+    return math.nan if any(math.isnan(value) for value in values) else min(values)
+
+
+def _js_max(*values: float) -> float:
+    return math.nan if any(math.isnan(value) for value in values) else max(values)
+
+
+def _js_floor(value: float) -> float:
+    return value if math.isnan(value) or math.isinf(value) else math.floor(value)
+
+
 def resolve_max_output_tokens(
-    context_window_tokens: int | None,
+    context_window_tokens: float | Missing | None,
     estimated_input_tokens: float,
-    override: int | Missing | None = MISSING,
-    default_target: int = _DEFAULT_MAX_OUTPUT_TOKENS,
+    override: float | Missing | None = MISSING,
+    default_target: float | Missing = _DEFAULT_MAX_OUTPUT_TOKENS,
 ) -> int | None:
-    """``override`` is ``MISSING`` when not given (TS ``undefined``) and ``None`` to send no cap."""
+    """``override`` is ``MISSING`` when not given (TS ``undefined``) and ``None`` to send no cap.
+    An absent window or default target is ``MISSING`` or ``None``; arithmetic follows JS
+    ``Math.min``/``Math.max`` (NaN in, NaN out)."""
     if override is None:
         return None
-    requested = (
-        default_target
-        if isinstance(override, Missing) or (isinstance(override, float) and math.isnan(override))
-        else override
+    target_default = (
+        _DEFAULT_MAX_OUTPUT_TOKENS if isinstance(default_target, Missing) else default_target
     )
-    target = max(1, min(requested, default_target))
-    if context_window_tokens is None or not context_window_tokens > 0:
-        return target
-    window_cap = max(_MIN_MAX_OUTPUT_TOKENS, context_window_tokens // 4)
+    requested = (
+        target_default if isinstance(override, Missing) or math.isnan(override) else override
+    )
+    target = _js_max(1, _js_min(requested, target_default))
+    if (
+        context_window_tokens is None
+        or isinstance(context_window_tokens, Missing)
+        or not context_window_tokens > 0
+    ):
+        return _as_int(target)
+    window_cap = _js_max(_MIN_MAX_OUTPUT_TOKENS, _js_floor(context_window_tokens / 4))
     available = context_window_tokens - estimated_input_tokens
     if not available > 0:
-        return max(1, min(target, _MIN_MAX_OUTPUT_TOKENS, context_window_tokens))
+        return _as_int(_js_max(1, _js_min(target, _MIN_MAX_OUTPUT_TOKENS, context_window_tokens)))
     preferred = available - _OUTPUT_WINDOW_HEADROOM_TOKENS
     headroom_cap = (
-        preferred if preferred >= _MIN_MAX_OUTPUT_TOKENS else min(_MIN_MAX_OUTPUT_TOKENS, available)
+        preferred
+        if preferred >= _MIN_MAX_OUTPUT_TOKENS
+        else _js_min(_MIN_MAX_OUTPUT_TOKENS, available)
     )
-    return int(max(1, min(target, window_cap, headroom_cap, context_window_tokens)))
+    return _as_int(_js_max(1, _js_min(target, window_cap, headroom_cap, context_window_tokens)))
+
+
+def _as_int(value: float) -> int:
+    return int(value) if math.isfinite(value) else value  # type: ignore[return-value]
 
 
 def next_max_output_tokens_override(

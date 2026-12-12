@@ -20,6 +20,8 @@ with optional ``on_tool_execution_start(event)``, ``execute_tool(options)`` and
 
 from __future__ import annotations
 
+from eve_python import failpoints
+
 import asyncio
 import dataclasses
 import inspect
@@ -535,6 +537,7 @@ async def _run_cleared_tool_call(
                     async def run() -> None:
                         nonlocal invoked, output
                         invoked = True
+                        failpoints.hit("tool.before")
                         executed = invoke_tool(definition, args, execute_options, clearance)
                         if is_async_iterable(executed):
                             assert isinstance(executed, AsyncIterator)
@@ -551,6 +554,7 @@ async def _run_cleared_tool_call(
                         else:
                             assert inspect.isawaitable(executed)
                             output = await race_abort(executed, abandon)
+                        failpoints.hit("tool.after")
 
                     await with_usage_call(call_id, lambda: with_model_call(run), input.publish)
                 finally:

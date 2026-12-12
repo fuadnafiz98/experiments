@@ -4,15 +4,13 @@ import asyncio
 import json
 
 import ai
-import pytest
 
 from eve_python.actor.actor import Actor
 from eve_python.agent.spec import Agent
 from eve_python.protocol.events.checker import *  # noqa
 from eve_python.store.port import Delivery
 from eve_python.testing import Call, ScriptedModel, Step
-
-from tests.actor.test_turns import msg, settle, facts
+from tests.actor.test_turns import facts, msg, settle
 
 ran: list[str] = []
 
@@ -58,7 +56,8 @@ async def test_each_tool_result_enters_history_once(store, make_actor):
 
 
 async def test_cancel_delivery_is_applied(store, make_actor):
-    """Review finding (now fixed): the cancel that cancelled the turn is settled 'ignored / no-active-turn'."""
+    """Review finding (now fixed): a cancel must cancel the turn. As in eve, a cancel is a
+    request on the session, not a delivery: the stream has no delivery facts for it."""
     model = ScriptedModel([Step(text=" ".join(["w"] * 200), delay=0.01)])
     actor = await make_actor(Agent("a", "T.", model))
     sub = actor.bus.subscribe("s1")
@@ -68,9 +67,9 @@ async def test_cancel_delivery_is_applied(store, make_actor):
     await settle(store, "s1")
     await asyncio.sleep(0.3)
     fs = await all_facts(store, "s1")
-    c = [f for f in fs if f["type"] == "delivery.settled" and f["data"]["deliveryId"] == "c1"]
-    print(c)
-    assert c and c[0]["data"]["outcome"] == "applied", c
+    t = next(f for f in fs if f["type"] == "turn.settled")
+    assert t["data"]["outcome"] == "cancelled", t
+    assert not [f for f in fs if f["data"].get("deliveryId") == "c1"]
 
 
 async def test_cancel_with_stale_turn_guard_is_ignored(store, make_actor):
@@ -109,7 +108,9 @@ async def test_cancel_does_not_leak_into_next_turn(store, make_actor):
     await actor.accept("s1", msg("d3", "three", policy="queue"))  # NOT a cancel
     await settle(store, "s1", n=2)
     fs = await all_facts(store, "s1")
-    outcomes = [(f["data"]["turnId"], f["data"]["outcome"]) for f in fs if f["type"] == "turn.settled"]
+    outcomes = [
+        (f["data"]["turnId"], f["data"]["outcome"]) for f in fs if f["type"] == "turn.settled"
+    ]
     print(outcomes)
     assert outcomes[1][1] == "completed", outcomes
 
@@ -123,10 +124,17 @@ async def test_text_answer_without_option_declines(store, make_actor):
     await settle(store, "s1", want="turn.paused")
     await actor.accept(
         "s1",
-        Delivery("a1", "answers", {"answers": [{"interactionId": "interaction_0", "text": "no, do not"}]}),
+        Delivery(
+            "a1",
+            "answers",
+            {"answers": [{"interactionId": await opened(store, "s1"), "text": "no, do not"}]},
+        ),
     )
-    await settle(store, "s1")
+    await settle(store, "s1", want="response.settled")
+    await asyncio.sleep(0.3)
+    # As in eve, a free-text answer does not settle an approval: the call stays held.
     assert ran == [], f"tool ran after a text answer 'no': {ran}"
+    assert "turn.settled" not in await facts(store, "s1")
 
 
 async def test_model_factory_error_fails_the_turn(store, make_actor):
@@ -171,3 +179,14 @@ async def test_model_stream_stops_with_its_drive(store):
     await asyncio.sleep(0.5)
     print(f"model events at stop: {at_stop}; 0.5 s later: {yielded}")
     assert yielded == at_stop
+
+
+async def opened(store, sid):
+    """The id of the interaction the session opened last."""
+    lines = await store.read_lines(sid, 0, 10_000)
+    return [
+        x["data"]["interactionId"]
+        for _, l in lines
+        for x in json.loads(l).get("facts", [])
+        if x["type"] == "interaction.opened"
+    ][-1]

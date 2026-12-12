@@ -29,7 +29,9 @@ class _Error(Exception):
 
 
 def api_error(message: str, **extra: Any) -> _Error:
-    return _Error(message, **{"isRetryable": False, "name": "AI_APICallError", "statusCode": 400, **extra})
+    return _Error(
+        message, **{"isRetryable": False, "name": "AI_APICallError", "statusCode": 400, **extra}
+    )
 
 
 def make_call_ctx(**overrides: Any) -> InternalHarnessCallContext:
@@ -88,7 +90,9 @@ async def test_degrade_rejected_images_strips_inline_images_and_rewrites_turn_hi
 
     turn_result = await run_call_stage(
         eve_stack(),
-        make_call_ctx(purpose="turn", request={"messages": image_messages}, rewrite_history=rewrite),
+        make_call_ctx(
+            purpose="turn", request={"messages": image_messages}, rewrite_history=rewrite
+        ),
         call,
     )
     assert turn_result == "recovered"
@@ -112,14 +116,18 @@ async def test_degrade_rejected_images_strips_inline_images_and_rewrites_turn_hi
 
     await run_call_stage(
         eve_stack(),
-        make_call_ctx(purpose="compaction", request={"messages": image_messages}, rewrite_history=mark),
+        make_call_ctx(
+            purpose="compaction", request={"messages": image_messages}, rewrite_history=mark
+        ),
         compaction_call,
     )
     assert compaction_attempts == 2
     assert compaction_rewritten is False
 
 
-async def test_lets_a_user_internal_call_layer_intercept_image_errors_before_the_default_policy() -> None:
+async def test_lets_a_user_internal_call_layer_intercept_image_errors_before_the_default_poli() -> (
+    None
+):
     async def custom_call(_ctx: Any, below: Any) -> Any:
         try:
             return await below()
@@ -162,7 +170,9 @@ async def test_keeps_a_named_replacement_outside_the_recovery_layers_below_its_s
     stack = stack_of(
         [
             {
-                "harness": define_internal_harness({"name": "eve/max-output-tokens", "call": replacement}),
+                "harness": define_internal_harness(
+                    {"name": "eve/max-output-tokens", "call": replacement}
+                ),
                 "label": "user",
             },
             {"harness": default_eve_harness, "label": "eve"},
@@ -210,7 +220,9 @@ _UNSUPPORTED_BODY = {
 }
 
 
-async def test_strip_unsupported_provider_tools_removes_rejected_tool_and_persists_it_per_model() -> None:
+async def test_strip_unsupported_provider_tools_removes_rejected_tool_and_persists_it_per_mod() -> (
+    None
+):
     ctx = ContextContainer()
     calls = 0
     last_req: Any = None
@@ -233,7 +245,9 @@ async def test_strip_unsupported_provider_tools_removes_rejected_tool_and_persis
     assert "web_search" in (ctx.get(DisabledProviderToolsKey) or {})[MODEL_ID]
 
 
-async def test_nudges_reasoning_only_length_responses_with_low_reasoning_and_the_reasoning_tail() -> None:
+async def test_nudges_reasoning_only_length_responses_with_low_reasoning_and_the_reasoning_ta() -> (
+    None
+):
     calls = 0
     last_req: Any = None
 

@@ -34,7 +34,9 @@ def eve_host_rules() -> Iterator[None]:
 
 
 class _Error(Exception):
-    def __init__(self, message: str, *, cause: Any = None, name: str = "Error", **fields: Any) -> None:
+    def __init__(
+        self, message: str, *, cause: Any = None, name: str = "Error", **fields: Any
+    ) -> None:
         super().__init__(message)
         self.message = message
         self.name = name
@@ -94,7 +96,8 @@ CASES: list[tuple[str, Any, str]] = [
         "gateway credit balance check throttled despite insufficient_funds",
         gateway_upstream_billing_error(
             "insufficient_funds",
-            "AI Gateway credit balance verification is temporarily throttled. Please retry shortly.",
+            "AI Gateway credit balance verification is temporarily throttled. "
+            "Please retry shortly.",
         ),
         "gateway-credit-check-throttled",
     ),
@@ -124,7 +127,8 @@ CASES: list[tuple[str, Any, str]] = [
     (
         "gateway policy refusal by upstream type",
         gateway_upstream_billing_error(
-            "no_providers_available", "Your team (acme-test) has restricted access to this provider."
+            "no_providers_available",
+            "Your team (acme-test) has restricted access to this provider.",
         ),
         "gateway-policy-refused",
     ),
@@ -138,18 +142,24 @@ CASES: list[tuple[str, Any, str]] = [
     ),
     (
         "gateway invalid api key",
-        named("GatewayAuthenticationError", "AI Gateway authentication failed: Invalid API key provided."),
+        named(
+            "GatewayAuthenticationError",
+            "AI Gateway authentication failed: Invalid API key provided.",
+        ),
         "gateway-auth-invalid-api-key",
     ),
     (
         "gateway invalid oidc token",
-        named("GatewayAuthenticationError", "AI Gateway authentication failed: Invalid OIDC token."),
+        named(
+            "GatewayAuthenticationError", "AI Gateway authentication failed: Invalid OIDC token."
+        ),
         "gateway-auth-invalid-oidc-token",
     ),
     (
         "gateway auth without a recognizable variant",
         named(
-            "GatewayAuthenticationError", "AI Gateway authentication failed: No authentication provided."
+            "GatewayAuthenticationError",
+            "AI Gateway authentication failed: No authentication provided.",
         ),
         "gateway-auth-missing-credentials",
     ),
@@ -249,7 +259,12 @@ CASES: list[tuple[str, Any, str]] = [
     ),
     (
         "prompt content filter refusal",
-        named("AI_StreamProviderError", "The response was filtered", code="content_filter", statusCode=400),
+        named(
+            "AI_StreamProviderError",
+            "The response was filtered",
+            code="content_filter",
+            statusCode=400,
+        ),
         "model-request-content-filter-refused",
     ),
     (
@@ -262,7 +277,11 @@ CASES: list[tuple[str, Any, str]] = [
         named("NewerSchemaError", "database was written by a newer version"),
         "workflow-store-version-mismatch",
     ),
-    ("workflow store inaccessible", named("DataDirAccessError", "EACCES"), "workflow-store-inaccessible"),
+    (
+        "workflow store inaccessible",
+        named("DataDirAccessError", "EACCES"),
+        "workflow-store-inaccessible",
+    ),
     (
         "workflow replay divergence",
         named("ReplayDivergenceError", "replay diverged at step 3"),
@@ -286,7 +305,8 @@ CASES: list[tuple[str, Any, str]] = [
     (
         "docker daemon unreachable",
         named(
-            "DockerDaemonUnavailableError", "The Docker sandbox backend requires a running Docker daemon."
+            "DockerDaemonUnavailableError",
+            "The Docker sandbox backend requires a running Docker daemon.",
         ),
         "sandbox-docker-daemon-unreachable",
     ),
@@ -389,7 +409,9 @@ def test_passes_structured_hints_authored_at_the_throw_site_through() -> None:
 
 
 def test_matches_plain_object_throwables_that_crossed_a_workflow_step_boundary() -> None:
-    summary = summarize_known_error({"name": "NewerSchemaError", "message": "written by a newer version"})
+    summary = summarize_known_error(
+        {"name": "NewerSchemaError", "message": "written by a newer version"}
+    )
     assert summary is not None and summary["id"] == "workflow-store-version-mismatch"
 
 
@@ -422,7 +444,9 @@ def test_evaluates_rules_in_order_first_match_wins_on_any_chain_link() -> None:
     signals = extract_error_signals(_Error("outer", cause=_Error("inner", code="X")))
     summary = evaluate_semantic_error_rules(
         [
-            SemanticErrorRule(id="second", name="b", tags=("system",), when=code_is("X"), message="late"),
+            SemanticErrorRule(
+                id="second", name="b", tags=("system",), when=code_is("X"), message="late"
+            ),
             SemanticErrorRule(
                 id="first", name="a", tags=("system",), when=code_is("X"), message="never wins"
             ),
@@ -435,7 +459,11 @@ def test_evaluates_rules_in_order_first_match_wins_on_any_chain_link() -> None:
 def test_all_of_requires_all_predicates_on_the_same_link() -> None:
     signals = extract_error_signals(named("Split", "outer", cause=_Error("target")))
     rule = SemanticErrorRule(
-        id="x", name="x", tags=("system",), when=all_of(name_is("Split"), message_is("target")), message="m"
+        id="x",
+        name="x",
+        tags=("system",),
+        when=all_of(name_is("Split"), message_is("target")),
+        message="m",
     )
     assert evaluate_semantic_error_rules([rule], signals) is None
 

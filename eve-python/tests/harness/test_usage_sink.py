@@ -19,7 +19,9 @@ from eve_python.harness.usage_sink import (
 from eve_python.testing.matchers import match_object
 
 
-async def test_nests_async_with_usage_call_and_with_usage_in_effect_inside_with_usage_sink() -> None:
+async def test_nests_async_with_usage_call_and_with_usage_in_effect_inside_with_usage_sink() -> (
+    None
+):
     ctx = ContextContainer()
     recorded: list[Any] = []
 
@@ -56,7 +58,10 @@ async def test_nests_async_with_usage_call_and_with_usage_in_effect_inside_with_
     )
     match_object(
         recorded[1],
-        {"data": {"kind": "auxiliary", "usage": {"inputTokens": 3, "outputTokens": 1}}, "type": "usage.recorded"},
+        {
+            "data": {"kind": "auxiliary", "usage": {"inputTokens": 3, "outputTokens": 1}},
+            "type": "usage.recorded",
+        },
     )
     assert "owner" not in recorded[1]["data"]
 

@@ -56,9 +56,9 @@ def test_creates_a_fresh_gateway_block_when_base_has_no_gateway_key() -> None:
 
 
 def test_preserves_existing_gateway_order_and_adds_caching() -> None:
-    assert merge_gateway_auto_caching({"gateway": {"order": ["anthropic", "bedrock"]}}, "openai") == {
-        "gateway": {"order": ["anthropic", "bedrock"], "caching": "auto"}
-    }
+    assert merge_gateway_auto_caching(
+        {"gateway": {"order": ["anthropic", "bedrock"]}}, "openai"
+    ) == {"gateway": {"order": ["anthropic", "bedrock"], "caching": "auto"}}
 
 
 def test_respects_an_explicit_author_override_of_gateway_caching() -> None:
@@ -93,7 +93,9 @@ def test_drops_an_authored_automatic_caching_and_keeps_the_other_gateway_options
 
 
 def test_keeps_a_caching_value_other_than_auto() -> None:
-    assert omit_gateway_auto_caching({"gateway": {"caching": False}}) == {"gateway": {"caching": False}}
+    assert omit_gateway_auto_caching({"gateway": {"caching": False}}) == {
+        "gateway": {"caching": False}
+    }
 
 
 def test_passes_options_without_a_gateway_block_through() -> None:
@@ -108,7 +110,9 @@ def test_omit_does_not_mutate_the_input_object() -> None:
     assert base == {"gateway": {"caching": "auto"}}
 
 
-def test_strips_inherited_prompt_caching_keys_across_providers_while_preserving_other_options() -> None:
+def test_strips_inherited_prompt_caching_keys_across_providers_while_preserving_other_options() -> (
+    None
+):
     input: dict[str, Any] = {
         "anthropic": {
             "cacheControl": {"type": "ephemeral", "ttl": "1h"},
@@ -163,7 +167,9 @@ def test_strips_inherited_prompt_caching_keys_across_providers_while_preserving_
     assert input == snapshot
 
 
-def test_drops_emptied_provider_namespaces_and_returns_undefined_when_only_caching_remains() -> None:
+def test_drops_emptied_provider_namespaces_and_returns_undefined_when_only_caching_remains() -> (
+    None
+):
     assert (
         omit_prompt_caching(
             {
@@ -278,14 +284,23 @@ def test_marks_a_trailing_tool_result_message_so_fresh_tool_results_enter_the_ca
 
 def test_preserves_existing_provider_options_on_marked_messages() -> None:
     out = apply_conversation_cache_control(
-        [{"role": "user", "content": "hi", "providerOptions": {"openai": {"someKey": "someValue"}}}],
+        [
+            {
+                "role": "user",
+                "content": "hi",
+                "providerOptions": {"openai": {"someKey": "someValue"}},
+            }
+        ],
         five_minutes,
     )
     assert out[0]["providerOptions"] == {"openai": {"someKey": "someValue"}, **marker}
 
 
 def test_does_not_mutate_the_input_array_or_the_input_message_objects() -> None:
-    messages: list[Any] = [{"role": "user", "content": "hi"}, {"role": "assistant", "content": "yo"}]
+    messages: list[Any] = [
+        {"role": "user", "content": "hi"},
+        {"role": "assistant", "content": "yo"},
+    ]
     snapshot = [{**m} for m in messages]
     original_ref0, original_ref1 = messages[0], messages[1]
     out = apply_conversation_cache_control(messages, five_minutes)
@@ -297,7 +312,9 @@ def test_does_not_mutate_the_input_array_or_the_input_message_objects() -> None:
     assert out[1] is not original_ref1
 
 
-def test_skips_reasoning_only_assistant_messages_when_placing_the_assistant_cache_breakpoint() -> None:
+def test_skips_reasoning_only_assistant_messages_when_placing_the_assistant_cache_breakpoint() -> (
+    None
+):
     out = apply_conversation_cache_control(
         [
             {"role": "user", "content": "hi"},

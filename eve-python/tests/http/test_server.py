@@ -123,6 +123,11 @@ def test_errors(server):
 def test_follow_up_message_and_idempotency_key(server):
     base, _ = server
     sid = httpx.post(f"{base}/eve/v1/session", json={"message": "Oslo?"}).json()["sessionId"]
+    # A message sent while a turn runs steers that turn (eve's default turnPolicy), so let the
+    # first turn settle before the follow-up.
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and "turn.settled" not in types(read(base, sid)):
+        time.sleep(0.05)
     for _ in range(2):
         r = httpx.post(
             f"{base}/eve/v1/session/{sid}", json={"message": "and Lisbon?", "idempotencyKey": "k1"}
