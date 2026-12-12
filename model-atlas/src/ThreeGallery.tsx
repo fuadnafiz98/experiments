@@ -1,3 +1,4 @@
+import Studio from "./Studio.tsx";
 // Adapted from mrdoob/three.js r187 examples. See public/three-license.txt.
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
@@ -12,6 +13,7 @@ import "./gallery.css";
 const modes = ["Sphere", "Helix", "Table", "Grid", "Waves"] as const;
 type Mode = typeof modes[number];
 type Props = {
+  art:boolean; matrixChoice:React.ReactNode; current:Tensor;
   inventory: Inventory;
   matrices: Tensor[];
   demos: Map<string,string>;
@@ -242,7 +244,7 @@ function waves(host:HTMLDivElement,tile:Tile) {
 }
 
 let serial=0;
-export default function ThreeGallery({inventory,matrices,demos,reader,source,open,inspect,notice}:Props) {
+export default function ThreeGallery({art,current,matrixChoice,inventory,matrices,demos,reader,source,open,inspect,notice}:Props) {
   const [mode,setMode]=useState<Mode>("Sphere");
   const [page,setPage]=useState(0);
   const [selected,select]=useState<Tensor>();
@@ -252,11 +254,12 @@ export default function ThreeGallery({inventory,matrices,demos,reader,source,ope
   const host=useRef<HTMLDivElement>(null);
   const engine=useRef<ReturnType<typeof deck>|NonNullable<ReturnType<typeof waves>>|null>(null);
   const tensors=useMemo(()=>inventory.tensors.slice(page*180,page*180+180),[inventory,page]);
-  const matrix=selected && matrices.includes(selected)?selected:matrices[0];
+  const matrix=art?current:selected && matrices.includes(selected)?selected:matrices[0];
   const water=mode==="Waves";
   useEffect(()=>{
     fail("");
-    if(!water) return;
+    if(!water && !art) return;
+    setTile(undefined);
     const id="waves-"+ ++serial;
     let live=true;
     function receive({data}:MessageEvent) {
@@ -274,8 +277,9 @@ export default function ThreeGallery({inventory,matrices,demos,reader,source,ope
         .then(result=>{if(live)setTile(result);}).catch(e=>{if(live)fail(String(e));});
     }
     return ()=>{live=false;reader?.removeEventListener("message",receive);};
-  },[water,reader,matrix,demos]);
+  },[water,art,reader,matrix,demos]);
   useEffect(()=>{
+    if(art)return;
     const el=host.current!;
     const scene=water ? tile && waves(el,tile) : deck(el,tensors,select);
     if(scene===null) fail("Waves needs WebGL 2. Choose a tensor layout below.");
@@ -287,6 +291,7 @@ export default function ThreeGallery({inventory,matrices,demos,reader,source,ope
     if(scene && "change" in scene && mode!=="Waves") scene.change(mode);
   },[mode,tensors,tile]);
   useEffect(()=>{engine.current?.spin(running && (!selected || water));},[running,selected,water,tile,tensors]);
+  if(art)return <Studio key={matrix.name} tile={tile} picker={matrixChoice} model={reader?source:"GPT-2"} notice={notice||error} open={open} inspect={()=>inspect(matrix.name)}/>;
   return <section className="three-gallery" data-layout={mode}>
     <div className="gallery-stage" ref={host}/>
     <div className="gallery-title">
@@ -296,6 +301,7 @@ export default function ThreeGallery({inventory,matrices,demos,reader,source,ope
        `${inventory.tensors.length.toLocaleString("en")} named arrays · ${human(inventory.payloadBytes)}`}</p>
     </div>
     <div className="gallery-actions">
+      <Button variant="ghost" onClick={()=>{location.hash="studio";}}>Studio</Button>
       <Button variant="ghost" onClick={()=>{location.hash="guide";}}>Guide</Button>
       <Button variant="outline" onClick={open}>Open SafeTensors</Button>
     </div>

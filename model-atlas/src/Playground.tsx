@@ -39,7 +39,8 @@ export default function Playground(props: Props) {
   },[]);
   const lab=page==="#resonance";
   const overview=page==="#architecture";
-  const gallery=!page || page==="#gallery";
+  const art=!page || page==="#studio";
+  const gallery=art || page==="#gallery";
   const guide=!gallery && !lab && !overview && page!=="#weights";
   function inspect(name:string) {
     props.choose(name);
@@ -59,7 +60,7 @@ export default function Playground(props: Props) {
           if (file) props.drop(file);
           e.target.value = "";
         }} />
-    {gallery && <ThreeGallery inventory={props.inventory} matrices={matrices} demos={demos} reader={props.reader}
+    {gallery && <ThreeGallery key={art?"studio":"gallery"} art={art} matrixChoice={picker} current={tensor} inventory={props.inventory} matrices={matrices} demos={demos} reader={props.reader}
       source={props.source} open={()=>input.current?.click()} inspect={inspect} notice={props.loading?"Reading checkpoint…":props.error} />}
     {!gallery && <header className="atlas-console-header">
       <div className="atlas-brand">
@@ -68,7 +69,7 @@ export default function Playground(props: Props) {
         <span className="atlas-model">{props.reader ? props.source : "GPT-2"}</span>
       </div>
       <div className="flex flex-wrap gap-2">
-        {([["#gallery","3D gallery"],["#guide","Guide"],["#architecture","Architecture"],["#weights","Weight explorer"],["#resonance","Resonance"]] as const).map(([hash,title])=>
+        {([["#studio","Studio"],["#gallery","3D gallery"],["#guide","Guide"],["#architecture","Architecture"],["#weights","Weight explorer"],["#resonance","Resonance"]] as const).map(([hash,title])=>
           <Button size="sm" key={title} variant={page===hash?"secondary":"ghost"} onClick={()=>{location.hash=hash;}}>{title}</Button>)}
         <Button size="sm" variant="ghost" onClick={props.explore}>Inventory</Button>
         <Button size="sm" variant="outline" onClick={() => input.current?.click()}>Open SafeTensors</Button>

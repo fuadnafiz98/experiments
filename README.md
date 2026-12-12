@@ -20,6 +20,8 @@ Run Microsoft’s Freehand harness against a small Python project. Watch its Bas
 
 Explore GPT-2 or local SafeTensors matrices and flip individual bits in a temporary copy of a weight.
 
+![Weight Studio showing a GPT-2 embedding row](docs/screenshots/model-atlas-studio.png)
+
 ![Three.js sphere of GPT-2 tensors](docs/screenshots/model-atlas-gallery.png)
 
 ![A particle wave built from GPT-2 weights](docs/screenshots/model-atlas-waves.png)

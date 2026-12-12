@@ -2,9 +2,15 @@
 
 [Graphics review and next visual direction](GRAPHICS-REVIEW.md) · [Agent assignments and acceptance criteria](GRAPHICS-GATES.md)
 
+## Weight Studio
+
+The opening scene (`#studio`) draws one Three.js strand per column in a selected row. Choose **Iris**, **Dunes** or **Coil** to morph the same weights between three coordinate systems. Drag to orbit and scroll to zoom. Pick a column with the second slider to isolate it and read the value and raw bytes. Move the slider fully left to show all strands. Row and column indices start at zero.
+
+The sample starts at the top left of the matrix and covers up to 12 rows and 768 columns. Iris adds radial reach and Coil adds radius proportional to `sqrt(abs(weight) / peakMagnitude)`. Dunes adds signed vertical displacement relative to the same peak. Negative values have lower base brightness. Nonfinite values use zero displacement. Curvature, motion, and palette are artistic choices. Use **Inspect matrix** for exact comparisons. WebGL 2 is required for Studio. **Gallery** retains the previous CSS3D views.
+
 ## Three.js gallery
 
-The opening gallery uses [Three.js r187](https://github.com/mrdoob/three.js/tree/r187/examples). Drag to orbit, scroll or pinch to zoom, and select a tensor for its original name, shape, format and byte count. Use **Guide** to open the existing learning and inspection pages. Local files with supported matrices use the same gallery.
+The gallery at `#gallery` uses [Three.js r187](https://github.com/mrdoob/three.js/tree/r187/examples). Drag to orbit, scroll or pinch to zoom, and select a tensor for its original name, shape, format and byte count. Use **Guide** to open the existing learning and inspection pages. Local files with supported matrices use the same gallery.
 
 - [CSS3D periodic table](https://github.com/mrdoob/three.js/blob/r187/examples/css3d_periodictable.html) supplies the CSS3D object and sphere, helix, table and grid layout techniques. Tiles represent stored arrays. Positions are illustrative. Files larger than 180 tensors are paged in batches.
 - [Point waves](https://github.com/mrdoob/three.js/blob/r187/examples/webgl_points_waves.html) and [custom particle attributes](https://github.com/mrdoob/three.js/blob/r187/examples/webgl_buffergeometry_custom_attributes_particles.html) are combined in the WebGL 2 **Waves** scene. Select a readable matrix before opening Waves, or it uses the first available matrix. Each dot represents one element from up to 12 rows and 768 columns. Sign controls color, magnitude controls base size, and sine displacement is an animation effect. Gray marks zero or nonfinite values.
