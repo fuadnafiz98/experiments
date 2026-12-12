@@ -91,7 +91,7 @@ _storage: contextvars.ContextVar[_Scope | None] = contextvars.ContextVar(
 )
 
 
-def _run_scope(scope: _Scope, fn: Callable[[], R]) -> R:
+def _run_scope[R](scope: _Scope, fn: Callable[[], R]) -> R:
     """Calls ``fn`` with ``scope`` active. When ``fn`` is a coroutine function (returns an
     awaitable), the scope stays active while the awaitable runs, as with ``AsyncLocalStorage``."""
     token = _storage.set(scope)
@@ -133,7 +133,7 @@ def context_scope_value(key: object) -> Any:
     return None if scope is None or scope.values is None else scope.values.get(key)
 
 
-def with_context_scope_value(key: object, value: Any, fn: Callable[[], R]) -> R:
+def with_context_scope_value[R](key: object, value: Any, fn: Callable[[], R]) -> R:
     parent = _storage.get()
     values = dict(parent.values) if parent is not None and parent.values is not None else {}
     values[key] = value
