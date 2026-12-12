@@ -5,6 +5,7 @@ filesystem-first framework for durable AI agents, from TypeScript to Python.
 
 - Findings, numbers and options: [docs/feasibility.md](docs/feasibility.md)
 - The plan: every eve feature in Python, with no Vercel: [docs/plan.md](docs/plan.md)
+- Durable engine benchmark (Temporal, Restate, DBOS, Hatchet, an eve-style Postgres actor) and what Vercel runs under eve: [bench/](bench/)
 - Upstream eve, pinned: `upstream-eve/` (submodule, vercel/eve `e73aa67`, eve 1.11.0)
 - Spikes (`spike/`): one eve-shaped turn with a durable approval wait, on
   DBOS (`dbos_turn.py`, the chosen engine) and on Vercel's Python Workflow

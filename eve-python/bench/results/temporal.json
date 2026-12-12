@@ -1,0 +1,170 @@
+{
+  "b1": {
+    "per_step_inside_engine": {
+      "n": 20,
+      "p50_ms": 99.7,
+      "p95_ms": 100.8,
+      "mean_ms": 97.9,
+      "max_ms": 105.0
+    },
+    "start_to_first_model_call": {
+      "n": 20,
+      "p50_ms": 45.7,
+      "p95_ms": 52.2,
+      "mean_ms": 44.4,
+      "max_ms": 54.4
+    },
+    "turn_10_steps_end_to_end_incl_result_fetch": {
+      "n": 20,
+      "p50_ms": 1048.4,
+      "p95_ms": 1063.9,
+      "mean_ms": 1030.3,
+      "max_ms": 1105.3
+    },
+    "bench_s": 21.0
+  },
+  "b2": {
+    "approval_to_tool_start": {
+      "n": 20,
+      "p50_ms": 20.5,
+      "p95_ms": 26.7,
+      "mean_ms": 21.7,
+      "max_ms": 32.1
+    },
+    "bench_s": 7.4
+  },
+  "b3": {
+    "trials": [
+      {
+        "restart_s": 0.57,
+        "restarted_worker_to_step2_rerun_s": 2.5,
+        "kill_to_done_s": 17.83,
+        "run_counts": {
+          "model0": 1,
+          "model1": 1,
+          "model2": 2,
+          "model3": 1,
+          "model4": 1,
+          "model5": 1,
+          "tool0": 1,
+          "tool1": 1,
+          "tool2": 1,
+          "tool3": 1,
+          "tool4": 1,
+          "tool5": 1
+        },
+        "ok": true
+      },
+      {
+        "restart_s": 0.57,
+        "restarted_worker_to_step2_rerun_s": 2.77,
+        "kill_to_done_s": 17.58,
+        "run_counts": {
+          "model0": 1,
+          "model1": 1,
+          "model2": 2,
+          "model3": 1,
+          "model4": 1,
+          "model5": 1,
+          "tool0": 1,
+          "tool1": 1,
+          "tool2": 1,
+          "tool3": 1,
+          "tool4": 1,
+          "tool5": 1
+        },
+        "ok": true
+      },
+      {
+        "restart_s": 0.51,
+        "restarted_worker_to_step2_rerun_s": 3.19,
+        "kill_to_done_s": 17.96,
+        "run_counts": {
+          "model0": 1,
+          "model1": 1,
+          "model2": 2,
+          "model3": 1,
+          "model4": 1,
+          "model5": 1,
+          "tool0": 1,
+          "tool1": 1,
+          "tool2": 1,
+          "tool3": 1,
+          "tool4": 1,
+          "tool5": 1
+        },
+        "ok": true
+      }
+    ],
+    "bench_s": 60.7
+  },
+  "b4": {
+    "trials": [
+      {
+        "stopped_by": "model_cancelled:0",
+        "steer_to_stop_ms": 601,
+        "partial_tokens_seen_by_workflow": 32
+      },
+      {
+        "stopped_by": "model_cancelled:0",
+        "steer_to_stop_ms": 607,
+        "partial_tokens_seen_by_workflow": 32
+      },
+      {
+        "stopped_by": "model_cancelled:0",
+        "steer_to_stop_ms": 600,
+        "partial_tokens_seen_by_workflow": 32
+      },
+      {
+        "stopped_by": "model_cancelled:0",
+        "steer_to_stop_ms": 605,
+        "partial_tokens_seen_by_workflow": 32
+      },
+      {
+        "stopped_by": "model_cancelled:0",
+        "steer_to_stop_ms": 599,
+        "partial_tokens_seen_by_workflow": 32
+      }
+    ],
+    "bench_s": 8.3
+  },
+  "b5": {
+    "sessions": 200,
+    "steps_per_s_inside_engine": 35.6,
+    "turn_latency_inside_engine": {
+      "n": 200,
+      "p50_ms": 15734.6,
+      "p95_ms": 16809.4,
+      "mean_ms": 14286.2,
+      "max_ms": 16918.9
+    },
+    "wall_incl_result_fetch_s": 28.99,
+    "bench_s": 29.0
+  },
+  "b6": {
+    "sessions": 1000,
+    "park_all_s": 37.6,
+    "worker_rss_mb": [
+      111,
+      180
+    ],
+    "worker_threads": [
+      14,
+      21
+    ],
+    "engine_container_mem": "228.8MiB / 15.71GiB",
+    "approve_and_finish_all_s": 28.7,
+    "bench_s": 72.3
+  },
+  "b7": {
+    "redis_bus": {
+      "n": 200,
+      "p50_ms": 0.5,
+      "p95_ms": 1.2,
+      "mean_ms": 0.6,
+      "max_ms": 5.8
+    },
+    "engine_stream": null,
+    "bench_s": 2.3
+  }
+}

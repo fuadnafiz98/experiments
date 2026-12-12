@@ -1,0 +1,114 @@
+{
+  "b1": {
+    "per_step_inside_engine": {
+      "n": 20,
+      "p50_ms": 6.2,
+      "p95_ms": 7.4,
+      "mean_ms": 6.3,
+      "max_ms": 7.6
+    },
+    "start_to_first_model_call": {
+      "n": 20,
+      "p50_ms": 20.0,
+      "p95_ms": 24.6,
+      "mean_ms": 21.1,
+      "max_ms": 37.9
+    },
+    "turn_10_steps_end_to_end_incl_result_fetch": {
+      "n": 20,
+      "p50_ms": 91.8,
+      "p95_ms": 104.2,
+      "mean_ms": 91.8,
+      "max_ms": 110.7
+    },
+    "bench_s": 2.0
+  },
+  "b2": {
+    "approval_to_tool_start": {
+      "n": 20,
+      "p50_ms": 17.5,
+      "p95_ms": 20.9,
+      "mean_ms": 17.5,
+      "max_ms": 21.7
+    },
+    "bench_s": 7.0
+  },
+  "b3": {
+    "trials": [
+      {
+        "restart_s": 0.57,
+        "restarted_worker_to_step2_rerun_s": 9.15,
+        "kill_to_done_s": 13.85,
+        "run_counts": {
+          "model0": 2,
+          "model1": 2,
+          "model2": 2,
+          "model3": 1,
+          "model4": 1,
+          "model5": 1,
+          "tool0": 2,
+          "tool1": 2,
+          "tool2": 1,
+          "tool3": 1,
+          "tool4": 1,
+          "tool5": 1
+        },
+        "ok": true
+      },
+      {
+        "restart_s": 0.56,
+        "restarted_worker_to_step2_rerun_s": 9.17,
+        "kill_to_done_s": 13.85,
+        "run_counts": {
+          "model0": 2,
+          "model1": 2,
+          "model2": 2,
+          "model3": 1,
+          "model4": 1,
+          "model5": 1,
+          "tool0": 2,
+          "tool1": 2,
+          "tool2": 1,
+          "tool3": 1,
+          "tool4": 1,
+          "tool5": 1
+        },
+        "ok": true
+      },
+      {
+        "restart_s": 0.57,
+        "restarted_worker_to_step2_rerun_s": 9.14,
+        "kill_to_done_s": 13.85,
+        "run_counts": {
+          "model0": 2,
+          "model1": 2,
+          "model2": 2,
+          "model3": 1,
+          "model4": 1,
+          "model5": 1,
+          "tool0": 2,
+          "tool1": 2,
+          "tool2": 1,
+          "tool3": 1,
+          "tool4": 1,
+          "tool5": 1
+        },
+        "ok": true
+      }
+    ],
+    "bench_s": 48.7
+  },
+  "b5": {
+    "sessions": 200,
+    "steps_per_s_inside_engine": 160.6,
+    "turn_latency_inside_engine": {
+      "n": 200,
+      "p50_ms": 4436.0,
+      "p95_ms": 4569.6,
+      "mean_ms": 4294.7,
+      "max_ms": 4598.4
+    },
+    "wall_incl_result_fetch_s": 6.93,
+    "bench_s": 7.0
+  }
+}

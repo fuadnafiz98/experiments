@@ -1,0 +1,39 @@
+{
+  "b1": {
+    "per_step_inside_engine": {
+      "n": 20,
+      "p50_ms": 99.8,
+      "p95_ms": 100.4,
+      "mean_ms": 97.6,
+      "max_ms": 102.4
+    },
+    "start_to_first_model_call": {
+      "n": 20,
+      "p50_ms": 45.5,
+      "p95_ms": 59.0,
+      "mean_ms": 45.5,
+      "max_ms": 65.2
+    },
+    "turn_10_steps_end_to_end_incl_result_fetch": {
+      "n": 20,
+      "p50_ms": 1049.2,
+      "p95_ms": 1069.2,
+      "mean_ms": 1028.6,
+      "max_ms": 1075.0
+    },
+    "bench_s": 21.0
+  },
+  "b5": {
+    "sessions": 200,
+    "steps_per_s_inside_engine": 35.3,
+    "turn_latency_inside_engine": {
+      "n": 200,
+      "p50_ms": 15679.4,
+      "p95_ms": 16817.6,
+      "mean_ms": 14257.2,
+      "max_ms": 16898.8
+    },
+    "wall_incl_result_fetch_s": 29.16,
+    "bench_s": 29.2
+  }
+}
