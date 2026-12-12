@@ -1,0 +1,23 @@
+{
+  "name": "eve-compare-agent",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "eve build",
+    "dev": "eve dev",
+    "start": "eve start"
+  },
+  "dependencies": {
+    "@workflow/world-postgres": "5.6.2",
+    "ai": "7.1.5",
+    "eve": "1.11.0",
+    "zod": "4.6.7"
+  },
+  "engines": {
+    "node": "26.x"
+  },
+  "devDependencies": {
+    "just-bash": "3.6.4"
+  }
+}

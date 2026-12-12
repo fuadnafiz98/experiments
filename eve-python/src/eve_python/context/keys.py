@@ -49,3 +49,32 @@ HistoryStateKey: ContextKey[HistoryState] = ContextKey("eve.historyState")
 PendingDataPublicationsKey: ContextKey[list[dict[str, Any]]] = ContextKey(
     "eve.pendingDataPublications"
 )
+
+
+class Session(TypedDict):
+    """The active session (``context/keys.ts`` ``Session``): id, auth, turn, lineage."""
+
+    sessionId: str
+    auth: SessionAuth
+    turn: NotRequired[dict[str, Any]]
+    parent: NotRequired[dict[str, Any]]
+    predecessor: NotRequired[dict[str, Any]]
+
+
+SessionKey: ContextKey[Session] = ContextKey("eve.session")
+SandboxKey: ContextKey[Any] = ContextKey("eve.sandbox")
+"""Sandbox access (``SandboxAccess``); sandboxes are a later roadmap item."""
+
+# Keys the model step reads (appended by the model-port port).
+ConversationIdKey: ContextKey[str] = ContextKey("eve.conversationId")
+DisabledProviderToolsKey: ContextKey[dict[str, list[str]]] = ContextKey(
+    "eve.disabledProviderTools"
+)
+ModelMaxOutputTokensKey: ContextKey[dict[str, int | None]] = ContextKey("eve.modelMaxOutputTokens")
+AgentSessionRuntimeOverridesKey: ContextKey[dict[str, Any]] = ContextKey(
+    "eve.agentSessionRuntimeOverrides"
+)
+UploadPolicyKey: ContextKey[Any] = ContextKey("eve.uploadPolicy")
+# The session's agent (``runtime/sessions/session-agent-key.ts``); its ``harness()`` returns the
+# session's ``HarnessStack``. Appended by the model-port port.
+SessionAgentKey: ContextKey[Any] = ContextKey("eve.sessionAgent")
