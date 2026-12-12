@@ -7,7 +7,7 @@ export function canReadMatrix(tensor: Tensor) {
   return tensor.shape.length === 2 && tensor.shape.every(size => size > 0) && widths.has(tensor.dtype);
 }
 
-export async function readTile(file: Blob, inventory: Inventory, name: string, row: number, column: number) {
+export async function readTile(file: Blob, inventory: Inventory, name: string, row: number, column: number, singleRow = false) {
   const tensor = inventory.tensors.find(item => item.name === name);
   if (!tensor || !canReadMatrix(tensor)) throw new Error("This tensor has no supported matrix layout.");
   const [height, width] = tensor.shape;
@@ -16,8 +16,8 @@ export async function readTile(file: Blob, inventory: Inventory, name: string, r
   }
 
   const bytes = widths.get(tensor.dtype)!;
-  const rows = Math.min(tileSize, height - row);
-  const columns = Math.min(tileSize, width - column);
+  const rows = Math.min(singleRow ? 1 : tileSize, height - row);
+  const columns = Math.min(singleRow ? 768 : tileSize, width - column);
   const offset = inventory.headerBytes + tensor.start + (row * width + column) * bytes;
   const stride = width * bytes;
   const end = offset + (rows - 1) * stride + columns * bytes;
@@ -40,11 +40,17 @@ export async function readTile(file: Blob, inventory: Inventory, name: string, r
     const position = x * bytes;
     const hex = Array.from({ length: bytes }, (_, i) =>
       line.getUint8(position + i).toString(16).padStart(2, "0")).join(" ");
-    if (tensor.dtype === "F32") return { value: line.getFloat32(position, true), hex };
+    return { value: decode(line, position, tensor.dtype, scratch), hex };
+  }));
+  return { row, column, rows, columns, offset, stride, bytes, values };
+}
+
+export function decode(line: DataView, position: number, dtype: string, scratch = new DataView(new ArrayBuffer(4))) {
+    if (dtype === "F32") return line.getFloat32(position, true);
     const bits = line.getUint16(position, true);
-    if (tensor.dtype === "BF16") {
+    if (dtype === "BF16") {
       scratch.setUint32(0, bits << 16);
-      return { value: scratch.getFloat32(0), hex };
+      return scratch.getFloat32(0);
     }
     const sign = bits & 0x8000 ? -1 : 1;
     const exponent = (bits >> 10) & 31;
@@ -52,10 +58,8 @@ export async function readTile(file: Blob, inventory: Inventory, name: string, r
     const value = exponent === 31 ? (fraction ? NaN : sign * Infinity)
       : exponent === 0 ? sign * fraction * 2 ** -24
       : sign * (1 + fraction / 1024) * 2 ** (exponent - 15);
-    return { value, hex };
-  }));
-  return { row, column, rows, columns, offset, stride, bytes, values };
+    return value;
 }
 
 export type Tile = Awaited<ReturnType<typeof readTile>>;
-export type TileRequest = { id: string; name: string; row: number; column: number };
+export type TileRequest = { id: string; name: string; row: number; column: number; singleRow?: boolean };

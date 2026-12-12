@@ -2,11 +2,13 @@
 
 [Graphics review and next visual direction](GRAPHICS-REVIEW.md) · [Agent assignments and acceptance criteria](GRAPHICS-GATES.md)
 
-Watch an 18-second animation of GPT-2’s embedding table. Pause, scrub or jump between Matrix, Row, Weight and Bytes. Pick any square in the unwrapped row or focus the canvas and use the arrow keys. The decimal display is rounded. The four hexadecimal bytes preserve the full stored value. Reduced motion starts paused.
+Select a matrix and click a number to unfold its row. Drag across the squares or enter a column to compare weights. Click individual binary digits or use **Flip sign** to experiment on a temporary copy. **Restore** or selecting a different weight discards changes. The file stays unchanged.
+
+GPT-2 includes the first 12 rows of two matrices. Open a local SafeTensors file for arbitrary rows in supported F32, F16 and BF16 matrices. The grid displays up to 768 weights at a time. Color intensity scales with the square root of magnitude relative to the original window peak.
 
 ![The selected weight and its four stored bytes](../docs/screenshots/model-atlas-bytes.png)
 
-**Explore checkpoints** opens the 3D inspector. Drag to rotate. Select a tensor directly on the assembly, or choose a group from the byte share strip or list. The drawing compresses size differences to keep biases visible. The strip shows actual byte proportions. The inspector reports tensor names, shapes, types and sizes. The GPT-2 example includes all 768 embedding weights from row zero, wrapped into 32 columns.
+**3D inspector** opens the 3D inspector. Drag to rotate. Select a tensor directly on the assembly, or choose a group from the byte share strip or list. The drawing compresses size differences to keep biases visible. The strip shows actual byte proportions. The inspector reports tensor names, shapes, types and sizes. The GPT-2 example includes all 768 embedding weights from row zero, wrapped into 32 columns.
 
 Drop a single local SafeTensors checkpoint to inspect groups inferred from its tensor names. **Show local tensor viewer** opens the Three.js storage view and exact-value inspector for nonempty F32, F16 and BF16 matrices. Imports use a worker and stay in the browser.
 

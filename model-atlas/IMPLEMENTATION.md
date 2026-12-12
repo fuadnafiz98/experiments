@@ -6,11 +6,11 @@ Use this page to resume work from GitHub after a session ends. The product and v
 
 ## Current priority — stored weights
 
-The opening lesson supersedes earlier token-flow storyboards. `WeightFilm.tsx` draws a deterministic canvas timeline. Verify the four chapter buttons in wide and portrait viewports, then seek backwards through the row expansion. Dropping a local file opens the existing inspector. The film always uses the bundled GPT-2 sample.
+The playground replaces timed playback. In Playground.tsx, matrix selection requests a bounded tile. Opening a row requests one window of up to 768 values. Local data uses the worker. The two samples share the tile decoder. Bit changes are an XOR mask on one selected value, discarded on navigation.
 
-The [pinned GPT-2 checkpoint](https://huggingface.co/openai-community/gpt2/blob/607a30d783dfa663caf39e06633721c8d4cfcd7e/model.safetensors) supplied bytes 287223763–287260626 inclusive. Decode 12 rows of 768 little-endian F32s. Row 0 matches `gpt2-row-sample.json`. Columns 0–9 of rows 1–11 form `embedding-corner.json`. For a known check, row 0 column 374 starts at 287225259 and reads C7 7F 32 3E. The heatmap saturates at ±0.30. It measures magnitude only.
+The [pinned GPT-2 checkpoint](https://huggingface.co/openai-community/gpt2/blob/607a30d783dfa663caf39e06633721c8d4cfcd7e/model.safetensors) supplied bytes 287223763–287260626 inclusive. Decode 12 rows of 768 little-endian F32s. Row 0 matches `gpt2-row-sample.json`. The complete 12 rows are in embedding.bin. attention.bin contains bytes 270696403–270806994 inclusive from h.0.attn.c_attn.weight, 12 rows of 2,304 F32s.
 
-Next, parameterize the film for a local selected matrix. Read only the displayed corner and one bounded row window via the existing worker. Derive the caption, offsets, precision and byte breakdown from the selected tensor. Test partial final rows, F16 and BF16, and switching files during playback. Never substitute sample weights for unavailable bytes.
+Next add a pinned reference row for comparisons on a shared scale. Test nonfinite values, partial windows, and rapid matrix switching.
 
 ## Milestones
 

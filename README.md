@@ -18,7 +18,7 @@ Run Microsoft’s Freehand harness against a small Python project. Watch its Bas
 
 ## [Model Atlas](model-atlas/)
 
-Watch a GPT-2 matrix unfold into individual weights and bytes, then inspect a local SafeTensors checkpoint.
+Explore GPT-2 or local SafeTensors matrices and flip individual bits in a temporary copy of a weight.
 
 ![GPT-2 embedding matrix with its storage calculation](docs/screenshots/model-atlas-matrix.png)
 

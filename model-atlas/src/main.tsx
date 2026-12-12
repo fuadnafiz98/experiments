@@ -1,4 +1,6 @@
-import WeightFilm from "./WeightFilm.tsx";
+import InspectorWorker from "./inspect.worker.ts?worker&inline";
+import { canReadMatrix } from "./weights.ts";
+import Playground from "./Playground.tsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Button, ButtonDefs } from "@workspace/ui/components/button";
@@ -71,7 +73,7 @@ function StorageMap({ inventory, selected, select }: {
 }
 
 function App() {
-  const [film, setFilm] = useState(true);
+  const [playground, setPlayground] = useState(true);
   const [inventory, setInventory] = useState<Inventory>(gpt2);
   const [source, setSource] = useState("GPT-2 example");
   const [example, setExample] = useState(true);
@@ -104,7 +106,9 @@ function App() {
     setShowValues(false);
     setSourceGeneration(generation => generation + 1);
     setExample(isExample);
-    setSelection(largest?.name ?? "");
+    const matrix = next.tensors.find(canReadMatrix);
+    setSelection(isExample ? "wte.weight" : matrix?.name ?? largest?.name ?? "");
+    setPlayground(!!matrix);
     setQuery("");
     setPage(0);
   }
@@ -120,7 +124,7 @@ function App() {
       setError(message);
     }
     try {
-      const reader = new Worker(new URL("./inspect.worker.ts", import.meta.url), { type: "module" });
+      const reader = new InspectorWorker();
       worker.current = reader;
       reader.onmessage = ({ data }: MessageEvent<{ inventory?: Inventory; error?: string }>) => {
         if (worker.current !== reader) return;
@@ -145,7 +149,9 @@ function App() {
     }
   }
 
-  if (film) return <WeightFilm explore={() => setFilm(false)} drop={file => { setFilm(false); importModel(file); }} />;
+  if (playground) return <Playground key={sourceGeneration} source={source} inventory={inventory} reader={activeReader}
+    selection={selection} choose={setSelection} loading={loading} error={error}
+    explore={() => setPlayground(false)} drop={importModel} />;
 
   return <main className="mx-auto max-w-screen-2xl space-y-4 px-4 py-4 sm:px-8"
     onDragOver={event => {
@@ -168,7 +174,7 @@ function App() {
 
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button variant="ghost" onClick={() => setFilm(true)}>GPT-2 animation</Button>
+        {inventory.tensors.some(canReadMatrix) && <Button variant="ghost" onClick={() => setPlayground(true)}>Weight playground</Button>}
         <Input ref={input} type="file" accept=".safetensors" tabIndex={-1} aria-label="SafeTensors file" hidden
           onChange={event => {
             const file = event.currentTarget.files?.[0];
