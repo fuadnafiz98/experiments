@@ -4,7 +4,9 @@
 
 [**Cinematic browser experience and graphics plan**](CINEMATIC.md) · Follow one token from disk to prediction, explore related projects and review the Three.js rendering strategy, mobile fallbacks and performance tests.
 
-The browser prototype opens an interactive GPT-2 architecture diagram. Orbit the stack, open a transformer block and select Attention or Feed-forward to highlight its weights in the storage map. The token path illustrates the computation order. The built-in example contains header metadata from the file experiment below.
+Model Atlas opens an interactive lesson about a single attention head. Select a query token, compare its scores, apply the causal mask and mix the weighted values. The lesson computes each result from fixed two-dimensional toy vectors. The visual treatment draws on [3Blue1Brown’s attention lesson](https://www.3blue1brown.com/lessons/attention).
+
+Choose **Checkpoint explorer** to open the interactive GPT-2 architecture diagram. Orbit the stack, open a transformer block and select Attention or Feed-forward to highlight its weights in the storage map. The token path illustrates the computation order. The built-in example contains header metadata from the file experiment below.
 
 Choose **Open 3D demo** to explore the tiny bundled checkpoint. Drop a single local SafeTensors checkpoint to browse your own tensors and byte ranges in the same Three.js view. Choose **Open matrix** to inspect exact values and file bytes in nonempty F32, F16 and BF16 matrices. Imports use a worker and stay in the browser.
 

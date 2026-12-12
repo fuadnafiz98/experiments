@@ -39,3 +39,107 @@
   outline: 2px solid var(--foreground);
   outline-offset: -2px;
 }
+
+.attention-lesson {
+  --query-color: #ffdb86;
+  --key-color: #9bd9ff;
+  --mix-color: #91ebbb;
+  display: grid;
+  gap: 1rem;
+  max-width: 70rem;
+  padding: clamp(2rem, 5vw, 4.5rem) 1rem 2rem;
+  margin-inline: auto;
+}
+
+.attention-intro {
+  display: grid;
+  gap: .85rem;
+  margin-block-end: 1rem;
+}
+
+.attention-stage {
+  padding: clamp(1rem, 4vw, 2.5rem);
+  background: radial-gradient(ellipse at 50% 46%, color-mix(in srgb, var(--key-color) 7%, var(--panel)), var(--panel) 70%);
+}
+
+.attention-phase, .attention-navigation, .attention-output {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .8rem 1.5rem;
+}
+
+.attention-formula {
+  font: clamp(.85rem, 2vw, 1.3rem) var(--font-mono);
+  color: var(--query-color);
+}
+
+.attention-diagram { margin-block: 1.8rem 1rem; }
+
+.attention-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(.35rem, 2vw, 1.35rem);
+}
+
+.attention-word {
+  min-height: 3.1rem;
+  color: var(--key-color);
+}
+
+.attention-word[aria-pressed="true"] {
+  color: var(--query-color);
+  border-color: var(--query-color);
+  background-color: color-mix(in srgb, var(--query-color) 12%, var(--panel));
+}
+
+.attention-role {
+  display: block;
+  padding-block: .4rem;
+  color: var(--muted-foreground);
+  font: clamp(.55rem, 1.5vw, .75rem) var(--font-mono);
+  text-align: center;
+}
+
+.attention-arcs {
+  display: block;
+  width: 100%;
+  height: clamp(5.2rem, 15vw, 10.6rem);
+}
+
+.attention-value {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  position: relative;
+  min-height: 4.7rem;
+  overflow: hidden;
+  color: var(--key-color);
+  background: var(--background);
+}
+
+.attention-value[data-masked="true"] { color: var(--muted-foreground); }
+
+.attention-result {
+  font: clamp(.85rem, 3vw, 1.9rem) var(--font-mono);
+}
+
+.attention-meter {
+  position: absolute;
+  height: 2px;
+  inset: auto 0 0;
+  background: var(--key-color);
+  transform: scaleX(var(--weight));
+  transform-origin: left center;
+}
+
+.attention-output {
+  color: var(--muted-foreground);
+  min-height: 3rem;
+}
+
+.attention-output strong {
+  color: var(--mix-color);
+  font: clamp(.95rem, 2.5vw, 1.5rem) var(--font-mono);
+}

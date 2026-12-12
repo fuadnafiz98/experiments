@@ -18,8 +18,8 @@ Run Microsoft’s Freehand harness against a small Python project. Watch its Bas
 
 ## [Model Atlas](model-atlas/)
 
-Orbit a 3D GPT-2 diagram, open transformer blocks and inspect the byte ranges of a local SafeTensors checkpoint.
+Follow one token through attention, then explore the architecture and exact values of local model checkpoints.
 
-![The imported checkpoint shown in storage order](docs/screenshots/model-atlas-storage.png)
+![An interactive diagram shows how attention weights combine value vectors](docs/screenshots/model-atlas-attention-mix.png)
 
 ![The matrix inspector displays an exact float and its four file bytes](docs/screenshots/model-atlas-exact-cell.png)

@@ -47,6 +47,12 @@ Run `node --test model-atlas/src/safetensors.test.ts` from the repository root w
 - The device pixel ratio is capped. Rendering stops between interactions, and source changes dispose GPU resources. Reduced motion skips the camera move. The opening scene and exact cell are documented in the linked browser captures.
 - Verified typecheck, unit tests, production build and Chromium with WebGL enabled and disabled. Physical-device performance and first-time viewer review are pending.
 
+## Interactive attention lesson
+
+The default screen now follows one token through scores, causal masking and the weighted sum. Stable token positions, distinct colors for the query and the output, and a visible change in link weight carry the explanation. The approach draws on the published frames from [Attention in transformers](https://www.3blue1brown.com/lessons/attention) and [Transformers and GPT](https://www.3blue1brown.com/lessons/gpt). All graphics and toy vectors are original to Model Atlas.
+
+Chromium verified the score view, an 81.3% attention weight for the strongest key in the default example, a zero weight for the masked position, the output [0.77, −0.19], and 100% weight on the first token when selected. The checkpoint explorer still supports import and exact cell inspection. [Scores capture](../docs/screenshots/model-atlas-attention.png) · [Weighted sum capture](../docs/screenshots/model-atlas-attention-mix.png)
+
 ## Resume here
 
 Prototype the detached row and match the animated surface to its source footprint during the full camera move. Capture the midpoint and compare it with the graphics acceptance gates. The built-in GPT-2 architecture still uses its separate prototype renderer.

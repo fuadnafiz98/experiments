@@ -11,6 +11,8 @@ import type { Inventory, Tensor } from "./safetensors.ts";
 import { MatrixStage } from "./MatrixStage.tsx";
 import "./styles.css";
 
+import AttentionLesson from "./AttentionLesson.tsx";
+
 const TransformerScene = lazy(() => import("./TransformerScene.tsx").catch(() => ({
   default: () => <p role="status">The 3D view could not load. The storage map and inventory are available below.</p>,
 })));
@@ -270,6 +272,21 @@ function App() {
   </main>;
 }
 
+function Workspace() {
+  const [explore, setExplore] = useState(false);
+  return <>
+    <nav className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 pt-4 sm:px-8" aria-label="Model Atlas">
+      <span className="font-mono text-sm text-title">Model Atlas</span>
+      <div className="flex gap-2">
+        <Button size="sm" variant={explore ? "ghost" : "outline"} aria-pressed={!explore} onClick={() => setExplore(false)}>Attention lesson</Button>
+        <Button size="sm" variant={explore ? "outline" : "ghost"} aria-pressed={explore} onClick={() => setExplore(true)}>Checkpoint explorer</Button>
+      </div>
+    </nav>
+    <main hidden={explore}><AttentionLesson /></main>
+    {explore && <App />}
+  </>;
+}
+
 createRoot(document.getElementById("root")!).render(
-  <TooltipProvider><App /><ButtonDefs /></TooltipProvider>,
+  <TooltipProvider><Workspace /><ButtonDefs /></TooltipProvider>,
 );
