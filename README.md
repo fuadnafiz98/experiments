@@ -15,3 +15,7 @@ Run Microsoft’s Freehand harness against a small Python project. Watch its Bas
 ![Freehand Playground landing page and getting-started guide](docs/screenshots/freehand-home.png)
 
 ![A completed Freehand run showing its code diff](docs/screenshots/freehand-run.png)
+
+## [Model Atlas](model-atlas/)
+
+Explore what an open-weight model stores with a GPT-2 file experiment and a plan for an interactive visual explorer.
