@@ -108,6 +108,7 @@ with s as (
 ), it as (
   update eve_inbox set status = 'taken', taken_fence = $2
    where session_id = $1 and delivery_id = any($21::text[]) and status = 'pending'
+     and not (delivery_id = any($20::text[]))
      and exists (select 1 from s)
 )
 select s.version, s.base,
@@ -276,13 +277,16 @@ class PostgresStore:
             inbox_seq=row["inbox_seq"], ended=row["ended"],
         )
 
-    async def pending_inbox(self, session_id: str) -> list[InboxRow]:
+    async def pending_inbox(self, session_id: str) -> tuple[int, list[InboxRow]]:
+        seq = await self.pool.fetchval(
+            "select inbox_seq from eve_sessions where id = $1", session_id
+        )
         rows = await self.pool.fetch(
             "select seq, delivery_id, kind, payload, turn_policy, auth from eve_inbox"
             " where session_id = $1 and status in ('pending', 'taken') order by seq",
             session_id,
         )
-        return [
+        return seq or 0, [
             InboxRow(
                 r["seq"], r["delivery_id"], r["kind"], json.loads(r["payload"]), r["turn_policy"],
                 None if r["auth"] is None else json.loads(r["auth"]),
@@ -345,16 +349,23 @@ class PostgresStore:
         )
         return [LeaseState(r["id"], r["fence"], r["inbox_seq"], r["cancel_requested"]) for r in rows]
 
-    async def release(self, session_id: str, fence: int, owner: str, *, runnable: bool) -> bool:
-        ok = await self.pool.fetchval(
-            "update eve_sessions set owner_id = null, lease_until = null,"
-            " runnable = runnable or $4, updated_at = now()"
-            " where id = $1 and fence = $2 and owner_id = $3 returning true",
-            session_id, fence, owner, runnable,
+    async def release(
+        self, session_id: str, fence: int, owner: str, *, seen_inbox_seq: int | None,
+        wake_at_ms: int | None = None,
+    ) -> bool | None:
+        row = await self.pool.fetchrow(
+            """with s as (
+                 update eve_sessions set owner_id = null, lease_until = null,
+                        runnable = ($4::bigint is null or inbox_seq <> $4 or cancel_requested),
+                        wake_at = case when $5::bigint is null then null
+                                       else to_timestamp($5::bigint / 1000.0) end,
+                        updated_at = now()
+                  where id = $1 and fence = $2 and owner_id = $3
+                 returning runnable)
+               select runnable, case when runnable then pg_notify('eve_wake', $1) end from s""",
+            session_id, fence, owner, seen_inbox_seq, wake_at_ms,
         )
-        if ok and runnable:
-            await self.pool.execute("select pg_notify('eve_wake', $1)", session_id)
-        return bool(ok)
+        return None if row is None else bool(row["runnable"])
 
     async def sweep(self, owner: str, limit: int) -> list[str]:
         rows = await self.pool.fetch(

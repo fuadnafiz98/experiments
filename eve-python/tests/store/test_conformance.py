@@ -22,14 +22,15 @@ async def test_accept_creates_and_claims(store):
     assert r.created and r.acquired and r.fence == 1 and not r.duplicate
     cp = await store.load("s1", 1)
     assert cp is not None and cp.state == {"n": 0} and cp.history == []
-    assert [i.delivery_id for i in await store.pending_inbox("s1")] == ["d1"]
+    _, rows = await store.pending_inbox("s1")
+    assert [i.delivery_id for i in rows] == ["d1"]
 
 
 async def test_duplicate_delivery_writes_nothing(store):
     await start(store)
     r = await store.accept("s1", msg("d1"), owner="w1", create=NEW)
     assert r.duplicate and not r.acquired
-    assert len(await store.pending_inbox("s1")) == 1
+    assert len((await store.pending_inbox("s1"))[1]) == 1
 
 
 async def test_second_owner_does_not_claim_live_lease(store):
@@ -49,7 +50,7 @@ async def test_commit_writes_lines_history_outbox_and_consumes(store):
     ))
     assert res is not None and res.first_line == 0 and res.version == 1
     assert await store.read_lines("s1", 0, 10) == [(0, "a"), (1, "b")]
-    assert await store.pending_inbox("s1") == []
+    assert (await store.pending_inbox("s1"))[1] == []
     res2 = await store.commit(Commit("s1", 1, "w1", 1, {"n": 2}, {}, lines=["c"],
                                      history_append=[{"role": "assistant"}], history_len=2))
     assert res2 is not None and res2.first_line == 2
@@ -162,3 +163,24 @@ async def test_dead_worker_is_taken_over_before_lease_expiry(store):
     assert "s1" in await store.sweep("w2", 10)
     c = await store.claim("s1", "w2")
     assert c is not None and c.fence == 2
+
+
+async def test_release_keeps_runnable_when_input_arrived(store):
+    await start(store)
+    seq, _ = await store.pending_inbox("s1")
+    await store.commit(Commit("s1", 1, "w1", 0, {}, {}, consumed=["d1"]))
+    assert await store.release("s1", 1, "w1", seen_inbox_seq=seq) is False
+    r = await store.accept("s1", msg("d2"), owner="w1", create=None)
+    assert r.acquired and r.fence == 2
+    seq2, rows = await store.pending_inbox("s1")
+    await store.accept("s1", msg("d3"), owner="w2", create=None)  # arrives while w1 drives
+    assert await store.release("s1", 2, "w1", seen_inbox_seq=seq2) is True
+    assert "s1" in await store.sweep("w1", 10)
+    assert await store.release("s1", 2, "w1", seen_inbox_seq=seq2) is None
+
+
+async def test_taken_and_consumed_in_one_commit_is_done(store):
+    """Admitted and consumed in the same step: consumed wins (both CTEs touch one row)."""
+    await start(store)
+    await store.commit(Commit("s1", 1, "w1", 0, {}, {}, taken=["d1"], consumed=["d1"]))
+    assert (await store.pending_inbox("s1"))[1] == []

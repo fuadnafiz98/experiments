@@ -234,13 +234,15 @@ class SQLiteStore:
             inbox_seq=r["inbox_seq"], ended=bool(r["ended"]),
         )
 
-    async def pending_inbox(self, session_id: str) -> list[InboxRow]:
+    async def pending_inbox(self, session_id: str) -> tuple[int, list[InboxRow]]:
+        seq_rows = await self._fetch("select inbox_seq from eve_sessions where id = ?", (session_id,))
+        seq = seq_rows[0]["inbox_seq"] if seq_rows else 0
         rows = await self._fetch(
             "select seq, delivery_id, kind, payload, turn_policy, auth from eve_inbox"
             " where session_id = ? and status in ('pending', 'taken') order by seq",
             (session_id,),
         )
-        return [
+        return seq, [
             InboxRow(r["seq"], r["delivery_id"], r["kind"], json.loads(r["payload"]),
                      r["turn_policy"], None if r["auth"] is None else json.loads(r["auth"]))
             for r in rows
@@ -337,17 +339,28 @@ class SQLiteStore:
                     out.append(LeaseState(sid, r["fence"], r["inbox_seq"], bool(r["cancel_requested"])))
         return out
 
-    async def release(self, session_id: str, fence: int, owner: str, *, runnable: bool) -> bool:
+    async def release(
+        self, session_id: str, fence: int, owner: str, *, seen_inbox_seq: int | None,
+        wake_at_ms: int | None = None,
+    ) -> bool | None:
         async with self._wlock:
-            cur = await self.db.execute(
-                "update eve_sessions set owner_id = null, lease_until = null,"
-                " runnable = runnable or ?, updated_at = ? where id = ? and fence = ? and owner_id = ?",
-                (runnable, _now(), session_id, fence, owner),
+            rows = await self.db.execute_fetchall(
+                "select inbox_seq, cancel_requested from eve_sessions"
+                " where id = ? and fence = ? and owner_id = ?",
+                (session_id, fence, owner),
             )
-            ok = cur.rowcount == 1
-        if ok and runnable:
+            if not rows:
+                return None
+            runnable = (seen_inbox_seq is None or rows[0]["inbox_seq"] != seen_inbox_seq
+                        or bool(rows[0]["cancel_requested"]))
+            await self.db.execute(
+                "update eve_sessions set owner_id = null, lease_until = null, runnable = ?,"
+                " wake_at = ?, updated_at = ? where id = ?",
+                (runnable, wake_at_ms, _now(), session_id),
+            )
+        if runnable:
             self.hub.publish("wake", session_id)
-        return ok
+        return runnable
 
     async def sweep(self, owner: str, limit: int) -> list[str]:
         now = _now()

@@ -223,7 +223,9 @@ class Store(Protocol):
 
     async def load(self, session_id: str, fence: int) -> Checkpoint | None: ...
 
-    async def pending_inbox(self, session_id: str) -> list[InboxRow]: ...
+    async def pending_inbox(self, session_id: str) -> tuple[int, list[InboxRow]]:
+        """The session's `inbox_seq`, read first, then its pending and taken rows."""
+        ...
 
     async def commit(self, c: Commit) -> CommitResult | None:
         """Fenced write. `None` means the lease is lost and nothing was written."""
@@ -231,8 +233,17 @@ class Store(Protocol):
 
     async def heartbeat(self, owner: str, session_ids: Sequence[str]) -> list[LeaseState]: ...
 
-    async def release(self, session_id: str, fence: int, owner: str, *, runnable: bool) -> bool:
-        """Give up the lease without changing the checkpoint (error or shutdown)."""
+    async def release(
+        self, session_id: str, fence: int, owner: str, *, seen_inbox_seq: int | None,
+        wake_at_ms: int | None = None,
+    ) -> bool | None:
+        """Give up the lease without changing the checkpoint.
+
+        `runnable` is set to whether input arrived after `seen_inbox_seq` (always
+        true when it is `None`, for an error or a shutdown), so input accepted
+        while the driver was finishing is never stranded. Returns that value, or
+        `None` when the lease was already lost.
+        """
         ...
 
     async def sweep(self, owner: str, limit: int) -> list[str]:
