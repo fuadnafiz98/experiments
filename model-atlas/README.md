@@ -2,7 +2,9 @@
 
 [Graphics review and next visual direction](GRAPHICS-REVIEW.md) · [Agent assignments and acceptance criteria](GRAPHICS-GATES.md)
 
-The opening stack groups tensors by checkpoint name. Drag to rotate and click a plate or use the arrows to select a group. **Expand stack** increases spacing. **Split tensors** gives each tensor its own plate. The stack displays 18 plates at a time, and the arrows continue through all groups. The etched pattern is decorative. Use the displayed byte counts and payload bar for storage comparisons.
+The **Guide** opens with a breakdown by function. Choose Embeddings to look up a GPT-2 vocabulary entry or Attention to multiply a stored weight by a sample input. Inspect any of the 160 GPT-2 directory entries. Two sampled matrices include real bytes. Local checkpoints use name groups and show a 5 × 5 corner of supported matrices. The guide reads a bounded tile in the browser.
+
+The **Architecture** stack groups tensors by checkpoint name. Drag to rotate and click a plate or use the arrows to select a group. **Expand stack** increases spacing. **Split tensors** gives each tensor its own plate. The stack displays 18 plates at a time, and the arrows continue through all groups. The etched pattern is decorative. Use the displayed byte counts and payload bar for storage comparisons.
 
 **Explore weights** opens an available matrix in the selection. The demo has metadata for 160 tensors and values from two matrices. **Weight explorer** provides direct access to those matrices. **Inventory** opens the full file browser.
 

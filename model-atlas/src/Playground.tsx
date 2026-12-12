@@ -1,3 +1,4 @@
+import Guide from "./Guide.tsx";
 import Resonance from "./Resonance.tsx";
 import { Architecture } from "./Architecture.tsx";
 import { WeightTerrain } from "./WeightTerrain.tsx";
@@ -29,20 +30,26 @@ type Props = {
 };
 
 export default function Playground(props: Props) {
-  const [lab, setLab] = useState(location.hash==="#resonance");
+  const [page, setPage] = useState(location.hash);
   useEffect(()=>{
-    const update=()=>setLab(location.hash==="#resonance");
+    const update=()=>{setPage(location.hash); window.scrollTo(0,0);};
     window.addEventListener("hashchange",update);
     return ()=>window.removeEventListener("hashchange",update);
   },[]);
-  const [overview, setOverview] = useState(true);
+  const lab=page==="#resonance";
+  const overview=page==="#architecture";
+  const guide=!lab && !overview && page!=="#weights";
+  function inspect(name:string) {
+    props.choose(name);
+    location.hash="weights";
+  }
   const matrices = props.inventory.tensors.filter(t => canReadMatrix(t) && (props.reader || demos.has(t.name)));
   const tensor = matrices.find(t => t.name === props.selection) ?? matrices[0];
   const input = useRef<HTMLInputElement>(null);
   const picker = <NativeSelect aria-label="Weight matrix" value={tensor.name} onChange={e => props.choose(e.target.value)}>
           {matrices.map(t => <NativeSelectOption key={t.name} value={t.name}>{aliases[t.name] ?? t.name}</NativeSelectOption>)}
         </NativeSelect>;
-  return <main className={"atlas-console dark bg-background text-foreground"+(lab?" res-mode":"")}
+  return <main className={guide?"guide-mode":"atlas-console dark bg-background text-foreground"+(lab?" res-mode":"")}
     onDragOver={e => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }}
     onDrop={e => { e.preventDefault(); if (e.dataTransfer.files.length === 1) props.drop(e.dataTransfer.files[0]); }}>
     <header className="atlas-console-header">
@@ -57,16 +64,16 @@ export default function Playground(props: Props) {
           if (file) props.drop(file);
           e.target.value = "";
         }} />
-        <Button size="sm" variant={lab?"secondary":"ghost"} onClick={()=>{location.hash=lab?"":"resonance";}}>{lab?"Return":"Resonance"}</Button>
-        <Button size="sm" variant="ghost" onClick={() => {if(lab) location.hash=""; setOverview(!overview);}}>{overview ? "Weight explorer" : "Architecture"}</Button>
+        {([["","Guide"],["#architecture","Architecture"],["#weights","Weight explorer"],["#resonance","Resonance"]] as const).map(([hash,title])=>
+          <Button size="sm" key={title} variant={page===hash?"secondary":"ghost"} onClick={()=>{location.hash=hash;}}>{title}</Button>)}
         <Button size="sm" variant="ghost" onClick={props.explore}>Inventory</Button>
         <Button size="sm" variant="outline" onClick={() => input.current?.click()}>Open SafeTensors</Button>
       </div>
     </header>
     {props.loading && <p className="atlas-notice" role="status">Reading checkpoint…</p>}
     {props.error && <p className="atlas-notice text-destructive" role="alert">{props.error}</p>}
-    {lab ? <Resonance key={tensor.name} tensor={tensor} reader={props.reader} demo={demos.get(tensor.name)} picker={picker} /> : overview ? <Architecture source={props.source} demo={!props.reader} inventory={props.inventory} matrices={matrices}
-      inspect={name=>{props.choose(name);setOverview(false);}} /> : <div className="atlas-workspace">
+    {guide ? <Guide inventory={props.inventory} source={props.source} reader={props.reader} demos={demos} explore={inspect}/> : lab ? <Resonance key={tensor.name} tensor={tensor} reader={props.reader} demo={demos.get(tensor.name)} picker={picker} /> : overview ? <Architecture source={props.source} demo={!props.reader} inventory={props.inventory} matrices={matrices}
+      inspect={inspect} /> : <div className="atlas-workspace">
       <Matrix key={tensor.name} tensor={tensor} reader={props.reader} header={props.inventory.headerBytes}
         picker={picker} />
       <footer className="atlas-status">
