@@ -35,6 +35,8 @@ class Step:
     delay: float = 0.0
     #: Raise this before any output, to test transport retries.
     error: BaseException | None = None
+    #: Seconds to wait before any output (to steer or cancel a call that has not streamed).
+    pause: float = 0.0
 
 
 def text(t: str, delay: float = 0.0) -> Step:
@@ -71,10 +73,36 @@ def check_history(messages: Sequence[messages_.Message]) -> None:
         if pending:
             raise HistoryError(f"message {i} ({m.role}) comes before the results of {pending}")
         if m.role == "assistant":
-            pending = [p.tool_call_id for p in m.parts if getattr(p, "tool_call_id", None)
-                       and type(p).__name__ == "ToolCallPart"]
+            pending = [p.tool_call_id for p in m.parts if isinstance(p, messages_.ToolCallPart)]
     if pending:
         raise HistoryError(f"the history ends with unanswered calls {pending}")
+
+
+async def play(step: Step) -> AsyncGenerator[events.Event]:
+    """The ai-python stream events of one scripted step."""
+    if step.pause:
+        await asyncio.sleep(step.pause)
+    if step.error is not None:
+        raise step.error
+    yield events.StreamStart()
+    if step.text:
+        yield events.TextStart(block_id="t0")
+        words = step.text.split(" ")
+        for i, w in enumerate(words):
+            yield events.TextDelta(chunk=w if i == 0 else " " + w, block_id="t0")
+            if step.delay:
+                await asyncio.sleep(step.delay)
+        yield events.TextEnd(block_id="t0")
+    for c in step.calls:
+        cid = "call_" + uuid.uuid4().hex[:12]
+        args = json.dumps(c.args)
+        yield events.ToolStart(tool_call_id=cid, tool_name=c.name)
+        yield events.ToolDelta(chunk=args, tool_call_id=cid)
+        yield events.ToolEnd(
+            tool_call_id=cid,
+            tool_call=messages_.ToolCallPart(tool_call_id=cid, tool_name=c.name, tool_args=args),
+        )
+    yield events.StreamEnd(finish_reason="tool_call" if step.calls else "stop")
 
 
 class _Provider:
@@ -97,29 +125,8 @@ class _Provider:
         else:
             step = self.steps[self.played]
         self.played += 1
-        if step.error is not None:
-            raise step.error
-        yield events.StreamStart()
-        if step.text:
-            yield events.TextStart(block_id="t0")
-            words = step.text.split(" ")
-            for i, w in enumerate(words):
-                yield events.TextDelta(chunk=w if i == 0 else " " + w, block_id="t0")
-                if step.delay:
-                    await asyncio.sleep(step.delay)
-            yield events.TextEnd(block_id="t0")
-        for c in step.calls:
-            cid = "call_" + uuid.uuid4().hex[:12]
-            args = json.dumps(c.args)
-            yield events.ToolStart(tool_call_id=cid, tool_name=c.name)
-            yield events.ToolDelta(chunk=args, tool_call_id=cid)
-            yield events.ToolEnd(
-                tool_call_id=cid,
-                tool_call=messages_.ToolCallPart(
-                    tool_call_id=cid, tool_name=c.name, tool_args=args
-                ),
-            )
-        yield events.StreamEnd(finish_reason="tool_call" if step.calls else "stop")
+        async for event in play(step):
+            yield event
 
     async def generate(self, *a: Any, **k: Any) -> messages_.Message:
         raise NotImplementedError
@@ -141,4 +148,4 @@ class ScriptedModel:
         return self.provider.requests
 
 
-__all__ = ["Call", "ScriptedModel", "Step", "ai", "call", "text"]
+__all__ = ["Call", "ScriptedModel", "Step", "ai", "call", "play", "text"]

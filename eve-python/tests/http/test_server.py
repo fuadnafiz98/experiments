@@ -126,7 +126,9 @@ def test_follow_up_message_and_idempotency_key(server):
     # A message sent while a turn runs steers that turn (eve's default turnPolicy), so let the
     # first turn settle before the follow-up.
     deadline = time.monotonic() + 10
-    while time.monotonic() < deadline and "turn.settled" not in types(read(base, sid)):
+    while time.monotonic() < deadline and "turn.settled" not in types(
+        read(base, sid, includeTailIndex="true")
+    ):
         time.sleep(0.05)
     for _ in range(2):
         r = httpx.post(

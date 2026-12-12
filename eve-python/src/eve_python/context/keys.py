@@ -67,9 +67,7 @@ SandboxKey: ContextKey[Any] = ContextKey("eve.sandbox")
 
 # Keys the model step reads (appended by the model-port port).
 ConversationIdKey: ContextKey[str] = ContextKey("eve.conversationId")
-DisabledProviderToolsKey: ContextKey[dict[str, list[str]]] = ContextKey(
-    "eve.disabledProviderTools"
-)
+DisabledProviderToolsKey: ContextKey[dict[str, list[str]]] = ContextKey("eve.disabledProviderTools")
 ModelMaxOutputTokensKey: ContextKey[dict[str, int | None]] = ContextKey("eve.modelMaxOutputTokens")
 AgentSessionRuntimeOverridesKey: ContextKey[dict[str, Any]] = ContextKey(
     "eve.agentSessionRuntimeOverrides"

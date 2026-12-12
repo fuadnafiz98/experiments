@@ -29,8 +29,11 @@ def matches_object(actual: Any, expected: Any) -> bool:
             k in actual and matches_object(actual[k], v) for k, v in expected.items()
         )
     if isinstance(expected, (list, tuple)):
-        return (isinstance(actual, (list, tuple)) and len(actual) == len(expected)
-                and all(matches_object(a, e) for a, e in zip(actual, expected, strict=True)))
+        return (
+            isinstance(actual, (list, tuple))
+            and len(actual) == len(expected)
+            and all(matches_object(a, e) for a, e in zip(actual, expected, strict=True))
+        )
     return bool(expected == actual)
 
 

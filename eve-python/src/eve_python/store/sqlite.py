@@ -150,9 +150,19 @@ class SQLiteStore:
                 "insert or ignore into eve_sessions (id, root_id, parent_id, parent_call_id,"
                 " kind, agent, schema_version, state, context, created_at, updated_at)"
                 " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (session_id, new.root_id or session_id, new.parent_id, new.parent_call_id,
-                 new.kind, new.agent, new.schema_version, _j(new.state), _j(new.context),
-                 now, now),
+                (
+                    session_id,
+                    new.root_id or session_id,
+                    new.parent_id,
+                    new.parent_call_id,
+                    new.kind,
+                    new.agent,
+                    new.schema_version,
+                    _j(new.state),
+                    _j(new.context),
+                    now,
+                    now,
+                ),
             )
             return cur.rowcount == 1
 
@@ -190,7 +200,7 @@ class SQLiteStore:
                         ),
                     )
                     created = cur.rowcount == 1
-                rows = await db.execute_fetchall(
+                rows: list[sqlite3.Row] = await db.execute_fetchall(  # type: ignore[assignment]
                     "select fence, version, owner_id, lease_until, ended, inbox_seq"
                     " from eve_sessions where id = ?",
                     (session_id,),
@@ -245,7 +255,7 @@ class SQLiteStore:
     ) -> Claim | None:
         now = _now()
         async with self._wlock:
-            rows = await self.db.execute_fetchall(
+            rows: list[sqlite3.Row] = await self.db.execute_fetchall(  # type: ignore[assignment]
                 "select fence, version, owner_id, lease_until, ended, agent from eve_sessions"
                 " where id = ?",
                 (session_id,),
@@ -324,7 +334,7 @@ class SQLiteStore:
             db = self.db
             try:
                 await db.execute("begin immediate")
-                rows = await db.execute_fetchall(
+                rows: list[sqlite3.Row] = await db.execute_fetchall(  # type: ignore[assignment]
                     "select next_line, history_epoch from eve_sessions"
                     " where id = ? and fence = ? and owner_id = ? and version = ?",
                     (c.session_id, c.fence, c.owner, c.version),
@@ -434,7 +444,7 @@ class SQLiteStore:
                     (now + self.lease_ms, sid, owner),
                 )
                 if cur.rowcount == 1:
-                    rows = await self.db.execute_fetchall(
+                    rows: list[sqlite3.Row] = await self.db.execute_fetchall(  # type: ignore[assignment]
                         "select fence, inbox_seq, cancel_requested from eve_sessions where id = ?",
                         (sid,),
                     )
@@ -454,7 +464,7 @@ class SQLiteStore:
         wake_at_ms: int | None = None,
     ) -> bool | None:
         async with self._wlock:
-            rows = await self.db.execute_fetchall(
+            rows: list[sqlite3.Row] = await self.db.execute_fetchall(  # type: ignore[assignment]
                 "select inbox_seq, cancel_requested from eve_sessions"
                 " where id = ? and fence = ? and owner_id = ?",
                 (session_id, fence, owner),
@@ -527,7 +537,7 @@ class SQLiteStore:
             db = self.db
             try:
                 await db.execute("begin immediate")
-                rows = await db.execute_fetchall(
+                rows: list[sqlite3.Row] = await db.execute_fetchall(  # type: ignore[assignment]
                     "select next_line from eve_sessions where id = ? and fence = ? and owner_id = ?",
                     (session_id, fence, owner),
                 )
@@ -561,7 +571,7 @@ class SQLiteStore:
     async def claim_outbox(self, owner: str, limit: int) -> list[OutboxRow]:
         now = _now()
         async with self._wlock:
-            rows = await self.db.execute_fetchall(
+            rows: list[sqlite3.Row] = await self.db.execute_fetchall(  # type: ignore[assignment]
                 "select id, session_id, channel, address, dedupe_key, op, payload, attempts"
                 " from eve_outbox where status in ('pending', 'sending') and next_attempt_at <= ?"
                 " and (locked_until is null or locked_until < ?) order by id limit ?",
@@ -599,7 +609,7 @@ class SQLiteStore:
                     (now, provider_id, row_id),
                 )
             else:
-                rows = await self.db.execute_fetchall(
+                rows: list[sqlite3.Row] = await self.db.execute_fetchall(  # type: ignore[assignment]
                     "select attempts from eve_outbox where id = ?", (row_id,)
                 )
                 attempts = rows[0]["attempts"] if rows else 0

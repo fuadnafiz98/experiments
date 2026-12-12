@@ -142,7 +142,9 @@ def can_admit_during_active_turn(session: Mapping[str, Any], row: InboxRow) -> b
     if row.turn_policy is not None:
         delivery["turnPolicy"] = row.turn_policy
     return is_steering_delivery(
-        delivery, {"callerCallId": None, "principal": principal_of(cast(Any, row.auth))}, paused=paused
+        delivery,
+        {"callerCallId": None, "principal": principal_of(cast(Any, row.auth))},
+        paused=paused,
     )
 
 

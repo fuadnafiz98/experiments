@@ -67,8 +67,12 @@ class AbortSignal:
             if s.aborted:
                 out._abort(s.reason)
                 return out
+
+        def forward(signal: AbortSignal) -> Callable[[], None]:
+            return lambda: out._abort(signal.reason)
+
         for s in signals:
-            s.add_listener(lambda s=s: out._abort(s.reason))
+            s.add_listener(forward(s))
         return out
 
 
