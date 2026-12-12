@@ -1,0 +1,42 @@
+{
+  "eve-postgres": {
+    "sessions": 638,
+    "lines": 80834,
+    "sessionsWithViolations": 0,
+    "violationsByRule": {},
+    "firstViolationPerSession": {}
+  },
+  "eve-python-postgres": {
+    "sessions": 638,
+    "lines": 49857,
+    "sessionsWithViolations": 638,
+    "violationsByRule": {
+      "schema": 638,
+      "introduce-before-reference": 3165,
+      "paused-on-person": 50
+    },
+    "firstViolationPerSession": {
+      "schema: turn.started turn.started: \u2716 Invalid input: expected string, received undefined \u2192 at data.follows": 638
+    }
+  },
+  "eve-python-sqlite": {
+    "sessions": 638,
+    "lines": 41967,
+    "sessionsWithViolations": 638,
+    "violationsByRule": {
+      "schema": 638,
+      "introduce-before-reference": 3165,
+      "paused-on-person": 50
+    },
+    "firstViolationPerSession": {
+      "schema: turn.started turn.started: \u2716 Invalid input: expected string, received undefined \u2192 at data.follows": 638
+    }
+  },
+  "eve-sqlite": {
+    "sessions": 638,
+    "lines": 86848,
+    "sessionsWithViolations": 0,
+    "violationsByRule": {},
+    "firstViolationPerSession": {}
+  }
+}

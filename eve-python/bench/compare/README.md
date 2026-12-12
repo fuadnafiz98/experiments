@@ -1,5 +1,7 @@
 # eve vs eve-python, head to head
 
+> **Status:** stopped before the re-run on the new core. The eve-python numbers in `results/` were measured on the old slice engine (commit `a3bc162` plus work in progress), not on eve's ported core (`c54334b` and later). Re-run with `bench/compare/run.sh` before relying on them.
+
 A repeatable comparison of eve (Vercel's TypeScript agent framework, 1.11.0) and eve-python on the same machine, with the same agent, the same scripted model, the same client and the same workload. It measures latency, per-step overhead, throughput, approvals, cancel, steering, reconnect, crash recovery and stream correctness.
 
 Both servers run self-hosted with no Vercel services, no provider calls and no API keys.
