@@ -74,7 +74,7 @@ One machine, everything on localhost, Postgres 16 in Docker. Medians unless note
 2. **Steering with a kept partial answer** works natively only on Temporal, and slowly. Every other engine needs eve-python to deliver steering as a message and cancel the model call itself. This is how eve does it anyway, and it is the fastest option (1 ms in pgactor).
 3. **No engine streams tokens well.** Every plan should keep a separate token bus (Redis or Postgres `NOTIFY`) and write only finished events to the durable log, as eve does.
 4. **eve's own design (a fenced actor on a CAS store) is the fastest and smallest** in Python too. It also needs the most of our own code: leases, the sweeper, timers, schedules and queues.
-5. **Candidates for Fable to weigh:**
+5. **Candidates to weigh:**
    - **Temporal-first (plan v3):** most features for free (schedules, child workflows, UI, versioning), slowest per step, partial answers on steering work natively.
    - **Restate-first:** fast, per-session virtual objects map directly to eve sessions, single binary. BSL licence with a self-hosting grant; steering must be rebuilt as messages.
    - **Own fenced actor on Postgres (eve's model) with DBOS or Temporal behind it** for schedules, queues and long-running child work. Fastest turn path, more code of our own.
