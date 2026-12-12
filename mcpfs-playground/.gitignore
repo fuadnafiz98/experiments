@@ -1,0 +1,9 @@
+/mcpfs/
+/node_modules/
+/.next/
+/.mount/
+/.cache/
+/results/*.json
+next-env.d.ts
+.env.local
+__pycache__/
