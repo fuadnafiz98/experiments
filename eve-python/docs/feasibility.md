@@ -4,6 +4,10 @@ Written 2026-12-12 against eve `1.11.0` (vercel/eve `e73aa67`, checked out
 in `upstream-eve/`). Numbers marked **measured** were taken in this repo;
 everything else is read from eve's code and docs.
 
+> For running on our own machines without Vercel, see
+> [on-prem-plan.md](on-prem-plan.md): it drops the Workflow SDK for eve's own
+> storage-backed actor.
+
 ## Short answer
 
 Yes, it is possible, and the hardest part already exists in Python: the

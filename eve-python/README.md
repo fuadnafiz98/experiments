@@ -4,6 +4,7 @@ A feasibility study for porting [eve](https://github.com/vercel/eve), Vercel's
 filesystem-first framework for durable AI agents, from TypeScript to Python.
 
 - Findings, numbers and options: [docs/feasibility.md](docs/feasibility.md)
+- Plan for an on-prem, open-source-only port (workerd, no Vercel): [docs/on-prem-plan.md](docs/on-prem-plan.md)
 - Upstream eve, pinned: `upstream-eve/` (submodule, vercel/eve `e73aa67`, eve 1.11.0)
 - Spike: one eve-shaped turn with a durable approval wait on the Python
   Workflow SDK (`spike/`)
