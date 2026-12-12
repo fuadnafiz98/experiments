@@ -18,4 +18,4 @@ Run Microsoft’s Freehand harness against a small Python project. Watch its Bas
 
 ## [eve Python](eve-python/)
 
-A study of porting Vercel's eve agent framework to Python. It records what eve depends on, what exists in Python already, and a working spike of a durable agent turn on the Python Workflow SDK.
+A plan and spikes for porting the eve agent framework to Python without Vercel: every eve feature, on open-source parts such as DBOS, FastAPI and Docker.

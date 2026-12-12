@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 dependencies = [
     "vercel-workflow==0.13.4",
     "vercel-ai-sdk==0.0.1.dev10",
+    "dbos==3.7.0",
 ]
 
 [tool.uv]
