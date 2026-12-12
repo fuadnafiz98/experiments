@@ -1,5 +1,7 @@
 # Model Atlas implementation
 
+[Graphics review and next visual direction](GRAPHICS-REVIEW.md) · [Agent assignments and acceptance criteria](GRAPHICS-GATES.md)
+
 Use this page to resume work from GitHub after a session ends. The product and visual direction are in [README.md](README.md) and [CINEMATIC.md](CINEMATIC.md).
 
 | Order | Milestone | Status and acceptance |
@@ -32,4 +34,4 @@ Run `node --test model-atlas/src/safetensors.test.ts` from the repository root w
 
 ## Resume here
 
-Start with exact F32, F16 and BF16 row decoding. Keep the local File reference alongside the selected inventory. Read a bounded column range for one row, make the range and values testable in Node, and expose the result through the existing worker. For the built-in example, capture a tiny verified row fixture from a pinned GPT-2 revision. Drive the storage-to-matrix transition from the same selection used by the inspector. Implement shard index reconciliation before claiming support for whole sharded checkpoints.
+Start with package A in [the graphics delivery checklist](GRAPHICS-GATES.md). Fix selection drift and keep a viewport available after local import. The first visual milestone follows the six-tensor fixture from its storage ruler to an exact F32 cell. Build the camera studies and bounded value reader alongside that work. The linked review supersedes the earlier order for the next milestone. All new graphics gates are pending.

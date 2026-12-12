@@ -1,5 +1,7 @@
 # Model Atlas
 
+[Graphics review and next visual direction](GRAPHICS-REVIEW.md) · [Agent assignments and acceptance criteria](GRAPHICS-GATES.md)
+
 [**Cinematic browser experience and graphics plan**](CINEMATIC.md) · Follow one token from disk to prediction, explore related projects and review the Three.js rendering strategy, mobile fallbacks and performance tests.
 
 The browser prototype opens an interactive GPT-2 architecture diagram. Orbit the stack, open a transformer block and select Attention or Feed-forward to highlight its weights in the storage map. The token path illustrates the computation order. The built-in example contains header metadata from the file experiment below.
