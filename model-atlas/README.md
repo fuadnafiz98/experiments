@@ -2,7 +2,23 @@
 
 [**Cinematic browser experience and graphics plan**](CINEMATIC.md) · Follow one token from disk to prediction, explore related projects and review the Three.js rendering strategy, mobile fallbacks and performance tests.
 
-A design and feasibility experiment for an interactive explorer of open-weight models. The file experiment works today. The visual interface and live controls are planned.
+The browser prototype opens an interactive GPT-2 architecture diagram. Orbit the stack, open a transformer block and select Attention or Feed-forward to highlight its weights in the storage map. The token path illustrates the computation order. The built-in example contains header metadata from the file experiment below.
+
+Drop a single local SafeTensors checkpoint to browse its tensors and byte ranges. Imports use a worker and stay in the browser.
+
+## Run locally
+
+From the repository root with Node.js 24:
+
+```sh
+cd model-atlas
+npm ci
+npm run dev -- --port 3000 --strictPort
+```
+
+The Vite server prints its local URL. Run `npm test`, `npm run typecheck` and `npm run build` to verify a checkout. The build in `dist/` is a static site.
+
+See the [implementation tracker](IMPLEMENTATION.md) for completed milestones, checks and where to resume.
 
 **Can I drop a 30 GB file and explore it immediately?** Yes for a SafeTensors checkpoint with a reasonably sized header. We can draw a storage map before reading the numbers, then fetch patches of numbers as you zoom. Watching a model answer questions requires a compatible implementation, tokenizer and enough compute to run it. Start that experience with a small supported model.
 

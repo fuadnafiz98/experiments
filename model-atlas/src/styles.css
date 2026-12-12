@@ -1,0 +1,10 @@
+@import "@workspace/ui/globals.css";
+@source "../node_modules/@workspace/ui/src";
+@source "./";
+
+.atlas-stage {
+  background:
+    radial-gradient(ellipse at 53% 45%, color-mix(in srgb, var(--muted-foreground) 25%, transparent), transparent 67%),
+    radial-gradient(circle, var(--border) 1px, transparent 1px) center / 20px 20px,
+    var(--background);
+}

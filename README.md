@@ -18,4 +18,8 @@ Run Microsoft’s Freehand harness against a small Python project. Watch its Bas
 
 ## [Model Atlas](model-atlas/)
 
-Explore what an open-weight model stores with a GPT-2 file experiment and a plan for an interactive visual explorer.
+Orbit a 3D GPT-2 diagram, open transformer blocks and inspect the byte ranges of a local SafeTensors checkpoint.
+
+![The GPT-2 architecture and storage map in Model Atlas](docs/screenshots/model-atlas-inventory.png)
+
+![A transformer block opens to reveal its selected attention layer](docs/screenshots/model-atlas-block.png)

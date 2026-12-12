@@ -5,10 +5,10 @@ Use this page to resume work from GitHub after a session ends. The product and v
 | Order | Milestone | Status and acceptance |
 | --- | --- | --- |
 | 1 | Single-file inventory | Implemented and tested. A synthetic 30 GB file records only prefix and header reads. Malformed input reports an error. |
-| 2 | Flat browser map | In progress. Open a local file, find the largest tensor and inspect its shape, dtype and range. |
+| 2 | Flat browser map | Implemented. Import with a file picker or drop one file. Select segments or search and page through tensor names. |
 | 3 | Sharded models | Pending. Reconcile index entries and surface missing shards and partial totals. |
 | 4 | Exact row and tiled heatmap | Pending. Check F32, F16 and BF16 decoding against reference data. Read only requested ranges. |
-| 5 | Three.js signature sequence | Pending. Transition from storage strip to the same selected tensor and exact row. Measure the flat and 3D views on physical devices. |
+| 5 | Three.js architecture and signature sequence | Architecture prototype implemented for GPT-2. Orbit, open a block, inspect sublayer weights and play an illustrative signal. The storage strip → matrix → exact row transition and physical device measurements are pending. |
 | 6 | Recorded prompt comparison | Pending. Pin checkpoint and tokenizer revisions and verify both traces. |
 | 7 | Optional live inference | Pending. Verify baseline, intervention and reset for a small supported model. |
 
@@ -23,4 +23,13 @@ Use this page to resume work from GitHub after a session ends. The product and v
 
 Run `node --test model-atlas/src/safetensors.test.ts` from the repository root with Node 24. The 30 GB fixture is synthetic. It proves read boundaries without measuring filesystem speed. Known types have shape-to-byte checks. Unknown types can be listed with their byte ranges. Value decoding is a separate milestone.
 
-Resume with the flat browser view and worker for local imports.
+## Browser prototype checkpoint
+
+- Current entry point is `model-atlas/src/main.tsx`. `inspect.worker.ts` reads local metadata. `TransformerScene.tsx` contains the lazy-loaded WebGL scene. The app uses the existing vendored Nafiz Design System through a local package dependency.
+- Browser checks exercised the GPT-2 example, the rendered storage strip, block separation, Attention selection, signal playback, search, pagination, a valid local checkpoint, an invalid drop, reset, the 390 px layout and the flat fallback with WebGL disabled. Chromium ran headless with software WebGL. Use physical devices for performance figures.
+- The prototype exceeds the initial 250 KiB transfer target when the design-system fonts load cold. Record a trace on hardware and measure font, JavaScript and renderer transfer separately before setting a release budget.
+- The 3D scene is a schematic of GPT-2. The header verifies stored tensor metadata. Actual embedding values and activations require the next phases.
+
+## Resume here
+
+Start with exact F32, F16 and BF16 row decoding. Keep the local File reference alongside the selected inventory. Read a bounded column range for one row, make the range and values testable in Node, and expose the result through the existing worker. For the built-in example, capture a tiny verified row fixture from a pinned GPT-2 revision. Drive the storage-to-matrix transition from the same selection used by the inspector. Implement shard index reconciliation before claiming support for whole sharded checkpoints.
