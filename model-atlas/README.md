@@ -20,6 +20,14 @@ The inventory includes a 3D inspector. Drag to rotate. Select a tensor directly 
 
 Drop a single local SafeTensors checkpoint to inspect groups inferred from its tensor names. **Show local tensor viewer** opens the Three.js storage view and exact-value inspector for nonempty F32, F16 and BF16 matrices. Imports use a worker and stay in the browser.
 
+## Resonance
+
+Choose **Resonance** in the header or visit `/#resonance`. Pick two rows of a matrix. Each strand connects the same column on both sides. Mint marks matching signs, coral marks opposite signs and violet marks a zero product. Click an endpoint or a ranked product to highlight the column. The rotating curves are a visual layout. Only the endpoint radii, sign colors and reported numbers encode weights.
+
+The score is cosine similarity within the displayed window of up to 768 columns. **Mute column** omits that pair from the dot product and both lengths. **Reset all** restores the original score. An empty or zero-length vector gives an undefined result. Selecting another row or window resets the experiment.
+
+![Two GPT-2 embedding rows in Resonance](../docs/screenshots/model-atlas-resonance.png)
+
 ## Run locally
 
 From the repository root with Node.js 24:

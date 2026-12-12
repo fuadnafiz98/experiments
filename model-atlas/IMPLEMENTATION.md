@@ -4,6 +4,10 @@
 
 Use this page to resume work from GitHub after a session ends. The product and visual direction are in [README.md](README.md) and [CINEMATIC.md](CINEMATIC.md).
 
+## Row comparison
+
+Resonance.tsx uses the existing single-row decoder. Issue worker requests sequentially because the worker coalesces pending requests. Verify embedding rows 0 and 1 score 0.44662, self-comparison scores 1, muting changes the score, and reset restores it. Check the attention matrix second window and a local tiny checkpoint.
+
 ## Current priority — stored weights
 
 Architecture.tsx renders the opening stack from the same name groups as ModelInternals.tsx. The canvas projects plates in depth order and uses the visible face paths for picking. The selected tensor group can be split into individual tensors. The weight explorer is available for groups with readable samples.
