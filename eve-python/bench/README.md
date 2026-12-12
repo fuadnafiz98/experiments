@@ -79,10 +79,22 @@ One machine, everything on localhost, Postgres 16 in Docker. Medians unless note
    - **Restate-first:** fast, per-session virtual objects map directly to eve sessions, single binary. BSL licence with a self-hosting grant; steering must be rebuilt as messages.
    - **Own fenced actor on Postgres (eve's model) with DBOS or Temporal behind it** for schedules, queues and long-running child work. Fastest turn path, more code of our own.
 
+## Checks for plan v4
+
+The user chose the third candidate. `checks/` holds four small scripts that test claims in [plan v4](../docs/plan.md) on local Postgres 16 (`fsync` and `synchronous_commit` on) and Redis. Run each with `.venv/bin/python checks/<name>.py`.
+
+| Script | Checks | Result |
+|---|---|---|
+| `fenced_commit.py` | one statement commits state, 4 lines, an outbox row and a `NOTIFY` under a fence | p50 0.67 ms, p95 1.6 ms; a stale fence writes nothing; 3,900 commits/s across 200 sessions with a pool of 20 |
+| `liveness_lock.py` | Postgres drops a worker's advisory lock when the process is killed | gone 3.4 ms after `kill -9` (max 6 ms) |
+| `takeover.py` | `kill -9` of the owner until another worker holds the lease with a higher fence, 250 ms sweep | p50 154 ms, max 244 ms |
+| `delta_bus.py` | token bus latency at 10,000 deltas/s across 200 sessions | `NOTIFY` per token p99 93 ms; `NOTIFY` coalesced 20 ms p99 25 ms; Redis per token p99 94 ms |
+
 ## Files
 
 - `run.py`: the benchmark driver.
 - `common.py`: fake model and tool, Redis marks and the token bus.
 - `engines/*_e.py`: one adapter per engine.
 - `results/*.json`: raw results. Worker logs are written to `results/*-worker.log` and not committed.
+- `checks/*.py`: the checks for plan v4, above.
 - `vercel-stack.md`: what Vercel uses under eve, and open-source equivalents.
