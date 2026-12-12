@@ -20,6 +20,6 @@ Run Microsoft’s Freehand harness against a small Python project. Watch its Bas
 
 Explore GPT-2 or local SafeTensors matrices and flip individual bits in a temporary copy of a weight.
 
-![GPT-2 embedding matrix with its storage calculation](docs/screenshots/model-atlas-matrix.png)
+![Radial view of sampled GPT-2 embedding weights](docs/screenshots/model-atlas-matrix.png)
 
 ![The selected GPT-2 block lists its tensors and stored sizes](docs/screenshots/model-atlas-internals-block.png)

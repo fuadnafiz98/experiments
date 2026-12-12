@@ -2,7 +2,7 @@
 
 [Graphics review and next visual direction](GRAPHICS-REVIEW.md) · [Agent assignments and acceptance criteria](GRAPHICS-GATES.md)
 
-Choose a weight matrix in the checkpoint panel. Click a cell on the projected matrix to unfold its row. Click or drag across the grid to inspect a weight. The readout shows its value, file offset and bytes. Use the row and column fields to jump directly to a weight.
+Choose a weight matrix in the checkpoint panel. Each ring represents one sampled row, starting with the innermost ring. Columns run clockwise from the top. Hover to preview a value or click a segment to unfold its row. The outer bars show magnitude in row-major order. The side chart shows the selected row’s sampled weights. Click or drag across the grid to inspect a weight. The readout shows its value, file offset and bytes. Use the row and column fields to jump directly to a weight.
 
 Click a bit or use **Flip sign** to edit a temporary copy. **Restore** or selecting a different weight discards the edit. The readout rounds the decimal to nine significant digits. Hover over the value for the full decimal representation.
 

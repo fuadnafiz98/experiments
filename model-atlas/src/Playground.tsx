@@ -35,7 +35,8 @@ export default function Playground(props: Props) {
     <header className="atlas-console-header">
       <div className="atlas-brand">
         <span className="atlas-emblem" aria-hidden="true"><i /></span>
-        <div><h1>Model Atlas</h1><p>Checkpoint explorer</p></div>
+        <h1>Model Atlas</h1>
+        <span className="atlas-model">{props.reader ? props.source : "GPT-2"}</span>
       </div>
       <div className="flex flex-wrap gap-2">
         <Input hidden ref={input} type="file" aria-label="SafeTensors file" accept=".safetensors" onChange={e => {
@@ -50,31 +51,22 @@ export default function Playground(props: Props) {
     {props.loading && <p className="atlas-notice" role="status">Reading checkpoint…</p>}
     {props.error && <p className="atlas-notice text-destructive" role="alert">{props.error}</p>}
     <div className="atlas-workspace">
-      <aside className="atlas-source">
-        <h2 className="atlas-caption">Checkpoint</h2>
-        <p className="atlas-source-name break-all">{props.reader ? props.source : "GPT-2"}</p>
-        <dl className="atlas-specs">
-          <div><dt>Tensor count</dt><dd>{fmt(props.inventory.tensors.length)}</dd></div>
-          <div><dt>Payload</dt><dd>{fmt(props.inventory.payloadBytes)} B</dd></div>
-        </dl>
-        <div className="atlas-section">
-          <label className="atlas-caption" htmlFor="matrix-select">Weight matrix</label>
-          <NativeSelect id="matrix-select" value={tensor.name} onChange={e => props.choose(e.target.value)}>
-            {matrices.map(t => <NativeSelectOption key={t.name} value={t.name}>{aliases[t.name] ?? t.name}</NativeSelectOption>)}
-          </NativeSelect>
-          <p className="font-mono break-all text-xs text-muted-foreground">{tensor.name}</p>
-          {!props.reader && <p className="text-sm text-muted-foreground">The first 12 rows of each demo matrix are available. Open a SafeTensors file to explore your own weights.</p>}
-        </div>
-      </aside>
-      <Matrix key={tensor.name} tensor={tensor} reader={props.reader} header={props.inventory.headerBytes} />
+      <Matrix key={tensor.name} tensor={tensor} reader={props.reader} header={props.inventory.headerBytes}
+        picker={<NativeSelect aria-label="Weight matrix" value={tensor.name} onChange={e => props.choose(e.target.value)}>
+          {matrices.map(t => <NativeSelectOption key={t.name} value={t.name}>{aliases[t.name] ?? t.name}</NativeSelectOption>)}
+        </NativeSelect>} />
+      <footer className="atlas-status">
+        <span>{props.reader ? "Local file" : "GPT-2 demo · 12 rows per matrix"}</span>
+        <span>{fmt(props.inventory.tensors.length)} tensors　 /　 {fmt(props.inventory.payloadBytes)} payload bytes</span>
+      </footer>
     </div>
   </main>;
 }
 
-function Matrix({tensor, reader, header}: {tensor: Tensor; reader: Worker | null; header: number}) {
+function Matrix({tensor, reader, header, picker}: {picker: React.ReactNode; tensor: Tensor; reader: Worker | null; header: number}) {
   const [height, width] = tensor.shape;
   const limit = reader ? height : 12;
-  const [r, setRow] = useState(0);
+  const [r, setRow] = useState(reader ? 0 : 5);
   const [col, setCol] = useState(0);
   const [open, setOpen] = useState(false);
   const [mask, setMask] = useState(0);
@@ -157,22 +149,22 @@ function Matrix({tensor, reader, header}: {tensor: Tensor; reader: Worker | null
     if (!ready || (open && !expanded) || (open && progress.current < 1)) return;
     const down = e.type === "pointerdown";
     if (open && !down && !(e.buttons & 1)) return;
+    if (down && open) e.currentTarget.setPointerCapture(e.pointerId);
     const hit = hitTest(e.currentTarget, e.nativeEvent.offsetX, e.nativeEvent.offsetY, tile, expanded ? detail : undefined);
     if (hit) pick(hit.row, hit.col, open || down);
   }
 
+  const preview = ready ? tile.values.slice((r-page)*tile.columns, (r-page+1)*tile.columns) : [];
+  const peak = Math.max(1e-30,...preview.map(({value}) => Number.isFinite(value) ? Math.abs(value) : 0));
   return <>
     <section className="atlas-view">
       <div className="atlas-view-header">
         <div>
-          <p className="atlas-caption">Weight view</p>
-          <h2>{open ? `Row ${fmt(r)}` : aliases[tensor.name] ?? "Matrix surface"}</h2>
+          <p className="atlas-caption">{open ? "Row detail" : "Matrix overview"}</p>
+          <h2>{open ? `Row ${fmt(r)}` : aliases[tensor.name] ?? "Weight matrix"}</h2>
         </div>
-        {open && <Button size="sm" variant="outline" onClick={() => pick(r, start, false)}>Back to matrix</Button>}
+        {open && <Button size="sm" variant="outline" onClick={() => pick(r,start,false)}>Back to matrix</Button>}
       </div>
-      <p className="atlas-hint">{open
-        ? "Click or drag across the grid to inspect a weight."
-        : "Click a cell to unfold its row and inspect its value."}</p>
       {(error || !ready || (open && !expanded)) &&
         <p className="atlas-view-status" role={error ? "alert" : "status"}>{error || "Reading weights…"}</p>}
       <canvas className="atlas-schematic" ref={stage} tabIndex={0}
@@ -181,7 +173,7 @@ function Matrix({tensor, reader, header}: {tensor: Tensor; reader: Worker | null
           if (e.key === "Escape") pick(r,start,false);
           else if (e.key === "Enter") pick(r,col,true);
           else if (e.key === "ArrowLeft") pick(r,col-1);
-          else if (e.key === "ArrowRight") pick(r,col+1);
+          else if (e.key === "ArrowRight") pick(r,col+1,open || col-start >= 31);
           else if (e.key === "ArrowUp") pick(r-1,col);
           else if (e.key === "ArrowDown") pick(r+1,col);
           else return;
@@ -190,11 +182,17 @@ function Matrix({tensor, reader, header}: {tensor: Tensor; reader: Worker | null
       <div className="atlas-view-footer">
         <div className="atlas-legend"><span>Negative</span><i aria-hidden="true" /><span>Positive</span></div>
         <span>{open && detail ? `Columns ${fmt(start)}–${fmt(start + detail.columns - 1)}`
-          : tile ? `Sample · rows ${fmt(page)}–${fmt(Math.min(limit - 1, page + 11))} / columns ${fmt(start)}–${fmt(Math.min(width - 1, start + 9))}` : ""}</span>
+          : tile ? `Sample · rows ${fmt(page)}–${fmt(Math.min(limit - 1, page + 11))} / columns ${fmt(start)}–${fmt(start+tile.columns-1)}` : ""}</span>
       </div>
     </section>
     <aside className="atlas-readout">
-      <h2 className="atlas-caption">{selected ? "Selected weight" : "Matrix details"}</h2>
+      <div className="atlas-picker">
+        <h2 className="atlas-caption">Weight matrix</h2>
+        {picker}
+        <p className="font-mono break-all text-xs text-muted-foreground">{tensor.name}</p>
+      </div>
+      <div className="atlas-section">
+      <h2 className="atlas-caption">{selected ? "Selected weight" : "Full matrix"}</h2>
       <div className="atlas-measurement">
         {selected ? <><div className="atlas-address">Row {fmt(r)} / column {fmt(col)}</div>
           <output aria-label="Weight value" title={exact(value!)}>{decimal(value!)}</output>
@@ -206,6 +204,15 @@ function Matrix({tensor, reader, header}: {tensor: Tensor; reader: Worker | null
         <div><dt>Data type</dt><dd>{tensor.dtype}</dd></div>
         <div><dt>{selected ? "Byte offset" : "Matrix size"}</dt><dd>{fmt(selected && detail ? detail.offset + (col - start) * detail.bytes : tensor.end - tensor.start)} B</dd></div>
       </dl>
+      </div>
+      {!open && <div className="atlas-section">
+        <div className="atlas-profile-heading"><h3>Row {r}</h3><span>{preview.length} sampled weights</span></div>
+        <div className="atlas-profile" aria-label="Sampled weights, positive above the line and negative below">
+          {preview.map(({value}, i) => <i key={i} data-negative={value < 0} data-active={i + start === col}
+            style={{height: (Number.isFinite(value) ? Math.max(2,Math.abs(value)/peak*48) : 48) + "%"}} />)}
+        </div>
+        <p className="atlas-help">Rows run from the center out. Columns run clockwise from the top. Select a segment to inspect one weight.</p>
+      </div>}
       {selected && bytes && <div className="atlas-section">
         <h3 className="atlas-caption">Bytes · file order</h3>
         <div className="atlas-byte-list">
@@ -220,19 +227,19 @@ function Matrix({tensor, reader, header}: {tensor: Tensor; reader: Worker | null
             })}</div>
           </div>)}
         </div>
-        <p className="text-xs text-muted-foreground">Click any bit to see how it changes the value.</p>
+        <p className="text-xs text-muted-foreground">Click a bit to experiment on a copy. Selecting another weight resets the edit.</p>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" onClick={() => setMask(m => m ^ (1 << (bytes.length * 8 - 1)))}>Flip sign</Button>
           <Button size="sm" variant="ghost" disabled={!mask} onClick={() => setMask(0)}>Restore</Button>
         </div>
       </div>}
       <div className="atlas-section">
-        <h3 className="atlas-caption">Jump to a weight</h3>
+
         <div className="atlas-coordinates">
           <label>Row<Input type="number" min={0} max={limit-1} value={r} onChange={e => pick(Math.trunc(+e.target.value),col)} /></label>
           <label>Column<Input type="number" min={0} max={width-1} value={col} onChange={e => pick(r,Math.trunc(+e.target.value),true)} /></label>
         </div>
-        {!open && <Button size="sm" variant="secondary" onClick={() => pick(r,col,true)}>Open row</Button>}
+        {!open && <Button size="sm" variant="secondary" onClick={() => pick(r,col,true)}>Open row {r}</Button>}
       </div>
     </aside>
   </>;

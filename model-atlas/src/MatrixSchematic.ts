@@ -1,181 +1,207 @@
 import type { Tile } from "./weights.ts";
 
-const COLUMNS = 10;
-const ROWS = 12;
-const W = 880;
-const H = 550;
-export const cyan = "#67e8f9";
-const amber = "#ffb36b";
-const line = "#357486";
-type Point = [number, number];
-type Schematic = { tile: Tile; detail?: Tile; row: number; column: number; value?: number };
+const turn = Math.PI * 2;
+const inner = 112;
+const span = 150;
+const cyan = "#5cecff";
+const amber = "#ffab55";
+const start = -Math.PI / 2;
 
-function projection(x: number, y: number, depth = 0): Point {
-  return [72 + x * 60 + y * 11, 176 - x * 10 + y * 25 + depth];
+type Scene = { tile: Tile; detail?: Tile; row: number; column: number; value?: number };
+
+function frame(canvas: HTMLCanvasElement) {
+  const { width, height } = canvas.getBoundingClientRect();
+  return { width, height, scale: Math.min(width / 720, height / 720) };
 }
 
 function grid(count: number) {
-  const columns = Math.max(1, Math.min(32, Math.ceil(Math.sqrt(count * 1.6))));
-  const rows = Math.ceil(count / columns);
-  const step = Math.min(110, 710 / columns, 410 / Math.max(1, rows));
-  return { columns, step, left: (W - (columns - 1) * step) / 2, top: (H - (rows - 1) * step) / 2 };
-}
-
-function transform(canvas: HTMLCanvasElement) {
-  const { width, height } = canvas.getBoundingClientRect();
-  const scale = Math.min(width / W, height / H);
-  return { width, height, scale, x: (width - W * scale) / 2, y: (height - H * scale) / 2 };
+  const cols = Math.min(32, Math.ceil(Math.sqrt(count * 4 / 3)));
+  const lines = Math.ceil(count / cols);
+  const step = Math.min(120, 640 / cols, 480 / lines);
+  return { cols, step, left: -(cols-1)*step/2, top: -(lines-1)*step/2 };
 }
 
 export function hitTest(canvas: HTMLCanvasElement, px: number, py: number, tile: Tile, detail?: Tile) {
-  const { x, y, scale } = transform(canvas);
-  const a = (px - x) / scale;
-  const b = (py - y) / scale;
+  const { width, height, scale } = frame(canvas);
+  const x = (px - width/2) / scale;
+  const y = (py - height/2) / scale;
   if (detail) {
-    const { left, top, step, columns } = grid(detail.columns);
-    const i = Math.round((b - top) / step);
-    const j = Math.round((a - left) / step);
-    if (i >= 0 && j >= 0 && j < columns && i * columns + j < detail.columns) {
-      return { row: detail.row, col: detail.column + i * columns + j };
-    }
-  } else {
-    // Invert the matrix plane's projection to map a pointer to a stored weight.
-    const j = Math.floor((25 * (a - 72) - 11 * (b - 176)) / 1610);
-    const i = Math.floor((10 * (a - 72) + 60 * (b - 176)) / 1610);
-    if (i >= 0 && i < Math.min(ROWS, tile.rows) && j >= 0 && j < Math.min(COLUMNS, tile.columns)) {
-      return { row: tile.row + i, col: tile.column + j };
-    }
+    const { cols, step, left, top } = grid(detail.columns);
+    const i = Math.round((y-top)/step);
+    const j = Math.round((x-left)/step);
+    if (i >= 0 && j >= 0 && j < cols && i*cols+j < detail.columns)
+      return {row: detail.row, col: detail.column + i*cols+j};
+    return;
   }
+  const rings = Math.min(12, tile.rows);
+  const ring = Math.floor((Math.hypot(x,y) - inner) * rings / span);
+  const angle = (Math.atan2(y,x) - start + turn) % turn;
+  if (ring >= 0 && ring < rings)
+    return {row: tile.row + ring, col: tile.column + Math.floor(angle * tile.columns / turn)};
 }
 
-function polygon(c: CanvasRenderingContext2D, points: Point[], fill: string, stroke?: string) {
-  c.beginPath();
-  points.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y));
-  c.closePath();
-  c.fillStyle = fill;
-  c.fill();
-  if (stroke) { c.strokeStyle = stroke; c.stroke(); }
+function strength(value: number, peak: number) {
+  return Number.isFinite(value) ? Math.min(1, Math.sqrt(Math.abs(value) / peak)) : 1;
 }
 
-function color(value: number, peak: number) {
-  if (!Number.isFinite(value)) return "#facc15";
-  if (value === 0) return "#102632";
-  const rgb = value < 0 ? "255,155,90" : "52,211,239";
-  const strength = .17 + .76 * Math.min(1, Math.sqrt(Math.abs(value) / peak));
-  return `rgba(${rgb}, ${strength})`;
+function ink(value: number) {
+  if (!Number.isFinite(value)) return "#fdf3be";
+  return value < 0 || Object.is(value, -0) ? amber : cyan;
 }
 
-export function drawSchematic(canvas: HTMLCanvasElement, progress: number, scene: Schematic) {
+export function drawSchematic(canvas: HTMLCanvasElement, progress: number, scene: Scene) {
   const { tile, detail, row, column } = scene;
-  const { width, height, scale, x, y } = transform(canvas);
-  const context = canvas.getContext("2d");
-  if (!context) return;
-  const c: CanvasRenderingContext2D = context;
+  const { width, height, scale } = frame(canvas);
+  const c = canvas.getContext("2d")!;
   const ratio = Math.min(devicePixelRatio, 2);
-  const bw = Math.round(width * ratio), bh = Math.round(height * ratio);
-  if (canvas.width !== bw || canvas.height !== bh) { canvas.width = bw; canvas.height = bh; }
+  if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+  }
   c.resetTransform();
-  c.clearRect(0, 0, bw, bh);
-  c.setTransform(scale * ratio, 0, 0, scale * ratio, x * ratio, y * ratio);
-  c.font = '14px "Maple Mono", monospace';
+  c.clearRect(0,0,canvas.width,canvas.height);
+  c.setTransform(scale*ratio,0,0,scale*ratio,width*ratio/2,height*ratio/2);
   c.textAlign = "center";
   c.textBaseline = "middle";
-  c.lineWidth = 1;
-
-  function stroke(points: Point[], color: string) {
+  const rings = Math.min(12,tile.rows);
+  const pitch = span/rings;
+  const sweep = turn/tile.columns;
+  const r = row-tile.row;
+  const j = column-tile.column;
+  const sample = tile.values.slice(0, rings * tile.columns);
+  const peak = Math.max(1e-30, ...(detail?.values ?? sample).map(
+    cell => Number.isFinite(cell.value) ? Math.abs(cell.value) : 0));
+  const arc = (radius: number, from: number, to: number, color: string, thickness = 1) => {
     c.beginPath();
-    points.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y));
+    c.arc(0,0,radius,from,to);
     c.strokeStyle = color;
+    c.lineWidth = thickness;
     c.stroke();
-  }
-  function text(value: string, [x, y]: Point, color = "#96b8c5") {
+  };
+  const circle = (radius: number, color: string, thickness = 1) => arc(radius,0,turn,color,thickness);
+  const tick = (angle: number, from: number, to: number, color: string, thickness = 1) => {
+    c.beginPath();
+    c.moveTo(from*Math.cos(angle),from*Math.sin(angle));
+    c.lineTo(to*Math.cos(angle),to*Math.sin(angle));
+    c.strokeStyle = color;
+    c.lineWidth = thickness;
+    c.stroke();
+  };
+  const label = (text: string, x: number, y: number, size: number, color: string) => {
     c.fillStyle = color;
-    c.fillText(value, x, y);
-  }
-
-  // Registration circles and ticks establish the viewing plane.
-  c.save();
-  c.translate(440, 310);
-  c.scale(1, .56);
-  [144, 216, 302, 388].forEach(radius => {
-    c.beginPath(); c.arc(0, 0, radius, 0, Math.PI * 2);
-    c.strokeStyle = radius === 388 ? "#2a5465" : "#1c4656"; c.stroke();
-  });
-  for (let i = 0; i < 72; i++) {
-    const a = i * Math.PI / 36;
-    const r = i % 6 === 0 ? 367 : 378;
-    stroke([[r * Math.cos(a), r * Math.sin(a)], [382 * Math.cos(a), 382 * Math.sin(a)]], line);
-  }
-  c.restore();
-
-  const nr = Math.min(ROWS, tile.rows);
-  const nc = Math.min(COLUMNS, tile.columns);
-  const peak = Math.max(1e-30, ...(detail?.values ?? tile.values).map(
-    ({ value }) => Number.isFinite(value) ? Math.abs(value) : 0));
-  const relativeRow = row - tile.row;
+    c.font = size + 'px "Maple Mono", monospace';
+    c.fillText(text,x,y);
+  };
 
   if (progress < 1) {
     c.save();
-    c.globalAlpha = 1 - progress;
-    const bounds = (depth: number) => [projection(-.26, -.28, depth), projection(nc + .26, -.28, depth),
-      projection(nc + .26, nr + .28, depth), projection(-.26, nr + .28, depth)];
-    for (const z of [65, 53, 41, 28, 14, 0]) {
-      polygon(c, bounds(z), z === 0 ? "#0a1a25" : "#0a232e", z === 0 ? "#60b9cd" : line);
+    const fade = 1-progress;
+    c.globalAlpha = fade;
+    c.rotate(progress * .6);
+    c.scale(1 + .18*progress,1 + .18*progress);
+    // Outer bars follow the same row-major order as the sample.
+    const halo = c.createRadialGradient(0,0,85,0,0,324);
+    halo.addColorStop(0,"#00dcff06");
+    halo.addColorStop(.14,"#00dfff26");
+    halo.addColorStop(.68,"#46c7ff09");
+    halo.addColorStop(.82,"#00dfff1f");
+    halo.addColorStop(1,"#00dfff00");
+    c.fillStyle = halo;
+    c.fillRect(-324,-324,648,648);
+    circle(309,"#386071");
+    circle(314,"#173e50");
+    for (let i=0; i<240; i++) {
+      tick(i*turn/240,315,i%10===0 ? 327 : 319,i%10===0 ? "#70b7cc" : "#345969");
     }
-    const band = [projection(-.2, relativeRow), projection(nc + .2, relativeRow),
-      projection(nc + .2, relativeRow + 1), projection(-.2, relativeRow + 1)];
-    c.save();
-    c.shadowColor = "#33dff58c";
-    c.shadowBlur = 12;
-    polygon(c, band, "#153748", "#6bd9eb");
-    c.restore();
-    for (let i = 0; i < nr; i++) {
-      text(String(tile.row + i), projection(-.56, i + .5), i === relativeRow ? cyan : "#a8c9d3");
-      for (let j = 0; j < nc; j++) {
-        const value = tile.values[i * tile.columns + j].value;
-        const selected = row === tile.row + i && column === tile.column + j;
-        polygon(c, [projection(j+.045,i+.095), projection(j+.955,i+.095),
-          projection(j+.955,i+.905), projection(j+.045,i+.905)], color(value, peak),
-          selected ? "#e5fbff" : "#374957");
-        text(Number.isFinite(value) ? value.toFixed(2) : String(value), projection(j+.5,i+.5),
-          value < 0 ? "#fff3e5" : "#e4faff");
+    sample.forEach(({value},i) => {
+      tick(start + i*turn/sample.length,274,276 + 29*strength(value,peak),ink(value),1.6);
+    });
+    for (let i=0; i<8; i++) {
+      const a = i*turn/8;
+      arc(332,a+.04,a+.47,"#224755",2);
+      arc(332,a+.04,a+.16,"#7ab7c9",2);
+      arc(269,a+.015,a+turn/8-.015,"#347486",3);
+    }
+    for (let i=0; i<tile.columns; i+=Math.max(1,Math.ceil(tile.columns/8))) {
+      const angle = start + (i+.5)*sweep;
+      label(String(tile.column+i),350*Math.cos(angle),350*Math.sin(angle),13,"#b5ced7");
+    }
+    for (let i=0; i<rings; i++) {
+      const radius = inner+(i+.5)*pitch;
+      for (let k=0; k<tile.columns; k++) {
+        const value = sample[i*tile.columns+k].value;
+        const a = start+k*sweep;
+        const intensity = strength(value,peak);
+        c.globalAlpha = fade * (.15+.85*intensity);
+        arc(radius,a+.007,a+sweep-.007,ink(value),pitch-2.7);
+        c.globalAlpha = fade * (.1+.6*intensity);
+        arc(radius+pitch/2-1.6,a+.007,a+sweep-.007,"#eaffff",.85);
       }
     }
-    for (let j = 0; j < nc; j++) text(String(tile.column + j), projection(j+.5,-.88));
-    const [rx, ry] = projection(nc + .26, relativeRow + .5);
-    stroke([[rx, ry], [rx + 19, ry], [rx + 31, ry - 14]], cyan);
-    c.fillStyle = cyan;
-    c.fillRect(rx + 29, ry - 16, 5, 5);
+    c.globalAlpha = fade;
+    const ring = inner+r*pitch;
+    const selected = sample[r*tile.columns+j]?.value;
+    if (selected !== undefined) {
+      const angle = start + j*sweep;
+      c.shadowColor = ink(selected);
+      c.shadowBlur = 12;
+      circle(ring,"#e1fbff",1.3);
+      circle(ring+pitch,"#e1fbff",1.3);
+      arc(ring+pitch/2,angle+.004,angle+sweep-.004,"#ffffff",pitch-1);
+      c.shadowBlur = 0;
+      const mid = angle+sweep/2;
+      tick(mid,104,ring,"#eafcff95");
+      tick(mid,ring+pitch,268,"#eafcff95");
+      circle(101,"#3b8393",1);
+      for (let i=0; i<3; i++) {
+        arc(95,i*turn/3+.09,(i+1)*turn/3-.09,"#4bbacc",3);
+        arc(91,i*turn/3+.09,i*turn/3+.19,"#9cf8ff",2);
+      }
+      c.shadowColor = ink(selected);
+      c.shadowBlur = 10;
+      label("WEIGHT",0,-36,13,"#a6c4cf");
+      const display = Math.abs(selected)>999 ? selected.toExponential(2) : selected.toFixed(4);
+      label(display,0,-1,Math.min(31,225/display.length),ink(selected));
+      c.shadowBlur = 0;
+      label(`R${row}  C${column}`,0,35,14,"#d4ebef");
+    }
     c.restore();
   }
 
-  if (detail && progress > 0) {
-    const { step, left, top, columns } = grid(detail.columns);
-    const active = column - detail.column;
-    const p = progress * progress * (3 - 2 * progress);
-    detail.values.forEach(({ value }, i) => {
-      const [x0, y0] = projection(Math.min(i, nc - 1) + .5, relativeRow + .5);
-      const x = x0 + (left + (i % columns) * step - x0) * p;
-      const y = y0 + (top + Math.floor(i / columns) * step - y0) * p;
-      const half = (8 + (step * .85 - 8) * p) / 2;
-      c.globalAlpha = Math.min(1, progress * 2);
-      polygon(c, [[x-half,y-half],[x+half,y-half],[x+half,y+half],[x-half,y+half]],
-        color(i === active ? scene.value ?? value : value, peak), i !== active ? "#255368" : "#e3fdff");
-      if (i === active && progress > .85) {
-        const d = half + 4;
-        stroke([[x-d,y-d+7],[x-d,y-d],[x-d+7,y-d]], cyan);
-        stroke([[x+d,y+d-7],[x+d,y+d],[x+d-7,y+d]], cyan);
-      }
-    });
-    c.globalAlpha = 1;
-    if (progress === 1) {
-      const last = detail.column + detail.columns - 1;
-      text(`COLUMNS ${detail.column}–${last}`, [W / 2, 28], cyan);
-      text(`ROW ${detail.row}  /  ${detail.columns} WEIGHTS SHOWN`, [W / 2, 522]);
-    }
-  }
-  c.fillStyle = amber;
-  c.fillRect(42, 500, 7, 7);
+  if (!detail || progress === 0) return;
+  const {cols,step,left,top} = grid(detail.columns);
+  const p = progress*progress*(3-2*progress);
+  const radius = inner+(r+.5)*pitch;
+  detail.values.forEach((cell,i) => {
+    const angle = start + (i%tile.columns+.5)*sweep;
+    const x = radius*Math.cos(angle)*(1-p) + (left+i%cols*step)*p;
+    const y = radius*Math.sin(angle)*(1-p) + (top+Math.floor(i/cols)*step)*p;
+    const side = step*.85*p;
+    const value = i===j ? scene.value ?? cell.value : cell.value;
+    c.globalAlpha = p*(.16+.84*strength(value,peak));
+    c.fillStyle = ink(value);
+    c.fillRect(x-side/2,y-side/2,side,side);
+  });
+  c.globalAlpha = p;
+  const x = left+j%cols*step;
+  const y = top+Math.floor(j/cols)*step;
+  const right = -left+step/2;
+  const bottom = -top+step/2;
+  c.fillStyle = "#cefbff24";
+  c.fillRect(-right,y-step/2,right*2,step);
+  c.fillRect(x-step/2,-bottom,step,bottom*2);
   c.fillStyle = cyan;
-  c.fillRect(831, 44, 7, 7);
+  c.fillRect(x-1,-bottom-11,2,9);
+  c.fillRect(-right-11,y-1,9,2);
+  c.fillRect(x-1,bottom+2,2,9);
+  c.fillRect(right+2,y-1,9,2);
+  c.shadowBlur = 8;
+  c.shadowColor = cyan;
+  c.lineWidth = 2;
+  c.strokeStyle = "#fff";
+  c.strokeRect(x-step/2,y-step/2,step,step);
+  c.shadowBlur = 0;
+  label(`COLUMN ${column}`,0,-288,19,cyan);
+  label(`${cols} WEIGHTS PER LINE`,0,288,15,"#a6c4cf");
+  c.globalAlpha = 1;
 }
