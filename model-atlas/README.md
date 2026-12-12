@@ -2,9 +2,11 @@
 
 [Graphics review and next visual direction](GRAPHICS-REVIEW.md) · [Agent assignments and acceptance criteria](GRAPHICS-GATES.md)
 
-[**Cinematic browser experience and graphics plan**](CINEMATIC.md) · Follow one token from disk to prediction, explore related projects and review the Three.js rendering strategy, mobile fallbacks and performance tests.
+Watch an 18-second animation of GPT-2’s embedding table. Pause, scrub or jump between Matrix, Row, Weight and Bytes. Pick any square in the unwrapped row or focus the canvas and use the arrow keys. The decimal display is rounded. The four hexadecimal bytes preserve the full stored value. Reduced motion starts paused.
 
-Model Atlas opens on checkpoint internals. Drag to rotate. Select a tensor directly on the assembly, or choose a group from the byte share strip or list. The drawing compresses size differences to keep biases visible. The strip shows actual byte proportions. The inspector reports tensor names, shapes, types and sizes. The GPT-2 example includes all 768 embedding weights from row zero, wrapped into 32 columns.
+![The selected weight and its four stored bytes](../docs/screenshots/model-atlas-bytes.png)
+
+**Explore checkpoints** opens the 3D inspector. Drag to rotate. Select a tensor directly on the assembly, or choose a group from the byte share strip or list. The drawing compresses size differences to keep biases visible. The strip shows actual byte proportions. The inspector reports tensor names, shapes, types and sizes. The GPT-2 example includes all 768 embedding weights from row zero, wrapped into 32 columns.
 
 Drop a single local SafeTensors checkpoint to inspect groups inferred from its tensor names. **Show local tensor viewer** opens the Three.js storage view and exact-value inspector for nonempty F32, F16 and BF16 matrices. Imports use a worker and stay in the browser.
 

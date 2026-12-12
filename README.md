@@ -18,8 +18,8 @@ Run Microsoft’s Freehand harness against a small Python project. Watch its Bas
 
 ## [Model Atlas](model-atlas/)
 
-Explore model layers, tensor shapes, payload sizes and exact checkpoint weights.
+Watch a GPT-2 matrix unfold into individual weights and bytes, then inspect a local SafeTensors checkpoint.
 
-![Model Atlas shows GPT-2 groups beside a sample of stored embedding weights](docs/screenshots/model-atlas-internals.png)
+![GPT-2 embedding matrix with its storage calculation](docs/screenshots/model-atlas-matrix.png)
 
 ![The selected GPT-2 block lists its tensors and stored sizes](docs/screenshots/model-atlas-internals-block.png)

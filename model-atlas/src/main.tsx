@@ -1,3 +1,4 @@
+import WeightFilm from "./WeightFilm.tsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Button, ButtonDefs } from "@workspace/ui/components/button";
@@ -70,6 +71,7 @@ function StorageMap({ inventory, selected, select }: {
 }
 
 function App() {
+  const [film, setFilm] = useState(true);
   const [inventory, setInventory] = useState<Inventory>(gpt2);
   const [source, setSource] = useState("GPT-2 example");
   const [example, setExample] = useState(true);
@@ -143,6 +145,8 @@ function App() {
     }
   }
 
+  if (film) return <WeightFilm explore={() => setFilm(false)} drop={file => { setFilm(false); importModel(file); }} />;
+
   return <main className="mx-auto max-w-screen-2xl space-y-4 px-4 py-4 sm:px-8"
     onDragOver={event => {
       if (event.dataTransfer.types.includes("Files")) event.preventDefault();
@@ -164,6 +168,7 @@ function App() {
 
       </div>
       <div className="flex flex-wrap gap-2">
+        <Button variant="ghost" onClick={() => setFilm(true)}>GPT-2 animation</Button>
         <Input ref={input} type="file" accept=".safetensors" tabIndex={-1} aria-label="SafeTensors file" hidden
           onChange={event => {
             const file = event.currentTarget.files?.[0];
