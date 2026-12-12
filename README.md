@@ -18,4 +18,4 @@ Run Microsoft’s Freehand harness against a small Python project. Watch its Bas
 
 ## [eve Python](eve-python/)
 
-A plan and spikes for porting the eve agent framework to Python without Vercel: every eve feature, with each conversation as a fenced actor on Postgres, on open-source parts such as Postgres, SQLite and Docker.
+A Python port of the eve agent framework without Vercel. Each conversation is a fenced actor on Postgres or SQLite, and eve's own TypeScript client works against its HTTP API.
