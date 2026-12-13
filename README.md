@@ -1,5 +1,11 @@
 # Experiments
 
+## [Dither Garden](dither-orchid/)
+
+Play with a blooming orchid, a fluttering butterfly and a drifting jellyfish. Adjust the dither and playback speed, save a frame or [watch the film](dither-orchid/public/garden.mp4).
+
+![Dither Garden playground with the orchid selected](docs/screenshots/dither-orchid.png)
+
 ## [WAG Coding Workspace](wag-coding-workspace/)
 
 A web workspace for exploring a TypeScript project, asking a coding agent for edits, and reviewing changes before applying them. Agent access uses short-lived, scoped Workload Authorization Grants (WAG). It runs as a scripted demo or connects to free OpenRouter models for live responses. See the [deployment instructions](wag-coding-workspace/#publish-on-cloudflare-free) to share it.
