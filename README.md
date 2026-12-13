@@ -31,3 +31,9 @@ Explore GPT-2 or local SafeTensors matrices and flip individual bits in a tempor
 ![Three.js sphere of GPT-2 tensors](docs/screenshots/model-atlas-gallery.png)
 
 ![A particle wave built from GPT-2 weights](docs/screenshots/model-atlas-waves.png)
+
+## [Page Index Playground](page-index-playground/)
+
+Compare PageIndex tree retrieval with in-memory vector search, Qdrant, and Chroma on questions that require evidence from up to five documents. Inspect both sets of sources, try OpenAI, OpenRouter, or Ollama, and export the results.
+
+![Page Index Playground showing the five-document benchmark and side-by-side evidence](docs/screenshots/page-index-playground.png)
