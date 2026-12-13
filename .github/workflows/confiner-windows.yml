@@ -37,10 +37,16 @@ jobs:
       - name: Install for the runner account without provisioning WSL
         shell: powershell
         run: |
-          $inputPath = Join-Path $env:RUNNER_TEMP 'app-only.txt'
-          Set-Content $inputPath '' -Encoding Ascii
-          $setup = Start-Process .\Install.exe -RedirectStandardInput $inputPath -PassThru
-          if (!$setup.WaitForExit(30000) -or $setup.ExitCode -ne 0) { throw 'Installation failed' }
+          # Windows PowerShell Start-Process can lose the exit code for fast child processes.
+          $info = New-Object System.Diagnostics.ProcessStartInfo
+          $info.FileName = (Resolve-Path .\Install.exe).Path
+          $info.UseShellExecute = $false
+          $info.RedirectStandardInput = $true
+          $setup = [Diagnostics.Process]::Start($info)
+          $setup.StandardInput.WriteLine('')
+          $setup.StandardInput.Close()
+          if (!$setup.WaitForExit(30000)) { throw 'Installer timed out' }
+          if ($setup.ExitCode -ne 0) { throw "Installer exit code $($setup.ExitCode)" }
           $installed = Join-Path $env:LOCALAPPDATA 'Confiner\Confiner.exe'
           if ((Get-FileHash $installed).Hash -ne (Get-FileHash .\Confiner.exe).Hash) {
             throw 'Installed file differs from the tested build'
