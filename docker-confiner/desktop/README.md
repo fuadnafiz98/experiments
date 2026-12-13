@@ -21,7 +21,7 @@ wsl.exe -d ConfinerLab -u root --exec /bin/bash $script $userName
 
 ## Windows measurement
 
-Run .\Measure-Confiner.ps1 with the app closed. Then open the app, start the dedicated engine and run .\Measure-Stack.ps1 to sample WSL client latency. Add -Load only on a test engine with Python 3, a local extracted folder accessible from WSL, and at least 4 GiB available. This pulls Alpine, creates temporary services and measures the client under load. Keep the window open throughout. Sampling adds overhead. No Windows measurements were available here. See PERFORMANCE.md for the Linux results.
+Run .\Measure-Confiner.ps1 with the app closed. Then open the app, start the dedicated engine and run .\Measure-Stack.ps1 to sample WSL client latency. Add -Load only on a test engine with Python 3, a local extracted folder accessible from WSL, and at least 4 GiB available. This pulls Alpine, creates temporary services and measures the client under load. Keep the window open throughout. Sampling adds overhead. The [Windows workflow](https://github.com/fuadnafiz98/experiments/actions/workflows/confiner-windows.yml) measures the GUI on Windows Server 2022 without an engine. See PERFORMANCE.md for the Linux results.
 
 ## First launch
 
@@ -39,4 +39,4 @@ Use the Linux Docker CLI for builds, custom flags, registry sign-in and other wo
 
 ## Verification
 
-See [measurement report](PERFORMANCE.md) for test results and limitations. The screenshot uses synthetic rows. Live CPU updates failed on this Linux runner because its cgroup cpu.max path was missing. Docker saved the requested cap for a stopped container. Runtime enforcement requires separate verification. Windows installation, provisioning, integration and speed remain unverified.
+See [measurement report](PERFORMANCE.md) for test results and limitations. The screenshot uses synthetic rows. Live CPU updates failed on this Linux runner because its cgroup cpu.max path was missing. Docker saved the requested cap for a stopped container. Runtime enforcement requires separate verification. WSL provisioning, live Windows Docker integration and Windows 11 performance remain unverified.

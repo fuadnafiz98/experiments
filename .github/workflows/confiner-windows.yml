@@ -15,7 +15,7 @@ jobs:
       run:
         working-directory: docker-confiner/desktop
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Compile desktop and installer, exercise WinForms and check payloads
@@ -34,3 +34,31 @@ jobs:
             $null = [scriptblock]::Create((Get-Content $_.FullName -Raw))
           }
           python -B -m unittest discover -s ..
+      - name: Install for the runner account without provisioning WSL
+        shell: powershell
+        run: |
+          $inputPath = Join-Path $env:RUNNER_TEMP 'app-only.txt'
+          Set-Content $inputPath '' -Encoding Ascii
+          $setup = Start-Process .\Install.exe -RedirectStandardInput $inputPath -PassThru
+          if (!$setup.WaitForExit(30000) -or $setup.ExitCode -ne 0) { throw 'Installation failed' }
+          $installed = Join-Path $env:LOCALAPPDATA 'Confiner\Confiner.exe'
+          if ((Get-FileHash $installed).Hash -ne (Get-FileHash .\Confiner.exe).Hash) {
+            throw 'Installed file differs from the tested build'
+          }
+          Start-Sleep -Seconds 2
+          $app = Get-Process -Name Confiner | Where-Object Path -eq $installed | Select-Object -First 1
+          if (!$app -or !$app.WaitForInputIdle(15000)) { throw 'Installed app did not open' }
+          $null = $app.CloseMainWindow()
+          if (!$app.WaitForExit(10000)) { throw 'Installed app failed to close' }
+          Get-FileHash Confiner.exe,Install.exe | ForEach-Object {
+            $_.Hash.ToLowerInvariant() + '  ' + (Split-Path $_.Path -Leaf)
+          } | Set-Content SHA256SUMS.txt -Encoding Ascii
+      - name: Preserve tested Windows build
+        uses: actions/upload-artifact@v6
+        with:
+          name: Confiner-Windows-x64
+          retention-days: 7
+          path: |
+            docker-confiner/desktop/
+            !docker-confiner/desktop/Tests.exe
+            !docker-confiner/desktop/Verify.exe
