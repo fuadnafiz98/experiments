@@ -37,3 +37,9 @@ Explore GPT-2 or local SafeTensors matrices and flip individual bits in a tempor
 Compare PageIndex tree retrieval with in-memory vector search, Qdrant, and Chroma on questions that require evidence from up to five documents. Inspect both sets of sources, try OpenAI, OpenRouter, or Ollama, and export the results.
 
 ![Page Index Playground showing the five-document benchmark and side-by-side evidence](docs/screenshots/page-index-playground.png)
+
+## [Confiner](docker-confiner/)
+
+Manage Linux containers and Compose projects on Windows through a dedicated WSL 2 distribution. The dashboard fetches resource usage on demand and adjusts Compose concurrency to available resources.
+
+![Confiner running with two example containers](docker-confiner/desktop/smoke.png)

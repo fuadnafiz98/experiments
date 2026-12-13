@@ -1,0 +1,36 @@
+name: Confiner Windows
+on:
+  push:
+    paths:
+      - 'docker-confiner/**'
+      - '.github/workflows/confiner-windows.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: docker-confiner/desktop
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile desktop and installer, exercise WinForms and check payloads
+        shell: cmd
+        run: call Build.cmd
+      - name: Launch the executable three times and measure idle use
+        shell: powershell
+        run: |
+          $samples = @(./Measure-Confiner.ps1)
+          if ($samples.Count -ne 3) { throw 'Missing launch samples' }
+          $samples | Format-Table
+      - name: Check Windows scripts and controller
+        shell: powershell
+        run: |
+          Get-ChildItem .. -Recurse -Filter *.ps1 | ForEach-Object {
+            $null = [scriptblock]::Create((Get-Content $_.FullName -Raw))
+          }
+          python -B -m unittest discover -s ..

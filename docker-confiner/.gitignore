@@ -1,0 +1,8 @@
+__pycache__/
+*.exe
+*.tmp
+SHA256SUMS.txt
+desktop/ui-*.csv
+desktop/results-*/
+baseline-*.csv
+candidate-*.csv
