@@ -26,11 +26,11 @@ Cause: every query, and every patch/delete/conditional write, scans and JSON-dec
 | Step | What | State |
 | --- | --- | --- |
 | R | Six-dimension code review with adversarial verification | running |
-| A1 | `benchmarks/` HTTP harness + baseline results | agent running, unreviewed |
-| A2 | `tests/oracle/` independent oracle + differential tests | agent running, unreviewed |
+| A1 | `benchmarks/` HTTP harness + baseline results | done |
+| A2 | `tests/oracle/` independent oracle + differential tests | done |
 | P1 | Blowfish indexed deployment verified natively (auth, write, ANN, BM25, restart) | done; hybrid, S3, SDK suite, perf still open |
 | S0 | Fix verified review findings | todo |
-| S1a | Point-lookup writes; embeddings outside the write lock | todo |
+| S1a | Point-lookup writes; embeddings outside the write lock; nulls-first asc order; reversed Product | done: delete/patch by id 912 ms -> 2-3 ms at 10k x 384 |
 | S1b | `Source` abstraction through query/models/api (no behaviour change) | todo |
 | S2 | Persistent vector index (vectors sidecar + IVF) | todo |
 | S3 | Attribute index for selective filters | todo |

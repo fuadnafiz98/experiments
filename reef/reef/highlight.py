@@ -52,6 +52,8 @@ def _fragment_expression(expression, attribute, clauses):
         return [name, [_fragment_expression(child, attribute, clauses) for child in expression[1]]]
     child_indexes = {"Product": 2, "Not": 1, "Dist": 1, "Decay": 1, "Saturate": 1}
     child = child_indexes.get(name)
+    if name == "Product" and len(expression) == 3 and type(expression[1]) not in (int, float):
+        child = 1
     if child is not None and child < len(expression):
         expression = expression.copy()
         expression[child] = _fragment_expression(expression[child], attribute, clauses)

@@ -71,8 +71,7 @@ def register(app, store, payload):
     @app.post(BASE)
     def write(name: str, body=Depends(payload)):
         start = time.monotonic()
-        with store.transaction(write=True) as db:
-            result = store.write(db, name, translate(body))
+        result = store.submit(name, translate(body))
         result.setdefault("performance", {})["server_total_ms"] = round(
             (time.monotonic() - start) * 1000
         )
