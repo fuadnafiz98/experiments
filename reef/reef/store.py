@@ -1,12 +1,15 @@
 """One SQLite transaction per snapshot or mutation. Branches share immutable payloads."""
 
 import json
+import os
 import re
 import sqlite3
+import time
 from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
+from .layout import Codec, create_layout, load_keys, read_layout, shard
 from .schema import merge_schema
 from .writes import apply
 
@@ -39,8 +42,19 @@ CREATE TABLE IF NOT EXISTS pins(
 CREATE TRIGGER IF NOT EXISTS invalidate AFTER UPDATE ON namespaces BEGIN
     UPDATE pins SET generation=randomblob(16) WHERE name=new.name;
 END;
+CREATE TABLE IF NOT EXISTS layouts(
+    name TEXT PRIMARY KEY REFERENCES namespaces ON DELETE CASCADE,
+    shards INTEGER NOT NULL, key_name TEXT, salt BLOB
+);
+CREATE TABLE IF NOT EXISTS write_windows(
+    name TEXT PRIMARY KEY REFERENCES namespaces ON DELETE CASCADE,
+    started INTEGER NOT NULL, bytes INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS operations(
     token TEXT PRIMARY KEY, name TEXT NOT NULL, result BLOB NOT NULL, created INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pending(
+    token TEXT PRIMARY KEY REFERENCES operations ON DELETE CASCADE, body BLOB NOT NULL
 );
 """
 
@@ -50,9 +64,14 @@ upsert_rows upsert_columns patch_rows patch_columns deletes patch_by_filter
 delete_by_filter upsert_condition patch_condition delete_condition
 patch_by_filter_allow_partial delete_by_filter_allow_partial return_affected_ids
 disable_backpressure schema create_namespace distance_metric
-copy_from_namespace branch_from_namespace
+copy_from_namespace branch_from_namespace sharding encryption
 """.split()
 )
+
+
+class Backpressure(Exception):
+    def __init__(self, wait):
+        self.wait = wait
 
 
 class Missing(ValueError):
@@ -72,13 +91,37 @@ def check_name(name):
         raise ValueError("Invalid namespace name")
 
 
+def normalize_copy(body):
+    source = body.get("copy_from_namespace")
+    if not isinstance(source, dict):
+        return body
+    if "source_namespace" not in source or source.keys() - {"source_namespace", "dest_encryption"}:
+        raise ValueError("Only local namespaces can be copied")
+    normalized = {**body, "copy_from_namespace": source["source_namespace"]}
+    if "dest_encryption" in source:
+        if "encryption" in body:
+            raise ValueError("Specify destination encryption only once")
+        normalized["encryption"] = source["dest_encryption"]
+    return normalized
+
+
 class Store:
-    def __init__(self, path):
+    def __init__(self, path, *, clock=time.time):
+        self.keys = load_keys()
+        self.clock = clock
+        self.byte_limit = int(os.getenv("REEF_WRITE_BYTES_PER_SECOND", "0"))
+        if self.byte_limit < 0:
+            raise ValueError("Invalid write byte limit")
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(self.path)) as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(DDL)
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                if "shard" not in {row[1] for row in db.execute("PRAGMA table_info(docs)")}:
+                    db.execute("ALTER TABLE docs ADD COLUMN shard INTEGER NOT NULL DEFAULT 0")
+                db.execute("CREATE INDEX IF NOT EXISTS partitions ON docs(name,shard,key)")
 
     @contextmanager
     def transaction(self, write=False):
@@ -101,12 +144,27 @@ class Store:
         info["schema"] = json.loads(info.pop("schema_json"))
         return info
 
+    def scan(self, db, name, partition=None):
+        codec = Codec(read_layout(db, name), self.keys)
+        sql = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name=?"
+        args = (name,)
+        if partition is not None:
+            sql += " AND shard=?"
+            args += (partition,)
+        for key, body in db.execute(sql, args):
+            data = codec.open(key, body)
+            yield json.loads(data), len(data)
+
+    def documents(self, db, name):
+        return (row for row, _ in self.scan(db, name))
+
     @staticmethod
-    def documents(db, name):
-        for (body,) in db.execute(
-            "SELECT body FROM docs JOIN payloads USING(pid) WHERE name=?", (name,)
-        ):
-            yield json.loads(body)
+    def insert(db, name, codec, key, raw):
+        pid = db.execute("INSERT INTO payloads(body) VALUES(?)", (codec.seal(key, raw),)).lastrowid
+        db.execute(
+            "INSERT INTO docs(name,key,pid,shard) VALUES(?,?,?,?)",
+            (name, str(key), pid, shard(key, codec.count)),
+        )
 
     def snapshot(self, name):
         with self.transaction() as db:
@@ -115,26 +173,51 @@ class Store:
 
     def copy(self, db, name, body):
         keys = set(body) & {"copy_from_namespace", "branch_from_namespace"}
-        if len(keys) != 1 or body.keys() - keys - {"disable_backpressure", "create_namespace"}:
+        allowed = {"disable_backpressure", "create_namespace"}
+        if "copy_from_namespace" in body:
+            allowed.update({"sharding", "encryption"})
+        if len(keys) != 1 or body.keys() - keys - allowed:
             raise ValueError("Copy or branch must be a standalone operation")
-        source = body[keys.pop()]
-        if isinstance(source, dict):
+        body = normalize_copy(body)
+        operation = keys.pop()
+        branching = operation == "branch_from_namespace"
+        source = body[operation]
+        if branching and isinstance(source, dict):
             if source.keys() != {"source_namespace"}:
                 raise ValueError("Only local namespaces can be copied")
             source = source["source_namespace"]
         info = self.info(db, source)
         if source == name or db.execute("SELECT 1 FROM docs WHERE name=?", (name,)).fetchone():
             raise ValueError("Destination namespace must be empty")
+        origin = read_layout(db, source)
+        defaults = read_layout(db, name, origin)
+        if branching and defaults[1] is not None and defaults[1] != origin[1]:
+            raise ValueError("Branch destination encryption must match its source")
+        if branching or defaults[1] is None:
+            defaults = (defaults[0], *origin[1:])
+
         db.execute("DELETE FROM namespaces WHERE name=?", (name,))
         stamp = now()
         db.execute(
             "INSERT INTO namespaces VALUES(?,?,?,?,?,?)",
             (name, json.dumps(info["schema"]), info["metric"], stamp, stamp, info["read_only"]),
         )
-        count = db.execute(
-            "INSERT INTO docs SELECT ?,key,pid FROM docs WHERE name=?", (name, source)
-        ).rowcount
-        if "branch_from_namespace" in body:
+        destination = create_layout(db, name, body, self.keys, defaults)
+        if origin[1:] != destination[1:]:
+            codec = Codec(destination, self.keys)
+            count = 0
+            for row in self.documents(db, source):
+                self.insert(db, name, codec, row["id"], encode(row))
+                count += 1
+        else:
+            Codec(origin, self.keys)
+            db.create_function("reef_shard", 2, shard, deterministic=True)
+            count = db.execute(
+                """INSERT INTO docs(name,key,pid,shard)
+                SELECT ?,key,pid,reef_shard(key,?) FROM docs WHERE name=?""",
+                (name, destination[0], source),
+            ).rowcount
+        if branching:
             db.execute(
                 """INSERT INTO branches VALUES(?,?,1+coalesce(
                 (SELECT depth FROM branches WHERE name=?),0))""",
@@ -167,6 +250,18 @@ class Store:
         if "copy_from_namespace" in body or "branch_from_namespace" in body:
             return self.copy(db, name, body)
 
+        if info and body.keys() & {"sharding", "encryption"}:
+            raise ValueError("Set layout on creation or copy into a new namespace")
+        used = 0
+        if self.byte_limit:
+            started = int(self.clock() * 1000)
+            window = db.execute(
+                "SELECT started,bytes FROM write_windows WHERE name=?", (name,)
+            ).fetchone()
+            if window and 0 <= started - window[0] < 1000:
+                if window[1] >= self.byte_limit and not body.get("disable_backpressure"):
+                    raise Backpressure(max(500, 1000 - (started - window[0])))
+                started, used = window
         old = info["schema"] if info else {}
         previous = info["metric"] if info else None
         metric = body.get("distance_metric", previous)
@@ -177,6 +272,8 @@ class Store:
         ):
             raise ValueError("Invalid or changed distance_metric")
         schema = merge_schema(old, body.get("schema", {}), metric)
+        if not metric and any(field.get("embed") for field in schema.values()):
+            metric = "cosine_distance"
         dropped = old.keys() - schema.keys()
         needs_rows = dropped or any(
             k.startswith(("patch_", "delete")) or k == "upsert_condition" for k in body
@@ -208,6 +305,8 @@ class Store:
                       schema_json=excluded.schema_json,metric=excluded.metric,updated=excluded.updated""",
             (name, json.dumps(schema), metric, stamp, stamp),
         )
+        layout = read_layout(db, name) if info else create_layout(db, name, body, self.keys)
+        codec = Codec(layout, self.keys)
         changed.update((r["id"], r) for r in upserts)
         for key in deletes:
             changed.pop(key, None)
@@ -218,7 +317,11 @@ class Store:
         for key, row in changed.items():
             payload = encode(row)
             size += len(payload)
-            pid = db.execute("INSERT INTO payloads(body) VALUES(?)", (payload,)).lastrowid
-            db.execute("INSERT INTO docs VALUES(?,?,?)", (name, str(key), pid))
+            self.insert(db, name, codec, key, payload)
+        if self.byte_limit:
+            db.execute(
+                "INSERT OR REPLACE INTO write_windows VALUES(?,?,?)",
+                (name, started, used + len(encode(body))),
+            )
         result["billing"] = {"billable_logical_bytes_written": size}
         return result

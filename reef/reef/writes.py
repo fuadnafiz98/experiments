@@ -4,6 +4,7 @@ from copy import deepcopy
 from itertools import chain
 
 from .filters import compile_filter
+from .models import auto_embed
 from .schema import is_vector_type, normalize_id, type_of, validate_row
 
 FILTER_LIMITS = {"delete_by_filter": 5_000_000, "patch_by_filter": 50_000}
@@ -127,6 +128,10 @@ def apply(rows, body, schema, metric):
             updated = validate_row({**get(row_id), **patch}, working_schema, metric)
             stage(row_id, updated, "patched")
 
+    stats = {}
+    upsert_docs = auto_embed(upsert_docs, working_schema, stats)
+    if stats:
+        response["performance"] = stats
     for document in upsert_docs:
         row = validate_row(document.copy(), working_schema, metric)
         for name, entry in working_schema.items():

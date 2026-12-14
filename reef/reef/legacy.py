@@ -44,6 +44,8 @@ def translate(body):
             for i, key in enumerate(ids)
         ]
     if "upserts" in body:
+        if not isinstance(body["upserts"], list):
+            raise ValueError("upserts must be a list")
         rows, deletes = [], []
         for doc in body.pop("upserts"):
             if (
@@ -71,7 +73,9 @@ def register(app, store, payload):
         start = time.monotonic()
         with store.transaction(write=True) as db:
             result = store.write(db, name, translate(body))
-        result["performance"] = {"server_total_ms": round((time.monotonic() - start) * 1000)}
+        result.setdefault("performance", {})["server_total_ms"] = round(
+            (time.monotonic() - start) * 1000
+        )
         return result
 
     @app.post(BASE + "/query")
@@ -79,6 +83,10 @@ def register(app, store, payload):
         info, rows = store.snapshot(name)
         attrs = body.get("include_attributes", False)
         include = body.get("include_vectors", False)
+        if type(include) is not bool or not (
+            type(attrs) is bool or (isinstance(attrs, list) and all(isinstance(a, str) for a in attrs))
+        ):
+            raise ValueError("Invalid legacy projection")
         spec = {
             "rank_by": ["vector", "ANN", body["vector"]] if "vector" in body else ["id", "asc"],
             "top_k": body.get("top_k", 10),

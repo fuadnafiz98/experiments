@@ -7,6 +7,15 @@ services:
       - "127.0.0.1:8787:8787"
     environment:
       REEF_API_KEY: "${REEF_API_KEY:?Set REEF_API_KEY to a long random secret}"
+      REEF_READ_KEY:
+      REEF_WRITE_BYTES_PER_SECOND:
+      REEF_EMBED_URL:
+      REEF_EMBED_MODEL:
+      REEF_EMBED_DIMS:
+      REEF_EMBED_TOKEN:
+      REEF_RERANK_URL:
+      REEF_RERANK_MODEL:
+      REEF_RERANK_TOKEN:
     volumes:
       - data:/data
     read_only: true

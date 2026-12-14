@@ -356,7 +356,7 @@ def _highlight(candidates, expr, default_rank, schema, metric):
     }:
         raise ValueError("Invalid Highlight options")
     _known_attributes([attribute], schema)
-    field = schema[attribute]
+    field = schema.get(attribute)
     field = field if isinstance(field, dict) else {"type": field}
     if field.get("type") not in {"string", "[]string"}:
         raise ValueError("Highlight requires string or []string")
@@ -370,7 +370,7 @@ def _highlight(candidates, expr, default_rank, schema, metric):
         "sentence": r"[^.!?\n]+(?:[.!?]+|(?=\n|$))",
         "paragraph": r"[^\n]+",
     }
-    if fragment_by not in patterns:
+    if not isinstance(fragment_by, str) or fragment_by not in patterns:
         raise ValueError("Invalid Highlight fragment_by")
     unit = options.get("include_offsets")
     if unit not in (None, "codepoints", "utf-8", "utf-16"):
@@ -470,7 +470,7 @@ def _highlight_spans(text, operator, term, extra, config):
     return spans
 
 
-def _fuse(results, specification, body, schema):
+def _fuse(rows, results, specification, body, schema):
     if not isinstance(specification, list) or not (
         specification == ["RRF"]
         or len(specification) == 2
@@ -503,18 +503,10 @@ def _fuse(results, specification, body, schema):
             scores[row["id"]] += weight / (constant + position)
             documents.setdefault(row["id"], {}).update(row)
     limit, offset, per = _parse_limit(body, schema, required="offset" in body)
-    if per:
-        raise ValueError("RRF outer limit does not support limit.per")
     ordered = sorted(scores, key=lambda key: (-scores[key], type(key).__name__, key))
-    return {
-        "results": [
-            {
-                "rows": [
-                    documents[key] | {"$dist": scores[key]} for key in ordered[offset : offset + limit]
-                ]
-            }
-        ]
-    }
+    originals = {row["id"]: row for row in rows}
+    page = _page([(originals[key], scores[key]) for key in ordered], limit, offset, per)
+    return {"results": [{"rows": [documents[row["id"]] | {"$dist": score} for row, score in page]}]}
 
 
 def query(rows, body, schema, metric):
@@ -525,7 +517,7 @@ def query(rows, body, schema, metric):
     if encoding not in ("float", "base64"):
         raise ValueError("vector_encoding must be float or base64")
     consistency = body.get("consistency", {"level": "strong"})
-    if not isinstance(consistency, dict) or consistency.get("level") not in {"strong", "eventual"}:
+    if not isinstance(consistency, dict) or consistency.get("level") not in ("strong", "eventual"):
         raise ValueError("consistency.level must be strong or eventual")
     core = {name: value for name, value in body.items() if name not in COMMON_FIELDS}
     if "queries" not in core:
@@ -537,7 +529,7 @@ def query(rows, body, schema, metric):
         raise ValueError("queries must contain one to sixteen subqueries")
     results = [_single(rows, item, schema, metric, encoding) for item in queries]
     if "rerank_by" in core:
-        return _fuse(results, core["rerank_by"], core, schema)
+        return _fuse(rows, results, core["rerank_by"], core, schema)
     if set(core) & {"limit", "top_k", "offset"}:
         raise ValueError("An outer multi-query limit requires rerank_by")
     return {"results": results}

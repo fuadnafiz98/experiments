@@ -119,3 +119,58 @@ def test_backup_includes_committed_data(client, tmp_path):
     with target.open("xb") as output:
         backup(tmp_path / "test.db", output)
     assert Store(target).snapshot("library")[1] == docs
+
+
+def test_reader_key_cannot_mutate_including_reserved_names(tmp_path, monkeypatch):
+    monkeypatch.setenv("REEF_READ_KEY", "viewer")
+    reader = {"Authorization": "Bearer viewer"}
+    with TestClient(
+        create_app(tmp_path / "scopes.db", "admin"), headers={"Authorization": "Bearer admin"}
+    ) as c:
+        assert c.post(BASE, json={"upsert_rows": [{"id": 1}]}).is_success
+        assert c.post(
+            BASE + "/query", headers=reader, json={"rank_by": ["id", "asc"], "limit": 1}
+        ).is_success
+        for path in [BASE, "/v1/namespaces/library/schema", "/v2/namespaces/query", BASE + "/async"]:
+            assert c.post(path, json={"upsert_rows": [{"id": 2}]}, headers=reader).status_code == 403
+        assert c.delete(BASE, headers=reader).status_code == 403
+        assert (
+            c.patch(
+                "/v1/namespaces/library/metadata", headers=reader, json={"read_only": True}
+            ).status_code
+            == 403
+        )
+
+
+def test_reject_invalid_wire_values(client):
+    for content in [
+        b'{"n":NaN}',
+        b'{"n":1e500}',
+        b'{"n":"\\ud800"}',
+        b'{"n":' + b"[" * 105 + b"]" * 105 + b"}",
+    ]:
+        assert (
+            client.post(BASE, content=content, headers={"content-type": "application/json"}).status_code
+            == 400
+        )
+
+
+def test_database_full_reverts_the_entire_batch(tmp_path):
+    import sqlite3
+
+    store = Store(tmp_path / "limited.db")
+    with store.transaction(write=True) as db:
+        store.write(db, "x", {"upsert_rows": [{"id": 1, "n": 1}]})
+    before = store.snapshot("x")
+    with pytest.raises(sqlite3.OperationalError, match="full"), store.transaction(write=True) as db:
+        pages = db.execute("PRAGMA page_count").fetchone()[0]
+        db.execute(f"PRAGMA max_page_count={pages + 2}")
+        store.write(
+            db,
+            "x",
+            {
+                "upsert_rows": [{"id": 1, "n": 2}, {"id": 2, "body": "x" * 100000}],
+                "schema": {"body": {"type": "string", "filterable": False}},
+            },
+        )
+    assert store.snapshot("x") == before

@@ -8,3 +8,8 @@ data/
 *.egg-info/
 dist/
 build/
+*keys.json
+*.db
+*.db-*
+*.olean
+.lake/

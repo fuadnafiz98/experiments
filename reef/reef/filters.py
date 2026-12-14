@@ -1,9 +1,9 @@
 """Compile the public filter expression format into row predicates."""
 
+import math
 import operator
 import re
 from datetime import UTC, datetime
-from fnmatch import fnmatchcase
 from functools import lru_cache
 from uuid import UUID
 
@@ -108,6 +108,8 @@ def _datetime(value):
 
 
 def _prepare(op, expected, field, options, dynamic=False):
+    if not dynamic:
+        _validate_literal(expected)
     if op in _ARRAY_VALUES and not dynamic and not isinstance(expected, (list, tuple)):
         raise ValueError(f"{op} requires an array value")
     typ = field.get("type")
@@ -122,7 +124,9 @@ def _prepare(op, expected, field, options, dynamic=False):
 
     def convert_whole(value):
         if typ in {"[]datetime", "[]uuid"} and value is not None:
-            return [convert(item) for item in _array(value)]
+            if not isinstance(value, (list, tuple)):
+                raise ValueError(f"Expected {typ} array")
+            return [convert(item) for item in value]
         return convert(value)
 
     if op == "Eq":
@@ -169,9 +173,9 @@ def _prepare(op, expected, field, options, dynamic=False):
         raise ValueError(f"{op} requires a string")
     if op in {"Glob", "IGlob"}:
         fold = str.lower if op == "IGlob" else str
-        patterns = _glob_patterns(fold(expected))
+        pattern = _glob_regex(fold(expected))
         return lambda actual: any(
-            fnmatchcase(fold(value), pattern) for value in _strings(actual) for pattern in patterns
+            pattern.fullmatch(fold(value)) is not None for value in _strings(actual)
         )
     if op == "Regex":
         pattern = _regex(expected)
@@ -185,22 +189,70 @@ def _strings(actual):
     return (value for value in _array(actual) if isinstance(value, str))
 
 
+def _validate_literal(value, depth=0):
+    if isinstance(value, (list, tuple)) and depth < 8:
+        for item in value:
+            _validate_literal(item, depth + 1)
+    elif value is None or isinstance(value, (str, bool, int)):
+        return
+    elif isinstance(value, float) and math.isfinite(value):
+        return
+    else:
+        raise ValueError("Invalid filter literal")
+
+
 @lru_cache(maxsize=256)
-def _glob_patterns(pattern):
-    """Expand glob alternations before translating the shell wildcards."""
-    if len(pattern) > 1024 or pattern.count("{") > 32:
+def _glob_regex(pattern):
+    """Translate glob syntax to an RE2 expression with bounded compilation."""
+    if len(pattern) > 1024:
         raise ValueError("Glob pattern exceeds complexity limit")
-    left = re.search(r"(?<!\\)\{", pattern)
-    if left is None:
-        return (pattern,)
-    right = pattern.find("}", left.end())
-    if right == -1 or "{" in pattern[left.end() : right]:
-        raise ValueError("Invalid glob alternation")
-    choices = pattern[left.end() : right].split(",")
-    suffixes = _glob_patterns(pattern[right + 1 :])
-    if len(choices) * len(suffixes) > 256:
-        raise ValueError("Too many glob alternatives")
-    return tuple(pattern[: left.start()] + choice + suffix for choice in choices for suffix in suffixes)
+    result = ["(?s)"]
+    group = False
+    i = 0
+    while i < len(pattern):
+        char = pattern[i]
+        if char == "\\":
+            i += 1
+            if i == len(pattern):
+                raise ValueError("Unterminated glob escape")
+            result.append(re.escape(pattern[i]))
+        elif char == "[":
+            start = i + 1
+            negated = start < len(pattern) and pattern[start] in "!^"
+            start += negated
+            end = pattern.find("]", start + 1)
+            if end < 0:
+                raise ValueError("Unterminated glob character class")
+            contents = pattern[start:end].replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
+            if contents.startswith("^"):
+                contents = "\\" + contents
+            result.append("[" + ("^" if negated else "") + contents + "]")
+            i = end
+        elif char == "{":
+            if group:
+                raise ValueError("Nested glob alternation")
+            group = True
+            result.append("(?:")
+        elif char == "}":
+            if not group:
+                raise ValueError("Unexpected glob alternation close")
+            group = False
+            result.append(")")
+        elif char == "," and group:
+            result.append("|")
+        elif char == "*" and pattern[i : i + 3] == "**/" and (i == 0 or pattern[i - 1] == "/"):
+            result.append("(?:.*/)?")
+            i += 2
+        elif char == "*":
+            result.append(".*")
+        elif char == "?":
+            result.append(".")
+        else:
+            result.append(re.escape(char))
+        i += 1
+    if group:
+        raise ValueError("Unterminated glob alternation")
+    return _regex("".join(result))
 
 
 @lru_cache(maxsize=256)
@@ -253,11 +305,16 @@ def _token_test(op, expected, config, options):
 def _fuzzy_test(expected, options):
     thresholds = options.get("max_edit_distance")
     sensitive = options.get("case_sensitive", True)
-    if not isinstance(thresholds, list) or not thresholds or not isinstance(sensitive, bool):
+    if (
+        not isinstance(thresholds, list)
+        or not thresholds
+        or not isinstance(sensitive, bool)
+        or set(options) - {"case_sensitive", "max_edit_distance"}
+    ):
         raise ValueError("Fuzzy requires max_edit_distance thresholds")
     distance, last_threshold = None, 0
     for threshold in thresholds:
-        if not isinstance(threshold, dict):
+        if not isinstance(threshold, dict) or set(threshold) != {"min_query_chars", "distance"}:
             raise ValueError("Invalid Fuzzy threshold")
         minimum = threshold.get("min_query_chars")
         edits = threshold.get("distance")

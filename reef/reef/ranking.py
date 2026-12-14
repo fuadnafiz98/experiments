@@ -203,7 +203,9 @@ def _dense(rows, field, query, metric, schema):
         return _late_interaction(rows, field, query, metric, int(dim.group(2)))
     if isinstance(query, str):
         try:
-            query = np.frombuffer(base64.b64decode(query, validate=True), dtype="<f4")
+            decoded = base64.b64decode(query, validate=True)
+            signed_bytes = dim and vector_type.endswith("i8") and len(decoded) == int(dim.group(2))
+            query = np.frombuffer(decoded, dtype="i1" if signed_bytes else "<f4")
         except ValueError as exc:
             raise ValueError("invalid base64 float32 query vector") from exc
     elif isinstance(query, (list, tuple)):
@@ -269,7 +271,13 @@ def _distance(left, right):
     return abs(_number(left) - _number(right))
 
 
-def _score(rows, expr, schema, corpus):
+def _score(rows, expr, schema, corpus, *, depth=0):
+    if depth >= 64:
+        raise ValueError("rank_by expression is nested too deeply")
+
+    def child(expression):
+        return _score(rows, expression, schema, corpus, depth=depth + 1)
+
     if type(expr) in (int, float):
         return [_number(expr)] * len(rows)
     if not isinstance(expr, (list, tuple)) or not expr or not isinstance(expr[0], str):
@@ -278,25 +286,25 @@ def _score(rows, expr, schema, corpus):
     if op in {"Sum", "Max"} and len(expr) == 2:
         if not isinstance(expr[1], (list, tuple)) or not expr[1]:
             raise ValueError(f"{op} requires a non-empty list of score expressions")
-        clauses = [_score(rows, clause, schema, corpus) for clause in expr[1]]
+        clauses = [child(clause) for clause in expr[1]]
         combine = sum if op == "Sum" else max
         return [combine(values) for values in zip(*clauses)]
     if op == "Product" and len(expr) == 3:
         weight = _number(expr[1])
         if weight < 0:
             raise ValueError("Product weight must be non-negative")
-        return [weight * value for value in _score(rows, expr[2], schema, corpus)]
+        return [weight * value for value in child(expr[2])]
     if op == "Attribute" and len(expr) == 2 and isinstance(expr[1], str):
         return [row.get(expr[1]) if row.get(expr[1]) is not None else 0 for row in rows]
     if op == "Dist" and len(expr) == 3:
-        return [_distance(value, expr[2]) for value in _score(rows, expr[1], schema, corpus)]
+        return [_distance(value, expr[2]) for value in child(expr[1])]
     if op in {"Saturate", "Decay"} and len(expr) == 3 and isinstance(expr[2], dict):
         midpoint = _duration(expr[2].get("midpoint"))
         exponent = _number(expr[2].get("exponent", 1))
         if midpoint <= 0 or exponent <= 0:
             raise ValueError(f"{op} parameters must be positive")
         results = []
-        for value in _score(rows, expr[1], schema, corpus):
+        for value in child(expr[1]):
             value = max(_number(value), 0)
             if value == 0:
                 results.append(float(op == "Decay"))

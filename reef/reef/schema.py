@@ -42,8 +42,13 @@ def _size(value):
         raise ValueError("Invalid UTF-8 string") from exc
 
 
-def _attribute_name(name):
-    if not isinstance(name, str) or not name or name.startswith("$") or _size(name) > 128:
+def _attribute_name(name, *, reserved=False):
+    if (
+        not isinstance(name, str)
+        or not name
+        or (name.startswith("$") and not (reserved and name.startswith("$embed_")))
+        or _size(name) > 128
+    ):
         raise ValueError(f"Invalid attribute name: {name!r}")
 
 
@@ -78,17 +83,69 @@ def _full_text(settings):
         raise ValueError(f"Invalid full_text_search setting: {key}")
 
 
+def _embedding_config(name, value, prior):
+    if isinstance(value, str):
+        value = {"model": value}
+    if not isinstance(value, dict) or set(value) - {"model", "dims", "attribute"}:
+        raise ValueError(f"Invalid embedding configuration for {name}")
+    model = value.get("model")
+    if not isinstance(model, str) or not model:
+        raise ValueError("An embedding model name is required")
+    if model == "local/hash-v1":
+        default_dims = 512
+    else:
+        from .models import model_dims
+
+        default_dims = model_dims(model)
+    dims = value.get("dims", default_dims)
+    if type(dims) is not int or not 8 <= dims <= 4096:
+        raise ValueError("Embedding dimensions must be an integer between 8 and 4096")
+    if model != "local/hash-v1" and dims != default_dims:
+        raise ValueError(f"Model {model} requires {default_dims} dimensions")
+    attribute = value.get("attribute", f"$embed_{name}")
+    _attribute_name(attribute, reserved=attribute == f"$embed_{name}")
+    if attribute in {"id", name}:
+        raise ValueError("Embedding requires a separate target vector attribute")
+    config = {"model": model, "dims": dims, "attribute": attribute}
+    if prior is not None and config != prior:
+        raise ValueError("Cannot change an existing embedding configuration")
+    return config
+
+
+def _embedding_targets(schema):
+    targets = {}
+    count = 0
+    for entry in schema.values():
+        embed = entry.get("embed") if isinstance(entry, dict) else None
+        if embed is None:
+            continue
+        count += 1
+        if isinstance(embed, dict) and {"attribute", "dims"} <= set(embed):
+            name = embed["attribute"]
+            if name in targets:
+                raise ValueError(f"More than one embedding uses target {name}")
+            targets[name] = f"[{embed['dims']}]f32"
+    if count > 4:
+        raise ValueError("A namespace can have at most 4 embedded attributes")
+    return targets
+
+
 def merge_schema(schema, updates, metric):
     """Apply a schema update while preserving existing types and settings."""
     if not isinstance(updates, dict):
         raise ValueError("schema must be an object")
     result = deepcopy(schema)
+    reserved_targets = set(result) | {
+        f"$embed_{name}"
+        for name, update in updates.items()
+        if isinstance(update, dict) and update.get("embed") is not None
+    }
     for name, update in updates.items():
-        _attribute_name(name)
+        _attribute_name(name, reserved=name in reserved_targets)
         if isinstance(update, str):
             update = {"type": update}
         if isinstance(update, dict) and "drop" in update:
-            if update != {"drop": True} or name == "id":
+            if set(update) != {"drop"} or update["drop"] is not True or name == "id":
                 raise ValueError(f"Invalid drop request for {name}")
             if is_vector_type(type_of(result.get(name))):
                 raise ValueError("Vector attributes cannot be dropped")
@@ -97,6 +154,8 @@ def merge_schema(schema, updates, metric):
         if not isinstance(update, dict) or set(update) - _SETTINGS:
             raise ValueError(f"Invalid schema settings for {name}")
         prior = result.get(name, {})
+        if "embed" in update and "type" not in update and not prior:
+            update = {"type": "string", **update}
         if isinstance(prior, str):
             prior = {"type": prior}
         spec = {**prior, **deepcopy(update)}
@@ -120,8 +179,13 @@ def merge_schema(schema, updates, metric):
             _full_text(spec["full_text_search"])
             if spec["full_text_search"] is not False and kind not in {"string", "[]string"}:
                 raise ValueError("Full-text search requires string or []string")
-        if spec.get("embed") is not None:
-            raise ValueError("Native embedding is unavailable")
+        if spec.get("embed") is not None and kind != "string":
+            raise ValueError("Native embedding requires a string field")
+        if "embed" in update:
+            if update["embed"] is None:
+                spec.pop("embed", None)
+            elif update["embed"] != prior.get("embed"):
+                spec["embed"] = _embedding_config(name, update["embed"], prior.get("embed"))
         if "sparse_knn" in spec:
             if kind != "{}f16" or spec["sparse_knn"] != {"distance_metric": "dot_product"}:
                 raise ValueError("sparse_knn requires {}f16 and distance_metric=dot_product")
@@ -170,6 +234,14 @@ def merge_schema(schema, updates, metric):
             result[name] = spec
         else:
             result[name] = {key: value for key, value in spec.items() if key != "filterable"}
+    targets = _embedding_targets(result)
+    for name, kind in targets.items():
+        if name in result and type_of(result[name]) != kind:
+            raise ValueError(f"Embedding target {name} must have type {kind}")
+        result.setdefault(name, {"type": kind, "ann": True, "filterable": False})
+    for name in set(result) - set(schema):
+        if name.startswith("$embed_") and name not in targets:
+            raise ValueError(f"Invalid reserved attribute name: {name}")
     if len(result) > 1024:
         raise ValueError("A namespace can have at most 1024 attributes")
     if sum(is_vector_type(type_of(entry)) for entry in result.values()) > 8:
@@ -237,7 +309,7 @@ def _scalar(value, kind, filterable):
                 parsed = parsed.astimezone(UTC)
         except OverflowError as exc:
             raise ValueError("Datetime is outside the supported range") from exc
-        fraction = re.search(r"T\d{2}:\d{2}:\d{2}[.,](\d+)", value)
+        fraction = re.search(r"[T ]\d{2}:\d{2}:\d{2}[.,](\d+)", value)
         digits = fraction[1][:9].ljust(9, "0") if fraction else f"{parsed.microsecond:06}000"
         return parsed.replace(tzinfo=None).isoformat(timespec="seconds") + "." + digits + "Z"
     if kind == "bytes" and isinstance(value, str):
@@ -273,6 +345,8 @@ def _inferred(value):
     if isinstance(value, list):
         if not value:
             return None
+        if any(isinstance(item, (list, dict)) for item in value):
+            raise ValueError("Nested arrays and objects require an explicit vector type")
         kinds = {_inferred(item) for item in value}
         if kinds <= {"int", "float"}:
             return "[]float" if "float" in kinds else "[]int"
@@ -298,6 +372,7 @@ def _normalize_value(value, entry):
         for key, point in value.items():
             if not isinstance(key, str):
                 raise ValueError("Sparse vector dimension names must be strings")
+            _size(key)
             result[key] = _precision(point, "f16")
         return result
     filterable = entry.get("filterable", True) if isinstance(entry, dict) else kind != "bytes"
@@ -312,12 +387,14 @@ def validate_row(row, schema, metric):
     """Validate a whole row and commit inferred types only after success."""
     if not isinstance(row, dict) or "id" not in row:
         raise ValueError("Row must be an object containing id")
+    if len(row) > 1024:
+        raise ValueError("A document can have at most 1024 attributes")
     updates = {}
     normalized = {"id": normalize_id(row["id"], schema)}
     if "id" not in schema:
         updates["id"] = "string" if isinstance(row["id"], str) else "uint"
     for name, value in row.items():
-        _attribute_name(name)
+        _attribute_name(name, reserved=name in schema)
         if name == "id":
             continue
         if name in schema or value is None:

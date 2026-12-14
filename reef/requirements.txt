@@ -4,3 +4,4 @@ numpy==2.3.5
 google-re2==1.1.20261208
 snowballstemmer==3.2.1
 stopwordsiso==0.7.1
+cryptography==50.0.0

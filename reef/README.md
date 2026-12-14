@@ -4,7 +4,7 @@ Reef is a self-hosted search service that accepts turbopuffer HTTP requests. It 
 
 | Choose | How it searches | Where it stores data |
 | --- | --- | --- |
-| **Reef** (this directory) | Exact vector distances, BM25 and hybrid ranking. A query loads the namespace into memory. | Local SQLite database with WAL |
+| **Reef** (this directory) | Exact vector distances, BM25 and hybrid ranking. Most queries load the namespace into memory. | Local SQLite database with WAL |
 | **[Indexed deployment](indexed/)** | Standalone [Blowfish](https://github.com/Endgame-Labs/blowfish) with approximate vector and text indexes | Local volume or S3-compatible bucket |
 
 Start with Reef if a namespace and its query working data fit comfortably in RAM. For a large collection, benchmark the indexed deployment on representative data. The engines use different storage formats and both default to port 8787. Choose one at a time. Export and reingest to move between them.
@@ -20,7 +20,7 @@ docker compose up --build --wait
 curl -fsS http://127.0.0.1:8787/healthz
 ```
 
-Compose binds to loopback, runs the process as a non-root user and persists the database in the `reef_data` volume. Use `docker compose down` to stop it. Removing the volume deletes the database. Keep the service on a trusted network. Terminate TLS and enforce client access and request limits at a reverse proxy before allowing remote access. The SQLite file and backups are plaintext. Use an encrypted disk for data at rest.
+Compose binds to loopback, runs the process as a non-root user and persists the database in the `reef_data` volume. Use `docker compose down` to stop it. Removing the volume deletes the database. Keep the service on a trusted network. Terminate TLS and enforce client access and request limits at a reverse proxy before allowing remote access. Default storage and backups are plaintext. Use an encrypted disk for data at rest.
 
 ## Try a search
 
@@ -87,7 +87,7 @@ Use the [write](https://turbopuffer.com/docs/write), [query](https://turbopuffer
 | `GET /v2/namespaces/{name}/metadata` | Counts, schema, branch parent, index status and timestamps |
 | `PATCH /v1/namespaces/{name}/metadata` | Read-only mode and local pinning |
 | `GET` and `POST /v1/namespaces/{name}/schema` | Read and update schema, including scalar attribute drops |
-| `POST /v2/namespaces/{name}/async` | Local copy completes during the request. The returned operation URL is pollable for 24 hours. |
+| `POST /v2/namespaces/{name}/async` | Durable background copy with polling for one hour after completion. |
 | `GET /v1/namespaces/{name}/hint_cache_warm` | Reads namespace pages into the OS page cache |
 | `POST /v1/namespaces/{name}/_debug/recall` | Samples nearest neighbors and optionally returns ground truth. Exact scans give recall 1 by construction. |
 | `POST /v2/namespaces/{name}/explain_query` | Describes the local scan and query stages |
@@ -99,8 +99,57 @@ Use the [write](https://turbopuffer.com/docs/write), [query](https://turbopuffer
 * SQLite serializes writers. Reads use a committed snapshot, including requests allowing eventual consistency. Multi-query runs against one snapshot. Branches copy document references in linear time and share immutable payloads until writes diverge.
 * Pinning keeps decoded rows in memory after the first query. Each pinned namespace has a pool of 1–8 local read workers sharing that snapshot. Writes invalidate it. These workers share the host's CPU and memory. Run one server process per database.
 * Filters and text tokenization run locally. Unicode segmentation, dictionaries, stemming, glob rules, highlights, numeric precision, limits and validation errors can differ from the hosted service. BM25 recomputes corpus statistics. Use your own workload to check rankings and latency.
-* Billing fields are local byte estimates. The default encryption metadata describes the API mode only. Reef provides no application-level encryption, key management, tenant roles, managed embeddings, model reranking, sharding, cross-region replication or automated backups. Read-only mode blocks document and schema writes. An administrator with the key can still delete a namespace.
+* Billing fields are local byte estimates. The default encryption metadata describes the API mode only. Cloud KMS, per-tenant identity management, managed model hosting, distributed indexing, cross-region replication and automatic backup scheduling remain outside the local engine. Read-only mode blocks document and schema writes. An administrator with the key can still delete a namespace.
 * Use a local filesystem with SQLite locking support. Size RAM for concurrent scans, decoded JSON, temporary vector matrices and any pinned namespaces. Monitor free space on the volume. The HTTP API is designed for trusted clients.
+
+## Additional features
+
+### Automatic embeddings and reranking
+
+This SDK example runs offline. The built-in models use normalized hashed word counts and lexical overlap. They are deterministic baselines. For neural retrieval, configure an inference server you operate or supply your own vectors.
+
+```python
+from turbopuffer import Turbopuffer
+
+ns = Turbopuffer().namespace("reef-model-demo")
+ns.write(
+    schema={"text": {"type": "string", "embed": "local/hash-v1", "full_text_search": True}},
+    upsert_rows=[{"id": 1, "text": "Blue coral"}, {"id": 2, "text": "Kelp forests"}],
+)
+response = ns.query(
+    rank_by=["text", "ANN", ["Embed", "coral"]],
+    limit=2,
+    include_attributes=["text"],
+    rerank_by={"model": "local/lexical-v1", "attribute": "text", "query": "blue coral"},
+)
+print(response.rows)
+```
+
+The example requires the local SDK environment above. The default generated column is `$embed_text`. To supply a vector directly, include it under that name in an upsert. Replace the whole row to change embedded text. Up to 256 automatic embeddings per attribute are allowed per write.
+
+For a separate model service, set the following environment variables before starting Reef. Only use trusted endpoints. Requests for the configured model send text to that endpoint, including when a later write condition skips the document. Provider calls during a write hold the SQLite write lock. Provider failures abort the batch.
+
+| Task | Required settings | Optional authorization |
+| --- | --- | --- |
+| OpenAI-compatible embedding endpoint | `REEF_EMBED_URL` (full endpoint), `REEF_EMBED_MODEL`, `REEF_EMBED_DIMS` | `REEF_EMBED_TOKEN` |
+| Cohere-style reranking endpoint | `REEF_RERANK_URL` (full endpoint), `REEF_RERANK_MODEL` | `REEF_RERANK_TOKEN` |
+
+### Storage and access
+
+* Set `REEF_READ_KEY` to a separate bearer token for read access across all namespaces. Keep the admin key private. Both keys are service-wide.
+* Set `REEF_WRITE_BYTES_PER_SECOND` to a positive integer to enable per-namespace backpressure. Once a one-second window reaches the limit, further ordinary writes get HTTP 429 with retry headers. The first request can exceed the limit. The setting is off by default. It controls request volume, independent of indexing.
+* On creation, use `"sharding":{"num_shards":4}` for stable local hash partitions. Unpinned dense vector searches with simple numeric limits can scan one shard at a time and merge the nearest candidates. Other queries use the full snapshot. Copies can change shard count. All partitions share a host and database.
+* Asynchronous copies enqueue local work in SQLite. Poll the returned Location for the result. Unfinished work resumes on server startup. A copy sees the source at execution time. Allow copies to finish before changing or deleting the source.
+
+### Optional encrypted payloads
+
+Set `REEF_KEYS_FILE` to a file outside the repository containing a JSON mapping from key names to base64-encoded random 32-byte AES keys. Use a protected directory and grant the service user read access. For Compose the container runs as UID 10001. Retain the keyring separately from backups. Loss of the key makes the corresponding documents unrecoverable.
+
+```sh
+docker compose -f compose.yaml -f compose.keys.yaml up --build --wait
+```
+
+On the first write, include `"encryption":{"mode":"customer-managed","key_name":"catalog-v1"}` using an existing key name. AES-256-GCM protects document bodies, including vectors. IDs, namespace names, schema, sizes and operational metadata remain visible. Keys are read at startup. Copy into a fresh namespace with a new key name to rotate. Keep the old key for branches and backups. An explicit copy with `"encryption":{"mode":"default"}` writes plaintext. No cloud KMS calls occur.
 
 ## Backup and recovery
 
@@ -122,17 +171,8 @@ REEF_DB="$restore_dir/reef.sqlite3" python -m uvicorn reef.api:create_app --fact
 
 ## Verification and references
 
-Run `python -m pytest -q` after installing the development dependencies. Tests cover storage, rollback, concurrent conditional writes, cache invalidation, backups, HTTP authentication and search behavior.
+See [verification and reproducible tests](VERIFICATION.md) for the TigerBeetle-inspired simulation, crash recovery, HTTP fuzzing, Lean proofs and official SDK comparisons. With Python 3.12 development requirements, Ruff 0.17.7 and Lean 4.8.0 installed, run `scripts/verify.sh` from this directory. The script fetches a pinned external test checkout unless you supply one. See [SDK scripts](scripts/README.md) for Node requirements.
 
-The local engine passed **121 of 121** default recorded [Blowfish compatibility scenarios](https://github.com/Endgame-Labs/blowfish/tree/937ca88c61a84ae0d119417823fb36e24d83bf42/compat) in Docker with the [official Python SDK](https://github.com/turbopuffer/turbopuffer-python) 3.2.2. The suite compares against stored responses. It excludes optional model and backpressure tests and does not measure production scalability. The separate indexed Compose configuration was validated, but its Rust build exceeded the test machine's disk capacity.
-
-To repeat the comparison, use a disposable Reef instance and a throwaway key. The suite writes and deletes test namespaces. The following command uses local fixtures and makes no requests to a paid service.
-
-```sh
-reference="$(mktemp -d)"
-git clone https://github.com/Endgame-Labs/blowfish.git "$reference"
-git -C "$reference" checkout --detach 937ca88c61a84ae0d119417823fb36e24d83bf42
-PYTHONPATH="$reference/compat/src" python -m compat.cli check --base-url http://127.0.0.1:8787 --api-key "$REEF_API_KEY"
-```
+The separate indexed Compose configuration was validated. Its Rust build exceeded the local test machine’s disk capacity. Test that deployment independently before relying on it.
 
 Reef is an independent implementation based on the public API. [Blowfish](https://github.com/Endgame-Labs/blowfish) supplies the indexed alternative and external tests. [pgpuffer](https://github.com/GitbookIO/pgpuffer) is a useful reference for PostgreSQL and pgvector deployments.
