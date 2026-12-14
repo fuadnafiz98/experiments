@@ -19,6 +19,8 @@ const scripts = {
   content: { entryPoints: [resolve(root, "src/content/index.ts")], format: "iife", outfile: resolve(dist, "content.js") },
   // Runs in the page's own world to tell when React or Vue has taken over the page.
   probe: { entryPoints: [resolve(root, "src/content/page-probe.ts")], format: "iife", outfile: resolve(dist, "page-probe.js") },
+  // Runs before the page is built to keep Chrome's own translation off sites this extension translates.
+  early: { entryPoints: [resolve(root, "src/content/early.ts")], format: "iife", outfile: resolve(dist, "early.js") },
   background: { entryPoints: [resolve(root, "src/background/index.ts")], format: "esm", outfile: resolve(dist, "background.js") },
 }
 

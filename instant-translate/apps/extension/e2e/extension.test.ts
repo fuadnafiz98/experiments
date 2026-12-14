@@ -170,9 +170,11 @@ test("Chrome's Google Translate is kept away while translating, and wins if it t
   await page.getByText("Registration is free.").waitFor()
   // The page root tells Chrome's translator to stay away, without stopping this extension.
   assert.equal(await page.evaluate(() => document.documentElement.getAttribute("translate")), "no")
+  assert.equal(await page.evaluate(() => document.querySelectorAll('meta[name="google"][content="notranslate"]').length), 1)
   // Chrome's translator marks the root once it has translated anyway: this extension steps back.
   await page.evaluate(() => document.documentElement.classList.add("translated-ltr"))
   await page.waitForFunction(() => !document.documentElement.hasAttribute("translate"))
+  assert.equal(await page.evaluate(() => document.querySelectorAll('meta[name="google"]').length), 0)
   const state = await worker.evaluate((id) => chrome.tabs.sendMessage(id, { type: "getState" }, { frameId: 0 }), await tabIdOf(page))
   assert.equal(state.status, "error")
   assert.match(state.message, /Google Translate/)
@@ -180,4 +182,28 @@ test("Chrome's Google Translate is kept away while translating, and wins if it t
   const again = await worker.evaluate((id) => chrome.tabs.sendMessage(id, { type: "translate" }, { frameId: 0 }), await tabIdOf(page))
   assert.match(again.message, /Google Translate/)
   await page.close()
+})
+
+test("Chrome's translation is kept off sites translated automatically from the start, and only those", async (t) => {
+  // What the page looked like when it was first built, before the main script ran.
+  const atLoad = () =>
+    new Promise<{ translate: string | null; meta: number }>((done) =>
+      document.addEventListener("DOMContentLoaded", () =>
+        done({ translate: document.documentElement.getAttribute("translate"), meta: document.querySelectorAll('meta[name="google"]').length }),
+      ),
+    )
+  const visit = async () => {
+    const page = await context.newPage()
+    await page.addInitScript(`window.__atLoad = (${atLoad.toString()})()`)
+    await page.goto(pageUrl)
+    const seen = await page.evaluate(() => (window as unknown as { __atLoad: Promise<unknown> }).__atLoad)
+    await page.close()
+    return seen
+  }
+  t.after(() => worker.evaluate(() => chrome.storage.sync.set({ keepChromeTranslateOff: true, alwaysTranslate: ["localhost"] })))
+  assert.deepEqual(await visit(), { translate: "no", meta: 1 })
+  await worker.evaluate(() => chrome.storage.sync.set({ keepChromeTranslateOff: false }))
+  assert.deepEqual(await visit(), { translate: null, meta: 0 })
+  await worker.evaluate(() => chrome.storage.sync.set({ keepChromeTranslateOff: true, alwaysTranslate: [] }))
+  assert.deepEqual(await visit(), { translate: null, meta: 0 })
 })

@@ -15,6 +15,8 @@ export interface Settings {
   instantPreview: boolean
   /** "sites": only hosts in `alwaysTranslate`. "foreign": every page not already in the target language. */
   autoTranslate: AutoTranslate
+  /** Keep Chrome's own page translation off the sites this extension translates automatically. */
+  keepChromeTranslateOff: boolean
   alwaysTranslate: string[]
   neverTranslate: string[]
   customInstructions: string
@@ -28,6 +30,7 @@ export const DEFAULT_SETTINGS: Settings = {
   quickModel: false,
   instantPreview: true,
   autoTranslate: "sites",
+  keepChromeTranslateOff: true,
   alwaysTranslate: [],
   neverTranslate: [],
   customInstructions: "",

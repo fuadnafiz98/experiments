@@ -1,3 +1,4 @@
+import { OWN_NO_TRANSLATE } from "./chrome-translate-guard"
 /**
  * Finds translatable text on a page and writes translations back.
  *
@@ -664,8 +665,6 @@ function hasTextDescendant(el: Element): boolean {
   return (el.textContent ?? "").trim() !== ""
 }
 
-/** Marks the translate="no" this extension put on the page root. */
-export const OWN_NO_TRANSLATE = "data-instant-translate"
 
 /**
  * Buttons keep their translation even when marked translate="no": shops such as MediaMarkt mark

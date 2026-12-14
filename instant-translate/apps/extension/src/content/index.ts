@@ -1,5 +1,6 @@
 import { chromeTranslatorAvailability, detectWithChrome, extensionTranslatorAvailability, prepareChromeTranslator, translateWithChrome, unlockChromeTranslator, useExtensionTranslator } from "./chrome-translator"
-import { DomTranslator, OWN_NO_TRANSLATE, TRANSLATED_ATTRIBUTES, type Unit } from "./dom"
+import { claimPage, googleTranslated, releasePage } from "./chrome-translate-guard"
+import { DomTranslator, TRANSLATED_ATTRIBUTES, type Unit } from "./dom"
 import { adapt, template } from "./numbers"
 import { pieces } from "./sentences"
 import type {
@@ -322,10 +323,7 @@ class PageTranslation {
   private keepGoogleTranslateAway(): void {
     if (this.googleWatch) return
     const root = document.documentElement
-    if (!root.hasAttribute("translate")) {
-      root.setAttribute(OWN_NO_TRANSLATE, "")
-      root.setAttribute("translate", "no")
-    }
+    claimPage()
     this.googleWatch = new MutationObserver(() => {
       if (!googleTranslated()) return
       this.stop()
@@ -339,11 +337,7 @@ class PageTranslation {
   private letGoogleTranslateBack(): void {
     this.googleWatch?.disconnect()
     this.googleWatch = null
-    const root = document.documentElement
-    if (root.hasAttribute(OWN_NO_TRANSLATE)) {
-      root.removeAttribute(OWN_NO_TRANSLATE)
-      if (root.getAttribute("translate") === "no") root.removeAttribute("translate")
-    }
+    releasePage()
   }
 
   stop(): void {
@@ -1221,11 +1215,6 @@ function topUrl(): string {
 const GOOGLE_TRANSLATE_MESSAGE =
   "Chrome's Google Translate is translating this page. Choose Show original in Chrome's translate menu, then translate again here."
 
-/** Chrome's own translator marks the page root once it has translated the page. */
-function googleTranslated(): boolean {
-  const classes = document.documentElement.classList
-  return classes.contains("translated-ltr") || classes.contains("translated-rtl")
-}
 
 function pageContext(): PageContext {
   const url = new URL(topUrl())
@@ -1292,6 +1281,8 @@ addEventListener("pageshow", (event) => {
 })
 
 void shouldTranslateAutomatically().then((yes) => {
+  // The early script may have kept Chrome's translation off this page; give it back if not translating.
+  if (!yes && !page.isActive) releasePage()
   if (yes) void page.start()
 })
 

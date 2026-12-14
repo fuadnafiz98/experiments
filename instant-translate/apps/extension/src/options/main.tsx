@@ -267,6 +267,22 @@ function Options() {
           </RadioGroup>
         </FieldSet>
 
+        <Field orientation="horizontal">
+          <FieldContent>
+            <FieldLabel htmlFor="keep-chrome-translate-off">Turn off Chrome's translation on these sites</FieldLabel>
+            <FieldDescription>
+              Chrome's own translation (Google Translate) stays off pages this extension translates automatically, so the
+              two never rewrite the same page. Chrome still translates every other site, including with “Always
+              translate”. Turn this off to let Chrome's translation go first on these sites too.
+            </FieldDescription>
+          </FieldContent>
+          <Switch
+            id="keep-chrome-translate-off"
+            checked={settings.keepChromeTranslateOff}
+            onCheckedChange={(checked) => void updateSettings({ keepChromeTranslateOff: checked })}
+          />
+        </Field>
+
         <SiteList
           title="Sites translated automatically"
           empty="No sites yet."
