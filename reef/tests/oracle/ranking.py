@@ -36,7 +36,10 @@ def _fts(schema, field):
     config = entry.get("full_text_search") if isinstance(entry, dict) else None
     if not config:
         raise ValueError(f"{field} has no full_text_search")
-    return {name: (config.get(name, value) if isinstance(config, dict) else value) for name, value in DEFAULTS.items()}
+    return {
+        name: (config.get(name, value) if isinstance(config, dict) else value)
+        for name, value in DEFAULTS.items()
+    }
 
 
 def tokens(text):
@@ -63,12 +66,17 @@ def scores(expr, candidates, corpus, schema):
         return result
     if op == "Product":
         weight, child = (expr[1], expr[2]) if isinstance(expr[1], (int, float)) else (expr[2], expr[1])
-        return {key: (weight * score, tie) for key, (score, tie) in scores(child, candidates, corpus, schema).items()}
+        return {
+            key: (weight * score, tie)
+            for key, (score, tie) in scores(child, candidates, corpus, schema).items()
+        }
     if len(expr) >= 3 and expr[1] == "BM25":
         options = expr[3] if len(expr) == 4 else {}
         words = {doc["id"]: tokens(doc.get(op)) for doc in corpus}
         query = expr[2].split()
-        result = bm25(words, query, **_fts(schema, op), last_as_prefix=options.get("last_as_prefix", False))
+        result = bm25(
+            words, query, **_fts(schema, op), last_as_prefix=options.get("last_as_prefix", False)
+        )
         return {doc["id"]: result[doc["id"]] for doc in candidates}
     return {doc["id"]: (float(matches(doc, expr, schema)),) * 2 for doc in candidates}
 

@@ -64,7 +64,11 @@ def _alternatives(pattern):
         return [pattern]
     end = pattern.index("}", start)
     head, tail = pattern[:start], pattern[end + 1 :]
-    return [head + option + rest for option in pattern[start + 1 : end].split(",") for rest in _alternatives(tail)]
+    return [
+        head + option + rest
+        for option in pattern[start + 1 : end].split(",")
+        for rest in _alternatives(tail)
+    ]
 
 
 def glob(pattern, text):

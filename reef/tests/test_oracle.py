@@ -13,7 +13,6 @@ from reef.models import search
 from reef.store import Store
 from tests.oracle.compare import compare
 from tests.oracle.query import run as oracle_run
-from tests.oracle.values import kind
 
 SEEDS = [int(seed) for seed in os.getenv("REEF_ORACLE_SEEDS", "0,1,2,3,4,5").split(",")]
 QUERIES_PER_FAMILY = 7
@@ -98,6 +97,8 @@ def _datetime(rng):
 
 
 def _text(rng, pool, field):
+    # Never null: whether null text counts toward BM25's N and mean length is unspecified by the
+    # reference (Reef counts it with length 0, Blowfish excludes it), so that class is left out.
     if pool and rng.random() < 0.1:
         return rng.choice(pool)[field]
     weights = [1 / (rank + 1) for rank in range(len(VOCAB))]
@@ -209,7 +210,11 @@ def _leaf(rng):
             return [field, op, rng.sample(range(-3, 7), rng.randint(1, 4))]
         return [field, op, None if rng.random() < 0.1 else rng.randint(-3, 6)]
     if field == "f":
-        return [field, rng.choice(["Eq", "Lt", "Lte", "Gt", "Gte"]), rng.choice([0.5, 1.25, -2.0, 0.0, 3.3])]
+        return [
+            field,
+            rng.choice(["Eq", "Lt", "Lte", "Gt", "Gte"]),
+            rng.choice([0.5, 1.25, -2.0, 0.0, 3.3]),
+        ]
     if field == "s":
         op = rng.choice(["Eq", "NotEq", "Lt", "Gte", "In", "Glob", "NotGlob", "IGlob", "NotIGlob"])
         if op == "In":
@@ -228,7 +233,9 @@ def _leaf(rng):
     if field == "when":
         return [field, rng.choice(["Lt", "Lte", "Gt", "Gte", "Eq"]), _datetime(rng)]
     if field == "tags":
-        op = rng.choice(["Contains", "NotContains", "ContainsAny", "NotContainsAny", "Eq", "NotEq", "AnyLt"])
+        op = rng.choice(
+            ["Contains", "NotContains", "ContainsAny", "NotContainsAny", "Eq", "NotEq", "AnyLt"]
+        )
         if op in ("ContainsAny", "NotContainsAny"):
             return [field, op, rng.sample(TAGS, 2)]
         if op in ("Eq", "NotEq"):
@@ -236,7 +243,8 @@ def _leaf(rng):
         if op == "AnyLt":
             return [field, op, rng.choice(["c", "gold", "h"])]
         return [field, op, rng.choice(TAGS)]
-    return ["id", rng.choice(["Lt", "Gte", "In"]), rng.randrange(300) if rng.random() < 0.7 else [1, 5, 9]]
+    op = rng.choice(["Lt", "Gte", "In"])
+    return ["id", op, rng.sample(range(300), 3) if op == "In" else rng.randrange(300)]
 
 
 def _filter(rng, depth=0):
@@ -245,12 +253,7 @@ def _filter(rng, depth=0):
         return [rng.choice(["And", "Or"]), [_filter(rng, depth + 1) for _ in range(rng.randint(2, 3))]]
     if depth < 2 and roll < 0.35:
         return ["Not", _filter(rng, depth + 1)]
-    leaf = _leaf(rng)
-    if leaf[0] == "id" and leaf[1] == "In":
-        leaf[2] = leaf[2] if isinstance(leaf[2], list) else [leaf[2]]
-    elif leaf[0] == "id" and isinstance(leaf[2], list):
-        leaf[2] = leaf[2][0]
-    return leaf
+    return _leaf(rng)
 
 
 def _page(rng, body, *, offset=0.3, limit=30):
@@ -309,7 +312,10 @@ def bm25_queries(rng, docs, count):
         elif shape == 4:
             expr = ["Sum", [_bm25(rng), ["Product", 0.75, _leaf(rng)]]]
         else:
-            expr = ["Max", [["Product", 2, _bm25(rng, "title")], ["Sum", [_bm25(rng, "body"), _leaf(rng)]]]]
+            expr = [
+                "Max",
+                [["Product", 2, _bm25(rng, "title")], ["Sum", [_bm25(rng, "body"), _leaf(rng)]]],
+            ]
         body = {"rank_by": expr}
         if rng.random() < 0.4:
             body["filters"] = _filter(rng)
@@ -332,13 +338,17 @@ NULLABLE = {"n", "f", "s", "cat", "when"}
 def order_queries(rng, docs, count):
     bodies = []
     for _ in range(count):
-        keys = [[field, rng.choice(["asc", "desc"])] for field in rng.sample(sorted(NULLABLE | {"id"}), 2)]
+        keys = [
+            [field, rng.choice(["asc", "desc"])] for field in rng.sample(sorted(NULLABLE | {"id"}), 2)
+        ]
         keys = keys[: rng.randint(1, 2)]
         body = {"rank_by": keys if len(keys) > 1 or rng.random() < 0.3 else keys[0]}
         clauses = [_filter(rng)] if rng.random() < 0.4 else []
         # Exclude only the input class of the known asc-nulls disagreement (see the strict xfail
         # test_attribute_order_puts_nulls_first_ascending): asc keys get a non-null filter.
-        clauses += [[name, "NotEq", None] for name, direction in keys if direction == "asc" and name != "id"]
+        clauses += [
+            [name, "NotEq", None] for name, direction in keys if direction == "asc" and name != "id"
+        ]
         if clauses:
             body["filters"] = clauses[0] if len(clauses) == 1 else ["And", clauses]
         _page(rng, body, limit=60)
@@ -379,11 +389,11 @@ def aggregate_queries(rng, docs, count):
 
 
 def _leg(rng):
-    kind = rng.randrange(3)
-    if kind == 0:
+    shape = rng.randrange(3)
+    if shape == 0:
         target = [rng.randint(-4, 4) for _ in range(DIMS)]
         leg = {"rank_by": ["v8", "ANN", target], "distance_metric": "euclidean_squared"}
-    elif kind == 1:
+    elif shape == 1:
         leg = {"rank_by": _bm25(rng, "title")}
     else:
         leg = {"rank_by": rng.choice([["n", "desc"], ["id", "desc"], [["cat", "desc"], ["id", "asc"]]])}
@@ -436,7 +446,9 @@ def test_engine_matches_oracle(worlds, seed, family, engine):
             expected = oracle_run(docs, SCHEMA, METRIC, copy.deepcopy(body))
             result = ENGINES[engine](world.store, f"{side}-{engine}", copy.deepcopy(body))
             if problems := compare(expected, result):
-                failures.append(f"seed={seed} ns={side}-{engine} body={body}\n  " + "\n  ".join(problems))
+                failures.append(
+                    f"seed={seed} ns={side}-{engine} body={body}\n  " + "\n  ".join(problems)
+                )
     assert not failures, f"{len(failures)} mismatches\n" + "\n".join(failures[:5])
 
 
@@ -462,7 +474,14 @@ def test_corpus_exercises_the_interesting_cases(worlds):
 # 937ca88, compat/fixtures/*.json; requests from compat/src/compat/cli.py register()).
 
 FIXTURE_ROWS = [
-    {"id": 1, "n": 1, "name": "alpha", "tags": ["red", "blue"], "text": "quick brown fox", "vector": [1, 0, 0]},
+    {
+        "id": 1,
+        "n": 1,
+        "name": "alpha",
+        "tags": ["red", "blue"],
+        "text": "quick brown fox",
+        "vector": [1, 0, 0],
+    },
     {"id": 2, "n": 2, "name": "beta", "tags": ["blue"], "text": "quick dog", "vector": [0, 1, 0]},
     {"id": 3, "n": 3, "name": "gamma", "tags": [], "text": "slow fox", "vector": [0, 0, 1]},
     {"id": 4, "n": 4, "name": "delta", "text": "brown dog", "vector": [0.5, 0.5, 0]},
@@ -581,7 +600,9 @@ def test_oracle_primitives_against_stdlib():
     assert cosine_distance([0, 0], [1, 2]) == 1.0
     for _ in range(500):
         text = "".join(rng.choices("ab-c", k=rng.randint(0, 6)))
-        pattern = "".join(rng.choices(["a", "b", "*", "?", "[ab]", "[!a]", "[a-c]"], k=rng.randint(0, 4)))
+        pattern = "".join(
+            rng.choices(["a", "b", "*", "?", "[ab]", "[!a]", "[a-c]"], k=rng.randint(0, 4))
+        )
         assert glob(pattern, text) == fnmatchcase(text, pattern), (pattern, text)
     assert glob("{ab,c}*", "cz") and not glob("{ab,c}*", "az")
 
@@ -601,10 +622,17 @@ def _small(store, engine, name, rows, schema):
 def test_bm25_statistics_span_the_whole_namespace_under_filters(tmp_path, engine):
     # Corpus statistics are namespace-wide (Blowfish DESIGN.md "Corpus statistics", bf-engine
     # README "Corpus statistics are global"); the turbopuffer docs only say filters pre-filter.
-    schema = {"id": "uint", "vector": {"type": "[2]f32", "ann": True}, "title": SCHEMA["title"], "cat": "string"}
+    schema = {
+        "id": "uint",
+        "vector": {"type": "[2]f32", "ann": True},
+        "title": SCHEMA["title"],
+        "cat": "string",
+    }
     rows = [
         {"id": key, "vector": [1, key], "title": text, "cat": "x" if key < 3 else "y"}
-        for key, text in enumerate(["amber dune", "amber", "jade jade amber", "fern", "fern fern", "dune"])
+        for key, text in enumerate(
+            ["amber dune", "amber", "jade jade amber", "fern", "fern fern", "dune"]
+        )
     ]
     store = Store(tmp_path / "bm25.db")
     name = _small(store, engine, "bm25", rows, schema)
@@ -621,7 +649,12 @@ def test_rows_without_vectors_are_not_candidates():
     from reef.query import query
 
     schema = {"id": "uint", "vector": {"type": "[2]f32", "ann": True}}
-    rows = [{"id": 1, "vector": [1.0, 0.0]}, {"id": 2}, {"id": 3, "vector": None}, {"id": 4, "vector": [0.0, 0.0]}]
+    rows = [
+        {"id": 1, "vector": [1.0, 0.0]},
+        {"id": 2},
+        {"id": 3, "vector": None},
+        {"id": 4, "vector": [0.0, 0.0]},
+    ]
     for metric in ("cosine_distance", "euclidean_squared"):
         body = {"rank_by": ["vector", "ANN", [1.0, 1.0]], "top_k": 10}
         expected = oracle_run(rows, schema, metric, body)
@@ -636,7 +669,11 @@ def test_rows_without_vectors_are_not_candidates():
 @pytest.mark.parametrize("engine", ENGINES)
 def test_attribute_order_puts_nulls_first_ascending(tmp_path, engine):
     schema = {"id": "uint", "vector": {"type": "[2]f32", "ann": True}, "n": "int"}
-    rows = [{"id": 1, "vector": [1, 0], "n": 2}, {"id": 2, "vector": [1, 0]}, {"id": 3, "vector": [1, 0], "n": 1}]
+    rows = [
+        {"id": 1, "vector": [1, 0], "n": 2},
+        {"id": 2, "vector": [1, 0]},
+        {"id": 3, "vector": [1, 0], "n": 1},
+    ]
     store = Store(tmp_path / "nulls.db")
     name = _small(store, engine, "nulls", rows, schema)
     body = {"rank_by": ["n", "asc"], "top_k": 10}
@@ -645,7 +682,9 @@ def test_attribute_order_puts_nulls_first_ascending(tmp_path, engine):
     assert not compare(expected, ENGINES[engine](store, name, body))
 
 
-@pytest.mark.xfail(strict=True, reason="engine rejects the documented reversed form ['Product', expr, weight]")
+@pytest.mark.xfail(
+    strict=True, reason="engine rejects the documented reversed form ['Product', expr, weight]"
+)
 @pytest.mark.parametrize("engine", ENGINES)
 def test_product_accepts_weight_after_expression(tmp_path, engine):
     schema = {"id": "uint", "vector": {"type": "[2]f32", "ann": True}, "n": "int"}

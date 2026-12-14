@@ -56,7 +56,9 @@ def compare_ranked(expected, rows):
             problems.append(f"slot {slot}: id {key} $dist {got} != expected {mine[1]}")
         if _fuzzy(expected["ranked"], index):
             if not close(mine[1], entry[1]):
-                problems.append(f"slot {slot}: id {key} ({mine[1]}) outranks expected id {entry[0]} ({entry[1]})")
+                problems.append(
+                    f"slot {slot}: id {key} ({mine[1]}) outranks expected id {entry[0]} ({entry[1]})"
+                )
         elif key != entry[0]:
             problems.append(f"slot {slot}: id {key} != expected {entry[0]} (score {entry[1]})")
     return problems

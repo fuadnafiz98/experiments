@@ -13,3 +13,4 @@ build/
 *.db-*
 *.olean
 .lake/
+.agent/

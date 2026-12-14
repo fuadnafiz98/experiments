@@ -19,11 +19,15 @@ def _limit(body):
 
 def single(docs, schema, metric, body):
     """Returns {"ranked": full candidate ranking, "page": paginated slice, ...} or aggregations."""
-    candidates = [doc for doc in docs if body.get("filters") is None or matches(doc, body["filters"], schema)]
+    candidates = [
+        doc for doc in docs if body.get("filters") is None or matches(doc, body["filters"], schema)
+    ]
     limit, offset, per = _limit(body)
     if "aggregate_by" in body:
         if "group_by" in body:
-            groups = group_aggregate(candidates, body["aggregate_by"], body["group_by"], limit=limit, offset=offset)
+            groups = group_aggregate(
+                candidates, body["aggregate_by"], body["group_by"], limit=limit, offset=offset
+            )
             return {"aggregation_groups": groups}
         return {"aggregations": aggregate(candidates, body["aggregate_by"])}
     rank_by = body["rank_by"]
@@ -32,7 +36,9 @@ def single(docs, schema, metric, body):
     elif len(rank_by) == 2 and rank_by[1] in ("asc", "desc"):
         ranked, order = attribute_ranking(candidates, schema, [rank_by]), "attribute"
     elif len(rank_by) == 3 and rank_by[1] in ("ANN", "kNN"):
-        ranked = vector_ranking(candidates, schema, rank_by[0], rank_by[2], body.get("distance_metric", metric))
+        ranked = vector_ranking(
+            candidates, schema, rank_by[0], rank_by[2], body.get("distance_metric", metric)
+        )
         order = "ascending"
     else:
         ranked, order = score_ranking(rank_by, candidates, docs, schema), "descending"
@@ -56,5 +62,12 @@ def run(docs, schema, metric, body):
     limit, offset, per = _limit(body)
     by_id = {doc["id"]: doc for doc in docs}
     page = paginate(ranked, by_id, limit, offset, per)
-    fused = {"ranked": ranked, "page": page, "limit": limit, "offset": offset, "per": per, "order": "descending"}
+    fused = {
+        "ranked": ranked,
+        "page": page,
+        "limit": limit,
+        "offset": offset,
+        "per": per,
+        "order": "descending",
+    }
     return {"results": [fused], "legs": legs}
