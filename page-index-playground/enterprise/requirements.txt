@@ -1,0 +1,6 @@
+pageindex==0.8.11
+fastembed==0.9.1
+numpy
+openpyxl
+PyPDF2
+reportlab

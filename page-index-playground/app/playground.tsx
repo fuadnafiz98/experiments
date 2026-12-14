@@ -122,6 +122,7 @@ export default function Playground({ initial, outline }: { initial: Comparison; 
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border py-4">
         <div className="flex items-center gap-2 text-title"><BookOpenIcon className="size-4" /> Page Index Playground</div>
         <nav className="flex items-center gap-4 text-xs text-muted-foreground">
+          <a className="hover:underline" href="/workbench">RAG Workbench</a>
           <a className="hover:underline" href="#corpus">Corpus</a>
           <a className="hover:underline" href="https://github.com/VectifyAI/PageIndex">Upstream ↗</a>
         </nav>

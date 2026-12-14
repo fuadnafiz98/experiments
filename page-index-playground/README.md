@@ -85,3 +85,7 @@ npm run build
 ```
 
 The reproducible index build requires no model key. It uses existing headings and preserves section text and line numbers. The checked-in index lets the web app run without Python.
+
+## Document RAG Workbench
+
+The [workbench guide](enterprise/README.md) covers reusable PDF, Excel, CSV and Markdown ingestion, four side-by-side retrievers, and the 240-case benchmark with two free models. Open `/workbench` after indexing the sample corpus.

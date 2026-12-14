@@ -34,6 +34,8 @@ Explore GPT-2 or local SafeTensors matrices and flip individual bits in a tempor
 
 ## [Page Index Playground](page-index-playground/)
 
-Compare PageIndex tree retrieval with in-memory vector search, Qdrant, and Chroma on questions that require evidence from up to five documents. Inspect both sets of sources, try OpenAI, OpenRouter, or Ollama, and export the results.
+Compare PageIndex with dense and hybrid RAG, inspect source citations, and run a [240-case benchmark](page-index-playground/enterprise/) across PDFs, spreadsheets, and CSVs. The original playground also supports Qdrant and Chroma.
 
 ![Page Index Playground showing the five-document benchmark and side-by-side evidence](docs/screenshots/page-index-playground.png)
+
+![Document RAG Workbench comparing four retrievers on a six-file calculation](docs/screenshots/page-index-workbench.png)
