@@ -1,6 +1,6 @@
 """Local namespace pinning. Workers share an immutable, versioned read snapshot."""
 
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from threading import Lock
 
@@ -80,11 +80,19 @@ def partitioned(store, db, info, body):
     return {"rows": best[offset:]}, size, total
 
 
+def solved(rows, body, args):
+    future = Future()
+    future.set_result(search(rows, body, *args))
+    return future
+
+
 class Readers:
     def __init__(self, store):
         self.store = store
         self.lock = Lock()
         self.pools = {}
+        self.loads = {}
+        self.releases = 0
 
     @asynccontextmanager
     async def lifespan(self, app):
@@ -97,29 +105,62 @@ class Readers:
 
     def release(self, name):
         with self.lock:
+            self.releases += 1
             old = self.pools.pop(name, None)
             if old:
                 old[1].shutdown(wait=False)
 
+    def committed(self, name):
+        with self.store.transaction() as db:
+            row = db.execute("SELECT generation FROM pins WHERE name=?", (name,)).fetchone()
+        return row and row[0]
+
     def submit(self, db, info, body):
         """Check the persisted generation in the caller's SQLite snapshot before every reuse."""
         name = info["name"]
+        args = info["schema"], info["metric"]
         pin = db.execute("SELECT generation,workers FROM pins WHERE name=?", (name,)).fetchone()
         if pin is None:
-            self.release(name)
+            if name in self.pools:
+                self.release(name)
             rows, size = scan(self.store, db, name)
             return rows, size, False, None
         generation, workers = pin
+        key = name, generation
         with self.lock:
             current = self.pools.get(name)
-            hit = current is not None and current[0] == generation
-            if not hit:
-                rows, size = scan(self.store, db, name)
+            if current is not None and current[0] == generation:
+                _, pool, rows, size = current
+                return rows, size, True, pool.submit(search, rows, body, *args)
+            load = self.loads.get(key)
+            owner = load is None
+            if owner:
+                load = self.loads[key] = Future()
+            epoch = self.releases
+        if not owner:
+            rows, size = load.result()
+            with self.lock:
+                current = self.pools.get(name)
+                if current is not None and current[0] == generation:
+                    return rows, size, False, current[1].submit(search, rows, body, *args)
+            return rows, size, False, solved(rows, body, args)
+        try:
+            rows, size = scan(self.store, db, name)
+            fresh = self.committed(name) == generation
+        except BaseException as error:
+            with self.lock:
+                self.loads.pop(key, None)
+            load.set_exception(error)
+            raise
+        future = None
+        with self.lock:
+            self.loads.pop(key, None)
+            if fresh and epoch == self.releases:
+                current = self.pools.get(name)
                 if current:
                     current[1].shutdown(wait=False)
                 pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="reef-read")
                 self.pools[name] = (generation, pool, rows, size)
-            else:
-                _, pool, rows, size = current
-            future = pool.submit(search, rows, body, info["schema"], info["metric"])
-        return rows, size, hit, future
+                future = pool.submit(search, rows, body, *args)
+        load.set_result((rows, size))
+        return rows, size, False, future or solved(rows, body, args)

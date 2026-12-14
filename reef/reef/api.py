@@ -241,21 +241,28 @@ def create_app(path=None, key=None):
     @app.post(V2 + "/async")
     def start_copy(tasks: BackgroundTasks, name: str, body=Depends(payload)):
         token = operations.enqueue(store, name, body)
-        tasks.add_task(operations.complete, store, token)
+        tasks.add_task(operations.run, store, token)
         return JSONResponse(
             {"token": token}, 202, headers={"Location": f"/v1/namespaces/{name}/operations/{token}"}
         )
 
     @app.get(V1 + "/operations/{token}")
-    def poll(name: str, token: str):
+    def poll(tasks: BackgroundTasks, name: str, token: str):
         with store.transaction() as db:
             row = db.execute(
                 "SELECT result FROM operations WHERE token=? AND name=? AND (created>=unixepoch()-3600 OR token IN (SELECT token FROM pending))",
                 (token, name),
             ).fetchone()
-            if not row:
-                raise Missing("Operation not found")
-            return Response(operations.unpack(store, token, row[0]), media_type="application/json")
+            stale = db.execute(
+                "SELECT 1 FROM operations WHERE created<unixepoch()-3600 AND token NOT IN (SELECT token FROM pending) LIMIT 1"
+            ).fetchone()
+        if stale and row:
+            tasks.add_task(operations.cleanup, store)
+        if not row:
+            if stale:
+                operations.cleanup(store)
+            raise Missing("Operation not found")
+        return Response(operations.unpack(store, token, row[0]), media_type="application/json")
 
     @app.delete(V1)
     @app.delete(V2)
@@ -263,6 +270,7 @@ def create_app(path=None, key=None):
         check_name(name)
         with store.transaction(write=True) as db:
             db.execute("DELETE FROM namespaces WHERE name=?", (name,))
+            operations.forget(db, name)
         cache.release(name)
         return {"status": "OK"}
 
@@ -369,7 +377,7 @@ def create_app(path=None, key=None):
     def evaluate_recall(request: Request, tasks: BackgroundTasks, name: str, body=Depends(payload)):
         if "respond-async" in request.headers.get("prefer", "").lower():
             token = operations.schedule_recall(store, name, body)
-            tasks.add_task(operations.complete, store, token)
+            tasks.add_task(operations.run, store, token)
             return JSONResponse(
                 {"token": token},
                 202,
