@@ -535,7 +535,11 @@
         }
       }
     }
-    if (file.additions === null && !file.queued && file.misses < MAX_MISSES) queueCount(file);
+    if (file.additions === null && !file.queued && file.misses < MAX_MISSES) {
+      // A row on screen in the panel gets its numbers in the same frame.
+      if (rows.has(file) && readCountNow(file)) return;
+      queueCount(file);
+    }
   }
 
   function placeAllDiffs() {
@@ -789,12 +793,33 @@
   // Counts are read while the page is idle, a batch at a time. A diff still
   // loading has no counts yet, so misses are tried again a few times, later.
   const MAX_MISSES = 6;
-  const idle = (fn) => (globalThis.requestIdleCallback ? requestIdleCallback(fn, { timeout: 2000 }) : setTimeout(fn, 50));
+  const idle = (fn) => (globalThis.requestIdleCallback ? requestIdleCallback(fn, { timeout: 500 }) : setTimeout(fn, 50));
   let countQueue = [];
   let countMissed = [];
   let countIdle = 0;
   let countRetry = 0;
   let countRound = 0;
+
+  function readCountNow(file) {
+    const match = readLineCounts(file.el);
+    if (!match) return false;
+    file.additions = toNumber(match[1]);
+    file.deletions = toNumber(match[2]);
+    const total = model.totals.get(file.group);
+    total.additions += file.additions;
+    total.deletions += file.deletions;
+    pendingShown.push(file);
+    showSoon ||= requestAnimationFrame(flushShown);
+    return true;
+  }
+  let pendingShown = [];
+  let showSoon = 0;
+  function flushShown() {
+    showSoon = 0;
+    const learned = pendingShown;
+    pendingShown = [];
+    if (learned.length) showCounts(learned);
+  }
 
   function queueCount(file) {
     file.queued = true;
@@ -825,7 +850,7 @@
     }
     if (learned.length) showCounts(learned);
     if (countQueue.length) countIdle = idle(readQueuedCounts);
-    else if (countMissed.length && !countRetry) countRetry = setTimeout(retryCounts, 2000 * 2 ** Math.min(countRound++, 5));
+    else if (countMissed.length && !countRetry) countRetry = setTimeout(retryCounts, 300 * 2 ** Math.min(countRound++, 6));
   }
 
   function retryCounts() {
@@ -841,6 +866,9 @@
     countRound = 0;
     countQueue = [];
     countMissed = [];
+    cancelAnimationFrame(showSoon);
+    showSoon = 0;
+    pendingShown = [];
   }
 
   // ---------- panel ----------
@@ -1079,10 +1107,27 @@ button {
     const arriving = !host.isConnected;
     tree.before(host);
     watchScroller();
+    guardHost();
     if (arriving && introducedFor !== currentPr) {
       introducedFor = currentPr;
       fadeIn(host, 200, "translateY(-3px)");
     }
+  }
+
+  // GitHub's scripts can replace the sidebar after the panel is up (for
+  // example when the page finishes starting up), throwing the panel away
+  // with it. Each element above the panel is watched for its direct children
+  // only, so the panel is put back in the same task, before the browser
+  // paints a frame without it.
+  const hostGuard = new MutationObserver(() => {
+    if (!active || !host) return hostGuard.disconnect();
+    if (host.isConnected) return guardHost();
+    mayFindTree = true;
+    sync();
+  });
+  function guardHost() {
+    hostGuard.disconnect();
+    for (let n = host?.parentNode; n && n !== document; n = n.parentNode) hostGuard.observe(n, { childList: true });
   }
 
   // Short, opacity-only animations (run by the compositor, so they cost the
@@ -1160,6 +1205,7 @@ button {
   }
 
   function unmountPanel() {
+    hostGuard.disconnect();
     releaseScroller();
     host?.remove();
     host = shadow = list = sprite = null;
