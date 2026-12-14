@@ -194,9 +194,14 @@ def _group_fields(groups, schema):
     return fields
 
 
+MAX_GROUP_COMBINATIONS = 10_000
+MAX_GROUP_MEMBERSHIPS = 10_000_000
+
+
 def _group_aggregates(rows, spec, groups, offset, limit, schema, encoding):
     grouped = defaultdict(list)
     originals = {}
+    budget = MAX_GROUP_MEMBERSHIPS
     for row in rows:
         dimensions = []
         for _, name, expand in groups:
@@ -209,6 +214,10 @@ def _group_aggregates(rows, spec, groups, offset, limit, schema, encoding):
                 )
             else:
                 dimensions.append([value])
+        count = math.prod(len(dimension) for dimension in dimensions)
+        budget -= max(count - 1, 0)
+        if count > MAX_GROUP_COMBINATIONS or budget < 0:
+            raise ValueError("group_by expands to too many groups")
         for combination in product(*dimensions):
             key = tuple(_freeze(value) for value in combination)
             originals[key] = combination

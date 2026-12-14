@@ -12,6 +12,7 @@ import zlib
 from fastapi import BackgroundTasks, Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
 
 from . import access, legacy, operations, readers, recall
@@ -32,14 +33,7 @@ def error(message, status=400):
     return JSONResponse({"status": "error", "error": str(message)}, status_code=status)
 
 
-async def payload(request: Request):
-    limit = 512_000_000 if request.scope["route"].path in (V1, V2) else MAX_BODY
-    data = bytearray()
-    async for chunk in request.stream():
-        data.extend(chunk)
-        if len(data) > limit:
-            raise ValueError(f"Request exceeds {limit} bytes")
-    encoding = request.headers.get("content-encoding", "identity").lower()
+def parse_body(data, encoding, limit):
     if encoding == "gzip":
         try:
             with gzip.GzipFile(fileobj=io.BytesIO(data)) as stream:
@@ -66,6 +60,18 @@ async def payload(request: Request):
             stack.extend((v, depth + 1) for v in values if isinstance(v, (list, dict)))
     if not isinstance(body, dict):
         raise ValueError("Expected a JSON object")
+    return body
+
+
+async def payload(request: Request):
+    limit = 512_000_000 if request.scope["route"].path in (V1, V2) else MAX_BODY
+    data = bytearray()
+    async for chunk in request.stream():
+        data.extend(chunk)
+        if len(data) > limit:
+            raise ValueError(f"Request exceeds {limit} bytes")
+    encoding = request.headers.get("content-encoding", "identity").lower()
+    body = await run_in_threadpool(parse_body, data, encoding, limit)
     if request.scope["route"].path in (V1, V2, V2 + "/async"):
         request.state.grant.check_sources(body)
     return body
