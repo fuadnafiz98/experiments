@@ -130,6 +130,20 @@ class QueryTests(unittest.TestCase):
         )
         self.assertEqual(result["rows"][0]["hit"], [{"text": "Red."}])
 
+    def test_highlight_accepts_weight_after_expression(self):
+        rank_by = ["Max", [["text", "ContainsAnyToken", "blue"]]]
+        for product in (
+            ["Product", 1.5, ["text", "ContainsAnyToken", "red"]],
+            ["Product", ["text", "ContainsAnyToken", "red"], 1.5],
+        ):
+            body = {
+                "rank_by": ["Max", [*rank_by[1], product]],
+                "compute_attributes": {"hit": ["Highlight", "text", {"fragment_limit": 1}]},
+                "limit": 1,
+            }
+            result = query([{"id": 1, "text": "Blue green. Red."}], body, SCHEMA, None)
+            self.assertEqual(result["rows"][0]["hit"], [{"text": "Red."}])
+
     def test_highlight_fuzzy_match_ranges_are_substrings(self):
         result = query(
             [{"id": 1, "text": "  🐡 predolphinsuffix  "}],

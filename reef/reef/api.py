@@ -227,8 +227,7 @@ def create_app(path=None, key=None):
             response.headers["Preference-Applied"] = "respond-async"
             return response
         start = time.monotonic()
-        with store.transaction(write=True) as db:
-            result = store.write(db, name, body)
+        result = store.submit(name, body)
         result.setdefault("performance", {})["server_total_ms"] = elapsed(start)
         return result
 

@@ -63,8 +63,12 @@ def _validate_patch(patch, schema):
             raise ValueError(f"cannot patch embedding source {name!r}")
 
 
-def apply(rows, body, schema, metric):
-    """Return final upserts, physical deletes, and write response for one request."""
+def apply(rows, body, schema, metric, *, embedded=None):
+    """Return final upserts, physical deletes, and write response for one request.
+
+    embedded carries stats of vectors computed before the write lock; then rows that still
+    need one raise Stale rather than calling the provider under the lock.
+    """
     for name in BOOLEAN_FIELDS:
         if name in body and not isinstance(body[name], bool):
             raise ValueError(f"{name} must be a boolean")
@@ -147,8 +151,8 @@ def apply(rows, body, schema, metric):
             updated = validate_row({**get(row_id), **patch}, working_schema, metric)
             stage(row_id, updated, "patched", {key: updated[key] for key in patch})
 
-    stats = {}
-    upsert_docs = auto_embed(upsert_docs, working_schema, stats)
+    stats = {} if embedded is None else dict(embedded)
+    upsert_docs = auto_embed(upsert_docs, working_schema, stats, prepared=embedded is not None)
     if stats:
         response["performance"] = stats
     for document in upsert_docs:
@@ -216,10 +220,12 @@ def apply(rows, body, schema, metric):
         + sum(value_size(row_id, type_of(working_schema.get("id"))) for row_id in affected["deleted"])
     }
     if conditions or body.keys() & (PATCH_FIELDS | FILTER_FIELDS):
+        # Lazy rows bill what was read: every row after a scan, else the point lookups.
+        loaded = getattr(rows, "loaded", rows.values)()
         response["billing"]["query"] = {
-            "billable_logical_bytes_queried": sum(logical_size(row, schema) for row in rows.values()),
+            "billable_logical_bytes_queried": sum(logical_size(row, schema) for row in loaded),
             "billable_logical_bytes_returned": sum(
-                logical_size(rows[row_id], schema) for row_id in read_ids if row_id in rows
+                logical_size(row, schema) for row in map(rows.get, read_ids) if row is not None
             ),
         }
 

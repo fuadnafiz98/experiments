@@ -5,13 +5,15 @@ import os
 import re
 import sqlite3
 import time
+from collections import namedtuple
 from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
 from .layout import Codec, create_layout, load_keys, read_layout, shard
+from .models import Stale, auto_embed, embed_sources
 from .schema import is_vector_type, merge_schema, type_of
-from .writes import apply, logical_size
+from .writes import UPSERT_FIELDS, _documents, apply, logical_size
 
 DDL = """
 CREATE TABLE IF NOT EXISTS namespaces(
@@ -108,6 +110,68 @@ def normalize_copy(body):
 
 def vector_columns(schema):
     return {name for name, field in schema.items() if is_vector_type(type_of(field))}
+
+
+def embed_signature(schema):
+    return json.dumps(sorted(embed_sources(schema)), sort_keys=True)
+
+
+# Embedding sources the vectors were computed for, their stats, and the original request size.
+Prepared = namedtuple("Prepared", "signature stats size")
+
+
+class Rows:
+    """Stored rows by id: point lookups by key, and a full scan only when iterated."""
+
+    _eager = False
+
+    def __init__(self, db, name, codec):
+        self.db, self.name, self.codec = db, name, codec
+        self.fetched = {}
+        self.scanned = None
+        if self._eager:
+            self.scan()
+
+    def get(self, row_id, default=None):
+        if self.scanned is not None:
+            return self.scanned.get(row_id, default)
+        if row_id not in self.fetched:
+            key = str(row_id)
+            found = self.db.execute(
+                "SELECT body FROM docs JOIN payloads USING(pid) WHERE name=? AND key=?",
+                (self.name, key),
+            ).fetchone()
+            row = found and json.loads(self.codec.open(key, found[0]))
+            # Keys are str(id), but a dict keyed by id never matched 1 to a stored "1".
+            self.fetched[row_id] = row if row and row["id"] == row_id else None
+        row = self.fetched[row_id]
+        return default if row is None else row
+
+    def __contains__(self, row_id):
+        return self.get(row_id) is not None
+
+    def scan(self):
+        if self.scanned is None:
+            self.scanned = {}
+            sql = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name=?"
+            for key, body in self.db.execute(sql, (self.name,)):
+                row = json.loads(self.codec.open(key, body))
+                self.scanned[row["id"]] = self.fetched.get(row["id"]) or row
+        return self.scanned
+
+    def __iter__(self):
+        return iter(self.scan())
+
+    def values(self):
+        return self.scan().values()
+
+    def items(self):
+        return self.scan().items()
+
+    def loaded(self):
+        if self.scanned is not None:
+            return self.scanned.values()
+        return [row for row in self.fetched.values() if row is not None]
 
 
 class Store:
@@ -266,7 +330,86 @@ class Store:
             "billing": {"billable_logical_bytes_written": size},
         }
 
-    def write(self, db, name, body):
+    def window(self, db, name, body):
+        if not self.byte_limit:
+            return None, 0
+        started = int(self.clock() * 1000)
+        window = db.execute("SELECT started,bytes FROM write_windows WHERE name=?", (name,)).fetchone()
+        if window and 0 <= started - window[0] < 1000:
+            if window[1] >= self.byte_limit and not body.get("disable_backpressure"):
+                raise Backpressure(max(500, 1000 - (started - window[0])))
+            return tuple(window)
+        return started, 0
+
+    @staticmethod
+    def merged_schema(info, body):
+        old = info["schema"] if info else {}
+        previous = info["metric"] if info else None
+        metric = body.get("distance_metric", previous)
+        if (
+            metric not in (None, "cosine_distance", "euclidean_squared")
+            or previous
+            and metric != previous
+        ):
+            raise ValueError("Invalid or changed distance_metric")
+        schema = merge_schema(old, body.get("schema", {}), metric)
+        if info and vector_columns(schema) != vector_columns(old):
+            raise ValueError("Vector attributes must be configured at namespace creation")
+        if not metric and any(field.get("embed") for field in schema.values()):
+            metric = "cosine_distance"
+        return old, previous, metric, schema
+
+    def prepare(self, db, name, body):
+        """Return upsert documents and the embedding signature when the write will embed."""
+        if (
+            not isinstance(body, dict)
+            or body.keys() - WRITE_FIELDS
+            or not body.keys() & UPSERT_FIELDS
+            or body.keys() & {"copy_from_namespace", "branch_from_namespace"}
+            or type(body.get("create_namespace", False)) is not bool
+            or type(body.get("disable_backpressure", False)) is not bool
+        ):
+            return None
+        info = self.info(db, name, optional=True)
+        if (
+            info is None
+            and body.get("create_namespace") is False
+            or info
+            and (info["read_only"] or body.keys() & {"sharding", "encryption"})
+        ):
+            return None
+        self.window(db, name, body)
+        schema = self.merged_schema(info, body)[3]
+        if not embed_sources(schema):
+            return None
+        try:
+            docs = list(_documents(body, "upsert"))
+        except ValueError:
+            return None
+        return docs, schema, embed_signature(schema)
+
+    def submit(self, name, body):
+        """Write one request, calling embedding providers before taking the write lock."""
+        for _ in range(3):
+            with self.transaction() as db:
+                plan = self.prepare(db, name, body)
+            request, prepared = body, Prepared(None, {}, None)
+            if plan:
+                docs, schema, signature = plan
+                stats = {}
+                docs = auto_embed(docs, schema, stats)
+                request = {k: v for k, v in body.items() if k not in UPSERT_FIELDS}
+                request["upsert_rows"] = docs
+                prepared = Prepared(signature, stats, len(encode(body)) if self.byte_limit else None)
+            try:
+                with self.transaction(write=True) as db:
+                    return self.write(db, name, request, prepared=prepared)
+            except Stale:
+                continue
+        # Storage-level contention, like a busy database: 503 tells clients to retry.
+        raise sqlite3.OperationalError("Namespace embedding schema kept changing during the write")
+
+    def write(self, db, name, body, *, prepared=None):
         if not isinstance(body, dict):
             raise ValueError("Expected a JSON object")
         if not body or body.keys() - WRITE_FIELDS:
@@ -286,36 +429,16 @@ class Store:
 
         if info and body.keys() & {"sharding", "encryption"}:
             raise ValueError("Set layout on creation or copy into a new namespace")
-        used = 0
-        if self.byte_limit:
-            started = int(self.clock() * 1000)
-            window = db.execute(
-                "SELECT started,bytes FROM write_windows WHERE name=?", (name,)
-            ).fetchone()
-            if window and 0 <= started - window[0] < 1000:
-                if window[1] >= self.byte_limit and not body.get("disable_backpressure"):
-                    raise Backpressure(max(500, 1000 - (started - window[0])))
-                started, used = window
-        old = info["schema"] if info else {}
-        previous = info["metric"] if info else None
-        metric = body.get("distance_metric", previous)
-        if (
-            metric not in (None, "cosine_distance", "euclidean_squared")
-            or previous
-            and metric != previous
-        ):
-            raise ValueError("Invalid or changed distance_metric")
-        schema = merge_schema(old, body.get("schema", {}), metric)
+        started, used = self.window(db, name, body)
+        old, previous, metric, schema = self.merged_schema(info, body)
+        if prepared and prepared.signature not in (None, embed_signature(schema)):
+            raise Stale
         existing_vectors = vector_columns(old)
-        if info and vector_columns(schema) != existing_vectors:
-            raise ValueError("Vector attributes must be configured at namespace creation")
-        if not metric and any(field.get("embed") for field in schema.values()):
-            metric = "cosine_distance"
         dropped = old.keys() - schema.keys()
         needs_rows = dropped or any(
             k.startswith(("patch_", "delete")) or k == "upsert_condition" for k in body
         )
-        rows = {r["id"]: r for r in self.documents(db, name)} if needs_rows else {}
+        rows = Rows(db, name, Codec(read_layout(db, name), self.keys)) if info and needs_rows else {}
         changed = {}
         if dropped:
             for key, row in rows.items():
@@ -323,7 +446,9 @@ class Store:
                     for field in dropped:
                         row.pop(field, None)
                     changed[key] = row
-        upserts, deletes, result = apply(rows, body, schema, metric)
+        upserts, deletes, result = apply(
+            rows, body, schema, metric, embedded=prepared.stats if prepared else None
+        )
         if info and vector_columns(schema) != existing_vectors:
             raise ValueError("Vector attributes must be configured at namespace creation")
         if not info and not result.get("rows_upserted"):
@@ -360,6 +485,6 @@ class Store:
         if self.byte_limit:
             db.execute(
                 "INSERT OR REPLACE INTO write_windows VALUES(?,?,?)",
-                (name, started, used + len(encode(body))),
+                (name, started, used + (prepared and prepared.size or len(encode(body)))),
             )
         return result

@@ -222,8 +222,16 @@ def embed(texts, model, dims, stats, *, dtype="f32", document=False):
     return vectors
 
 
-def auto_embed(docs, schema, stats):
-    sources = [(name, field["embed"]) for name, field in schema.items() if field.get("embed")]
+class Stale(Exception):
+    """A prepared write no longer matches the namespace's embedding sources."""
+
+
+def embed_sources(schema):
+    return [(name, field["embed"]) for name, field in schema.items() if field.get("embed")]
+
+
+def auto_embed(docs, schema, stats, *, prepared=False):
+    sources = embed_sources(schema)
     if not sources:
         return docs
     rows = [doc.copy() for doc in docs]
@@ -239,6 +247,8 @@ def auto_embed(docs, schema, stats):
                         raise ValueError(f"Specify only one of {target} and {alias}")
                     row[target] = row.pop(alias)
         pending = [row for row in rows if row.get(target) is None]
+        if pending and prepared:
+            raise Stale
         if len(pending) > max_rows:
             raise ValueError(f"At most {max_rows} automatic embeddings per attribute per write")
         if pending:
