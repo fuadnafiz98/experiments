@@ -14,13 +14,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from starlette.middleware.gzip import GZipMiddleware
 
-from . import access, index, legacy, operations, readers, recall
+from . import access, legacy, operations, readers, recall
 from .filters import UnknownOperator
 from .layout import KeyUnavailable, read_layout
 from .models import ModelRateLimited, ModelUnavailable
 from .models import search as run_search
 from .schema import public_schema
-from .source import IndexedSource, ListSource
+from .source import ListSource
 from .store import Backpressure, Missing, Store, check_name, encode
 
 MAX_BODY = 64 * 1024**2
@@ -116,7 +116,6 @@ def create_app(path=None, key=None):
     grants = access.load(key)
     store = Store(path or os.environ.get("REEF_DB", "data/reef.sqlite3"))
     operations.recover(store)
-    index.backfill(store)
     cache = readers.Readers(store)
     app = FastAPI(title="Reef", lifespan=cache.lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(GZipMiddleware, minimum_size=1024)
@@ -310,24 +309,13 @@ def create_app(path=None, key=None):
     @app.post(V2 + "/query")
     def search(name: str, body=Depends(payload)):
         start = time.monotonic()
-        searched = split = None
         with store.transaction() as db:
             info = store.info(db, name)
             ready = time.monotonic()
-            pinned = db.execute("SELECT 1 FROM pins WHERE name=?", (name,)).fetchone()
-            if not pinned and index.indexed(db, info):
-                cache.release(name)
-                # The source reads lazily, so the search runs inside this snapshot.
-                source = IndexedSource(store, db, info)
-                result, model_stats = run_search(source, body, info["schema"], info["metric"])
-                searched, hit = (source.count, source.examined, source.size), False
-            else:
-                split = readers.partitioned(store, db, info, body)
-                if split is None:
-                    rows, size, hit, future = cache.submit(db, info, body)
-        if searched:
-            total, examined, size = searched
-        elif split is None and future:
+            split = readers.partitioned(store, db, info, body)
+            if split is None:
+                rows, size, hit, future = cache.submit(db, info, body)
+        if split is None and future:
             result, model_stats = future.result()
             total = examined = len(rows)
         elif split is None:

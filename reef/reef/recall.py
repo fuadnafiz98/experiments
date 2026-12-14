@@ -2,10 +2,9 @@
 
 import random
 
-from . import index, readers
+from . import readers
 from .query import query
 from .schema import _vector_values
-from .source import IndexedSource
 
 
 def evaluate(store, db, name, body):
@@ -33,7 +32,6 @@ def evaluate(store, db, name, body):
         searches = [[rank[0], "ANN", _vector_values(rank[2])]]
     else:
         raise ValueError("Expected a vector ranking")
-    source = IndexedSource(store, db, info) if index.indexed(db, info) else None
     ann_count = exact_count = 0
     recall = 0.0
     truth = []
@@ -47,11 +45,8 @@ def evaluate(store, db, name, body):
         exact = query(
             rows, {**spec, "rank_by": [expr[0], "kNN", expr[2]]}, info["schema"], info["metric"]
         )["rows"]
-        if source is not None:
-            actual = query(source, spec, info["schema"], info["metric"])["rows"]
-        else:
-            split = readers.partitioned(store, db, info, spec)
-            actual = (split[0] if split else query(rows, spec, info["schema"], info["metric"]))["rows"]
+        split = readers.partitioned(store, db, info, spec)
+        actual = (split[0] if split else query(rows, spec, info["schema"], info["metric"]))["rows"]
         ids = {row["id"] for row in exact}
         recall += (
             len(ids.intersection(row["id"] for row in actual)) / len(ids) if ids else float(not actual)

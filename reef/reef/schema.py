@@ -218,6 +218,14 @@ def embedding_aliases(schema):
     return {alias: target for alias, target in _default_embeddings(schema) if alias not in schema}
 
 
+def _canonical_ann(ann, metric):
+    if ann is True:
+        return {"distance_metric": metric}
+    if isinstance(ann, dict):
+        return {"distance_metric": metric, **ann}
+    return ann
+
+
 def merge_schema(schema, updates, metric):
     """Apply a schema update while preserving existing types and settings."""
     if not isinstance(updates, dict):
@@ -250,6 +258,11 @@ def merge_schema(schema, updates, metric):
             update = {"type": "string", **update}
         if isinstance(prior, str):
             prior = {"type": prior}
+        update = {
+            key: value
+            for key, value in update.items()
+            if value is not None or key not in ("filterable", "full_text_search")
+        }
         spec = {**prior, **deepcopy(update)}
         kind = spec.get("type")
         if not isinstance(kind, str) or (kind not in _TYPES and not is_vector_type(kind)):
@@ -304,8 +317,11 @@ def merge_schema(schema, updates, metric):
                 raise ValueError("Vector arrays require ann=false or ann={late_interaction:true}")
             elif not dense["multi"] and ann is not True:
                 raise ValueError("Dense vectors require ann=true")
-            if prior and prior.get("ann", default_ann) != ann:
-                raise ValueError("Cannot change ann on an existing attribute")
+            if prior:
+                old = prior.get("ann", default_ann)
+                if _canonical_ann(old, metric) != _canonical_ann(ann, metric):
+                    raise ValueError("Cannot change ann on an existing attribute")
+                spec["ann"] = old
         elif "ann" in spec:
             raise ValueError("ann requires a dense vector type")
         supports_filtering = kind != "bytes" and not is_vector_type(kind)
@@ -487,7 +503,7 @@ def _normalize_value(value, entry):
 
 def value_size(value, kind):
     """Return the logical byte size of a normalized attribute value."""
-    if value is None or kind is None:
+    if value is None or kind is None or (value == [] and not kind.startswith("[")):
         return 0
     if kind == "string":
         return _size(value)
@@ -535,7 +551,7 @@ def validate_row(row, schema, metric):
         if name == "id":
             continue
         if value is None or name not in candidate:
-            normalized[name] = value
+            normalized[name] = None if value == [] else value
         else:
             try:
                 value = _normalize_value(value, candidate[name])

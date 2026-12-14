@@ -4,15 +4,12 @@ import copy
 import os
 import random
 from datetime import UTC, datetime, timedelta, timezone
-from unittest.mock import patch
 
 import pytest
 
-from reef import index as ivf
 from reef import readers
 from reef.layout import read_layout
 from reef.models import search
-from reef.source import IndexedSource
 from reef.store import Store
 from tests.oracle.compare import compare
 from tests.oracle.query import run as oracle_run
@@ -64,21 +61,10 @@ def sharded(store, namespace, body):
     return search(rows, body, info["schema"], info["metric"])[0]
 
 
-def indexed(store, namespace, body, probes=10**9):
-    # Probing every cluster makes ANN exact, so it is comparable with the oracle.
-    with store.transaction() as db, patch.object(ivf.settings, "min_probes", probes):
-        info = store.info(db, namespace)
-        source = IndexedSource(store, db, info)
-        assert source.indexed
-        return search(source, body, info["schema"], info["metric"])[0]
-
-
 # Register new execution paths (persistent ANN, inverted indexes, ...) here. LAYOUTS holds the
 # extra namespace-creation options each engine's corpus is written with.
-ENGINES = {"exhaustive": exhaustive, "sharded": sharded, "indexed": indexed}
-LAYOUTS = {"exhaustive": {}, "sharded": {"sharding": {"num_shards": 4}}, "indexed": {}}
-# Small enough that the ~200-document corpora train, retrain and migrate IVF generations.
-TRAINING = {"train_min": 32, "migrate": 16}
+ENGINES = {"exhaustive": exhaustive, "sharded": sharded}
+LAYOUTS = {"exhaustive": {}, "sharded": {"sharding": {"num_shards": 4}}}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -190,7 +176,7 @@ class World:
         self.store = Store(path)
         script, self.docs = generate(seed)
         for engine, layout in LAYOUTS.items():
-            with self.store.transaction(write=True) as db, patch.multiple(ivf.settings, **TRAINING):
+            with self.store.transaction(write=True) as db:
                 for index, (side, body) in enumerate(script):
                     name = f"{side}-{engine}"
                     if body == "branch":
@@ -476,23 +462,6 @@ def test_corpus_exercises_the_interesting_cases(worlds):
         body = {"rank_by": ["vector", "ANN", [1, 0, 0, 0]], "limit": 5}
         assert readers.partitioned(world.store, db, info, body) is not None
     assert world.docs["p"] != world.docs["b"]
-
-
-def test_indexed_engine_plans_vector_queries_from_the_index(worlds):
-    world = worlds(SEEDS[0])
-    with world.store.transaction() as db:
-        for side in ("p", "b"):
-            name = f"{side}-indexed"
-            assert ivf.verify(world.store, db, name) == []
-            generations = db.execute("SELECT count(*) FROM centroids WHERE name=?", (name,))
-            assert generations.fetchone()[0]
-            info = world.store.info(db, name)
-            for field in ("vector", "v16", "v8"):
-                source = IndexedSource(world.store, db, info)
-                body = {"rank_by": [field, "ANN", [1, 0, 0, 1]], "limit": 10}
-                with patch.object(ivf.settings, "min_probes", 10**9):
-                    assert len(search(source, body, info["schema"], info["metric"])[0]["rows"]) == 10
-                assert source.scanned is None and source.examined < source.count
 
 
 # ---------------------------------------------------------------------------------------------

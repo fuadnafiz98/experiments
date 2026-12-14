@@ -8,7 +8,7 @@ def test_conditional_skips_leave_schema_and_write_time_unchanged(tmp_path, monke
     times = iter(["2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z"])
     monkeypatch.setattr("reef.store.now", lambda: next(times))
     with store.transaction(write=True) as db:
-        store.write(db, "source", {"upsert_rows": [{"id": 1, "version": 2}]})
+        store.write(db, "source", {"upsert_rows": [{"id": 1, "version": 2}, {"id": 2, "version": 2}]})
         original = store.info(db, "source")
         result = store.write(
             db,
@@ -16,7 +16,7 @@ def test_conditional_skips_leave_schema_and_write_time_unchanged(tmp_path, monke
             {
                 "upsert_rows": [{"id": 1, "version": 1, "skipped_upsert": 3}],
                 "upsert_condition": ["version", "Lt", {"$ref_new": "version"}],
-                "patch_rows": [{"id": 1, "version": 0, "skipped_patch": 4}],
+                "patch_rows": [{"id": 2, "version": 0, "skipped_patch": 4}],
                 "patch_condition": ["version", "Lt", {"$ref_new": "version"}],
             },
         )

@@ -7,7 +7,7 @@ import struct
 import pytest
 from fastapi.testclient import TestClient
 
-from reef import index, operations, readers
+from reef import operations, readers
 from reef.api import create_app
 from reef.store import Store
 
@@ -97,14 +97,7 @@ def test_async_recall_and_polling(client):
 
 
 def test_recall_detects_lost_candidate(client, monkeypatch):
-    monkeypatch.setenv("REEF_INDEX", "0")  # the shard-local merge serves unindexed namespaces
     monkeypatch.setattr(readers, "partitioned", lambda *args: ({"rows": [{"id": 1}]}, 1, 2))
-    measurement = client.post(RECALL, json={"num": 2, "top_k": 2}).json()
-    assert measurement == {"avg_ann_count": 1, "avg_exhaustive_count": 2, "avg_recall": 0.5}
-
-
-def test_recall_measures_the_index(client, monkeypatch):
-    monkeypatch.setattr(index, "select", lambda source, *args: list(source.fetch(["1"]).values()))
     measurement = client.post(RECALL, json={"num": 2, "top_k": 2}).json()
     assert measurement == {"avg_ann_count": 1, "avg_exhaustive_count": 2, "avg_recall": 0.5}
 
