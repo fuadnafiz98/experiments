@@ -1,5 +1,11 @@
 # Experiments
 
+## [Reef](reef/)
+
+Self-host vector, full-text and hybrid search with a turbopuffer-compatible HTTP API. Try the official Python SDK against a persistent SQLite database or run the indexed Blowfish deployment.
+
+![Reef returns ranked results for vector, text and hybrid search](docs/screenshots/reef.png)
+
 ## [Dither Garden](dither-orchid/)
 
 Play with a blooming orchid, a fluttering butterfly and a drifting jellyfish. Adjust the dither and playback speed, save a frame or [watch the film](dither-orchid/public/garden.mp4).

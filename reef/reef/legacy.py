@@ -1,0 +1,128 @@
+"""Translate older column-oriented HTTP requests to the same storage and query engine."""
+
+import time
+
+from fastapi import Depends, Response
+
+from .query import query
+
+BASE = "/v1/namespaces/{name}"
+
+
+def filters(value):
+    if not isinstance(value, dict):
+        return value
+    clauses = []
+    for field, conditions in value.items():
+        if not isinstance(conditions, list):
+            raise ValueError("Invalid legacy filter")
+        for condition in conditions:
+            if not isinstance(condition, list) or len(condition) != 2:
+                raise ValueError("Invalid legacy filter condition")
+            clauses.append([field, *condition])
+    return ["And", clauses]
+
+
+def translate(body):
+    body = body.copy()
+    if "delete_by_filter" in body:
+        body["delete_by_filter"] = filters(body["delete_by_filter"])
+    if "ids" in body:
+        ids = body.pop("ids")
+        vectors = body.pop("vectors", [])
+        attributes = body.pop("attributes", {})
+        if (
+            not isinstance(attributes, dict)
+            or not isinstance(ids, list)
+            or not all(
+                isinstance(col, list) and len(col) == len(ids) for col in [vectors, *attributes.values()]
+            )
+        ):
+            raise ValueError("Expected columns of equal length")
+        body["upserts"] = [
+            {"id": key, "vector": vectors[i], "attributes": {k: col[i] for k, col in attributes.items()}}
+            for i, key in enumerate(ids)
+        ]
+    if "upserts" in body:
+        rows, deletes = [], []
+        for doc in body.pop("upserts"):
+            if (
+                not isinstance(doc, dict)
+                or "id" not in doc
+                or not isinstance(doc.get("attributes", {}), dict)
+            ):
+                raise ValueError("Invalid document")
+            if "vector" in doc and doc["vector"] is None:
+                deletes.append(doc["id"])
+            else:
+                rows.append(
+                    {**doc.get("attributes", {}), **{k: v for k, v in doc.items() if k != "attributes"}}
+                )
+        if rows:
+            body["upsert_rows"] = rows
+        if deletes:
+            body["deletes"] = deletes
+    return body
+
+
+def register(app, store, payload):
+    @app.post(BASE)
+    def write(name: str, body=Depends(payload)):
+        start = time.monotonic()
+        with store.transaction(write=True) as db:
+            result = store.write(db, name, translate(body))
+        result["performance"] = {"server_total_ms": round((time.monotonic() - start) * 1000)}
+        return result
+
+    @app.post(BASE + "/query")
+    def search(name: str, body=Depends(payload)):
+        info, rows = store.snapshot(name)
+        attrs = body.get("include_attributes", False)
+        include = body.get("include_vectors", False)
+        spec = {
+            "rank_by": ["vector", "ANN", body["vector"]] if "vector" in body else ["id", "asc"],
+            "top_k": body.get("top_k", 10),
+            "filters": filters(body.get("filters")),
+            "include_attributes": True,
+            "vector_encoding": body.get("vector_encoding_format", "float"),
+        }
+        hits = query(rows, spec, info["schema"], info["metric"])["rows"]
+        output = []
+        for row in hits:
+            item = {"id": row.pop("id")}
+            if "$dist" in row:
+                item["dist"] = row.pop("$dist")
+            vector = row.pop("vector", None)
+            if include:
+                item["vector"] = vector
+            if attrs:
+                item["attributes"] = {
+                    k: v for k, v in row.items() if v is not None and (attrs is True or k in attrs)
+                }
+            output.append(item)
+        return output
+
+    @app.get(BASE)
+    def export(name: str, cursor: int = 0, page_size: int = 1000):
+        if not 1 <= page_size <= 10000 or cursor < 0:
+            raise ValueError("Invalid page")
+        _, rows = store.snapshot(name)
+        page = sorted(rows, key=lambda row: row["id"])[cursor : cursor + page_size]
+        keys = {k for row in page for k in row} - {"id", "vector"}
+        return {
+            "ids": [r["id"] for r in page],
+            "vectors": [r.get("vector") for r in page],
+            "attributes": {k: [r.get(k) for r in page] for k in keys},
+            "next_cursor": str(cursor + page_size) if cursor + page_size < len(rows) else None,
+        }
+
+    @app.head(BASE)
+    def head(name: str):
+        info, rows = store.snapshot(name)
+        return Response(
+            headers={
+                "x-turbopuffer-created-at": info["created"],
+                "x-turbopuffer-approx-num-vectors": str(len(rows)),
+                "x-turbopuffer-dimensions": str(len(rows[0].get("vector") or []) if rows else 0),
+            }
+        )
