@@ -10,6 +10,7 @@ from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
+from . import index
 from .layout import Codec, create_layout, load_keys, read_layout, shard
 from .models import Stale, auto_embed, embed_sources
 from .schema import is_vector_type, merge_schema, type_of
@@ -186,6 +187,7 @@ class Store:
         with closing(sqlite3.connect(self.path)) as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(DDL)
+            db.executescript(index.DDL)
             with db:
                 db.execute("BEGIN IMMEDIATE")
                 if "shard" not in {row[1] for row in db.execute("PRAGMA table_info(docs)")}:
@@ -311,6 +313,7 @@ class Store:
                 (SELECT depth FROM branches WHERE name=?),0))""",
                 (name, source, source),
             )
+            index.clone(self, db, source, name)
             return {
                 "status": "OK",
                 "message": "namespace branch successful",
@@ -323,6 +326,7 @@ class Store:
             self.insert(db, name, codec, row["id"], encode(row))
             count += 1
             size += logical_size(row, info["schema"], discounted=True)
+        index.clone(self, db, source, name)
         return {
             "status": "OK",
             "message": "namespace cloned successfully",
@@ -477,11 +481,13 @@ class Store:
         changed.update((r["id"], r) for r in upserts)
         for key in deletes:
             changed.pop(key, None)
-        db.executemany(
+        removed = db.executemany(
             "DELETE FROM docs WHERE name=? AND key=?", ((name, str(key)) for key in [*changed, *deletes])
-        )
+        ).rowcount
         for key, row in changed.items():
             self.insert(db, name, codec, key, encode(row))
+        before = (old, previous) if info else None
+        index.update(self, db, name, codec, before, schema, metric, deletes, changed, removed)
         if self.byte_limit:
             db.execute(
                 "INSERT OR REPLACE INTO write_windows VALUES(?,?,?)",

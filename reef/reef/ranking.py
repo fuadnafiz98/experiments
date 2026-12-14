@@ -110,14 +110,7 @@ def _late_interaction(rows, field, query, metric, dim):
     return sorted(pairs, key=lambda pair: (pair[1], pair[0]["id"]))
 
 
-def _dense(rows, field, query, metric, schema):
-    column = _schema_config(schema, field)
-    vector_type = column.get("type")
-    if isinstance(column.get("ann"), dict):
-        metric = column["ann"].get("distance_metric", metric)
-    dim = re.fullmatch(r"(\[\])?\[(\d+)\](?:f16|f32|i8)", vector_type or "")
-    if dim and dim.group(1):
-        return _late_interaction(rows, field, query, metric, int(dim.group(2)))
+def dense_query(query, vector_type, dim):
     if isinstance(query, str):
         try:
             decoded = base64.b64decode(query, validate=True)
@@ -138,16 +131,10 @@ def _dense(rows, field, query, metric, schema):
         raise ValueError("Invalid i8 coordinates")
     if dim and int(dim.group(2)) != len(query):
         raise ValueError("query vector dimension does not match schema")
-    if metric not in {"cosine_distance", "euclidean_squared", "dot_product"}:
-        raise ValueError(f"unknown distance metric: {metric}")
-    present = [row for row in rows if row.get(field) is not None]
-    if not present:
-        return []
-    if any(
-        not isinstance(row[field], (tuple, list)) or len(row[field]) != len(query) for row in present
-    ):
-        raise ValueError("query vector dimension does not match stored vectors")
-    matrix = np.asarray([row[field] for row in present], dtype=np.float64)
+    return query
+
+
+def dense_distances(matrix, query, metric):
     with np.errstate(over="ignore", invalid="ignore"):
         if metric == "euclidean_squared":
             diff = matrix - query
@@ -160,6 +147,29 @@ def _dense(rows, field, query, metric, schema):
                 matrix @ query, denominator, where=denominator != 0, out=np.zeros(len(matrix))
             )
             distances = 1 - np.clip(similarity, -1, 1)
+    return distances
+
+
+def _dense(rows, field, query, metric, schema):
+    column = _schema_config(schema, field)
+    vector_type = column.get("type")
+    if isinstance(column.get("ann"), dict):
+        metric = column["ann"].get("distance_metric", metric)
+    dim = re.fullmatch(r"(\[\])?\[(\d+)\](?:f16|f32|i8)", vector_type or "")
+    if dim and dim.group(1):
+        return _late_interaction(rows, field, query, metric, int(dim.group(2)))
+    query = dense_query(query, vector_type, dim)
+    if metric not in {"cosine_distance", "euclidean_squared", "dot_product"}:
+        raise ValueError(f"unknown distance metric: {metric}")
+    present = [row for row in rows if row.get(field) is not None]
+    if not present:
+        return []
+    if any(
+        not isinstance(row[field], (tuple, list)) or len(row[field]) != len(query) for row in present
+    ):
+        raise ValueError("query vector dimension does not match stored vectors")
+    matrix = np.asarray([row[field] for row in present], dtype=np.float64)
+    distances = dense_distances(matrix, query, metric)
     if not np.isfinite(distances).all():
         raise ValueError("non-finite vector distance")
     return sorted(zip(present, distances.tolist()), key=lambda pair: (pair[1], pair[0]["id"]))
