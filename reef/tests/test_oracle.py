@@ -7,7 +7,8 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from reef import index, readers
+from reef import index as vector_index
+from reef import readers
 from reef.layout import read_layout
 from reef.models import search
 from reef.source import IndexedSource
@@ -67,7 +68,7 @@ def sharded(store, namespace, body):
 def indexed(store, namespace, body):
     with store.transaction() as db:
         info = store.info(db, namespace)
-        assert index.indexed(db, info)
+        assert vector_index.indexed(db, info)
         return search(IndexedSource(store, db, info), body, info["schema"], info["metric"])[0]
 
 
@@ -79,10 +80,10 @@ LAYOUTS = {"exhaustive": {}, "sharded": {"sharding": {"num_shards": 4}}, "indexe
 def small_ivf():
     # Train IVF on the ~200-document corpora, migrate in small steps, and probe every cluster so
     # ANN through the index is exact and comparable with the oracle.
-    saved = vars(index.settings).copy()
-    vars(index.settings).update(train_min=32, migrate=8, min_probes=10**6)
+    saved = vars(vector_index.settings).copy()
+    vars(vector_index.settings).update(train_min=32, migrate=8, min_probes=10**6)
     yield
-    vars(index.settings).update(saved)
+    vars(vector_index.settings).update(saved)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -708,7 +709,7 @@ def test_indexed_engine_uses_the_index(worlds):
     docs = list(world.docs["p"].values())
     with world.store.transaction() as db:
         info = world.store.info(db, "p-indexed")
-        assert index.verify(world.store, db, "p-indexed") == []
+        assert vector_index.verify(world.store, db, "p-indexed") == []
         assert db.execute("SELECT count(*) FROM centroids WHERE name='p-indexed'").fetchone()[0]
         for kind in ("ANN", "kNN"):
             source = IndexedSource(world.store, db, info)

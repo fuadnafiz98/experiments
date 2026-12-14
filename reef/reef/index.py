@@ -28,7 +28,7 @@ settings = SimpleNamespace(
     iterations=10,
     migrate=2000,
     probe_fraction=0.08,
-    min_probes=8,
+    min_probes=32,
     filter_budget=20_000,
 )
 DDL = """
@@ -472,7 +472,7 @@ def plan(part, schema, metric):
     kind, dims, effective = found
     query = dense_query(rank[2], kind, DENSE.fullmatch(kind))
     # Keeps every float64 distance finite, as the exhaustive engine requires of all rows.
-    if np.abs(query).max() > 1e100:
+    if np.abs(query.astype(np.float64)).max() > 1e100:
         return None
     return rank[0], dims, effective, query, rank[1] == "kNN", limit + offset
 

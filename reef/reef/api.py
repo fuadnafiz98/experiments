@@ -327,10 +327,9 @@ def create_app(path=None, key=None):
         with store.transaction() as db:
             info = store.info(db, name)
             ready = time.monotonic()
-            indexed = (
-                db.execute("SELECT 1 FROM pins WHERE name=?", (name,)).fetchone() is None
-                and index.indexed(db, info)
-            )
+            indexed = db.execute(
+                "SELECT 1 FROM pins WHERE name=?", (name,)
+            ).fetchone() is None and index.indexed(db, info)
             split = None if indexed else readers.partitioned(store, db, info, body)
             if indexed:
                 if name in cache.pools:

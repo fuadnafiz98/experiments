@@ -6,6 +6,7 @@ from copy import deepcopy
 
 import pytest
 
+from reef.index import verify
 from reef.store import Store
 
 SEEDS = tuple(int(seed) for seed in os.getenv("REEF_TEST_SEEDS", "7,42,314159").split(","))
@@ -76,6 +77,7 @@ def assert_state(store, model, ancestry):
         }
         for name, rows in model.items():
             assert {row["id"]: row for row in store.documents(db, name)} == rows, name
+            assert verify(store, db, name) == []
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
         assert not db.execute(
             "SELECT pid FROM payloads WHERE pid NOT IN (SELECT pid FROM docs)"

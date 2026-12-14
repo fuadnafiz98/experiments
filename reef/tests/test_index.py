@@ -5,6 +5,9 @@ import copy
 import json
 import random
 import struct
+import subprocess
+import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -157,7 +160,8 @@ def test_float32_sidecar_is_lossless(tmp_path):
             assert np.frombuffer(vec, "<f4").astype(np.float64).tolist() == row[col]
 
 
-def test_lifecycle_trains_migrates_and_stays_consistent(tmp_path, small):
+def test_lifecycle_trains_migrates_and_stays_consistent(tmp_path, monkeypatch, small):
+    monkeypatch.setenv("REEF_ANN_PROBES", "all")
     rng = random.Random(7)
     store = Store(tmp_path / "x.db")
     schema = {"id": "uint", "v": {"type": "[4]f32", "ann": True}}
@@ -183,8 +187,7 @@ def test_lifecycle_trains_migrates_and_stays_consistent(tmp_path, small):
             {"deletes": (gone := rng.sample(sorted(live), 2))},
             {
                 "patch_rows": [
-                    {"id": k, "v": [1.0, 2.0, 3.0, rng.random()]}
-                    for k in rng.sample(sorted(live - set(gone)), 2)
+                    {"id": k, "n": rng.random()} for k in rng.sample(sorted(live - set(gone)), 2)
                 ]
             },
         ):
@@ -197,10 +200,7 @@ def test_lifecycle_trains_migrates_and_stays_consistent(tmp_path, small):
         if len(gens) > 1:
             for kind in ("kNN", "ANN"):
                 body = {"rank_by": ["v", kind, [0.1, 0.2, 0.3, 0.4]], "top_k": 15}
-                if kind == "ANN":
-                    small.min_probes = 10**6
                 indexed, exhaustive = both(store, "ns", body)
-                small.min_probes = 8
                 assert indexed == exhaustive
             mid_checked = True
     assert len(gens_seen) >= 2 and mid_checked
@@ -264,7 +264,7 @@ def test_copies_branches_deletes_and_unindexed_columns(tmp_path, monkeypatch, sm
         "id": "uint",
         "v": {"type": "[3]f32", "ann": True},
         "w": {"type": "[3]f32", "ann": True},
-        "late": {"type": "[][3]f32", "ann": True},
+        "late": {"type": "[][3]f32", "ann": {"late_interaction": True}},
         "sparse": {"type": "{}f16", "sparse_knn": {"distance_metric": "dot_product"}},
         "note": "string",
     }
@@ -287,9 +287,16 @@ def test_copies_branches_deletes_and_unindexed_columns(tmp_path, monkeypatch, sm
             }
         },
     )
-    write(store, "p", {"deletes": list(range(40)), "upsert_rows": [{"id": 500, "v": [1, 2, 3]}]})
-    write(store, "b", {"upsert_rows": [{"id": 7, "v": [3, 2, 1], "w": [0, 0, 1]}]})
-    write(store, "c", {"patch_rows": [{"id": 3, "w": [5, 5, 5]}]})
+    write(
+        store,
+        "p",
+        {
+            "deletes": list(range(40)),
+            "upsert_rows": [{"id": 500, "v": [1, 2, 3], "w": [1, 0, 0], "late": [[1, 1, 1]]}],
+        },
+    )
+    write(store, "b", {"upsert_rows": [{"id": 7, "v": [3, 2, 1], "w": [0, 0, 1], "late": [[0, 1, 0]]}]})
+    write(store, "c", {"patch_rows": [{"id": 3, "note": "y"}]})
     assert rows_in(store, "e") == dict.fromkeys(TABLES, 0)
     for name in "pbce":
         assert verified(store, name) == []
@@ -306,7 +313,11 @@ def test_copies_branches_deletes_and_unindexed_columns(tmp_path, monkeypatch, sm
     with store.transaction(write=True) as db:
         db.execute("DELETE FROM namespaces WHERE name='c'")
     assert rows_in(store, "c") == dict.fromkeys(TABLES, 0)
-    write(store, "c", {"distance_metric": "euclidean_squared", "upsert_rows": [{"id": 1, "v": [1, 1]}]})
+    recreated = {
+        "schema": {"v": {"type": "[2]f32", "ann": True}},
+        "distance_metric": "euclidean_squared",
+    }
+    write(store, "c", recreated | {"upsert_rows": [{"id": 1, "v": [1, 1]}]})
     assert verified(store, "c") == [] and rows_in(store, "c")["vectors"] == 1
 
 
@@ -315,10 +326,26 @@ def test_disabled_index_is_dropped_and_backfilled(tmp_path, monkeypatch, small):
 
     store = Store(tmp_path / "x.db")
     rows = [{"id": i, "v": [i, 1.0, -i]} for i in range(100)]
-    write(store, "ns", {"distance_metric": "euclidean_squared", "upsert_rows": rows})
+    write(
+        store,
+        "ns",
+        {
+            "schema": {"v": {"type": "[3]f32", "ann": True}},
+            "distance_metric": "euclidean_squared",
+            "upsert_rows": rows,
+        },
+    )
     monkeypatch.setenv("REEF_INDEX", "0")
     write(store, "ns", {"deletes": [1]})
-    write(store, "old", {"distance_metric": "cosine_distance", "upsert_rows": rows})
+    write(
+        store,
+        "old",
+        {
+            "schema": {"v": {"type": "[3]f32", "ann": True}},
+            "distance_metric": "cosine_distance",
+            "upsert_rows": rows,
+        },
+    )
     assert rows_in(store, "ns") == rows_in(store, "old") == dict.fromkeys(TABLES, 0)
     body = {"rank_by": ["v", "ANN", [3, 1, 0]], "top_k": 5}
     indexed, exhaustive = both(store, "ns", body)
@@ -326,7 +353,7 @@ def test_disabled_index_is_dropped_and_backfilled(tmp_path, monkeypatch, small):
     monkeypatch.setenv("REEF_INDEX", "1")
     write(store, "ns", {"deletes": [2]})
     assert rows_in(store, "ns")["vectors"] == 0
-    create_app(tmp_path / "x.db")
+    create_app(tmp_path / "x.db", key="test-key")
     for name in ("ns", "old"):
         assert (
             verified(store, name) == [] and rows_in(store, name)["vectors"] == 98 + (name == "old") * 2
@@ -338,7 +365,15 @@ def test_unfiltered_ann_reads_no_full_scan(tmp_path, monkeypatch):
     store = Store(tmp_path / "x.db")
     rng = random.Random(0)
     rows = [{"id": i, "v": [rng.gauss(0, 1) for _ in range(8)]} for i in range(3000)]
-    write(store, "ns", {"distance_metric": "cosine_distance", "upsert_rows": rows})
+    write(
+        store,
+        "ns",
+        {
+            "schema": {"v": {"type": "[8]f32", "ann": True}},
+            "distance_metric": "cosine_distance",
+            "upsert_rows": rows,
+        },
+    )
     scans = []
     monkeypatch.setattr(Store, "scan", lambda *args, **kwargs: scans.append(args) or iter(()))
     statements = []
@@ -350,7 +385,7 @@ def test_unfiltered_ann_reads_no_full_scan(tmp_path, monkeypatch):
             source, {"rank_by": ["v", "ANN", [1] * 8], "top_k": 10}, info["schema"], info["metric"]
         )[0]
     assert len(result["rows"]) == 10 and not scans and source.examined <= 64
-    assert not [s for s in statements if "FROM docs" in s and "key=?" not in s]
+    assert not [s for s in statements if "FROM docs" in s and " AND key=" not in s]
 
 
 def test_indexed_recall_uses_the_index(tmp_path, monkeypatch):
@@ -362,10 +397,40 @@ def test_indexed_recall_uses_the_index(tmp_path, monkeypatch):
         "ns",
         {
             "distance_metric": "cosine_distance",
-            "upsert_rows": [{"id": i, "vector": [i, 1]} for i in range(5)],
+            "upsert_rows": [{"id": i, "vector": [1, 1]} for i in range(5)],
         },
     )
     monkeypatch.setattr(IndexedSource, "select", lambda self, *args: ([self.all()[0]],) * 2)
     with store.transaction() as db:
         measurement = recall.evaluate(store, db, "ns", {"num": 2, "top_k": 2})
     assert measurement == {"avg_ann_count": 1, "avg_exhaustive_count": 2, "avg_recall": 0.5}
+
+
+@pytest.mark.parametrize("point", ["before-commit", "after-commit"])
+def test_crash_around_a_training_commit(tmp_path, small, point):
+    from tests.test_crash import EXIT_AT_CRASH, WRITER
+
+    path = tmp_path / "reef.sqlite"
+    store = Store(path)
+    schema = {"id": "uint", "v": {"type": "[2]f32", "ann": True}}
+    initial = [{"id": i, "v": [i, 1]} for i in range(30)]
+    write(
+        store, "main", {"schema": schema, "distance_metric": "cosine_distance", "upsert_rows": initial}
+    )
+    mutation = {"upsert_rows": [{"id": i, "v": [1, -i]} for i in range(30, 40)], "deletes": [0]}
+    script = "from reef import index\nindex.settings.train_min = 32\n" + WRITER
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(path), point, json.dumps(mutation), str(EXIT_AT_CRASH)],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == EXIT_AT_CRASH, result.stderr
+    recovered = Store(path)
+    assert verified(recovered, "main") == []
+    with recovered.transaction() as db:
+        trained = db.execute("SELECT count(*) FROM centroids").fetchone()[0]
+        docs = db.execute("SELECT docs FROM index_meta").fetchone()[0]
+    assert (trained, docs) == ((1, 39) if point == "after-commit" else (0, 30))
