@@ -12,6 +12,7 @@ from urllib import error, request
 
 from .query import MAX_LIMIT, _attribute_type, _page, _parse_limit, _project_attributes, query
 from .schema import embedding_aliases
+from .source import ListSource
 
 HASH = "local/hash-v1"
 LEXICAL = "local/lexical-v1"
@@ -386,6 +387,7 @@ def _rerank_options(rerank, parts, schema):
 def search(rows, body, schema, metric):
     if not isinstance(body, dict):
         raise ValueError("Query request must be an object")
+    source = ListSource(rows) if isinstance(rows, list) else rows
     stats = {}
     embedded = {}
     spec = body.copy()
@@ -420,7 +422,7 @@ def search(rows, body, schema, metric):
             part["compute_attributes"] = {
                 name: _resolve(expr, schema, aliases, stats, embedded) for name, expr in computed.items()
             }
-    result = query(rows, spec, schema, metric)
+    result = query(source, spec, schema, metric)
     if any(projections):
         if isinstance(rerank, list):
             requested = {
@@ -435,7 +437,7 @@ def search(rows, body, schema, metric):
     for page in result.get("results", [result]):
         for hit in page["rows"]:
             candidates.setdefault(hit["id"], {}).update(hit)
-    originals = {row["id"]: row for row in rows if row["id"] in candidates}
+    originals = source.lookup(candidates)
     passages = [originals[row_id].get(field) for row_id in candidates]
     scores = iter(
         _scores(rerank["model"], rerank["query"], [text for text in passages if text is not None])

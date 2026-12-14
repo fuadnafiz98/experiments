@@ -20,6 +20,7 @@ from .layout import KeyUnavailable, read_layout
 from .models import ModelRateLimited, ModelUnavailable
 from .models import search as run_search
 from .schema import public_schema
+from .source import ListSource
 from .store import Backpressure, Missing, Store, check_name, encode
 
 MAX_BODY = 64 * 1024**2
@@ -314,13 +315,16 @@ def create_app(path=None, key=None):
             split = readers.partitioned(store, db, info, body)
             if split is None:
                 rows, size, hit, future = cache.submit(db, info, body)
-        if split is None:
-            result, model_stats = (
-                future.result() if future else run_search(rows, body, info["schema"], info["metric"])
-            )
-            total = len(rows)
+        if split is None and future:
+            result, model_stats = future.result()
+            total = examined = len(rows)
+        elif split is None:
+            source = ListSource(rows, size)
+            result, model_stats = run_search(source, body, info["schema"], info["metric"])
+            total, examined, size = source.count, source.examined, source.size
         else:
             result, size, total = split
+            examined = total
             model_stats = {}
             hit = False
         result["billing"] = {
@@ -335,7 +339,7 @@ def create_app(path=None, key=None):
             "last_included_write_at": info.get("last_write_at") or info["updated"],
             "cache_hit_ratio": float(hit),
             "cache_temperature": "hot" if hit else "cold",
-            "exhaustive_search_count": total,
+            "exhaustive_search_count": examined,
         }
         return Response(encode(result), media_type="application/json")
 

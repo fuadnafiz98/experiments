@@ -15,6 +15,7 @@ from .filters import compile_filter
 from .highlight import highlight
 from .ranking import rank
 from .schema import is_vector_type, type_of
+from .source import ListSource
 
 MAX_LIMIT = 10_000
 QUERY_FIELDS = {
@@ -287,7 +288,7 @@ def _computed_attributes(body, candidates, schema, metric, corpus):
     return scores
 
 
-def _single(rows, body, schema, metric, encoding):
+def _single(source, body, schema, metric, encoding):
     if not isinstance(body, dict):
         raise ValueError("Each query must be an object")
     if set(body) - QUERY_FIELDS:
@@ -300,6 +301,7 @@ def _single(rows, body, schema, metric, encoding):
         raise ValueError("Specify exactly one of rank_by and aggregate_by")
     if ranked and body["rank_by"] is None:
         raise ValueError("rank_by must be an array")
+    rows, corpus = source.select(body, schema, metric)
     candidates = rows
     if body.get("filters") is not None:
         predicate = compile_filter(body["filters"], schema)
@@ -325,8 +327,8 @@ def _single(rows, body, schema, metric, encoding):
         raise ValueError("group_by requires aggregate_by")
     select = _project_attributes(body, schema)
     output = []
-    page = _page(rank(candidates, body["rank_by"], schema, metric, corpus=rows), limit, offset, per)
-    computed = _computed_attributes(body, [row for row, _ in page], schema, metric, rows)
+    page = _page(rank(candidates, body["rank_by"], schema, metric, corpus=corpus), limit, offset, per)
+    computed = _computed_attributes(body, [row for row, _ in page], schema, metric, corpus)
     for row, score in page:
         result = {"id": row["id"]}
         result.update(
@@ -343,7 +345,7 @@ def _single(rows, body, schema, metric, encoding):
     return {"rows": output}
 
 
-def _fuse(rows, results, specification, body, schema):
+def _fuse(source, results, specification, body, schema):
     if not isinstance(specification, list) or not (
         specification == ["RRF"]
         or len(specification) == 2
@@ -379,13 +381,14 @@ def _fuse(rows, results, specification, body, schema):
         raise ValueError("RRF score exceeds the representable float range")
     limit, offset, per = _parse_limit(body, schema, required="offset" in body)
     ordered = sorted(scores, key=lambda key: (-scores[key], type(key).__name__, key))
-    originals = {row["id"]: row for row in rows}
+    originals = source.lookup(ordered)
     page = _page([(originals[key], scores[key]) for key in ordered], limit, offset, per)
     return {"results": [{"rows": [documents[row["id"]] | {"$dist": score} for row, score in page]}]}
 
 
 def query(rows, body, schema, metric):
     """Evaluate one query or multiple subqueries over a single row snapshot."""
+    source = ListSource(rows) if isinstance(rows, list) else rows
     if not isinstance(body, dict):
         raise ValueError("Query request must be an object")
     encoding = body.get("vector_encoding", "float")
@@ -401,15 +404,15 @@ def query(rows, body, schema, metric):
         _integer(consistency["max_staleness_seconds"], "consistency.max_staleness_seconds", 0, 3600)
     core = {name: value for name, value in body.items() if name not in COMMON_FIELDS}
     if "queries" not in core:
-        return _single(rows, core, schema, metric, encoding)
+        return _single(source, core, schema, metric, encoding)
     if set(core) - {"queries", "rerank_by", "limit", "top_k", "offset"}:
         raise ValueError("Multi-query options belong inside each subquery")
     queries = core["queries"]
     if not isinstance(queries, list) or not 1 <= len(queries) <= 16:
         raise ValueError("queries must contain one to sixteen subqueries")
-    results = [_single(rows, item, schema, metric, encoding) for item in queries]
+    results = [_single(source, item, schema, metric, encoding) for item in queries]
     if "rerank_by" in core:
-        return _fuse(rows, results, core["rerank_by"], core, schema)
+        return _fuse(source, results, core["rerank_by"], core, schema)
     if set(core) & {"limit", "top_k", "offset"}:
         raise ValueError("An outer multi-query limit requires rerank_by")
     return {"results": results}
