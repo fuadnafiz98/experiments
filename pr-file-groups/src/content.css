@@ -1,233 +1,52 @@
-/* Colors come from GitHub's Primer variables so the panel follows the
-   page theme, including dark and high-contrast modes. */
+/* Everything the extension adds to GitHub's own stylesheet cascade. The
+   panel itself lives in a shadow root with its own stylesheet (see
+   content.js), so none of its rules are matched against GitHub's elements.
 
-[role="tree"][data-prfg-replaced],
-[data-prfg-hidden] {
+   The first three rules only match elements the script has marked. */
+.prfg-hidden {
   display: none !important;
 }
 
-#prfg-panel {
-  --prfg-fg: var(--fgColor-default, var(--color-fg-default, #1f2328));
-  --prfg-muted: var(--fgColor-muted, var(--color-fg-muted, #59636e));
-  --prfg-border: var(--borderColor-default, var(--color-border-default, #d1d9e0));
-  --prfg-surface: var(--bgColor-default, var(--color-canvas-default, #ffffff));
-  --prfg-header: var(--bgColor-muted, var(--color-canvas-subtle, #f6f8fa));
-  --prfg-hover: var(--bgColor-neutral-muted, var(--color-neutral-subtle, #818b9814));
-  --prfg-success: var(--fgColor-success, var(--color-success-fg, #1a7f37));
-  --prfg-danger: var(--fgColor-danger, var(--color-danger-fg, #d1242f));
-  --prfg-attention: var(--fgColor-attention, var(--color-attention-fg, #9a6700));
-  --prfg-accent: var(--fgColor-accent, var(--color-accent-fg, #0969da));
-  --prfg-shadow: var(--shadow-resting-small, 0 1px 1px 0 #1f23280a, 0 1px 2px 0 #1f232808);
-  --prfg-radius: var(--borderRadius-medium, 6px);
-  --prfg-indent: 16px;
-
-  color: var(--prfg-fg);
-  font-size: 14px;
-  line-height: 20px;
-  margin-bottom: 8px;
+/* Diffs shown in the panel's order: the container that holds every diff
+   becomes a flex column, wrappers in between disappear from layout, and each
+   diff gets an inline `order`. */
+.prfg-ordered {
+  display: flex !important;
+  flex-direction: column;
 }
 
-#prfg-panel button {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: 0;
-  margin: 0;
-  cursor: pointer;
-  text-align: left;
+.prfg-contents {
+  display: contents !important;
 }
 
-/* ---------- groups ---------- */
-
-.prfg-group + .prfg-group {
-  margin-top: 16px;
-}
-
-.prfg-group-header {
+/* The classic page's diff list is known ahead of time, so in grouped view it
+   is laid out this way from the start: no script has to mark each wrapper,
+   and nothing is laid out twice. Without `order` values the diffs simply
+   keep GitHub's order. */
+.prfg-grouped .js-diff-container {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 0 9px 0 0;
-  border-radius: var(--prfg-radius);
-  background: var(--prfg-header);
+  flex-direction: column;
 }
 
-#prfg-panel .prfg-group-toggle {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  align-self: stretch;
-  padding: 0 0 0 6px;
+.prfg-grouped .js-diff-progressive-container,
+.prfg-grouped copilot-diff-entry {
+  display: contents;
 }
 
-#prfg-panel .prfg-group-toggle:disabled {
-  cursor: default;
+/* Tells the script when GitHub renders a file tree (an animationstart event,
+   see content.js) without a MutationObserver on the whole page, and, while
+   the grouped panel is on, keeps the browser from styling or laying out the
+   tree's hundreds of rows before the script hides it. */
+@keyframes prfg-tree {
+  to {
+    outline-color: currentColor;
+  }
 }
 
-.prfg-group-label {
-  font-weight: 600;
+ul[role="tree"] {
+  animation: prfg-tree 1ms;
 }
 
-.prfg-count {
-  color: var(--prfg-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-#prfg-panel .prfg-eye {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--prfg-radius);
-  color: var(--prfg-muted);
-  opacity: 0;
-}
-
-#prfg-panel .prfg-group-header:hover .prfg-eye,
-#prfg-panel .prfg-eye:focus-visible,
-#prfg-panel .prfg-eye[aria-pressed="true"] {
-  opacity: 1;
-}
-
-#prfg-panel .prfg-eye:hover {
-  color: var(--prfg-fg);
-  background: var(--prfg-hover);
-}
-
-.prfg-group[data-hidden] .prfg-group-label,
-.prfg-group[data-hidden] .prfg-count {
-  color: var(--prfg-muted);
-  font-weight: 400;
-}
-
-.prfg-rows {
-  padding-top: 4px;
-}
-
-/* ---------- rows ---------- */
-
-#prfg-panel .prfg-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  min-height: 32px;
-  padding: 0 8px 0 calc(8px + (var(--depth, 0) + 1) * var(--prfg-indent));
-  border: 1px solid transparent;
-  border-radius: var(--prfg-radius);
-}
-
-#prfg-panel .prfg-row:hover {
-  background: var(--prfg-hover);
-}
-
-#prfg-panel .prfg-dir {
-  color: var(--prfg-muted);
-}
-
-#prfg-panel .prfg-file[aria-current="true"] {
-  background: var(--prfg-surface);
-  border-color: var(--prfg-border);
-  box-shadow: var(--prfg-shadow);
-}
-
-.prfg-icon {
-  flex: none;
-  display: inline-flex;
-  width: 16px;
-  color: var(--prfg-muted);
-}
-
-.prfg-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.prfg-file[data-status="added"] .prfg-name {
-  color: var(--prfg-success);
-}
-
-.prfg-file[data-status="modified"] .prfg-name {
-  color: var(--prfg-attention);
-}
-
-.prfg-file[data-status="removed"] .prfg-name {
-  color: var(--prfg-danger);
-  text-decoration: line-through;
-}
-
-.prfg-file[data-status="renamed"] .prfg-name {
-  color: var(--prfg-accent);
-}
-
-.prfg-stats {
-  flex: none;
-  display: inline-flex;
-  gap: 6px;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-
-.prfg-add {
-  color: var(--prfg-success);
-}
-
-.prfg-del {
-  color: var(--prfg-danger);
-}
-
-.prfg-chevron {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.prfg-chevron::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: translateX(-1px) rotate(-45deg);
-  transition: transform 0.1s;
-  color: var(--prfg-muted);
-}
-
-[aria-expanded="true"] > .prfg-chevron::before {
-  transform: translateY(-1px) rotate(45deg);
-}
-
-/* ---------- footer ---------- */
-
-#prfg-panel .prfg-view-link {
-  display: block;
-  margin: 12px 0 0;
-  padding: 0 8px;
-  color: var(--prfg-muted);
-  font-size: 12px;
-}
-
-#prfg-panel[data-view="tree"] .prfg-view-link {
-  margin: 0 0 8px;
-}
-
-#prfg-panel .prfg-view-link:hover {
-  color: var(--prfg-accent);
-  text-decoration: underline;
-}
-
-.prfg-empty {
-  color: var(--prfg-muted);
-  padding: 8px;
-  margin: 0;
+.prfg-grouped ul[role="tree"] {
+  content-visibility: hidden;
 }

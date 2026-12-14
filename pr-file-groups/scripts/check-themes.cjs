@@ -56,7 +56,7 @@ require('fs').mkdirSync(out, { recursive: true });
       const over = (top, under) => { const a = top[3]; return [0, 1, 2].map((i) => top[i] * a + under[i] * (1 - a)).concat(1); };
       const bgOf = (el) => {
         const chain = [];
-        for (let n = el; n; n = n.parentElement) chain.push(parse(getComputedStyle(n).backgroundColor));
+        for (let n = el; n; n = n.parentElement || n.getRootNode().host) chain.push(parse(getComputedStyle(n).backgroundColor));
         let color = [255, 255, 255, 1];
         if (getComputedStyle(document.documentElement).colorScheme.includes('dark')) color = [0, 0, 0, 1];
         for (const c of chain.reverse()) color = over(c, color);
@@ -65,7 +65,7 @@ require('fs').mkdirSync(out, { recursive: true });
       const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
       const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
       const check = (label, sel, min) => {
-        const el = document.querySelector(sel);
+        const el = document.getElementById('prfg-panel').shadowRoot.querySelector(sel); // the panel is in a shadow root
         if (!el) return { label, missing: true };
         const bg = bgOf(el);
         const fg = over(parse(getComputedStyle(el).color), bg);

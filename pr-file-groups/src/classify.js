@@ -33,7 +33,9 @@
       label: "Docs",
       rules: [
         /\.(md|mdx|markdown|rst|adoc)$/i,
-        /(^|\/)(docs?|documentation)\//i,
+        // Only documentation files in docs folders; code there (a docs site's
+        // components, say) is implementation.
+        /(^|\/)(docs?|documentation)\/(.*\/)?[^/]+\.(md|mdx|markdown|rst|adoc|txt|png|jpe?g|gif|svg|webp|pdf)$/i,
         /(^|\/)(README|CHANGELOG|CONTRIBUTING|LICENSE|NOTICE|AUTHORS|CODEOWNERS)(\.\w+)?$/i,
       ],
     },

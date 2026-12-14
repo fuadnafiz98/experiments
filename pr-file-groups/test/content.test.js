@@ -21,7 +21,7 @@ before(async () => {
       return res.end(await readFile(new URL("." + req.url, root)));
     }
     res.setHeader("content-type", "text/html");
-    res.end(fixturePage({ classic: LAYOUT === "classic" }).replace("</head>", '<link rel="stylesheet" href="/src/content.css"><link rel="stylesheet" href="/src/file-icons.css"></head>')
+    res.end(fixturePage({ classic: LAYOUT === "classic" }).replace("</head>", '<link rel="stylesheet" href="/src/content.css"></head>')
       .replace("</body>", '<script src="/src/classify.js"></script><script src="/src/file-icons.js"></script><script src="/src/content.js"></script></body>'));
   });
   await new Promise((r) => server.listen(0, r));
@@ -116,7 +116,95 @@ test("each file gets its language icon", async () => {
   assert.equal(icons["apps/web/src/components/WebSearchApproval.tsx"], "react");
   assert.equal(icons["docs/checkpointing.md"], "markdown");
   assert.equal(icons["docker-compose.yml"], "docker");
-  assert.equal(await page.$$eval("#prfg-icon-sprite symbol", (s) => s.length), 72);
+  // The sprite holds exactly the icons the panel uses, not all 72.
+  const used = [...new Set(Object.values(icons))].map((t) => `prfg-icon-${t}`).sort();
+  assert.deepEqual(await page.$$eval("#prfg-icon-sprite symbol", (s) => s.map((x) => x.id).sort()), used);
   const color = await page.$eval('#prfg-panel .prfg-icon[data-icon="python"]', (e) => getComputedStyle(e).color);
   assert.equal(color, "rgb(26, 133, 212)"); // Pierre's light-mode blue
+});
+
+test("the panel lines up with GitHub's filter row", async () => {
+  const [row, panel] = await page.evaluate(() =>
+    [document.querySelector(".filter-row"), document.querySelector("#prfg-panel")].map((e) => {
+      const r = e.getBoundingClientRect();
+      return [Math.round(r.left), Math.round(r.right)];
+    }),
+  );
+  assert.deepEqual(panel, row);
+});
+
+const diffOrder = () =>
+  page.$$eval(".Diff-module__file", (diffs) =>
+    diffs
+      .filter((d) => d.offsetParent !== null)
+      .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
+      .map((d) => d.querySelector(".file-header").textContent.replace(/^\d+ changes: .*? deletions/, "").trim()),
+  );
+
+test("diffs follow the panel's order, and folder view restores GitHub's", async () => {
+  const panel = await page.$$eval("#prfg-panel .prfg-file", (rows) => rows.map((r) => r.title));
+  assert.deepEqual(await diffOrder(), panel);
+  assert.notDeepEqual(panel, PATHS);
+  await page.click("#prfg-panel .prfg-view-link");
+  assert.deepEqual(await diffOrder(), PATHS);
+  await page.click("#prfg-panel .prfg-view-link");
+  assert.deepEqual(await diffOrder(), panel);
+});
+
+test("a diff GitHub streams in later is put in place before it is styled", async () => {
+  const panel = await page.$$eval("#prfg-panel .prfg-file", (rows) => rows.map((r) => r.title));
+  const path = panel[1];
+  const id = `diff-${digest(path)}`;
+  const orderSetBeforeStyle = await page.evaluate(async (id) => {
+    // GitHub adds each diff as a new element: on the classic page inside its
+    // own <copilot-diff-entry>, on the React page directly in the list.
+    const old = document.getElementById(id);
+    const box = old.closest("copilot-diff-entry") || old;
+    const parent = box.parentElement;
+    const next = box.nextSibling;
+    const copy = box.cloneNode(true);
+    const diff = copy.id === id ? copy : copy.querySelector(`[id="${id}"]`);
+    diff.style.removeProperty("order");
+    box.remove();
+    await new Promise((r) => requestAnimationFrame(() => r()));
+    parent.insertBefore(copy, next);
+    await Promise.resolve(); // MutationObserver callbacks run here, before the next style pass
+    return diff.style.order;
+  }, id);
+  assert.equal(orderSetBeforeStyle, String(1 - 100000));
+  assert.deepEqual(await diffOrder(), panel);
+});
+
+test("changes inside a diff do not rebuild the panel", async () => {
+  const before = await page.evaluate(() => {
+    window.__firstGroup = document.querySelector("#prfg-panel").shadowRoot.querySelector(".prfg-group");
+    const diff = document.querySelector('[id^="diff-"]');
+    for (let i = 0; i < 50; i++) diff.append(document.createElement("span"));
+    return true;
+  });
+  assert.ok(before);
+  await page.waitForTimeout(400);
+  assert.equal(await page.evaluate(() => document.querySelector("#prfg-panel").shadowRoot.querySelector(".prfg-group") === window.__firstGroup), true);
+});
+
+test("a tree GitHub renders later gets the panel, and is never laid out", async () => {
+  const result = await page.evaluate(async () => {
+    const old = document.querySelector('[role="tree"]');
+    const parent = old.parentElement;
+    const copy = old.cloneNode(true);
+    copy.classList.remove("prfg-hidden");
+    old.remove();
+    document.querySelector("#prfg-panel")?.remove();
+    await new Promise((r) => setTimeout(r, 50));
+    parent.append(copy);
+    // One frame for the browser to style the tree, one for the script to react.
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0))));
+    const panel = document.querySelector("#prfg-panel");
+    return {
+      panelBeforeTree: panel?.nextElementSibling === copy,
+      groups: panel?.shadowRoot.querySelectorAll(".prfg-group").length,
+      treeHidden: copy.classList.contains("prfg-hidden"),
+    };
+  });
+  assert.deepEqual(result, { panelBeforeTree: true, groups: 5, treeHidden: true });
 });

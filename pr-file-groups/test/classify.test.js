@@ -12,6 +12,8 @@ const cases = {
     "migrator/models/matgpt_checkpoints.py",
     "lib/latest.go",
     "src/contest/score.ts",
+    "apps/web/materialsx-frontend/src/content/docs/docsContext.tsx",
+    "docs/build.py",
   ],
   tests: [
     "apps/matgpt-backend/tests/test_checkpointing.py",
@@ -36,7 +38,7 @@ const cases = {
     "infra/main.tf",
     "alembic.ini",
   ],
-  docs: ["README.md", "docs/architecture.md", "apps/web/CHANGELOG.md", "docs/diagram.png"],
+  docs: ["README.md", "docs/architecture.md", "apps/web/CHANGELOG.md", "docs/diagram.png", "docs/guides/setup/notes.txt"],
   generated: [
     "package-lock.json",
     "pnpm-lock.yaml",

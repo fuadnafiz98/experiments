@@ -51,7 +51,7 @@ function tree(paths, classic) {
     for (const [name, p] of n.files) {
       html += classic
         ? `<li class="ActionList-item" role="treeitem" data-tree-entry-type="file" data-path="${p}"><span data-filterable-item-text hidden>${p}</span><a class="ActionList-content" href="#diff-${digest(p)}"><span class="ActionList-item-visual ActionList-item-visual--leading">${fileIcon}</span><span class="ActionList-item-label">${name}</span><span class="ActionList-item-visual--trailing">${statusIcon(p)}</span></a></li>`
-        : `<li role="treeitem" data-path="${p}"><div class="PRIVATE_TreeView-item-content"><span class="PRIVATE_TreeView-item-content-text"><span>${name}</span></span><span class="sr-only">${statusOf(p)}</span><span class="leadingVisual">${fileIcon}</span>${statusIcon(p)}</div></li>`;
+        : `<li role="treeitem" data-path="${p}"><div class="PRIVATE_TreeView-item-content"><span class="PRIVATE_TreeView-item-content-text"><span>${name}</span></span><span class="leadingVisual">${fileIcon}</span>${statusOf(p) === "modified" ? "" : statusIcon(p)}</div></li>`;
     }
     return html;
   };
@@ -60,11 +60,21 @@ function tree(paths, classic) {
 
 // classic: the server-rendered page GitHub serves when logged out.
 export function page({ classic = false } = {}) {
-  const diffs = PATHS.map(
+  const diffList = PATHS.map(
     (p) => `<div id="diff-${digest(p)}" class="Diff-module__file" style="border:1px solid #d1d9e0;border-radius:6px;margin:0 0 16px">
       <div class="file-header" style="padding:8px 16px;background:#f6f8fa;font:12px monospace"><span class="sr-only">${countsOf(p).additions + countsOf(p).deletions} changes: ${countsOf(p).additions} additions &amp; ${countsOf(p).deletions} deletions</span>${p}</div>
       <pre style="margin:0;padding:16px;height:260px">+ changes in ${p}</pre></div>`,
-  ).join("");
+  );
+  // The classic page loads diffs in chunks, each in its own container.
+  const diffs = classic
+    ? (() => {
+        // Each file sits in a <copilot-diff-entry>, and each loading chunk is
+        // nested inside the previous one, as on github.com.
+        const wrap = (d) => `<copilot-diff-entry>${d}</copilot-diff-entry>`;
+        const chunks = [diffList.slice(0, 4), diffList.slice(4, 8), diffList.slice(8)];
+        return chunks.reduceRight((inner, chunk) => `<div class="js-diff-progressive-container">${chunk.map(wrap).join("")}${inner}</div>`, "");
+      })()
+    : diffList.join("");
   return `<!doctype html><html data-color-mode="light"><head><meta charset="utf-8"><title>PR</title>
 <style>
   :root { --fgColor-default:#1f2328; --fgColor-muted:#59636e; --borderColor-default:#d1d9e0; --bgColor-neutral-muted:#818b981f; --bgColor-accent-muted:#ddf4ff; --fgColor-accent:#0969da; }
@@ -74,9 +84,9 @@ export function page({ classic = false } = {}) {
   ul[role] { list-style:none; padding-left:12px; margin:0 } li > div { padding:4px 0; cursor:pointer }
   .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0) }
 </style></head><body>
-<aside><input placeholder="Filter files…" aria-label="Filter files" style="width:100%;margin-bottom:8px;padding:4px 8px;box-sizing:border-box">
-<nav aria-label="File tree"><div>${tree(PATHS, classic)}</div></nav></aside>
-<main>${diffs}</main>
+<aside><div class="filter-row" style="display:flex;gap:8px;margin-bottom:8px"><input placeholder="Filter files…" aria-label="Filter files" style="flex:1;padding:4px 8px"><button type="button">Filter</button></div>
+<nav aria-label="File tree" style="margin-right:-12px"><div>${tree(PATHS, classic)}</div></nav></aside>
+<main><div id="files">${diffs}</div></main>
 <script>
   for (const li of document.querySelectorAll('li[data-path]')) li.addEventListener('click', async () => {
     window.lastClicked = li.dataset.path;

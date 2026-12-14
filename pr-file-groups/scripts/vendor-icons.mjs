@@ -4,7 +4,8 @@
 //   npm run vendor:icons            # uses the pinned version below
 //   npm run vendor:icons -- 1.3.0   # updates to another version
 //
-// Writes src/file-icons.js, src/file-icons.css and vendor/pierre-trees/.
+// Writes src/file-icons.js (icons, lookup tables and colours; the panel
+// lives in a shadow root, so there is no stylesheet) and vendor/pierre-trees/.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, copyFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,7 +33,7 @@ try {
       const unique = `prfg-icon-${token}-${id}`;
       symbol = symbol.replaceAll(`id="${id}"`, `id="${unique}"`).replaceAll(`url(#${id})`, `url(#${unique})`).replaceAll(`href="#${id}"`, `href="#${unique}"`);
     }
-    symbols.push(symbol.replace(/\n\s*/g, ""));
+    symbols.push([token, symbol.replace(/\n\s*/g, "")]);
   }
   if (symbols.length < 50) throw new Error(`Only found ${symbols.length} icons; the package layout may have changed.`);
 
@@ -63,7 +64,12 @@ try {
     `${header}(function () {
   "use strict";
 
-  const SPRITE = ${JSON.stringify(`<svg xmlns="http://www.w3.org/2000/svg" id="prfg-icon-sprite" aria-hidden="true" width="0" height="0" style="position:absolute">${symbols.join("")}</svg>`)};
+  // token -> <symbol> markup; the panel adds only the ones it draws.
+  const SYMBOLS = ${JSON.stringify(Object.fromEntries(symbols), null, 1).replace(/\n/g, "\n  ")};
+  // Declarations for the panel's :host rule.
+  const PALETTE = ${JSON.stringify(palette.map(([, name, value]) => `--prfg-icon-${name}:${value};`).join(""))};
+  // token -> colour, set inline on each icon.
+  const COLORS = ${JSON.stringify(Object.fromEntries(colors.map(([token, value]) => [token, fixParens(value)])))};
   const FILE_NAMES = ${JSON.stringify(fileNames, null, 2).replace(/\n/g, "\n  ")};
   const EXTENSIONS = ${JSON.stringify(extensions, null, 2).replace(/\n/g, "\n  ")};
   const EXTENSION_OVERRIDES = ${JSON.stringify(overrides)};
@@ -81,21 +87,12 @@ try {
     return "default";
   }
 
-  globalThis.PRFileIcons = { SPRITE, iconFor };
+  globalThis.PRFileIcons = { SYMBOLS, PALETTE, COLORS, iconFor };
 })();
 `,
   );
 
-  writeFileSync(
-    join(root, "src/file-icons.css"),
-    `${header}
-#prfg-panel {
-${palette.map(([, name, value]) => `  --prfg-icon-${name}: ${value};`).join("\n")}
-}
-
-${colors.map(([token, value]) => `#prfg-panel .prfg-icon[data-icon="${token}"] {\n  color: ${fixParens(value)};\n}`).join("\n\n")}
-`,
-  );
+  rmSync(join(root, "src/file-icons.css"), { force: true });
 
   mkdirSync(join(root, "vendor/pierre-trees"), { recursive: true });
   copyFileSync(join(pkg, "LICENSE.md"), join(root, "vendor/pierre-trees/LICENSE.md"));
