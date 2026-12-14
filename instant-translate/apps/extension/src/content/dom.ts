@@ -667,12 +667,22 @@ function hasTextDescendant(el: Element): boolean {
 /** Marks the translate="no" this extension put on the page root. */
 export const OWN_NO_TRANSLATE = "data-instant-translate"
 
+/**
+ * Buttons keep their translation even when marked translate="no": shops such as MediaMarkt mark
+ * every button that way to keep Google Translate from breaking their scripts, not because the
+ * label is a name. The notranslate class still counts (icon fonts use it), as does text inside a
+ * button that is marked itself, like a price.
+ */
+function isButton(el: Element): boolean {
+  return el.tagName.toUpperCase() === "BUTTON" || el.getAttribute("role") === "button"
+}
+
 function isSkipped(el: Element): boolean {
   if (SKIP_TAGS.has(el.tagName.toUpperCase())) return true
+  if (el.classList.contains("notranslate")) return true
   // The page root carries translate="no" while this extension translates it, to keep Chrome's own
   // translator away; that one doesn't mean the page asked not to be translated.
-  if (el.getAttribute("translate") === "no" && !el.hasAttribute(OWN_NO_TRANSLATE)) return true
-  if (el.classList.contains("notranslate")) return true
+  if (el.getAttribute("translate") === "no" && !isButton(el) && !el.hasAttribute(OWN_NO_TRANSLATE)) return true
   const editable = el.getAttribute("contenteditable")
   if (editable !== null && editable !== "false") return true
   return false

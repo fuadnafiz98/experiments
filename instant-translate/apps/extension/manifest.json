@@ -5,7 +5,8 @@
   "description": "Translates pages instantly, starting with what's on screen, menus and tooltips included. Free on-device, or with Claude.",
   "minimum_chrome_version": "121",
   "permissions": [
-    "storage"
+    "storage",
+    "offscreen"
   ],
   "host_permissions": [
     "<all_urls>"

@@ -1,4 +1,4 @@
-import type { Segment } from "../shared/messages"
+import type { OffscreenRequest, OffscreenResponse, Segment } from "../shared/messages"
 import { sentences } from "./sentences"
 
 /**
@@ -29,6 +29,38 @@ export function prepareChromeTranslator(source: string, target: string): void {
   translatorFor(source, target).catch(() => undefined)
 }
 
+async function askExtension(request: OffscreenRequest): Promise<OffscreenResponse> {
+  try {
+    return ((await chrome.runtime.sendMessage({ type: "extensionTranslator", request })) as OffscreenResponse | undefined) ?? { availability: "unavailable" }
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error), name: "Error" }
+  }
+}
+
+/**
+ * Whether the translator in the extension's hidden page can translate this pair. It serves every
+ * site, so once it is set up no site needs a click of its own.
+ */
+export async function extensionTranslatorAvailability(source: string, target: string): Promise<AIAvailability> {
+  if (!source || source === target) return "unavailable"
+  const response = await askExtension({ type: "availability", source, target })
+  return "availability" in response ? response.availability : "unavailable"
+}
+
+/** Sends this page's text for the pair to the extension's hidden page instead of creating a translator here. */
+export function useExtensionTranslator(source: string, target: string): void {
+  const remote: ChromeTranslator = {
+    async translate(text) {
+      const response = await askExtension({ type: "translate", source, target, text })
+      if ("text" in response) return response.text
+      if ("error" in response) throw new DOMException(response.error, response.name)
+      throw new Error("Chrome's translator isn't available")
+    },
+    destroy() {},
+  }
+  translators.set(`${source}>${target}`, Promise.resolve(remote))
+}
+
 function translatorFor(source: string, target: string): Promise<ChromeTranslator> {
   const key = `${source}>${target}`
   let translator = translators.get(key)
@@ -37,6 +69,24 @@ function translatorFor(source: string, target: string): Promise<ChromeTranslator
     translator.catch(() => translators.delete(key))
     translators.set(key, translator)
   }
+  return translator
+}
+
+/**
+ * Makes Chrome's translator usable on this site. Chrome answers "downloadable" for every site that
+ * hasn't used it yet, even when the language pack is installed, and only creates a translator
+ * during a click or key press on that site. Call this from such an event: a click in the toolbar
+ * popup doesn't count for the page.
+ */
+export function unlockChromeTranslator(source: string, target: string, onProgress: (percent: number) => void): Promise<ChromeTranslator> {
+  const key = `${source}>${target}`
+  const translator = Translator!.create({
+    sourceLanguage: source,
+    targetLanguage: target,
+    monitor: (monitor) => monitor.addEventListener("downloadprogress", (event) => onProgress(Math.round(event.loaded * 100))),
+  })
+  translator.catch(() => translators.delete(key))
+  translators.set(key, translator)
   return translator
 }
 
@@ -54,8 +104,9 @@ const CONCURRENCY = 2
 const FIRST_CHUNK = { lines: 3, chars: 200 }
 let warm = false
 const CHUNK = [
-  { lines: 8, chars: 600 },
-  { lines: 32, chars: 2400 },
+  { lines: 24, chars: 900 },
+  // Calls for text off screen stay short too, so text on screen never waits long for a free slot.
+  { lines: 24, chars: 1200 },
 ]
 /** Sentences translated on this page, by language pair. */
 const DONE_LIMIT = 5000
@@ -73,7 +124,13 @@ interface Pending {
   priority: number
   seq: number
   waiters: Waiter[]
+  /** Goes in a call of its own: it has a line break or a "[n]", or a shared call lost it. */
+  alone: boolean
 }
+
+/** A call that takes longer than this is given up, so one stuck call can't hold up the page. */
+const CALL_TIMEOUT_MS = 30_000
+const NUMBER = /\[\d+\]/
 
 const pool: Pending[] = []
 /** Texts in the pool or being translated, so the same text joins instead of going twice. */
@@ -108,7 +165,7 @@ function request(pair: string, translator: Promise<ChromeTranslator>, text: stri
       }
       return
     }
-    const item: Pending = { key, text, translator, priority, seq: seq++, waiters: [waiter] }
+    const item: Pending = { key, text, translator, priority, seq: seq++, waiters: [waiter], alone: text.includes("\n") || NUMBER.test(text) }
     open.set(key, item)
     pool.push(item)
     sorted = false
@@ -131,8 +188,7 @@ function pump(): void {
     warm = true
     const take = [first]
     let chars = first.text.length
-    // Text with a line break of its own can't share a call.
-    if (!first.text.includes("\n")) {
+    if (!first.alone) {
       for (let i = 0; i < pool.length && take.length < limit.lines; ) {
         const item = pool[i]!
         if (abandoned(item)) {
@@ -140,7 +196,7 @@ function pump(): void {
           settle(item, undefined)
           continue
         }
-        if (item.translator !== first.translator || item.text.includes("\n")) {
+        if (item.translator !== first.translator || item.alone) {
           i++
           continue
         }
@@ -165,20 +221,34 @@ async function run(take: Pending[]): Promise<void> {
       settle(take[0]!, await translateSegment(translator, take[0]!.text))
       return
     }
-    const result = await translator.translate(take.map((item) => item.text).join("\n"))
-    const parts = result.replace(/\n+$/, "").split("\n")
-    const kept = parts.length === take.length
-    const redo: Pending[] = []
+    let parts: string[] | null = null
+    try {
+      const result = normalizeTags(await translate(translator, take.map((item, i) => `[${i + 1}] ${item.text}`).join("\n")))
+      parts = numbered(result, take.length)
+    } catch {
+      // The shared call failed: each text gets a call of its own below.
+    }
+    // Texts the shared call lost go back into the pool on their own, so they don't hold this slot
+    // and text on screen can still go first.
     take.forEach((item, i) => {
-      const part = kept ? parts[i]!.trim() : ""
-      if (part && sameTags(item.text, part)) settle(item, part)
-      else redo.push(item)
+      const part = parts?.[i] ?? ""
+      if (part && sameTags(item.text, part)) return settle(item, part)
+      item.alone = true
+      pool.push(item)
+      sorted = false
     })
-    // The translator merged lines or lost placeholders: those go one at a time.
-    for (const item of redo) settle(item, abandoned(item) ? undefined : await translateSegment(translator, item.text))
   } catch (error) {
     for (const item of take) if (open.get(item.key) === item) settle(item, undefined, error)
   }
+}
+
+/** Chrome's translate call, given up after CALL_TIMEOUT_MS. */
+function translate(translator: ChromeTranslator, text: string): Promise<string> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Chrome's translator took too long")), CALL_TIMEOUT_MS)
+  })
+  return Promise.race([translator.translate(text), timeout]).finally(() => clearTimeout(timer))
 }
 
 /**
@@ -217,9 +287,29 @@ export async function translateWithChrome(
   if (failed) throw (failed as PromiseRejectedResult).reason
 }
 
+/**
+ * Chrome's translator joins lines into one, so each text in a call is numbered "[1] ", "[2] " and
+ * the answer is split at the numbers. Returns null unless every number comes back once, in order.
+ */
+function numbered(result: string, count: number): string[] | null {
+  const pieces = result.split(/\s*\[(\d+)\]\s*/)
+  if (pieces.shift()!.trim() !== "" || pieces.length !== count * 2) return null
+  const parts: string[] = []
+  for (let i = 0; i < count; i++) {
+    if (Number(pieces[i * 2]) !== i + 1) return null
+    parts.push(pieces[i * 2 + 1]!.trim())
+  }
+  return parts
+}
+
+/** Chrome's translator sometimes writes placeholders in capitals or with spaces: <G1>, < /g1>. */
+function normalizeTags(text: string): string {
+  return text.replace(/<\s*(\/?)\s*([gx])\s*(\d+)\s*(\/?)\s*>/gi, (_, close, letter, n, self) => `<${close}${letter.toLowerCase()}${n}${self}>`)
+}
+
 async function translateSegment(translator: ChromeTranslator, text: string): Promise<string> {
-  if (!TAG.test(text)) return translator.translate(text)
-  const whole = await translator.translate(text)
+  if (!TAG.test(text)) return translate(translator, text)
+  const whole = normalizeTags(await translate(translator, text))
   if (sameTags(text, whole)) return whole
   // Keep the structure: translate the text between placeholders separately.
   const parts = text.split(TAG)
@@ -228,7 +318,7 @@ async function translateSegment(translator: ChromeTranslator, text: string): Pro
       if (TAG.test(part) || !/\p{L}/u.test(part)) return part
       const lead = /^\s*/.exec(part)![0]
       const trail = /\s*$/.exec(part)![0]
-      return lead + (await translator.translate(part.trim())) + trail
+      return lead + (await translate(translator, part.trim())) + trail
     }),
   )
   return translated.join("")

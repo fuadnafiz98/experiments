@@ -34,6 +34,7 @@ before(async () => {
 
   context = await chromium.launchPersistentContext("", {
     channel: "chromium",
+    executablePath: process.env.CHROMIUM_PATH || undefined,
     viewport: { width: 1000, height: 760 },
     deviceScaleFactor: screenshots ? 2 : 1,
     args: [`--disable-extensions-except=${resolve(root, "dist")}`, `--load-extension=${resolve(root, "dist")}`],
@@ -143,8 +144,8 @@ test("the default engine is Chrome's on-device translator, with a clear message 
     await tabIdOf(page),
   )
   if (hasTranslator) {
-    // Translates, or asks for the click that lets Chrome download its language pack.
-    if (state.status === "error") assert.match(state.message, /download its German language pack/)
+    // Translates, or waits for the click on the page that lets Chrome set up its translator.
+    assert.notEqual(state.status, "error")
   } else {
     assert.equal(state.status, "error")
     assert.match(state.message, /Chrome's built-in translator can't translate German into English/)

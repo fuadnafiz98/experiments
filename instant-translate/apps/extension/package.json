@@ -28,6 +28,7 @@
     "@vitejs/plugin-react": "^6",
     "esbuild": "latest",
     "linkedom": "latest",
+    "playwright": "^1.66.0",
     "tailwindcss": "^4",
     "tsx": "latest",
     "typescript": "~6.0.2",

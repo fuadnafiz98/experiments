@@ -94,7 +94,8 @@ export function translatorStandIn(timing: Timing): string {
       document.documentElement.setAttribute("data-translator-busy", Math.round(globalThis.__busy) + "ms, " + globalThis.__translatorCalls + " calls, " + globalThis.__chars + " chars")
       queue = run
       await run
-      return text.split("\\n").map((line) => line.split(/(<\\/?g\\d+>|<x\\d+\\s*\\/?>)/).map((part) => (/^</.test(part) || !/\\p{L}/u.test(part) ? part : part.replace(/^(\\s*)/, "$1[CH] "))).join("")).join("\\n")
+      // Like Chrome's translator, line numbers such as "[1] " stay in front of the translated words.
+      return text.split("\\n").map((line) => line.split(/(<\\/?g\\d+>|<x\\d+\\s*\\/?>)/).map((part) => (/^</.test(part) || !/\\p{L}/u.test(part) ? part : part.replace(/^(\\s*(?:\\[\\d+\\]\\s*)?)/, "$1[CH] "))).join("")).join("\\n")
     }
     destroy() {}
   }
@@ -116,6 +117,8 @@ export async function launch(dist: string, stub: ClaudeStub, viewport = { width:
   await writeFile(content, translatorStandIn(stub.timing) + (await readFile(content, "utf8")))
   const context = await chromium.launchPersistentContext("", {
     channel: "chromium",
+    // CHROMIUM_PATH runs the tests on a Chromium already on this computer instead of Playwright's own.
+    executablePath: process.env.CHROMIUM_PATH || undefined,
     viewport,
     ignoreHTTPSErrors: true,
     args: [`--disable-extensions-except=${copy}`, `--load-extension=${copy}`, "--ignore-certificate-errors"],
