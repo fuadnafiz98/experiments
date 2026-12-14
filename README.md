@@ -1,5 +1,11 @@
 # Experiments
 
+## [Everyscreen](everyscreen/)
+
+Preview a local Next.js app at up to 100 viewport sizes and test synchronized navigation with one live browser session.
+
+![Everyscreen showing a storefront across phone sizes](docs/screenshots/everyscreen.jpg)
+
 ## [Dither Garden](dither-orchid/)
 
 Play with a blooming orchid, a fluttering butterfly and a drifting jellyfish. Adjust the dither and playback speed, save a frame or [watch the film](dither-orchid/public/garden.mp4).

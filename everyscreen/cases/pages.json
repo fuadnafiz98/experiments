@@ -1,0 +1,13 @@
+{
+ "url":"http://127.0.0.1:3113/",
+ "warm":["/","/about","/users","/users/101"],
+ "steps":[
+   {"path":"/","expect":"h1","text":"Hello Next.js 👋"},
+   {"card":1,"click":"nav a[href='/about']","path":"/about","expect":"h1","text":"About"},
+   {"card":24,"click":"nav a[href='/users']","path":"/users","expect":"h1","text":"Users List"},
+   {"card":41,"click":"a[href='/users/102']","path":"/users/102","expect":"h1","text":"Detail for Bob"},
+   {"card":0,"click":"nav a[href='/users']","path":"/users","expect":"h1","text":"Users List"},
+   {"card":3,"click":"a[href='/users/103']","path":"/users/103","expect":"h1","text":"Detail for Caroline"},
+   {"card":35,"click":"nav a[href='/']","path":"/","expect":"h1","text":"Hello Next.js 👋"}
+ ]
+}

@@ -1,0 +1,8 @@
+body:has(.store){margin:0;background:#f8f2e7}
+.store{font:19px system-ui;color:#251e1a;padding:5%}
+.store header{display:flex;justify-content:space-between;border-bottom:2px solid;padding-bottom:20px;font-weight:800}
+.store a{color:inherit;text-decoration:none}
+.store h1{font:normal clamp(40px,7vw,85px) Georgia;letter-spacing:-.05em;margin:28px 0 0}
+.shelf{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:26px}
+.print{height:clamp(210px,30vw,430px);margin:18px 0 10px;background:radial-gradient(circle at 50% 40%,#ffd173 0 21%,transparent 21.3%),radial-gradient(ellipse at 10% 110%,#30254c 0 46%,transparent 46.3%),radial-gradient(ellipse at 98% 103%,#901d42 0 42%,transparent 42.3%),linear-gradient(25deg,#fda475,#ff5531);filter:hue-rotate(var(--tone))}
+.store button,.store .buy{background:#24201f;color:white;border:0;border-radius:32px;padding:13px 22px;cursor:pointer;font:17px system-ui}

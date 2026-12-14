@@ -1,0 +1,14 @@
+{
+ "url":"http://localhost:3000/",
+ "warm":["/","/verify"],
+ "steps":[
+   {"path":"/","expect":"[aria-label=Count]","text":"0"},
+   {"card":1,"click":"[aria-label='Increment value']","path":"/","expect":"[aria-label=Count]","text":"1"},
+   {"card":25,"click":"nav a[href='/verify']","path":"/verify","expect":"h1","text":"Verify page"},
+   {"card":41,"click":"nav a[href='/']","path":"/","expect":"[aria-label=Count]","text":"1"},
+   {"card":0,"click":"[aria-label='Decrement value']","path":"/","expect":"[aria-label=Count]","text":"0"},
+   {"card":3,"click":"button:text-is(\"Add Amount\")","path":"/","expect":"[aria-label=Count]","text":"2"},
+   {"card":27,"click":"nav a[href='/verify']","path":"/verify","expect":"h1","text":"Verify page"},
+   {"card":34,"click":"nav a[href='/']","path":"/","expect":"[aria-label=Count]","text":"2"}
+ ]
+}

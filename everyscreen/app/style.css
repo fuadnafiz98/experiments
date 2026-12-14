@@ -1,0 +1,6 @@
+body{margin:5%;background:#faf6ee;font:18px system-ui;color:#252225}
+header{display:flex;align-items:center;justify-content:space-between;font-weight:bold}
+h1{font:normal clamp(40px,8vw,112px) Georgia;letter-spacing:-.06em}
+button{border:none;background:#242124;color:white;border-radius:32px;padding:12px 18px;cursor:pointer}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:26px}
+article div{height:230px;border-radius:12px;margin-bottom:12px}

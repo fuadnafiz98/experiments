@@ -1,0 +1,44 @@
+{
+  "name": "everyscreen",
+  "version": "1.1.0",
+  "description": "A responsive viewport viewer for local Next.js development servers",
+  "scripts": {
+    "test": "node bench.mjs",
+    "build": "next build --webpack",
+    "start": "next start -H 127.0.0.1",
+    "flow": "node flow.mjs",
+    "dev": "node dev.mjs",
+    "stress": "node stress.mjs",
+    "eco": "python3 one-core.py",
+    "journeys": "python3 one-core.py node journeys.mjs",
+    "dev:raw": "next dev --webpack -H 127.0.0.1 -p 3111",
+    "view": "node everyscreen.mjs",
+    "check": "node --test tests/*.test.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "module",
+  "devDependencies": {
+    "next": "^16.5.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "private": true,
+  "dependencies": {
+    "playwright-core": "^1.66.0"
+  },
+  "bin": {
+    "everyscreen": "everyscreen.mjs",
+    "everyscreen-check": "verify.mjs"
+  },
+  "files": [
+    "everyscreen.mjs",
+    "verify.mjs",
+    "lib",
+    "public/everyscreen.html",
+    "cases"
+  ],
+  "engines": {
+    "node": ">=22"
+  }
+}
