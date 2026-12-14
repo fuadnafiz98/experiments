@@ -384,6 +384,52 @@
   let orderShared = null; // `shared`, once it is laid out as the ordered column
   const passthroughs = new Set();
   let needsPlacement = false; // every diff should be placed again
+  // Set when the diffs cannot be reordered safely, for the rest of this pull
+  // request: GitHub's signed-in page virtualizes large pull requests, placing
+  // each diff itself (absolutely positioned, removed when far off screen).
+  // Changing those boxes blanks the page and makes scrolling jump.
+  let orderOff = false;
+  // Outside the classic page, diffs are reordered only once every file's
+  // diff is on the page: a virtualized list never gets there.
+  let allPresent = false;
+  const safeBoxes = new WeakSet(); // elements already checked
+  const knownList = () => !!shared && shared.matches(KNOWN_LIST);
+  // Diffs that left the page outside the classic list. React may redraw a
+  // diff (it comes straight back); a virtualized list keeps it out.
+  let goneDiffs = [];
+  function checkGoneDiffs() {
+    if (!goneDiffs.length) return;
+    const stillGone = goneDiffs.some((file) => !document.getElementById(file.id));
+    goneDiffs = [];
+    if (stillGone && !orderOff) disableOrder();
+  }
+
+  function checkAllPresent() {
+    if (allPresent || knownList()) return true;
+    if (!shared || !files.size) return false;
+    for (const file of files.values()) if (!file.el?.isConnected || !shared.contains(file.el)) return false;
+    return (allPresent = true);
+  }
+
+  function disableOrder() {
+    orderOff = true;
+    clearDiffOrder();
+  }
+
+  // Reordering only works when every box from the diff up to the shared list
+  // is in normal flow. The classic page's list is known to be.
+  function safeToOrder(diff) {
+    if (diff.closest(KNOWN_LIST)) return true;
+    for (let n = diff; n && n !== shared; n = n.parentElement) {
+      if (safeBoxes.has(n)) break;
+      const style = getComputedStyle(n);
+      if (style.position === "absolute" || style.position === "fixed" || style.position === "sticky") return false;
+      if (style.transform !== "none" || style.translate !== "none") return false;
+      if (n !== diff && (style.overflowY === "auto" || style.overflowY === "scroll")) return false;
+      safeBoxes.add(n);
+    }
+    return true;
+  }
 
   function clearDiffOrder() {
     orderShared?.classList.remove(ORDERED);
@@ -473,9 +519,15 @@
     const lonely = !shared && first && first !== file ? first : null;
     if (shareWith(file)) {
       if (watchedTop) watchAncestors(el);
-      if (settings.view === "grouped") {
-        if (lonely?.el?.isConnected && shared.contains(lonely.el)) placeDiff(lonely);
-        placeDiff(file);
+      if (settings.view === "grouped" && !orderOff && !checkAllPresent()) {
+        needsPlacement = true;
+        schedule();
+      } else if (settings.view === "grouped" && !orderOff) {
+        if (!safeToOrder(el) || (lonely?.el?.isConnected && !safeToOrder(lonely.el))) disableOrder();
+        else {
+          if (lonely?.el?.isConnected && shared.contains(lonely.el)) placeDiff(lonely);
+          placeDiff(file);
+        }
       }
     }
     if (file.additions === null && !file.queued && file.misses < MAX_MISSES) queueCount(file);
@@ -483,12 +535,15 @@
 
   function placeAllDiffs() {
     needsPlacement = false;
-    if (settings.view !== "grouped") return clearDiffOrder();
-    if (!shared) return;
+    if (settings.view !== "grouped" || orderOff) return clearDiffOrder();
+    if (!shared || !checkAllPresent()) return;
     for (const file of files.values()) {
       const el = file.el;
       if (!el || (file.placed === el && file.placedOrder === file.order)) continue;
-      if (el.isConnected && shared.contains(el)) placeDiff(file);
+      if (el.isConnected && shared.contains(el)) {
+        if (!safeToOrder(el)) return disableOrder();
+        placeDiff(file);
+      }
     }
   }
 
@@ -522,7 +577,15 @@
       const unseen = [];
       for (const file of files.values()) {
         if (file.el?.isConnected) continue;
-        (file.el ? gone : unseen).push(file);
+        if (file.el) {
+          gone.push(file);
+          // The classic page swaps a diff for its loaded version; any other
+          // page dropping diffs is a virtualized list.
+          if (!orderOff && !knownList()) {
+            goneDiffs.push(file);
+            schedule();
+          }
+        } else unseen.push(file);
         file.el = null;
       }
       missing = gone.length ? gone.concat(unseen) : unseen;
@@ -1434,6 +1497,9 @@ button {
     shared = first = null;
     missing = [];
     needsPlacement = false;
+    orderOff = false;
+    allPresent = false;
+    goneDiffs = [];
     stopWatchingLists();
     resetCounts();
     drawnBefore.clear();
@@ -1501,6 +1567,7 @@ button {
       sweepWanted = false;
       sweepDiffs(true, false);
     }
+    checkGoneDiffs();
     if (newPaths || needsPlacement) placeAllDiffs();
     if (listsStale || (shared && !watchedTop?.isConnected)) watchLists();
     watchFilterRow();
