@@ -28,12 +28,12 @@ export type PortRequest =
       retry: boolean
     }
   /** `onDevice`: also serve translations made by Chrome's translator (the page is using it). */
-  | { type: "preload"; host: string; onDevice: boolean }
+  | { type: "preload"; host: string; url: string; onDevice: boolean }
   /** Saved translations for some of a batch, before Chrome's translator does the rest. */
   | { type: "lookup"; batchId: number; host: string; segments: Segment[] }
   /** Translations Chrome's translator made, to save for later visits. */
   /** `claude`: translations Claude made, put together from pieces; otherwise Chrome's. */
-  | { type: "store"; host: string; entries: [string, string][]; claude?: boolean }
+  | { type: "store"; host: string; url: string; entries: [string, string][]; claude?: boolean }
   | { type: "ping" }
   | { type: "cancel" }
 

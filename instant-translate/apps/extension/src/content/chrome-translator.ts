@@ -24,6 +24,11 @@ export async function chromeTranslatorAvailability(source: string, target: strin
 
 const translators = new Map<string, Promise<ChromeTranslator>>()
 
+/** Starts loading the language model ahead of the first text. */
+export function prepareChromeTranslator(source: string, target: string): void {
+  translatorFor(source, target).catch(() => undefined)
+}
+
 function translatorFor(source: string, target: string): Promise<ChromeTranslator> {
   const key = `${source}>${target}`
   let translator = translators.get(key)
@@ -46,6 +51,8 @@ function translatorFor(source: string, target: string): Promise<ChromeTranslator
  */
 const CONCURRENCY = 2
 /** How much one call takes: smaller for text on screen, so the first lines come back sooner. */
+const FIRST_CHUNK = { lines: 3, chars: 200 }
+let warm = false
 const CHUNK = [
   { lines: 8, chars: 600 },
   { lines: 32, chars: 2400 },
@@ -119,7 +126,9 @@ function pump(): void {
       settle(first, undefined)
       continue
     }
-    const limit = CHUNK[Math.min(first.priority, CHUNK.length - 1)]!
+    // The very first call for text on screen is small, so the top of the screen changes at once.
+    const limit = first.priority === 0 && running === 0 && !warm ? FIRST_CHUNK : CHUNK[Math.min(first.priority, CHUNK.length - 1)]!
+    warm = true
     const take = [first]
     let chars = first.text.length
     // Text with a line break of its own can't share a call.

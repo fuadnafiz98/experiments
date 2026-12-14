@@ -45,17 +45,20 @@ chrome.runtime.onConnect.addListener((port) => {
     const language = settings.targetLanguage
 
     if (request.type === "preload") {
-      const [own, onDevice] = await Promise.all([
+      const none: Promise<[string, string][]> = Promise.resolve([])
+      const [own, ownPage, onDevice, onDevicePage] = await Promise.all([
         cache.siteTranslations(language, instructions, request.host),
-        request.onDevice ? cache.siteTranslations(language, cache.ON_DEVICE, request.host) : [],
+        cache.pageTranslations(language, instructions, request.url),
+        request.onDevice ? cache.siteTranslations(language, cache.ON_DEVICE, request.host) : none,
+        request.onDevice ? cache.pageTranslations(language, cache.ON_DEVICE, request.url) : none,
       ])
       // Claude's translations win over Chrome's for the same text.
-      post({ type: "preloaded", entries: [...onDevice, ...own] })
+      post({ type: "preloaded", entries: [...onDevice, ...onDevicePage, ...own, ...ownPage] })
       return
     }
     if (request.type === "store") {
       const namespace = request.claude ? instructions : cache.ON_DEVICE
-      for (const [source, text] of request.entries) cache.put(language, namespace, request.host, source, text)
+      for (const [source, text] of request.entries) cache.put(language, namespace, request.host, source, text, request.url)
       return
     }
     if (request.type === "lookup") {
@@ -109,7 +112,8 @@ chrome.runtime.onConnect.addListener((port) => {
           // On the second attempt it is used but not saved.
           const valid = placeholdersMatch(segment.text, text)
           if (!valid && !retry) return
-          if (valid) cache.put(language, instructions, host, segment.text, text)
+          // Pieces of a paragraph aren't kept for the page; the paragraph is, once put together.
+          if (valid) cache.put(language, instructions, host, segment.text, text, context.paragraph ? "" : context.url)
           post({ type: "segment", batchId, id: segment.id, text, cached: false })
         },
         onPartial: (segment, text) => {

@@ -162,3 +162,21 @@ test("settings page renders", async () => {
   if (screenshots) await page.screenshot({ path: resolve(screenshots, "settings.png"), fullPage: true })
   await page.close()
 })
+
+test("Chrome's Google Translate is kept away while translating, and wins if it translates anyway", async () => {
+  const page = await context.newPage()
+  await page.goto(pageUrl)
+  await page.getByText("Registration is free.").waitFor()
+  // The page root tells Chrome's translator to stay away, without stopping this extension.
+  assert.equal(await page.evaluate(() => document.documentElement.getAttribute("translate")), "no")
+  // Chrome's translator marks the root once it has translated anyway: this extension steps back.
+  await page.evaluate(() => document.documentElement.classList.add("translated-ltr"))
+  await page.waitForFunction(() => !document.documentElement.hasAttribute("translate"))
+  const state = await worker.evaluate((id) => chrome.tabs.sendMessage(id, { type: "getState" }, { frameId: 0 }), await tabIdOf(page))
+  assert.equal(state.status, "error")
+  assert.match(state.message, /Google Translate/)
+  // Translating again while the page is in Google's hands is refused with the same advice.
+  const again = await worker.evaluate((id) => chrome.tabs.sendMessage(id, { type: "translate" }, { frameId: 0 }), await tabIdOf(page))
+  assert.match(again.message, /Google Translate/)
+  await page.close()
+})

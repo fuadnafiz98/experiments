@@ -65,6 +65,7 @@ for (const dist of dists) {
 
   await configure(worker, { ...base, engine: "chrome" }, "")
   await run(context, build, "article · Chrome", `${pages.origin}/article`)
+  await run(context, build, "article · Chrome, repeat visit", `${pages.origin}/article`, true)
   await run(context, build, "shop · Chrome", `${pages.origin}/shop`)
 
   await configure(worker, { ...base, engine: "claude" })

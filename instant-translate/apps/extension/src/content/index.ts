@@ -1,5 +1,5 @@
-import { chromeTranslatorAvailability, detectWithChrome, translateWithChrome } from "./chrome-translator"
-import { DomTranslator, TRANSLATED_ATTRIBUTES, type Unit } from "./dom"
+import { chromeTranslatorAvailability, detectWithChrome, prepareChromeTranslator, translateWithChrome } from "./chrome-translator"
+import { DomTranslator, OWN_NO_TRANSLATE, TRANSLATED_ATTRIBUTES, type Unit } from "./dom"
 import { adapt, template } from "./numbers"
 import { pieces } from "./sentences"
 import type {
@@ -93,6 +93,8 @@ class PageTranslation {
     rootMargin: NEAR_MARGIN,
   })
   private port: chrome.runtime.Port | null = null
+  private googleWatch: MutationObserver | null = null
+  private quickUnsorted = false
   private active = false
   private starting = false
   private engine: EngineInUse = "claude"
@@ -176,9 +178,19 @@ class PageTranslation {
     this.starting = true
     this.error = null
     this.warning = undefined
+    if (googleTranslated()) {
+      this.starting = false
+      this.error = GOOGLE_TRANSLATE_MESSAGE
+      this.reportState()
+      return
+    }
+    // Claim the page before anything else, so Chrome's own translator doesn't start on it too.
+    this.keepGoogleTranslateAway()
     try {
       const choice = await this.chooseEngine()
       if (typeof choice !== "string") {
+        // Not translating here after all: Chrome's own translator may.
+        this.letGoogleTranslateBack()
         this.error = choice.error
         this.reportState()
         return
@@ -189,7 +201,7 @@ class PageTranslation {
     }
     this.active = true
     // Open the connection first so the service worker starts up while the page is being read.
-    this.send({ type: "preload", host: hostOf(topUrl()), onDevice: this.engine === "chrome" })
+    this.send({ type: "preload", host: hostOf(topUrl()), url: pageContext().url, onDevice: this.engine === "chrome" })
     // Translation starts at once; writes wait until a framework has taken over the page.
     this.writesOpen = false
     void waitForHydration(() => this.active).then(() => this.openWrites())
@@ -206,6 +218,8 @@ class PageTranslation {
     this.target = settings.targetLanguage
     this.source = await detectLanguage()
     const availability = await chromeTranslatorAvailability(this.source, settings.targetLanguage)
+    // Load the language model while the page is being read, not when the first text is ready.
+    if (availability === "available") prepareChromeTranslator(this.source, settings.targetLanguage)
     if (settings.engine === "claude") {
       this.preview = settings.instantPreview && availability === "available"
       return apiKey ? "claude" : { error: "Add your Claude API key in Settings to translate with Claude." }
@@ -226,9 +240,42 @@ class PageTranslation {
     }
   }
 
+  /**
+   * Chrome's own translator (Google Translate) wraps text in new elements, which would fight over
+   * the same text. While this extension translates, the page root says translate="no", which
+   * Chrome's translator respects. If it translates anyway, this extension steps back.
+   */
+  private keepGoogleTranslateAway(): void {
+    if (this.googleWatch) return
+    const root = document.documentElement
+    if (!root.hasAttribute("translate")) {
+      root.setAttribute(OWN_NO_TRANSLATE, "")
+      root.setAttribute("translate", "no")
+    }
+    this.googleWatch = new MutationObserver(() => {
+      if (!googleTranslated()) return
+      this.stop()
+      this.letGoogleTranslateBack()
+      this.error = GOOGLE_TRANSLATE_MESSAGE
+      this.reportState()
+    })
+    this.googleWatch.observe(root, { attributes: true, attributeFilter: ["class"] })
+  }
+
+  private letGoogleTranslateBack(): void {
+    this.googleWatch?.disconnect()
+    this.googleWatch = null
+    const root = document.documentElement
+    if (root.hasAttribute(OWN_NO_TRANSLATE)) {
+      root.removeAttribute(OWN_NO_TRANSLATE)
+      if (root.getAttribute("translate") === "no") root.removeAttribute("translate")
+    }
+  }
+
   stop(): void {
     if (!this.active && !this.error) return
     this.active = false
+    this.letGoogleTranslateBack()
     for (const controller of this.localControllers) controller.abort()
     this.localControllers.clear()
     this.observer?.disconnect()
@@ -418,6 +465,9 @@ class PageTranslation {
           continue
         }
         if (onScreen) {
+          // Text on screen is translated from the top down, the way it is read.
+          this.position.set(queued, rect.top)
+          this.quickUnsorted = true
           visible.add(queued)
           continue
         }
@@ -509,6 +559,10 @@ class PageTranslation {
     if (this.engine === "claude" && this.queues.quick.length) {
       this.queues.quick = this.queues.quick.filter((unit) => !this.sendInPieces(unit))
     }
+    if (this.quickUnsorted) {
+      this.quickUnsorted = false
+      this.queues.quick.sort((a, b) => (this.position.get(a) ?? 0) - (this.position.get(b) ?? 0))
+    }
     // Quick batches are kept small and spread over every free slot.
     while (this.queues.quick.length && this.inflight.quick < this.limit("quick") && !this.paused()) {
       const free = this.limit("quick") - this.inflight.quick
@@ -586,7 +640,7 @@ class PageTranslation {
     if (group.texts.some((t) => t === undefined)) return
     // Each piece keeps the space that followed it in the original.
     const joined = group.texts.map((t, i) => t!.trim() + /\s*$/.exec(group.sources[i]!)![0]).join("").trim()
-    this.send({ type: "store", host: hostOf(topUrl()), entries: [[group.unit.source, joined]], claude: true })
+    this.send({ type: "store", host: hostOf(topUrl()), url: pageContext().url, entries: [[group.unit.source, joined]], claude: true })
     this.deliver(group.unit, joined)
   }
 
@@ -654,7 +708,7 @@ class PageTranslation {
         },
         lane === "quick" ? 0 : 1,
       )
-      if (learned.length) this.send({ type: "store", host, entries: learned })
+      if (learned.length) this.send({ type: "store", host, url: pageContext().url, entries: learned })
       if (!controller.signal.aborted) this.onResponse({ type: "done", batchId })
     } catch (error) {
       if (controller.signal.aborted) return
@@ -1026,6 +1080,15 @@ function topUrl(): string {
   } catch {
     return document.referrer || location.href
   }
+}
+
+const GOOGLE_TRANSLATE_MESSAGE =
+  "Chrome's Google Translate is translating this page. Choose Show original in Chrome's translate menu, then translate again here."
+
+/** Chrome's own translator marks the page root once it has translated the page. */
+function googleTranslated(): boolean {
+  const classes = document.documentElement.classList
+  return classes.contains("translated-ltr") || classes.contains("translated-rtl")
 }
 
 function pageContext(): PageContext {

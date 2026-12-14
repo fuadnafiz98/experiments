@@ -664,9 +664,15 @@ function hasTextDescendant(el: Element): boolean {
   return (el.textContent ?? "").trim() !== ""
 }
 
+/** Marks the translate="no" this extension put on the page root. */
+export const OWN_NO_TRANSLATE = "data-instant-translate"
+
 function isSkipped(el: Element): boolean {
   if (SKIP_TAGS.has(el.tagName.toUpperCase())) return true
-  if (el.getAttribute("translate") === "no" || el.classList.contains("notranslate")) return true
+  // The page root carries translate="no" while this extension translates it, to keep Chrome's own
+  // translator away; that one doesn't mean the page asked not to be translated.
+  if (el.getAttribute("translate") === "no" && !el.hasAttribute(OWN_NO_TRANSLATE)) return true
+  if (el.classList.contains("notranslate")) return true
   const editable = el.getAttribute("contenteditable")
   if (editable !== null && editable !== "false") return true
   return false
