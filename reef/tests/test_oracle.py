@@ -344,11 +344,6 @@ def order_queries(rng, docs, count):
         keys = keys[: rng.randint(1, 2)]
         body = {"rank_by": keys if len(keys) > 1 or rng.random() < 0.3 else keys[0]}
         clauses = [_filter(rng)] if rng.random() < 0.4 else []
-        # Exclude only the input class of the known asc-nulls disagreement (see the strict xfail
-        # test_attribute_order_puts_nulls_first_ascending): asc keys get a non-null filter.
-        clauses += [
-            [name, "NotEq", None] for name, direction in keys if direction == "asc" and name != "id"
-        ]
         if clauses:
             body["filters"] = clauses[0] if len(clauses) == 1 else ["And", clauses]
         _page(rng, body, limit=60)
@@ -662,10 +657,6 @@ def test_rows_without_vectors_are_not_candidates():
         assert not compare(expected, query(rows, body, schema, metric))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="engine sorts nulls last for asc; reference: nulls and missing values sort first in asc",
-)
 @pytest.mark.parametrize("engine", ENGINES)
 def test_attribute_order_puts_nulls_first_ascending(tmp_path, engine):
     schema = {"id": "uint", "vector": {"type": "[2]f32", "ann": True}, "n": "int"}
@@ -682,9 +673,6 @@ def test_attribute_order_puts_nulls_first_ascending(tmp_path, engine):
     assert not compare(expected, ENGINES[engine](store, name, body))
 
 
-@pytest.mark.xfail(
-    strict=True, reason="engine rejects the documented reversed form ['Product', expr, weight]"
-)
 @pytest.mark.parametrize("engine", ENGINES)
 def test_product_accepts_weight_after_expression(tmp_path, engine):
     schema = {"id": "uint", "vector": {"type": "[2]f32", "ann": True}, "n": "int"}

@@ -206,10 +206,11 @@ def _score(rows, expr, schema, corpus, *, depth=0):
         combine = sum if op == "Sum" else max
         return [combine(values) for values in zip(*clauses)]
     if op == "Product" and len(expr) == 3:
-        weight = _number(expr[1])
+        weight, operand = expr[1:] if type(expr[1]) in (int, float) else expr[:0:-1]
+        weight = _number(weight)
         if weight < 0:
             raise ValueError("Product weight must be non-negative")
-        return [weight * value for value in child(expr[2])]
+        return [weight * value for value in child(operand)]
     if op == "Attribute" and len(expr) == 2 and isinstance(expr[1], str):
         return [row.get(expr[1]) if row.get(expr[1]) is not None else 0 for row in rows]
     if op == "Dist" and len(expr) == 3:
@@ -254,9 +255,10 @@ def _attribute_sort(rows, fields):
         populated = [row for row in ordered if row.get(field) is not None]
         nulls = [row for row in ordered if row.get(field) is None]
         try:
-            ordered = sorted(populated, key=lambda row: row[field], reverse=order == "desc") + nulls
+            populated = sorted(populated, key=lambda row: row[field], reverse=order == "desc")
         except TypeError as exc:
             raise ValueError(f"incomparable values for {field}") from exc
+        ordered = populated + nulls if order == "desc" else nulls + populated
     return [(row, None) for row in ordered]
 
 
