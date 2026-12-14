@@ -21,7 +21,7 @@
   const PANEL_ID = "prfg-panel";
   const STORAGE_KEY = "prfg-settings";
   const PR_FILES_URL = /^\/([^/]+\/[^/]+\/pull\/\d+)\/(files|changes)/;
-  const GROUP_ORDER = ["implementation", "tests", "config", "docs", "generated"];
+  const GROUP_ORDER = ["implementation", "config", "docs", "tests", "generated"];
   const GROUP_LABELS = Object.fromEntries(GROUPS.map((g) => [g.id, g.label]));
 
   // Classes set on GitHub's elements (see content.css).
@@ -893,8 +893,15 @@ button {
   padding: 0 0 0 8px;
 }
 .prfg-group-toggle:disabled { cursor: default; }
-.prfg-group-label { font-weight: 600; }
+.prfg-group-label {
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .prfg-count {
+  flex: none;
   color: var(--prfg-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -908,9 +915,12 @@ button {
   color: var(--prfg-muted);
   opacity: 0;
 }
+/* The eye takes no room until the header is hovered or focused, so the
+   group's name has the space it needs. */
+.prfg-eye:not([aria-pressed="true"]) { width: 0; overflow: hidden; }
 .prfg-group-header:hover .prfg-eye,
-.prfg-eye:focus-visible,
-.prfg-eye[aria-pressed="true"] { opacity: 1; }
+.prfg-group-header:focus-within .prfg-eye,
+.prfg-eye[aria-pressed="true"] { opacity: 1; width: 24px; }
 .prfg-eye:hover {
   color: var(--prfg-fg);
   background: var(--prfg-hover);
@@ -1066,9 +1076,55 @@ button {
       shadow.addEventListener("click", onPanelClick);
     }
     tree.before(host);
+    watchScroller();
+  }
+
+  // GitHub's sidebar element that scrolls the panel gets a thin scrollbar in
+  // the theme's colours, shown only while it scrolls (content.css).
+  const SCROLLER = "prfg-scroller";
+  const SCROLLING = "prfg-scrolling";
+  let scroller = null;
+  let scrollTimer = 0;
+
+  function watchScroller() {
+    requestAnimationFrame(() => {
+      let found = null;
+      for (let n = host?.parentElement; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+        const overflow = getComputedStyle(n).overflowY;
+        if (overflow === "auto" || overflow === "scroll") {
+          found = n;
+          break;
+        }
+      }
+      if (found === scroller) return found?.classList.add(SCROLLER);
+      releaseScroller();
+      scroller = found;
+      if (!found) return;
+      found.classList.add(SCROLLER);
+      found.addEventListener("scroll", onScrollerScroll, { passive: true });
+    });
+  }
+
+  function onScrollerScroll() {
+    if (scrollTimer) clearTimeout(scrollTimer);
+    else scroller?.classList.add(SCROLLING);
+    scrollTimer = setTimeout(() => {
+      scrollTimer = 0;
+      scroller?.classList.remove(SCROLLING);
+    }, 900);
+  }
+
+  function releaseScroller() {
+    if (!scroller) return;
+    scroller.classList.remove(SCROLLER, SCROLLING);
+    scroller.removeEventListener("scroll", onScrollerScroll);
+    scroller = null;
+    clearTimeout(scrollTimer);
+    scrollTimer = 0;
   }
 
   function unmountPanel() {
+    releaseScroller();
     host?.remove();
     host = shadow = list = sprite = null;
     views = [];
@@ -1098,11 +1154,17 @@ button {
 
   const indent = (depth) => `padding-left:${8 + (depth + 1) * 12}px`;
 
-  function setStats(stats, additions, deletions) {
+  // Group totals of 10,000 or more read "14.1k", so the header keeps room for its name.
+  const compactNumber = (n) => (n < 10000 ? formatNumber(n) : `${(Math.round(n / 100) / 10).toFixed(n < 100000 ? 1 : 0).replace(/\.0$/, "")}k`);
+
+  function setStats(stats, additions, deletions, compact) {
     const add = stats.firstChild;
     const del = stats.lastChild;
-    const addText = additions ? `+${formatNumber(additions)}` : "";
-    const delText = deletions ? `−${formatNumber(deletions)}` : "";
+    const format = compact ? compactNumber : formatNumber;
+    const addText = additions ? `+${format(additions)}` : "";
+    const delText = deletions ? `−${format(deletions)}` : "";
+    const title = compact && (additions >= 10000 || deletions >= 10000) ? `+${formatNumber(additions)} −${formatNumber(deletions)}` : "";
+    if (stats.title !== title) stats.title = title;
     if (add.textContent !== addText) add.textContent = addText;
     if (del.textContent !== delText) del.textContent = delText;
   }
@@ -1207,7 +1269,7 @@ button {
         view.totals.additions = sum(view.group.files, "additions");
         view.totals.deletions = sum(view.group.files, "deletions");
       }
-      setStats(view.stats, view.totals.additions, view.totals.deletions);
+      setStats(view.stats, view.totals.additions, view.totals.deletions, true);
     }
   }
 
@@ -1228,7 +1290,7 @@ button {
     eye.title = hidden ? `Show ${label} diffs` : `Hide ${label} diffs`;
     const view = { group, totals, section, visible: [], drawn: 0, rowsEl: null, tail: null, stats: null, step: 60 };
     if (hidden) stats.remove();
-    else setStats((view.stats = stats), totals.additions, totals.deletions);
+    else setStats((view.stats = stats), totals.additions, totals.deletions, true);
     if (!collapsed) {
       // Leave out everything inside collapsed folders.
       let skipBelow = Infinity;

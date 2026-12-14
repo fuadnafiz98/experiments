@@ -42,7 +42,7 @@ test("reads every file path from the tree and groups it", async () => {
   const groups = await page.$$eval("#prfg-panel .prfg-group", (els) =>
     els.map((g) => [g.dataset.group, g.querySelectorAll(".prfg-file").length]),
   );
-  assert.deepEqual(groups, [["implementation", 5], ["tests", 3], ["config", 2], ["docs", 1], ["generated", 1]]);
+  assert.deepEqual(groups, [["implementation", 5], ["config", 2], ["docs", 1], ["tests", 3], ["generated", 1]]);
   const titles = await page.$$eval("#prfg-panel .prfg-file", (els) => els.map((e) => e.title).sort());
   assert.deepEqual(titles, [...PATHS].sort());
 });

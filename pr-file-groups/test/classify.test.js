@@ -64,9 +64,9 @@ test("groupPaths keeps review order and sorts paths", () => {
     groups.map((g) => [g.id, g.paths]),
     [
       ["implementation", ["a.py", "b.py"]],
-      ["tests", ["tests/test_a.py"]],
       ["config", []],
       ["docs", ["README.md"]],
+      ["tests", ["tests/test_a.py"]],
       ["generated", []],
     ],
   );

@@ -70,7 +70,7 @@
   // Returns the groups in display order (implementation first), each with
   // its matching paths, sorted. Empty groups are kept so the UI can show 0.
   function groupPaths(paths) {
-    const order = ["implementation", "tests", "config", "docs", "generated"];
+    const order = ["implementation", "config", "docs", "tests", "generated"];
     const byId = new Map(order.map((id) => [id, []]));
     for (const path of paths) byId.get(classify(path)).push(path);
     return order.map((id) => ({

@@ -50,3 +50,15 @@ ul[role="tree"] {
 .prfg-grouped ul[role="tree"] {
   content-visibility: hidden;
 }
+
+/* The sidebar element that scrolls the panel (marked by the script): a thin
+   scrollbar in the theme's colours, its thumb shown only while scrolling.
+   The gutter keeps its width, so nothing moves when the thumb appears. */
+.prfg-scroller {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.prfg-scroller.prfg-scrolling {
+  scrollbar-color: color-mix(in srgb, var(--fgColor-muted, var(--color-fg-muted, #59636e)) 55%, transparent) transparent;
+}
