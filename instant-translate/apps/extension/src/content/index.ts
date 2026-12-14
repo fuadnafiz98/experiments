@@ -289,7 +289,9 @@ class PageTranslation {
     let availability = await chromeTranslatorAvailability(this.source, settings.targetLanguage)
     // This site hasn't used Chrome's translator yet and would need a click: use the extension's
     // own translator page instead, which serves every site once it is set up.
-    if ((availability === "downloadable" || availability === "downloading") && this.unlocked !== `${this.source}>${settings.targetLanguage}`) {
+    // Some browsers (Brave, for one) hide the translator from pages, but its extension page may still have it.
+    const pageLacksTranslator = typeof Translator === "undefined"
+    if ((pageLacksTranslator || availability === "downloadable" || availability === "downloading" || availability === "unavailable") && this.unlocked !== `${this.source}>${settings.targetLanguage}`) {
       if ((await extensionTranslatorAvailability(this.source, settings.targetLanguage)) === "available") {
         useExtensionTranslator(this.source, settings.targetLanguage)
         availability = "available"
