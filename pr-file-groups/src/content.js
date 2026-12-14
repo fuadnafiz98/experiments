@@ -519,9 +519,13 @@
     const lonely = !shared && first && first !== file ? first : null;
     if (shareWith(file)) {
       if (watchedTop) watchAncestors(el);
+      const wasAllPresent = allPresent;
       if (settings.view === "grouped" && !orderOff && !checkAllPresent()) {
         needsPlacement = true;
         schedule();
+      } else if (settings.view === "grouped" && !orderOff && !wasAllPresent && !knownList()) {
+        // The last diff just arrived: put them all in place before the next paint.
+        placeAllDiffs();
       } else if (settings.view === "grouped" && !orderOff) {
         if (!safeToOrder(el) || (lonely?.el?.isConnected && !safeToOrder(lonely.el))) disableOrder();
         else {
@@ -1598,11 +1602,14 @@ button {
     document.addEventListener("input", onInput, true);
     document.addEventListener("click", onPageClick, true);
     document.documentElement.classList.toggle(GROUPED, settings.view === "grouped");
+    startArrival();
     sync();
+    if (arrived()) endArrival();
   }
 
   function deactivate() {
     document.documentElement.classList.remove(GROUPED);
+    endArrival();
     if (!active) return;
     active = false;
     clearTimeout(scheduled);
@@ -1623,6 +1630,83 @@ button {
     unmountPanel();
   }
 
+  // ---------- arriving on the page without a flash ----------
+
+  // From a click on "Files changed" (or a fresh load) until the panel is up
+  // and the diffs are in place, watch the whole page and handle every change
+  // right away. MutationObserver callbacks run after GitHub inserts its nodes
+  // and before the browser paints them, so the first frame shown already has
+  // the panel and the panel's order. Then it disconnects: from there on only
+  // the tree and the diff list are watched.
+  const ARRIVAL_MS = 8000;
+  let arrivalTimer = 0;
+  let panelUpAt = 0;
+  const arrivalObserver = new MutationObserver(() => {
+    if (!active) return endArrival();
+    if (!host?.isConnected || !treeEl?.isConnected) {
+      mayFindTree = true;
+      sync();
+    } else {
+      // Panel is up: only look for diffs that just arrived (each is placed as found).
+      sweepDiffs(false, true);
+      if (listsStale) watchLists();
+    }
+    if (arrived()) endArrival();
+  });
+
+  function arrived() {
+    if (!host?.isConnected || !treeEl?.isConnected) return false;
+    panelUpAt ||= performance.now();
+    if (settings.view !== "grouped" || orderOff || knownList() || allPresent) return true;
+    // A virtualized list never has every diff: stop watching the page soon.
+    return performance.now() - panelUpAt > 1000;
+  }
+
+  function startArrival() {
+    if (document.readyState === "loading") {
+      // A fresh load: the tree is found as it is parsed (see onAnimationStart);
+      // watch only for what GitHub's scripts draw after that.
+      document.addEventListener("DOMContentLoaded", startArrival, { once: true });
+      return;
+    }
+    panelUpAt = 0;
+    arrivalObserver.disconnect();
+    arrivalObserver.observe(document.body, { childList: true, subtree: true });
+    clearTimeout(arrivalTimer);
+    arrivalTimer = setTimeout(endArrival, ARRIVAL_MS);
+  }
+
+  function endArrival() {
+    arrivalObserver.disconnect();
+    clearTimeout(arrivalTimer);
+    arrivalTimer = 0;
+  }
+
+  // The Navigation API's "navigate" event fires as GitHub changes the URL,
+  // before it draws the new tab: get ready then rather than after.
+  function onNavigate(event) {
+    let url;
+    try {
+      url = new URL(event.destination.url);
+    } catch {
+      return;
+    }
+    if (url.origin !== location.origin) return;
+    const match = PR_FILES_URL.exec(url.pathname);
+    if (!match) return;
+    if (settings.view === "grouped") document.documentElement.classList.add(GROUPED);
+    if (match[1] === currentPr && treeEl?.isConnected) return; // a click on a file
+    // Run once the URL has changed (GitHub's code may still be in the middle of navigating).
+    queueMicrotask(() => {
+      if (!PR_FILES_URL.test(location.pathname)) return;
+      if (!active) activate();
+      else mayFindTree = true;
+      startArrival();
+      sync();
+    });
+  }
+  globalThis.navigation?.addEventListener("navigate", onNavigate);
+
   // Called by boot.js on every same-page navigation.
   function navigate() {
     const match = PR_FILES_URL.exec(location.pathname);
@@ -1631,7 +1715,8 @@ button {
     // Usually just the hash changing after a click on a file.
     if (match[1] !== currentPr || !treeEl?.isConnected) {
       mayFindTree = true;
-      schedule();
+      startArrival();
+      sync();
     }
   }
 

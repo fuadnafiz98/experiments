@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test test/classify.test.js",
-    "test:browser": "node --test test/content.test.js && LAYOUT=classic node --test test/content.test.js && node --test test/virtual.test.js",
+    "test:browser": "node --test test/content.test.js && LAYOUT=classic node --test test/content.test.js && node --test test/virtual.test.js test/navigate.test.js",
     "check:themes": "node scripts/check-themes.cjs",
     "vendor:icons": "node scripts/vendor-icons.mjs"
   }
