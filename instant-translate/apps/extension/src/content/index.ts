@@ -809,6 +809,7 @@ class PageTranslation {
     const port = chrome.runtime.connect({ name: "translate" })
     port.onMessage.addListener((message: PortResponse) => this.onResponse(message))
     port.onDisconnect.addListener(() => {
+      void chrome.runtime.lastError
       if (this.port !== port) return
       this.port = null
       // The service worker restarted: send unfinished batches again.

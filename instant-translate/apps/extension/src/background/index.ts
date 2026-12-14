@@ -30,6 +30,9 @@ chrome.runtime.onConnect.addListener((port) => {
   }
 
   port.onDisconnect.addListener(() => {
+    // Read it so Chrome doesn't log it: a page going into the back/forward
+    // cache or closing is a normal way for the port to end.
+    void chrome.runtime.lastError
     for (const controller of controllers) controller.abort()
   })
 
