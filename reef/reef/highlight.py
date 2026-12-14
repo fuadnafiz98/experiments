@@ -8,10 +8,44 @@ from .ranking import rank
 from .text import tokenize_query, tokenize_spans
 
 _WORD = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
-_SENTENCE = re.compile(r".+?(?:[.!?]+[\"'’”»\])]*(?=\s|$)|[。！？]+|$)", re.MULTILINE)
+_TERMINATORS = frozenset(".!?")
+_CLOSERS = frozenset("\"'’”»])")
+_CJK_TERMINATORS = frozenset("。！？")
 _PARAGRAPH_BREAK = re.compile(r"\r?\n")
 _TOKEN_OPERATORS = {"BM25", "ContainsAllTokens", "ContainsAnyToken", "ContainsTokenSequence"}
 _TEXT_OPERATORS = _TOKEN_OPERATORS | {"Fuzzy"}
+
+
+def _run_end(text, position, characters):
+    while position < len(text) and text[position] in characters:
+        position += 1
+    return position
+
+
+def _sentence_ranges(text):
+    """Split like the former sentence regex without its quadratic backtracking."""
+    size = len(text)
+    start = 0
+    while start < size:
+        if text[start] == "\n":
+            start += 1
+            continue
+        position = start + 1
+        while position < size and text[position] != "\n":
+            if text[position] in _CJK_TERMINATORS:
+                position = _run_end(text, position, _CJK_TERMINATORS)
+                break
+            if text[position] in _TERMINATORS:
+                run = _run_end(text, position, _TERMINATORS)
+                end = _run_end(text, run, _CLOSERS)
+                if end == size or text[end].isspace():
+                    position = end
+                    break
+                position = run
+            else:
+                position += 1
+        yield start, position
+        start = position
 
 
 def _fragment_ranges(text, fragment_by):
@@ -27,8 +61,11 @@ def _fragment_ranges(text, fragment_by):
             start = separator.end()
         ranges.append((start, len(text)))
     else:
-        pattern = _SENTENCE if fragment_by == "sentence" else _WORD
-        ranges = (match.span() for match in pattern.finditer(text))
+        ranges = (
+            _sentence_ranges(text)
+            if fragment_by == "sentence"
+            else (match.span() for match in _WORD.finditer(text))
+        )
     for start, end in ranges:
         fragment = text[start:end]
         if fragment.strip():
