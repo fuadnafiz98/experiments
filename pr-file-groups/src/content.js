@@ -1661,16 +1661,11 @@ button {
   // highlighted file changes.
   let spyPaused = false; // while a click on a file scrolls the page to it
   let spyFrame = 0;
-  let spyTimer = 0;
-  // The highlight moves once the page stops scrolling: redrawing it while the
-  // page scrolls made a large PR's scrolling frames measurably slower.
-  const SPY_SETTLE = 120;
+  // The highlight follows the page live. The observer only reports a diff
+  // crossing the band, so this runs a few times a second at most while
+  // scrolling, never once per frame.
   function queueSpy() {
-    clearTimeout(spyTimer);
-    spyTimer = setTimeout(() => {
-      spyTimer = 0;
-      spyFrame ||= requestAnimationFrame(updateSpy);
-    }, SPY_SETTLE);
+    spyFrame ||= requestAnimationFrame(updateSpy);
   }
   const spyFiles = new WeakMap(); // diff element -> file
   const spyVisible = new Set(); // diff elements in the band
@@ -1711,7 +1706,7 @@ button {
   }
 
   function onPageScroll() {
-    if (spyTimer || endOnScreen) queueSpy();
+    if (endOnScreen) queueSpy();
   }
 
   function spyOn(file, el) {
@@ -1733,8 +1728,7 @@ button {
     endEl = null;
     spyVisible.clear();
     cancelAnimationFrame(spyFrame);
-    clearTimeout(spyTimer);
-    spyFrame = spyTimer = 0;
+    spyFrame = 0;
   }
 
   // The topmost diff in the band: by its place in the panel's order when the
