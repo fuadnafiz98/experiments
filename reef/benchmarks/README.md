@@ -1,0 +1,47 @@
+# Reef benchmarks
+
+A reproducible harness that spawns its own Reef server (uvicorn subprocess on a free loopback port, fresh SQLite database, random API key) and drives it over real HTTP with a keep-alive httpx client. Nothing touches an existing database or fixed port.
+
+## Run
+
+```sh
+python -m benchmarks.run --docs 10000 --dims 384 --queries 50 --seed 0 --workdir /tmp/bench --out results.json
+python -m benchmarks.report before.json after.json --out comparison.md
+```
+
+Useful options: `--only ann,bm25` (ingest always runs first), `--counts knn=10,hybrid=10` (per-workload query counts), `--threads 4 --duration 10 --writer-batch 10` (concurrency), `--batch 1000` (ingest), `--keep` (keep the per-run directory under `--workdir`; otherwise it is deleted). With two result files the report adds a B/A ratio column.
+
+The baseline in `results/` used `--docs 10000 --dims 384 --queries 30 --counts ann_filter_score=20,bm25_filter=15,hybrid=15,order_by=15,aggregate=15,point_writes=10,restart=10 --duration 10`.
+
+## Corpus
+
+`generate.py` is deterministic for a given `--seed`, `--docs` and `--dims`. Vectors are float32 draws from a mixture of about sqrt(N) Gaussian clusters. Each document has `text` (30-60 words from a Zipf-distributed 20k-word synthetic vocabulary, full-text indexed), `cat` (int, 20 uniform values), `tenant` (string, about N/100 values, so about 100 docs each), `score` (uniform float) and `ts` (datetime). Query vectors are half perturbed corpus points and half fresh mixture draws; BM25 queries are 2-3 Zipf-sampled words.
+
+## Workloads and metrics
+
+| Workload | What it sends |
+| --- | --- |
+| `ingest` | `upsert_rows` batches of 1000 with `cosine_distance` |
+| `ann`, `knn` | `rank_by ["vector","ANN"/"kNN",v]`, `top_k` 10 (and 100 on a fifth of the queries) |
+| `ann_filter_cat/tenant/score` | ANN with `["cat","Eq",v]` (~5%), `["tenant","Eq",t]` (~100 docs), `["score","Lt",0.5]` (~50%) |
+| `bm25`, `bm25_filter` | `["text","BM25",q]`, optionally with a `cat` filter |
+| `hybrid` | multi-query ANN + BM25 fused with `rerank_by ["RRF"]` |
+| `order_by` | `rank_by ["score","desc"]` with a `cat` filter, checked against the corpus |
+| `aggregate` | `Count` grouped by `cat`, checked against the corpus |
+| `point_writes` | single-row upsert, `patch_rows`, delete by id, `patch_by_filter` on one tenant |
+| `concurrency` | K ANN reader threads plus one writer upserting small batches for a fixed duration |
+| `backup` | `python -m reef.backup` against the live database |
+| `restart` | stop, restart, time to healthy `/healthz`, then queries starting cold |
+
+* Latencies are client-side wall clock per request in ms, including HTTP and JSON response reading but not request building (bodies are pre-serialised). `cold_ms` is the first request of the workload; `p50/p95/p99/mean` cover the remaining requests (all of them when there is only one). `qps` is requests divided by the workload's sequential wall time.
+* `recall_at_10` / `recall_at_100` compare returned IDs with a brute-force float64 cosine ground truth computed by the harness over the generated vectors, honouring the filter. `selectivity` is the mean fraction of documents matching the filter.
+* `ingest.docs_per_s` and `mb_per_s` divide by time spent inside requests; `wall_docs_per_s` includes client-side generation and serialisation. `db_mb` is the SQLite file plus `-wal` and `-shm` after ingest.
+* `server_peak_rss_mb` is VmHWM of the server process, a lifetime peak (it resets only at `restart`); `server_rss_mb` is VmRSS at the end of the workload.
+* `concurrency.reader.qps` is total reader requests over the whole window including joining in-flight requests.
+
+## Caveats
+
+* Client and server share the host's cores; the client is a Python process with a GIL. Run on an otherwise idle machine and compare only results from the same host.
+* Workloads run in a fixed order on one namespace. Point writes and the concurrency writer remove the documents they add, but `patch_by_filter` leaves a `touched` attribute on the patched tenants.
+* Reef currently scans every document per query, so ANN and kNN return identical results and recall is 1.0 by construction; the recall columns exist to catch regressions once an approximate index lands.
+* Small query counts make p99 meaningless; look at p50 and the count before drawing conclusions.
