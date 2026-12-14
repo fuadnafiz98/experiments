@@ -32,7 +32,7 @@ Cause: every query, and every patch/delete/conditional write, scans and JSON-dec
 | R | Code review | 5 of 6 reviewers finished (38 findings, 5 high); only writes-schema and storage were adversarially verified (all 10 confirmed). The `tests` reviewer and 3 verifiers did not run. Findings: `.agent/REVIEW-FINDINGS.md` on `claude/reef-wip` |
 | S1b | `Source` abstraction through query/models/api | done, reviewed, on `reef-self-hosted` (`a7b2e58`; 350 tests) |
 | S2 | Persistent vector index (`reef/index.py`, `IndexedSource`) | agent stopped mid-way; partial, unreviewed code only on `claude/reef-wip`. Treat as a draft: re-run the S2 spec (in `.agent/reef-s1b-s2-*.js`) rather than trusting it |
-| S0 | Fix review findings | todo: verify the unverified ones first |
+| S0 | Fix review findings | 3 of 38 fixed and on `reef-self-hosted` (untyped `[]` 500s, metadata schema round-trip, duplicate IDs return 400; 366 tests). Remaining 35: verify the unverified ones first. Note: rows already holding an untyped `[]` in old databases are not migrated |
 | S3 | Attribute index for selective filters | todo |
 | S4 | Persistent inverted index for BM25 | todo |
 | S5 | COMPATIBILITY.md, HANDOFF/VERIFICATION/CI updates, before/after benchmarks | todo. HANDOFF.md is now stale on write contention and test counts (337 tests on `reef-self-hosted`) |

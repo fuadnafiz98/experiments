@@ -89,7 +89,14 @@ def apply(rows, body, schema, metric, *, embedded=None):
     overlay = {}
     affected = {"upserted": {}, "patched": {}, "deleted": {}}
     read_ids = set()
+    seen = set()
     response = {"status": "OK", "message": "documents committed successfully"}
+
+    def claim(row_id):
+        if row_id in seen:
+            raise ValueError(f"duplicate document ID in write request: {row_id}")
+        seen.add(row_id)
+        return row_id
 
     def get(row_id):
         return overlay.get(row_id, rows.get(row_id))
@@ -162,7 +169,7 @@ def apply(rows, body, schema, metric, *, embedded=None):
             if isinstance(entry, dict) and entry.get("ann"):
                 if row.get(name) is None:
                     raise ValueError(f"Upserts require indexed vector attribute {name!r}")
-        row_id = row["id"]
+        row_id = claim(row["id"])
         current = get(row_id)
         if current is None or condition_allows("upsert", current, row):
             working_schema.update(row_schema)
@@ -178,7 +185,7 @@ def apply(rows, body, schema, metric, *, embedded=None):
         raise ValueError("Upserts require indexed vector attribute 'vector'")
 
     for document in patch_docs:
-        row_id = normalize_id(document.get("id"), working_schema)
+        row_id = claim(normalize_id(document.get("id"), working_schema))
         patch = {key: value for key, value in document.items() if key != "id"}
         _validate_patch(patch, working_schema)
         current = get(row_id)
@@ -194,7 +201,7 @@ def apply(rows, body, schema, metric, *, embedded=None):
             stage(row_id, row, "patched", values)
 
     for value in deletes:
-        row_id = normalize_id(value, working_schema)
+        row_id = claim(normalize_id(value, working_schema))
         current = get(row_id)
         if current is not None and condition_allows("delete", current, {}):
             stage(row_id, None, "deleted")

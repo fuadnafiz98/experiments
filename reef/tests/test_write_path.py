@@ -57,7 +57,7 @@ def populated(tmp_path):
         },
         {"patch_rows": [{"id": 9, "version": 9}], "patch_condition": ["version", "Lt", 4]},
         {"deletes": [10, 11], "delete_condition": ["version", "Eq", 0]},
-        {"upsert_rows": [{"id": 12, "version": 1}], "deletes": [12, 13], "patch_rows": [{"id": 14}]},
+        {"upsert_rows": [{"id": 12, "version": 1}], "deletes": [13, 15], "patch_rows": [{"id": 14}]},
     ],
 )
 def test_id_writes_use_point_lookups(populated, body):
@@ -141,8 +141,15 @@ def test_ids_of_another_type_do_not_match(tmp_path):
 
 
 def random_request(rng):
-    def row():
-        doc = {"id": rng.randrange(12)}
+    fresh = rng.sample(range(12), 12)
+
+    def take(count):
+        ids = fresh[:count]
+        del fresh[:count]
+        return ids
+
+    def row(row_id):
+        doc = {"id": row_id}
         for name in ("version", "tag"):
             if rng.random() < 0.7:
                 doc[name] = rng.randrange(6) if name == "version" else rng.choice(["a", "b", None])
@@ -159,20 +166,20 @@ def random_request(rng):
 
     body = {}
     if rng.random() < 0.5:
-        body["upsert_rows"] = [row() for _ in range(rng.randrange(4))]
+        body["upsert_rows"] = [row(i) for i in take(rng.randrange(4))]
     if rng.random() < 0.2:
-        ids = rng.sample(range(12), rng.randrange(1, 4))
+        ids = take(rng.randrange(1, 4))
         body["upsert_columns"] = {"id": ids, "version": [rng.randrange(6) for _ in ids]}
     if rng.random() < 0.4:
         body["patch_rows"] = [
-            {k: v for k, v in row().items() if k != "version" or rng.random() < 0.5}
-            for _ in range(rng.randrange(1, 4))
+            {k: v for k, v in row(i).items() if k != "version" or rng.random() < 0.5}
+            for i in take(rng.randrange(1, 4))
         ]
     if rng.random() < 0.2:
-        ids = rng.sample(range(12), rng.randrange(1, 4))
+        ids = take(rng.randrange(1, 4))
         body["patch_columns"] = {"id": ids, "tag": [rng.choice(["a", "c"]) for _ in ids]}
     if rng.random() < 0.4:
-        body["deletes"] = rng.sample(range(12), rng.randrange(1, 4))
+        body["deletes"] = take(rng.randrange(1, 4))
     if rng.random() < 0.2:
         body["delete_by_filter"] = ["version", rng.choice(["Eq", "Lt"]), rng.randrange(4)]
         if rng.random() < 0.3:
