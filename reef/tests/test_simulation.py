@@ -118,7 +118,13 @@ def step(store, model, ancestry, rng, action, name):
                         )
                         for namespace in (name, source)
                     }
-                    assert payloads[name] == payloads[source]
+                    if action == "branch":
+                        assert payloads[name] == payloads[source]
+                    else:
+                        assert {key for key, _ in payloads[name]} == {key for key, _ in payloads[source]}
+                        assert not (
+                            {pid for _, pid in payloads[name]} & {pid for _, pid in payloads[source]}
+                        )
                 model[name] = deepcopy(model[source])
                 ancestry.pop(name, None)
                 if action == "branch":

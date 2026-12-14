@@ -77,7 +77,7 @@ python -m uvicorn reef.api:create_app --factory --host 127.0.0.1 --port 8787
 
 ## API coverage
 
-Use the [write](https://turbopuffer.com/docs/write), [query](https://turbopuffer.com/docs/query) and [filter](https://turbopuffer.com/docs/filtering) references for request syntax. All routes except `GET /healthz` require a bearer token. JSON and gzip requests are limited to 64 MiB before and after decompression.
+Use the [write](https://turbopuffer.com/docs/write), [query](https://turbopuffer.com/docs/query) and [filter](https://turbopuffer.com/docs/filtering) references for request syntax. All routes except `GET /healthz` require a bearer token. Write requests accept up to 512 MB. Other JSON and gzip requests are limited to 64 MiB before and after decompression.
 
 | Route | Local behavior |
 | --- | --- |
@@ -89,7 +89,7 @@ Use the [write](https://turbopuffer.com/docs/write), [query](https://turbopuffer
 | `GET` and `POST /v1/namespaces/{name}/schema` | Read and update schema, including scalar attribute drops |
 | `POST /v2/namespaces/{name}/async` | Durable background copy with polling for one hour after completion. |
 | `GET /v1/namespaces/{name}/hint_cache_warm` | Reads namespace pages into the OS page cache |
-| `POST /v1/namespaces/{name}/_debug/recall` | Samples nearest neighbors and optionally returns ground truth. Exact scans give recall 1 by construction. |
+| `POST /v1/namespaces/{name}/_debug/recall` | Samples nearest neighbors and optionally returns ground truth. Compares search results with an exhaustive scan. Supports asynchronous polling. |
 | `POST /v2/namespaces/{name}/explain_query` | Describes the local scan and query stages |
 | `DELETE /v2/namespaces/{name}` | Removes the named namespace. Existing branches retain their documents. |
 | Legacy v1 | Column and row writes, query, metadata, HEAD, paginated export and deletion |
@@ -125,7 +125,7 @@ response = ns.query(
 print(response.rows)
 ```
 
-The example requires the local SDK environment above. The default generated column is `$embed_text`. To supply a vector directly, include it under that name in an upsert. Replace the whole row to change embedded text. Up to 256 automatic embeddings per attribute are allowed per write.
+The example requires the local SDK environment above. The generated column defaults to `embed_text`. To supply a vector directly, include it under that name in an upsert. Replace the whole row to change embedded text. Up to 256 automatic embeddings per attribute are allowed per write by default.
 
 For a separate model service, set the following environment variables before starting Reef. Only use trusted endpoints. Requests for the configured model send text to that endpoint, including when a later write condition skips the document. Provider calls during a write hold the SQLite write lock. Provider failures abort the batch.
 
@@ -133,6 +133,24 @@ For a separate model service, set the following environment variables before sta
 | --- | --- | --- |
 | OpenAI-compatible embedding endpoint | `REEF_EMBED_URL` (full endpoint), `REEF_EMBED_MODEL`, `REEF_EMBED_DIMS` | `REEF_EMBED_TOKEN` |
 | Cohere-style reranking endpoint | `REEF_RERANK_URL` (full endpoint), `REEF_RERANK_MODEL` | `REEF_RERANK_TOKEN` |
+
+With `REEF_EMBED_URL` set, `REEF_EMBED_MODELS` can register named models as a JSON object at the same endpoint. The settings below register `my-embedding-model` with two output sizes and an upstream model name. Use `dtypes` and `default_dtype` to configure the storage precision. Registered models default to `f16`. The single-model environment variables above use `f32`.
+
+```json
+{
+  "my-embedding-model": {
+    "alias": "upstream-model",
+    "default_dims": 512,
+    "dims": [256, 512],
+    "query_template": {"prefix": "query: ", "tokens": 2},
+    "document_template": {"prefix": "passage: ", "tokens": 2},
+    "max_input_bytes": 32768,
+    "max_batch_tokens": 100000
+  }
+}
+```
+
+`REEF_EMBED_MAX_BATCH_SIZE` caps automatic embeddings per attribute in a write. `REEF_EMBED_MAX_INPUTS` caps provider inputs per HTTP request and defaults to 2,048. `REEF_EMBED_CONCURRENCY` caps concurrent provider requests per embedding batch and defaults to 10. Reef sends `dimensions` and `encoding_format: "float"` to the embedding endpoint.
 
 ### Storage and access
 
@@ -176,3 +194,17 @@ See [verification and reproducible tests](VERIFICATION.md) for the TigerBeetle-i
 The separate indexed Compose configuration was validated. Its Rust build exceeded the local test machine’s disk capacity. Test that deployment independently before relying on it.
 
 Reef is an independent implementation based on the public API. [Blowfish](https://github.com/Endgame-Labs/blowfish) supplies the indexed alternative and external tests. [pgpuffer](https://github.com/GitbookIO/pgpuffer) is a useful reference for PostgreSQL and pgvector deployments.
+
+## Compatibility audit
+
+The [API overview](https://turbopuffer.com/docs/api-overview), [schema](https://turbopuffer.com/docs/schema), [backups](https://turbopuffer.com/docs/backups) and [recall](https://turbopuffer.com/docs/recall) inform the wire format, independent copies and asynchronous jobs. The [CMU talk](https://turbopuffer.com/blog/video-andy-pavlo-cmu), [Notion talk](https://turbopuffer.com/blog/video-data-council-notion), [native filtering post](https://turbopuffer.com/blog/native-filtering) and [continuous recall post](https://turbopuffer.com/blog/continuous-recall) describe production architecture. Reef uses SQLite snapshots and on-demand recall measurements. It lacks continuous production sampling and object-store indexing. Local CJK dictionaries approximate the hosted analyzers.
+
+Base64 vector output defaults to little-endian float32. The external Blowfish comparison sets `REEF_LEGACY_I8=1` for its older signed-byte output convention. The unit suite tests default float32 output.
+
+For scoped access, point `REEF_ACCESS_FILE` at a private JSON file outside the repo and use `docker compose -f compose.yaml -f compose.access.yaml up --build --wait`. Replace the placeholder with a random secret. Keys load at startup. The prefix restricts both source and destination namespaces. Listing requires list or admin access. The existing read key no longer lists namespaces.
+
+```json
+[{"key":"REPLACE_WITH_RANDOM_SECRET","prefix":"team-","permissions":["list","read","write"]}]
+```
+
+Asynchronous copy and recall requests accept `Prefer: respond-async`. Poll the Location header for stage progress and results. Completed results expire from the API after an hour and are cleaned up on subsequent submissions. Copies allocate independent payloads in the same database. Keep off-host backups.

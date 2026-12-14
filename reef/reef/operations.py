@@ -1,9 +1,10 @@
-"""Durable asynchronous copies. Completion and publication share a transaction."""
+"""Durable asynchronous copies and recall evaluations. Completion and publication share a transaction."""
 
 import json
 import secrets
 
-from .layout import KeyUnavailable
+from . import recall
+from .layout import Codec, KeyUnavailable, read_layout
 from .store import Missing, check_name, encode, normalize_copy, now
 
 
@@ -19,18 +20,98 @@ def enqueue(store, name, body):
         raise ValueError("Expected a standalone copy request")
     body = normalize_copy(body)
     check_name(body["copy_from_namespace"])
+    return _schedule(store, name, body, "copy")
+
+
+def schedule_recall(store, name, body):
+    return _schedule(store, name, body, "recall")
+
+
+def _schedule(store, name, body, kind):
     token = secrets.token_urlsafe(24)
     with store.transaction(write=True) as db:
         db.execute(
             "DELETE FROM operations WHERE created<unixepoch()-3600 AND token NOT IN (SELECT token FROM pending)"
         )
-        state = encode({"status": "running", "start_time": now()})
+        if kind == "recall":
+            store.info(db, name)
+            layout = read_layout(db, name)
+            codec = Codec(layout, store.keys)
+            body = {
+                "recall": codec.seal("request:" + token, encode(body)).hex(),
+                "key": layout[1],
+                "salt": (layout[2] or b"").hex(),
+            }
+        state = encode({"status": "running", "start_time": now(), "progress": kind + ": queued"})
         db.execute("INSERT INTO operations VALUES(?,?,?,unixepoch())", (token, name, state))
         db.execute("INSERT INTO pending VALUES(?,?)", (token, encode(body)))
     return token
 
 
+def unpack(store, token, raw):
+    state = json.loads(raw)
+    if "sealed" in state:
+        codec = Codec((1, state["key"], bytes.fromhex(state["salt"])), store.keys)
+        return codec.open("response:" + token, bytes.fromhex(state["sealed"]))
+    return raw
+
+
+def _finish(db, token, raw):
+    db.execute("UPDATE operations SET result=?,created=unixepoch() WHERE token=?", (raw, token))
+    db.execute("DELETE FROM pending WHERE token=?", (token,))
+
+
+def _failure(exc):
+    code = 503 if isinstance(exc, KeyUnavailable) else 404 if isinstance(exc, Missing) else 400
+    return {"error": {"status_code": code, "detail": {"error": str(exc), "status": "error"}}}
+
+
 def complete(store, token):
+    # Publish progress before the copy takes the writer lock. Readers can
+    # continue polling it from WAL snapshots until publication.
+    with store.transaction(write=True) as db:
+        row = db.execute(
+            "SELECT name,result,body FROM operations JOIN pending USING(token) WHERE token=?", (token,)
+        ).fetchone()
+        if not row:
+            return
+        name, raw, request = row
+        body = json.loads(request)
+        state = json.loads(raw)
+        if "recall" in body:
+            state["progress"] = "recall: evaluating nearest neighbors"
+        else:
+            state["progress"] = "copy: cloning documents"
+        db.execute("UPDATE operations SET result=? WHERE token=?", (encode(state), token))
+    if "recall" in body:
+        codec = None
+        try:
+            with store.transaction() as db:
+                store.info(db, name)
+                layout = read_layout(db, name)
+                if (layout[1], (layout[2] or b"").hex()) != (body["key"], body["salt"]):
+                    raise ValueError("Namespace encryption changed")
+                codec = Codec(layout, store.keys)
+                args = json.loads(codec.open("request:" + token, bytes.fromhex(body["recall"])))
+                state["result"] = {"success": recall.evaluate(store, db, name, args)}
+        except (ValueError, KeyUnavailable) as exc:
+            state["result"] = _failure(exc)
+        state.pop("progress")
+        state.update(status="finished", finish_time=now())
+        raw = encode(state)
+        if codec and codec.cipher:
+            raw = encode(
+                {
+                    "key": body["key"],
+                    "salt": body["salt"],
+                    "sealed": codec.seal("response:" + token, raw).hex(),
+                }
+            )
+        with store.transaction(write=True) as db:
+            if db.execute("SELECT 1 FROM pending WHERE token=?", (token,)).fetchone():
+                _finish(db, token, raw)
+        return
+
     with store.transaction(write=True) as db:
         row = db.execute(
             "SELECT name,result,body FROM operations JOIN pending USING(token) WHERE token=?", (token,)
@@ -44,16 +125,11 @@ def complete(store, token):
             state["result"] = {"success": store.write(db, name, json.loads(body))}
         except (ValueError, KeyUnavailable) as exc:
             db.execute("ROLLBACK TO clone")
-            code = 503 if isinstance(exc, KeyUnavailable) else 404 if isinstance(exc, Missing) else 400
-            state["result"] = {
-                "error": {"status_code": code, "detail": {"error": str(exc), "status": "error"}}
-            }
+            state["result"] = _failure(exc)
         db.execute("RELEASE clone")
+        state.pop("progress", None)
         state.update(status="finished", finish_time=now())
-        db.execute(
-            "UPDATE operations SET result=?,created=unixepoch() WHERE token=?", (encode(state), token)
-        )
-        db.execute("DELETE FROM pending WHERE token=?", (token,))
+        _finish(db, token, encode(state))
 
 
 def recover(store):

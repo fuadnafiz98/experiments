@@ -55,7 +55,7 @@ def test_typed_rows_roundtrip_through_json_and_metadata():
             "text": ["β", "café", str(index)],
             "signed": rng.randrange(-(2**63), 2**63),
             "unsigned": [rng.getrandbits(64), 2**64 - 1],
-            "timestamp": f"2025-03-15 01:00:00.{index:09d}+02:00",
+            "timestamp": f"2025-03-15 01:00:00.{123_000_000 + index:09d}+02:00",
             "enabled": rng.choice([None, False, True]),
         }
         original = deepcopy(row)
@@ -66,7 +66,7 @@ def test_typed_rows_roundtrip_through_json_and_metadata():
         assert normalized["bytes_vector"] == integers
         assert all(type(value) is int for value in normalized["bytes_vector"])
         assert normalized["multi"] == [[1.0, 0.0, 0.0], list(float32)]
-        assert normalized["timestamp"] == f"2025-03-14T23:00:00.{index:09d}Z"
+        assert normalized["timestamp"] == "2025-03-14T23:00:00.123000000Z"
         wire = json.loads(json.dumps(normalized, allow_nan=False))
         assert validate_row(wire, imported, METRIC) == normalized
 
@@ -149,14 +149,14 @@ def test_embedding_defaults_target_validation_and_removal():
     assert schema["body"]["embed"] == {
         "model": "local/hash-v1",
         "dims": 512,
-        "attribute": "$embed_body",
+        "attribute": "embed_body",
     }
-    assert schema["$embed_body"] == {"type": "[512]f32", "ann": True, "filterable": False}
-    assert validate_row({"id": 13, "$embed_body": [0] * 512}, schema, METRIC)["id"] == 13
+    assert schema["embed_body"] == {"type": "[512]f32", "ann": True, "filterable": False}
+    assert validate_row({"id": 13, "embed_body": [0] * 512}, schema, METRIC)["id"] == 13
     assert merge_schema(schema, {"body": {"embed": "local/hash-v1"}}, METRIC) == schema
     removed = merge_schema(schema, {"body": {"embed": None}}, METRIC)
     assert "embed" not in removed["body"]
-    assert removed["$embed_body"] == schema["$embed_body"]
+    assert removed["embed_body"] == schema["embed_body"]
 
 
 def test_embedding_reuses_declared_vector_and_rejects_bad_targets():
@@ -185,11 +185,17 @@ def test_embedding_model_adapter_enforces_provider_dimensions(monkeypatch):
             raise ValueError(f"Unknown embedding model {model}")
         return 768
 
+    def validate_model_shape(model, dims, dtype):
+        if model_dims(model) != dims or dtype not in {"f32", "f16"}:
+            raise ValueError(f"Model {model} requires 768 dimensions and float precision")
+
     provider.model_dims = model_dims
+    provider.model_dtype = lambda model: "f32"
+    provider.validate_model_shape = validate_model_shape
     monkeypatch.setitem(sys.modules, "reef.models", provider)
     schema = merge_schema({}, {"body": {"embed": "custom"}}, METRIC)
     assert schema["body"]["embed"]["dims"] == 768
-    assert schema["$embed_body"]["type"] == "[768]f32"
+    assert schema["embed_body"]["type"] == "[768]f32"
     with pytest.raises(ValueError, match="requires 768"):
         merge_schema({}, {"body": {"embed": {"model": "custom", "dims": 512}}}, METRIC)
     with pytest.raises(ValueError, match="Unknown embedding model"):

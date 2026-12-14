@@ -177,7 +177,7 @@ def test_pre_shard_database_migrates_existing_payload_references(tmp_path):
     with store.transaction(write=True) as db:
         store.write(db, "copy", {"copy_from_namespace": "source", "sharding": {"num_shards": 3}})
         db.execute("DELETE FROM namespaces WHERE name='source'")
-        assert db.execute("SELECT count(*) FROM payloads").fetchone()[0] == 2
+        assert db.execute("SELECT count(*) FROM payloads").fetchone()[0] == 4
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
         assert all(
             part == shard(key, 3)

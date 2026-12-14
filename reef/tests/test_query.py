@@ -28,7 +28,15 @@ class QueryTests(unittest.TestCase):
                 "limit": {"total": 3, "per": {"attributes": ["n"], "limit": 1}},
             }
         )
-        self.assertEqual(result, {"rows": [{"id": 1, "v": "AQI="}, {"id": 3}]})
+        self.assertEqual(result, {"rows": [{"id": 1, "v": "AACAPwAAAEA="}, {"id": 3}]})
+
+    def test_grouped_vector_encoding(self):
+        result = self.run_query(
+            {"group_by": ["v"], "aggregate_by": {"c": ["Count"]}, "vector_encoding": "base64"}
+        )
+        self.assertEqual(
+            result["aggregation_groups"], [{"v": None, "c": 2}, {"v": "AACAPwAAAEA=", "c": 1}]
+        )
 
     def test_group_array_deduplicates(self):
         result = self.run_query(
@@ -102,11 +110,80 @@ class QueryTests(unittest.TestCase):
             ],
         )
 
+    def test_highlight_ranks_fragments_by_composite_score(self):
+        result = query(
+            [{"id": 1, "text": "Blue green. Red."}],
+            {
+                "rank_by": [
+                    "Max",
+                    [
+                        ["text", "ContainsAnyToken", "blue"],
+                        ["text", "ContainsAnyToken", "green"],
+                        ["Product", 1.5, ["text", "ContainsAnyToken", "red"]],
+                    ],
+                ],
+                "compute_attributes": {"hit": ["Highlight", "text", {"fragment_limit": 1}]},
+                "limit": 1,
+            },
+            SCHEMA,
+            None,
+        )
+        self.assertEqual(result["rows"][0]["hit"], [{"text": "Red."}])
+
+    def test_highlight_fuzzy_match_ranges_are_substrings(self):
+        result = query(
+            [{"id": 1, "text": "  🐡 predolphinsuffix  "}],
+            {
+                "rank_by": ["id", "asc"],
+                "compute_attributes": {
+                    "hit": [
+                        "Highlight",
+                        "text",
+                        {
+                            "fragment_by": "none",
+                            "include_offsets": "utf-8",
+                            "rank_fragments_by": [
+                                "$fragment",
+                                "Fuzzy",
+                                "dolpin",
+                                {"max_edit_distance": [{"min_query_chars": 6, "distance": 1}]},
+                            ],
+                        },
+                    ]
+                },
+                "limit": 1,
+            },
+            {"text": {"type": "string", "fuzzy": True}},
+            None,
+        )
+        self.assertEqual(
+            result["rows"][0]["hit"],
+            [{"text": "  🐡 predolphinsuffix  ", "fragment_range": [0, 25], "match_ranges": [[10, 17]]}],
+        )
+
     def test_invalid_queries(self):
         for body in [
             {"rank_by": ["id", "asc"], "limit": 10_000, "offset": 1},
             {"rank_by": ["id", "asc"], "limit": 1, "include_attributes": ["unknown"]},
             {"aggregate_by": {"c": ["Count"]}, "offset": 1},
+            {"aggregate_by": {"c": ["Count"]}, "offset": 0},
+            {
+                "aggregate_by": {"c": ["Count"]},
+                "group_by": [{"value": ["ForEachUnique", "n"]}],
+                "filters": ["id", "Eq", 100],
+            },
+            {"rank_by": ["id", "asc"], "top_k": {"total": 1}},
+            {"rank_by": ["id", "asc"], "limit": {"total": 1, "per": None}},
+            {
+                "rank_by": ["id", "asc"],
+                "limit": 1,
+                "consistency": {"level": "strong", "max_staleness_seconds": 1},
+            },
+            {
+                "rank_by": ["id", "asc"],
+                "limit": 1,
+                "consistency": {"level": "eventual", "max_staleness_seconds": 3601},
+            },
             {"rank_by": ["id", "asc"], "queries": []},
         ]:
             with self.subTest(body=body), self.assertRaises(ValueError):

@@ -71,7 +71,13 @@ def main():
         raise SystemExit(f"Use Blowfish commit {REVISION}")
     key = secrets.token_urlsafe(24)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("TURBOPUFFER_", "COMPAT_", "REEF_"))}
-    env.update(REEF_API_KEY=key, NO_PROXY="127.0.0.1", no_proxy="127.0.0.1", OPENBLAS_NUM_THREADS="1")
+    env.update(
+        REEF_LEGACY_I8="1",
+        REEF_API_KEY=key,
+        NO_PROXY="127.0.0.1",
+        no_proxy="127.0.0.1",
+        OPENBLAS_NUM_THREADS="1",
+    )
     env["PYTHONPATH"] = str(root / "compat" / "src") + os.pathsep + env.get("PYTHONPATH", "")
     with tempfile.TemporaryDirectory() as work:
 

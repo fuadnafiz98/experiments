@@ -2,15 +2,19 @@
 
 import base64
 import math
-import re
+import os
 import struct
 from collections import Counter, defaultdict
 from itertools import product
+from statistics import mean
+from sys import float_info
 
 import numpy as np
 
 from .filters import compile_filter
-from .ranking import rank, tokenize
+from .highlight import highlight
+from .ranking import rank
+from .schema import is_vector_type, type_of
 
 MAX_LIMIT = 10_000
 QUERY_FIELDS = {
@@ -54,20 +58,21 @@ def _parse_limit(body, schema, *, required):
         raise ValueError("Specify only one of limit and top_k")
     limit = body.get("limit", body.get("top_k"))
     offset = _integer(body.get("offset", 0), "offset", 0, MAX_LIMIT - 1)
-    if limit is None:
+    if not body.keys() & {"limit", "top_k"}:
         if required:
             raise ValueError("limit or top_k is required")
         return MAX_LIMIT - offset, offset, None
     per = None
     if isinstance(limit, dict):
-        if set(limit) - {"total", "per"}:
+        if "top_k" in body or set(limit) - {"total", "per"}:
             raise ValueError("Unknown limit option")
-        per = limit.get("per")
+        if "per" in limit:
+            per = limit["per"]
+            if not isinstance(per, dict) or set(per) != {"attributes", "limit"}:
+                raise ValueError("limit.per requires attributes and limit")
         limit = limit.get("total")
     limit = _integer(limit, "limit", 1, MAX_LIMIT - offset)
     if per is not None:
-        if not isinstance(per, dict) or set(per) != {"attributes", "limit"}:
-            raise ValueError("limit.per requires attributes and limit")
         attributes = _attribute_list(per["attributes"], "limit.per.attributes")
         _known_attributes(attributes, schema)
         per = (attributes, _integer(per["limit"], "limit.per.limit", 1, MAX_LIMIT))
@@ -115,8 +120,7 @@ def _aggregate_spec(aggregate, schema):
             if not isinstance(expr[1], str):
                 raise ValueError("An aggregate attribute must be a string")
             _known_attributes([expr[1]], schema)
-            field = schema.get(expr[1])
-            kind = field.get("type") if isinstance(field, dict) else field
+            kind = type_of(schema.get(expr[1]))
             if expr[0] in {"Sum", "Avg", "ApproxPercentile"} and kind not in {"int", "uint", "float"}:
                 if expr[1] != "id" or kind is not None:
                     raise ValueError(f"{expr[0]} requires a numeric scalar attribute")
@@ -141,11 +145,14 @@ def _aggregates(rows, spec):
         ):
             raise ValueError(f"{operator} requires a numeric scalar attribute")
         if operator == "Sum":
-            result[label] = sum(values)
+            total = sum(values)
+            if isinstance(total, float) and not math.isfinite(total):
+                raise ValueError("Sum exceeds the representable float range")
+            result[label] = total
         elif not values:
             continue
         elif operator == "Avg":
-            result[label] = sum(values) / len(values)
+            result[label] = float(mean(values))
         elif operator == "Min":
             result[label] = min(values)
         elif operator == "Max":
@@ -177,12 +184,16 @@ def _group_fields(groups, schema):
         else:
             raise ValueError("Invalid group_by expression")
     _known_attributes([field for _, field, _ in fields], schema)
+    for _, name, expand in fields:
+        kind = type_of(schema.get(name))
+        if expand and (kind is None or not kind.startswith("[]")):
+            raise ValueError("ForEachUnique requires an array attribute")
     if len({alias for alias, _, _ in fields}) != len(fields):
         raise ValueError("Group field names must be unique")
     return fields
 
 
-def _group_aggregates(rows, spec, groups, offset, limit):
+def _group_aggregates(rows, spec, groups, offset, limit, schema, encoding):
     grouped = defaultdict(list)
     originals = {}
     for row in rows:
@@ -202,8 +213,16 @@ def _group_aggregates(rows, spec, groups, offset, limit):
             originals[key] = combination
             grouped[key].append(row)
     keys = sorted(grouped, key=lambda group: tuple((value is not None, value) for value in group))
+    group_types = []
+    for alias, name, expand in groups:
+        kind = type_of(schema.get(name))
+        group_types.append((alias, kind.removeprefix("[]") if expand else kind))
     return [
-        dict(zip((alias for alias, _, _ in groups), originals[key])) | _aggregates(grouped[key], spec)
+        {
+            alias: _wire_value(value, kind, encoding)
+            for (alias, kind), value in zip(group_types, originals[key], strict=True)
+        }
+        | _aggregates(grouped[key], spec)
         for key in keys[offset : offset + limit]
     ]
 
@@ -224,26 +243,22 @@ def _project_attributes(body, schema):
     return lambda attribute: attribute in names
 
 
-def _attribute_type(name, schema):
-    field = schema.get(name)
-    return field.get("type") if isinstance(field, dict) else field
-
-
-def _encode_vector(value, kind):
-    if isinstance(value, list) and value and isinstance(value[0], list):
-        return [_encode_vector(component, kind) for component in value]
-    if isinstance(value, list) and all(type(component) in (int, float) for component in value):
-        format_ = "b" if isinstance(kind, str) and kind.endswith("i8") else "f"
-        return base64.b64encode(struct.pack(f"<{len(value)}{format_}", *value)).decode("ascii")
-    return value
+def _encode_vector(value):
+    return base64.b64encode(struct.pack(f"<{len(value)}f", *value)).decode("ascii")
 
 
 def _wire_value(value, kind, encoding):
+    if value is None:
+        return None
     if kind == "{}f16":
         # The API serializes half-precision weights as shortest round-trip f32 decimals.
         return {key: float(str(np.float32(weight))) for key, weight in value.items()}
-    if encoding == "base64" and isinstance(kind, str) and kind.endswith(("f32", "f16", "i8")):
-        return _encode_vector(value, kind)
+    if encoding == "base64" and is_vector_type(kind):
+        if kind.endswith("i8") and os.getenv("REEF_LEGACY_I8") == "1":
+            return base64.b64encode(struct.pack(f"<{len(value)}b", *value)).decode("ascii")
+        if kind.startswith("[]"):
+            return [_encode_vector(component) for component in value]
+        return _encode_vector(value)
     return value
 
 
@@ -258,7 +273,7 @@ def _computed_attributes(body, candidates, schema, metric, corpus):
         if not isinstance(expr, list) or len(expr) < 2:
             raise ValueError("Invalid computed attribute expression")
         if expr[0] == "Highlight":
-            scores[name] = _highlight(candidates, expr, body["rank_by"], schema, metric)
+            scores[name] = highlight(candidates, expr, body["rank_by"], schema, metric)
         else:
             score_expr = [expr[0], "ANN", *expr[2:]] if expr[1] == "VectorDist" else expr
             scores[name] = dict.fromkeys(
@@ -283,6 +298,8 @@ def _single(rows, body, schema, metric, encoding):
     ranked = "rank_by" in body
     if ranked == ("aggregate_by" in body):
         raise ValueError("Specify exactly one of rank_by and aggregate_by")
+    if ranked and body["rank_by"] is None:
+        raise ValueError("rank_by must be an array")
     candidates = rows
     if body.get("filters") is not None:
         predicate = compile_filter(body["filters"], schema)
@@ -293,13 +310,17 @@ def _single(rows, body, schema, metric, encoding):
             raise ValueError("Aggregations do not accept projections or limit.per")
         spec = _aggregate_spec(body["aggregate_by"], schema)
         if "group_by" not in body:
-            if offset:
+            if "offset" in body:
                 raise ValueError("Aggregation offset requires group_by")
             return {"aggregations": _aggregates(candidates, spec)}
         groups = _group_fields(body["group_by"], schema)
         if set(spec) & {alias for alias, _, _ in groups}:
             raise ValueError("Group fields and aggregation names must be distinct")
-        return {"aggregation_groups": _group_aggregates(candidates, spec, groups, offset, limit)}
+        return {
+            "aggregation_groups": _group_aggregates(
+                candidates, spec, groups, offset, limit, schema, encoding
+            )
+        }
     if "group_by" in body:
         raise ValueError("group_by requires aggregate_by")
     select = _project_attributes(body, schema)
@@ -309,7 +330,7 @@ def _single(rows, body, schema, metric, encoding):
     for row, score in page:
         result = {"id": row["id"]}
         result.update(
-            (name, _wire_value(value, _attribute_type(name, schema), encoding))
+            (name, _wire_value(value, type_of(schema.get(name)), encoding))
             for name, value in row.items()
             if name != "id" and value is not None and select(name)
         )
@@ -320,154 +341,6 @@ def _single(rows, body, schema, metric, encoding):
         )
         output.append(result)
     return {"rows": output}
-
-
-def _fragment_clauses(expr, attribute):
-    if not isinstance(expr, list):
-        return []
-    if len(expr) >= 3 and expr[0] in (attribute, "$fragment") and isinstance(expr[2], str):
-        return [expr]
-    return [
-        clause
-        for child in expr
-        if isinstance(child, list)
-        for clause in _fragment_clauses(child, attribute)
-    ]
-
-
-def _text_offset(value, index, unit):
-    if unit == "utf-16":
-        return len(value[:index].encode("utf-16-le")) // 2
-    if unit == "utf-8":
-        return len(value[:index].encode("utf-8"))
-    return index
-
-
-def _highlight(candidates, expr, default_rank, schema, metric):
-    if len(expr) not in (2, 3) or not isinstance(expr[1], str):
-        raise ValueError("Highlight requires an attribute name and optional options")
-    attribute = expr[1]
-    options = expr[2] if len(expr) == 3 else {}
-    if not isinstance(options, dict) or set(options) - {
-        "fragment_by",
-        "include_offsets",
-        "fragment_limit",
-        "rank_fragments_by",
-    }:
-        raise ValueError("Invalid Highlight options")
-    _known_attributes([attribute], schema)
-    field = schema.get(attribute)
-    field = field if isinstance(field, dict) else {"type": field}
-    if field.get("type") not in {"string", "[]string"}:
-        raise ValueError("Highlight requires string or []string")
-    config = field.get("full_text_search")
-    if isinstance(config, dict) and config.get("tokenizer") == "pre_tokenized_array":
-        raise ValueError("Highlight does not support pre_tokenized_array")
-    fragment_by = options.get("fragment_by", "sentence")
-    patterns = {
-        "none": r"(?s).+",
-        "word": r"[^\W_]+(?:['’][^\W_]+)*",
-        "sentence": r"[^.!?\n]+(?:[.!?]+|(?=\n|$))",
-        "paragraph": r"[^\n]+",
-    }
-    if not isinstance(fragment_by, str) or fragment_by not in patterns:
-        raise ValueError("Invalid Highlight fragment_by")
-    unit = options.get("include_offsets")
-    if unit not in (None, "codepoints", "utf-8", "utf-16"):
-        raise ValueError("Invalid Highlight include_offsets")
-    limit = _integer(options.get("fragment_limit", 3), "fragment_limit", 1, 1024)
-    clauses = _fragment_clauses(options.get("rank_fragments_by", default_rank), attribute)
-    if not clauses:
-        raise ValueError("Highlight requires a text ranking expression for the highlighted attribute")
-    output = {}
-    for row in candidates:
-        value = row.get(attribute)
-        is_array = isinstance(value, list)
-        strings = value if is_array else [value]
-        fragments = []
-        fragment_rows = []
-        for element, string in enumerate(strings):
-            if not isinstance(string, str):
-                continue
-            for match in re.finditer(patterns[fragment_by], string):
-                fragment = match.group().strip()
-                if not fragment:
-                    continue
-                start = match.start() + len(match.group()) - len(match.group().lstrip())
-                id_ = len(fragment_rows)
-                fragment_rows.append({"id": id_, "$fragment": fragment})
-                fragments.append((element, string, start, fragment))
-                if len(fragments) > MAX_LIMIT:
-                    raise ValueError("Highlight candidate limit exceeded")
-        fragment_scores = defaultdict(float)
-        fragment_spans = defaultdict(set)
-        for _, operator, term, *extra in clauses:
-            rank_expr = ["$fragment", operator, term, *extra]
-            ranked = rank(fragment_rows, rank_expr, {"$fragment": field}, metric)
-            for hit, score in ranked:
-                index = hit["id"]
-                fragment_scores[index] += score or 0
-                fragment_spans[index].update(
-                    _highlight_spans(hit["$fragment"], operator, term, extra, config)
-                )
-        results = []
-        for index in sorted(fragment_spans, key=lambda key: (-fragment_scores[key], key)):
-            if not fragment_spans[index]:
-                continue
-            element, string, start, fragment = fragments[index]
-            result = {"text": fragment}
-            if is_array:
-                result["array_index"] = element
-            if unit:
-                result["fragment_range"] = [
-                    _text_offset(string, start, unit),
-                    _text_offset(string, start + len(fragment), unit),
-                ]
-                result["match_ranges"] = [
-                    [_text_offset(string, start + left, unit), _text_offset(string, start + right, unit)]
-                    for left, right in sorted(fragment_spans[index])
-                ]
-            results.append(result)
-            if len(results) >= limit:
-                break
-        output[row["id"]] = results
-    return output
-
-
-def _highlight_spans(text, operator, term, extra, config):
-    options = extra[0] if extra and isinstance(extra[0], dict) else {}
-    if operator == "Fuzzy":
-        # Fuzzy spans produced by the same edit-distance predicate as filtering.
-        predicate = compile_filter(
-            ["fragment", "Fuzzy", term, *extra],
-            {
-                "fragment": {"type": "string", "fuzzy": True},
-            },
-        )
-        if not predicate({"fragment": text}):
-            return []
-        words = list(re.finditer(r"[^\W_]+", text))
-        width = max(1, len(term.split()))
-        return [
-            (first.start(), last.end())
-            for first, last in zip(words, words[width - 1 :])
-            if predicate({"fragment": text[first.start() : last.end()]})
-        ]
-    words = tokenize(term, config)
-    prefix = words.pop() if words and options.get("last_as_prefix") else None
-    pattern = (
-        r"\S+"
-        if isinstance(config, dict) and config.get("tokenizer") == "whitespace"
-        else r"[^\W_]+(?:['’][^\W_]+)*"
-    )
-    spans = []
-    for token in re.finditer(pattern, text):
-        analyzed = tokenize(token.group(), config)
-        if any(
-            value in words or (prefix is not None and value.startswith(prefix)) for value in analyzed
-        ):
-            spans.append(token.span())
-    return spans
 
 
 def _fuse(rows, results, specification, body, schema):
@@ -491,17 +364,19 @@ def _fuse(rows, results, specification, body, schema):
         not isinstance(weights, list)
         or len(weights) != len(results)
         or any(
-            type(weight) not in (int, float) or not math.isfinite(weight) or weight <= 0
-            for weight in weights
+            type(weight) not in (int, float) or not 0 < weight <= float_info.max for weight in weights
         )
     ):
         raise ValueError("RRF weights require one positive number per subquery")
     scores = defaultdict(float)
     documents = {}
     for result, weight in zip(results, weights):
+        numerator, denominator = weight.as_integer_ratio()
         for position, row in enumerate(result["rows"], 1):
-            scores[row["id"]] += weight / (constant + position)
+            scores[row["id"]] += numerator / (denominator * (constant + position))
             documents.setdefault(row["id"], {}).update(row)
+    if not all(map(math.isfinite, scores.values())):
+        raise ValueError("RRF score exceeds the representable float range")
     limit, offset, per = _parse_limit(body, schema, required="offset" in body)
     ordered = sorted(scores, key=lambda key: (-scores[key], type(key).__name__, key))
     originals = {row["id"]: row for row in rows}
@@ -519,6 +394,11 @@ def query(rows, body, schema, metric):
     consistency = body.get("consistency", {"level": "strong"})
     if not isinstance(consistency, dict) or consistency.get("level") not in ("strong", "eventual"):
         raise ValueError("consistency.level must be strong or eventual")
+    options = {"level", "max_staleness_seconds"} if consistency["level"] == "eventual" else {"level"}
+    if consistency.keys() - options:
+        raise ValueError("Invalid consistency option")
+    if "max_staleness_seconds" in consistency:
+        _integer(consistency["max_staleness_seconds"], "consistency.max_staleness_seconds", 0, 3600)
     core = {name: value for name, value in body.items() if name not in COMMON_FIELDS}
     if "queries" not in core:
         return _single(rows, core, schema, metric, encoding)
@@ -533,3 +413,8 @@ def query(rows, body, schema, metric):
     if set(core) & {"limit", "top_k", "offset"}:
         raise ValueError("An outer multi-query limit requires rerank_by")
     return {"results": results}
+
+
+def _attribute_type(name, schema):
+    spec = schema.get(name, {})
+    return spec.get("type") if isinstance(spec, dict) else spec

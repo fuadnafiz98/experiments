@@ -2,27 +2,25 @@
 
 import base64
 import gzip
-import hmac
 import io
 import json
 import os
-import random
 import sqlite3
 import time
 import zlib
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from starlette.middleware.gzip import GZipMiddleware
 
-from . import legacy, operations, readers
+from . import access, legacy, operations, readers, recall
 from .filters import UnknownOperator
 from .layout import KeyUnavailable, read_layout
-from .models import ModelUnavailable
+from .models import ModelRateLimited, ModelUnavailable
 from .models import search as run_search
-from .query import query
 from .schema import public_schema
-from .store import Backpressure, Missing, Store, check_name, encode, now
+from .store import Backpressure, Missing, Store, check_name, encode
 
 MAX_BODY = 64 * 1024**2
 V1 = "/v1/namespaces/{name}"
@@ -34,20 +32,21 @@ def error(message, status=400):
 
 
 async def payload(request: Request):
+    limit = 512_000_000 if request.scope["route"].path in (V1, V2) else MAX_BODY
     data = bytearray()
     async for chunk in request.stream():
         data.extend(chunk)
-        if len(data) > MAX_BODY:
-            raise ValueError("Request exceeds 64 MiB")
+        if len(data) > limit:
+            raise ValueError(f"Request exceeds {limit} bytes")
     encoding = request.headers.get("content-encoding", "identity").lower()
     if encoding == "gzip":
         try:
             with gzip.GzipFile(fileobj=io.BytesIO(data)) as stream:
-                data = stream.read(MAX_BODY + 1)
+                data = stream.read(limit + 1)
         except (OSError, EOFError, zlib.error) as exc:
             raise ValueError("Invalid gzip body") from exc
-        if len(data) > MAX_BODY:
-            raise ValueError("Decoded request exceeds 64 MiB")
+        if len(data) > limit:
+            raise ValueError(f"Decoded request exceeds {limit} bytes")
     elif encoding != "identity":
         raise ValueError("Unsupported Content-Encoding")
     try:
@@ -66,6 +65,8 @@ async def payload(request: Request):
             stack.extend((v, depth + 1) for v in values if isinstance(v, (list, dict)))
     if not isinstance(body, dict):
         raise ValueError("Expected a JSON object")
+    if request.scope["route"].path in (V1, V2, V2 + "/async"):
+        request.state.grant.check_sources(body)
     return body
 
 
@@ -98,6 +99,8 @@ def metadata(db, info, v1=False):
     pin = db.execute("SELECT workers FROM pins WHERE name=?", (info["name"],)).fetchone()
     if pin:
         result["pinning"] = {"replicas": pin[0]}
+    if info.get("last_write_at"):
+        result["last_write_at"] = info["last_write_at"]
     if info["read_only"]:
         result["read_only"] = True
     return result
@@ -109,16 +112,7 @@ def elapsed(start):
 
 def create_app(path=None, key=None):
     key = key or os.environ.get("REEF_API_KEY")
-    if not key or not key.isascii() or not key.isprintable() or key.strip() != key:
-        raise RuntimeError("Set REEF_API_KEY to a nonempty ASCII bearer token")
-    reader_key = os.environ.get("REEF_READ_KEY")
-    if reader_key and (
-        reader_key == key
-        or not reader_key.isascii()
-        or not reader_key.isprintable()
-        or reader_key.strip() != reader_key
-    ):
-        raise RuntimeError("REEF_READ_KEY must be a separate ASCII token")
+    grants = access.load(key)
     store = Store(path or os.environ.get("REEF_DB", "data/reef.sqlite3"))
     operations.recover(store)
     cache = readers.Readers(store)
@@ -127,19 +121,15 @@ def create_app(path=None, key=None):
 
     @app.middleware("http")
     async def authorize(request, call_next):
-        if request.url.path != "/healthz" and not hmac.compare_digest(
-            request.headers.get("authorization", "").encode(), f"Bearer {key}".encode()
-        ):
-            if not reader_key or not hmac.compare_digest(
-                request.headers.get("authorization", "").encode(), f"Bearer {reader_key}".encode()
-            ):
+        if request.scope["path"] != "/healthz":
+            grant = access.authenticate(request, grants)
+            if grant is None:
                 return error("Invalid API key", 401)
-            if request.method not in ("GET", "HEAD") and not (
-                request.method == "POST"
-                and request.url.path.endswith(("/query", "/explain_query", "/_debug/recall"))
-                and request.url.path.count("/") >= 4
-            ):
-                return error("Read-only API key", 403)
+            try:
+                grant.authorize(request)
+            except access.Forbidden as exc:
+                return error(exc, 403)
+            request.state.grant = grant
         if (
             request.method in ("POST", "PATCH")
             and request.headers.get("content-type", "application/json").split(";")[0].strip().lower()
@@ -147,6 +137,21 @@ def create_app(path=None, key=None):
         ):
             return error("Expected content type application/json", 415)
         return await call_next(request)
+
+    @app.exception_handler(access.Forbidden)
+    def denied(request, exc):
+        return error(exc, 403)
+
+    @app.exception_handler(RequestValidationError)
+    def invalid_params(request, exc):
+        return error("Invalid request parameters")
+
+    @app.exception_handler(ModelRateLimited)
+    def model_busy(request, exc):
+        response = error(exc, 429)
+        if exc.retry_after is not None:
+            response.headers["Retry-After"] = str(exc.retry_after)
+        return response
 
     @app.exception_handler(ValueError)
     def invalid(request, exc):
@@ -186,9 +191,14 @@ def create_app(path=None, key=None):
         return {"status": "ok"}
 
     @app.get("/v1/namespaces")
-    def namespaces(prefix: str = "", cursor: str = "", page_size: int = 100):
+    def namespaces(request: Request, prefix: str = "", cursor: str = "", page_size: int = 100):
         if not 1 <= page_size <= 1000:
             raise ValueError("page_size out of range")
+        scope = request.state.grant.prefix
+        if scope.startswith(prefix):
+            prefix = scope
+        elif not prefix.startswith(scope):
+            return {"namespaces": [], "next_cursor": None}
         last = base64.b64decode(cursor, altchars=b"-_", validate=True).decode()
         with store.transaction() as db:
             names = [
@@ -239,7 +249,7 @@ def create_app(path=None, key=None):
             ).fetchone()
             if not row:
                 raise Missing("Operation not found")
-            return Response(row[0], media_type="application/json")
+            return Response(operations.unpack(store, token, row[0]), media_type="application/json")
 
     @app.delete(V1)
     @app.delete(V2)
@@ -266,8 +276,8 @@ def create_app(path=None, key=None):
                 if type(body["read_only"]) is not bool:
                     raise ValueError("read_only must be boolean")
                 db.execute(
-                    "UPDATE namespaces SET read_only=?, updated=? WHERE name=?",
-                    (body["read_only"], now(), name),
+                    "UPDATE namespaces SET read_only=? WHERE name=?",
+                    (body["read_only"], name),
                 )
             if "pinning" in body:
                 readers.configure(db, name, body["pinning"])
@@ -322,7 +332,8 @@ def create_app(path=None, key=None):
             "server_total_ms": elapsed(start),
             "query_execution_ms": elapsed(ready),
             **model_stats,
-            "approx_namespace_size": size,
+            "approx_namespace_size": total,
+            "last_included_write_at": info.get("last_write_at") or info["updated"],
             "cache_hit_ratio": float(hit),
             "cache_temperature": "hot" if hit else "cold",
             "exhaustive_search_count": total,
@@ -346,41 +357,20 @@ def create_app(path=None, key=None):
         }
 
     @app.post(V1 + "/_debug/recall")
-    def recall(name: str, body=Depends(payload)):
-        info, rows = store.snapshot(name)
-        rank = body.get("rank_by")
-        num = body.get("num")
-        if num is None:
-            num = 1 if rank else 25
-        if type(num) is not int or not 1 <= num <= 100 or rank and num != 1:
-            raise ValueError("Invalid recall sample size")
-        if rank is None:
-            vectors = [row["vector"] for row in rows if row.get("vector")]
-            if not vectors:
-                raise ValueError("No vectors to sample")
-            searches = [["vector", "ANN", vec] for vec in random.choices(vectors, k=num)]
-        elif isinstance(rank, list) and len(rank) == 3 and rank[1] in ("ANN", "kNN"):
-            searches = [rank]
-        else:
-            raise ValueError("Expected a vector ranking")
-        total = 0
-        truth = []
-        for expr in searches:
-            spec = {
-                "rank_by": expr,
-                "filters": body.get("filters"),
-                "top_k": body.get("top_k", 10),
-                "include_attributes": [expr[0]],
-            }
-            hits = query(rows, spec, info["schema"], info["metric"])["rows"]
-            total += len(hits)
-            if body.get("include_ground_truth"):
-                truth.append({"query_vector": expr[2], "nearest_neighbors": hits})
-        # Both ANN and kNN evaluate the exhaustive distance on this engine.
-        result = {"avg_ann_count": total / num, "avg_exhaustive_count": total / num, "avg_recall": 1.0}
-        if truth:
-            result["ground_truth"] = truth
-        return result
+    def evaluate_recall(request: Request, tasks: BackgroundTasks, name: str, body=Depends(payload)):
+        if "respond-async" in request.headers.get("prefer", "").lower():
+            token = operations.schedule_recall(store, name, body)
+            tasks.add_task(operations.complete, store, token)
+            return JSONResponse(
+                {"token": token},
+                202,
+                headers={
+                    "Preference-Applied": "respond-async",
+                    "Location": f"/v1/namespaces/{name}/operations/{token}",
+                },
+            )
+        with store.transaction() as db:
+            return recall.evaluate(store, db, name, body)
 
     legacy.register(app, store, payload)
     return app

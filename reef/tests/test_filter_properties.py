@@ -49,8 +49,8 @@ def test_generated_scalar_array_and_boolean_filters():
             rhs = rng.choice(domain)
             result = value == rhs
         elif positive == "In":
-            rhs = rng.choices(domain, k=rng.randrange(5))
-            result = value in rhs
+            rhs = rng.choices(values, k=rng.randrange(5))
+            result = value in rhs if field == "score" else bool(set(value or []).intersection(rhs))
         elif positive == "Contains":
             rhs = rng.choice(values)
             result = rhs in (value or [])
@@ -125,13 +125,15 @@ def test_glob_recursive_and_escaped_patterns(pattern, value, expected):
         ["score", {}, 1],
         ["score", "Unrecognized", 1],
         ["score", "In", 1],
+        ["score", "In", ["1"]],
+        ["score", "AnyGt", 1],
         ["score", "Eq", {"bad": 1}],
         ["score", "Eq", [{"bad": 1}]],
         ["score", "Eq", float("nan")],
         ["score", "Eq", {"$ref_new": False}],
         ["score", "Eq", 1, {}],
         ["dates", "Eq", "2024-01-01"],
-        ["dates", "In", ["2024-01-01"]],
+        ["dates", "In", [["2024-01-01"]]],
         ["name", "Glob", "bad["],
         ["name", "Glob", "bad{"],
         ["name", "Glob", "bad}"],
@@ -149,6 +151,7 @@ def test_glob_recursive_and_escaped_patterns(pattern, value, expected):
             },
         ],
         ["name", "ContainsAnyToken", "hello", {"last_as_prefix": 1}],
+        ["name", "ContainsTokenSequence", "hello", {"last_as_prefix": True}],
     ],
 )
 def test_malformed_filters_fail_during_compilation(expr):
@@ -167,3 +170,37 @@ def test_excessively_nested_filters_raise_value_error():
         expr = ["Not", expr]
     with pytest.raises(ValueError):
         compile_filter(expr)
+
+
+def test_datetime_array_membership_normalizes_elements():
+    schema = {"dates": "[]datetime"}
+    operand = ["2024-06-01T04:30:00+02:00"]
+    actual = {"dates": ["2024-06-01T02:30:00Z", "2024-06-02"]}
+    assert compile_filter(["dates", "In", operand], schema)(actual)
+    assert not compile_filter(["dates", "NotIn", operand], schema)(actual)
+    assert compile_filter(["dates", "NotIn", operand], schema)({})
+    assert not compile_filter(["dates", "Eq", operand], schema)(actual)
+
+
+def test_phrase_filter_keeps_string_array_boundaries():
+    schema = {"text": {"type": "[]string", "full_text_search": True}}
+    phrase = compile_filter(["text", "ContainsTokenSequence", "lazy walrus"], schema)
+    all_tokens = compile_filter(["text", "ContainsAllTokens", "lazy walrus"], schema)
+    row = {"text": ["the lazy", "walrus swims"]}
+    assert not phrase(row)
+    assert all_tokens(row)
+    assert phrase({"text": ["a lazy walrus", "swims"]})
+
+
+def test_phrase_filter_supports_consecutive_custom_tokens():
+    schema = {
+        "text": {"type": "[]string", "full_text_search": {"tokenizer": "pre_tokenized_array"}},
+    }
+    phrase = compile_filter(["text", "ContainsTokenSequence", ["self-evident", "Truth"]], schema)
+    assert phrase({"text": ["a", "self-evident", "Truth"]})
+    assert not phrase({"text": ["a", "self-evident", "truth"]})
+
+
+def test_query_filter_cannot_reference_new_write_values():
+    with pytest.raises(ValueError, match=r"\$ref_new is only valid in a write condition"):
+        compile_filter(["Not", ["id", "Eq", {"$ref_new": "id"}]], allow_ref_new=False)

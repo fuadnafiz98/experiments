@@ -10,13 +10,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .layout import Codec, create_layout, load_keys, read_layout, shard
-from .schema import merge_schema
-from .writes import apply
+from .schema import is_vector_type, merge_schema, type_of
+from .writes import apply, logical_size
 
 DDL = """
 CREATE TABLE IF NOT EXISTS namespaces(
     name TEXT PRIMARY KEY, schema_json TEXT NOT NULL, metric TEXT,
-    created TEXT NOT NULL, updated TEXT NOT NULL, read_only INTEGER NOT NULL DEFAULT 0
+    created TEXT NOT NULL, updated TEXT NOT NULL, read_only INTEGER NOT NULL DEFAULT 0,
+    last_write_at TEXT
 );
 CREATE TABLE IF NOT EXISTS payloads(
     pid INTEGER PRIMARY KEY, body BLOB NOT NULL
@@ -105,6 +106,10 @@ def normalize_copy(body):
     return normalized
 
 
+def vector_columns(schema):
+    return {name for name, field in schema.items() if is_vector_type(type_of(field))}
+
+
 class Store:
     def __init__(self, path, *, clock=time.time):
         self.keys = load_keys()
@@ -122,6 +127,14 @@ class Store:
                 if "shard" not in {row[1] for row in db.execute("PRAGMA table_info(docs)")}:
                     db.execute("ALTER TABLE docs ADD COLUMN shard INTEGER NOT NULL DEFAULT 0")
                 db.execute("CREATE INDEX IF NOT EXISTS partitions ON docs(name,shard,key)")
+                if "last_write_at" not in {
+                    row[1] for row in db.execute("PRAGMA table_info(namespaces)")
+                }:
+                    db.execute("ALTER TABLE namespaces ADD COLUMN last_write_at TEXT")
+                    db.execute(
+                        """UPDATE namespaces SET last_write_at=updated
+                        WHERE EXISTS (SELECT 1 FROM docs WHERE name=namespaces.name)"""
+                    )
 
     @contextmanager
     def transaction(self, write=False):
@@ -178,6 +191,8 @@ class Store:
             allowed.update({"sharding", "encryption"})
         if len(keys) != 1 or body.keys() - keys - allowed:
             raise ValueError("Copy or branch must be a standalone operation")
+        if body.get("disable_backpressure", False) is not False:
+            raise ValueError("disable_backpressure requires unconditional upserts or deletes by ID")
         body = normalize_copy(body)
         operation = keys.pop()
         branching = operation == "branch_from_namespace"
@@ -190,6 +205,7 @@ class Store:
         if source == name or db.execute("SELECT 1 FROM docs WHERE name=?", (name,)).fetchone():
             raise ValueError("Destination namespace must be empty")
         origin = read_layout(db, source)
+        Codec(origin, self.keys)
         defaults = read_layout(db, name, origin)
         if branching and defaults[1] is not None and defaults[1] != origin[1]:
             raise ValueError("Branch destination encryption must match its source")
@@ -198,26 +214,34 @@ class Store:
 
         db.execute("DELETE FROM namespaces WHERE name=?", (name,))
         stamp = now()
+        has_documents = db.execute("SELECT 1 FROM docs WHERE name=? LIMIT 1", (source,)).fetchone()
         db.execute(
-            "INSERT INTO namespaces VALUES(?,?,?,?,?,?)",
-            (name, json.dumps(info["schema"]), info["metric"], stamp, stamp, info["read_only"]),
+            """INSERT INTO namespaces(name,schema_json,metric,created,updated,read_only,last_write_at)
+            VALUES(?,?,?,?,?,?,?)""",
+            (
+                name,
+                json.dumps(info["schema"]),
+                info["metric"],
+                stamp,
+                stamp,
+                info["read_only"],
+                stamp if has_documents else None,
+            ),
         )
         destination = create_layout(db, name, body, self.keys, defaults)
-        if origin[1:] != destination[1:]:
-            codec = Codec(destination, self.keys)
-            count = 0
-            for row in self.documents(db, source):
-                self.insert(db, name, codec, row["id"], encode(row))
-                count += 1
-        else:
-            Codec(origin, self.keys)
-            db.create_function("reef_shard", 2, shard, deterministic=True)
-            count = db.execute(
-                """INSERT INTO docs(name,key,pid,shard)
-                SELECT ?,key,pid,reef_shard(key,?) FROM docs WHERE name=?""",
-                (name, destination[0], source),
-            ).rowcount
         if branching:
+            if origin[0] == destination[0]:
+                db.execute(
+                    "INSERT INTO docs(name,key,pid,shard) SELECT ?,key,pid,shard FROM docs WHERE name=?",
+                    (name, source),
+                )
+            else:
+                db.create_function("reef_shard", 2, shard, deterministic=True)
+                db.execute(
+                    """INSERT INTO docs(name,key,pid,shard)
+                    SELECT ?,key,pid,reef_shard(key,?) FROM docs WHERE name=?""",
+                    (name, destination[0], source),
+                )
             db.execute(
                 """INSERT INTO branches VALUES(?,?,1+coalesce(
                 (SELECT depth FROM branches WHERE name=?),0))""",
@@ -229,14 +253,22 @@ class Store:
                 "rows_affected": 0,
                 "billing": {"billable_logical_bytes_written": 0},
             }
+        codec = Codec(destination, self.keys)
+        count = size = 0
+        for row in self.documents(db, source):
+            self.insert(db, name, codec, row["id"], encode(row))
+            count += 1
+            size += logical_size(row, info["schema"], discounted=True)
         return {
             "status": "OK",
             "message": "namespace cloned successfully",
             "rows_affected": count,
-            "billing": {"billable_logical_bytes_written": 0},
+            "billing": {"billable_logical_bytes_written": size},
         }
 
     def write(self, db, name, body):
+        if not isinstance(body, dict):
+            raise ValueError("Expected a JSON object")
         if not body or body.keys() - WRITE_FIELDS:
             raise ValueError(
                 f"Empty request or unsupported write fields: {sorted(body.keys() - WRITE_FIELDS)}"
@@ -244,6 +276,8 @@ class Store:
         create = body.get("create_namespace")
         if "create_namespace" in body and type(create) is not bool:
             raise ValueError("create_namespace must be boolean")
+        if "disable_backpressure" in body and type(body["disable_backpressure"]) is not bool:
+            raise ValueError("disable_backpressure must be a boolean")
         info = self.info(db, name, optional=create is not False)
         if info and info["read_only"]:
             raise ValueError("💔 Writes not permitted. This namespace is read-only.")
@@ -272,6 +306,9 @@ class Store:
         ):
             raise ValueError("Invalid or changed distance_metric")
         schema = merge_schema(old, body.get("schema", {}), metric)
+        existing_vectors = vector_columns(old)
+        if info and vector_columns(schema) != existing_vectors:
+            raise ValueError("Vector attributes must be configured at namespace creation")
         if not metric and any(field.get("embed") for field in schema.values()):
             metric = "cosine_distance"
         dropped = old.keys() - schema.keys()
@@ -287,7 +324,9 @@ class Store:
                         row.pop(field, None)
                     changed[key] = row
         upserts, deletes, result = apply(rows, body, schema, metric)
-        if not info and not upserts:
+        if info and vector_columns(schema) != existing_vectors:
+            raise ValueError("Vector attributes must be configured at namespace creation")
+        if not info and not result.get("rows_upserted"):
             if create and "id" not in schema:
                 raise ValueError("Empty namespace requires an id type")
             if not create:
@@ -298,13 +337,16 @@ class Store:
         ):
             raise ValueError("Vector writes require distance_metric")
 
-        stamp = now()
-        db.execute(
-            """INSERT INTO namespaces(name,schema_json,metric,created,updated)
-                      VALUES(?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET
-                      schema_json=excluded.schema_json,metric=excluded.metric,updated=excluded.updated""",
-            (name, json.dumps(schema), metric, stamp, stamp),
-        )
+        data_changed = bool(upserts or deletes)
+        if not info or data_changed or schema != old or metric != previous:
+            stamp = now()
+            db.execute(
+                """INSERT INTO namespaces(name,schema_json,metric,created,updated,last_write_at)
+                VALUES(?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET
+                    schema_json=excluded.schema_json,metric=excluded.metric,updated=excluded.updated,
+                    last_write_at=coalesce(excluded.last_write_at,namespaces.last_write_at)""",
+                (name, json.dumps(schema), metric, stamp, stamp, stamp if data_changed else None),
+            )
         layout = read_layout(db, name) if info else create_layout(db, name, body, self.keys)
         codec = Codec(layout, self.keys)
         changed.update((r["id"], r) for r in upserts)
@@ -313,15 +355,11 @@ class Store:
         db.executemany(
             "DELETE FROM docs WHERE name=? AND key=?", ((name, str(key)) for key in [*changed, *deletes])
         )
-        size = 0
         for key, row in changed.items():
-            payload = encode(row)
-            size += len(payload)
-            self.insert(db, name, codec, key, payload)
+            self.insert(db, name, codec, key, encode(row))
         if self.byte_limit:
             db.execute(
                 "INSERT OR REPLACE INTO write_windows VALUES(?,?,?)",
                 (name, started, used + len(encode(body))),
             )
-        result["billing"] = {"billable_logical_bytes_written": size}
         return result

@@ -3,95 +3,13 @@
 import base64
 import math
 import re
-import unicodedata
 from collections import Counter
 from datetime import UTC, datetime
-from functools import lru_cache
 
 import numpy as np
 
-_WORDS = re.compile(r"[^\W_]+(?:['’][^\W_]+)*", re.UNICODE)
-
-
-_STOPWORD_LANGUAGES = {
-    "danish": "da",
-    "dutch": "nl",
-    "english": "en",
-    "finnish": "fi",
-    "french": "fr",
-    "german": "de",
-    "hungarian": "hu",
-    "italian": "it",
-    "norwegian": "no",
-    "portuguese": "pt",
-    "russian": "ru",
-    "spanish": "es",
-    "swedish": "sv",
-}
-
-
-@lru_cache(maxsize=32)
-def _stopwords(language):
-    if language not in _STOPWORD_LANGUAGES:
-        raise ValueError(f"unsupported stopword language: {language}")
-    import stopwordsiso
-
-    return stopwordsiso.stopwords(_STOPWORD_LANGUAGES[language])
-
-
-def _stemmer(language):
-    import snowballstemmer
-
-    if language not in snowballstemmer.algorithms():
-        raise ValueError(f"unsupported stemming language: {language}")
-    # Snowball stemmers maintain mutable state while processing a token.
-    return snowballstemmer.stemmer(language)
-
-
-def tokenize(value, config=None):
-    """Analyze strings or string arrays with an attribute's full-text configuration."""
-    config = config if isinstance(config, dict) else {}
-    tokenizer = config.get("tokenizer", "word_v4")
-    if tokenizer not in {
-        "word_v0",
-        "word_v1",
-        "word_v2",
-        "word_v3",
-        "word_v4",
-        "whitespace",
-        "pre_tokenized_array",
-    }:
-        raise ValueError(f"unsupported tokenizer: {tokenizer}")
-    if value is None:
-        return []
-    parts = value if isinstance(value, (tuple, list)) else [value]
-    if not all(isinstance(part, str) for part in parts):
-        raise ValueError("text must be a string or an array of strings")
-    if tokenizer == "pre_tokenized_array":
-        if isinstance(value, str):
-            raise ValueError("pre-tokenized text requires an array of strings")
-        return list(parts)
-    language = config.get("language", "english")
-    stopwords = _stopwords(language) if config.get("remove_stopwords") else set()
-    stemmer = _stemmer(language) if config.get("stemming") else None
-    components = []
-    for part in parts:
-        if not config.get("case_sensitive"):
-            part = part.lower()
-        words = part.split() if tokenizer == "whitespace" else _WORDS.findall(part)
-        if stopwords:
-            words = [word for word in words if word not in stopwords]
-        if stemmer is not None:
-            words = stemmer.stemWords(words)
-        if config.get("ascii_folding"):
-            words = [
-                "".join(c for c in unicodedata.normalize("NFKD", word) if not unicodedata.combining(c))
-                for word in words
-            ]
-        components.extend(
-            word for word in words if len(word.encode()) <= config.get("max_token_length", 39)
-        )
-    return components
+from .text import tokenize as tokenize
+from .text import tokenize_query
 
 
 def _number(value):
@@ -122,8 +40,7 @@ def _bm25(rows, corpus, field, query, schema, options=None):
         or type(options.get("last_as_prefix", False)) is not bool
     ):
         raise ValueError("invalid BM25 options")
-    tokens = tokenize(query, config)
-    prefix = tokens.pop() if tokens and options.get("last_as_prefix") else None
+    tokens, prefix = tokenize_query(query, config, last_as_prefix=options.get("last_as_prefix", False))
     query_terms = Counter(tokens)
     opts = config if isinstance(config, dict) else {}
     k1 = _number(opts.get("k1", 1.2))
@@ -204,8 +121,7 @@ def _dense(rows, field, query, metric, schema):
     if isinstance(query, str):
         try:
             decoded = base64.b64decode(query, validate=True)
-            signed_bytes = dim and vector_type.endswith("i8") and len(decoded) == int(dim.group(2))
-            query = np.frombuffer(decoded, dtype="i1" if signed_bytes else "<f4")
+            query = np.frombuffer(decoded, dtype="<f4")
         except ValueError as exc:
             raise ValueError("invalid base64 float32 query vector") from exc
     elif isinstance(query, (list, tuple)):

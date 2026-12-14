@@ -25,6 +25,32 @@ _SETTINGS = {
     "embed",
 }
 _FTS_BOOLS = {"case_sensitive", "stemming", "remove_stopwords", "ascii_folding"}
+_CJK_TOKENIZERS = {"smartcn", "kuromoji", "nori"}
+_TOKENIZERS = (
+    {f"word_v{version}" for version in range(5)}
+    | _CJK_TOKENIZERS
+    | {"whitespace", "pre_tokenized_array"}
+)
+_LANGUAGES_WITHOUT_STOPWORDS = {"arabic", "greek", "romanian", "tamil", "turkish"}
+_LANGUAGES = _LANGUAGES_WITHOUT_STOPWORDS | {
+    "danish",
+    "dutch",
+    "english",
+    "finnish",
+    "french",
+    "german",
+    "hungarian",
+    "italian",
+    "norwegian",
+    "portuguese",
+    "russian",
+    "spanish",
+    "swedish",
+}
+_ATTRIBUTE_LIMIT = 8 * 1024 * 1024
+_DOCUMENT_LIMIT = 64 * 1024 * 1024
+_VECTOR_WIDTHS = {"f32": 4, "f16": 2, "i8": 1}
+_SCALAR_WIDTHS = {"int": 8, "uint": 8, "float": 8, "datetime": 8, "uuid": 16, "bool": 1}
 
 
 def type_of(entry):
@@ -64,49 +90,97 @@ def _finite(value):
     return value
 
 
-def _full_text(settings):
+def _full_text(settings, kind):
     if type(settings) is bool:
         return
     if not isinstance(settings, dict):
         raise ValueError("full_text_search must be a boolean or object")
+    tokenizer = settings.get("tokenizer", "word_v4")
+    if not isinstance(tokenizer, str) or tokenizer not in _TOKENIZERS:
+        raise ValueError("Invalid full_text_search tokenizer")
+    language = settings.get("language", "english")
+    language_free = tokenizer in _CJK_TOKENIZERS or tokenizer == "pre_tokenized_array"
     for key, value in settings.items():
         if key in _FTS_BOOLS and type(value) is bool:
             continue
-        if key in {"tokenizer", "language"} and isinstance(value, str) and value:
+        if key == "tokenizer":
             continue
-        if key == "max_token_length" and type(value) is int and 1 <= value <= 254:
+        if key == "language" and (
+            (language_free and value is None) or (isinstance(value, str) and value in _LANGUAGES)
+        ):
+            continue
+        if key == "max_token_length" and (
+            (tokenizer == "pre_tokenized_array" and value is None)
+            or (type(value) is int and 1 <= value <= 254)
+        ):
             continue
         if key in {"k1", "k3"} and _finite(value) > 0:
             continue
         if key == "b" and 0 <= _finite(value) <= 1:
             continue
         raise ValueError(f"Invalid full_text_search setting: {key}")
+    if language_free and settings.get("language") is not None:
+        raise ValueError(f"{tokenizer} does not accept a language")
+    if tokenizer in _CJK_TOKENIZERS and any(settings.get(key) for key in _FTS_BOOLS):
+        raise ValueError(f"{tokenizer} uses its own normalization settings")
+    if tokenizer == "pre_tokenized_array" and (
+        kind != "[]string" or settings.get("case_sensitive") is False
+    ):
+        raise ValueError("pre_tokenized_array requires []string and case sensitivity")
+    if (tokenizer in {"whitespace", "pre_tokenized_array"} or settings.get("case_sensitive")) and (
+        settings.get("stemming") or settings.get("remove_stopwords")
+    ):
+        raise ValueError("Stemming and stopword removal require a case-insensitive word tokenizer")
+    if settings.get("remove_stopwords") and language in _LANGUAGES_WITHOUT_STOPWORDS:
+        raise ValueError(f"Stopword removal is unavailable for {language}")
 
 
-def _embedding_config(name, value, prior):
+def _embedding_config(name, value, schema, prior_entry, previous):
     if isinstance(value, str):
         value = {"model": value}
-    if not isinstance(value, dict) or set(value) - {"model", "dims", "attribute"}:
+    if not isinstance(value, dict) or set(value) - {"model", "dims", "dtype", "attribute"}:
         raise ValueError(f"Invalid embedding configuration for {name}")
     model = value.get("model")
     if not isinstance(model, str) or not model:
         raise ValueError("An embedding model name is required")
-    if model == "local/hash-v1":
-        default_dims = 512
-    else:
-        from .models import model_dims
 
-        default_dims = model_dims(model)
-    dims = value.get("dims", default_dims)
-    if type(dims) is not int or not 8 <= dims <= 4096:
-        raise ValueError("Embedding dimensions must be an integer between 8 and 4096")
-    if model != "local/hash-v1" and dims != default_dims:
-        raise ValueError(f"Model {model} requires {default_dims} dimensions")
-    attribute = value.get("attribute", f"$embed_{name}")
+    prior = prior_entry.get("embed")
+    if prior is not None and (not isinstance(prior, dict) or prior.get("model") != model):
+        raise ValueError("Cannot change an existing embedding configuration")
+    default_attribute = f"embed_{name}"
+    if prior and isinstance(prior, dict):
+        default_attribute = prior.get("attribute", default_attribute)
+    if name in previous and prior is None and "attribute" not in value:
+        raise ValueError("Embedding an existing field requires a target attribute")
+    attribute = value.get("attribute", default_attribute)
     _attribute_name(attribute, reserved=attribute == f"$embed_{name}")
     if attribute in {"id", name}:
         raise ValueError("Embedding requires a separate target vector attribute")
+    target_kind = type_of(schema.get(attribute))
+    target = _DENSE.fullmatch(target_kind) if target_kind is not None else None
+    if target_kind is None and ("attribute" in value or prior is not None):
+        raise ValueError(f"Embedding target {attribute} must be an existing vector attribute")
+    if target_kind is not None and (not target or target["multi"]):
+        raise ValueError(f"Embedding target {attribute} must be a dense vector attribute")
+
+    from .models import model_dims, model_dtype, validate_model_shape
+
+    dims = value.get("dims")
+    dtype = value.get("dtype")
+    if "dims" not in value:
+        dims = int(target["dims"]) if target else model_dims(model)
+    if "dtype" not in value:
+        dtype = target["dtype"] if target else model_dtype(model)
+    if type(dims) is not int or not 1 <= dims <= 10752:
+        raise ValueError("Invalid embedding dimensions")
+    if not isinstance(dtype, str) or dtype not in _VECTOR_WIDTHS:
+        raise ValueError("Invalid embedding dtype")
+    validate_model_shape(model, dims, dtype)
+    if target and target_kind != f"[{dims}]{dtype}":
+        raise ValueError(f"Embedding target {attribute} must have type [{dims}]{dtype}")
     config = {"model": model, "dims": dims, "attribute": attribute}
+    if dtype != "f32":
+        config["dtype"] = dtype
     if prior is not None and config != prior:
         raise ValueError("Cannot change an existing embedding configuration")
     return config
@@ -124,10 +198,24 @@ def _embedding_targets(schema):
             name = embed["attribute"]
             if name in targets:
                 raise ValueError(f"More than one embedding uses target {name}")
-            targets[name] = f"[{embed['dims']}]f32"
+            targets[name] = f"[{embed['dims']}]{embed.get('dtype', 'f32')}"
     if count > 4:
         raise ValueError("A namespace can have at most 4 embedded attributes")
     return targets
+
+
+def _default_embeddings(schema):
+    for name, entry in schema.items():
+        embed = entry.get("embed") if isinstance(entry, dict) else None
+        if isinstance(embed, dict) and embed.get("attribute") == f"embed_{name}":
+            alias = f"$embed_{name}"
+            if _size(alias) <= 128:
+                yield alias, embed["attribute"]
+
+
+def embedding_aliases(schema):
+    """Return SDK aliases for default embedded vector attributes."""
+    return {alias: target for alias, target in _default_embeddings(schema) if alias not in schema}
 
 
 def merge_schema(schema, updates, metric):
@@ -135,11 +223,15 @@ def merge_schema(schema, updates, metric):
     if not isinstance(updates, dict):
         raise ValueError("schema must be an object")
     result = deepcopy(schema)
-    reserved_targets = set(result) | {
-        f"$embed_{name}"
-        for name, update in updates.items()
-        if isinstance(update, dict) and update.get("embed") is not None
-    }
+    reserved_targets = (
+        set(result)
+        | set(embedding_aliases(result))
+        | {
+            f"$embed_{name}"
+            for name, update in updates.items()
+            if isinstance(update, dict) and update.get("embed") is not None
+        }
+    )
     for name, update in updates.items():
         _attribute_name(name, reserved=name in reserved_targets)
         if isinstance(update, str):
@@ -170,22 +262,21 @@ def merge_schema(schema, updates, metric):
         for key in ("filterable", "regex", "glob", "fuzzy"):
             if key in spec and type(spec[key]) is not bool:
                 raise ValueError(f"{key} must be a boolean")
-        if any(spec.get(key) for key in ("regex", "glob", "fuzzy")) and kind not in {
+        if spec.get("regex") and kind != "string":
+            raise ValueError("Regex requires a string field")
+        if any(spec.get(key) for key in ("glob", "fuzzy")) and kind not in {
             "string",
             "[]string",
         }:
             raise ValueError("Text filters require string or []string")
         if "full_text_search" in spec:
-            _full_text(spec["full_text_search"])
+            _full_text(spec["full_text_search"], kind)
             if spec["full_text_search"] is not False and kind not in {"string", "[]string"}:
                 raise ValueError("Full-text search requires string or []string")
         if spec.get("embed") is not None and kind != "string":
             raise ValueError("Native embedding requires a string field")
-        if "embed" in update:
-            if update["embed"] is None:
-                spec.pop("embed", None)
-            elif update["embed"] != prior.get("embed"):
-                spec["embed"] = _embedding_config(name, update["embed"], prior.get("embed"))
+        if "embed" in update and update["embed"] is None:
+            spec.pop("embed", None)
         if "sparse_knn" in spec:
             if kind != "{}f16" or spec["sparse_knn"] != {"distance_metric": "dot_product"}:
                 raise ValueError("sparse_knn requires {}f16 and distance_metric=dot_product")
@@ -234,11 +325,23 @@ def merge_schema(schema, updates, metric):
             result[name] = spec
         else:
             result[name] = {key: value for key, value in spec.items() if key != "filterable"}
+    for name, entry in result.items():
+        embed = entry.get("embed") if isinstance(entry, dict) else None
+        prior = schema.get(name, {})
+        if embed is not None and embed != (prior.get("embed") if isinstance(prior, dict) else None):
+            entry["embed"] = _embedding_config(
+                name, embed, result, prior if isinstance(prior, dict) else {}, schema
+            )
     targets = _embedding_targets(result)
     for name, kind in targets.items():
         if name in result and type_of(result[name]) != kind:
             raise ValueError(f"Embedding target {name} must have type {kind}")
         result.setdefault(name, {"type": kind, "ann": True, "filterable": False})
+    for alias, target in list(_default_embeddings(result)):
+        if alias not in schema and alias in result:
+            if result[alias] != result[target]:
+                raise ValueError(f"{alias} must match embedding target {target}")
+            del result[alias]
     for name in set(result) - set(schema):
         if name.startswith("$embed_") and name not in targets:
             raise ValueError(f"Invalid reserved attribute name: {name}")
@@ -289,7 +392,7 @@ def _dense_vector(value, dims, dtype):
 
 def _scalar(value, kind, filterable):
     if kind == "string" and isinstance(value, str):
-        if _size(value) <= (4096 if filterable else 8 * 1024 * 1024):
+        if _size(value) <= (4096 if filterable else _ATTRIBUTE_LIMIT):
             return value
         raise ValueError("String exceeds attribute size limit")
     if kind == "bool" and type(value) is bool:
@@ -309,12 +412,11 @@ def _scalar(value, kind, filterable):
                 parsed = parsed.astimezone(UTC)
         except OverflowError as exc:
             raise ValueError("Datetime is outside the supported range") from exc
-        fraction = re.search(r"[T ]\d{2}:\d{2}:\d{2}[.,](\d+)", value)
-        digits = fraction[1][:9].ljust(9, "0") if fraction else f"{parsed.microsecond:06}000"
+        digits = f"{parsed.microsecond // 1000:03}000000"
         return parsed.replace(tzinfo=None).isoformat(timespec="seconds") + "." + digits + "Z"
     if kind == "bytes" and isinstance(value, str):
         data = _decode(value)
-        if len(data) <= 8 * 1024 * 1024:
+        if len(data) <= _ATTRIBUTE_LIMIT:
             return base64.b64encode(data).decode("ascii")
         raise ValueError("Bytes exceed attribute size limit")
     raise ValueError(f"Expected {kind} value")
@@ -383,6 +485,27 @@ def _normalize_value(value, entry):
     return _scalar(value, kind, filterable)
 
 
+def value_size(value, kind):
+    """Return the logical byte size of a normalized attribute value."""
+    if value is None or kind is None:
+        return 0
+    if kind == "string":
+        return _size(value)
+    if kind == "bytes":
+        return len(value) // 4 * 3 - value.endswith("=") - value.endswith("==")
+    if kind in _SCALAR_WIDTHS:
+        return _SCALAR_WIDTHS[kind]
+    if kind == "{}f16":
+        return sum(_size(key) + 2 for key in value)
+    dense = _DENSE.fullmatch(kind)
+    if dense:
+        width = int(dense["dims"]) * _VECTOR_WIDTHS[dense["dtype"]]
+        return width * len(value) if dense["multi"] else width
+    if kind.startswith("[]"):
+        return sum(value_size(item, kind[2:]) for item in value)
+    raise ValueError(f"Unknown attribute type: {kind}")
+
+
 def validate_row(row, schema, metric):
     """Validate a whole row and commit inferred types only after success."""
     if not isinstance(row, dict) or "id" not in row:
@@ -407,6 +530,7 @@ def validate_row(row, schema, metric):
         if kind is not None:
             updates[name] = kind
     candidate = merge_schema(schema, updates, metric) if updates else schema
+    total = _size("id") + value_size(normalized["id"], type_of(candidate.get("id")))
     for name, value in row.items():
         if name == "id":
             continue
@@ -414,7 +538,14 @@ def validate_row(row, schema, metric):
             normalized[name] = value
         else:
             try:
-                normalized[name] = _normalize_value(value, candidate[name])
+                value = _normalize_value(value, candidate[name])
+                size = value_size(value, type_of(candidate[name]))
+                if size > _ATTRIBUTE_LIMIT:
+                    raise ValueError("Attribute value exceeds 8 MiB")
+                total += _size(name) + size
+                if total > _DOCUMENT_LIMIT:
+                    raise ValueError("Document exceeds 64 MiB")
+                normalized[name] = value
             except ValueError as exc:
                 raise ValueError(f"Invalid value for {name}: {exc}") from exc
     schema.update(candidate)
@@ -444,7 +575,12 @@ def public_schema(schema, metric, *, metadata=False):
             spec.pop("filterable", None)
         fts = spec.pop("full_text_search", False)
         if fts is not False and fts is not None:
-            spec["full_text_search"] = {**_FTS_DEFAULTS, **(fts if isinstance(fts, dict) else {})}
+            config = {**_FTS_DEFAULTS, **(fts if isinstance(fts, dict) else {})}
+            if config["tokenizer"] in _CJK_TOKENIZERS:
+                config["language"] = None
+            elif config["tokenizer"] == "pre_tokenized_array":
+                config.update(language=None, case_sensitive=True, max_token_length=None)
+            spec["full_text_search"] = config
         if not metadata:
             spec.pop("sparse_knn", None)
             spec.setdefault("filterable", None)
@@ -453,4 +589,6 @@ def public_schema(schema, metric, *, metadata=False):
         if metadata and ann:
             spec["ann"] = {"distance_metric": metric, **(ann if isinstance(ann, dict) else {})}
         result[name] = spec
+    for alias, target in embedding_aliases(schema).items():
+        result[alias] = result[target].copy()
     return result

@@ -7,6 +7,7 @@ from threading import Lock
 from .layout import read_layout
 from .models import search
 from .query import query
+from .schema import embedding_aliases
 
 
 def configure(db, name, pin):
@@ -35,6 +36,8 @@ def scan(store, db, name):
 def partitioned(store, db, info, body):
     """Bound peak memory for unpinned dense searches to one shard plus top-k."""
     expr = body.get("rank_by")
+    if embedding_aliases(info["schema"]):
+        return None
     if (
         not isinstance(expr, list)
         or len(expr) != 3
