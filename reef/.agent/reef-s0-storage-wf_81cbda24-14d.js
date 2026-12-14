@@ -1,0 +1,23 @@
+export const meta = {
+  name: 'reef-s0-storage',
+  description: 'Fix four confirmed storage/async review findings',
+  phases: [{ title: 'Fix', model: 'opus' }],
+}
+const ROOT = '/home/user/experiments/reef'
+const S = '/tmp/claude-0/s/917863154995/scratchpad'
+const COMMON = `You are fixing CONFIRMED (independently reproduced) review findings in Reef, a self-hosted turbopuffer-compatible search engine (Python 3.12, FastAPI, SQLite) at ${ROOT}. Use ${ROOT}/.venv/bin/python and ${ROOT}/.venv/bin/ruff. Each finding file contains description, repro, verifier evidence and fix notes: read it first.
+TIME BUDGET: about 8 minutes. Be direct: smallest correct fix plus a regression test per finding (each test < 2 s, deterministic, no real sleeps longer than 0.2 s; use monkeypatching/injected failures rather than waiting on real timeouts).
+RULES: another agent is editing other files in this directory right now: edit ONLY the files named in your task; tmp_path DBs only; no fixed ports. No git state changes, no new dependencies, repo style (terse, almost no comments), never delete or weaken an existing assertion.
+MUST PASS before you finish: ruff check . ; ruff format --check . ; python -m pytest -q (676 passed before; a failure in a file you did not touch may be the other agent mid-edit: rerun once, then report) ; python -m scripts.compat /home/user/tools/blowfish/x (121/121, 7/7, 4/4, 7/7).
+If you cannot finish a finding safely in the time, revert your partial edits for it and say so. FINAL REPORT: what changed and why, commands with real counts, judgement calls, anything not done.`
+const TASKS = [
+  { key: 'operations', prompt: `Findings: ${S}/m_ops.md. You may edit ONLY reef/operations.py and reef/api.py, and create tests/test_operation_fixes.py.
+(1) An async copy/recall whose background completion hits sqlite3.OperationalError (busy write lock) is stranded in 'running' until process restart. Make the background completion robust: retry operations.complete with a short bounded backoff on sqlite3.OperationalError (inject the sleep function so the test does not wait), and if it still fails leave the pending row intact so startup recovery still finishes it, without an unhandled exception escaping the background task. Test: complete() fails with OperationalError the first N times (monkeypatched transaction) and the operation still finishes.
+(2) Finished async operation results (which can contain document ids and vectors) stay pollable and on disk after the namespace is deleted. In the namespace delete transaction also remove that namespace's operations rows (finished and pending: a pending copy INTO a deleted destination should be cancelled; think through and state what happens to a pending operation whose namespace is deleted and then recreated), and run the one-hour expiry cleanup somewhere it actually executes without needing new submissions (e.g. on poll). Test: finish a recall with include_ground_truth, delete the namespace, poll -> 404 and no row left.` },
+  { key: 'readers', prompt: `Findings: ${S}/m_readers.md. You may edit ONLY reef/readers.py, and create tests/test_reader_fixes.py.
+(1) Readers.submit holds the single process-wide lock across the full cold scan of a pinned namespace, stalling queries on every other namespace (the unpinned path also takes the lock via release()). Do not scan under the global lock: use the lock only to look up / install the pool entry; make concurrent misses for the same namespace+generation share one load or at least stay correct; the unpinned path must not block on another namespace's load. Test: with store.scan monkeypatched to block on an Event for pinned namespace A, a query on unpinned namespace B (and on a different pinned namespace C that is already warm) completes while A's load is blocked.
+(2) An in-flight pinned query whose SQLite snapshot predates a DELETE/unpin can re-install the snapshot after release(), leaking rows and a worker thread forever. Make stale installs impossible (e.g. a per-name epoch bumped by release(); refuse to install a pool whose load started before the latest release, serving that one request without caching). Test it deterministically by driving submit() with a stale db snapshot after release().
+Keep generation checking, hit/miss reporting and shutdown behaviour exactly as today; existing pinning tests must pass unchanged.` },
+]
+const out = await parallel(TASKS.map(t => () => agent(`${COMMON}\n\nTASK: ${t.prompt}`, { label: `fix:${t.key}`, phase: 'Fix', model: 'opus', effort: 'medium' }).then(r => ({ key: t.key, report: r }))))
+return out

@@ -1,7 +1,10 @@
 """Durable asynchronous copies and recall evaluations. Completion and publication share a transaction."""
 
 import json
+import logging
 import secrets
+import sqlite3
+import time
 
 from . import recall
 from .layout import Codec, KeyUnavailable, read_layout
@@ -30,9 +33,7 @@ def schedule_recall(store, name, body):
 def _schedule(store, name, body, kind):
     token = secrets.token_urlsafe(24)
     with store.transaction(write=True) as db:
-        db.execute(
-            "DELETE FROM operations WHERE created<unixepoch()-3600 AND token NOT IN (SELECT token FROM pending)"
-        )
+        expire(db)
         if kind == "recall":
             store.info(db, name)
             layout = read_layout(db, name)
@@ -46,6 +47,25 @@ def _schedule(store, name, body, kind):
         db.execute("INSERT INTO operations VALUES(?,?,?,unixepoch())", (token, name, state))
         db.execute("INSERT INTO pending VALUES(?,?)", (token, encode(body)))
     return token
+
+
+def expire(db):
+    db.execute(
+        "DELETE FROM operations WHERE created<unixepoch()-3600 AND token NOT IN (SELECT token FROM pending)"
+    )
+
+
+def cleanup(store):
+    try:
+        with store.transaction(write=True) as db:
+            expire(db)
+    except sqlite3.OperationalError:
+        pass
+
+
+def forget(db, name):
+    db.execute("DELETE FROM pending WHERE token IN (SELECT token FROM operations WHERE name=?)", (name,))
+    db.execute("DELETE FROM operations WHERE name=?", (name,))
 
 
 def unpack(store, token, raw):
@@ -130,6 +150,30 @@ def complete(store, token):
         state.pop("progress", None)
         state.update(status="finished", finish_time=now())
         _finish(db, token, encode(state))
+
+
+def run(store, token, sleep=time.sleep, delays=(0.5, 1, 2, 4)):
+    for delay in (*delays, None):
+        try:
+            return complete(store, token)
+        except sqlite3.OperationalError:
+            if delay is None:
+                logging.getLogger("reef").exception("Operation %s left pending for recovery", token)
+                return
+            sleep(delay)
+        except Exception as exc:
+            logging.getLogger("reef").exception("Operation %s failed", token)
+            state = {"status": "finished", "finish_time": now()}
+            state["result"] = {
+                "error": {"status_code": 500, "detail": {"error": str(exc), "status": "error"}}
+            }
+            try:
+                with store.transaction(write=True) as db:
+                    if db.execute("SELECT 1 FROM pending WHERE token=?", (token,)).fetchone():
+                        _finish(db, token, encode(state))
+            except sqlite3.OperationalError:
+                pass
+            return
 
 
 def recover(store):
