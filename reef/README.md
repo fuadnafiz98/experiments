@@ -1,5 +1,7 @@
 # Reef
 
+[Engineering handoff and next steps](HANDOFF.md)
+
 Reef is a self-hosted search service that accepts turbopuffer HTTP requests. It works with the official Python SDK and stores documents, vectors and metadata on your own machine. No hosted account is needed.
 
 | Choose | How it searches | Where it stores data |
