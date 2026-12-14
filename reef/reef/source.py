@@ -1,6 +1,10 @@
 """Row sources: the documents each query part is evaluated over."""
 
+import json
 from functools import cached_property
+
+from . import index
+from .layout import Codec, read_layout
 
 
 class ListSource:
@@ -30,3 +34,66 @@ class ListSource:
     @property
     def examined(self):
         return len(self.rows)
+
+
+class IndexedSource:
+    """Vector queries planned from the persistent index; everything else from a full scan."""
+
+    def __init__(self, store, db, info):
+        self.store, self.db, self.info = store, db, info
+        self.name = info["name"]
+        self.codec = Codec(read_layout(db, self.name), store.keys)
+        self.indexed = index.indexed(db, info)
+        self.examined = self.size = self.vectors = 0
+        self.fetched = {}
+        self.scanned = None
+
+    def fetch(self, keys):
+        """Documents by stored key, with point lookups."""
+        for key in keys:
+            if key not in self.fetched:
+                found = self.db.execute(
+                    "SELECT body FROM docs JOIN payloads USING(pid) WHERE name=? AND key=?",
+                    (self.name, key),
+                ).fetchone()
+                row = None
+                if found:
+                    data = self.codec.open(key, found[0])
+                    row = json.loads(data)
+                    self.examined += 1
+                    self.size += len(data)
+                self.fetched[key] = row
+        return {key: self.fetched[key] for key in keys if self.fetched[key] is not None}
+
+    def select(self, part, schema, metric):
+        if self.indexed:
+            try:
+                rows = index.select(self, part, schema, self.info["metric"])
+                return rows, rows
+            except Exception:
+                pass
+        return self.all(), self.all()
+
+    def lookup(self, ids):
+        if self.scanned is not None:
+            by_id = {row["id"]: row for row in self.scanned}
+            return {key: by_id[key] for key in ids if key in by_id}
+        rows = self.fetch([str(key) for key in ids])
+        return {key: rows[str(key)] for key in ids if rows.get(str(key), {}).get("id") == key}
+
+    def all(self):
+        if self.scanned is None:
+            self.scanned = []
+            for row, length in self.store.scan(self.db, self.name):
+                self.scanned.append(row)
+                self.examined += 1
+                self.size += length
+        return self.scanned
+
+    @property
+    def count(self):
+        if self.indexed:
+            return self.db.execute("SELECT docs FROM index_meta WHERE name=?", (self.name,)).fetchone()[
+                0
+            ]
+        return len(self.all())
