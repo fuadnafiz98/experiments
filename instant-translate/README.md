@@ -96,10 +96,9 @@ Measured with `npm run bench` against the previous version, with stand-ins timed
 
 | Page | Translator | Measure | Previous | Now |
 | --- | --- | --- | --- | --- |
-| Dense article | On-device | First words change | 0.40 s | 0.21 s |
-| Dense article | On-device | First screen | 3.48 s | 0.81 s |
-| Dense article | On-device | Repeat visit, whole page | 0.30 s | 0.22 s (page paints at 0.15 s) |
-| Dense article | On-device | Whole page | 26.3 s | 11.7 s |
+| Dense article | On-device | First screen | 3.48 s | 0.91 s (first words at 0.25 s) |
+| Dense article | On-device | Repeat visit, whole page | 0.30 s | 0.23 s (page paints at 0.16 s) |
+| Dense article | On-device | Whole page | 26.3 s | 14.3 s (calls for text off screen stay short, so a menu that opens never waits long) |
 | Dense article | Claude | First screen, Claude's wording | 4.60 s | 2.28 s (Chrome's draft at 0.79 s) |
 | Dense article | Claude | Whole page | 102.7 s | 11.7 s |
 | Dense article | Claude | Repeat visit, first screen | 0.23 s | 0.21 s (page paints at 0.12 s) |
