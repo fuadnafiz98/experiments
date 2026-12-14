@@ -21,21 +21,30 @@ order-by 1,000 ms; delete-by-id 1,036 ms; patch-by-id 1,021 ms; single upsert 1.
 Cause: every query, and every patch/delete/conditional write, scans and JSON-decodes the whole namespace
 (`store.write` `needs_rows`, `Store.scan`), and BM25 re-tokenizes the whole corpus per query.
 
-## Status
+## Status (session stopped early on 2026-12-14; nothing below "done" is on `reef-self-hosted`)
 
 | Step | What | State |
 | --- | --- | --- |
-| R | Six-dimension code review with adversarial verification | running |
-| A1 | `benchmarks/` HTTP harness + baseline results | done |
-| A2 | `tests/oracle/` independent oracle + differential tests | done |
-| P1 | Blowfish indexed deployment verified natively (auth, write, ANN, BM25, restart) | done; hybrid, S3, SDK suite, perf still open |
-| S0 | Fix verified review findings | todo |
-| S1a | Point-lookup writes; embeddings outside the write lock; nulls-first asc order; reversed Product | done: delete/patch by id 912 ms -> 2-3 ms at 10k x 384 |
-| S1b | `Source` abstraction through query/models/api (no behaviour change) | todo |
-| S2 | Persistent vector index (vectors sidecar + IVF) | todo |
+| A1 | `benchmarks/` HTTP harness + 10k x 384 baseline | done, on `reef-self-hosted` |
+| A2 | `tests/oracle/` independent oracle + differential tests | done, on `reef-self-hosted` |
+| S1a | Point-lookup writes; embeddings outside the write lock; nulls-first asc order; reversed Product | done, on `reef-self-hosted` (delete/patch by id 912 ms -> 2-3 ms at 10k x 384) |
+| P1 | Blowfish indexed deployment built and smoke-tested natively (auth, write, ANN, BM25, restart) | done; hybrid, S3, SDK suite and performance comparison still open |
+| R | Code review | 5 of 6 reviewers finished (38 findings, 5 high); only writes-schema and storage were adversarially verified (all 10 confirmed). The `tests` reviewer and 3 verifiers did not run. Findings: `.agent/REVIEW-FINDINGS.md` on `claude/reef-wip` |
+| S1b | `Source` abstraction through query/models/api | agent reported done, NOT reviewed; only on `claude/reef-wip` (report: `.agent/report-implement-s1b.md`) |
+| S2 | Persistent vector index (`reef/index.py`, `IndexedSource`) | agent stopped mid-way; partial, unreviewed code only on `claude/reef-wip`. Treat as a draft: re-run the S2 spec (in `.agent/reef-s1b-s2-*.js`) rather than trusting it |
+| S0 | Fix review findings | todo: verify the unverified ones first |
 | S3 | Attribute index for selective filters | todo |
 | S4 | Persistent inverted index for BM25 | todo |
-| S5 | COMPATIBILITY.md, HANDOFF/VERIFICATION/CI updates, before/after benchmarks | todo |
+| S5 | COMPATIBILITY.md, HANDOFF/VERIFICATION/CI updates, before/after benchmarks | todo. HANDOFF.md is now stale on write contention and test counts (337 tests on `reef-self-hosted`) |
+
+Next session, in order: (1) restore the WIP snapshot, review S1b alone (`reef/source.py`, `tests/test_source.py` and the
+query/models/api plumbing) and land it if clean; (2) re-run S2 from its spec, using the partial `reef/index.py` only as a
+starting point; (3) finish verifying and then fix the review findings, highest severity first; (4) S3, S4, S5.
+
+High-severity review findings (the last four are not yet independently verified): untyped `[]` followed by a scalar
+on the same attribute causes 500s; unbounded `group_by` ForEachUnique cross-product; quadratic regex backtracking in
+Highlight; a small gzip body is decoded and parsed on the event loop and can stall the server; legacy v1 routes
+reject the payloads of the old 0.1.x SDK.
 
 ## Design decisions
 
