@@ -2,7 +2,7 @@
 
 This file measures how much of the public turbopuffer HTTP API Reef covers. It replaces estimated completion percentages. Each row names a feature from the reference, the Reef code that handles it, the test or recorded fixture that exercises it, and a status. Where no test was found, the evidence column says `none`. Every `missing` and `partial` row was checked against a running app, not inferred from reading code.
 
-Scope: Reef code at commit `24d8221` (`reef/reef/*.py`, `reef/tests/*.py`). This matrix does not cover the vector-index work in progress (`reef/index.py`, `tests/test_index.py`). turbopuffer.com could not be reached, so the reference is `/home/user/tools/blowfish/x/docs/research/turbopuffer-api.md`. Its section numbers appear as §N. That document was researched on 2026-11-14 from the docs, the OpenAPI spec and Python SDK v3.1.0.
+Scope: Reef code at commit `24d8221` (`reef/reef/*.py`, `reef/tests/*.py`). The persistent vector index (`reef/index.py`, `tests/test_index.py`) landed afterwards and is not itemized here; it changes how ANN/kNN queries are executed, not the API surface. turbopuffer.com could not be reached, so the reference is `docs/research/turbopuffer-api.md` in the pinned Blowfish checkout (`937ca88`). Its section numbers appear as §N. That document was researched on 2026-11-14 from the docs, the OpenAPI spec and Python SDK v3.1.0.
 
 ## Summary
 
@@ -19,8 +19,8 @@ Scope: Reef code at commit `24d8221` (`reef/reef/*.py`, `reef/tests/*.py`). This
 ### Evidence runs for this matrix (2026-12-14, against `git archive HEAD`)
 
 * `python -m pytest -q tests`: 686 passed, 12 subtests passed.
-* `python -m scripts.compat /home/user/tools/blowfish/x` (Blowfish `937ca88`, Python SDK harness): **121/121 fixtures passed, plus models 7/7 (run twice) and sdk-retry 4/4**. **The 121-fixture suite runs with `REEF_LEGACY_I8=1`.** In that mode, base64 vector output for `i8` columns uses the older raw signed-byte convention. In the default mode Reef returns little-endian f32 base64 for every vector type, as §3 requires. The unit tests cover the default mode, and the 121 fixtures do not. Do not describe the result as "121 default-mode matches".
-* Probes: `TestClient(create_app(tmp_db, key))` scripts in `/tmp/claude-0/s/917863154995/scratchpad/compat/probe/probe{1,2,3,4}.py`. Quoted probe output appears in the "Known differences" column as `probe: <status> <message>`.
+* `python -m scripts.compat <blowfish checkout>` (Blowfish `937ca88`, Python SDK harness): **121/121 fixtures passed, plus models 7/7 (run twice) and sdk-retry 4/4**. **The 121-fixture suite runs with `REEF_LEGACY_I8=1`.** In that mode, base64 vector output for `i8` columns uses the older raw signed-byte convention. In the default mode Reef returns little-endian f32 base64 for every vector type, as §3 requires. The unit tests cover the default mode, and the 121 fixtures do not. Do not describe the result as "121 default-mode matches".
+* Probes: `TestClient(create_app(tmp_db, key))` one-off scripts that were not kept in the repository. Quoted probe output appears in the "Known differences" column as `probe: <status> <message>`.
 
 ### Missing or partial features most likely to affect a client application
 

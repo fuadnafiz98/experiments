@@ -21,26 +21,42 @@ order-by 1,000 ms; delete-by-id 1,036 ms; patch-by-id 1,021 ms; single upsert 1.
 Cause: every query, and every patch/delete/conditional write, scans and JSON-decodes the whole namespace
 (`store.write` `needs_rows`, `Store.scan`), and BM25 re-tokenizes the whole corpus per query.
 
-## Status (session stopped early on 2026-12-14; nothing below "done" is on `reef-self-hosted`)
+## Status (2026-12-14; everything marked done is reviewed and on `reef-self-hosted`)
 
 | Step | What | State |
 | --- | --- | --- |
-| A1 | `benchmarks/` HTTP harness + 10k x 384 baseline | done, on `reef-self-hosted` |
-| A2 | `tests/oracle/` independent oracle + differential tests | done, on `reef-self-hosted` |
-| S1a | Point-lookup writes; embeddings outside the write lock; nulls-first asc order; reversed Product | done, on `reef-self-hosted` (delete/patch by id 912 ms -> 2-3 ms at 10k x 384) |
-| P1 | Blowfish indexed deployment built and smoke-tested natively (auth, write, ANN, BM25, restart) | done; hybrid, S3, SDK suite and performance comparison still open |
-| R | Code review | 5 of 6 reviewers finished (38 findings, 5 high); only writes-schema and storage were adversarially verified (all 10 confirmed). The `tests` reviewer and 3 verifiers did not run. Findings: `.agent/REVIEW-FINDINGS.md` on `claude/reef-wip` |
-| S1b | `Source` abstraction through query/models/api | done, reviewed, on `reef-self-hosted` (`a7b2e58`; 350 tests) |
-| S2 | Persistent vector index (`reef/index.py`, `IndexedSource`) | agent stopped mid-way; partial, unreviewed code only on `claude/reef-wip`. Treat as a draft: re-run the S2 spec (in `.agent/reef-s1b-s2-*.js`) rather than trusting it |
-| S0 | Fix review findings | 10 of 38 fixed and on `reef-self-hosted` (686 tests): untyped `[]` 500s; metadata schema round-trip; duplicate IDs return 400; bounded `group_by` expansion; request bodies parsed off the event loop; linear-time Highlight sentence splitting; async operations retried after a busy lock; operations removed with their namespace and expired on poll; pinned-reader scan no longer under the global lock; stale pinned snapshot never re-installed. Remaining 28: 3 confirmed low-severity (filterable flip on long strings, attribute-limit bypass via null/[] values, copy into a pre-created namespace drops its pin) and 25 unverified (query-ranking, text, api-security incl. the legacy v1 / old 0.1.x SDK high). The `tests` reviewer never ran. Open notes: old rows holding an untyped `[]` are not migrated; a 64 MiB decoded body still costs its full memory on a worker thread |
+| A1 | `benchmarks/` HTTP harness + 10k x 384 baseline | done |
+| A2 | `tests/oracle/` independent oracle + differential tests | done |
+| S1a | Point-lookup writes; embeddings outside the write lock; nulls-first asc order; reversed Product | done (delete/patch by id 912 ms -> 2-3 ms at 10k x 384) |
+| S1b | `Source` abstraction through query/models/api | done |
+| S2 | Persistent vector index (`reef/index.py`, `IndexedSource`) | done. 10k x 384 over HTTP, p50: ANN 1,225 -> 25 ms, kNN 1,162 -> 35 ms, restart first query 1,518 -> 36 ms. Costs and gaps below |
+| S0 | Fix review findings | 10 of 38 fixed. 28 open: 3 confirmed low (filterable flip on long strings; attribute-limit bypass via null/`[]`; copy into a pre-created namespace drops its pin) and 25 unverified (query-ranking, text, api-security). Full list: `.agent/REVIEW-FINDINGS.md` on `claude/reef-wip` |
+| S5 | `COMPATIBILITY.md` (263 rows: 224 verified, 17 untested, 14 partial, 8 missing), HANDOFF update | done; CI workflow not yet extended (oracle and index tests already run under plain pytest) |
+| P1 | Blowfish built and smoke-tested natively (auth, write, ANN, BM25, restart) | hybrid, S3, SDK suite and performance comparison still open |
+| R | Code review | 5 of 6 reviewers finished; the `tests` reviewer and 3 verifiers never ran |
 | S3 | Attribute index for selective filters | todo |
 | S4 | Persistent inverted index for BM25 | todo |
-| S5 | COMPATIBILITY.md, HANDOFF/VERIFICATION/CI updates, before/after benchmarks | todo. HANDOFF.md is now stale on write contention and test counts (337 tests on `reef-self-hosted`) |
 
-Next session, in order: (1) S1b is landed; (2) re-run S2 from its spec, using the partial `reef/index.py` only as a
-starting point; (3) finish verifying and then fix the review findings, highest severity first; (4) S3, S4, S5.
+Next, in order: (1) S3, which also fixes the weak filtered-ANN numbers; (2) S4; (3) verify then fix the remaining
+review findings, starting with the unverified high one (legacy v1 routes reject the payloads of the old 0.1.x
+SDK); (4) S2 follow-ups below.
 
-Remaining high-severity review finding (unverified): legacy v1 routes reject the payloads of the old 0.1.x SDK.
+### S2 measured costs and open items
+
+- Database 79 -> 124.5 MB (+57%) at 10k x 384: the float32 sidecar duplicates vectors already in the JSON payloads.
+- Indexed ingest about 26% slower in-process (3,370 -> 2,484 docs/s); point upsert p50 3.9 -> 6.1 ms; ingest peak
+  RSS 120 -> 198 MB.
+- Filtered ANN is the weak spot until S3: 1%-selective filter p50 193 ms with recall@10 0.86; top-100 with that
+  filter about 1.1 s (budget fallback to the scan). 10%-selective: 54 ms, recall@10 0.96, recall@100 0.87.
+- `min_probes` is 32, not the planned 8: the compat `ann_recall` fixture failed at 8.
+- BM25, order-by and aggregate queries still scan; unpinned indexed namespaces no longer use the snapshot cache.
+- `IndexedSource.select` falls back to the full scan on any exception, so an index bug degrades to slow, not wrong;
+  the flip side is that such a bug is silent. Tests assert `examined < docs` to catch that.
+- Untested paths: signature-change rebuild inside a write, `filter_budget` fallback, predicate raising mid-walk.
+- A namespace first created by `POST /schema` or while `REEF_INDEX=0` is indexed only at the next process start
+  (`index.backfill`), which rebuilds each such namespace in one write transaction and delays startup.
+- `python -m reef.index check|rebuild --db <path>` verifies or rebuilds; `REEF_INDEX=0` disables and drops.
+- Dot products now use `np.einsum`, so `$dist` can differ from earlier builds in the last ulp.
 
 ## Design decisions
 
