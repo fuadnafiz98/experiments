@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk"
 import * as cache from "./cache"
 import { translateBatch, TranslationError, warmConnection } from "./claude"
-import type { PortRequest, PortResponse, RuntimeMessage, TabCommand, TabState } from "../shared/messages"
+import type { OffscreenRequest, OffscreenResponse, PortRequest, PortResponse, RuntimeMessage, TabCommand, TabState } from "../shared/messages"
 import { placeholdersMatch } from "../shared/protocol"
 import { getApiKey, getSettings, hostOf, type Settings } from "../shared/settings"
 
@@ -132,7 +132,45 @@ chrome.runtime.onConnect.addListener((port) => {
   })
 })
 
+let offscreen: Promise<void> | null = null
+
+/** Opens the hidden page that runs Chrome's translator, once. */
+function ensureOffscreen(): Promise<void> {
+  offscreen ??= (async () => {
+    const contexts = await chrome.runtime.getContexts({ contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT] })
+    if (contexts.length) return
+    await chrome.offscreen.createDocument({
+      url: "offscreen.html",
+      reasons: [chrome.offscreen.Reason.WORKERS],
+      justification: "Runs Chrome's on-device translator, which service workers can't use, for every site.",
+    })
+  })().catch((error: unknown) => {
+    offscreen = null
+    throw error
+  })
+  return offscreen
+}
+
+async function askOffscreen(request: OffscreenRequest): Promise<OffscreenResponse> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await ensureOffscreen()
+      const response = (await chrome.runtime.sendMessage({ target: "offscreen", request })) as OffscreenResponse | undefined
+      if (response) return response
+      throw new Error("No answer from the translator page")
+    } catch (error) {
+      // The page was closed or is still loading: open it again once.
+      offscreen = null
+      if (attempt >= 1) return { error: error instanceof Error ? error.message : String(error), name: "Error" }
+    }
+  }
+}
+
 chrome.runtime.onMessage.addListener((message: RuntimeMessage, sender, sendResponse) => {
+  if (message.type === "extensionTranslator") {
+    void askOffscreen(message.request).then(sendResponse)
+    return true
+  }
   if (message.type === "state" && sender.tab?.id !== undefined && sender.frameId === 0) {
     tabStates.set(sender.tab.id, message.state)
     void updateBadge(sender.tab.id, message.state)
@@ -165,6 +203,8 @@ async function updateBadge(tabId: number, state: TabState): Promise<void> {
     text = state.total ? `${Math.min(99, Math.floor((state.done / state.total) * 100))}%` : "…"
   } else if (state.status === "translated") {
     text = settings.targetLanguage.toUpperCase()
+  } else if (state.status === "needsClick" || state.status === "downloading") {
+    text = "…"
   } else if (state.status === "error") {
     text = "!"
     color = "#a11d13"

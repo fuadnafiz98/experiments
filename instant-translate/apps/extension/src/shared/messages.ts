@@ -57,6 +57,9 @@ export type TabState =
   | { status: "translating"; done: number; total: number; engine: EngineInUse; warning?: string }
   | { status: "translated"; done: number; total: number; engine: EngineInUse; warning?: string }
   | { status: "error"; message: string }
+  /** Chrome's translator waits for a click on the page before it can start on this site. */
+  | { status: "needsClick"; language: string }
+  | { status: "downloading"; percent: number }
 
 /** Popup or background -> content script (chrome.tabs.sendMessage). */
 export type TabCommand =
@@ -68,7 +71,15 @@ export type TabCommand =
   | { type: "getLanguage" }
 
 /** Content script -> background (chrome.runtime.sendMessage). */
+/** Work for Chrome's translator in the extension's hidden page, which every site can use. */
+export type OffscreenRequest =
+  | { type: "availability"; source: string; target: string }
+  | { type: "translate"; source: string; target: string; text: string }
+
+export type OffscreenResponse = { availability: AIAvailability } | { text: string } | { error: string; name: string }
+
 export type RuntimeMessage =
   | { type: "state"; state: TabState }
+  | { type: "extensionTranslator"; request: OffscreenRequest }
   | { type: "openOptions" }
   | { type: "clearCache" }

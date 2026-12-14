@@ -7,7 +7,7 @@ A Chrome extension that translates web pages instantly, with Chrome's free on-de
 | | Chrome's built-in translator (default) | Claude |
 | --- | --- | --- |
 | Cost | Free | Billed per use to your Claude Console account |
-| Setup | None. Chrome downloads a language pack the first time you translate a language. | API key in Settings |
+| Setup | One click on **Translate page** in the popup, once. Chrome downloads a language pack the first time you translate a language. | API key in Settings |
 | Speed | Runs on your computer, no network round trip | Streams from the API; the first words arrive in about a second |
 | Context | Each paragraph on its own | Reads the page title, address and neighbouring text, so forms, letters and official pages read naturally |
 | Privacy | Page text never leaves your computer | Page text is sent to the Claude API |
@@ -19,7 +19,8 @@ This is not Chrome's own "Translate this page" feature, which sends pages to Goo
 
 - **On screen first.** The browser's `IntersectionObserver` reports where text is, for all of it at once, so dense pages are never measured element by element. Text on screen goes out at once: with Claude, in small batches over up to twenty parallel requests, and a long paragraph on screen is sent as runs of sentences in parallel, each with the whole paragraph as context, so it shows as fast as a short one. The rest follows by distance from the screen over up to sixteen requests, in batches that grow from 12 to 50 segments. Text that scrolls into view, or a menu that opens, moves to the front.
 - **Instant draft (Claude).** Where Chrome's on-device translator is available, every paragraph shows its translation within moments, and Claude's context-aware translation replaces it as it streams in. If Claude fails for some text, the draft stays. **Show Chrome's translation first** in Settings turns this off.
-- **Chrome's translator, tuned.** Everything waiting for it goes into one pool, text on screen first, and each call takes as many lines as fit, from any part of the page, so the per-call cost is paid once for many lines. Paragraphs go in sentence by sentence, and a sentence the page repeats is translated once. Lines go one at a time only when the translator doesn't keep them or their links apart. Its translations are saved too, so a site's repeated text is instant on the next page.
+- **No click per site.** Chrome lets a site use its translator only after a click on that site. The extension runs the translator in its own hidden page (an offscreen document), which the first click in the popup sets up for good, so every site translates without waiting for a click. Sites that have used the translator themselves keep using their own copy.
+- **Chrome's translator, tuned.** Everything waiting for it goes into one pool, text on screen first, and each call takes as many lines as fit, from any part of the page, so the per-call cost is paid once for many lines. Lines are numbered (`[1] …`), since the translator joins lines it is given, and a menu or section that opens goes in one call so it changes language in one step. Text nobody can see yet, such as consent dialogs and closed menus, waits until the visible text is done. Paragraphs go in sentence by sentence, and a sentence the page repeats is translated once. Lines go one at a time only when the translator doesn't keep them or their links apart. Its translations are saved too, so a site's repeated text is instant on the next page.
 - **Streaming.** Claude answers one segment per line. Each finished line is written into the page while the rest of the response is still streaming, and long plain paragraphs fill in word by word.
 - **Context (Claude).** Each request includes the page title, address and description, and neighbouring segments go together, so terms fit the page (a tax form, a rental listing, a bank). You can add your own instructions in Settings.
 - **Text that appears later.** A `MutationObserver` picks up new and changed text, including in shadow DOM and frames, plus tooltip attributes (`title`, `placeholder`, `aria-label`, `alt`, and the `data-*` attributes Bootstrap and Tippy use). Menus and dialogs that open on screen take the quick lane. Content added off screen, such as infinite scroll, joins the ordered queue. Text the page keeps rewriting, such as clocks, is left alone after a few changes.
@@ -30,6 +31,7 @@ This is not Chrome's own "Translate this page" feature, which sends pages to Goo
   - changes only the values of existing text nodes and attributes, and never creates, removes or re-parents an element;
   - waits to write until React or Vue has taken over a server-rendered page (`page-probe.js` checks from the page's own world), translating in the meantime so everything appears at once;
   - keeps numbers the page updates in place (`Warenkorb (3 Artikel)`, countdowns, prices) in their own text nodes, so a changed count lands inside the translated sentence;
+  - translates buttons marked `translate="no"`, which shops such as MediaMarkt put on every button, but leaves other marked text, such as prices, alone;
   - never changes what a form sends: options keep submitting their original text, named buttons keep their values, and form controls are never reordered;
   - turns down empty answers instead of blanking text, and drops a translation if the page changed the text meanwhile.
 
@@ -47,7 +49,7 @@ npm run build
 
 1. Open `chrome://extensions` and turn on **Developer mode**.
 2. Select **Load unpacked** and choose `instant-translate/apps/extension/dist`.
-3. Open a page in another language, open the toolbar popup and select **Translate page**. The first time, Chrome downloads its language pack. Later, <kbd>Alt</kbd>+<kbd>T</kbd> translates or restores a page.
+3. Open a page in another language, open the toolbar popup and select **Translate page**. This first click sets up Chrome's translator for every site, and the first time you translate a language Chrome downloads its language pack. Later, <kbd>Alt</kbd>+<kbd>T</kbd> translates or restores a page. If Chrome's own "Translate this page" is on for a page, select **Show original** in the address bar first.
 
 To use Claude, open Settings, choose **Claude** and paste an API key from the [Claude Console](https://platform.claude.com/settings/keys). Usage is billed to that Console account. Turn on **Translate this site automatically** for sites you visit often. To translate every page that isn't in your language, choose **Every page that isn't in English** in Settings.
 
@@ -101,7 +103,9 @@ Measured with `npm run bench` against the previous version, with stand-ins timed
 | React shop | On-device | Whole page | 6.1 s, React threw the page away | 3.1 s |
 | React shop | Claude | Whole page | 12.1 s, React threw the page away | draft 1.3 s, Claude 2.6 s |
 
-Browser tests need Playwright with Chromium installed globally (`NODE_PATH=$(npm root -g)`), and tear model tests need [Bun](https://bun.sh). The end-to-end test loads `dist/` in Chromium and translates a German test page with a mocked Claude API. It opens a menu, loads 120 more items, and checks that the original is restored. It also checks that the default translator either works or asks for the language pack download. It needs Playwright with Chromium installed globally. Set `SCREENSHOTS=<dir>` to save screenshots. `node --import tsx apps/extension/e2e/record-demo.ts demo.mp4` records a demo video with simulated Claude answers. `node apps/extension/scripts/icons.mjs` redraws the toolbar icons.
+Measured with the real on-device translator in Chrome 161 on sites not translated before, from the moment the page was ready: a Kaufland category page showed the screen in English after 1.4 s and the whole visible page after 9.8 s, with hidden text last; a DPD page had no German left on screen after 0.8 s. Chrome's translator handles about 2,800 characters a second, one call at a time, so long pages take a few seconds from top to bottom.
+
+Browser tests use Playwright from the dev dependencies; set `CHROMIUM_PATH` to use a Chromium already on your computer. tear model tests need [Bun](https://bun.sh). The end-to-end test loads `dist/` in Chromium and translates a German test page with a mocked Claude API. It opens a menu, loads 120 more items, and checks that the original is restored. It also checks that the default translator either works or asks for a click. Set `SCREENSHOTS=<dir>` to save screenshots. `node --import tsx apps/extension/e2e/record-demo.ts demo.mp4` records a demo video with simulated Claude answers. `node apps/extension/scripts/icons.mjs` redraws the toolbar icons.
 
 | Path | Responsibility |
 | --- | --- |
@@ -109,6 +113,7 @@ Browser tests need Playwright with Chromium installed globally (`NODE_PATH=$(npm
 | `apps/extension/src/content/page-probe.ts` | Runs in the page's own world and reports whether React or Vue has taken over a server-rendered page |
 | `apps/extension/src/background` | Claude streaming requests, translation cache, toolbar badge, keyboard shortcut |
 | `apps/extension/src/shared` | Settings, message types, the line-based prompt format and its stream parser |
+| `apps/extension/src/offscreen` | Hidden extension page that runs Chrome's translator for every site |
 | `apps/extension/src/popup`, `src/options` | Toolbar popup and settings page |
 
 ## Design system

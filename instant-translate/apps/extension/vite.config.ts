@@ -13,6 +13,7 @@ export default defineConfig({
       input: {
         popup: resolve(import.meta.dirname, "popup.html"),
         options: resolve(import.meta.dirname, "options.html"),
+        offscreen: resolve(import.meta.dirname, "offscreen.html"),
       },
     },
   },

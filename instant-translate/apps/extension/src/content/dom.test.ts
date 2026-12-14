@@ -37,6 +37,23 @@ test("reads paragraphs, list items and attributes in document order", () => {
   )
 })
 
+test("translates buttons marked translate=no but keeps icons, links and other marked text", () => {
+  const document = page(`
+    <button translate="no" id="deny">Alle ablehnen</button>
+    <button translate="no"><span>Notwendig</span></button>
+    <div role="button" translate="no">Weiter einkaufen</div>
+    <button class="material-icons notranslate">close</button>
+    <a translate="no" href="/marke">Marke</a>
+    <button translate="no"><span translate="no">Samsung Galaxy</span></button>
+    <p translate="no">UVP 2799,– €</p>
+  `)
+  const units = new DomTranslator().collect(document.body)
+  assert.deepEqual(
+    units.map((u) => u.source),
+    ["Alle ablehnen", "Notwendig", "Weiter einkaufen"],
+  )
+})
+
 test("writes translations into existing text nodes and keeps elements", () => {
   const document = page(`<p>Klicken Sie <a href="/x">hier</a>, um <b>fortzufahren</b>.</p>`)
   const link = document.querySelector("a")

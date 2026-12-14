@@ -664,9 +664,20 @@ function hasTextDescendant(el: Element): boolean {
   return (el.textContent ?? "").trim() !== ""
 }
 
+/**
+ * Buttons keep their translation even when marked translate="no": shops such as MediaMarkt mark
+ * every button that way to keep Google Translate from breaking their scripts, not because the
+ * label is a name. The notranslate class still counts (icon fonts use it), as does text inside a
+ * button that is marked itself, like a price.
+ */
+function isButton(el: Element): boolean {
+  return el.tagName.toUpperCase() === "BUTTON" || el.getAttribute("role") === "button"
+}
+
 function isSkipped(el: Element): boolean {
   if (SKIP_TAGS.has(el.tagName.toUpperCase())) return true
-  if (el.getAttribute("translate") === "no" || el.classList.contains("notranslate")) return true
+  if (el.classList.contains("notranslate")) return true
+  if (el.getAttribute("translate") === "no" && !isButton(el)) return true
   const editable = el.getAttribute("contenteditable")
   if (editable !== null && editable !== "false") return true
   return false

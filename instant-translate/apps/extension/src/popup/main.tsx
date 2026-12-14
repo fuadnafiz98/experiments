@@ -16,28 +16,7 @@ import { LANGUAGES, languageName } from "../shared/languages"
 import type { RuntimeMessage, TabCommand, TabState } from "../shared/messages"
 import { getApiKey, hostOf } from "../shared/settings"
 
-type PageStatus = TabState | { status: "loading" } | { status: "unavailable" } | { status: "downloading"; percent: number }
-
-/**
- * Downloads Chrome's on-device language pack for the page. Chrome only starts a download after a
- * click, so this runs in the popup's click handler before the page is asked to translate.
- */
-async function prepareChromeTranslator(tabId: number, target: string, onProgress: (percent: number) => void) {
-  if (typeof Translator === "undefined") return
-  const source = (await chrome.tabs
-    .sendMessage(tabId, { type: "getLanguage" } satisfies TabCommand, { frameId: 0 })
-    .catch(() => "")) as string
-  if (!source || source === target) return
-  const availability = await Translator.availability({ sourceLanguage: source, targetLanguage: target }).catch(() => "unavailable")
-  if (availability !== "downloadable" && availability !== "downloading") return
-  onProgress(0)
-  const translator = await Translator.create({
-    sourceLanguage: source,
-    targetLanguage: target,
-    monitor: (monitor) => monitor.addEventListener("downloadprogress", (event) => onProgress(Math.round(event.loaded * 100))),
-  }).catch(() => null)
-  translator?.destroy()
-}
+type PageStatus = TabState | { status: "loading" } | { status: "unavailable" }
 
 async function activeTab(): Promise<chrome.tabs.Tab | undefined> {
   // popup.html?tab=<id> shows the popup for a given tab; the end-to-end tests open it that way.
@@ -86,17 +65,57 @@ function Popup() {
   if (!settings) return null
 
   const active = page.status === "translating" || page.status === "translated"
+  const pending = page.status === "needsClick" || page.status === "downloading"
   const automatic =
     settings.alwaysTranslate.includes(host) ||
     (settings.autoTranslate === "foreign" && !settings.neverTranslate.includes(host))
 
+  /**
+   * Sets up Chrome's translator for the extension itself. This click counts for the extension's
+   * own pages, so after it every site uses the extension's translator without a click of its own.
+   */
+  async function setUpTranslator(language: string): Promise<boolean> {
+    if (typeof Translator === "undefined" || !settings) return false
+    try {
+      await Translator.create({ sourceLanguage: language, targetLanguage: settings.targetLanguage })
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  async function command(tabId: number, type: TabCommand["type"]) {
+    // Every frame of the tab follows the command; the top frame reports progress.
+    await chrome.tabs.sendMessage(tabId, { type } as TabCommand).catch(() => undefined)
+  }
+
   async function toggle() {
     if (tab?.id === undefined || !settings) return
-    if (!active && settings.engine === "chrome") {
-      await prepareChromeTranslator(tab.id, settings.targetLanguage, (percent) => setPage({ status: "downloading", percent }))
+    if (page.status === "needsClick") {
+      if (await setUpTranslator(page.language)) {
+        await command(tab.id, "restore")
+        await command(tab.id, "translate")
+      }
+    } else {
+      await command(tab.id, active || pending ? "restore" : "translate")
+      if (!active && !pending) {
+        // The first time, Chrome asks for a click before its translator works. This click still
+        // counts for a few seconds, so set the translator up with it and start again.
+        for (let waited = 0; waited < 3000; waited += 100) {
+          const state = await sendCommand(tab.id, { type: "getState" })
+          if (state?.status === "needsClick") {
+            if (await setUpTranslator(state.language)) {
+              await command(tab.id, "restore")
+              await command(tab.id, "translate")
+            }
+            break
+          }
+          if (state && state.status !== "translating") break
+          if (state?.status === "translating" && state.done > 0) break
+          await new Promise((done) => setTimeout(done, 100))
+        }
+      }
     }
-    // Every frame of the tab follows the command; the top frame reports progress.
-    await chrome.tabs.sendMessage(tab.id, { type: active ? "restore" : "translate" } satisfies TabCommand).catch(() => undefined)
     const state = await sendCommand(tab.id, { type: "getState" })
     if (state) setPage(state)
   }
@@ -158,16 +177,15 @@ function Popup() {
 
       <Button
         size="lg"
-        variant={active ? "secondary" : "default"}
+        variant={active || pending ? "secondary" : "default"}
         disabled={
           page.status === "unavailable" ||
           page.status === "loading" ||
-          page.status === "downloading" ||
           (settings.engine === "claude" && !hasKey)
         }
         onClick={() => void toggle()}
       >
-        {active ? "Show original" : "Translate page"}
+        {page.status === "needsClick" ? "Start" : pending ? "Cancel" : active ? "Show original" : "Translate page"}
       </Button>
 
       {host && (
@@ -196,6 +214,17 @@ function PageStatusView({ page, target }: { page: PageStatus; target: string }) 
   switch (page.status) {
     case "loading":
       return null
+    case "needsClick":
+      return (
+        <Alert>
+          <CircleAlertIcon />
+          <AlertTitle>Press Start to set up Chrome's translator</AlertTitle>
+          <AlertDescription>
+            Chrome needs one click before its translator works. You only do this once: after it, every site translates
+            without a click.
+          </AlertDescription>
+        </Alert>
+      )
     case "downloading":
       return (
         <Progress value={page.percent} aria-label="Language pack download">

@@ -1,4 +1,4 @@
-import { chromeTranslatorAvailability, detectWithChrome, translateWithChrome } from "./chrome-translator"
+import { chromeTranslatorAvailability, detectWithChrome, extensionTranslatorAvailability, translateWithChrome, unlockChromeTranslator, useExtensionTranslator } from "./chrome-translator"
 import { DomTranslator, TRANSLATED_ATTRIBUTES, type Unit } from "./dom"
 import { adapt, template } from "./numbers"
 import { pieces } from "./sentences"
@@ -8,6 +8,7 @@ import type {
   PortRequest,
   PortResponse,
   RuntimeMessage,
+  Segment,
   TabCommand,
   TabState,
 } from "../shared/messages"
@@ -30,10 +31,17 @@ import { getApiKey, getSettings, hostOf } from "../shared/settings"
  */
 const QUICK = {
   claude: { parallel: 20, units: 6, chars: 600 },
-  chrome: { parallel: 6, units: 8, chars: 500 },
+  // Up to 24 texts a call, so a menu or section that just opened changes language in one step,
+  // not in waves that rewrap it several times.
+  chrome: { parallel: 6, units: 24, chars: 900 },
 }
 /** Claude's API speaks HTTP/2, so many requests share one connection; Chrome's translator is one model. */
-const NORMAL_PARALLEL = { claude: 16, chrome: 4 }
+/**
+ * Chrome's translator runs one call at a time and orders its own queue (text on screen, then the
+ * rest of the page, then hidden text), so every batch goes to it at once: a limit here would let
+ * batches waiting on hidden text hold back visible text.
+ */
+const NORMAL_PARALLEL = { claude: 16, chrome: 10_000 }
 /**
  * Claude writes a few hundred characters a second per request, so a long paragraph on screen is
  * sent as runs of sentences of about this size, in parallel, each with the whole paragraph as
@@ -64,6 +72,8 @@ const HYDRATION = { pollMs: 40, maxMs: 8000, notStartedMs: 3000 }
 const LOOKUP_TIMEOUT_MS = 250
 
 const isTopFrame = window === window.top
+/** Events that count as a click for Chrome; touch counts on release, so pointerup is here too. */
+const UNLOCK_EVENTS = ["pointerdown", "pointerup", "keydown"] as const
 
 type Lane = "quick" | "normal"
 
@@ -85,7 +95,7 @@ interface Pieces {
 class PageTranslation {
   private readonly dom = new DomTranslator(
     (root) => this.observe(root),
-    (el) => chrome.dom?.openOrClosedShadowRoot?.(el as HTMLElement) ?? el.shadowRoot,
+    (el) => (extensionAlive() ? chrome.dom?.openOrClosedShadowRoot?.(el as HTMLElement) : null) ?? el.shadowRoot,
   )
   private observer: MutationObserver | null = null
   private readonly onScreen = new IntersectionObserver((entries) => this.onIntersect(entries, false))
@@ -149,17 +159,25 @@ class PageTranslation {
   private total = 0
   private done = 0
   private error: string | null = null
+  /** Waiting for a click on the page so Chrome's translator can start on this site. */
+  private unlock: { language: string; cancel: () => void } | null = null
+  private retired = false
+  /** The language pair Chrome's translator was set up for on this page after a click. */
+  private unlocked = ""
+  private downloadPercent: number | null = null
   private warning: string | undefined
   private scheduled = false
   private stateTimer: ReturnType<typeof setTimeout> | null = null
   private housekeeping: ReturnType<typeof setInterval> | null = null
 
   get isActive(): boolean {
-    return this.active
+    return this.active || this.unlock !== null || this.downloadPercent !== null
   }
 
   state(): TabState {
     if (this.error) return { status: "error", message: this.error }
+    if (this.downloadPercent !== null) return { status: "downloading", percent: this.downloadPercent }
+    if (this.unlock) return { status: "needsClick", language: this.unlock.language }
     if (!this.active) return { status: "idle" }
     const progress = {
       done: this.done,
@@ -172,12 +190,16 @@ class PageTranslation {
   }
 
   async start(): Promise<void> {
-    if (this.active || this.starting) return
+    if (this.active || this.starting || this.unlock || this.downloadPercent !== null || this.retired) return
     this.starting = true
     this.error = null
     this.warning = undefined
     try {
       const choice = await this.chooseEngine()
+      if (choice === "needsClick") {
+        this.waitForClick()
+        return
+      }
       if (typeof choice !== "string") {
         this.error = choice.error
         this.reportState()
@@ -200,12 +222,66 @@ class PageTranslation {
     this.reportState()
   }
 
+  /**
+   * Chrome creates its translator for a site only during a click or key press on that site, so
+   * the next one on the page sets it up, downloading the language pack if needed, and translation
+   * starts. Each site needs this once.
+   */
+  private waitForClick(): void {
+    const source = this.source
+    const target = this.target
+    const onInput = (event: Event) => {
+      // Touch pointerdown and keys like Escape don't count as a click for Chrome: wait for one that does.
+      if (!event.isTrusted || navigator.userActivation?.isActive === false) return
+      cancel()
+      this.downloadPercent = 0
+      this.reportState()
+      unlockChromeTranslator(source, target, (percent) => {
+        if (this.downloadPercent === null) return
+        this.downloadPercent = percent
+        this.reportState()
+      }).then(
+        () => {
+          if (this.downloadPercent === null) return
+          this.downloadPercent = null
+          this.unlocked = `${source}>${target}`
+          void this.start()
+        },
+        (error: unknown) => {
+          if (this.downloadPercent === null) return
+          this.downloadPercent = null
+          if (error instanceof DOMException && error.name === "NotAllowedError") return this.waitForClick()
+          this.error = `Chrome couldn't set up its translator: ${error instanceof Error ? error.message : String(error)}`
+          this.reportState()
+        },
+      )
+    }
+    const cancel = () => {
+      for (const type of UNLOCK_EVENTS) window.removeEventListener(type, onInput, true)
+      this.unlock = null
+    }
+    for (const type of UNLOCK_EVENTS) window.addEventListener(type, onInput, true)
+    this.unlock = { language: source, cancel }
+    this.reportState()
+  }
+
   /** Chrome's on-device translator when it supports the language pair, otherwise Claude if a key is set. */
-  private async chooseEngine(): Promise<EngineInUse | { error: string }> {
+  private async chooseEngine(): Promise<EngineInUse | "needsClick" | { error: string }> {
     const [settings, apiKey] = await Promise.all([getSettings(), getApiKey()])
     this.target = settings.targetLanguage
     this.source = await detectLanguage()
-    const availability = await chromeTranslatorAvailability(this.source, settings.targetLanguage)
+    if (document.documentElement.classList.contains("translated-ltr") || document.documentElement.classList.contains("translated-rtl")) {
+      return { error: "Chrome's own translation is on for this page. Select Show original in the translate icon in the address bar, then try again." }
+    }
+    let availability = await chromeTranslatorAvailability(this.source, settings.targetLanguage)
+    // This site hasn't used Chrome's translator yet and would need a click: use the extension's
+    // own translator page instead, which serves every site once it is set up.
+    if ((availability === "downloadable" || availability === "downloading") && this.unlocked !== `${this.source}>${settings.targetLanguage}`) {
+      if ((await extensionTranslatorAvailability(this.source, settings.targetLanguage)) === "available") {
+        useExtensionTranslator(this.source, settings.targetLanguage)
+        availability = "available"
+      }
+    }
     if (settings.engine === "claude") {
       this.preview = settings.instantPreview && availability === "available"
       return apiKey ? "claude" : { error: "Add your Claude API key in Settings to translate with Claude." }
@@ -215,19 +291,19 @@ class PageTranslation {
     if (this.source === settings.targetLanguage) {
       return apiKey ? "claude" : { error: `This page says it's already in ${target}.` }
     }
-    if (availability === "available") return "chrome"
+    if (availability === "available" || this.unlocked === `${this.source}>${settings.targetLanguage}`) return "chrome"
+    if (availability === "downloadable" || availability === "downloading") return "needsClick"
     if (apiKey) return "claude"
     const source = this.source ? languageName(this.source) : "this page's language"
-    if (availability === "downloadable" || availability === "downloading") {
-      return { error: `Chrome needs to download its ${source} language pack. Select Translate page in the toolbar popup.` }
-    }
     return {
       error: `Chrome's built-in translator can't translate ${source} into ${target} here (it needs Chrome 138 or later on a desktop computer). Add a Claude API key in Settings to use Claude instead.`,
     }
   }
 
   stop(): void {
-    if (!this.active && !this.error) return
+    if (!this.active && !this.error && !this.unlock && this.downloadPercent === null) return
+    this.unlock?.cancel()
+    this.downloadPercent = null
     this.active = false
     for (const controller of this.localControllers) controller.abort()
     this.localControllers.clear()
@@ -282,6 +358,7 @@ class PageTranslation {
 
   private onMutations(records: MutationRecord[]): void {
     if (!this.active) return
+    if (!extensionAlive()) return this.retire()
     const units: Unit[] = []
     for (const record of records) {
       if (record.type === "childList") {
@@ -414,6 +491,8 @@ class PageTranslation {
             group!.splice(at, 1)
             this.requeueAlone(unit.id)
           }
+          // Its own background batch is still waiting for Chrome's translator: move it up the line.
+          if (at === 0 && onScreen && this.engine === "chrome" && this.sentLane.get(key) === "normal") this.hurry(unit)
           if (at <= 0 || onScreen) units.delete(unit)
           continue
         }
@@ -457,6 +536,15 @@ class PageTranslation {
     this.queueDraft(placed.quick, "quick")
     this.queueDraft(placed.normal, "normal")
     this.schedulePump()
+  }
+
+  /** Asks Chrome's translator for text already sent in a background batch again, as text on screen. */
+  private hurry(unit: Unit): void {
+    const controller = new AbortController()
+    this.localControllers.add(controller)
+    void translateWithChrome([{ id: unit.id, text: unit.source }], this.source, this.target, controller.signal, () => undefined, 0)
+      .catch(() => undefined)
+      .finally(() => this.localControllers.delete(controller))
   }
 
   /** Puts units the observers haven't reported on into the normal lane, in page order. */
@@ -509,11 +597,13 @@ class PageTranslation {
     if (this.engine === "claude" && this.queues.quick.length) {
       this.queues.quick = this.queues.quick.filter((unit) => !this.sendInPieces(unit))
     }
-    // Quick batches are kept small and spread over every free slot.
+    // Claude: quick batches are kept small and spread over every free slot. Chrome: batches are
+    // filled, so a menu that opens comes back in one call and changes language in one step.
     while (this.queues.quick.length && this.inflight.quick < this.limit("quick") && !this.paused()) {
       const free = this.limit("quick") - this.inflight.quick
       const quick = QUICK[this.engine]
-      const perBatch = Math.max(1, Math.min(quick.units, Math.ceil(this.queues.quick.length / free)))
+      const spread = Math.ceil(this.queues.quick.length / free)
+      const perBatch = Math.max(1, Math.min(quick.units, this.engine === "chrome" ? quick.units : spread))
       this.dispatch("quick", this.take(this.queues.quick, { units: perBatch, chars: quick.chars }))
     }
     while (this.queues.normal.length && this.inflight.normal < this.limit("normal") && !this.paused()) {
@@ -643,17 +733,20 @@ class PageTranslation {
       if (controller.signal.aborted) return
       for (const [id, text] of saved) this.onResponse({ type: "segment", batchId, id, text, cached: true })
       const learned: [string, string][] = []
-      await translateWithChrome(
-        units.filter((u) => !saved.has(u.id)).map((u) => ({ id: u.id, text: u.source })),
-        this.source,
-        this.target,
-        controller.signal,
-        (segment, text) => {
-          learned.push([segment.text, text])
-          this.onResponse({ type: "segment", batchId, id: segment.id, text, cached: false })
-        },
-        lane === "quick" ? 0 : 1,
-      )
+      const onSegment = (segment: Segment, text: string) => {
+        learned.push([segment.text, text])
+        this.onResponse({ type: "segment", batchId, id: segment.id, text, cached: false })
+      }
+      // Chrome's translator does one call at a time, so text nobody can see yet (closed menus,
+      // consent dialogs) waits until no visible text is left: on shops it is most of the page.
+      const rest = units.filter((u) => !saved.has(u.id))
+      const shown = lane === "quick" ? rest : rest.filter((u) => isShown(u.anchor))
+      const hidden = lane === "quick" ? [] : rest.filter((u) => !isShown(u.anchor))
+      const segments = (list: Unit[]) => list.map((u) => ({ id: u.id, text: u.source }))
+      await Promise.all([
+        translateWithChrome(segments(shown), this.source, this.target, controller.signal, onSegment, lane === "quick" ? 0 : 1),
+        hidden.length ? translateWithChrome(segments(hidden), this.source, this.target, controller.signal, onSegment, 2) : undefined,
+      ])
       if (learned.length) this.send({ type: "store", host, entries: learned })
       if (!controller.signal.aborted) this.onResponse({ type: "done", batchId })
     } catch (error) {
@@ -725,6 +818,7 @@ class PageTranslation {
   }
 
   private send(request: PortRequest): void {
+    if (!extensionAlive()) return this.retire()
     if (request.type === "cancel" && !this.port) return
     try {
       this.port ??= this.connect()
@@ -969,9 +1063,47 @@ class PageTranslation {
     this.pump()
   }
 
+  /**
+   * The extension was reloaded or removed: this copy of the script can no longer reach it, and a
+   * new copy only runs after the tab reloads. Stops all work and leaves the page as it is.
+   */
+  private retire(): void {
+    if (this.retired) return
+    this.retired = true
+    this.active = false
+    this.unlock?.cancel()
+    this.downloadPercent = null
+    for (const controller of this.localControllers) controller.abort()
+    this.localControllers.clear()
+    this.observer?.disconnect()
+    this.onScreen.disconnect()
+    this.nearScreen.disconnect()
+    for (const timer of [this.housekeeping, this.resumeTimer, this.placeTimer, this.stateTimer]) if (timer) clearTimeout(timer)
+    this.housekeeping = this.resumeTimer = this.placeTimer = this.stateTimer = null
+    this.port = null
+  }
+
+  /** The page went into the back/forward cache: Chrome closes its connection, so close it first. */
+  suspend(): void {
+    try {
+      this.port?.disconnect()
+    } catch {
+      // Already closed, or the extension was reloaded.
+    }
+    this.port = null
+  }
+
+  /** The page came back from the back/forward cache: Claude's unfinished batches go again. */
+  resume(): void {
+    if (!this.active) return
+    this.requeueOpenBatches()
+    this.send({ type: "ping" })
+  }
+
   /** Keeps the service worker awake while there is work, and drops references to removed nodes. */
   private tidy(): void {
     if (!this.active) return
+    if (!extensionAlive()) return this.retire()
     if (this.batches.size || document.visibilityState === "visible") this.send({ type: "ping" })
     this.dom.prune()
     for (const el of this.watched.keys()) if (!el.isConnected) this.unwatchElement(el)
@@ -979,10 +1111,13 @@ class PageTranslation {
 
   /** Sends progress to the toolbar badge and an open popup, at most every 150ms. */
   private reportState(): void {
+    if (!extensionAlive()) return this.retire()
     if (!isTopFrame || this.stateTimer) return
     this.stateTimer = setTimeout(() => {
       this.stateTimer = null
       const message: RuntimeMessage = { type: "state", state: this.state() }
+      // The extension may have been reloaded since this was scheduled.
+      if (!extensionAlive()) return this.retire()
       chrome.runtime.sendMessage(message).catch(() => undefined)
     }, 150)
   }
@@ -1085,6 +1220,27 @@ chrome.runtime.onMessage.addListener((command: TabCommand, _sender, sendResponse
   return true
 })
 
+addEventListener("pagehide", (event) => {
+  if (event.persisted) page.suspend()
+})
+addEventListener("pageshow", (event) => {
+  if (event.persisted) page.resume()
+})
+
 void shouldTranslateAutomatically().then((yes) => {
   if (yes) void page.start()
 })
+
+/** False once the extension is reloaded or removed while this page stays open. */
+function extensionAlive(): boolean {
+  try {
+    return chrome.runtime?.id !== undefined
+  } catch {
+    return false
+  }
+}
+
+/** Whether the element is rendered at all: closed menus and dialogs are not. */
+function isShown(el: Element): boolean {
+  return el.checkVisibility?.({ visibilityProperty: true }) ?? true
+}
