@@ -516,6 +516,7 @@
       file.misses = 0;
     }
     if (file.hidden) el.classList.add(HIDDEN);
+    spyOn(file, el);
     const lonely = !shared && first && first !== file ? first : null;
     if (shareWith(file)) {
       if (watchedTop) watchAncestors(el);
@@ -1075,50 +1076,85 @@ button {
       shadow.append(sprite, list);
       shadow.addEventListener("click", onPanelClick);
     }
+    const arriving = !host.isConnected;
     tree.before(host);
     watchScroller();
+    if (arriving && introducedFor !== currentPr) {
+      introducedFor = currentPr;
+      fadeIn(host, 200, "translateY(-3px)");
+    }
+  }
+
+  // Short, opacity-only animations (run by the compositor, so they cost the
+  // page nothing) for the panel's first appearance and for line counts that
+  // arrive after it. Skipped for people who ask for reduced motion.
+  let introducedFor = null;
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  function fadeIn(el, duration, from) {
+    if (reducedMotion.matches || !el.animate) return;
+    el.animate(from ? [{ opacity: 0, transform: from }, { opacity: 1, transform: "none" }] : [{ opacity: 0 }, { opacity: 1 }], { duration, easing: "ease-out" });
   }
 
   // GitHub's sidebar element that scrolls the panel gets a thin scrollbar in
-  // the theme's colours, shown only while it scrolls (content.css).
+  // the theme's colours, shown only while it scrolls (content.css). Rather
+  // than measure which ancestor scrolls, every ancestor of the panel is
+  // marked (the rule does nothing on elements that do not scroll), and the
+  // one that scrolls is learned from its first scroll event.
   const SCROLLER = "prfg-scroller";
   const SCROLLING = "prfg-scrolling";
+  let marked = [];
   let scroller = null;
   let scrollTimer = 0;
 
   function watchScroller() {
-    requestAnimationFrame(() => {
-      let found = null;
-      for (let n = host?.parentElement; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
-        const overflow = getComputedStyle(n).overflowY;
-        if (overflow === "auto" || overflow === "scroll") {
-          found = n;
-          break;
-        }
+    for (let n = host?.parentElement; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+      if (!n.classList.contains(SCROLLER)) {
+        n.classList.add(SCROLLER);
+        marked.push(n);
       }
-      if (found === scroller) return found?.classList.add(SCROLLER);
-      releaseScroller();
-      scroller = found;
-      if (!found) return;
-      found.classList.add(SCROLLER);
-      found.addEventListener("scroll", onScrollerScroll, { passive: true });
-    });
+    }
   }
 
-  function onScrollerScroll() {
+  // One listener for every scroll on the page (scroll events do not bubble,
+  // but they can be captured).
+  function onAnyScroll(event) {
+    const target = event.target;
+    if (target === document) return onPageScroll();
+    if (!target.classList?.contains(SCROLLER) || !host || !target.contains(host)) return;
+    scroller = target;
     if (scrollTimer) clearTimeout(scrollTimer);
-    else scroller?.classList.add(SCROLLING);
+    else target.classList.add(SCROLLING);
     scrollTimer = setTimeout(() => {
       scrollTimer = 0;
-      scroller?.classList.remove(SCROLLING);
+      target.classList.remove(SCROLLING);
     }, 900);
   }
 
+  // The reader scrolling the sidebar themselves: wheel, touch or a press on
+  // it (its scrollbar included). Following the page pauses for a moment.
+  function onSidebarInput(event) {
+    const box = marked.length ? sidebarScroller() : null;
+    if (!box) return;
+    const target = event.target;
+    // A press counts only on the scrollbar itself (the scroller is the target), not on a row.
+    if (event.type === "pointerdown" ? target === box : box.contains(target)) readerScrolledAt = performance.now();
+  }
+
+  // The panel's scrolling ancestor; measured once, the first time it is needed.
+  let scrollerCheckedAt = -Infinity; // not found yet: look again at most once a second
+  function sidebarScroller() {
+    if (!scroller && performance.now() - scrollerCheckedAt > 1000) {
+      scrollerCheckedAt = performance.now();
+      scroller = marked.find((n) => n.scrollHeight > n.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(n).overflowY)) || null;
+    }
+    return scroller;
+  }
+
   function releaseScroller() {
-    if (!scroller) return;
-    scroller.classList.remove(SCROLLER, SCROLLING);
-    scroller.removeEventListener("scroll", onScrollerScroll);
+    for (const n of marked) n.classList.remove(SCROLLER, SCROLLING);
+    marked = [];
     scroller = null;
+    scrollerCheckedAt = -Infinity;
     clearTimeout(scrollTimer);
     scrollTimer = 0;
   }
@@ -1260,7 +1296,11 @@ button {
   function showCounts(learned) {
     for (const file of learned) {
       const row = rows.get(file);
-      if (row) setStats(row.lastChild, file.additions, file.deletions);
+      if (!row) continue;
+      const stats = row.lastChild;
+      const wasEmpty = !stats.textContent;
+      setStats(stats, file.additions, file.deletions);
+      if (wasEmpty && stats.textContent) fadeIn(stats, 180);
     }
     for (const view of views) {
       if (!view.stats) continue;
@@ -1269,7 +1309,9 @@ button {
         view.totals.additions = sum(view.group.files, "additions");
         view.totals.deletions = sum(view.group.files, "deletions");
       }
+      const wasEmpty = !view.stats.textContent;
       setStats(view.stats, view.totals.additions, view.totals.deletions, true);
+      if (wasEmpty && view.stats.textContent) fadeIn(view.stats, 180);
     }
   }
 
@@ -1385,11 +1427,7 @@ button {
 
   function openFile(file) {
     if (!file) return;
-    // Move the highlight in place.
-    const previous = files.get(activePath);
-    if (previous) rows.get(previous)?.removeAttribute("aria-current");
-    rows.get(file)?.setAttribute("aria-current", "true");
-    activePath = file.path;
+    setActive(file, false);
     const item = file.item;
     if (item && item.isConnected) {
       const clickable = item.querySelector('a[href*="#diff-"]') || item.querySelector('[class*="item-content"]') || item;
@@ -1406,13 +1444,165 @@ button {
   // do. Any scroll, wheel, key or touch from the user ends this right away.
   // The one place that reads layout, and only after a click.
   let stopFollowing = null;
+  // ---------- following the page as it scrolls ----------
+
+  // The file whose diff is at the top of the page is highlighted in the
+  // panel, and the panel scrolls to keep it in view. An IntersectionObserver
+  // reports diffs entering and leaving a band near the top of the window, so
+  // scrolling costs no layout reads; the panel is only measured when the
+  // highlighted file changes.
+  let spyPaused = false; // while a click on a file scrolls the page to it
+  let spyFrame = 0;
+  let spyTimer = 0;
+  // The highlight moves once the page stops scrolling: redrawing it while the
+  // page scrolls made a large PR's scrolling frames measurably slower.
+  const SPY_SETTLE = 120;
+  function queueSpy() {
+    clearTimeout(spyTimer);
+    spyTimer = setTimeout(() => {
+      spyTimer = 0;
+      spyFrame ||= requestAnimationFrame(updateSpy);
+    }, SPY_SETTLE);
+  }
+  const spyFiles = new WeakMap(); // diff element -> file
+  const spyVisible = new Set(); // diff elements in the band
+  const spy = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) spyVisible.add(entry.target);
+        else spyVisible.delete(entry.target);
+      }
+      queueSpy();
+    },
+    // Below GitHub's sticky header and the file header, down to a third of the window.
+    { rootMargin: "-120px 0px -66% 0px" },
+  );
+
+  // At the very end of the page the last files can never reach the top: there
+  // the last file is highlighted. Only the last diff is watched for that, and
+  // the page end is measured only while it is on screen.
+  let endEl = null; // the last diff in the panel's order
+  let endDirty = false;
+  let endOnScreen = false;
+  const screenSpy = new IntersectionObserver((entries) => {
+    for (const entry of entries) if (entry.target === endEl) endOnScreen = entry.isIntersecting;
+    queueSpy();
+  });
+  let atEnd = false;
+
+  function findEnd() {
+    endDirty = false;
+    let last = null;
+    if (orderShared) for (const file of files.values()) if (file.placed && (!last || Number(file.order) > Number(last.order))) last = file;
+    const el = last?.placed || null;
+    if (el === endEl) return;
+    if (endEl) screenSpy.unobserve(endEl);
+    endEl = el;
+    endOnScreen = false;
+    if (el) screenSpy.observe(el);
+  }
+
+  function onPageScroll() {
+    if (spyTimer || endOnScreen) queueSpy();
+  }
+
+  function spyOn(file, el) {
+    if (file.spied === el) return;
+    if (file.spied) {
+      spy.unobserve(file.spied);
+      spyVisible.delete(file.spied);
+    }
+    file.spied = el;
+    spyFiles.set(el, file);
+    spy.observe(el);
+    endDirty = true;
+  }
+
+  function stopSpy() {
+    spy.disconnect();
+    screenSpy.disconnect();
+    atEnd = endOnScreen = endDirty = false;
+    endEl = null;
+    spyVisible.clear();
+    cancelAnimationFrame(spyFrame);
+    clearTimeout(spyTimer);
+    spyFrame = spyTimer = 0;
+  }
+
+  // The topmost diff in the band: by its place in the panel's order when the
+  // diffs are ordered, otherwise by its place in the page.
+  function updateSpy() {
+    spyFrame = 0;
+    if (spyPaused || !host?.isConnected) return;
+    if (endDirty) findEnd();
+    if (endOnScreen) {
+      const page = document.scrollingElement || document.documentElement;
+      atEnd = page.scrollTop + innerHeight >= page.scrollHeight - 2;
+    } else atEnd = false;
+    const endFile = atEnd && spyFiles.get(endEl);
+    if (endFile && !endFile.hidden && endFile.el === endEl) return setActive(endFile, true);
+    let best = null;
+    for (const el of spyVisible) {
+      const file = spyFiles.get(el);
+      if (!file || !el.isConnected || file.el !== el || file.hidden) continue;
+      // Near the top: the topmost diff in the band; at the end: the last on screen.
+      if (!best || above(el, file, best)) best = { el, file };
+    }
+    if (best) setActive(best.file, true);
+  }
+
+  function above(el, file, best) {
+    if (file.placed === el && best.file.placed === best.el) return Number(file.order) < Number(best.file.order);
+    return !!(el.compareDocumentPosition(best.el) & Node.DOCUMENT_POSITION_FOLLOWING);
+  }
+
+  function setActive(file, reveal) {
+    if (file.path === activePath) return;
+    const previous = files.get(activePath);
+    if (previous) rows.get(previous)?.removeAttribute("aria-current");
+    activePath = file.path;
+    let row = rows.get(file);
+    if (!row && reveal) row = drawUpTo(file);
+    if (reveal && row) revealRow(row);
+    row?.setAttribute("aria-current", "true");
+  }
+
+  // Draws a lazily drawn group's rows down to this file (not if its group or
+  // folder is collapsed).
+  function drawUpTo(file) {
+    const view = views.find((v) => v.group.id === file.group);
+    if (!view) return null;
+    const index = view.visible.findIndex((entry) => entry.file === file);
+    if (index < 0) return null;
+    if (index >= view.drawn) fillGroup(view, index - view.drawn + 20);
+    return rows.get(file) || null;
+  }
+
+  // Scrolls the sidebar just enough to show the row, unless the reader has
+  // been scrolling the sidebar themselves.
+  let readerScrolledAt = -Infinity;
+  function revealRow(row) {
+    if (performance.now() - readerScrolledAt < 1500) return;
+    if (!sidebarScroller()) return;
+    const box = scroller.getBoundingClientRect();
+    const rowBox = row.getBoundingClientRect();
+    const margin = 48;
+    let delta = 0;
+    if (rowBox.top < box.top + margin) delta = rowBox.top - box.top - margin;
+    else if (rowBox.bottom > box.bottom - margin) delta = rowBox.bottom - box.bottom + margin;
+    if (Math.abs(delta) < 1) return;
+    scroller.scrollTop += delta;
+  }
+
   function scrollToDiff(file) {
     stopFollowing?.();
     const started = performance.now();
     let placedAt = 0;
     let wanted = null;
     let frame = 0;
+    spyPaused = true;
     const stop = () => {
+      spyPaused = false;
       cancelAnimationFrame(frame);
       for (const type of ["wheel", "keydown", "touchstart", "mousedown"]) window.removeEventListener(type, stop, true);
       stopFollowing = null;
@@ -1548,6 +1738,7 @@ button {
   }
 
   function resetPr(pr) {
+    stopSpy();
     clearDiffOrder();
     for (const file of files.values()) {
       file.el?.classList.remove(HIDDEN);
@@ -1662,6 +1853,8 @@ button {
     mayFindTree = true;
     document.addEventListener("animationstart", onAnimationStart, true);
     document.addEventListener("input", onInput, true);
+    document.addEventListener("scroll", onAnyScroll, { capture: true, passive: true });
+    for (const type of ["wheel", "touchmove", "pointerdown"]) document.addEventListener(type, onSidebarInput, { capture: true, passive: true });
     document.addEventListener("click", onPageClick, true);
     document.documentElement.classList.toggle(GROUPED, settings.view === "grouped");
     startArrival();
@@ -1681,6 +1874,8 @@ button {
     checkTimers = [];
     document.removeEventListener("animationstart", onAnimationStart, true);
     document.removeEventListener("input", onInput, true);
+    document.removeEventListener("scroll", onAnyScroll, { capture: true });
+    for (const type of ["wheel", "touchmove", "pointerdown"]) document.removeEventListener(type, onSidebarInput, { capture: true });
     document.removeEventListener("click", onPageClick, true);
     treeObserver.disconnect();
     alignObserver.disconnect();

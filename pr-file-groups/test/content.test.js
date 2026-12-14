@@ -183,7 +183,6 @@ test("changes inside a diff do not rebuild the panel", async () => {
     return true;
   });
   assert.ok(before);
-  await page.waitForTimeout(400);
   assert.equal(await page.evaluate(() => document.querySelector("#prfg-panel").shadowRoot.querySelector(".prfg-group") === window.__firstGroup), true);
 });
 
@@ -207,4 +206,23 @@ test("a tree GitHub renders later gets the panel, and is never laid out", async 
     };
   });
   assert.deepEqual(result, { panelBeforeTree: true, groups: 5, treeHidden: true });
+});
+
+test("the panel follows the page: the file at the top is highlighted and kept in view", async () => {
+  const panel = await page.$$eval("#prfg-panel .prfg-file", (rows) => rows.map((r) => r.title));
+  for (const path of [panel[7], panel[2], panel.at(-1)]) {
+    await page.evaluate((id) => {
+      const diff = document.getElementById(id);
+      diff.scrollIntoView({ block: "start", behavior: "instant" });
+      window.scrollBy(0, 50);
+    }, `diff-${digest(path)}`);
+    await page.waitForFunction((p) => document.getElementById("prfg-panel").shadowRoot.querySelector('.prfg-file[aria-current="true"]')?.title === p, path, { timeout: 3000 });
+    const inView = await page.evaluate((p) => {
+      const row = [...document.getElementById("prfg-panel").shadowRoot.querySelectorAll(".prfg-file")].find((r) => r.title === p);
+      const aside = document.querySelector("aside").getBoundingClientRect();
+      const box = row.getBoundingClientRect();
+      return box.top >= aside.top && box.bottom <= aside.bottom;
+    }, path);
+    assert.ok(inView, `${path} is scrolled into view in the sidebar`);
+  }
 });
