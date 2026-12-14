@@ -217,12 +217,20 @@ test("the panel follows the page: the file at the top is highlighted and kept in
       window.scrollBy(0, 50);
     }, `diff-${digest(path)}`);
     await page.waitForFunction((p) => document.getElementById("prfg-panel").shadowRoot.querySelector('.prfg-file[aria-current="true"]')?.title === p, path, { timeout: 3000 });
-    const inView = await page.evaluate((p) => {
-      const row = [...document.getElementById("prfg-panel").shadowRoot.querySelectorAll(".prfg-file")].find((r) => r.title === p);
-      const aside = document.querySelector("aside").getBoundingClientRect();
-      const box = row.getBoundingClientRect();
-      return box.top >= aside.top && box.bottom <= aside.bottom;
-    }, path);
-    assert.ok(inView, `${path} is scrolled into view in the sidebar`);
+    // The sidebar scrolls smoothly and the highlight slides: wait for both to settle.
+    const settled = await page
+      .waitForFunction((p) => {
+        const root = document.getElementById("prfg-panel").shadowRoot;
+        const row = [...root.querySelectorAll(".prfg-file")].find((r) => r.title === p);
+        const marker = root.querySelector(".prfg-marker");
+        const aside = document.querySelector("aside").getBoundingClientRect();
+        const box = row.getBoundingClientRect();
+        const m = marker.getBoundingClientRect();
+        const inView = box.top >= aside.top && box.bottom <= aside.bottom;
+        const covers = marker.style.visibility === "visible" && Math.abs(m.top - box.top) < 1 && Math.abs(m.height - box.height) < 1 && !marker.getAnimations().length;
+        return inView && covers;
+      }, path, { timeout: 3000 })
+      .then(() => true, () => false);
+    assert.ok(settled, `${path} is scrolled into view in the sidebar, with the highlight on it`);
   }
 });

@@ -869,6 +869,8 @@
     cancelAnimationFrame(showSoon);
     showSoon = 0;
     pendingShown = [];
+    clearTimeout(totalsTimer);
+    totalsTimer = 0;
   }
 
   // ---------- panel ----------
@@ -888,6 +890,8 @@
   --prfg-attention: var(--fgColor-attention, var(--color-attention-fg, #9a6700));
   --prfg-accent: var(--fgColor-accent, var(--color-accent-fg, #0969da));
   --prfg-radius: var(--borderRadius-medium, 6px);
+  /* Strong ease-out: motion starts at once and settles softly. */
+  --prfg-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   ${Icons.PALETTE}
   color: var(--prfg-fg);
   font-size: 14px;
@@ -977,7 +981,59 @@ button {
 /* Rows clip their own painting (content-visibility), so keep the focus ring inside. */
 .prfg-row:focus-visible { outline-offset: -2px; }
 .prfg-dir { color: var(--prfg-muted); }
-.prfg-file[aria-current="true"] { background: var(--prfg-selected); }
+/* The current file's highlight is one layer that slides between rows: it
+   moves with transform only, on the compositor, so nothing is repainted. */
+.prfg-list {
+  position: relative;
+  isolation: isolate;
+}
+.prfg-marker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  visibility: hidden;
+  border-radius: var(--prfg-radius);
+  background: var(--prfg-selected);
+  pointer-events: none;
+}
+
+/* Rolling numbers: each digit is a 0-9 strip (CSS-generated, so the text
+   stays "+36" for screen readers and copying) seen through a one-digit
+   window. Changing a digit moves its strip; units and separators stay put. */
+.prfg-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.prfg-roll { display: inline-flex; }
+.prfg-g::before {
+  content: attr(data-c);
+  white-space: pre;
+}
+.prfg-w {
+  display: inline-block;
+  width: 1ch;
+  height: 1lh;
+  overflow: hidden;
+  mask-image: linear-gradient(transparent, #000 18%, #000 82%, transparent);
+}
+.prfg-s {
+  display: block;
+  transition: transform 240ms var(--prfg-ease-out);
+}
+.prfg-s::before {
+  content: "0\\00000A1\\00000A2\\00000A3\\00000A4\\00000A5\\00000A6\\00000A7\\00000A8\\00000A9";
+  display: block;
+  white-space: pre;
+  text-align: center;
+}
+@media (prefers-reduced-motion: reduce) {
+  .prfg-s { transition: none; }
+}
 .prfg-icon {
   flex: none;
   display: inline-flex;
@@ -1013,12 +1069,18 @@ button {
 .prfg-add { color: var(--prfg-success); }
 .prfg-del { color: var(--prfg-danger); }
 .prfg-add:empty, .prfg-del:empty { display: none; }
+/* Numbers that arrive after their row is drawn fade in. A CSS transition
+   (not script) so a row scrolled out of view, which the browser skips,
+   costs nothing; rows drawn with their numbers do not fade. */
+.prfg-arrive > * {
+  transition: opacity 150ms var(--prfg-ease-out);
+  @starting-style { opacity: 0; }
+}
 .prfg-chevron {
   flex: none;
   display: inline-flex;
   margin-top: 2px;
   color: var(--prfg-muted);
-  transition: transform 0.12s;
 }
 [aria-expanded="false"] > .prfg-chevron { transform: rotate(-90deg); }
 /* Stands in for the rows not drawn yet (see fillGroup). It reaches up over
@@ -1101,6 +1163,10 @@ button {
       sprite.setAttribute("style", "position:absolute");
       spriteHas = new Set();
       list = document.createElement("div");
+      list.className = "prfg-list";
+      marker = document.createElement("div");
+      marker.className = "prfg-marker";
+      markerRO.observe(list);
       shadow.append(sprite, list);
       shadow.addEventListener("click", onPanelClick);
     }
@@ -1110,7 +1176,7 @@ button {
     guardHost();
     if (arriving && introducedFor !== currentPr) {
       introducedFor = currentPr;
-      fadeIn(host, 200, "translateY(-3px)");
+      fadeIn(host, 150);
     }
   }
 
@@ -1130,14 +1196,14 @@ button {
     for (let n = host?.parentNode; n && n !== document; n = n.parentNode) hostGuard.observe(n, { childList: true });
   }
 
-  // Short, opacity-only animations (run by the compositor, so they cost the
-  // page nothing) for the panel's first appearance and for line counts that
-  // arrive after it. Skipped for people who ask for reduced motion.
+  // A short, opacity-only fade (run by the compositor) for the panel's first
+  // appearance on a PR. Kept with reduced motion: it does not move anything.
   let introducedFor = null;
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-  function fadeIn(el, duration, from) {
-    if (reducedMotion.matches || !el.animate) return;
-    el.animate(from ? [{ opacity: 0, transform: from }, { opacity: 1, transform: "none" }] : [{ opacity: 0 }, { opacity: 1 }], { duration, easing: "ease-out" });
+  const EASE_OUT = "cubic-bezier(0.23, 1, 0.32, 1)"; // entering
+  const EASE_IN_OUT = "cubic-bezier(0.77, 0, 0.175, 1)"; // moving on screen
+  function fadeIn(el, duration) {
+    el.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration, easing: EASE_OUT });
   }
 
   // GitHub's sidebar element that scrolls the panel gets a thin scrollbar in
@@ -1206,9 +1272,11 @@ button {
 
   function unmountPanel() {
     hostGuard.disconnect();
+    markerRO.disconnect();
+    markerAnim = markerWant = null;
     releaseScroller();
     host?.remove();
-    host = shadow = list = sprite = null;
+    host = shadow = list = sprite = marker = null;
     views = [];
     rows.clear();
   }
@@ -1247,8 +1315,91 @@ button {
     const delText = deletions ? `−${format(deletions)}` : "";
     const title = compact && (additions >= 10000 || deletions >= 10000) ? `+${formatNumber(additions)} −${formatNumber(deletions)}` : "";
     if (stats.title !== title) stats.title = title;
-    if (add.textContent !== addText) add.textContent = addText;
-    if (del.textContent !== delText) del.textContent = delText;
+    setNumber(add, addText, compact);
+    setNumber(del, delText, compact);
+  }
+
+  // A number that appears fades in (CSS, see .prfg-arrive); a group total
+  // that changes rolls to its new value, the rightmost digit first.
+  const ROLL_MS = 240;
+  const ROLL_STAGGER = 18;
+  const isDigit = (c) => c >= "0" && c <= "9";
+  // Only group totals roll. A file row that is scrolled out of the sidebar is
+  // skipped by the browser (content-visibility), and Chrome cannot run an
+  // animation there off the main thread; a row's numbers rarely change anyway.
+  function setNumber(span, text, canRoll) {
+    const old = span.textContent;
+    if (old === text) return;
+    if (!canRoll || !text || !old || reducedMotion.matches || !span.animate) {
+      span.textContent = text;
+      return;
+    }
+    let roll = span.lastChild;
+    if (!roll?.classList?.contains("prfg-roll")) {
+      const sr = document.createElement("span");
+      sr.className = "prfg-sr";
+      roll = document.createElement("span");
+      roll.className = "prfg-roll";
+      roll.setAttribute("aria-hidden", "true");
+      span.replaceChildren(sr, roll);
+    }
+    span.firstChild.textContent = text;
+    // Cells are matched from the right, so "999" -> "1,000" keeps the last
+    // three wheels and only adds the new ones on the left.
+    const was = [...old];
+    const now = [...text];
+    const cells = [...roll.children];
+    const lead = [];
+    for (let r = 0; r < now.length; r++) {
+      const c = now[now.length - 1 - r];
+      const p = was[was.length - 1 - r];
+      const cell = cells[cells.length - 1 - r];
+      const digit = isDigit(c);
+      if (cell && digit && cell.classList.contains("prfg-w")) {
+        spin(cell.firstChild, c, r);
+        continue;
+      }
+      if (cell && !digit && cell.dataset.c === c) continue;
+      const made = digit ? wheel(p !== undefined && isDigit(p) ? p : c, r, c) : glyph(c);
+      if (cell) cell.replaceWith(made);
+      else lead.unshift(made);
+      // A digit that is new on the left fades in; signs and separators just stay.
+      if (digit && !(p !== undefined && isDigit(p))) made.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ROLL_MS, easing: EASE_OUT });
+    }
+    for (let k = 0; k < cells.length - now.length; k++) cells[k].remove();
+    if (lead.length) roll.prepend(...lead);
+  }
+  const rolls = new WeakMap(); // strip -> its first roll (Web Animations)
+  function glyph(c) {
+    const g = document.createElement("span");
+    g.className = "prfg-g";
+    g.dataset.c = c;
+    return g;
+  }
+  // A new wheel showing `from`, rolled (on the compositor) to `to`.
+  function wheel(from, r, to) {
+    const cell = document.createElement("span");
+    cell.className = "prfg-w";
+    const strip = document.createElement("span");
+    strip.className = "prfg-s";
+    strip.dataset.d = to;
+    strip.style.transform = `translateY(${-10 * to}%)`;
+    cell.append(strip);
+    if (from !== to) {
+      rolls.set(strip, strip.animate([{ transform: `translateY(${-10 * from}%)` }, { transform: `translateY(${-10 * to}%)` }], { duration: ROLL_MS, easing: EASE_OUT, delay: r * ROLL_STAGGER, fill: "backwards" }));
+    }
+    return cell;
+  }
+  // An existing wheel: a CSS transition, which picks up from wherever the
+  // strip is if the number changes again mid-roll.
+  function spin(strip, d, r) {
+    if (strip.dataset.d === d) return;
+    // Our own reference: getAnimations() would make the browser restyle the page.
+    rolls.get(strip)?.cancel();
+    rolls.delete(strip);
+    strip.dataset.d = d;
+    strip.style.transitionDelay = `${r * ROLL_STAGGER}ms`;
+    strip.style.transform = `translateY(${-10 * d}%)`;
   }
 
   const rows = new Map(); // file record -> its row, for the rows drawn so far
@@ -1346,8 +1497,18 @@ button {
       const stats = row.lastChild;
       const wasEmpty = !stats.textContent;
       setStats(stats, file.additions, file.deletions);
-      if (wasEmpty && stats.textContent) fadeIn(stats, 180);
+      if (wasEmpty && stats.textContent) stats.classList.add("prfg-arrive");
     }
+    // Group totals change with every batch of counts while a big PR loads:
+    // a total that is showing is updated at most twice a second, so it rolls
+    // once per burst instead of restarting with each batch.
+    if (views.some((view) => view.stats && !view.stats.textContent)) showTotals();
+    else totalsTimer ||= setTimeout(showTotals, 500);
+  }
+  let totalsTimer = 0;
+  function showTotals() {
+    clearTimeout(totalsTimer);
+    totalsTimer = 0;
     for (const view of views) {
       if (!view.stats) continue;
       // A filtered panel has its own, smaller groups: add those up again.
@@ -1357,7 +1518,7 @@ button {
       }
       const wasEmpty = !view.stats.textContent;
       setStats(view.stats, view.totals.additions, view.totals.deletions, true);
-      if (wasEmpty && view.stats.textContent) fadeIn(view.stats, 180);
+      if (wasEmpty && view.stats.textContent) view.stats.classList.add("prfg-arrive");
     }
   }
 
@@ -1425,17 +1586,18 @@ button {
         views.push(view);
       }
       if (views.length) {
-        list.replaceChildren(...views.map((v) => v.section), viewLink);
+        list.replaceChildren(marker, ...views.map((v) => v.section), viewLink);
       } else {
         const empty = document.createElement("p");
         empty.className = "prfg-empty";
         empty.textContent = "No files match the filter.";
-        list.replaceChildren(empty, viewLink);
+        list.replaceChildren(marker, empty, viewLink);
       }
     } else {
-      list.replaceChildren(viewLink);
+      list.replaceChildren(marker, viewLink);
     }
     if (host.dataset.view !== settings.view) host.dataset.view = settings.view;
+    trackMarker(false, false);
   }
 
   // Shows or hides GitHub's own tree. While the panel is grouped, the class
@@ -1609,8 +1771,66 @@ button {
     activePath = file.path;
     let row = rows.get(file);
     if (!row && reveal) row = drawUpTo(file);
-    if (reveal && row) revealRow(row);
     row?.setAttribute("aria-current", "true");
+    trackMarker(true, reveal && !!row);
+  }
+
+  // The highlight is measured only in a ResizeObserver callback, which runs
+  // right after the browser's own layout: reading positions there forces no
+  // extra layout of GitHub's page. Observing the current row (and the list,
+  // whose size changes when rows above it change) delivers that callback.
+  let marker = null;
+  let markerAnim = null;
+  let markerWant = null; // { animate, reveal } for the next measurement
+  const MARKER_MS = 150;
+  const markerRO = new ResizeObserver(() => {
+    const want = markerWant;
+    markerWant = null;
+    const row = activeRow();
+    // A jump of more than half the sidebar is shown at once: sliding or
+    // scrolling that far reads as a delay, not as a connection.
+    const far = want?.reveal && row ? revealRow(row) : false;
+    placeMarker(row, !!want?.animate && !far);
+  });
+  function activeRow() {
+    const file = files.get(activePath);
+    const row = file && rows.get(file);
+    return row?.isConnected ? row : null;
+  }
+  function trackMarker(animate, reveal) {
+    if (!list || !marker) return;
+    markerWant = { animate: animate || !!markerWant?.animate, reveal: reveal || !!markerWant?.reveal };
+    markerRO.disconnect();
+    markerRO.observe(list);
+    const row = activeRow();
+    if (row) markerRO.observe(row);
+  }
+  function placeMarker(row, animate) {
+    if (!marker || !list) return;
+    const box = row?.getClientRects().length ? row.getBoundingClientRect() : null;
+    if (!box) {
+      markerAnim?.cancel();
+      markerAnim = null;
+      marker.style.visibility = "hidden";
+      return;
+    }
+    const origin = list.getBoundingClientRect();
+    const to = `translate(${box.left - origin.left}px, ${box.top - origin.top}px)`;
+    const width = `${box.width}px`;
+    const height = `${box.height}px`;
+    if (marker.style.width !== width) marker.style.width = width;
+    if (marker.style.height !== height) marker.style.height = height;
+    const shown = marker.style.visibility === "visible";
+    if (shown && marker.style.transform === to) return;
+    // Interrupted mid-slide: continue from where the highlight is now.
+    const from = !shown ? null : markerAnim?.playState === "running" ? getComputedStyle(marker).transform : marker.style.transform;
+    markerAnim?.cancel();
+    markerAnim = null;
+    marker.style.transform = to;
+    if (!shown) marker.style.visibility = "visible";
+    if (animate && from && from !== to && !reducedMotion.matches) {
+      markerAnim = marker.animate([{ transform: from }, { transform: to }], { duration: MARKER_MS, easing: EASE_IN_OUT });
+    }
   }
 
   // Draws a lazily drawn group's rows down to this file (not if its group or
@@ -1628,16 +1848,18 @@ button {
   // been scrolling the sidebar themselves.
   let readerScrolledAt = -Infinity;
   function revealRow(row) {
-    if (performance.now() - readerScrolledAt < 1500) return;
-    if (!sidebarScroller()) return;
+    if (performance.now() - readerScrolledAt < 1500) return false;
+    if (!sidebarScroller()) return false;
     const box = scroller.getBoundingClientRect();
     const rowBox = row.getBoundingClientRect();
     const margin = 48;
     let delta = 0;
     if (rowBox.top < box.top + margin) delta = rowBox.top - box.top - margin;
     else if (rowBox.bottom > box.bottom - margin) delta = rowBox.bottom - box.bottom + margin;
-    if (Math.abs(delta) < 1) return;
+    if (Math.abs(delta) < 1) return false;
+    // An instant scroll: a smooth one runs at the browser's own, longer pace.
     scroller.scrollTop += delta;
+    return Math.abs(delta) > box.height / 2;
   }
 
   function scrollToDiff(file) {
