@@ -185,10 +185,11 @@ test("Chrome's Google Translate is kept away while translating, and wins if it t
 })
 
 test("Chrome's translation is kept off sites translated automatically from the start, and only those", async (t) => {
-  // What the page looked like when it was first built, before the main script ran.
+  // The page as it is once loaded, which is when Chrome's translator looks at it. The early script
+  // waits for the settings first, so this is checked after that, not at DOMContentLoaded.
   const atLoad = () =>
     new Promise<{ translate: string | null; meta: number }>((done) =>
-      document.addEventListener("DOMContentLoaded", () =>
+      window.addEventListener("load", () =>
         done({ translate: document.documentElement.getAttribute("translate"), meta: document.querySelectorAll('meta[name="google"]').length }),
       ),
     )

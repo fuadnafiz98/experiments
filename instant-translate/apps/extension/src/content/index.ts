@@ -310,8 +310,10 @@ class PageTranslation {
     if (availability === "downloadable" || availability === "downloading") return "needsClick"
     if (apiKey) return "claude"
     const source = this.source ? languageName(this.source) : "this page's language"
+    // Say what the browser reported, so a browser that lacks the translator can be told apart from one missing its language pack.
+    const reported = typeof Translator === "undefined" ? "the Translator API is missing" : `the translator reports "${availability}" for ${primaryTag(this.source) || "?"} → ${settings.targetLanguage}`
     return {
-      error: `Chrome's built-in translator can't translate ${source} into ${target} here (it needs Chrome 138 or later on a desktop computer). Add a Claude API key in Settings to use Claude instead.`,
+      error: `Chrome's built-in translator can't translate ${source} into ${target} here (${reported}; it needs Chrome 138 or later on a desktop computer). Add a Claude API key in Settings to use Claude instead.`,
     }
   }
 
