@@ -17,6 +17,37 @@ Start with [the README](README.md), [verification guide](VERIFICATION.md), [CI w
 
 **Choose one engine per data directory.** Reef is the maintained Python implementation. It uses exact scans over SQLite and works best when the query working set fits in memory. [Indexed deployment](indexed/README.md) builds a separate MIT-licensed Blowfish service at `937ca88c61a84ae0d119417823fb36e24d83bf42` with local or S3-compatible storage. It does not accelerate the Python service. Both default to loopback port 8787. They use different formats and access controls. Export, reingest and verify IDs, schema and results before switching. Preserve the source.
 
+## Status after the 2026-12-14 improvement pass
+
+Read [PLAN.md](PLAN.md) for the live status table, design decisions and measured costs, and
+[COMPATIBILITY.md](COMPATIBILITY.md) for per-feature coverage (263 rows: 224 verified, 17 implemented-untested,
+14 partial, 8 missing). What changed since the sections below were first written:
+
+- **Writes by ID are point lookups.** Delete and patch by ID went from about 912 ms to 2-3 ms at 10k x 384. Only
+  filter-based writes and attribute drops still scan.
+- **Embedding provider calls run outside the SQLite write lock** (`Store.submit` / `Store.prepare`); the write
+  re-validates the embedding configuration under the lock and retries if it changed. Remaining-work item 3 is done.
+- **Persistent vector index** ([index.py](reef/index.py), `IndexedSource` in [source.py](reef/source.py)): a float32
+  sidecar plus IVF clusters in the same SQLite database, maintained inside each write transaction. kNN is exact from
+  the sidecar; ANN probes the nearest clusters. Encrypted and pinned namespaces keep the exhaustive path.
+  `REEF_INDEX=0` disables it; `python -m reef.index check|rebuild` verifies or rebuilds. ANN p50 1,225 -> 25 ms at
+  10k x 384. It costs +57% database size and slower ingest, and filtered ANN is still weak; see PLAN.md.
+- **Independent oracle** ([tests/oracle/](tests/oracle)) and differential tests against the exhaustive, sharded and
+  indexed engines. Remaining-work item 4's oracle is done; bounded memory is not.
+- **Benchmarks** ([benchmarks/](benchmarks)), with results for the original baseline and the indexed build in
+  `benchmarks/results/`. Only 10k x 384 has been measured.
+- **Ten code-review findings fixed** (500s after an untyped empty array, duplicate IDs in one write, unbounded
+  `group_by` expansion, request parsing on the event loop, quadratic highlight regex, async-operation retry and
+  cleanup, pinned-reader locking and stale snapshots). Twenty-eight are open, most of them not yet verified.
+- **Blowfish builds and runs natively** (7.5 min, 3.2 GB; needs pre-fetched `alyze` dictionaries). Auth, write, ANN,
+  BM25 and restart persistence work. Hybrid, S3, the SDK suite and a performance comparison are untested.
+
+Still exhaustive: BM25 (re-tokenizes the corpus per query), order-by, aggregates and non-vector filters. Branching
+is still proportional to namespace size. Evidence at the last landed commit: 741 pytest tests, Lean refinement on
+7,203 traces, 121/121 compatibility scenarios with 7/7 + 7/7 model and 4/4 retry cases, 32 x 512 simulation steps
+with the index verifier run at every step, and 3,000 wire-fuzz mutations. The test counts in the table further
+down are from the original pass.
+
 ## Reproduce from a clean checkout
 
 From outside an existing checkout, use the commands below. If the repository already exists, check `git status -sb` first and preserve unrelated work. All subsequent commands run from the project directory.

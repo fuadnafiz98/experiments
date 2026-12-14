@@ -1,0 +1,436 @@
+"""Persistent vector index: exact agreement with the scan, maintenance, lifecycle and fallbacks."""
+
+import base64
+import copy
+import json
+import random
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from reef import index
+from reef.models import search
+from reef.source import IndexedSource, ListSource
+from reef.store import Store
+
+TABLES = ["index_meta", "vectors", "ivf", "centroids", "ivf_state"]
+
+
+@pytest.fixture
+def small(monkeypatch):
+    monkeypatch.setattr(index.settings, "train_min", 32)
+    monkeypatch.setattr(index.settings, "migrate", 16)
+    return index.settings
+
+
+def write(store, name, body):
+    with store.transaction(write=True) as db:
+        return store.write(db, name, copy.deepcopy(body))
+
+
+def both(store, name, body):
+    """Search through IndexedSource and through the full scan; return (indexed, exhaustive)."""
+    outcomes = []
+    with store.transaction() as db:
+        info = store.info(db, name)
+        rows = [row for row, _ in store.scan(db, name)]
+        for source in (IndexedSource(store, db, info), ListSource(rows)):
+            try:
+                outcomes.append(
+                    json.dumps(search(source, copy.deepcopy(body), info["schema"], info["metric"])[0])
+                )
+            except Exception as error:
+                outcomes.append((type(error), str(error)))
+    return outcomes
+
+
+def verified(store, name):
+    with store.transaction() as db:
+        return index.verify(store, db, name)
+
+
+def rows_in(store, name):
+    with store.transaction() as db:
+        return {
+            t: db.execute(f"SELECT count(*) FROM {t} WHERE name=?", (name,)).fetchone()[0]
+            for t in TABLES
+        }
+
+
+def _vec(rng, dims, kind, pool):
+    if pool and rng.random() < 0.1:
+        return list(rng.choice(pool))
+    if rng.random() < 0.05:
+        return [0] * dims
+    if kind == "i8":
+        return [rng.randint(-128, 127) for _ in range(dims)]
+    return [round(rng.gauss(0, 1), 3) for _ in range(dims)]
+
+
+def _corpus(rng, count):
+    pools = {"a": [], "b": [], "c": []}
+    rows = []
+    for i in range(count):
+        row = {"id": i, "cat": rng.choice("wxyz"), "n": rng.randint(0, 99)}
+        for col, kind in (("a", "f32"), ("b", "f16"), ("c", "i8")):
+            row[col] = _vec(rng, 6, kind, pools[col])
+            pools[col].append(row[col])
+        rows.append(row)
+    return rows
+
+
+def _query(rng, rows):
+    col = rng.choice("abc")
+    vector = (
+        [rng.randint(-5, 5) for _ in range(6)] if col == "c" else [rng.gauss(0, 1) for _ in range(6)]
+    )
+    if rng.random() < 0.1:
+        vector = rng.choice([[1, 2], "not base64", [0] * 6, [1.5] * 6, None])
+    elif rng.random() < 0.1 and col == "a":
+        vector = base64.b64encode(struct.pack("<6f", *vector)).decode()
+    body = {
+        "rank_by": [col, rng.choice(["ANN", "kNN"]), vector],
+        "top_k": rng.choice([1, 5, 10, 50, 1000]),
+    }
+    if rng.random() < 0.5:
+        body["filters"] = rng.choice(
+            [
+                ["cat", "Eq", rng.choice("wxyz")],
+                ["n", "Lt", rng.randint(0, 100)],
+                ["n", "Eq", 1000],
+                ["And", [["cat", "In", ["w", "x"]], ["n", "Gte", 50]]],
+                ["nope", "Eq", 1],
+            ]
+        )
+    if rng.random() < 0.3:
+        body["offset"] = rng.choice([0, 3, 20, 2000])
+    if rng.random() < 0.3:
+        body["include_attributes"] = rng.choice([True, ["cat"], ["a", "n"]])
+    if rng.random() < 0.1:
+        body["top_k"] = {"total": 3}
+    if rng.random() < 0.1:
+        second = copy.deepcopy(body)
+        second["rank_by"][2] = [rng.gauss(0, 1) for _ in range(6)] if col != "c" else [1] * 6
+        body = {"queries": [body, second], "rerank_by": ["RRF"]}
+    return body
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+@pytest.mark.parametrize("metric", ["cosine_distance", "euclidean_squared"])
+def test_indexed_source_equals_scan(tmp_path, monkeypatch, small, seed, metric):
+    monkeypatch.setenv("REEF_ANN_PROBES", "all")
+    rng = random.Random(seed)
+    store = Store(tmp_path / "x.db")
+    schema = {"id": "uint", "a": {"type": "[6]f32", "ann": True}, "b": {"type": "[6]f16", "ann": True}}
+    schema["c"] = {"type": "[6]i8", "ann": {"distance_metric": "euclidean_squared"}}
+    rows = _corpus(rng, 400)
+    write(store, "ns", {"schema": schema, "distance_metric": metric, "upsert_rows": rows[:200]})
+    write(store, "ns", {"upsert_rows": rows[200:]})
+    assert verified(store, "ns") == []
+    with store.transaction() as db:
+        assert db.execute("SELECT count(*) FROM centroids").fetchone()[0] >= 3
+    mismatches = []
+    for _ in range(60):
+        body = _query(rng, rows)
+        indexed, exhaustive = both(store, "ns", body)
+        if indexed != exhaustive:
+            mismatches.append((body, indexed, exhaustive))
+    assert not mismatches, mismatches[:2]
+
+
+def test_float32_sidecar_is_lossless(tmp_path):
+    store = Store(tmp_path / "x.db")
+    schema = {"f": {"type": "[3]f16", "ann": True}, "g": {"type": "[3]f32", "ann": True}}
+    write(
+        store,
+        "ns",
+        {
+            "schema": schema,
+            "distance_metric": "cosine_distance",
+            "upsert_rows": [{"id": 1, "f": [0.1, 1e-7, 65504], "g": [0.1, 1e-40, 3.4e38]}],
+        },
+    )
+    with store.transaction() as db:
+        row = next(store.documents(db, "ns"))
+        for col, vec in db.execute("SELECT col,vec FROM vectors"):
+            assert np.frombuffer(vec, "<f4").astype(np.float64).tolist() == row[col]
+
+
+def test_lifecycle_trains_migrates_and_stays_consistent(tmp_path, monkeypatch, small):
+    monkeypatch.setenv("REEF_ANN_PROBES", "all")
+    rng = random.Random(7)
+    store = Store(tmp_path / "x.db")
+    schema = {"id": "uint", "v": {"type": "[4]f32", "ann": True}}
+    write(
+        store, "ns", {"schema": schema, "distance_metric": "euclidean_squared", "create_namespace": True}
+    )
+    live, next_id, gens_seen, mid_checked = set(), 0, set(), False
+    while next_id < 20 * small.train_min:
+        batch = [
+            {"id": next_id + i, "v": [rng.gauss(0, 1) for _ in range(4)]}
+            for i in range(rng.randint(5, 40))
+        ]
+        next_id += len(batch)
+        live.update(row["id"] for row in batch)
+        for body in (
+            {"upsert_rows": batch},
+            {
+                "upsert_rows": [
+                    {"id": k, "v": [rng.gauss(0, 1) for _ in range(4)]}
+                    for k in rng.sample(sorted(live), 3)
+                ]
+            },
+            {"deletes": (gone := rng.sample(sorted(live), 2))},
+            {
+                "patch_rows": [
+                    {"id": k, "n": rng.random()} for k in rng.sample(sorted(live - set(gone)), 2)
+                ]
+            },
+        ):
+            write(store, "ns", body)
+            assert verified(store, "ns") == []
+        live -= set(gone)
+        with store.transaction() as db:
+            gens = {row[0] for row in db.execute("SELECT DISTINCT gen FROM ivf")}
+            gens_seen.update(row[0] for row in db.execute("SELECT gen FROM centroids"))
+        if len(gens) > 1:
+            for kind in ("kNN", "ANN"):
+                body = {"rank_by": ["v", kind, [0.1, 0.2, 0.3, 0.4]], "top_k": 15}
+                indexed, exhaustive = both(store, "ns", body)
+                assert indexed == exhaustive
+            mid_checked = True
+    assert len(gens_seen) >= 2 and mid_checked
+    for _ in range(40):
+        write(store, "ns", {"upsert_rows": [{"id": 0, "v": [1, 1, 1, 1]}]})
+    with store.transaction() as db:
+        assert len({row[0] for row in db.execute("SELECT DISTINCT gen FROM ivf")}) == 1
+        assert db.execute("SELECT count(*) FROM centroids").fetchone()[0] == 1
+    assert verified(store, "ns") == []
+
+
+def test_recall_and_probe_budget(tmp_path):
+    rng = np.random.default_rng(3)
+    centres = rng.normal(0, 1, (50, 32))
+    data = (centres[rng.integers(0, 50, 20_000)] + rng.normal(0, 1, (20_000, 32))).astype(np.float32)
+    store = Store(tmp_path / "x.db")
+    schema = {"id": "uint", "v": {"type": "[32]f32", "ann": True}}
+    write(
+        store, "ns", {"schema": schema, "distance_metric": "cosine_distance", "create_namespace": True}
+    )
+    for start in range(0, 20_000, 5000):
+        write(
+            store,
+            "ns",
+            {
+                "upsert_rows": [
+                    {"id": start + i, "v": vec.tolist()}
+                    for i, vec in enumerate(data[start : start + 5000])
+                ]
+            },
+        )
+    assert verified(store, "ns") == []
+    queries = (centres[rng.integers(0, 50, 100)] + rng.normal(0, 1, (100, 32))).astype(np.float32)
+    hits = loaded = 0
+    with store.transaction() as db:
+        info = store.info(db, "ns")
+        for q in queries.tolist():
+            source = IndexedSource(store, db, info)
+            ann = search(source, {"rank_by": ["v", "ANN", q], "top_k": 10}, schema, info["metric"])[0]
+            exact = search(
+                IndexedSource(store, db, info),
+                {"rank_by": ["v", "kNN", q], "top_k": 10},
+                schema,
+                info["metric"],
+            )[0]
+            hits += len({r["id"] for r in ann["rows"]} & {r["id"] for r in exact["rows"]})
+            loaded += source.vectors
+    recall, examined = hits / 1000, loaded / 100 / 20_000
+    print(f"recall@10={recall:.3f} examined={examined:.3f}")
+    assert recall >= 0.90 and examined < 0.40
+
+
+def test_copies_branches_deletes_and_unindexed_columns(tmp_path, monkeypatch, small):
+    keys = tmp_path / "keys.json"
+    keys.write_text(json.dumps({"k": base64.b64encode(bytes(32)).decode()}))
+    monkeypatch.setenv("REEF_KEYS_FILE", str(keys))
+    monkeypatch.setenv("REEF_ANN_PROBES", "all")
+    store = Store(tmp_path / "x.db")
+    rng = random.Random(1)
+    schema = {
+        "id": "uint",
+        "v": {"type": "[3]f32", "ann": True},
+        "w": {"type": "[3]f32", "ann": True},
+        "late": {"type": "[][3]f32", "ann": {"late_interaction": True}},
+        "sparse": {"type": "{}f16", "sparse_knn": {"distance_metric": "dot_product"}},
+        "note": "string",
+    }
+    rows = [
+        {"id": i, "v": [rng.gauss(0, 1) for _ in range(3)], "note": "x", "late": [[1, 0, i % 3]]}
+        | {"sparse": {"1": 0.5, str(i % 4): 1.0}}
+        | {"w": [rng.random(), 1, 0] if i % 3 else [0, 0, 0]}
+        for i in range(150)
+    ]
+    write(store, "p", {"schema": schema, "distance_metric": "cosine_distance", "upsert_rows": rows})
+    write(store, "b", {"branch_from_namespace": "p"})
+    write(store, "c", {"copy_from_namespace": "p"})
+    write(
+        store,
+        "e",
+        {
+            "copy_from_namespace": {
+                "source_namespace": "p",
+                "dest_encryption": {"mode": "customer-managed", "key_name": "k"},
+            }
+        },
+    )
+    write(
+        store,
+        "p",
+        {
+            "deletes": list(range(40)),
+            "upsert_rows": [{"id": 500, "v": [1, 2, 3], "w": [1, 0, 0], "late": [[1, 1, 1]]}],
+        },
+    )
+    write(store, "b", {"upsert_rows": [{"id": 7, "v": [3, 2, 1], "w": [0, 0, 1], "late": [[0, 1, 0]]}]})
+    write(store, "c", {"patch_rows": [{"id": 3, "note": "y"}]})
+    assert rows_in(store, "e") == dict.fromkeys(TABLES, 0)
+    for name in "pbce":
+        assert verified(store, name) == []
+        for body in (
+            {"rank_by": ["v", "ANN", [1, 0, 0]], "top_k": 12},
+            {"rank_by": ["w", "kNN", [0, 1, 0]], "top_k": 30, "filters": ["id", "Gt", 60]},
+            {"rank_by": ["late", "ANN", [[1, 0, 0]]], "top_k": 5},
+            {"rank_by": ["note", "BM25", "x"], "top_k": 5},
+        ):
+            indexed, exhaustive = both(store, name, body)
+            assert indexed == exhaustive, (name, body)
+    with store.transaction() as db:
+        assert {row[0] for row in db.execute("SELECT DISTINCT col FROM vectors")} == {"v", "w"}
+    with store.transaction(write=True) as db:
+        db.execute("DELETE FROM namespaces WHERE name='c'")
+    assert rows_in(store, "c") == dict.fromkeys(TABLES, 0)
+    recreated = {
+        "schema": {"v": {"type": "[2]f32", "ann": True}},
+        "distance_metric": "euclidean_squared",
+    }
+    write(store, "c", recreated | {"upsert_rows": [{"id": 1, "v": [1, 1]}]})
+    assert verified(store, "c") == [] and rows_in(store, "c")["vectors"] == 1
+
+
+def test_disabled_index_is_dropped_and_backfilled(tmp_path, monkeypatch, small):
+    from reef.api import create_app
+
+    store = Store(tmp_path / "x.db")
+    rows = [{"id": i, "v": [i, 1.0, -i]} for i in range(100)]
+    write(
+        store,
+        "ns",
+        {
+            "schema": {"v": {"type": "[3]f32", "ann": True}},
+            "distance_metric": "euclidean_squared",
+            "upsert_rows": rows,
+        },
+    )
+    monkeypatch.setenv("REEF_INDEX", "0")
+    write(store, "ns", {"deletes": [1]})
+    write(
+        store,
+        "old",
+        {
+            "schema": {"v": {"type": "[3]f32", "ann": True}},
+            "distance_metric": "cosine_distance",
+            "upsert_rows": rows,
+        },
+    )
+    assert rows_in(store, "ns") == rows_in(store, "old") == dict.fromkeys(TABLES, 0)
+    body = {"rank_by": ["v", "ANN", [3, 1, 0]], "top_k": 5}
+    indexed, exhaustive = both(store, "ns", body)
+    assert indexed == exhaustive
+    monkeypatch.setenv("REEF_INDEX", "1")
+    write(store, "ns", {"deletes": [2]})
+    assert rows_in(store, "ns")["vectors"] == 0
+    create_app(tmp_path / "x.db", key="test-key")
+    for name in ("ns", "old"):
+        assert (
+            verified(store, name) == [] and rows_in(store, name)["vectors"] == 98 + (name == "old") * 2
+        )
+    assert both(store, "ns", body)[0] == both(store, "ns", body)[1]
+
+
+def test_unfiltered_ann_reads_no_full_scan(tmp_path, monkeypatch):
+    store = Store(tmp_path / "x.db")
+    rng = random.Random(0)
+    rows = [{"id": i, "v": [rng.gauss(0, 1) for _ in range(8)]} for i in range(3000)]
+    write(
+        store,
+        "ns",
+        {
+            "schema": {"v": {"type": "[8]f32", "ann": True}},
+            "distance_metric": "cosine_distance",
+            "upsert_rows": rows,
+        },
+    )
+    scans = []
+    monkeypatch.setattr(Store, "scan", lambda *args, **kwargs: scans.append(args) or iter(()))
+    statements = []
+    with store.transaction() as db:
+        db.set_trace_callback(statements.append)
+        info = store.info(db, "ns")
+        source = IndexedSource(store, db, info)
+        result = search(
+            source, {"rank_by": ["v", "ANN", [1] * 8], "top_k": 10}, info["schema"], info["metric"]
+        )[0]
+    assert len(result["rows"]) == 10 and not scans and source.examined <= 64
+    assert not [s for s in statements if "FROM docs" in s and " AND key=" not in s]
+
+
+def test_indexed_recall_uses_the_index(tmp_path, monkeypatch):
+    from reef import recall
+
+    store = Store(tmp_path / "x.db")
+    write(
+        store,
+        "ns",
+        {
+            "distance_metric": "cosine_distance",
+            "upsert_rows": [{"id": i, "vector": [1, 1]} for i in range(5)],
+        },
+    )
+    monkeypatch.setattr(IndexedSource, "select", lambda self, *args: ([self.all()[0]],) * 2)
+    with store.transaction() as db:
+        measurement = recall.evaluate(store, db, "ns", {"num": 2, "top_k": 2})
+    assert measurement == {"avg_ann_count": 1, "avg_exhaustive_count": 2, "avg_recall": 0.5}
+
+
+@pytest.mark.parametrize("point", ["before-commit", "after-commit"])
+def test_crash_around_a_training_commit(tmp_path, small, point):
+    from tests.test_crash import EXIT_AT_CRASH, WRITER
+
+    path = tmp_path / "reef.sqlite"
+    store = Store(path)
+    schema = {"id": "uint", "v": {"type": "[2]f32", "ann": True}}
+    initial = [{"id": i, "v": [i, 1]} for i in range(30)]
+    write(
+        store, "main", {"schema": schema, "distance_metric": "cosine_distance", "upsert_rows": initial}
+    )
+    mutation = {"upsert_rows": [{"id": i, "v": [1, -i]} for i in range(30, 40)], "deletes": [0]}
+    script = "from reef import index\nindex.settings.train_min = 32\n" + WRITER
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(path), point, json.dumps(mutation), str(EXIT_AT_CRASH)],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == EXIT_AT_CRASH, result.stderr
+    recovered = Store(path)
+    assert verified(recovered, "main") == []
+    with recovered.transaction() as db:
+        trained = db.execute("SELECT count(*) FROM centroids").fetchone()[0]
+        docs = db.execute("SELECT docs FROM index_meta").fetchone()[0]
+    assert (trained, docs) == ((1, 39) if point == "after-commit" else (0, 30))

@@ -97,6 +97,7 @@ def test_async_recall_and_polling(client):
 
 
 def test_recall_detects_lost_candidate(client, monkeypatch):
+    monkeypatch.setenv("REEF_INDEX", "0")  # The indexed path is covered in test_index.py.
     monkeypatch.setattr(readers, "partitioned", lambda *args: ({"rows": [{"id": 1}]}, 1, 2))
     measurement = client.post(RECALL, json={"num": 2, "top_k": 2}).json()
     assert measurement == {"avg_ann_count": 1, "avg_exhaustive_count": 2, "avg_recall": 0.5}

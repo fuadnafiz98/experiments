@@ -7,9 +7,11 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
+from reef import index as vector_index
 from reef import readers
 from reef.layout import read_layout
 from reef.models import search
+from reef.source import IndexedSource
 from reef.store import Store
 from tests.oracle.compare import compare
 from tests.oracle.query import run as oracle_run
@@ -63,8 +65,25 @@ def sharded(store, namespace, body):
 
 # Register new execution paths (persistent ANN, inverted indexes, ...) here. LAYOUTS holds the
 # extra namespace-creation options each engine's corpus is written with.
-ENGINES = {"exhaustive": exhaustive, "sharded": sharded}
-LAYOUTS = {"exhaustive": {}, "sharded": {"sharding": {"num_shards": 4}}}
+def indexed(store, namespace, body):
+    with store.transaction() as db:
+        info = store.info(db, namespace)
+        assert vector_index.indexed(db, info)
+        return search(IndexedSource(store, db, info), body, info["schema"], info["metric"])[0]
+
+
+ENGINES = {"exhaustive": exhaustive, "sharded": sharded, "indexed": indexed}
+LAYOUTS = {"exhaustive": {}, "sharded": {"sharding": {"num_shards": 4}}, "indexed": {}}
+
+
+@pytest.fixture(scope="module", autouse=True)
+def small_ivf():
+    # Train IVF on the ~200-document corpora, migrate in small steps, and probe every cluster so
+    # ANN through the index is exact and comparable with the oracle.
+    saved = vars(vector_index.settings).copy()
+    vars(vector_index.settings).update(train_min=32, migrate=8, min_probes=10**6)
+    yield
+    vars(vector_index.settings).update(saved)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -683,3 +702,17 @@ def test_product_accepts_weight_after_expression(tmp_path, engine):
     expected = oracle_run(rows, schema, METRIC, body)
     assert [(e[0], e[1]) for e in expected["page"]] == [(2, 2.0)]
     assert not compare(expected, ENGINES[engine](store, name, body))
+
+
+def test_indexed_engine_uses_the_index(worlds):
+    world = worlds(SEEDS[0])
+    docs = list(world.docs["p"].values())
+    with world.store.transaction() as db:
+        info = world.store.info(db, "p-indexed")
+        assert vector_index.verify(world.store, db, "p-indexed") == []
+        assert db.execute("SELECT count(*) FROM centroids WHERE name='p-indexed'").fetchone()[0]
+        for kind in ("ANN", "kNN"):
+            source = IndexedSource(world.store, db, info)
+            body = {"rank_by": ["vector", kind, [0.5, -0.25, 1, 0]], "top_k": 10}
+            assert len(search(source, body, info["schema"], info["metric"])[0]["rows"]) == 10
+            assert source.examined < len(docs)
