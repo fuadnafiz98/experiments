@@ -58,6 +58,29 @@ SDK); (4) S2 follow-ups below.
 - `python -m reef.index check|rebuild --db <path>` verifies or rebuilds; `REEF_INDEX=0` disables and drops.
 - Dot products now use `np.einsum`, so `$dist` can differ from earlier builds in the last ulp.
 
+### Deep review of the vector index (2026-12-15; three reviewers, every finding re-verified)
+
+Fixed: a stale index was trusted after documents were changed by a build that does not maintain it (now counted
+by triggers on `docs`; unaccounted changes make the index untrusted and the next write rebuilds it); `"filters":
+null` and `/_debug/recall` without filters never used the index, so recall always read 1.0; after a bulk load most
+vectors stayed in the unclustered generation 0; `exhaustive_search_count` and billed bytes were double-counted when
+one request both fetched by key and scanned; `python -m reef.index rebuild` aborted on an encrypted namespace
+without keys and crashed on an unknown namespace; recall ignored pins.
+
+Open (all confirmed; details in `.agent/INDEX-REVIEW.md` on `claude/reef-wip`):
+
+- k-means training runs inside the write transaction: the write that crosses a 4x growth threshold held the global
+  write lock for 4.3 s at 64k x 384, and larger namespaces could exceed the 15 s busy timeout (503 for other
+  writers). The first training now also drains generation 0 in that same transaction. Fix: train outside the lock.
+- Indexed sharded namespaces lose the one-shard-at-a-time memory bound on exact kNN and on any fallback.
+- Rebuild/backfill holds all of a namespace's vectors in memory inside one write transaction.
+- Branching now copies the whole vector sidecar (much more space and time than the mapping-only branch).
+- A filter that raises only on some rows (`$ref_new`, `Lt` with `[null]` on arrays) returns 200 on the indexed path
+  and 400 on the exhaustive path.
+- Indexed queries keep the read transaction open across query-time embedding/rerank provider calls.
+- `$dist` can differ in the last bits for euclidean vectors wider than 8,192 dims.
+- `python -m reef.index --db <typo>` creates an empty database.
+
 ## Design decisions
 
 **Derived indexes live in the same SQLite database and are maintained inside the write transaction.** This gives

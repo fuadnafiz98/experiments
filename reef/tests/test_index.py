@@ -13,9 +13,10 @@ import numpy as np
 import pytest
 
 from reef import index
+from reef.layout import Codec, read_layout
 from reef.models import search
 from reef.source import IndexedSource, ListSource
-from reef.store import Store
+from reef.store import Store, encode
 
 TABLES = ["index_meta", "vectors", "ivf", "centroids", "ivf_state"]
 
@@ -434,3 +435,80 @@ def test_crash_around_a_training_commit(tmp_path, small, point):
         trained = db.execute("SELECT count(*) FROM centroids").fetchone()[0]
         docs = db.execute("SELECT docs FROM index_meta").fetchone()[0]
     assert (trained, docs) == ((1, 39) if point == "after-commit" else (0, 30))
+
+
+def test_recall_measures_the_index_without_filters(tmp_path, monkeypatch):
+    from reef import recall
+
+    monkeypatch.setenv("REEF_ANN_PROBES", "1")
+    rng = np.random.default_rng(3)
+    store = Store(tmp_path / "x.db")
+    rows = [{"id": i, "vector": rng.normal(size=8).tolist()} for i in range(4000)]
+    for start in range(0, 4000, 1000):
+        write(
+            store,
+            "ns",
+            {"distance_metric": "cosine_distance", "upsert_rows": rows[start : start + 1000]},
+        )
+    scans = []
+    monkeypatch.setattr(IndexedSource, "all", lambda self: scans.append(1) or [])
+    with store.transaction() as db:
+        measurement = recall.evaluate(store, db, "ns", {"num": 10, "top_k": 10})
+        info = store.info(db, "ns")
+        source = IndexedSource(store, db, info)
+        body = {"rank_by": ["vector", "ANN", rows[0]["vector"]], "top_k": 5, "filters": None}
+        assert len(search(source, body, info["schema"], info["metric"])[0]["rows"]) == 5
+    assert not scans
+    assert measurement["avg_recall"] < 1
+
+
+def test_bulk_load_leaves_no_unclustered_generation(tmp_path):
+    rng = np.random.default_rng(4)
+    store = Store(tmp_path / "x.db")
+    rows = [{"id": i, "vector": rng.normal(size=8).tolist()} for i in range(6000)]
+    write(store, "ns", {"distance_metric": "cosine_distance", "upsert_rows": rows})
+    with store.transaction() as db:
+        assert index.verify(store, db, "ns") == []
+        assert db.execute("SELECT count(*) FROM ivf WHERE name='ns' AND gen=0").fetchone()[0] == 0
+
+
+def test_document_changes_outside_the_index_are_never_trusted(tmp_path):
+    store = Store(tmp_path / "x.db")
+    rows = [{"id": i, "vector": [float(i), 1.0]} for i in range(1, 6)]
+    write(store, "ns", {"distance_metric": "euclidean_squared", "upsert_rows": rows})
+    body = {"rank_by": ["vector", "kNN", [99.0, 1.0]], "top_k": 2, "filters": ["id", "Gt", 0]}
+
+    def ids():
+        with store.transaction() as db:
+            info = store.info(db, "ns")
+            source = IndexedSource(store, db, info)
+            found = search(source, body, info["schema"], info["metric"])[0]["rows"]
+            return [row["id"] for row in found], index.indexed(db, info)
+
+    assert ids() == ([5, 4], True)
+    # What a build without index maintenance does: change documents and nothing else.
+    with store.transaction(write=True) as db:
+        codec = Codec(read_layout(db, "ns"), store.keys)
+        db.execute("DELETE FROM docs WHERE name='ns' AND key='5'")
+        store.insert(db, "ns", codec, 99, encode({"id": 99, "vector": [99.0, 1.0]}))
+    assert ids() == ([99, 4], False)
+    # The next maintained write notices the unaccounted changes and rebuilds.
+    write(store, "ns", {"upsert_rows": [{"id": 7, "vector": [7.0, 1.0]}]})
+    assert ids() == ([99, 7], True)
+    with store.transaction() as db:
+        assert index.verify(store, db, "ns") == []
+
+
+def test_mixed_fetch_and_scan_counts_each_document_once(tmp_path):
+    store = Store(tmp_path / "x.db")
+    rows = [{"id": i, "vector": [float(i), 1.0], "n": i} for i in range(50)]
+    write(store, "ns", {"distance_metric": "euclidean_squared", "upsert_rows": rows})
+    with store.transaction() as db:
+        info = store.info(db, "ns")
+        source = IndexedSource(store, db, info)
+        search(source, {"rank_by": ["vector", "kNN", [1.0, 1.0]], "top_k": 5}, info["schema"], None)
+        assert 0 < source.examined < 50
+        search(source, {"rank_by": ["n", "desc"], "top_k": 5}, info["schema"], None)
+        assert source.examined == 50
+        search(source, {"rank_by": ["vector", "kNN", [9.0, 1.0]], "top_k": 5}, info["schema"], None)
+        assert source.examined == 50

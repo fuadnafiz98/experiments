@@ -50,6 +50,8 @@ class IndexedSource:
 
     def fetch(self, keys):
         """Documents by stored key, with point lookups."""
+        if self.scanned is not None:
+            return {key: self.by_key[key] for key in keys if key in self.by_key}
         for key in keys:
             if key not in self.fetched:
                 found = self.db.execute(
@@ -84,10 +86,13 @@ class IndexedSource:
     def all(self):
         if self.scanned is None:
             self.scanned = []
+            # A scan reads every document once, including any fetched by key before it.
+            self.examined = self.size = 0
             for row, length in self.store.scan(self.db, self.name):
                 self.scanned.append(row)
                 self.examined += 1
                 self.size += length
+            self.by_key = {str(row["id"]): row for row in self.scanned}
         return self.scanned
 
     @property

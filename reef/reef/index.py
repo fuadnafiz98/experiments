@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from .layout import Codec, read_layout
+from .layout import read_layout
 from .ranking import dense_distances, dense_query
 from .schema import type_of
 
@@ -34,7 +34,8 @@ settings = SimpleNamespace(
 DDL = """
 CREATE TABLE IF NOT EXISTS index_meta(
     name TEXT PRIMARY KEY REFERENCES namespaces ON DELETE CASCADE,
-    version INTEGER NOT NULL, docs INTEGER NOT NULL, signature TEXT NOT NULL
+    version INTEGER NOT NULL, docs INTEGER NOT NULL, signature TEXT NOT NULL,
+    changes INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS vectors(
     name TEXT REFERENCES namespaces ON DELETE CASCADE, col TEXT NOT NULL, key TEXT NOT NULL,
@@ -53,6 +54,12 @@ CREATE TABLE IF NOT EXISTS ivf_state(
     name TEXT REFERENCES namespaces ON DELETE CASCADE, col TEXT NOT NULL,
     count INTEGER NOT NULL, PRIMARY KEY(name, col)
 ) WITHOUT ROWID;
+CREATE TRIGGER IF NOT EXISTS index_insert AFTER INSERT ON docs BEGIN
+    UPDATE index_meta SET changes=changes+1 WHERE name=new.name;
+END;
+CREATE TRIGGER IF NOT EXISTS index_delete AFTER DELETE ON docs BEGIN
+    UPDATE index_meta SET changes=changes+1 WHERE name=old.name;
+END;
 """
 TABLES = {
     "index_meta": "version,docs,signature",
@@ -99,14 +106,30 @@ def signature(schema, metric):
     )
 
 
+def install(db):
+    """Create the index tables; the triggers count document changes made by any build."""
+    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "index_meta" in tables and "changes" not in {
+        row[1] for row in db.execute("PRAGMA table_info(index_meta)")
+    }:
+        db.execute("ALTER TABLE index_meta ADD COLUMN changes INTEGER NOT NULL DEFAULT 0")
+    db.executescript(DDL)
+
+
 def _meta(db, name):
-    return db.execute("SELECT version,docs,signature FROM index_meta WHERE name=?", (name,)).fetchone()
+    return db.execute(
+        "SELECT version,docs,signature,changes FROM index_meta WHERE name=?", (name,)
+    ).fetchone()
 
 
 def valid(db, info):
     meta = _meta(db, info["name"])
     return (
-        meta is not None and meta[0] == FORMAT and meta[2] == signature(info["schema"], info["metric"])
+        meta is not None
+        and meta[0] == FORMAT
+        and meta[2] == signature(info["schema"], info["metric"])
+        # Document changes that no index update accounted for, e.g. a write by an older build.
+        and meta[3] == 0
     )
 
 
@@ -269,6 +292,8 @@ def _balance(db, name, col, dims, metric, drain=False):
         and count >= settings.train_min
         and (newest is None or count >= settings.growth * newest[2])
     ):
+        # The first generation drains at once: generation 0 is unclustered and read whole by ANN.
+        drain = drain or newest is None
         gen = _train(db, name, col, dims, metric, count, gen)
         newest = _newest(db, name, col)
     if not gen:
@@ -310,18 +335,22 @@ def update(store, db, name, codec, before, schema, metric, deleted, changed, rem
     current = signature(schema, metric)
     if before is None:
         drop(db, name)
-        db.execute("INSERT INTO index_meta VALUES(?,?,0,?)", (name, FORMAT, current))
-        meta = (FORMAT, 0, current)
+        db.execute("INSERT INTO index_meta VALUES(?,?,0,?,0)", (name, FORMAT, current))
+        meta = (FORMAT, 0, current, removed + len(changed))
     elif meta is None:
         return
     elif meta[0] != FORMAT or meta[2] != signature(*before):
         # Never maintained for this schema: it must not become trusted by a later coincidence.
         drop(db, name)
         return
-    elif meta[2] != current:
+    elif meta[2] != current or meta[3] != removed + len(changed):
+        # The schema changed, or documents changed without the index being maintained.
         rebuild(store, db, name)
         return
-    db.execute("UPDATE index_meta SET docs=? WHERE name=?", (meta[1] - removed + len(changed), name))
+    db.execute(
+        "UPDATE index_meta SET docs=?,changes=0 WHERE name=?",
+        (meta[1] - removed + len(changed), name),
+    )
     gone = [str(key) for key in deleted]
     for col, (_, dims, effective) in columns(schema, metric).items():
         _apply(db, name, col, dims, effective, gone, changed)
@@ -332,10 +361,10 @@ def rebuild(store, db, name):
     """Drop and rebuild a namespace's index from its documents inside the caller's transaction."""
     drop(db, name)
     info = store.info(db, name)
-    if not enabled() or Codec(read_layout(db, name), store.keys).cipher is not None:
+    if not enabled() or read_layout(db, name)[1] is not None:
         return
     db.execute(
-        "INSERT INTO index_meta VALUES(?,?,0,?)",
+        "INSERT INTO index_meta VALUES(?,?,0,?,0)",
         (name, FORMAT, signature(info["schema"], info["metric"])),
     )
     found = columns(info["schema"], info["metric"])
@@ -361,6 +390,7 @@ def clone(store, db, source, name):
             f"INSERT INTO {table}(name,{fields}) SELECT ?,{fields} FROM {table} WHERE name=?",
             (name, source),
         )
+    db.execute("UPDATE index_meta SET changes=0 WHERE name=?", (name,))
 
 
 def backfill(store):
@@ -462,7 +492,7 @@ def plan(part, schema, metric):
     if not isinstance(rank, list) or len(rank) != 3 or rank[1] not in ("ANN", "kNN"):
         return None
     found = columns(schema, metric).get(rank[0]) if isinstance(rank[0], str) else None
-    if found is None or "filters" in part and part["filters"] is None:
+    if found is None:
         return None
     if any(key in part and type(part[key]) is not int for key in ("limit", "top_k", "offset")):
         return None
@@ -485,7 +515,7 @@ def select(source, part, schema, metric):
     if planned is None:
         raise Fallback
     col, dims, effective, query, exact, needed = planned
-    test = compile_filter(part["filters"], schema) if "filters" in part else None
+    test = compile_filter(part["filters"], schema) if part.get("filters") is not None else None
     candidates = Candidates(source.db, source.name, col, dims, effective, query, exact)
     keys, distances = candidates.first
     try:
@@ -617,13 +647,17 @@ def main(argv=None):
     with store.transaction() as db:
         names = [row[0] for row in db.execute("SELECT name FROM namespaces ORDER BY name")]
     if args.namespace:
-        names = [name for name in names if name == args.namespace] or [args.namespace]
+        if args.namespace not in names:
+            print(f"{args.namespace}: no such namespace")
+            return 1
+        names = [args.namespace]
     problems = []
     for name in names:
         if args.command == "rebuild":
             with store.transaction(write=True) as db:
                 rebuild(store, db, name)
-            print(f"{name}: rebuilt")
+                state = "rebuilt" if _meta(db, name) else "not indexed (encrypted or disabled)"
+            print(f"{name}: {state}")
         else:
             with store.transaction() as db:
                 problems.extend(verify(store, db, name))
