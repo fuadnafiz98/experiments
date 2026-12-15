@@ -46,7 +46,8 @@ def evaluate(store, db, name, body):
         exact = query(
             rows, {**spec, "rank_by": [expr[0], "kNN", expr[2]]}, info["schema"], info["metric"]
         )["rows"]
-        if index.indexed(db, info):
+        pinned = db.execute("SELECT 1 FROM pins WHERE name=?", (name,)).fetchone()
+        if not pinned and index.indexed(db, info):
             actual = query(IndexedSource(store, db, info), spec, info["schema"], info["metric"])
         else:
             split = readers.partitioned(store, db, info, spec)

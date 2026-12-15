@@ -187,7 +187,7 @@ class Store:
         with closing(sqlite3.connect(self.path)) as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(DDL)
-            db.executescript(index.DDL)
+            index.install(db)
             with db:
                 db.execute("BEGIN IMMEDIATE")
                 if "shard" not in {row[1] for row in db.execute("PRAGMA table_info(docs)")}:
