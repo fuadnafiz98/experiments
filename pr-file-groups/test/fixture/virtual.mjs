@@ -66,6 +66,11 @@ export function virtualPage(paths, mode = "absolute") {
       list.append(wrap); mounted.set(it, wrap);
     }
   }
+  // Like GitHub, a click on a file in the tree scrolls the list to its diff.
+  document.querySelector('[role="tree"]').addEventListener('click', (e) => {
+    const it = items.find((x) => x.p === e.target.closest('[data-path]')?.dataset.path);
+    if (it) scrollTo(0, list.offsetTop + it.top);
+  });
   addEventListener('scroll', renderWindow, { passive: true });
   renderWindow();
 </script></body></html>`;

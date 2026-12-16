@@ -1646,6 +1646,49 @@ button {
     scrollToDiff(file);
   }
 
+  // Opening a PR shows the panel's first file. Where GitHub keeps its own diff
+  // order (its list for large pull requests), the page would otherwise open on
+  // GitHub's first file, such as a generated one, while the panel starts
+  // elsewhere. Done once per PR, once the file list stops growing, and only
+  // if the reader has not scrolled or opened a link to a particular diff.
+  const OPEN_FIRST_WITHIN = 8000;
+  let openFirstTimer = 0;
+  let openFirstUntil = 0;
+  let readerMoved = false;
+  const onReaderMove = () => {
+    readerMoved = true;
+  };
+  for (const type of ["wheel", "keydown", "touchstart", "mousedown"]) window.addEventListener(type, onReaderMove, { capture: true, passive: true });
+  function resetOpenFirst() {
+    clearTimeout(openFirstTimer);
+    openFirstTimer = 0;
+    openFirstUntil = performance.now() + OPEN_FIRST_WITHIN;
+    readerMoved = false;
+  }
+  function queueOpenFirst() {
+    if (!openFirstUntil) return;
+    clearTimeout(openFirstTimer);
+    openFirstTimer = setTimeout(openFirst, 50);
+  }
+  function openFirst() {
+    openFirstTimer = 0;
+    const until = openFirstUntil;
+    openFirstUntil = 0;
+    if (performance.now() > until || readerMoved || /^#(diff-|r\d)/.test(location.hash)) return;
+    if (settings.view !== "grouped" || !host?.isConnected) return;
+    let firstFile = null;
+    for (const group of model.groups) {
+      firstFile = group.files.find((file) => !file.hidden);
+      if (firstFile) break;
+    }
+    if (!firstFile) return;
+    // Already the first diff on the page, because the diffs follow the panel
+    // or GitHub lists this file first anyway: stay put.
+    const githubFirst = files.values().next().value;
+    if ((orderShared && firstFile.placed) || firstFile === githubFirst) return setActive(firstFile, true);
+    openFile(firstFile);
+  }
+
   // Brings the clicked file's diff to the top and keeps it there for a
   // moment. GitHub may still be loading the diff, and with the diffs
   // reordered its own click handler can scroll to the wrong place after we
@@ -2001,6 +2044,7 @@ button {
 
   function resetPr(pr) {
     stopSpy();
+    resetOpenFirst();
     clearDiffOrder();
     for (const file of files.values()) {
       file.el?.classList.remove(HIDDEN);
@@ -2091,6 +2135,7 @@ button {
     }
     checkGoneDiffs();
     if (newPaths || needsPlacement) placeAllDiffs();
+    if (newPaths) queueOpenFirst();
     if (listsStale || (shared && !watchedTop?.isConnected)) watchLists();
     watchFilterRow();
   }
