@@ -60,7 +60,28 @@
 
   const FALLBACK = "implementation";
 
-  function classify(path) {
+  // Code generators leave a marker folder beside the code they write, such as
+  // OpenAPI Generator's ".openapi-generator/FILES". Nothing in the generated
+  // files' own paths ("api/apis/FoldersApi.ts") says so, so the folder holding
+  // a marker is treated as generated, all the way down.
+  const GENERATOR_MARKER = /(^|\/)(\.openapi-generator|\.swagger-codegen)(\/|-ignore$)/;
+
+  // The folders, from these paths, that a generator writes into ("a/b/" for
+  // "a/b/.openapi-generator/FILES"). A marker at the top of the repository is
+  // ignored: that would mark every file in the pull request.
+  function generatedRoots(paths) {
+    const roots = [];
+    for (const path of paths) {
+      const match = GENERATOR_MARKER.exec(path);
+      if (!match || match.index === 0) continue;
+      const root = path.slice(0, match.index + 1);
+      if (!roots.includes(root)) roots.push(root);
+    }
+    return roots;
+  }
+
+  function classify(path, roots = []) {
+    if (roots.some((root) => path.startsWith(root))) return "generated";
     for (const group of GROUPS) {
       if (group.rules.some((rule) => rule.test(path))) return group.id;
     }
@@ -70,9 +91,10 @@
   // Returns the groups in display order (implementation first), each with
   // its matching paths, sorted. Empty groups are kept so the UI can show 0.
   function groupPaths(paths) {
+    const roots = generatedRoots(paths);
     const order = ["implementation", "config", "docs", "tests", "generated"];
     const byId = new Map(order.map((id) => [id, []]));
-    for (const path of paths) byId.get(classify(path)).push(path);
+    for (const path of paths) byId.get(classify(path, roots)).push(path);
     return order.map((id) => ({
       id,
       label: GROUPS.find((g) => g.id === id).label,
@@ -80,5 +102,5 @@
     }));
   }
 
-  globalThis.PRFileGroups = { GROUPS, classify, groupPaths };
+  globalThis.PRFileGroups = { GROUPS, classify, generatedRoots, groupPaths };
 })();

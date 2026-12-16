@@ -71,3 +71,26 @@ test("groupPaths keeps review order and sorts paths", () => {
     ],
   );
 });
+
+test("folders written by a code generator are generated, whatever the file", () => {
+  const base = "apps/web/materialsx-frontend/src/api/data-platform/";
+  const paths = [
+    `${base}.openapi-generator/CHECKSUMS`,
+    `${base}.openapi-generator/FILES`,
+    `${base}apis/FoldersApi.ts`,
+    `${base}apis/index.ts`,
+    `${base}models/DriveEventKind.ts`,
+    `${base}runtime.ts`,
+    "apps/web/materialsx-frontend/src/api/data-platform-client.ts",
+    "apps/web/materialsx-frontend/src/content/docs/docsContext.tsx",
+    "services/sdk/.openapi-generator-ignore",
+    "services/sdk/models/Pet.ts",
+  ];
+  const groups = Object.fromEntries(PRFileGroups.groupPaths(paths).map((g) => [g.id, g.paths]));
+  assert.deepEqual(groups.generated, paths.slice(0, 6).concat(paths.slice(8)).sort((a, b) => a.localeCompare(b)));
+  assert.deepEqual(groups.implementation, [paths[6], paths[7]]);
+  // Without the marker, the same files are ordinary code.
+  assert.equal(PRFileGroups.classify(`${base}apis/FoldersApi.ts`), "implementation");
+  // A marker at the top of the repository does not swallow the whole PR.
+  assert.deepEqual(PRFileGroups.generatedRoots([".openapi-generator/FILES", "src/app.ts"]), []);
+});

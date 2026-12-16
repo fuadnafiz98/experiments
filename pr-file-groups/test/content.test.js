@@ -234,3 +234,38 @@ test("the panel follows the page: the file at the top is highlighted and kept in
     assert.ok(settled, `${path} is scrolled into view in the sidebar, with the highlight on it`);
   }
 });
+
+test("files beside a code generator's marker folder move to Generated, even when it arrives later", async () => {
+  const dir = "apps/web/src/api/data-platform";
+  const classic = LAYOUT === "classic";
+  const file = (name, p) => classic
+    ? `<li class="ActionList-item" role="treeitem" data-tree-entry-type="file" data-path="${p}"><span data-filterable-item-text hidden>${p}</span><a class="ActionList-content" href="#diff-${digest(p)}"><span class="ActionList-item-label">${name}</span></a></li>`
+    : `<li role="treeitem" data-path="${p}"><div class="PRIVATE_TreeView-item-content"><span class="PRIVATE_TreeView-item-content-text"><span>${name}</span></span></div></li>`;
+  const folder = (name, inner) => classic
+    ? `<li class="ActionList-item" role="treeitem" data-tree-entry-type="directory"><button class="ActionList-content" aria-expanded="true"><span class="ActionList-item-label">${name}</span></button><ul class="ActionList--subGroup" role="group">${inner}</ul></li>`
+    : `<li role="treeitem" aria-expanded="true"><div class="PRIVATE_TreeView-item-content"><span class="PRIVATE_TreeView-item-content-text"><span>${name}</span></span></div><ul role="group">${inner}</ul></li>`;
+  const groupOf = () => page.evaluate(() => {
+    const out = {};
+    for (const g of document.querySelector("#prfg-panel").shadowRoot.querySelectorAll(".prfg-group")) {
+      const label = g.querySelector(".prfg-group-label, .prfg-label")?.textContent.trim() || g.dataset.group;
+      for (const r of g.querySelectorAll(".prfg-file")) out[r.title] = g.dataset.group || label;
+    }
+    return out;
+  });
+  const settle = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50)))));
+  // The generated code first, with nothing yet saying it is generated.
+  await page.evaluate((html) => document.querySelector('[role="tree"]').insertAdjacentHTML("beforeend", html),
+    folder(dir, folder("apis", file("FoldersApi.ts", `${dir}/apis/FoldersApi.ts`)) + folder("models", file("DriveEventKind.ts", `${dir}/models/DriveEventKind.ts`))));
+  await page.waitForFunction((p) => document.querySelector("#prfg-panel").shadowRoot.querySelector(`.prfg-file[title="${p}"]`), `${dir}/models/DriveEventKind.ts`);
+  let groups = await groupOf();
+  assert.equal(groups[`${dir}/apis/FoldersApi.ts`], groups[PATHS[0]], "ordinary code before the marker arrives");
+  // Then GitHub adds the generator's marker folder.
+  await page.evaluate(([html, d]) => [...document.querySelectorAll('[role="tree"] li')].find((li) => li.textContent.startsWith(d) && !li.dataset.path).querySelector('[role="group"]').insertAdjacentHTML("afterbegin", html),
+    [folder(".openapi-generator", file("FILES", `${dir}/.openapi-generator/FILES`)), dir]);
+  await page.waitForFunction((p) => document.querySelector("#prfg-panel").shadowRoot.querySelector(`.prfg-file[title="${p}"]`), `${dir}/.openapi-generator/FILES`);
+  await settle();
+  groups = await groupOf();
+  const generated = groups["uv.lock"];
+  for (const p of ["apis/FoldersApi.ts", "models/DriveEventKind.ts", ".openapi-generator/FILES"]) assert.equal(groups[`${dir}/${p}`], generated, p);
+  assert.notEqual(groups[PATHS[0]], generated);
+});

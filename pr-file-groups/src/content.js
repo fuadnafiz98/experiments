@@ -15,7 +15,7 @@
 
   if (globalThis.PRFileGroupsApp) return; // already loaded into this page
 
-  const { classify, GROUPS } = globalThis.PRFileGroups;
+  const { classify, generatedRoots, GROUPS } = globalThis.PRFileGroups;
   const Icons = globalThis.PRFileIcons;
 
   const PANEL_ID = "prfg-panel";
@@ -2065,6 +2065,9 @@ button {
         newPaths = true;
       });
       if (newPaths) {
+        // A generator's marker folder can arrive after the files it covers.
+        const roots = generatedRoots(files.keys());
+        for (const file of files.values()) file.group = classify(file.path, roots);
         buildFullModel();
       } else {
         // GitHub may have redrawn its items: fill in any status still missing.
