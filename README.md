@@ -39,3 +39,11 @@ Compare PageIndex with dense and hybrid RAG, inspect source citations, and run a
 ![Page Index Playground showing the five-document benchmark and side-by-side evidence](docs/screenshots/page-index-playground.png)
 
 ![Document RAG Workbench comparing four retrievers on a six-file calculation](docs/screenshots/page-index-workbench.png)
+
+## [Unity Ontology Playground](unity-ontology-playground/)
+
+Explore the Unity Catalog ontology branch in four made-up companies: domains, draft and published pages, synced knowledge snippets, search, access rules, RDF import and export, the MCP tools, and an agent that answers with and without the ontology.
+
+![An agent run comparing a churn count with and without the ontology](docs/screenshots/unity-ontology-agent.png)
+
+![The Customers domain graph with classes, properties and tables](docs/screenshots/unity-ontology-graph.png)
