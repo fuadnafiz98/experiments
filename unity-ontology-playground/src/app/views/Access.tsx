@@ -127,6 +127,14 @@ export function AccessView() {
           </Table>
           <h3 className="mt-6 mb-2 font-semibold text-title">Domains</h3>
           <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Domain</TableHead>
+                {personas.map((p) => (
+                  <TableHead key={p.id}>{p.name.split(" ")[0]}</TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
             <TableBody>
               {state.domains.map((d) => (
                 <TableRow key={d.id}>

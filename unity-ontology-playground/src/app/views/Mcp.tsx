@@ -62,7 +62,7 @@ export function McpView() {
           <ul className="flex flex-col gap-1.5">
             {TOOLS.map((t) => (
               <li key={t.name}>
-                <code>{t.name}</code> <span className="text-muted-foreground">{t.description.split(". ")[0]}.</span>
+                <code>{t.name}</code> <span className="text-muted-foreground">{t.description.split(". ")[0].replace(/\.+$/, "")}.</span>
               </li>
             ))}
           </ul>

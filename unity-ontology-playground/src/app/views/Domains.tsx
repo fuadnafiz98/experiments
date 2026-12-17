@@ -118,9 +118,9 @@ export function DomainsView() {
                 </>
               }
             />
-            <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
+            <div className="flex flex-col gap-4">
               <DomainGraph domainId={domain.id} selected={picked} onSelect={setPicked} />
-              <PagePeek id={picked} />
+              <PagePeek id={picked} onClose={() => setPicked(undefined)} />
             </div>
           </section>
 
@@ -181,10 +181,10 @@ export function DomainsView() {
   )
 }
 
-function PagePeek({ id }: { id?: string }) {
+function PagePeek({ id, onClose }: { id?: string; onClose: () => void }) {
   const { state, go } = usePlayground()
   const page = state.pages.find((p) => p.id === id)
-  if (!page) return <div className="rounded-xl bg-panel p-4 text-sm text-muted-foreground">Click a class, property or page in the graph to see it here.</div>
+  if (!page) return null
   const title = (pid?: string) => state.pages.find((p) => p.id === pid)?.title
   return (
     <div className="flex flex-col gap-3 rounded-xl bg-panel p-4">
@@ -216,6 +216,16 @@ function PagePeek({ id }: { id?: string }) {
             <dd>{title(page.appliesTo)}</dd>
           </>
         )}
+        {page.origin && (
+          <>
+            <dt className="text-faint">From</dt>
+            <dd>{title(page.origin) ?? "A page you cannot read"}</dd>
+            <dt className="text-faint">To</dt>
+            <dd>{title(page.destination) ?? "A page you cannot read"}</dd>
+            <dt className="text-faint">Cardinality</dt>
+            <dd>{page.cardinality?.toLowerCase().replace(/_/g, " ") ?? "Not set"}</dd>
+          </>
+        )}
         {page.synonyms.length > 0 && (
           <>
             <dt className="text-faint">Synonyms</dt>
@@ -223,9 +233,14 @@ function PagePeek({ id }: { id?: string }) {
           </>
         )}
       </dl>
-      <Button variant="secondary" size="sm" className="self-start" onClick={() => go("pages", page.id)}>
-        Open page
-      </Button>
+      <div className="flex gap-2">
+        <Button variant="secondary" size="sm" onClick={() => go("pages", page.id)}>
+          Open page
+        </Button>
+        <Button variant="ghost" size="sm" onClick={onClose}>
+          Close
+        </Button>
+      </div>
     </div>
   )
 }
