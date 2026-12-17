@@ -42,7 +42,7 @@ Compare PageIndex with dense and hybrid RAG, inspect source citations, and run a
 
 ## [Unity Ontology Playground](unity-ontology-playground/)
 
-Explore the Unity Catalog ontology branch in four made-up companies: domains, draft and published pages, synced knowledge snippets, search, access rules, RDF import and export, the MCP tools, and an agent that answers with and without the ontology.
+Explore the Unity Catalog ontology branch in four made-up companies: domains, draft and published pages, synced knowledge snippets, search, access rules, RDF import and export, the MCP tools, and an agent that answers with and without the ontology. [Watch the tour](docs/videos/unity-ontology-tour.mp4).
 
 ![An agent run comparing a churn count with and without the ontology](docs/screenshots/unity-ontology-agent.png)
 

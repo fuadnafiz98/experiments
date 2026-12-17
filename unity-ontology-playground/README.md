@@ -2,6 +2,8 @@
 
 A browser playground for the ontology layer on the [Unity Catalog `ontology` branch](https://github.com/unitycatalog/unitycatalog/tree/ontology). Everything runs in the browser against an in-memory model of the server, so you can change data, switch who you act as and see the effect right away.
 
+A [4-minute tour video](../docs/videos/unity-ontology-tour.mp4) walks through every tab.
+
 ## Run it
 
 ```sh
