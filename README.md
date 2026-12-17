@@ -1,5 +1,13 @@
 # Experiments
 
+## [Artifacts Explorer](artifacts-explorer/)
+
+Browse Cloudflare Artifacts Git repositories with the Artifacts SDK and the Kumo Artifacts block. Compare an agent's attempts branch by branch, and test the Worker's read-only access policy. It runs on fixtures with no account.
+
+![Artifacts Explorer comparing two agent branches](docs/screenshots/artifacts-explorer-compare.png)
+
+![Access checks in Worker fixture mode](docs/screenshots/artifacts-explorer-access.png)
+
 ## [Dither Garden](dither-orchid/)
 
 Play with a blooming orchid, a fluttering butterfly and a drifting jellyfish. Adjust the dither and playback speed, save a frame or [watch the film](dither-orchid/public/garden.mp4).

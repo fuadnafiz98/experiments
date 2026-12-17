@@ -1,0 +1,22 @@
+{
+  "name": "artifacts-explorer",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": "^22.23.0 || ^24.22.0"
+  },
+  "scripts": {
+    "dev": "npm run dev -w @artifacts-explorer/web",
+    "build": "npm run build -w @artifacts-explorer/web",
+    "preview": "npm run preview -w @artifacts-explorer/web",
+    "typecheck": "npm run typecheck -w @artifacts-explorer/web",
+    "test": "npm run test -w @artifacts-explorer/web",
+    "smoke": "npm run smoke -w @artifacts-explorer/web",
+    "deploy:check": "npm run deploy:check -w @artifacts-explorer/web",
+    "deploy": "npm run deploy -w @artifacts-explorer/web"
+  }
+}

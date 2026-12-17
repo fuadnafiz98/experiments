@@ -1,0 +1,20 @@
+/*
+  Kumo first, then the Nafiz theme. Where both define a token (radii, text-sm),
+  Nafiz wins, so the Kumo Artifacts block picks up the app's squircle corners
+  and type scale while keeping its own kumo-* colors.
+*/
+@source "../../../node_modules/@cloudflare/kumo/dist/**/*.{js,jsx,ts,tsx}";
+@import "@cloudflare/kumo/styles";
+@import "@workspace/ui/globals.css";
+
+/* The theme scans apps/ already; list the copied block and shared code explicitly. */
+@source "./components/kumo";
+@source "../shared";
+
+/* Kumo sets text-base to 14px and text-lg to 16px; keep the Nafiz scale (16px and 18px). */
+@theme {
+  --text-base: 1rem;
+  --text-base--line-height: 1.5;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: calc(1.75 / 1.125);
+}
