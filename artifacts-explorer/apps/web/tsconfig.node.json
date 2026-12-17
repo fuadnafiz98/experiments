@@ -12,5 +12,5 @@
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["vite.config.ts", "vitest.config.ts", "test"]
+  "include": ["vite.config.ts", "vitest.config.ts", "test", "agent-runner", "scripts/*.ts"]
 }

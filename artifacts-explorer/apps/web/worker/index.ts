@@ -3,7 +3,10 @@ import type { ArtifactsWorkerBinding } from "@cloudflare/artifacts/server";
 import { createMockArtifactsTransport } from "@cloudflare/artifacts/mock";
 import { FIXTURE_NAMESPACE, fixtureRepos, fixtureUsers, isFixtureUserId } from "../shared/fixtures.ts";
 import { accessToken, verifyAccessToken } from "./access.ts";
+import { handleGarden } from "./garden/index.ts";
 import { parseReaders, readCheck, readOnlyRules, repoFilter, type Viewer } from "./policy.ts";
+
+export { GardenActivity, PushListener } from "./garden/activity.ts";
 
 const LIVE_BASE_PATH = "/api/artifacts";
 const FIXTURE_BASE_PATH = "/api/fixture/artifacts";
@@ -120,8 +123,10 @@ async function fixtureSession(request: Request): Promise<Response> {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
+    const garden = await handleGarden(request, env, ctx);
+    if (garden) return garden;
     if (pathname === LIVE_BASE_PATH || pathname.startsWith(`${LIVE_BASE_PATH}/`)) {
       return liveHandler(env)(request);
     }

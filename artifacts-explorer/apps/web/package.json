@@ -6,14 +6,16 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "preview:garden": "GARDEN_RUNNER_URL=http://127.0.0.1:5199 vite build && vite preview",
     "types": "cf workers types",
     "typecheck": "cf workers types && tsc -b",
     "test": "vitest run",
     "smoke": "node scripts/smoke.mjs",
-    "deploy:check": "vite build && cf deploy --dry-run",
-    "deploy": "vite build && cf deploy"
+    "deploy:check": "GARDEN_RUNNER_URL= vite build && cf deploy --dry-run",
+    "deploy": "GARDEN_RUNNER_URL= vite build && cf deploy"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
     "@cloudflare/artifacts": "^0.1.0",
     "@cloudflare/kumo": "^2.22.0",
     "@phosphor-icons/react": "^2.1.10",

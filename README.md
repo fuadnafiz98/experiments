@@ -8,6 +8,14 @@ Browse Cloudflare Artifacts Git repositories with the Artifacts SDK and the Kumo
 
 ![Access checks in Worker fixture mode](docs/screenshots/artifacts-explorer-access.png)
 
+## [Memory Garden](artifacts-explorer/#memory-garden)
+
+Agent memory kept as git repositories in Cloudflare Artifacts, on a second page of Artifacts Explorer. Agents write through git with short-lived tokens the Worker mints. Play through sessions, review a nightly "dream" consolidation before merging it, compare forks, annotate mistakes for the next agent, and roll back to a known-good tag. It runs against the local Artifacts simulator.
+
+![Memory Garden reviewing a dream branch before it is merged](docs/screenshots/memory-garden-dream.png)
+
+![Memory Garden health view](docs/screenshots/memory-garden-health.png)
+
 ## [Dither Garden](dither-orchid/)
 
 Play with a blooming orchid, a fluttering butterfly and a drifting jellyfish. Adjust the dither and playback speed, save a frame or [watch the film](dither-orchid/public/garden.mp4).

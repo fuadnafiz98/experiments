@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import { ArtifactsProvider, useRepos } from "@cloudflare/artifacts/react";
 import { Alert, AlertDescription, AlertTitle } from "@workspace/ui/components/alert";
 import { Badge } from "@workspace/ui/components/badge";
-import { Button } from "@workspace/ui/components/button";
+import { Button, buttonVariants } from "@workspace/ui/components/button";
 import { TriangleAlertIcon } from "@workspace/ui/components/icons";
 import { Input } from "@workspace/ui/components/input";
 import { NativeSelect, NativeSelectOption } from "@workspace/ui/components/native-select";
@@ -86,6 +86,9 @@ export function App() {
           <p className="text-xs text-muted-foreground">Git repositories on Cloudflare, read through the Artifacts SDK and the Kumo Artifacts block.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
+          <a href="/garden" className={buttonVariants({ variant: "outline", size: "sm" })}>
+            Memory Garden
+          </a>
           <ToggleGroup
             value={[place.mode]}
             onValueChange={(value) => {
