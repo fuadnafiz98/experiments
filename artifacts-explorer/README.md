@@ -44,6 +44,8 @@ The fixtures include the SDK's default `acme-agents/agent-checkout-app` and an `
 
 Open http://localhost:5173/garden, or use the **Memory Garden** link in the Explorer header. Each user workspace has a memory repository: many small Markdown and JSON files in `facts/`, `preferences/`, `lessons/`, `project/decisions/` and `sessions/`, linked to each other. Agents change memory only through git. People review, consolidate, fork and repair it on this page.
 
+[Watch the annotated tour](../docs/videos/memory-garden-tour.mp4): a 3-minute recording of the running app, with a caption for each step.
+
 ![Memory Garden reviewing a dream branch before it is merged](../docs/screenshots/memory-garden-dream.png)
 
 | Tab | Shows | Artifacts and SDK features |
@@ -123,6 +125,8 @@ With `npm run dev` or `npm run preview` running, run the browser smoke test. It 
 ```sh
 npm run smoke
 ```
+
+To record the annotated tour again, start `npm run dev` on an empty simulator (delete `apps/web/.cloudflare/state` first), then run `npm run tour:video`. It drives the app with Playwright and writes `docs/videos/memory-garden-tour.mp4` with ffmpeg.
 
 ## Use a bound repository
 

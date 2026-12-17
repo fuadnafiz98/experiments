@@ -10,7 +10,7 @@ Browse Cloudflare Artifacts Git repositories with the Artifacts SDK and the Kumo
 
 ## [Memory Garden](artifacts-explorer/#memory-garden)
 
-Agent memory kept as git repositories in Cloudflare Artifacts, on a second page of Artifacts Explorer. Agents write through git with short-lived tokens the Worker mints. Play through sessions, review a nightly "dream" consolidation before merging it, compare forks, annotate mistakes for the next agent, and roll back to a known-good tag. It runs against the local Artifacts simulator.
+Agent memory kept as git repositories in Cloudflare Artifacts, on a second page of Artifacts Explorer. Agents write through git with short-lived tokens the Worker mints. Play through sessions, review a nightly "dream" consolidation before merging it, compare forks, annotate mistakes for the next agent, and roll back to a known-good tag. It runs against the local Artifacts simulator. [Watch the annotated tour](docs/videos/memory-garden-tour.mp4) (3 minutes).
 
 ![Memory Garden reviewing a dream branch before it is merged](docs/screenshots/memory-garden-dream.png)
 

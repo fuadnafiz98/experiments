@@ -11,6 +11,7 @@
     "typecheck": "cf workers types && tsc -b",
     "test": "vitest run",
     "smoke": "node scripts/smoke.mjs",
+    "tour:video": "node scripts/record-tour.mjs",
     "deploy:check": "GARDEN_RUNNER_URL= vite build && cf deploy --dry-run",
     "deploy": "GARDEN_RUNNER_URL= vite build && cf deploy"
   },
