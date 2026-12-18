@@ -408,9 +408,7 @@ def update(store, db, name, codec, before, schema, metric, deleted, changed, rem
     current = signature(schema, metric)
     if before is None:
         drop(db, name)
-        db.execute(
-            "INSERT INTO index_meta VALUES(?,?,0,?,0,randomblob(16))", (name, FORMAT, current)
-        )
+        db.execute("INSERT INTO index_meta VALUES(?,?,0,?,0,randomblob(16))", (name, FORMAT, current))
         meta = (FORMAT, 0, current, removed + len(changed))
     elif meta is None:
         return

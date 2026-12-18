@@ -34,7 +34,9 @@ def candidate_safe(expr, schema):
     kind = type_of(schema.get(name)) or ""
     # Array comparisons reach a null element only when the earlier elements tie.
     return not (
-        op in _COMPARISONS and kind.startswith("[]") and isinstance(value, (list, tuple))
+        op in _COMPARISONS
+        and kind.startswith("[]")
+        and isinstance(value, (list, tuple))
         and None in value
     )
 

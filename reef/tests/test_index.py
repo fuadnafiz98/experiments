@@ -7,7 +7,9 @@ import random
 import struct
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 
 import numpy as np
 import pytest
@@ -435,6 +437,96 @@ def test_crash_around_a_training_commit(tmp_path, small, point):
         trained = db.execute("SELECT count(*) FROM centroids").fetchone()[0]
         docs = db.execute("SELECT docs FROM index_meta").fetchone()[0]
     assert (trained, docs) == ((1, 39) if point == "after-commit" else (0, 30))
+
+
+def test_stalled_training_allows_other_writes_and_refreshes_sample(tmp_path, monkeypatch, small):
+    store = Store(tmp_path / "reef.sqlite")
+    started, release = Event(), Event()
+    kmeans = index._kmeans
+    sizes = []
+
+    def stall(data, k, metric):
+        sizes.append(len(data))
+        if len(sizes) == 1:
+            started.set()
+            assert release.wait(10)
+        return kmeans(data, k, metric)
+
+    monkeypatch.setattr(index, "_kmeans", stall)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        training = pool.submit(
+            write,
+            store,
+            "main",
+            {
+                "distance_metric": "cosine_distance",
+                "upsert_rows": [{"id": i, "vector": [i, 1]} for i in range(40)],
+            },
+        )
+        try:
+            assert started.wait(5)
+            assert len(store.snapshot("main")[1]) == 40
+            other = pool.submit(write, store, "other", {"upsert_rows": [{"id": 0}]})
+            assert other.result(timeout=5)["rows_upserted"] == 1
+            same = pool.submit(write, store, "main", {"upsert_rows": [{"id": 40, "vector": [1, 1]}]})
+            assert same.result(timeout=5)["rows_upserted"] == 1
+        finally:
+            release.set()
+        assert training.result(timeout=5)["rows_upserted"] == 40
+
+    assert sizes == [40, 41]
+    with store.transaction() as db:
+        assert db.execute("SELECT trained FROM centroids").fetchone()[0] == 41
+        assert db.execute("SELECT count(*) FROM ivf WHERE gen=0").fetchone()[0] == 0
+    assert verified(store, "main") == []
+
+
+def test_postcommit_training_failure_can_be_recovered_on_startup(tmp_path, monkeypatch, small):
+    path = tmp_path / "reef.sqlite"
+    store = Store(path)
+
+    def fail(*args):
+        raise RuntimeError("training failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(index, "_kmeans", fail)
+        result = write(
+            store,
+            "main",
+            {
+                "distance_metric": "cosine_distance",
+                "upsert_rows": [{"id": i, "vector": [i, 1]} for i in range(40)],
+            },
+        )
+    assert result["rows_upserted"] == 40
+    assert rows_in(store, "main")["centroids"] == 0
+    recovered = Store(path)
+    index.backfill(recovered)
+    assert rows_in(recovered, "main")["centroids"] == 1
+    assert verified(recovered, "main") == []
+
+
+def test_upgrade_invalidates_sidecar_from_before_change_tracking(tmp_path):
+    path = tmp_path / "reef.sqlite"
+    store = Store(path)
+    write(
+        store,
+        "main",
+        {"distance_metric": "cosine_distance", "upsert_rows": [{"id": 0, "vector": [1, 1]}]},
+    )
+    with store.transaction(write=True) as db:
+        db.execute("DROP TRIGGER index_insert")
+        db.execute("DROP TRIGGER index_delete")
+        db.execute("ALTER TABLE index_meta DROP COLUMN changes")
+        db.execute("ALTER TABLE index_meta DROP COLUMN identity")
+        db.execute("DELETE FROM vectors WHERE name='main'")
+    recovered = Store(path)
+    with recovered.transaction() as db:
+        assert not index.valid(db, recovered.info(db, "main"))
+    index.backfill(recovered)
+    with recovered.transaction() as db:
+        assert index.valid(db, recovered.info(db, "main"))
+    assert verified(recovered, "main") == []
 
 
 def test_recall_measures_the_index_without_filters(tmp_path, monkeypatch):

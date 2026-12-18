@@ -104,9 +104,7 @@ def test_enabling_filterable_requires_existing_strings_to_fit(client, kind):
     assert response.status_code == 200, response.text
 
     shorter = text[:-1] if kind == "string" else ["short", text[:-1]]
-    response = write(
-        client, "strings", {"schema": update, "patch_rows": [{"id": 1, "text": shorter}]}
-    )
+    response = write(client, "strings", {"schema": update, "patch_rows": [{"id": 1, "text": shorter}]})
     assert response.status_code == 200, response.text
     assert client.get("/v1/namespaces/strings/schema").json()["text"]["filterable"] is True
 

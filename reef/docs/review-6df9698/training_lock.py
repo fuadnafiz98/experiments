@@ -22,7 +22,9 @@ def measure(count, workdir):
         body = {
             "distance_metric": "cosine_distance",
             "schema": {"vector": "[384]f32"},
-            "upsert_rows": [{"id": key, "vector": vector} for key, vector in enumerate(vectors.tolist())],
+            "upsert_rows": [
+                {"id": key, "vector": vector} for key, vector in enumerate(vectors.tolist())
+            ],
         }
         training_started = threading.Event()
         measurements = {}
