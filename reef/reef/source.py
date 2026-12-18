@@ -3,7 +3,7 @@
 import json
 from functools import cached_property
 
-from . import index
+from . import attributes, index
 from .layout import Codec, read_layout
 
 
@@ -37,7 +37,7 @@ class ListSource:
 
 
 class IndexedSource:
-    """Vector queries planned from the persistent index; everything else from a full scan."""
+    """Use persistent index candidates when available and scan on fallback."""
 
     def __init__(self, store, db, info):
         self.store, self.db, self.info = store, db, info
@@ -69,6 +69,12 @@ class IndexedSource:
 
     def select(self, part, schema, metric):
         if self.indexed:
+            if part.get("filters") is not None:
+                cap = min(index.settings.attribute_cap, max(1, self.count // 4))
+                keys = attributes.candidates(self, part, schema, cap)
+                if keys is not None:
+                    rows = list(self.fetch(sorted(keys)).values())
+                    return rows, rows
             try:
                 rows = index.select(self, part, schema, metric)
                 return rows, rows

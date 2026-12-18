@@ -1,4 +1,4 @@
-"""Derived float32 vector sidecar and persistent IVF index.
+"""Derived attribute postings, float32 vector sidecar and persistent IVF index.
 
 Payload bodies stay the source of truth: everything here can be dropped, rebuilt and verified.
 """
@@ -17,11 +17,12 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from . import attributes
 from .layout import read_layout
 from .ranking import dense_distances, dense_query
 from .schema import type_of
 
-FORMAT = 1
+FORMAT = 2
 logger = logging.getLogger(__name__)
 _training_lock = Lock()
 _training = set()
@@ -35,6 +36,7 @@ settings = SimpleNamespace(
     probe_fraction=0.08,
     min_probes=32,
     filter_budget=20_000,
+    attribute_cap=1024,
 )
 DDL = """
 CREATE TABLE IF NOT EXISTS index_meta(
@@ -59,6 +61,12 @@ CREATE TABLE IF NOT EXISTS ivf_state(
     name TEXT REFERENCES namespaces ON DELETE CASCADE, col TEXT NOT NULL,
     count INTEGER NOT NULL, PRIMARY KEY(name, col)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS attrs(
+    name TEXT REFERENCES namespaces ON DELETE CASCADE,
+    field TEXT NOT NULL, value TEXT NOT NULL, key TEXT NOT NULL,
+    PRIMARY KEY(name, field, value, key)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS attrs_keys ON attrs(name, key);
 CREATE TRIGGER IF NOT EXISTS index_insert AFTER INSERT ON docs BEGIN
     UPDATE index_meta SET changes=changes+1 WHERE name=new.name;
 END;
@@ -72,6 +80,7 @@ TABLES = {
     "ivf": "col,gen,cluster,key",
     "centroids": "col,gen,k,trained,data",
     "ivf_state": "col,count",
+    "attrs": "field,value,key",
 }
 DENSE = re.compile(r"(\[\])?\[(\d+)\](?:f16|f32|i8)")
 JOINED = """SELECT ivf.key, vec FROM ivf JOIN vectors USING(name, col, key)
@@ -105,7 +114,10 @@ def columns(schema, metric):
 
 def signature(schema, metric):
     return json.dumps(
-        {name: [kind, effective] for name, (kind, _, effective) in columns(schema, metric).items()},
+        {
+            "vectors": columns(schema, metric),
+            "attrs": attributes.fields(schema),
+        },
         sort_keys=True,
         separators=(",", ":"),
     )
@@ -416,15 +428,18 @@ def update(store, db, name, codec, before, schema, metric, deleted, changed, rem
         # Never maintained for this schema: it must not become trusted by a later coincidence.
         drop(db, name)
         return
-    elif meta[2] != current or meta[3] != removed + len(changed):
-        # The schema changed, or documents changed without the index being maintained.
+    elif meta[3] != removed + len(changed) or (
+        meta[2] != current and columns(*before) != columns(schema, metric)
+    ):
+        # Vector representation changed, or documents changed without index maintenance.
         rebuild(store, db, name)
         return
     db.execute(
-        "UPDATE index_meta SET docs=?,changes=0 WHERE name=?",
-        (meta[1] - removed + len(changed), name),
+        "UPDATE index_meta SET docs=?,signature=?,changes=0 WHERE name=?",
+        (meta[1] - removed + len(changed), current, name),
     )
     gone = [str(key) for key in deleted]
+    _update_attributes(store, db, name, before, schema, gone, changed)
     for col, (_, dims, effective) in columns(schema, metric).items():
         _apply(db, name, col, dims, effective, gone, changed)
         newest = _newest(db, name, col)
@@ -433,6 +448,36 @@ def update(store, db, name, codec, before, schema, metric, deleted, changed, rem
         if newest is None or _count(db, name, col) >= settings.growth * newest[2]:
             if _count(db, name, col) >= settings.train_min:
                 db.index_work.add(name)
+
+
+def _update_attributes(store, db, name, before, schema, gone, changed):
+    indexed = attributes.fields(schema)
+    if before is not None:
+        old_schema = before[0]
+        old = attributes.fields(old_schema)
+        db.executemany(
+            "DELETE FROM attrs WHERE name=? AND field=?",
+            ((name, field) for field, kind in old.items() if indexed.get(field) != kind),
+        )
+        # Newly declared fields have no non-null values in prior documents. A change to
+        # filterability on an existing field requires a backfill for untouched documents.
+        populate = {
+            field: kind
+            for field, kind in indexed.items()
+            if field in old_schema and old.get(field) != kind
+        }
+        if populate:
+            attributes.insert(
+                db,
+                name,
+                populate,
+                (row for row in store.documents(db, name) if row["id"] not in changed),
+            )
+    db.executemany(
+        "DELETE FROM attrs WHERE name=? AND key=?",
+        ((name, key) for key in (*gone, *(str(key) for key in changed))),
+    )
+    attributes.insert(db, name, indexed, changed.values())
 
 
 def rebuild(store, db, name):
@@ -446,9 +491,11 @@ def rebuild(store, db, name):
         (name, FORMAT, signature(info["schema"], info["metric"])),
     )
     found = columns(info["schema"], info["metric"])
+    indexed = attributes.fields(info["schema"])
     docs = 0
     for rows in batched(store.documents(db, name), 1000):
         docs += len(rows)
+        attributes.insert(db, name, indexed, rows)
         for col, (_, dims, effective) in found.items():
             _apply(db, name, col, dims, effective, [], {row["id"]: row for row in rows})
     db.execute("UPDATE index_meta SET docs=? WHERE name=?", (docs, name))
@@ -670,9 +717,12 @@ def verify(store, db, name):
     problems = []
     found = columns(info["schema"], info["metric"])
     expected = {}
+    expected_attrs = set()
+    indexed = attributes.fields(info["schema"])
     docs = 0
     for row in store.documents(db, name):
         docs += 1
+        expected_attrs.update(attributes.entries(row, indexed))
         for col in found:
             if row.get(col) is not None:
                 expected[col, str(row["id"])] = _blob(row[col])
@@ -691,6 +741,11 @@ def verify(store, db, name):
     report("vectors missing", expected.keys() - actual.keys())
     report("unexpected vectors", actual.keys() - expected.keys())
     report("vectors differ", [k for k in expected.keys() & actual.keys() if expected[k] != actual[k]])
+    actual_attrs = {
+        tuple(row) for row in db.execute("SELECT field,value,key FROM attrs WHERE name=?", (name,))
+    }
+    report("attribute postings missing", expected_attrs - actual_attrs)
+    report("unexpected attribute postings", actual_attrs - expected_attrs)
     stray = set()
     for table in ("vectors", "ivf", "centroids", "ivf_state"):
         stray.update(row[0] for row in db.execute(f"SELECT col FROM {table} WHERE name=?", (name,)))
