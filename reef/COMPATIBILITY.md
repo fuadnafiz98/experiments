@@ -10,10 +10,10 @@ Original scope at commit `24d8221` (`reef/reef/*.py`, `reef/tests/*.py`). The pe
 
 | Status | Rows | Meaning |
 | --- | --- | --- |
-| verified | 242 | At least one passing test or recorded fixture exercises the feature |
+| verified | 250 | At least one passing test or recorded fixture exercises the feature |
 | implemented-untested | 0 | The code handles it and a probe confirmed the behavior, but no test was found |
-| partial | 14 | Works with a documented difference from the reference, confirmed by a probe |
-| missing | 7 | Not implemented, confirmed by a probe |
+| partial | 10 | Works with a documented difference from the reference, confirmed by a probe |
+| missing | 3 | Not implemented, confirmed by a probe |
 | **Total** | **263** | |
 
 "verified" means that a test or fixture exercises the feature and passes. It does not mean the behavior matches the hosted service in every detail. The fixture harness drops `performance`, `billing` and timestamps before comparing results. For error responses it compares only the status code and a keyword category of the error message. It also replaces every `approx_*` count with 0. See "Known differences" in each row.
@@ -82,7 +82,7 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 | `Prefer: respond-async` on a copy returns 202, `Preference-Applied` and `Location` | §0.1.3, §1 | api.py:write | f:async_prefer_copy | verified | |
 | `Prefer: respond-async` on an ordinary write is answered synchronously | §0.1.3 | api.py:write | f:async_prefer_write | verified | |
 | Dense vectors as base64 little-endian f32 on write | §0.1.4, §3 | schema.py:_vector_values/_decode | f:m7_i8 (base64 write); every SDK fixture write (the SDK base64-encodes float vectors) | verified | |
-| `upsert_columns.vector` as one concatenated base64 string | §3 (spec `Columns.vector`) | none | none | missing | Unverified in the reference itself. probe: `400 all upsert_columns arrays must have the same length`. |
+| `upsert_columns.vector` as one concatenated base64 string | §3 (spec `Columns.vector`) | writes.py:_documents | t:test_local_extensions.py | verified | Packed little-endian float32 is a local interpretation of the SDK type. Hosted behavior unconfirmed. |
 | Gzip request bodies (`Content-Encoding: gzip`) | §0.1.5, §1 | api.py:parse_body | f:raw_gzip; t:test_api.py::test_auth_compression_and_validation | verified | Decompressed size capped at 512 MB for writes and 64 MiB otherwise. |
 | Gzip responses (`Accept-Encoding: gzip`) | §0.1.5, §1 | api.py:create_app (GZipMiddleware, minimum 1024 bytes) | t:test_compat_coverage.py::test_large_query_response_is_gzip_compressed_when_accepted | verified | probe: a 200-row query returned `content-encoding: gzip`. |
 | Retry headers on 429 (`retry-after-ms`, `Retry-After`, `x-should-retry`) | §0.1.6 | api.py:backpressure | sdk-retry 4/4 (compat/src/compat/sdk_retry.py) | verified | |
@@ -221,7 +221,7 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 | `top_k` / `limit` (int or `{"total"}`), max 10,000 | §5.1, §12 | query.py:_parse_limit | f:error_limit; t:test_query.py::test_invalid_queries | verified | |
 | `limit.per` diversification | §5.1 | query.py:_page | f:limit_per; t:test_query.py::test_projection_and_diversification | verified | |
 | `offset` | §5.1, §5.7 | query.py:_page | f:offset | verified | |
-| `limit + offset` < 10,000 | §5.1, §12 | query.py:_parse_limit | t:test_compat_coverage.py::test_query_limit_offset_current_inclusive_boundary | partial | Positive offsets at the upper boundary differ from the current public query docs. |
+| `limit + offset` < 10,000 | §5.1, §12 | query.py:_parse_limit | t:test_compat_coverage.py::test_query_limit_offset_is_exclusive_with_positive_offset | verified | With a positive offset the sum must be below 10,000. Standalone limit may be 10,000. |
 | `filters` | §5.1, §6 | filters.py:compile_filter | f:filter_* | verified | |
 | `include_attributes` as a list, `true` or `false`; default `id` only | §5.1, §14 | query.py:_project_attributes | f:include, every `include_attributes: True` fixture | verified | probe: an unknown name returns `400 Unknown attribute 'nope'`. |
 | `exclude_attributes` (mutually exclusive with include) | §5.1 | query.py:_project_attributes | f:exclude | verified | |
@@ -232,7 +232,7 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 | `distance_metric` on a query (legacy) | §5.1 | ranking.py:rank | t:test_compat_coverage.py::test_legacy_query_distance_metric_override | verified | probe: `euclidean_squared` on a cosine namespace returned `$dist 2.0`, so it overrides the namespace metric. |
 | `vector_encoding` `float` / `base64` | §5.1 | query.py:_wire_value | f:base64; t:test_query.py::test_grouped_vector_encoding | verified | Under `REEF_LEGACY_I8=1`, i8 output is raw signed bytes. |
 | `consistency.level: strong` | §5.1 | query.py:query | f:strong | verified | |
-| `consistency.level: eventual` with `max_staleness_seconds` | §5.1, §12 | query.py:query | f:eventual; t:test_query.py::test_invalid_queries | partial | Reads the same committed snapshot as strong. probe: `max_staleness_seconds: 0` is accepted; the reference range is 1..3600. |
+| `consistency.level: eventual` with `max_staleness_seconds` | §5.1, §12 | query.py:query | t:test_query_validation.py | partial | Validates 1 through 3600. The local committed snapshot is shared with strong reads. |
 | Unknown query fields rejected | not specified | query.py:_single | t:test_query.py::test_invalid_queries | verified | probe: `400 Unsupported query option 'bogus'`. |
 | Export by `["id","asc"]` and an `id Gt` cursor | §5.7 | query.py | f:export_page, f:export_full | verified | |
 
@@ -256,18 +256,18 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 | `Product` (weight first or second; non-negative) | §5.2 | ranking.py:_score | f:score_product; t:test_oracle.py::test_product_accepts_weight_after_expression | verified | probe: a negative weight returns 400. |
 | Filter used as a score (1 or 0) | §5.2 | ranking.py:_score | f:score_sum, f:score_max | verified | |
 | `["Attribute", x]` | §5.2 | ranking.py:_score | f:score_attribute (wrapped in `Max`) | verified | |
-| Signed `Attribute` must be wrapped in `Max`/`Saturate` | §5.2 | none | none | partial | probe: an unwrapped `["Attribute","s"]` on an int returns 200 with rows such as `{"id":1,"$dist":-2.0}`. |
+| Signed `Attribute` must be wrapped in `Max`/`Saturate` | §5.2 | ranking.py:_score | t:test_query_validation.py | verified | Signed attributes need non-negative protection or distance scoring. |
 | `Saturate` | §5.2 | ranking.py:_score | f:score_saturate; t:test_ranking.py::test_composite_boost | verified | |
 | `Decay` | §5.2 | ranking.py:_score | f:score_decay | verified | |
 | `Dist` on a numeric attribute | §5.2 | ranking.py:_distance | f:score_dist | verified | probe: a missing numeric value is treated as distance 0, so `Decay` gives it the highest score (1.0). The reference does not specify this case. |
-| `Dist` on a datetime with an ISO origin and `"6h"` midpoint | §5.2 | ranking.py:_duration/_distance | none | partial | probe: works when every row has the value (`$dist 0.5`). With one row missing the value, the query fails with `400 expected finite number`. |
+| `Dist` on a datetime with an ISO origin and `"6h"` midpoint | §5.2 | ranking.py:_score | t:test_query_validation.py | partial | Missing dates use the Unix epoch. Hosted behavior unconfirmed. |
 | Documents scoring 0 are dropped | §5.2, §14 | ranking.py:rank | f:score_sum, f:bm25_single | verified | |
 | Order by attribute `asc` / `desc` | §5.2 | ranking.py:_attribute_sort | f:order_asc, f:order_desc | verified | |
 | Multiple order keys | §5.2 | ranking.py:_attribute_sort | f:order_multiple | verified | |
 | Nulls first in asc, last in desc; ties | §5.2, §14 | ranking.py:_attribute_sort | f:order_ties; t:test_oracle.py::test_attribute_order_puts_nulls_first_ascending | verified | |
-| At most 8 order keys; array attributes not orderable | §5.2, §12 | none | none | partial | probe: 9 keys returned 200; `["tags","asc"]` on a `[]string` returned 200. |
+| At most 8 order keys; array attributes not orderable | §5.2, §12 | ranking.py:_attribute_sort | t:test_query_validation.py | verified | Rejects arrays and a ninth key. |
 | `$dist` omitted when ordering by attribute | §5.2, §5.6 | ranking.py:rank | f:order_asc | verified | |
-| Full-text query length max 8,192 | §12 | none | none | partial | probe: a BM25 query of 8,193 characters returned 200. |
+| Full-text query length max 8,192 | §12 | ranking.py:_bm25_query | t:test_query_validation.py | verified | Counts BM25 query characters across input terms. |
 
 ## 10. Filters (§6)
 
@@ -302,7 +302,7 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 | `["Count"]` | §5.3 | query.py:_aggregates | f:aggregate_count | verified | |
 | `["Sum", attr]` | §5.3 | query.py:_aggregates | f:aggregate_sum | verified | |
 | `["Min", attr]`, `["Max", attr]` (any scalar except bytes) | §5.3 | query.py:_aggregates | f:aggregate_min, f:aggregate_max | verified | probe: `Min` on a string returned `"lazy dog"`. |
-| Deprecated `["Count", attr]` | §5.3, §13 | none | none | missing | probe: `400 Invalid aggregate expression`. |
+| Deprecated `["Count", attr]` | §5.3, §13 | query.py:_aggregates | t:test_aggregate_expr.py | verified | Counts non-null values. |
 | `group_by` attribute list | §5.3 | query.py:_group_aggregates | f:aggregate_group | verified | |
 | `group_by` with `ForEachUnique` | §5.3 | query.py:_group_fields | f:aggregate_foreachunique; t:test_query.py::test_group_array_deduplicates | verified | |
 | `offset` with aggregations | §5.1 | query.py | t:test_compat_coverage.py::test_aggregation_offset_requires_group_by_and_pages_groups | verified | Grouped pagination is supported and ungrouped offset is rejected per current query docs. |
@@ -335,7 +335,7 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 | Required `performance` fields (`cache_hit_ratio`, `cache_temperature`, `server_total_ms`, `query_execution_ms`, `exhaustive_search_count`, `approx_namespace_size`) | §5.6 | api.py:search | t:test_contract.py::test_error_shape_and_performance; the harness checks their types on every query | verified | Values are local: `cache_temperature` is only `hot` (pinned snapshot hit) or `cold`. |
 | `performance.last_included_write_at` | §5.6 | api.py:search | harness type check | verified | |
 | `performance.embedding_tokens` / `embedding_ms` on queries | §5.6 | models.py | models_embed_write_and_query | verified | |
-| `performance.reranking_tokens` / `reranking_ms` | §5.6 | none | none | missing | probe: a model rerank response contains neither field. |
+| `performance.reranking_tokens` / `reranking_ms` | §5.6 | models.py:_scores | t:test_local_extensions.py | verified | Provider usage, local word counts or a byte-based estimate. |
 | `billing.billable_logical_bytes_queried` / `returned` | §5.6 | api.py:search | harness type check | verified | Local byte estimates. |
 
 ## 14. Namespace metadata, listing and recall details (§7, §8, §11)
@@ -399,7 +399,7 @@ Limits already listed in earlier tables (top_k, multi-query count, compute attri
 | `GET /v1/namespaces/{ns}` export with a cursor | §13 | legacy.py:export | f:legacy_export | verified | |
 | `HEAD /v1/namespaces/{ns}` metadata headers | §13 | legacy.py:head | f:legacy_head | verified | |
 | `DELETE /v1/namespaces/{ns}` | §13 | api.py:delete | t:test_compat_coverage.py::test_legacy_delete_returns_lowercase_status_and_removes_namespace | verified | v1 returns lowercase ok. |
-| `DELETE /v1/namespaces/{ns}/index` | §13 | none | none | missing | probe: `404 {"detail":"Not Found"}`. |
+| `DELETE /v1/namespaces/{ns}/index` | §13 | api.py:delete_index | t:test_local_extensions.py | verified | Drops derived indexes only. Scan fallback until manual rebuild or startup backfill. |
 
 ## Not checked
 
