@@ -59,11 +59,12 @@ def _parse_limit(body, schema, *, required):
     if "limit" in body and "top_k" in body:
         raise ValueError("Specify only one of limit and top_k")
     limit = body.get("limit", body.get("top_k"))
-    offset = _integer(body.get("offset", 0), "offset", 0, MAX_LIMIT - 1)
+    offset = _integer(body.get("offset", 0), "offset", 0, MAX_LIMIT - 2)
+    maximum = MAX_LIMIT - offset - bool(offset)
     if not body.keys() & {"limit", "top_k"}:
         if required:
             raise ValueError("limit or top_k is required")
-        return MAX_LIMIT - offset, offset, None
+        return maximum, offset, None
     per = None
     if isinstance(limit, dict):
         if "top_k" in body or set(limit) - {"total", "per"}:
@@ -73,7 +74,7 @@ def _parse_limit(body, schema, *, required):
             if not isinstance(per, dict) or set(per) != {"attributes", "limit"}:
                 raise ValueError("limit.per requires attributes and limit")
         limit = limit.get("total")
-    limit = _integer(limit, "limit", 1, MAX_LIMIT - offset)
+    limit = _integer(limit, "limit", 1, maximum)
     if per is not None:
         attributes = _attribute_list(per["attributes"], "limit.per.attributes")
         _known_attributes(attributes, schema)
@@ -420,7 +421,7 @@ def query(rows, body, schema, metric):
     if consistency.keys() - options:
         raise ValueError("Invalid consistency option")
     if "max_staleness_seconds" in consistency:
-        _integer(consistency["max_staleness_seconds"], "consistency.max_staleness_seconds", 0, 3600)
+        _integer(consistency["max_staleness_seconds"], "consistency.max_staleness_seconds", 1, 3600)
     core = {name: value for name, value in body.items() if name not in COMMON_FIELDS}
     if "queries" not in core:
         return _single(source, core, schema, metric, encoding)

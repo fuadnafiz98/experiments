@@ -124,12 +124,13 @@ def test_branch_of_pinned_namespace_starts_unpinned(client):
     assert "pinning" not in metadata and metadata["approx_row_count"] == 1
 
 
-def test_query_limit_offset_current_inclusive_boundary(client):
+def test_query_limit_offset_is_exclusive_with_positive_offset(client):
     write(client, [{"id": 1}, {"id": 2}])
     spec = {"rank_by": ["id", "asc"], "offset": 1}
-    assert query(client, **spec, top_k=9999)["rows"] == [{"id": 2}]
-    response = client.post(BASE + "/query", json=spec | {"top_k": 10000})
+    assert query(client, **spec, top_k=9998)["rows"] == [{"id": 2}]
+    response = client.post(BASE + "/query", json=spec | {"top_k": 9999})
     assert response.status_code == 400
+    assert query(client, rank_by=["id", "asc"], top_k=10000)["rows"] == [{"id": 1}, {"id": 2}]
 
 
 def test_legacy_query_distance_metric_override(client):

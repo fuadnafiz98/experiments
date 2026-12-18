@@ -6,7 +6,7 @@ from threading import Lock
 
 from .layout import read_layout
 from .models import search
-from .query import query
+from .query import _parse_limit, query
 from .schema import embedding_aliases
 
 
@@ -51,13 +51,11 @@ def partitioned(store, db, info, body):
         return None
     limit = body.get("limit", body.get("top_k"))
     offset = body.get("offset", 0)
-    if (
-        type(limit) is not int
-        or type(offset) is not int
-        or limit < 1
-        or offset < 0
-        or limit + offset > 10000
-    ):
+    if type(limit) is not int or type(offset) is not int:
+        return None
+    try:
+        _parse_limit(body, info["schema"], required=True)
+    except ValueError:
         return None
     name = info["name"]
     count = read_layout(db, name)[0]
