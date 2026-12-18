@@ -1,11 +1,12 @@
 import hashlib
 import json
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import httpx
 import pytest
 
-from benchmarks import harness, report, run
+from benchmarks import harness, report, run, workloads
 from benchmarks.generate import Corpus, ground_truth
 
 
@@ -49,7 +50,23 @@ def test_blowfish_adapter_uses_private_local_storage_and_stable_restart(tmp_path
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "existing-s3")
     monkeypatch.setenv("BF_INDEX_ROWS", "20")
     args = run.parse(["--blowfish", str(binary)])
-    assert "backup" not in args.only and "restart" in args.only
+    assert args.only == [
+        "ingest",
+        "ann",
+        "ann_filter_cat",
+        "ann_filter_tenant",
+        "ann_filter_score",
+        "bm25",
+        "bm25_filter",
+        "hybrid",
+        "concurrency",
+        "restart",
+    ]
+    assert run.parse(["--blowfish", str(binary), "--only", "knn,order_by"]).only == [
+        "ingest",
+        "knn",
+        "order_by",
+    ]
     with pytest.raises(SystemExit):
         run.parse(["--blowfish", str(binary), "--only", "backup"])
     with pytest.raises(SystemExit):
@@ -101,3 +118,18 @@ def test_blowfish_adapter_uses_private_local_storage_and_stable_restart(tmp_path
         assert server.key != "existing-admin"
         assert set(env) == {"BLOWFISH_ADMIN_KEY", "TMPDIR", "RUST_LOG"}
         assert cwd == server.workdir and "%20" in command[-1]
+
+
+def test_hybrid_uses_explicit_outer_limit(monkeypatch):
+    server = SimpleNamespace(memory=lambda: {})
+
+    def timed(actual, path, bodies):
+        assert actual is server and path == workloads.QUERY
+        [body] = map(json.loads, bodies)
+        assert body["limit"] == 10 and "top_k" not in body
+        assert [leg["top_k"] for leg in body["queries"]] == [10, 10]
+        return [0.1], 0.1, [{"results": [{"rows": [{"id": 1}]}]}]
+
+    monkeypatch.setattr(workloads, "timed", timed)
+    ctx = SimpleNamespace(server=server, corpus=Corpus(5, 2), count=lambda _: 1)
+    assert workloads.hybrid(ctx)["mean_hits"] == 1

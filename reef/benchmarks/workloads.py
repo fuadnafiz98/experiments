@@ -159,7 +159,7 @@ def hybrid(ctx):
                     {"rank_by": ["text", "BM25", t], "top_k": 10},
                 ],
                 "rerank_by": ["RRF"],
-                "top_k": 10,
+                "limit": 10,
             }
         )
         for v, t in zip(vectors, texts)

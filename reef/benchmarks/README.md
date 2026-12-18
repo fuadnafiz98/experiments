@@ -21,7 +21,9 @@ OPENBLAS_NUM_THREADS=1 python -m benchmarks.run --docs 10000 --dims 384 --querie
   --blowfish /absolute/path/to/blowfish --out blowfish.json
 ```
 
-Run the same command with the Blowfish option omitted and a different output path to get the Reef comparison. Each Blowfish run launches the binary on loopback with a generated admin key and a fresh `file://` store under the run directory. The report records the engine, executable SHA-256, and the total size of files in that store. The restart workload reopens that same store. The SQLite backup workload is omitted by default for Blowfish and is rejected if explicitly selected.
+Run the same command with the Blowfish option omitted and a different output path to get the Reef comparison. Each Blowfish run launches the binary on loopback with a generated admin key and a fresh `file://` store under the run directory. The report records the engine, executable SHA-256, and the total size of files in that store. The restart workload reopens that same store.
+
+The Blowfish default runs ingest, ANN, all three filtered ANN workloads, BM25, filtered BM25, hybrid, concurrency, and restart. Use `--only` to select other workload combinations. The pinned Blowfish build requires filters for `kNN`, and the benchmark's `knn` workload is unfiltered. The SQLite backup workload requires Reef.
 
 ## Writer contention
 

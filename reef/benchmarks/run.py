@@ -20,6 +20,19 @@ from .generate import Corpus
 from .harness import ROOT, BlowfishServer, Server
 from .workloads import WORKLOADS
 
+BLOWFISH_WORKLOADS = (
+    "ingest",
+    "ann",
+    "ann_filter_cat",
+    "ann_filter_tenant",
+    "ann_filter_score",
+    "bm25",
+    "bm25_filter",
+    "hybrid",
+    "concurrency",
+    "restart",
+)
+
 
 def host():
     cpu = next(
@@ -98,7 +111,7 @@ def parse(argv):
         if "backup" in names or "backup" in counts:
             parser.error("the backup workload requires a Reef SQLite server")
         if not names:
-            names = [name for name in WORKLOADS if name != "backup"]
+            names = BLOWFISH_WORKLOADS
     args.only = ["ingest", *[n for n in WORKLOADS if n in names and n != "ingest"]] if names else None
     args.counts = {k: int(v) for k, v in counts.items()}
     return args
