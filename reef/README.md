@@ -94,7 +94,28 @@ Use the [write](https://turbopuffer.com/docs/write), [query](https://turbopuffer
 | `POST /v1/namespaces/{name}/_debug/recall` | Samples nearest neighbors and optionally returns ground truth. Compares search results with an exhaustive scan. Supports asynchronous polling. |
 | `POST /v2/namespaces/{name}/explain_query` | Describes the local scan and query stages |
 | `DELETE /v2/namespaces/{name}` | Removes the named namespace. Existing branches retain their documents. |
+| `DELETE /v1/namespaces/{name}/index` | Admin only. Drops derived indexes for a writable namespace. Documents remain searchable by scan until startup backfill or a manual rebuild. |
 | Legacy v1 | Column and row writes, query, metadata, HEAD, paginated export and deletion |
+
+### Query and write contracts
+
+Each application process allows 16 query slots per unpinned namespace. Exact kNN uses two slots. Other searches use one. Multi-query requests reserve all slots together. A request over budget gets HTTP 400. A request that cannot acquire enough slots within 800 ms gets HTTP 429. Use one process when a single admission budget matters.
+
+`aggregate_by` supports sorted `Distinct`, `CountDistinct` and the older non-null `["Count", "field"]`. Numeric expressions support `Add`, `Sub`, `Mul`, `Div`, `Least`, `Greatest` and `Cast`. Use `DateTrunc` and `DatePart` for UTC grouping. Subtracting timestamps yields milliseconds. Each expression accepts at most 16 nodes. For example, to group by start hour and measure elapsed time, declare both fields as `datetime` and send
+
+```json
+{
+  "group_by": [{"hour": ["DateTrunc", "hour", "started"]}],
+  "aggregate_by": {
+    "users": ["CountDistinct", "user_id"],
+    "duration_ms": ["Avg", ["Sub", "finished", "started"]]
+  }
+}
+```
+
+A packed `upsert_columns.vector` is one base64 string of little-endian float32 coordinates in ID order, with equal dimensions for each ID. This is Reef's interpretation of the SDK union type. Hosted behavior has not been confirmed. Model reranking reports elapsed milliseconds and token usage. The local model counts words. External models use reported usage when present and a byte-based estimate otherwise.
+
+See the [Python reference review](docs/PYTHON-CONTRACT.md) for the evidence and migration criteria.
 
 ### Selective filters
 
@@ -106,7 +127,7 @@ The planner limits candidate sets to 1,024 keys and roughly one quarter of the n
 
 Reef stores term frequencies, document lengths and field totals transactionally for fields with `full_text_search`. Simple BM25 and combinations of BM25 leaves using Sum, Max and nonnegative Product weights can read postings directly. A selective attribute filter can reduce the documents fetched while scores still use term frequencies and average lengths across the whole namespace. Reef applies the complete filter before taking the requested page.
 
-Prefix search, computed attributes such as highlights, per-group limits, unsupported ranking expressions and requests beyond the posting budget fall back to the scan implementation. Pinned namespaces query decoded snapshots. Encrypted namespaces keep document contents out of the index tables. The current text index stores no token positions, so phrase matching still uses the analyzer.
+Simple BM25 can stream common terms beyond the posting budget, including broad scalar equality filters. Prefix search, computed attributes such as highlights, per-group limits and unsupported ranking expressions can fall back to a scan. See [the 100k measurements](benchmarks/results/single-instance.md). Pinned namespaces query decoded snapshots. Encrypted namespaces keep document contents out of the index tables. The current text index stores no token positions, so phrase matching still uses the analyzer.
 
 See the [10k query and ingestion measurements](benchmarks/results/s4-10k-384.md) for the read and write tradeoff. Index format 3 adds text tables. The first restart after an upgrade rebuilds older derived indexes from document payloads before serving requests. Back up the database, retain any external keys and allow space for the larger database and its write-ahead log. For a rollback, restore a pre-upgrade backup into a separate volume. Avoid sharing a database between different writer versions.
 
