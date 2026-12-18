@@ -6,14 +6,17 @@ See [the Python reference review](docs/PYTHON-CONTRACT.md) for updated sources a
 
 Original scope at commit `24d8221` (`reef/reef/*.py`, `reef/tests/*.py`). The persistent vector index (`reef/index.py`, `tests/test_index.py`) landed afterwards and is not itemized here; it changes how ANN/kNN queries are executed, not the API surface. turbopuffer.com could not be reached, so the reference is `docs/research/turbopuffer-api.md` in the pinned Blowfish checkout (`937ca88`). Its section numbers appear as §N. That document was researched on 2026-11-14 from the docs, the OpenAPI spec and Python SDK v3.1.0.
 
-## Summary
+## Current coverage of the original catalog
+
+The new [aggregation tests](tests/test_aggregate_expr.py) additionally cover sorted `Distinct`, `CountDistinct`, typed arithmetic, `Cast`, `Least`, `Greatest`, `DateTrunc` and `DatePart`. These features are outside the original denominator. [The migration corpus](docs/PYTHON-CONTRACT.md#replay-format-v1) tracks three formal models independently from the API table.
+
 
 | Status | Rows | Meaning |
 | --- | --- | --- |
-| verified | 250 | At least one passing test or recorded fixture exercises the feature |
+| verified | 251 | At least one passing test or recorded fixture exercises the feature |
 | implemented-untested | 0 | The code handles it and a probe confirmed the behavior, but no test was found |
 | partial | 10 | Works with a documented difference from the reference, confirmed by a probe |
-| missing | 3 | Not implemented, confirmed by a probe |
+| missing | 2 | Not implemented, confirmed by a probe |
 | **Total** | **263** | |
 
 "verified" means that a test or fixture exercises the feature and passes. It does not mean the behavior matches the hosted service in every detail. The fixture harness drops `performance`, `billing` and timestamps before comparing results. For error responses it compares only the status code and a keyword category of the error message. It also replaces every `approx_*` count with 0. See "Known differences" in each row.
@@ -203,15 +206,15 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 | `copy_from_namespace` as a string | §4.1 | store.py:Store.copy | f:copy_string | verified | Copies payloads within the same database. |
 | `copy_from_namespace` as an object | §4.1 | store.py:normalize_copy | f:copy_object | verified | |
 | Copy into a non-empty destination returns 400 | §4.3, §14 | store.py:Store.copy | t:test_api.py::test_restart_rollback_and_copy_on_write | verified | probe: `400 Destination namespace must be empty`. The reference message is `destination namespace already exists`. |
-| Cross-org copy (`source_api_key`) | §4.1, §4.3 | none | none | missing | probe: `400 Only local namespaces can be copied`. |
-| Cross-region copy (`source_region`) | §4.1, §4.3 | none | none | missing | probe: `400 Only local namespaces can be copied`. |
+| Cross-org copy (`source_api_key`) | §4.1, §4.3 | access.py:Grant.check_sources | t:test_copy_credentials.py | partial | Separate local source credential with read permission across prefix scopes. No remote organization transfer. |
+| Cross-region copy (`source_region`) | §4.1, §4.3 | access.py:Grant.check_sources | t:test_copy_credentials.py | missing | A matching local REEF_REGION is accepted. A different region is rejected. No cross-region transfer. |
 | Copy inherits encryption / sharding / `read_only` unless overridden | §4.1 | store.py:Store.copy | t:test_storage_edges.py::test_copy_preserves_empty_destination_layout_unless_overridden | verified | |
 | `branch_from_namespace` (string or object) | §4.1 | store.py:Store.copy | f:m7_branch | verified | Branching copies document references, so it takes linear time, not constant time. Payloads are shared until they diverge. |
 | Branch survives deletion of its parent | §4.3, §9 | store.py | f:m7_branch | verified | |
 | Branch into a non-empty namespace fails | §4.3 | store.py:Store.copy | f:m7_branch (`nonempty_status`) | verified | |
 | Metadata `branching: {"parent", "depth"}` | §7.1 | api.py:metadata | f:m7_branch | verified | |
 | Branch does not inherit pinning | §4.1 | store.py | t:test_compat_coverage.py::test_branch_of_pinned_namespace_starts_unpinned | verified | probe: a branch of a pinned namespace has no `pinning` field in its metadata. |
-| `pinning: {"replicas": n}` / `true` / `false` / `null` | §7.2 | readers.py:configure | f:metadata_pinning; t:test_api.py::test_pin_and_schema_changes | partial | A local in-memory snapshot with 1–8 reader workers. probe: metadata returns only `{"replicas": 2}`, without the `status` sub-object (`ready_replicas`, `utilization`). |
+| `pinning: {"replicas": n}` / `true` / `false` / `null` | §7.2 | readers.py:configure | t:test_pinning_status.py | partial | One to eight local worker slots and up to 256 pinned namespaces. No independent machines. |
 
 ## 8. Query request fields (§5.1)
 
@@ -244,7 +247,7 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 | `[attr, "ANN", [[...],...]]` (multi-vector) | §5.2 | ranking.py:_late_interaction | f:m7_multivector | verified | |
 | `[attr, "ANN", ["Embed", text, {model}]]` | §5.2 | models.py:_resolve | models_embed_write_and_query | verified | |
 | `[attr, "kNN", vector]` | §5.2 | ranking.py:_dense | f:knn | verified | |
-| `kNN` requires `filters` | §5.2 | none | none | partial | probe: `kNN` without `filters` returns 200 with results. |
+| `kNN` requires `filters` | §5.2 | api.py:payload | t:test_query_validation.py | partial | Set REEF_REQUIRE_KNN_FILTERS=1 for strict public requests. The default allows unfiltered exact searches. |
 | `kNN` with Multi and Embed forms | §5.2 | ranking.py, models.py | t:test_search_properties.py::test_random_late_interaction_matches_minimum_per_query_token | verified | probe: `["text","kNN",["Embed","coral"]]` returns 200. |
 | Query vector must match the column dimension | §5.2 | ranking.py:_dense | f:error_dimensions | verified | |
 | `[attr, "SparseKNN", {...}]` (and inside `Sum`/`Max`/`Saturate`) | §5.2 | ranking.py:_score | f:m7_sparse | verified | |
@@ -348,7 +351,7 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 | `encryption` mode | §7.1 | api.py:metadata | f:metadata; t:test_layout.py::test_ciphertext_integrity_branch_rekey_and_wrong_key | verified | |
 | `sharding` (only when sharded) | §7.1 | api.py:metadata | t:test_layout.py::test_shards_match_full_scan_and_copy | verified | |
 | `read_only` (omitted when false) | §7.1 | api.py:metadata | f:metadata_read_only | verified | |
-| `pinning` status object | §7.1 | api.py:metadata | f:metadata_pinning | partial | Only `{"replicas": n}`; see area 7. |
+| `pinning` status object | §7.1 | readers.py:Readers.status | t:test_pinning_status.py | verified | Generation-aware ready and running capacity, instantaneous local worker utilization. |
 | v1 metadata field names | §7.1 | api.py:metadata (`v1=True`) | t:test_api.py::test_legacy_and_pagination | partial | `/v1/.../metadata` uses `approx_num_rows`, `approx_size_bytes` and `{"sse": false}`, which the reference calls stale names. SDKs call `/v2` and are not affected. |
 | Listing in lexicographic order | §8 | api.py:namespaces | f:list_pagination | verified | |
 | Recall `num`, `top_k`, `filters` | §11 | recall.py:evaluate | f:debug_recall; t:test_contract.py::test_recall_detects_lost_candidate | verified | |

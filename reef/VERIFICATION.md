@@ -2,6 +2,18 @@
 
 Run these commands from `reef/` with Python 3.12, the development requirements and Lean 4.8.0 installed. The `lean-toolchain` file selects that release when using elan. Use an isolated test environment without production keys. The HTTP tests need loopback sockets.
 
+## Expanded Python contract run
+
+At effd372 the following command passed 861 tests, 12 subtests, 10,638 Lean comparisons, 121 SDK fixtures in legacy i8 mode, two sets of seven model cases, four retry cases and TypeScript smoke and retry checks. Starlette issued one AnyIO deprecation warning.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 REEF_WIRE_STEPS=3000 REEF_TEST_STEPS=512
+export REEF_TEST_SEEDS=$(seq -s, 0 31)
+scripts/verify.sh
+```
+
+[AggregateInt.lean](proofs/AggregateInt.lean) adds eight theorems about checked integer results, bounds, nulls, signs and division. The 1,248 comparisons cover six operators with signed and unsigned 64-bit inputs. The nested expression parser, datetime operations, casts and floating-point results rely on executable tests. The [versioned corpus](docs/PYTHON-CONTRACT.md#replay-format-v1) includes all three models. The verification command checks freshly exported bytes against the pinned gzip contents before running SDK fixtures.
+
 ## BM25 index checks
 
 Run `python -m pytest -q tests/test_index.py -k bm25`. These tests compare complete rows and scores with the exhaustive path, exercise filtered and composite rankings, and verify migration, rollback, copies, encryption and fallback behavior. The performance regression compares SQLite virtual machine instruction counts for one document patch as the number of unrelated postings grows. See [the HTTP measurements](benchmarks/results/s4-10k-384.md) for reproduction commands and overhead.

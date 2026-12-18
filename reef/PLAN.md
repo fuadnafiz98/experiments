@@ -1,5 +1,9 @@
 # Reef work plan and live status
 
+## Current priority
+
+Keep the service in Python. Use [the current compatibility audit](COMPATIBILITY.md) and [the replay corpus](docs/PYTHON-CONTRACT.md) for future changes. Defer performance work, the Rust migration and distributed replication. The highest-value remaining evidence is a comparison against authorized hosted responses for CJK analysis, null datetime scoring, vector column packing, metadata and query validation. Keep the local single-instance behavior explicit where cloud services are unavailable.
+
 ## Resume safely
 
 Start from `reef-self-hosted` and compare it with `reef-checkpoint-6df9698` before resuming. Use `git log --oneline --left-right origin/reef-self-hosted...origin/reef-checkpoint-6df9698` after fetching. The older claude/reef-wip branch predates reviewed fixes. Keep the current files when inspecting historical reports.
@@ -23,7 +27,7 @@ Cause: every query, and every patch/delete/conditional write, scans and JSON-dec
 | S1b | `Source` abstraction through query/models/api | done |
 | S2 | Persistent vector index (`reef/index.py`, `IndexedSource`) | done. 10k x 384 over HTTP, p50: ANN 1,225 -> 25 ms, kNN 1,162 -> 35 ms, restart first query 1,518 -> 36 ms. Costs and gaps below |
 | S0 | Review findings | The initial ten fixes were followed by fixes for filtering long strings, undeclared null fields, pin preservation and v1 wire handling. See [original findings](docs/REVIEW-FINDINGS.md) and [index review](docs/INDEX-REVIEW.md) for the historical reports. |
-| S5 | `COMPATIBILITY.md` (263 rows: 224 verified, 17 untested, 14 partial, 8 missing), HANDOFF update | done; CI workflow not yet extended (oracle and index tests already run under plain pytest) |
+| S5 | [Compatibility audit](COMPATIBILITY.md) and migration fixtures | 251 verified, 10 partial, 2 missing. Verification includes three Lean models and replay comparison. |
 | P1 | Blowfish built and smoke-tested natively (auth, write, ANN, BM25, restart) | [Local comparison, hybrid, Python SDK smoke and restore measured](benchmarks/results/single-instance.md). Full SDK parity remains unverified. |
 | R | Code review | 5 of 6 reviewers finished; the `tests` reviewer and 3 verifiers never ran |
 | S3 | Attribute index for selective filters | [Implemented and measured](benchmarks/results/s3-10k-384.md). Tenant recall@10 reached 1.00 on the 10k sample. |
