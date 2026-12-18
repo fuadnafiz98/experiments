@@ -43,5 +43,5 @@ The baseline in `results/` used `--docs 10000 --dims 384 --queries 30 --counts a
 
 * Client and server share the host's cores; the client is a Python process with a GIL. Run on an otherwise idle machine and compare only results from the same host.
 * Workloads run in a fixed order on one namespace. Point writes and the concurrency writer remove the documents they add, but `patch_by_filter` leaves a `touched` attribute on the patched tenants.
-* Reef currently scans every document per query, so ANN and kNN return identical results and recall is 1.0 by construction; the recall columns exist to catch regressions once an approximate index lands.
+* ANN probes a subset of IVF clusters on eligible queries. Compare its recall with kNN and inspect tenant and category filters separately. The harness launches an isolated server and strips inherited REEF_* options.
 * Small query counts make p99 meaningless; look at p50 and the count before drawing conclusions.

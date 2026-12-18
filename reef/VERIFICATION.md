@@ -2,6 +2,12 @@
 
 Run these commands from `reef/` with Python 3.12, the development requirements and Lean 4.8.0 installed. The `lean-toolchain` file selects that release when using elan. Use an isolated test environment without production keys. The HTTP tests need loopback sockets.
 
+## Index checks
+
+Run `python -m pytest -q tests/test_index.py tests/test_oracle.py tests/test_legacy_sdk.py`. The independent oracle compares exhaustive, partitioned and indexed execution. Check ANN recall separately using the [HTTP benchmark](benchmarks/README.md). The training tests stall k-means and check concurrent writes, postcommit failure recovery and upgrade from a database without change counters. The v1 tests replay wire payloads, without installing an old SDK.
+
+The [checkpoint](docs/review-6df9698/README.md) passed 761 tests and 12 subtests at 494fde0. The Python comparison runner explicitly sets `REEF_LEGACY_I8=1` for its older fixtures. Default float32 wire output is covered separately.
+
 ## Reproduce a failure
 
 ```sh

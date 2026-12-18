@@ -6,7 +6,7 @@ Reef is a self-hosted search service that accepts turbopuffer HTTP requests. It 
 
 | Choose | How it searches | Where it stores data |
 | --- | --- | --- |
-| **Reef** (this directory) | Exact vector distances, BM25 and hybrid ranking. Most queries load the namespace into memory. | Local SQLite database with WAL |
+| **Reef** (this directory) | IVF approximate vector search, exact kNN, BM25 and hybrid ranking. Scan fallbacks can load the namespace into memory. | Local SQLite database with WAL |
 | **[Indexed deployment](indexed/)** | Standalone [Blowfish](https://github.com/Endgame-Labs/blowfish) with approximate vector and text indexes | Local volume or S3-compatible bucket |
 
 Start with Reef if a namespace and its query working data fit comfortably in RAM. For a large collection, benchmark the indexed deployment on representative data. The engines use different storage formats and both default to port 8787. Choose one at a time. Export and reingest to move between them.
@@ -84,7 +84,7 @@ Use the [write](https://turbopuffer.com/docs/write), [query](https://turbopuffer
 | Route | Local behavior |
 | --- | --- |
 | `POST /v2/namespaces/{name}` | Atomic row and column upserts, patches, deletes, filter writes, conditions including `$ref_new`, affected IDs, schema changes, local copies and branches |
-| `POST /v2/namespaces/{name}/query` | ANN and kNN via exact scans, cosine and squared Euclidean distance, f32/f16/i8, sparse dot product, multi-vector late interaction, BM25, prefixes, fuzzy matching, boosts, RRF, highlighting, ordering, projections, pagination, group aggregations and multi-query |
+| `POST /v2/namespaces/{name}/query` | IVF ANN and exact kNN, cosine and squared Euclidean distance, f32/f16/i8, sparse dot product, multi-vector late interaction, BM25, prefixes, fuzzy matching, boosts, RRF, highlighting, ordering, projections, pagination, group aggregations and multi-query |
 | `GET /v1/namespaces` | Prefix filtering and cursor pagination |
 | `GET /v2/namespaces/{name}/metadata` | Counts, schema, branch parent, index status and timestamps |
 | `PATCH /v1/namespaces/{name}/metadata` | Read-only mode and local pinning |
@@ -95,6 +95,12 @@ Use the [write](https://turbopuffer.com/docs/write), [query](https://turbopuffer
 | `POST /v2/namespaces/{name}/explain_query` | Describes the local scan and query stages |
 | `DELETE /v2/namespaces/{name}` | Removes the named namespace. Existing branches retain their documents. |
 | Legacy v1 | Column and row writes, query, metadata, HEAD, paginated export and deletion |
+
+### Index operation
+
+Unpinned, unencrypted namespaces can use the persistent vector index. Set `REEF_ANN_PROBES=all` for exhaustive probes or use kNN when exact distance ranking is required. `REEF_INDEX=0` selects scans and writes in that mode can remove derived indexes. Startup rebuilds missing or outdated indexes when indexing is enabled. Allow time and disk space for backfill before sending traffic.
+
+Use `python -m reef.index check --db PATH` on an existing database. To regenerate derived data after taking a backup, use `python -m reef.index rebuild --db PATH --namespace NAME`. Use the same key configuration as the service. Document bodies are authoritative. Training runs after commit and can increase the originating request's latency.
 
 ### Operational limits
 
@@ -193,7 +199,7 @@ REEF_DB="$restore_dir/reef.sqlite3" python -m uvicorn reef.api:create_app --fact
 
 See [verification and reproducible tests](VERIFICATION.md) for the TigerBeetle-inspired simulation, crash recovery, HTTP fuzzing, Lean proofs and official SDK comparisons. With Python 3.12 development requirements, Ruff 0.17.7 and Lean 4.8.0 installed, run `scripts/verify.sh` from this directory. The script fetches a pinned external test checkout unless you supply one. See [SDK scripts](scripts/README.md) for Node requirements.
 
-The separate indexed Compose configuration was validated. Its Rust build exceeded the local test machine’s disk capacity. Test that deployment independently before relying on it.
+The separate Blowfish engine passed native smoke checks for authentication, writes, ANN, BM25 and restart persistence. The Docker build previously exceeded local disk capacity. Test that deployment independently before relying on it.
 
 Reef is an independent implementation based on the public API. [Blowfish](https://github.com/Endgame-Labs/blowfish) supplies the indexed alternative and external tests. [pgpuffer](https://github.com/GitbookIO/pgpuffer) is a useful reference for PostgreSQL and pgvector deployments.
 
