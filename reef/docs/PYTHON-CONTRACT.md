@@ -27,3 +27,23 @@ The audit used public documentation, the Python SDK 3.2.2 types and the pinned r
 Lean proves theorems about the definitions in the proof files. A refinement check compares those definitions with actual implementation results for a finite set of inputs. Simulation, SDK fixtures and property tests exercise additional behavior. None proves the Python interpreter, SQLite, OS scheduling, provider behavior or future Rust code. A Rust migration must independently run the same checks against the candidate and investigate every discrepancy.
 
 See [verification commands](../VERIFICATION.md) and the [benchmark evidence](../benchmarks/results/single-instance.md).
+
+## Replay format v1
+
+The [compressed corpus](../proofs/contract-v1.jsonl.gz) contains 10,638 distinct cases. Reproduce it from the reef directory and compare the uncompressed bytes.
+
+```sh
+python -m scripts.check_refinement --export /tmp/reef-v1.jsonl
+gzip -dc proofs/contract-v1.jsonl.gz | cmp - /tmp/reef-v1.jsonl
+sha256sum /tmp/reef-v1.jsonl
+```
+
+The expected SHA-256 of the uncompressed JSON Lines file is `edde027abff95344f4d3a5292f88800b271a3c55908bbc9f533c1b71a7e716c1`. Every line is independent. Check `version == 1` before dispatching on `model`. Preserve exact integers through 2⁶⁴−1. A floating-point JSON parser loses some of these inputs. Never send the corpus to a production namespace.
+
+| Model | Cases | Replay semantics |
+| --- | ---: | --- |
+| `writes` | 7,203 | Start with document versions for IDs 0 and 1 from `initial`. Null means absent. Execute the four request bodies **as a single transaction**. Roll back the entire sequence on a rejection, including a string ID in the numeric namespace. Compare acceptance and both versions. Four separately committed HTTP calls have different semantics. |
+| `admission` | 2,187 | Start with one unpinned lease of `initial_weight` on namespace 0 if positive. Namespace 1 starts empty. Use zero wait for each acquisition. Count pinned leases as zero weight. A release position of 0 refers to the newest successful acquisition in that namespace. Ignore release of a nonexistent position. Compare decisions and both active totals after every step. |
+| `aggregate_int` | 1,248 | Evaluate the two nullable operands as signed or unsigned 64-bit integers. Compare the exact value, null, overflow or division-by-zero outcome. The `zero` error means division by zero. Division truncates toward zero. |
+
+Use the [Lean arithmetic model](../proofs/AggregateInt.lean) for the mathematical contract and [the runner](../scripts/check_refinement.py) for the Python comparison. Version the fixture when a reviewed semantic change requires different outputs. These fixtures do not cover the entire HTTP API. Run the SDK and database suites independently.
