@@ -11,6 +11,16 @@ python -m benchmarks.report before.json after.json --out comparison.md
 
 Useful options: `--only ann,bm25` (ingest always runs first), `--counts knn=10,hybrid=10` (per-workload query counts), `--threads 4 --duration 10 --writer-batch 10` (concurrency), `--batch 1000` (ingest), `--keep` (keep the per-run directory under `--workdir`; otherwise it is deleted). With two result files the report adds a B/A ratio column.
 
+## Writer contention
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.contention --repetitions 3
+```
+
+Each repetition uses a fresh database and compares the same single-row patch to an unrelated namespace at idle and during initial centroid training, retraining, and startup backfill. The benchmark calls the storage layer directly so it can measure the time spent in SQLite's `BEGIN IMMEDIATE` separately from the full `Store.submit` latency. The start of real k-means or rebuild work is synchronized with the competing writer's attempt to acquire SQLite's write lock. The report includes the measured operation duration and overlap. Every sample checks the writer's update and verifies the expected trained generation and persistent index. Backfill calls the same routine as API startup against reopened storage.
+
+For a quick check, use `--train-rows 128 --dims 16 --repetitions 1`. Larger values extend the work window. Use the same seed, dimensions, row count, and BLAS thread count when comparing runs.
+
 The baseline in `results/` used `--docs 10000 --dims 384 --queries 30 --counts ann_filter_score=20,bm25_filter=15,hybrid=15,order_by=15,aggregate=15,point_writes=10,restart=10 --duration 10`.
 
 ## Corpus
