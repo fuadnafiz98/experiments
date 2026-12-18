@@ -313,7 +313,7 @@ def _single(source, body, schema, metric, encoding):
     rows, corpus = source.select(body, schema, metric)
     candidates = rows
     if body.get("filters") is not None:
-        predicate = compile_filter(body["filters"], schema)
+        predicate = compile_filter(body["filters"], schema, allow_ref_new=False)
         candidates = [row for row in rows if predicate(row)]
     limit, offset, per = _parse_limit(body, schema, required=ranked)
     if not ranked:

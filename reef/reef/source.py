@@ -72,7 +72,7 @@ class IndexedSource:
             try:
                 rows = index.select(self, part, schema, metric)
                 return rows, rows
-            except Exception:
+            except index.Fallback:
                 pass
         return self.all(), self.all()
 
@@ -87,6 +87,7 @@ class IndexedSource:
         if self.scanned is None:
             self.scanned = []
             # A scan reads every document once, including any fetched by key before it.
+            self.fetched.clear()
             self.examined = self.size = 0
             for row, length in self.store.scan(self.db, self.name):
                 self.scanned.append(row)

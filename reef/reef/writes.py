@@ -237,6 +237,11 @@ def apply(rows, body, schema, metric, *, embedded=None):
         }
 
     schema.update(working_schema)
-    final_upserts = [row for row in overlay.values() if row is not None]
+    # Null and empty-array values cannot establish a type or reserve a stored attribute.
+    final_upserts = [
+        {name: value for name, value in row.items() if name in working_schema}
+        for row in overlay.values()
+        if row is not None
+    ]
     physical_deletes = [row_id for row_id, row in overlay.items() if row is None and row_id in rows]
     return final_upserts, physical_deletes, response

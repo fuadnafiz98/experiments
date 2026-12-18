@@ -24,7 +24,8 @@ def filters(value):
 
 
 def translate(body):
-    body = body.copy()
+    # Older SDKs send null for omitted options and echo query distances in writes.
+    body = {key: value for key, value in body.items() if value is not None and key != "distances"}
     if "delete_by_filter" in body:
         body["delete_by_filter"] = filters(body["delete_by_filter"])
     if "ids" in body:
@@ -48,18 +49,17 @@ def translate(body):
             raise ValueError("upserts must be a list")
         rows, deletes = [], []
         for doc in body.pop("upserts"):
-            if (
-                not isinstance(doc, dict)
-                or "id" not in doc
-                or not isinstance(doc.get("attributes", {}), dict)
-            ):
+            if not isinstance(doc, dict) or "id" not in doc:
+                raise ValueError("Invalid document")
+            attributes = doc.get("attributes")
+            if attributes is None:
+                attributes = {}
+            if not isinstance(attributes, dict):
                 raise ValueError("Invalid document")
             if "vector" in doc and doc["vector"] is None:
                 deletes.append(doc["id"])
             else:
-                rows.append(
-                    {**doc.get("attributes", {}), **{k: v for k, v in doc.items() if k != "attributes"}}
-                )
+                rows.append({**attributes, **{k: v for k, v in doc.items() if k != "attributes"}})
         if rows:
             body["upsert_rows"] = rows
         if deletes:
@@ -80,19 +80,26 @@ def register(app, store, payload):
     @app.post(BASE + "/query")
     def search(name: str, body=Depends(payload)):
         info, rows = store.snapshot(name)
+        body = {key: value for key, value in body.items() if value is not None}
         attrs = body.get("include_attributes", False)
         include = body.get("include_vectors", False)
         if type(include) is not bool or not (
             type(attrs) is bool or (isinstance(attrs, list) and all(isinstance(a, str) for a in attrs))
         ):
             raise ValueError("Invalid legacy projection")
+        rank_by = body.get("rank_by")
+        if rank_by is None:
+            rank_by = ["vector", "ANN", body["vector"]] if "vector" in body else ["id", "asc"]
         spec = {
-            "rank_by": ["vector", "ANN", body["vector"]] if "vector" in body else ["id", "asc"],
+            "rank_by": rank_by,
             "top_k": body.get("top_k", 10),
             "filters": filters(body.get("filters")),
             "include_attributes": True,
             "vector_encoding": body.get("vector_encoding_format", "float"),
         }
+        for field in ("distance_metric", "consistency"):
+            if field in body:
+                spec[field] = body[field]
         hits = query(rows, spec, info["schema"], info["metric"])["rows"]
         output = []
         for row in hits:

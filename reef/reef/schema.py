@@ -48,6 +48,7 @@ _LANGUAGES = _LANGUAGES_WITHOUT_STOPWORDS | {
     "swedish",
 }
 _ATTRIBUTE_LIMIT = 8 * 1024 * 1024
+_FILTERABLE_STRING_LIMIT = 4096
 _DOCUMENT_LIMIT = 64 * 1024 * 1024
 _VECTOR_WIDTHS = {"f32": 4, "f16": 2, "i8": 1}
 _SCALAR_WIDTHS = {"int": 8, "uint": 8, "float": 8, "datetime": 8, "uuid": 16, "bool": 1}
@@ -408,7 +409,7 @@ def _dense_vector(value, dims, dtype):
 
 def _scalar(value, kind, filterable):
     if kind == "string" and isinstance(value, str):
-        if _size(value) <= (4096 if filterable else _ATTRIBUTE_LIMIT):
+        if _size(value) <= (_FILTERABLE_STRING_LIMIT if filterable else _ATTRIBUTE_LIMIT):
             return value
         raise ValueError("String exceeds attribute size limit")
     if kind == "bool" and type(value) is bool:
@@ -520,6 +521,17 @@ def value_size(value, kind):
     if kind.startswith("[]"):
         return sum(value_size(item, kind[2:]) for item in value)
     raise ValueError(f"Unknown attribute type: {kind}")
+
+
+def validate_filterable_strings(row, fields):
+    """Check existing string values when a schema update enables filtering."""
+    for name in fields:
+        value = row.get(name)
+        if value is None:
+            continue
+        values = value if isinstance(value, list) else (value,)
+        if any(_size(item) > _FILTERABLE_STRING_LIMIT for item in values):
+            raise ValueError(f"Invalid value for {name}: String exceeds attribute size limit")
 
 
 def validate_row(row, schema, metric):

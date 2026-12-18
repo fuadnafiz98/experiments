@@ -1,16 +1,18 @@
-"""Derived float32 vector sidecar and IVF index, maintained inside each write transaction.
+"""Derived float32 vector sidecar and persistent IVF index.
 
 Payload bodies stay the source of truth: everything here can be dropped, rebuilt and verified.
 """
 
 import argparse
 import json
+import logging
 import math
 import os
 import re
 import sys
 from collections import Counter
-from itertools import batched
+from itertools import batched, islice
+from threading import Lock
 from types import SimpleNamespace
 
 import numpy as np
@@ -20,6 +22,9 @@ from .ranking import dense_distances, dense_query
 from .schema import type_of
 
 FORMAT = 1
+logger = logging.getLogger(__name__)
+_training_lock = Lock()
+_training = set()
 settings = SimpleNamespace(
     train_min=2000,
     growth=4,
@@ -35,7 +40,7 @@ DDL = """
 CREATE TABLE IF NOT EXISTS index_meta(
     name TEXT PRIMARY KEY REFERENCES namespaces ON DELETE CASCADE,
     version INTEGER NOT NULL, docs INTEGER NOT NULL, signature TEXT NOT NULL,
-    changes INTEGER NOT NULL DEFAULT 0
+    changes INTEGER NOT NULL DEFAULT 0, identity BLOB NOT NULL
 );
 CREATE TABLE IF NOT EXISTS vectors(
     name TEXT REFERENCES namespaces ON DELETE CASCADE, col TEXT NOT NULL, key TEXT NOT NULL,
@@ -62,7 +67,7 @@ CREATE TRIGGER IF NOT EXISTS index_delete AFTER DELETE ON docs BEGIN
 END;
 """
 TABLES = {
-    "index_meta": "version,docs,signature",
+    "index_meta": "version,docs,signature,identity",
     "vectors": "col,key,vec",
     "ivf": "col,gen,cluster,key",
     "centroids": "col,gen,k,trained,data",
@@ -108,12 +113,16 @@ def signature(schema, metric):
 
 def install(db):
     """Create the index tables; the triggers count document changes made by any build."""
-    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    if "index_meta" in tables and "changes" not in {
-        row[1] for row in db.execute("PRAGMA table_info(index_meta)")
-    }:
-        db.execute("ALTER TABLE index_meta ADD COLUMN changes INTEGER NOT NULL DEFAULT 0")
-    db.executescript(DDL)
+    with db:
+        db.executescript("BEGIN IMMEDIATE;\n" + DDL)
+        fields = {row[1] for row in db.execute("PRAGMA table_info(index_meta)")}
+        if "changes" not in fields:
+            db.execute("ALTER TABLE index_meta ADD COLUMN changes INTEGER NOT NULL DEFAULT 0")
+            # Before the triggers existed, writes from older builds could leave the sidecar stale.
+            db.execute("UPDATE index_meta SET changes=1")
+        if "identity" not in fields:
+            db.execute("ALTER TABLE index_meta ADD COLUMN identity BLOB")
+            db.execute("UPDATE index_meta SET identity=randomblob(16)")
 
 
 def _meta(db, name):
@@ -252,56 +261,71 @@ def _apply(db, name, col, dims, metric, gone, changed):
         )
 
 
-def _train(db, name, col, dims, metric, count, gen):
-    k = min(4096, max(16, round(2 * math.sqrt(count))))
-    size = min(count, settings.max_sample, settings.sample_per_centroid * k)
-    keys = [
-        row[0]
-        for row in db.execute(
-            "SELECT key FROM ivf INDEXED BY ivf_keys WHERE name=? AND col=? ORDER BY key", (name, col)
-        )
-    ]
-    sample = keys[:: max(1, len(keys) // max(1, size))][:size]
-    if not sample:
-        return gen
-    blobs = [
-        db.execute(
-            "SELECT vec FROM vectors WHERE name=? AND col=? AND key=?", (name, col, key)
-        ).fetchone()[0]
-        for key in sample
-    ]
-    k = min(k, len(blobs))
-    centroids = _kmeans(_matrix(blobs, dims), k, metric)
-    db.execute(
-        "INSERT INTO centroids VALUES(?,?,?,?,?,?)",
-        (name, col, gen + 1, k, count, centroids.astype("<f4").tobytes()),
-    )
-    return gen + 1
-
-
-def _balance(db, name, col, dims, metric, drain=False):
-    """Train a new generation when the column has grown, then migrate a bounded chunk into it."""
-    newest = _newest(db, name, col)
-    gen = newest[0] if newest else 0
-    migrating = db.execute(
-        "SELECT 1 FROM ivf WHERE name=? AND col=? AND gen<? LIMIT 1", (name, col, gen)
+def _training_state(store, db, name, col):
+    info = store.info(db, name, optional=True)
+    if not info or not valid(db, info):
+        return None
+    column = columns(info["schema"], info["metric"]).get(col)
+    if column is None:
+        return None
+    newest = db.execute(
+        "SELECT gen,trained FROM centroids WHERE name=? AND col=? ORDER BY gen DESC LIMIT 1",
+        (name, col),
     ).fetchone()
+    gen, trained = newest if newest else (0, 0)
     count = _count(db, name, col)
-    if (
-        not migrating
-        and count >= settings.train_min
-        and (newest is None or count >= settings.growth * newest[2])
-    ):
-        # The first generation drains at once: generation 0 is unclustered and read whole by ANN.
-        drain = drain or newest is None
-        gen = _train(db, name, col, dims, metric, count, gen)
-        newest = _newest(db, name, col)
-    if not gen:
-        return
+    if count < settings.train_min or count < settings.growth * trained:
+        return None
+    if db.execute(
+        "SELECT 1 FROM ivf WHERE name=? AND col=? AND gen<? LIMIT 1", (name, col, gen)
+    ).fetchone():
+        return None
+    identity = db.execute("SELECT identity FROM index_meta WHERE name=?", (name,)).fetchone()[0]
+    return identity, info["schema"], info["metric"], column, gen, count
+
+
+def _train(store, name, col):
+    # A same-namespace writer can change the count while training. Give a fresh sample a
+    # chance to publish without requiring another write, but yield under sustained churn.
+    for _ in range(3):
+        with store.transaction() as db:
+            state = _training_state(store, db, name, col)
+            if state is None:
+                return
+            _, _, _, (_, dims, metric), gen, count = state
+            k = min(4096, max(16, round(2 * math.sqrt(count))))
+            size = min(count, settings.max_sample, settings.sample_per_centroid * k)
+            step = max(1, count // size)
+            keys = db.execute(
+                "SELECT key FROM ivf INDEXED BY ivf_keys WHERE name=? AND col=? ORDER BY key",
+                (name, col),
+            )
+            blobs = [
+                db.execute(
+                    "SELECT vec FROM vectors WHERE name=? AND col=? AND key=?", (name, col, key)
+                ).fetchone()[0]
+                for (key,) in islice(keys, 0, size * step, step)
+            ]
+        k = min(k, len(blobs))
+        if not k:
+            return
+        centers = _kmeans(_matrix(blobs, dims), k, metric).astype("<f4").tobytes()
+        with store.transaction(write=True) as db:
+            if _training_state(store, db, name, col) == state:
+                db.execute(
+                    "INSERT INTO centroids VALUES(?,?,?,?,?,?)",
+                    (name, col, gen + 1, k, count, centers),
+                )
+                return
+
+
+def _migrate(db, name, col, dims, metric, newest):
+    """Move one chunk to the newest generation, dropping drained centroids."""
+    gen = newest[0]
     moving = db.execute(
         """SELECT ivf.gen, ivf.cluster, ivf.key, vec FROM ivf JOIN vectors USING(name, col, key)
         WHERE ivf.name=? AND ivf.col=? AND ivf.gen<? LIMIT ?""",
-        (name, col, gen, -1 if drain else settings.migrate),
+        (name, col, gen, settings.migrate),
     ).fetchall()
     if moving:
         labels = _nearest(_matrix([row[3] for row in moving], dims), _centroids(newest, dims), metric)
@@ -321,6 +345,55 @@ def _balance(db, name, col, dims, metric, drain=False):
     )
 
 
+def _drain_initial(store, name, col):
+    """Finish generation zero in separate transactions, including after a restart."""
+    query = "SELECT 1 FROM ivf WHERE name=? AND col=? AND gen=0 LIMIT 1"
+    while True:
+        with store.transaction() as db:
+            pending = db.execute(query, (name, col)).fetchone()
+            trained = db.execute(
+                "SELECT 1 FROM centroids WHERE name=? AND col=? LIMIT 1", (name, col)
+            ).fetchone()
+            if not pending or not trained:
+                return
+        with store.transaction(write=True) as db:
+            info = store.info(db, name, optional=True)
+            if not info or not valid(db, info):
+                return
+            column = columns(info["schema"], info["metric"]).get(col)
+            newest = _newest(db, name, col)
+            if not column or not newest or not db.execute(query, (name, col)).fetchone():
+                return
+            _, dims, metric = column
+            _migrate(db, name, col, dims, metric, newest)
+
+
+def maintain(store, name):
+    """Run best-effort maintenance once per namespace after the writer releases SQLite."""
+    try:
+        if not enabled():
+            return
+        key = store.path.resolve(), name
+        with _training_lock:
+            if key in _training:
+                return
+            _training.add(key)
+        try:
+            with store.transaction() as db:
+                info = store.info(db, name, optional=True)
+                if not info or not valid(db, info):
+                    return
+            for col in columns(info["schema"], info["metric"]):
+                _drain_initial(store, name, col)
+                _train(store, name, col)
+                _drain_initial(store, name, col)
+        finally:
+            with _training_lock:
+                _training.remove(key)
+    except Exception:
+        logger.exception("Vector index maintenance failed for namespace %s", name)
+
+
 def update(store, db, name, codec, before, schema, metric, deleted, changed, removed):
     """Maintain the index for one write.
 
@@ -335,7 +408,9 @@ def update(store, db, name, codec, before, schema, metric, deleted, changed, rem
     current = signature(schema, metric)
     if before is None:
         drop(db, name)
-        db.execute("INSERT INTO index_meta VALUES(?,?,0,?,0)", (name, FORMAT, current))
+        db.execute(
+            "INSERT INTO index_meta VALUES(?,?,0,?,0,randomblob(16))", (name, FORMAT, current)
+        )
         meta = (FORMAT, 0, current, removed + len(changed))
     elif meta is None:
         return
@@ -354,7 +429,12 @@ def update(store, db, name, codec, before, schema, metric, deleted, changed, rem
     gone = [str(key) for key in deleted]
     for col, (_, dims, effective) in columns(schema, metric).items():
         _apply(db, name, col, dims, effective, gone, changed)
-        _balance(db, name, col, dims, effective)
+        newest = _newest(db, name, col)
+        if newest:
+            _migrate(db, name, col, dims, effective, newest)
+        if newest is None or _count(db, name, col) >= settings.growth * newest[2]:
+            if _count(db, name, col) >= settings.train_min:
+                db.index_work.add(name)
 
 
 def rebuild(store, db, name):
@@ -364,7 +444,7 @@ def rebuild(store, db, name):
     if not enabled() or read_layout(db, name)[1] is not None:
         return
     db.execute(
-        "INSERT INTO index_meta VALUES(?,?,0,?,0)",
+        "INSERT INTO index_meta VALUES(?,?,0,?,0,randomblob(16))",
         (name, FORMAT, signature(info["schema"], info["metric"])),
     )
     found = columns(info["schema"], info["metric"])
@@ -374,8 +454,8 @@ def rebuild(store, db, name):
         for col, (_, dims, effective) in found.items():
             _apply(db, name, col, dims, effective, [], {row["id"]: row for row in rows})
     db.execute("UPDATE index_meta SET docs=? WHERE name=?", (docs, name))
-    for col, (_, dims, effective) in found.items():
-        _balance(db, name, col, dims, effective, drain=True)
+    if found:
+        db.index_work.add(name)
 
 
 def clone(store, db, source, name):
@@ -390,7 +470,8 @@ def clone(store, db, source, name):
             f"INSERT INTO {table}(name,{fields}) SELECT ?,{fields} FROM {table} WHERE name=?",
             (name, source),
         )
-    db.execute("UPDATE index_meta SET changes=0 WHERE name=?", (name,))
+    db.execute("UPDATE index_meta SET identity=randomblob(16) WHERE name=?", (name,))
+    db.index_work.add(name)
 
 
 def backfill(store):
@@ -404,6 +485,8 @@ def backfill(store):
             info = store.info(db, name, optional=True)
             if info and read_layout(db, name)[1] is None and not valid(db, info):
                 rebuild(store, db, name)
+            elif info and read_layout(db, name)[1] is None:
+                db.index_work.add(name)
 
 
 def probes(k):
@@ -509,13 +592,21 @@ def plan(part, schema, metric):
 
 def select(source, part, schema, metric):
     """Candidate rows that contain the exact answer for the probed vectors, or raise Fallback."""
-    from .filters import compile_filter
+    from .filters import candidate_safe, compile_filter
 
-    planned = plan(part, schema, metric)
+    try:
+        planned = plan(part, schema, metric)
+    except ValueError as exc:
+        # The regular query engine validates filters before limits and query vectors.
+        raise Fallback from exc
     if planned is None:
         raise Fallback
     col, dims, effective, query, exact, needed = planned
-    test = compile_filter(part["filters"], schema) if part.get("filters") is not None else None
+    test = None
+    if (expr := part.get("filters")) is not None:
+        test = compile_filter(expr, schema, allow_ref_new=False)
+        if not candidate_safe(expr, schema):
+            raise Fallback
     candidates = Candidates(source.db, source.name, col, dims, effective, query, exact)
     keys, distances = candidates.first
     try:
@@ -551,9 +642,15 @@ def _walk(source, candidates, keys, distances, needed, test):
                 raise Fallback
             chunk *= 2
             rows = source.fetch([keys[i] for i in batch])
-            passing.extend(
-                (distances[i], rows[keys[i]]) for i in batch if keys[i] in rows and test(rows[keys[i]])
-            )
+            try:
+                passing.extend(
+                    (distances[i], rows[keys[i]])
+                    for i in batch
+                    if keys[i] in rows and test(rows[keys[i]])
+                )
+            except ValueError as exc:
+                # Check the same rows as the exhaustive engine in its normal scan order.
+                raise Fallback from exc
         if len(passing) >= needed or (more := candidates.expand()) is None:
             return [row for _, row in passing]
         keys, distances = more
@@ -636,13 +733,17 @@ def verify(store, db, name):
 
 
 def main(argv=None):
+    from pathlib import Path
+
     from .store import Store
 
     parser = argparse.ArgumentParser(prog="python -m reef.index", description=__doc__)
     parser.add_argument("command", choices=["check", "rebuild"])
-    parser.add_argument("--db", default=os.environ.get("REEF_DB", "data/reef.sqlite3"))
+    parser.add_argument("--db", type=Path, default=os.environ.get("REEF_DB", "data/reef.sqlite3"))
     parser.add_argument("--namespace")
     args = parser.parse_args(argv)
+    if not args.db.is_file():
+        parser.error(f"database file does not exist: {args.db}")
     store = Store(args.db)
     with store.transaction() as db:
         names = [row[0] for row in db.execute("SELECT name FROM namespaces ORDER BY name")]

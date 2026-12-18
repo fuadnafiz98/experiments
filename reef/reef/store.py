@@ -13,7 +13,7 @@ from pathlib import Path
 from . import index
 from .layout import Codec, create_layout, load_keys, read_layout, shard
 from .models import Stale, auto_embed, embed_sources
-from .schema import is_vector_type, merge_schema, type_of
+from .schema import is_vector_type, merge_schema, type_of, validate_filterable_strings
 from .writes import UPSERT_FIELDS, _documents, apply, logical_size
 
 DDL = """
@@ -79,6 +79,10 @@ class Backpressure(Exception):
 
 
 class Missing(ValueError):
+    pass
+
+
+class _Connection(sqlite3.Connection):
     pass
 
 
@@ -204,12 +208,17 @@ class Store:
 
     @contextmanager
     def transaction(self, write=False):
-        with closing(sqlite3.connect(self.path, timeout=15)) as db:
+        with closing(sqlite3.connect(self.path, timeout=15, factory=_Connection)) as db:
             db.row_factory = sqlite3.Row
+            db.index_work = set()
             db.execute("PRAGMA foreign_keys=ON")
             with db:
                 db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
                 yield db
+        # A rollback skips this point. Maintenance uses its own connections and cannot
+        # change the result of a write whose transaction has already committed.
+        for name in db.index_work:
+            index.maintain(self, name)
 
     @staticmethod
     def info(db, name, optional=False):
@@ -278,6 +287,7 @@ class Store:
         if branching or defaults[1] is None:
             defaults = (defaults[0], *origin[1:])
 
+        pin = db.execute("SELECT workers FROM pins WHERE name=?", (name,)).fetchone()
         db.execute("DELETE FROM namespaces WHERE name=?", (name,))
         stamp = now()
         has_documents = db.execute("SELECT 1 FROM docs WHERE name=? LIMIT 1", (source,)).fetchone()
@@ -295,6 +305,8 @@ class Store:
             ),
         )
         destination = create_layout(db, name, body, self.keys, defaults)
+        if pin is not None:
+            db.execute("INSERT INTO pins(name,workers) VALUES(?,?)", (name, pin[0]))
         if branching:
             if origin[0] == destination[0]:
                 db.execute(
@@ -465,6 +477,20 @@ class Store:
             for s in schema.values()
         ):
             raise ValueError("Vector writes require distance_metric")
+
+        tightened = [
+            field
+            for field in old.keys() & schema.keys()
+            if type_of(schema[field]) in {"string", "[]string"}
+            and schema[field].get("filterable") is True
+            and isinstance(old[field], dict)
+            and old[field].get("filterable") is False
+        ]
+        if tightened:
+            replaced = {row["id"] for row in upserts} | set(deletes)
+            for row in self.documents(db, name):
+                if row["id"] not in replaced:
+                    validate_filterable_strings(row, tightened)
 
         data_changed = bool(upserts or deletes)
         if not info or data_changed or schema != old or metric != previous:

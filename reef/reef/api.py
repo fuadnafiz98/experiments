@@ -267,13 +267,13 @@ def create_app(path=None, key=None):
 
     @app.delete(V1)
     @app.delete(V2)
-    def delete(name: str):
+    def delete(request: Request, name: str):
         check_name(name)
         with store.transaction(write=True) as db:
             db.execute("DELETE FROM namespaces WHERE name=?", (name,))
             operations.forget(db, name)
         cache.release(name)
-        return {"status": "OK"}
+        return {"status": "ok" if request.url.path.startswith("/v1/") else "OK"}
 
     @app.get(V1 + "/metadata")
     @app.get(V2 + "/metadata")

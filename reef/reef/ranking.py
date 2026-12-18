@@ -137,11 +137,12 @@ def dense_query(query, vector_type, dim):
 def dense_distances(matrix, query, metric):
     # Row by row rather than BLAS matmul, whose rounding depends on how many rows are scored.
     with np.errstate(over="ignore", invalid="ignore"):
-        dots = np.einsum("ij,j->i", matrix, query)
         if metric == "euclidean_squared":
-            diff = matrix - query
-            distances = np.einsum("ij,ij->i", diff, diff)
-        elif metric == "dot_product":
+            squared = matrix - query
+            np.square(squared, out=squared)
+            return squared.sum(axis=1)
+        dots = np.einsum("ij,j->i", matrix, query)
+        if metric == "dot_product":
             distances = -dots
         else:
             denominator = np.linalg.norm(matrix, axis=1) * np.linalg.norm(query)

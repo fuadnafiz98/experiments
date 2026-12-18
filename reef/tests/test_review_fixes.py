@@ -2,6 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from reef.api import create_app
+from reef.store import Store
 
 
 @pytest.fixture
@@ -59,6 +60,55 @@ def test_typed_empty_array_is_kept(client):
     assert write(client, "c", {"upsert_rows": [{"id": 1, "tags": ["x"]}]}).status_code == 200
     assert write(client, "c", {"upsert_rows": [{"id": 2, "tags": []}]}).status_code == 200
     assert docs(client, "c")[1]["tags"] == []
+
+
+@pytest.mark.parametrize("value", [None, []])
+def test_untyped_attributes_do_not_bloat_stored_documents(client, tmp_path, value):
+    rows = [{"id": i, **{f"field_{i}_{j}": value for j in range(600)}} for i in range(2)]
+    response = write(client, "untyped", {"upsert_rows": rows})
+    assert response.status_code == 200, response.text
+    response = write(
+        client,
+        "untyped",
+        {"patch_rows": [{"id": 0, "marker": True, **{f"extra_{j}": value for j in range(600)}}]},
+    )
+    assert response.status_code == 200, response.text
+    # Query projection omits nulls, so inspect the underlying payloads.
+    store = Store(tmp_path / "test.db")
+    assert sorted(store.snapshot("untyped")[1], key=lambda row: row["id"]) == [
+        {"id": 0, "marker": True},
+        {"id": 1},
+    ]
+
+
+@pytest.mark.parametrize("kind", ["string", "[]string"])
+def test_enabling_filterable_requires_existing_strings_to_fit(client, kind):
+    text = "é" * 2049
+    value = text if kind == "string" else ["short", text]
+    response = write(
+        client,
+        "strings",
+        {
+            "schema": {"text": {"type": kind, "filterable": False}},
+            "upsert_rows": [{"id": 1, "text": value, "marker": 1}],
+        },
+    )
+    assert response.status_code == 200, response.text
+
+    update = {"text": {"filterable": True}}
+    response = client.post("/v1/namespaces/strings/schema", json=update)
+    assert response.status_code == 400
+    assert "String exceeds attribute size limit" in response.text
+    assert docs(client, "strings") == [{"id": 1, "text": value, "marker": 1}]
+    response = write(client, "strings", {"patch_rows": [{"id": 1, "marker": 2}]})
+    assert response.status_code == 200, response.text
+
+    shorter = text[:-1] if kind == "string" else ["short", text[:-1]]
+    response = write(
+        client, "strings", {"schema": update, "patch_rows": [{"id": 1, "text": shorter}]}
+    )
+    assert response.status_code == 200, response.text
+    assert client.get("/v1/namespaces/strings/schema").json()["text"]["filterable"] is True
 
 
 def test_metadata_vector_schema_round_trips(client):
