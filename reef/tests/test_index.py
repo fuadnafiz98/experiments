@@ -21,7 +21,17 @@ from reef.models import search
 from reef.source import IndexedSource, ListSource
 from reef.store import Store, encode
 
-TABLES = ["index_meta", "vectors", "ivf", "centroids", "ivf_state", "attrs"]
+TABLES = [
+    "index_meta",
+    "vectors",
+    "ivf",
+    "centroids",
+    "ivf_state",
+    "attrs",
+    "postings",
+    "text_lengths",
+    "text_totals",
+]
 
 
 @pytest.fixture
@@ -756,3 +766,198 @@ def test_attribute_postings_from_other_format_are_untrusted(tmp_path):
         assert search(source, body, info["schema"], info["metric"])[0]["rows"] == [{"id": 0}]
         assert source.examined == 1
     assert verified(store, "docs") == []
+
+
+def test_bm25_postings_match_exhaustive_scores_and_page_by_typed_id(tmp_path, monkeypatch):
+    store = Store(tmp_path / "text.db")
+    rows = [{"id": i} for i in range(40)]
+    rows[0].update(text="coral coral coral", keywords=["Reef"], segment="excluded")
+    rows[2].update(text="coral reef", keywords=["Reef", "Reef"], segment="keep")
+    rows[10].update(text="coral reef", keywords=["Reef", "Reef"], segment="keep")
+    rows[11].update(text="coral reef", keywords=["Reef", "Reef"], segment="keep")
+    rows[12].update(text="", keywords=[])
+    rows[13].update(text="fish kelp plankton", keywords=["reef"], segment="keep")
+    rows[14].update(text=None, keywords=None)
+    for row in rows[15:20]:
+        row["text"] = "coral fish kelp fish kelp fish kelp fish kelp fish kelp"
+    fields = {
+        "text": {"type": "string", "full_text_search": {"k1": 2.0, "k3": 3.0, "b": 0.3}},
+        "keywords": {"type": "[]string", "full_text_search": {"tokenizer": "pre_tokenized_array"}},
+    }
+    write(store, "docs", {"schema": fields, "upsert_rows": rows})
+    phrase = ["text", "BM25", "coral coral"]
+    keyword = ["keywords", "BM25", ["Reef"]]
+    tests = [
+        ({"rank_by": phrase, "top_k": 2, "offset": 1}, [2, 10], 3),
+        ({"rank_by": keyword, "limit": 1}, [2], 1),
+        ({"rank_by": ["text", "BM25", "absent"], "top_k": 5}, [], 0),
+        (
+            {"rank_by": ["Sum", [phrase, ["Max", [keyword, ["Product", phrase, 0.25]]]]], "top_k": 4},
+            None,
+            4,
+        ),
+        (
+            {
+                "rank_by": phrase,
+                "top_k": 1,
+                "filters": ["And", [["segment", "Eq", "keep"], ["id", "Gt", 2]]],
+            },
+            [10],
+            3,
+        ),
+    ]
+    with store.transaction() as db:
+        info = store.info(db, "docs")
+        for body, ids, examined in tests:
+            source = IndexedSource(store, db, info)
+            with monkeypatch.context() as patch:
+                if "filters" in body:
+                    patch.setattr(index.settings, "posting_budget", 4)
+                hits = search(source, body, info["schema"], info["metric"])[0]["rows"]
+            expected = search(ListSource(rows), body, info["schema"], info["metric"])[0]["rows"]
+            assert hits == expected, body
+            if ids is not None:
+                assert [hit["id"] for hit in hits] == ids
+            assert source.examined == examined
+    assert verified(store, "docs") == []
+
+
+def test_bm25_fallback_preserves_query_semantics(tmp_path, monkeypatch):
+    store = Store(tmp_path / "text.db")
+    rows = [{"id": i, "text": "coral reef", "tags": ["sea", "life"]} for i in range(20)]
+    fields = {"text": {"type": "string", "full_text_search": True}}
+    write(store, "docs", {"schema": fields, "upsert_rows": rows})
+    exact = ["text", "BM25", "coral"]
+    queries = [
+        {"rank_by": exact},
+        {"rank_by": ["text", "BM25", "cor", {"last_as_prefix": True}]},
+        {"rank_by": exact, "compute_attributes": {"score": ["text", "BM25", "reef"]}},
+        {"rank_by": ["Sum", [exact, ["id", "Gt", 0]]]},
+        {"rank_by": exact, "filters": ["id", "Gt", 0]},
+        {"rank_by": exact, "filters": ["And", [["tags", "Gt", ["sea", None]], ["id", "Eq", 17]]]},
+        {"rank_by": ["Product", "BM25", "coral"]},
+    ]
+    with store.transaction() as db:
+        info = store.info(db, "docs")
+        for spec in queries:
+            body = spec | {"top_k": 2}
+            actual, expected = both(store, "docs", body)
+            assert actual == expected, body
+            with monkeypatch.context() as patch:
+                if spec == {"rank_by": exact}:
+                    patch.setattr(index.settings, "posting_budget", 3)
+                source = IndexedSource(store, db, info)
+                selected, corpus = source.select(body, info["schema"], info["metric"])
+            assert len(selected) == len(corpus) == source.examined == 20
+
+
+def test_bm25_postings_lifecycle_is_transactional_and_excludes_encrypted_data(tmp_path, monkeypatch):
+    keys = tmp_path / "keys.json"
+    keys.write_text(json.dumps({"k": base64.b64encode(bytes(32)).decode()}))
+    monkeypatch.setenv("REEF_KEYS_FILE", str(keys))
+    store = Store(tmp_path / "text.db")
+    schema = {"text": {"type": "string", "full_text_search": True}, "other": "string"}
+    write(
+        store,
+        "docs",
+        {
+            "schema": schema,
+            "upsert_rows": [
+                {"id": 0, "text": "Coral coral", "other": "anemone"},
+                {"id": 1, "text": "coral", "other": "reef"},
+                {"id": 2, "text": "CoRaL", "other": "reef"},
+            ],
+        },
+    )
+    write(store, "branch", {"branch_from_namespace": "docs"})
+    write(store, "copy", {"copy_from_namespace": "docs"})
+    write(
+        store,
+        "encrypted",
+        {
+            "copy_from_namespace": {
+                "source_namespace": "docs",
+                "dest_encryption": {"mode": "customer-managed", "key_name": "k"},
+            }
+        },
+    )
+    assert rows_in(store, "encrypted") == dict.fromkeys(TABLES, 0)
+    for name in ("docs", "branch", "copy", "encrypted"):
+        assert verified(store, name) == []
+        indexed, exhaustive = both(store, name, {"rank_by": ["text", "BM25", "coral"], "top_k": 3})
+        assert indexed == exhaustive
+    write(
+        store,
+        "docs",
+        {
+            "schema": {
+                "text": {"full_text_search": {"case_sensitive": True}},
+                "other": {"full_text_search": True},
+            },
+            "patch_rows": [{"id": 1, "text": "kelp"}],
+            "deletes": [2],
+        },
+    )
+    with pytest.raises(RuntimeError, match="abort"):
+        with store.transaction(write=True) as db:
+            store.write(db, "docs", {"patch_rows": [{"id": 0, "text": "aborted"}]})
+            raise RuntimeError("abort")
+    assert verified(store, "docs") == []
+
+    with store.transaction() as db:
+        assert [
+            tuple(row)
+            for row in db.execute("SELECT field,len FROM text_totals WHERE name='docs' ORDER BY field")
+        ] == [("other", 2), ("text", 3)]
+        assert (
+            db.execute("SELECT tf FROM postings WHERE name='docs' AND term='Coral'").fetchone()[0] == 1
+        )
+    with store.transaction(write=True) as db:
+        db.execute("UPDATE index_meta SET version=? WHERE name='docs'", (index.FORMAT - 1,))
+        db.execute("DELETE FROM postings WHERE name='docs'")
+    query = {"rank_by": ["text", "BM25", "Coral"], "top_k": 2}
+    with store.transaction() as db:
+        info = store.info(db, "docs")
+        old_source = IndexedSource(store, db, info)
+        expected = search(old_source, query, info["schema"], info["metric"])[0]
+        assert not old_source.indexed and [row["id"] for row in expected["rows"]] == [0]
+    index.backfill(store)
+    assert verified(store, "docs") == []
+    with store.transaction() as db:
+        info = store.info(db, "docs")
+        source = IndexedSource(store, db, info)
+        assert search(source, query, info["schema"], info["metric"])[0] == expected
+        assert source.indexed and source.examined == 1
+    write(store, "docs", {"schema": {"text": {"full_text_search": False}, "other": {"drop": True}}})
+    with store.transaction(write=True) as db:
+        db.execute("DELETE FROM namespaces WHERE name='branch'")
+    assert rows_in(store, "branch") == dict.fromkeys(TABLES, 0)
+    assert all(
+        rows_in(store, "docs")[table] == 0 for table in ("postings", "text_lengths", "text_totals")
+    )
+    assert verified(store, "docs") == []
+
+
+def test_bm25_document_deletes_avoid_scanning_unrelated_postings(tmp_path):
+    store = Store(tmp_path / "text.db")
+    schema = {"text": {"type": "string", "full_text_search": True}}
+
+    def patch_steps(count):
+        name = f"docs-{count}"
+        rows = [{"id": 0, "text": "coral kelp"}]
+        rows.extend({"id": key, "text": f"term{key}"} for key in range(1, count + 1))
+        write(store, name, {"schema": schema, "upsert_rows": rows})
+        samples = 0
+
+        def progress():
+            nonlocal samples
+            samples += 1
+            return 0
+
+        with store.transaction(write=True) as db:
+            db.set_progress_handler(progress, 100)
+            store.write(db, name, {"patch_rows": [{"id": 0, "text": "reef"}]})
+            db.set_progress_handler(None, 0)
+        return samples
+
+    assert patch_steps(3000) <= patch_steps(100) + 10
