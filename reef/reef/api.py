@@ -286,6 +286,16 @@ def create_app(path=None, key=None):
         with store.transaction() as db:
             return metadata(db, store.info(db, name), request.url.path.startswith("/v1/"))
 
+    @app.delete(V1 + "/index")
+    def delete_index(name: str):
+        with store.transaction(write=True) as db:
+            info = store.info(db, name)
+            if info["read_only"]:
+                raise ValueError("💔 Writes not permitted. This namespace is read-only.")
+            index.drop(db, name)
+        cache.release(name)
+        return {"status": "ok"}
+
     @app.patch(V1 + "/metadata")
     def update_metadata(name: str, body=Depends(payload)):
         if not body or body.keys() - {"read_only", "pinning"}:

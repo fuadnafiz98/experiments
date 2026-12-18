@@ -408,7 +408,7 @@ class Store:
         if not embed_sources(schema):
             return None
         try:
-            docs = list(_documents(body, "upsert"))
+            docs = list(_documents(body, "upsert", schema))
         except ValueError:
             return None
         return docs, schema, embed_signature(schema)
