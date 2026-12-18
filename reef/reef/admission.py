@@ -10,13 +10,16 @@ class QueryBusy(Exception):
     pass
 
 
-def slots(body):
-    def weight(query):
-        rank = query.get("rank_by") if isinstance(query, dict) else None
-        return 2 if isinstance(rank, (list, tuple)) and len(rank) == 3 and rank[1] == "kNN" else 1
+def is_knn(query):
+    rank = query.get("rank_by") if isinstance(query, dict) else None
+    return isinstance(rank, (list, tuple)) and len(rank) == 3 and rank[1] == "kNN"
 
+
+def slots(body):
     queries = body.get("queries")
-    return max(1, sum(map(weight, queries))) if isinstance(queries, list) else weight(body)
+    if isinstance(queries, list):
+        return max(1, sum(1 + is_knn(query) for query in queries))
+    return 1 + is_knn(body)
 
 
 class QueryGate:

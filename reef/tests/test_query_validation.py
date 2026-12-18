@@ -93,3 +93,35 @@ def test_partitioned_dense_query_enforces_same_offset_boundary(tmp_path, monkeyp
         allowed = client.post(path, json=spec | {"top_k": 9998, "offset": 1})
         assert allowed.status_code == 200 and [row["id"] for row in allowed.json()["rows"]] == [2]
         assert client.post(path, json=spec | {"top_k": 9999, "offset": 1}).status_code == 400
+
+
+@pytest.mark.parametrize("required", [False, True])
+def test_require_knn_filters_is_opt_in_for_public_queries(tmp_path, monkeypatch, required):
+    monkeypatch.setenv("REEF_REQUIRE_KNN_FILTERS", "1" if required else "0")
+    base = "/v2/namespaces/docs"
+    legacy = "/v1/namespaces/docs"
+    spec = {"rank_by": ["vector", "kNN", [1, 0]], "top_k": 1}
+    filtered = spec | {"filters": ["id", "Eq", 1]}
+    with TestClient(
+        create_app(tmp_path / "vectors.db", "local"), headers={"Authorization": "Bearer local"}
+    ) as client:
+        assert client.post(
+            base,
+            json={
+                "upsert_rows": [{"id": 1, "vector": [1, 0]}],
+                "distance_metric": "cosine_distance",
+            },
+        ).is_success
+        for route, body in (
+            (base + "/query", spec),
+            (base + "/query", spec | {"filters": None}),
+            (base + "/query", {"queries": [filtered, spec]}),
+            (legacy + "/query", spec),
+        ):
+            response = client.post(route, json=body)
+            assert response.status_code == (400 if required else 200)
+            if required:
+                assert response.json()["error"] == "kNN requires filters"
+        assert client.post(base + "/query", json={"queries": [filtered, filtered]}).is_success
+        assert client.post(legacy + "/query", json=spec | {"filters": {"id": [["Eq", 1]]}}).is_success
+        assert client.post(legacy + "/_debug/recall", json=spec).is_success

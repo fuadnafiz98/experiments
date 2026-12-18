@@ -16,7 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
 
 from . import access, index, legacy, operations, readers, recall
-from .admission import QueryBusy
+from .admission import QueryBusy, is_knn
 from .filters import UnknownOperator
 from .layout import KeyUnavailable, read_layout
 from .models import ModelRateLimited, ModelUnavailable
@@ -65,7 +65,8 @@ def parse_body(data, encoding, limit):
 
 
 async def payload(request: Request):
-    limit = 512_000_000 if request.scope["route"].path in (V1, V2) else MAX_BODY
+    route = request.scope["route"].path
+    limit = 512_000_000 if route in (V1, V2) else MAX_BODY
     data = bytearray()
     async for chunk in request.stream():
         data.extend(chunk)
@@ -73,10 +74,16 @@ async def payload(request: Request):
             raise ValueError(f"Request exceeds {limit} bytes")
     encoding = request.headers.get("content-encoding", "identity").lower()
     body = await run_in_threadpool(parse_body, data, encoding, limit)
-    if request.scope["route"].path in (V1, V2, V2 + "/async"):
+    if route in (V1, V2, V2 + "/async"):
         body = request.state.grant.check_sources(
             body, request.app.state.grants, request.app.state.region
         )
+    if request.app.state.require_knn_filters and route in (V1 + "/query", V2 + "/query"):
+        parts = body.get("queries", [body]) if route == V2 + "/query" else [body]
+        if isinstance(parts, list) and any(
+            is_knn(part) and part.get("filters") is None for part in parts
+        ):
+            raise ValueError("kNN requires filters")
     return body
 
 
@@ -132,6 +139,7 @@ def create_app(path=None, key=None):
     app = FastAPI(title="Reef", lifespan=cache.lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.grants = grants
     app.state.region = os.environ.get("REEF_REGION")
+    app.state.require_knn_filters = os.environ.get("REEF_REQUIRE_KNN_FILTERS") == "1"
     app.add_middleware(GZipMiddleware, minimum_size=1024)
 
     @app.middleware("http")
