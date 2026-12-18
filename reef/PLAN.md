@@ -24,7 +24,7 @@ Cause: every query, and every patch/delete/conditional write, scans and JSON-dec
 | S2 | Persistent vector index (`reef/index.py`, `IndexedSource`) | done. 10k x 384 over HTTP, p50: ANN 1,225 -> 25 ms, kNN 1,162 -> 35 ms, restart first query 1,518 -> 36 ms. Costs and gaps below |
 | S0 | Review findings | The initial ten fixes were followed by fixes for filtering long strings, undeclared null fields, pin preservation and v1 wire handling. See [original findings](docs/REVIEW-FINDINGS.md) and [index review](docs/INDEX-REVIEW.md) for the historical reports. |
 | S5 | `COMPATIBILITY.md` (263 rows: 224 verified, 17 untested, 14 partial, 8 missing), HANDOFF update | done; CI workflow not yet extended (oracle and index tests already run under plain pytest) |
-| P1 | Blowfish built and smoke-tested natively (auth, write, ANN, BM25, restart) | hybrid, S3, SDK suite and performance comparison still open |
+| P1 | Blowfish built and smoke-tested natively (auth, write, ANN, BM25, restart) | [Local comparison, hybrid, Python SDK smoke and restore measured](benchmarks/results/single-instance.md). Full SDK parity remains unverified. |
 | R | Code review | 5 of 6 reviewers finished; the `tests` reviewer and 3 verifiers never ran |
 | S3 | Attribute index for selective filters | [Implemented and measured](benchmarks/results/s3-10k-384.md). Tenant recall@10 reached 1.00 on the 10k sample. |
 | S4 | Persistent inverted index for BM25 | [Implemented and measured](benchmarks/results/s4-10k-384.md). Includes selective filtering, composite BM25 and transactional maintenance. |
@@ -117,8 +117,8 @@ Range/attribute-order queries and aggregates without a selective Eq filter still
 No object storage, replication or multi-node. Tokenizer parity: turbopuffer publishes its analyzer as the
 `alyze` crate (github.com/turbopuffer/alyze), a better reference than the current approximations.
 
-## Resume after S4
+## Single-instance follow-up
 
 The initial text index at `da3217d` incurred a namespace scan on each document replacement. The fix at `1da22d1` selects the two existing key indexes directly. The [comparison](benchmarks/results/s4-10k-384.md) includes the original scan implementation, the first postings implementation and the fix. The [verification guide](VERIFICATION.md) covers correctness and the SQLite instruction-count regression.
 
-Next measure 100k and larger collections on a host with enough space for the database, WAL and recovery copies. Check selective and broad filters, ingest throughput and concurrent writer wait time. Investigate sharded fallback memory, long read transactions around external models, and index backfill duration. Compare against Blowfish on the same corpus. The earlier review reports are historical and require reproduction on the current revision.
+[Single-instance results](benchmarks/results/single-instance.md) cover 10k and 100k, native Blowfish, writer contention and the common-term BM25 fixes. Prioritize category-filtered ANN recall@100, exact vector memory and sharded fallbacks, external provider snapshot duration, and upgrade backfill. Repeat on persistent storage with application queries before sizing a deployment. Distributed replication is outside the current scope.

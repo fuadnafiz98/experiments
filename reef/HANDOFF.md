@@ -2,6 +2,10 @@
 
 Work in `reef/` on the [reef-self-hosted branch](https://github.com/fuadnafiz98/experiments/tree/reef-self-hosted/reef). Check `git status -sb` before resuming. The [checkpoint review](docs/review-6df9698/README.md) records the audit of 5c414b3. The [original session handoff](SESSION-HANDOFF.md) is historical. Keep one coding worker active at a time and push incremental checkpoints.
 
+## Single-instance status
+
+See the [100k measurements and engine comparison](benchmarks/results/single-instance.md). The local comparison and writer contention measurements in items 2 and 3 below are complete for this scope. Object storage, multi-node replication and the separate Docker build are outside the current target. Common BM25 terms and broad indexed scalar equality filters now have bounded streaming paths. Use the matched results for cross-engine comparisons. Allow an upgrade window for index backfill.
+
 ## Search indexes
 
 The attribute planner at `48d1fb5` bounded selective search candidates. See the [S3 measurements](benchmarks/results/s3-10k-384.md). Index format 3 adds persistent text postings. Check [the work plan](PLAN.md) for updated measurements. In `text_index.update`, keep the explicit document-key indexes for deletes. SQLite otherwise chose a namespace-wide scan per changed key on the benchmark machine. Preserve global corpus size and term frequencies even when a query selects a single tenant.

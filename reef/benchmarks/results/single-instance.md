@@ -46,3 +46,37 @@ python -m benchmarks.run --docs 100000 --dims 384 --queries 20 --seed 0 --thread
 ```
 
 For 10k use --docs 10000 and --workdir /tmp. The comparison covers synthetic data, one seed and a short concurrency window. It does not establish a production throughput or availability guarantee.
+
+## Matched native Blowfish comparison
+
+At 5074380 both servers received identical requests in the same workload order, using an outer limit of ten for RRF. Each engine started with an empty local store. Blowfish ran first at each size. Each cell below is the warm HTTP median in milliseconds unless marked otherwise.
+
+| Metric | [Reef 10k](compare-reef-10k.json) | [Blowfish 10k](compare-bf-10k.json) | [Reef 100k](compare-reef-100k.json) | [Blowfish 100k](compare-bf-100k.json) |
+| --- | ---: | ---: | ---: | ---: |
+| ANN | 37.87 | 1.77 | 153.57 | 14.81 |
+| ANN, category (~5%) | 71.47 | 3.02 | 179.48 | 65.06 |
+| ANN, tenant (~100 rows) | 16.76 | 3.17 | 14.99 | 58.88 |
+| ANN, score (~50%) | 75.64 | 4.49 | 187.31 | 4.32 |
+| BM25 | 50.34 | 2.05 | 391.82 | 2.15 |
+| BM25, category | 57.46 | 2.22 | 32.69 | 3.81 |
+| Hybrid | 82.87 | 3.23 | 618.50 | 3.47 |
+| Ingest, docs/s including client | 643 | 3,210 | 705 | 3,558 |
+| Concurrent reader requests/s | 14.46 | 328.90 | 2.60 | 266.71 |
+| Concurrent writer | 20.96 | 7.36 | 19.98 | 4.83 |
+| Peak server RSS before restart, MiB | 216 | 227 | 326 | 873 |
+
+All four runs completed with no reported concurrency errors and recall@10 of 1.00 after restart. At 100k, score-filtered recall@10 was 0.995 on Blowfish and 1.00 on Reef. Category recall@100 was 1.00 on Blowfish and 0.895 on Reef. Latencies include any ongoing background indexing. These runs begin querying immediately after ingest and do not measure steady state after compaction. Disk bytes capture each store at ingest completion. The matched runs omit exact kNN, explaining why Reef peaks below the 870 MiB measured earlier. Text result counts were ten on average. Equal counts do not establish equal ranking.
+
+For latency-sensitive mixed search, trial [Blowfish](../../indexed/README.md) with the actual application requests. Reef supports unfiltered exact kNN, which the pinned Blowfish rejected with HTTP 400. Blowfish also rejected the original outer top_k on multi-query. Both accepted outer limit. Keep the two data directories separate. A manual Python SDK 3.2.2 check on each server verified denial of an unauthenticated query, ingestion, RRF with limit one, and BM25 after restart and after restoring an offline copy into a fresh directory. This was a two-document local smoke test.
+
+The [pinned upstream](https://github.com/Endgame-Labs/blowfish/tree/937ca88c61a84ae0d119417823fb36e24d83bf42) was built natively using Rust 1.100.1 with the default features, without PGO or local models. The raw JSON includes the binary SHA-256. From the upstream checkout run
+
+```sh
+CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_PROFILE_RELEASE_OPT_LEVEL=2 CARGO_BUILD_JOBS=2 CFLAGS=-march=native cargo build --locked --release -p blowfish
+```
+
+From reef/ run the following command twice, adding --blowfish /absolute/path/to/blowfish and changing the output filename for the second engine. Use /tmp and 10000 for the smaller dataset.
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.run --dims 384 --queries 20 --seed 0 --threads 2 --duration 6 --only ann,ann_filter_cat,ann_filter_tenant,ann_filter_score,bm25,bm25_filter,hybrid,concurrency,restart --counts bm25=10,bm25_filter=10,hybrid=10,restart=6 --docs 100000 --workdir /dev/shm --out compare-reef-100k.json
+```
