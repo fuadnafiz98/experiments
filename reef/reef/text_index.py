@@ -1,7 +1,9 @@
 """Maintain BM25 postings and plan bounded, exact full-text queries."""
 
 from collections import Counter
-from itertools import batched
+from heapq import merge
+from itertools import batched, groupby, islice
+from operator import itemgetter
 
 from .attributes import filter_keys
 from .ranking import BM25Corpus, BM25Field, _bm25_query, rank
@@ -113,6 +115,10 @@ class _Fallback(Exception):
     pass
 
 
+class _PostingBudgetExceeded(_Fallback):
+    pass
+
+
 def _leaves(expr, depth=0):
     if depth >= 64 or not isinstance(expr, (list, tuple)) or not expr or not isinstance(expr[0], str):
         raise _Fallback
@@ -142,14 +148,12 @@ def _lookup(source, field, term, budget, filtered):
             (*args, budget + 1),
         ).fetchall()
         if len(rows) > budget:
-            raise _Fallback
+            raise _PostingBudgetExceeded
         return rows, len(rows), budget - len(rows)
     budget -= len(filtered)
     if budget < 0:
         raise _Fallback
-    frequency = db.execute(
-        "SELECT count(*) FROM postings WHERE name=? AND field=? AND term=?", args
-    ).fetchone()[0]
+    frequency = _frequency(db, *args)
     rows = []
     for keys in batched(filtered, 500):
         placeholders = ",".join("?" for _ in keys)
@@ -162,15 +166,23 @@ def _lookup(source, field, term, budget, filtered):
     return rows, frequency, budget
 
 
+def _frequency(db, name, field, term):
+    return db.execute(
+        "SELECT count(*) FROM postings WHERE name=? AND field=? AND term=?", (name, field, term)
+    ).fetchone()[0]
+
+
+def _total(db, name, field):
+    stored = db.execute("SELECT len FROM text_totals WHERE name=? AND field=?", (name, field)).fetchone()
+    return stored[0] if stored is not None else 0
+
+
 def _load(source, terms, schema, budget, filtered):
     stats = {}
     ids = set()
     numeric = type_of(schema.get("id")) == "uint"
     for field, queries in terms.items():
-        stored = source.db.execute(
-            "SELECT len FROM text_totals WHERE name=? AND field=?", (source.name, field)
-        ).fetchone()
-        stats[field] = field_stats = BM25Field(0 if stored is None else stored[0], Counter(), {}, {})
+        stats[field] = field_stats = BM25Field(_total(source.db, source.name, field), Counter(), {}, {})
         for term in queries:
             rows, frequency, budget = _lookup(source, field, term, budget, filtered)
             field_stats.frequencies[term] = frequency
@@ -180,6 +192,56 @@ def _load(source, terms, schema, budget, filtered):
                 field_stats.lengths[key] = length
                 ids.add(key)
     return ids, BM25Corpus(source.count, stats)
+
+
+def _documents(db, name, field, terms, numeric):
+    def postings(term):
+        for key, tf, length in db.execute(
+            "SELECT key,tf,len FROM postings WHERE name=? AND field=? AND term=? ORDER BY key",
+            (name, field, term),
+        ):
+            yield key, term, tf, length
+
+    merged = merge(*(postings(term) for term in terms), key=itemgetter(0))
+    for key, hits in groupby(merged, key=itemgetter(0)):
+        words = Counter()
+        for _, term, tf, length in hits:
+            words[term] = tf
+        yield int(key) if numeric else key, words, length
+
+
+def _stream(source, expr, terms, schema, metric, needed):
+    # One ordered SQLite cursor per distinct term avoids sorting all postings into a temp table.
+    field = expr[0]
+    db, name = source.db, source.name
+    stats = BM25Field(
+        _total(db, name, field),
+        Counter({term: _frequency(db, name, field, term) for term in terms}),
+        {},
+        {},
+    )
+    corpus = BM25Corpus(source.count, {field: stats})
+    numeric = type_of(schema.get("id")) == "uint"
+    winners = []
+
+    def order(hit):
+        key, score, _, _ = hit
+        return -score, key
+
+    for batch in batched(_documents(db, name, field, terms, numeric), max(1024, needed)):
+        stats.documents = {key: words for key, words, _ in batch}
+        stats.lengths = {key: length for key, _, length in batch}
+        rows = [{"id": key} for key, _, _ in batch]
+        ranked = rank(rows, expr, schema, metric, corpus=corpus)
+        hits = (
+            (key, score, stats.documents[key], stats.lengths[key])
+            for row, score in ranked
+            for key in (row["id"],)
+        )
+        winners = list(islice(merge(winners, hits, key=order), needed))
+    stats.documents = {key: words for key, _, words, _ in winners}
+    stats.lengths = {key: length for key, _, _, length in winners}
+    return [str(key) for key, _, _, _ in winners], corpus
 
 
 def select(source, part, schema, metric, budget, attribute_cap):
@@ -208,12 +270,23 @@ def select(source, part, schema, metric, budget, attribute_cap):
             filtered = filter_keys(source, part["filters"], schema, cap)
             if filtered is None:
                 raise _Fallback
-        ids, corpus = _load(source, field_terms, schema, budget, filtered)
-        if filtered is None:
-            ranked = rank([{"id": key} for key in ids], expr, schema, metric, corpus=corpus)
-            keys = [str(row["id"]) for row, _ in ranked[: limit + offset]]
+        try:
+            ids, corpus = _load(source, field_terms, schema, budget, filtered)
+        except _PostingBudgetExceeded:
+            if (
+                filtered is not None
+                or len(expr) not in (3, 4)
+                or expr[1] != "BM25"
+                or len(field_terms[expr[0]]) > 256
+            ):
+                raise
+            keys, corpus = _stream(source, expr, field_terms[expr[0]], schema, metric, limit + offset)
         else:
-            keys = sorted(str(key) for key in ids)
+            if filtered is None:
+                ranked = rank([{"id": key} for key in ids], expr, schema, metric, corpus=corpus)
+                keys = [str(row["id"]) for row, _ in ranked[: limit + offset]]
+            else:
+                keys = sorted(str(key) for key in ids)
     except (_Fallback, ValueError):
         # The exhaustive path preserves the engine's validation order.
         return None

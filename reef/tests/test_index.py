@@ -828,8 +828,9 @@ def test_bm25_fallback_preserves_query_semantics(tmp_path, monkeypatch):
     fields = {"text": {"type": "string", "full_text_search": True}}
     write(store, "docs", {"schema": fields, "upsert_rows": rows})
     exact = ["text", "BM25", "coral"]
+    broad_tree = {"rank_by": ["Sum", [exact]]}
     queries = [
-        {"rank_by": exact},
+        broad_tree,
         {"rank_by": ["text", "BM25", "cor", {"last_as_prefix": True}]},
         {"rank_by": exact, "compute_attributes": {"score": ["text", "BM25", "reef"]}},
         {"rank_by": ["Sum", [exact, ["id", "Gt", 0]]]},
@@ -844,11 +845,45 @@ def test_bm25_fallback_preserves_query_semantics(tmp_path, monkeypatch):
             actual, expected = both(store, "docs", body)
             assert actual == expected, body
             with monkeypatch.context() as patch:
-                if spec == {"rank_by": exact}:
+                if spec == broad_tree:
                     patch.setattr(index.settings, "posting_budget", 3)
                 source = IndexedSource(store, db, info)
                 selected, corpus = source.select(body, info["schema"], info["metric"])
             assert len(selected) == len(corpus) == source.examined == 20
+
+
+@pytest.mark.parametrize("id_kind", ["uint", "string"])
+def test_common_bm25_terms_stream_exact_pages_across_batches(tmp_path, monkeypatch, id_kind):
+    store = Store(tmp_path / "text.db")
+    make_id = int if id_kind == "uint" else str
+    rows = [{"id": make_id(key), "text": "coral reef"} for key in range(1250)]
+    rows[0]["text"] = None
+    rows[1]["text"] = ""
+    rows[999]["text"] = "coral coral coral reef"
+    rows[997]["text"] = "coral coral coral coral fish"
+    rows[998]["text"] = "reef reef reef"
+    rows[996].pop("text")
+    schema = {"id": id_kind, "text": {"type": "string", "full_text_search": True}}
+    write(store, "docs", {"schema": schema, "upsert_rows": list(reversed(rows))})
+    monkeypatch.setattr(index.settings, "posting_budget", 5)
+
+    def unexpected_scan(source):
+        pytest.fail("common BM25 queries should stream postings without querying all payloads")
+
+    monkeypatch.setattr(IndexedSource, "all", unexpected_scan)
+    queries = [
+        {"rank_by": ["text", "BM25", "coral coral reef"], "top_k": 8, "offset": 1},
+        {"rank_by": ["text", "BM25", "reef coral coral"], "limit": {"total": 9}, "offset": 40},
+        {"rank_by": ["text", "BM25", "reef"], "top_k": 7},
+    ]
+    with store.transaction() as db:
+        info = store.info(db, "docs")
+        for body in queries:
+            source = IndexedSource(store, db, info)
+            actual = search(source, body, info["schema"], info["metric"])[0]
+            expected = search(ListSource(rows), body, info["schema"], info["metric"])[0]
+            assert actual == expected
+            assert source.examined == len(expected["rows"]) + body.get("offset", 0)
 
 
 def test_bm25_postings_lifecycle_is_transactional_and_excludes_encrypted_data(tmp_path, monkeypatch):
