@@ -1,18 +1,10 @@
 # Reef work plan and live status
 
-Working notes for the current improvement pass. Updated as work lands; folded into `HANDOFF.md` at the end.
-Snapshots of in-progress, **unreviewed** work are pushed to branch `claude/reef-wip` so nothing is lost if a
-session ends. Only reviewed and verified work goes to `reef-self-hosted`.
+## Resume safely
 
-## Resume instructions (if a session dies)
+Start from `reef-self-hosted` and compare it with `reef-checkpoint-6df9698` before resuming. Use `git log --oneline --left-right origin/reef-self-hosted...origin/reef-checkpoint-6df9698` after fetching. The older claude/reef-wip branch predates reviewed fixes. Keep the current files when inspecting historical reports.
 
-1. `git fetch origin claude/reef-wip && git checkout reef-self-hosted && git checkout origin/claude/reef-wip -- reef`
-   restores the latest snapshot into the working tree (review it before committing to `reef-self-hosted`).
-2. Read this file's status table, then `reef/.agent/` (review findings, agent reports).
-3. Environment: Python 3.12 venv with `requirements-dev.txt` + `ruff==0.17.7`; Lean 4.8.0 from the GitHub release
-   zip; Blowfish pinned checkout for `scripts/verify.sh <checkout>`.
-4. Blowfish builds natively with `ALYZE_CJK_DICTIONARIES=<dir with smartcn/nori/kuromoji .tar.gz from
-   github.com/turbopuffer/alyze releases dictionaries-v1> cargo build --release -p blowfish` (7.5 min, 3.2 GB).
+Read [HANDOFF.md](HANDOFF.md) and [VERIFICATION.md](VERIFICATION.md) for setup and commands. The [checkpoint review](docs/review-6df9698/README.md) records the findings against 5c414b3.
 
 ## Measured baseline (commit 8f3e401, 4 cores, 15 GB)
 
@@ -21,7 +13,7 @@ order-by 1,000 ms; delete-by-id 1,036 ms; patch-by-id 1,021 ms; single upsert 1.
 Cause: every query, and every patch/delete/conditional write, scans and JSON-decodes the whole namespace
 (`store.write` `needs_rows`, `Store.scan`), and BM25 re-tokenizes the whole corpus per query.
 
-## Status (2026-12-14; everything marked done is reviewed and on `reef-self-hosted`)
+## Implementation status
 
 | Step | What | State |
 | --- | --- | --- |
@@ -30,18 +22,16 @@ Cause: every query, and every patch/delete/conditional write, scans and JSON-dec
 | S1a | Point-lookup writes; embeddings outside the write lock; nulls-first asc order; reversed Product | done (delete/patch by id 912 ms -> 2-3 ms at 10k x 384) |
 | S1b | `Source` abstraction through query/models/api | done |
 | S2 | Persistent vector index (`reef/index.py`, `IndexedSource`) | done. 10k x 384 over HTTP, p50: ANN 1,225 -> 25 ms, kNN 1,162 -> 35 ms, restart first query 1,518 -> 36 ms. Costs and gaps below |
-| S0 | Fix review findings | 10 of 38 fixed. 28 open: 3 confirmed low (filterable flip on long strings; attribute-limit bypass via null/`[]`; copy into a pre-created namespace drops its pin) and 25 unverified (query-ranking, text, api-security). Full list: `.agent/REVIEW-FINDINGS.md` on `claude/reef-wip` |
+| S0 | Review findings | The initial ten fixes were followed by fixes for filtering long strings, undeclared null fields, pin preservation and v1 wire handling. See [original findings](docs/REVIEW-FINDINGS.md) and [index review](docs/INDEX-REVIEW.md) for the historical reports. |
 | S5 | `COMPATIBILITY.md` (263 rows: 224 verified, 17 untested, 14 partial, 8 missing), HANDOFF update | done; CI workflow not yet extended (oracle and index tests already run under plain pytest) |
 | P1 | Blowfish built and smoke-tested natively (auth, write, ANN, BM25, restart) | hybrid, S3, SDK suite and performance comparison still open |
 | R | Code review | 5 of 6 reviewers finished; the `tests` reviewer and 3 verifiers never ran |
-| S3 | Attribute index for selective filters | todo |
-| S4 | Persistent inverted index for BM25 | todo |
+| S3 | Attribute index for selective filters | [Implemented and measured](benchmarks/results/s3-10k-384.md). Tenant recall@10 reached 1.00 on the 10k sample. |
+| S4 | Persistent inverted index for BM25 | Draft on reef-checkpoint-6df9698 at 99c566c. Verification and dedicated regression tests outstanding. |
 
-Next, in order: (1) S3, which also fixes the weak filtered-ANN numbers; (2) S4; (3) verify then fix the remaining
-review findings, starting with the unverified high one (legacy v1 routes reject the payloads of the old 0.1.x
-SDK); (4) S2 follow-ups below.
+The training lock and initial migration changes are in 494fde0. The v1 tests use replayed payloads. Validate against an actual 0.1.x client when available. Further verification should cover sharded memory under fallback, query-time provider latency under WAL readers and performance at larger sizes.
 
-### S2 measured costs and open items
+### S2 historical measurements before the attribute index
 
 - Database 79 -> 124.5 MB (+57%) at 10k x 384: the float32 sidecar duplicates vectors already in the JSON payloads.
 - Indexed ingest about 26% slower in-process (3,370 -> 2,484 docs/s); point upsert p50 3.9 -> 6.1 ms; ingest peak
@@ -113,7 +103,7 @@ compiled predicate, expand probes until enough pass; over budget falls back to t
 
 **S3 attributes.** `attrs(name,field,value,key)` for filterable string/int/uint/uuid/bool scalars and array
 elements. Planner derives a superset key set for Eq/In/Contains/ContainsAny/And/Or; if small, fetch those rows
-and run the existing exact engine on them (works for any rank_by and aggregates). Property to test: true matches
+and run the existing exact engine on them. BM25 and computed attributes bypass this shortcut. Property to test: true matches
 are always a subset of the candidate set.
 
 **S4 text.** `postings(name,field,term,key,tf,len)` plus per-field totals and a per-namespace doc count. BM25
@@ -126,3 +116,11 @@ field's text config rebuilds that field's postings in the same transaction.
 Range/attribute-order queries and aggregates without a selective Eq filter still scan. Branching stays O(N).
 No object storage, replication or multi-node. Tokenizer parity: turbopuffer publishes its analyzer as the
 `alyze` crate (github.com/turbopuffer/alyze), a better reference than the current approximations.
+
+## Resume after the S4 checkpoint
+
+The reviewed feature branch is at 48d1fb5. The checkpoint adds format 3 BM25 postings, text lengths and totals. Before promotion run scripts/verify.sh with extended simulation and wire settings. Add parity tests for filtered ranking with global statistics, pagination, composite scoring, tokenizer changes, deletes, copies, rollback and old-format backfill. Measure ingestion time and database growth before enabling this in production. The first 10k run was still ingesting when work paused. Reproduce the baseline on 48d1fb5 and compare with the checkpoint using the same options.
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.run --docs 10000 --dims 384 --queries 6 --seed 0 --only bm25,bm25_filter,hybrid --out results.json
+```
