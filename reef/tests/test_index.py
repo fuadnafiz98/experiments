@@ -886,6 +886,76 @@ def test_common_bm25_terms_stream_exact_pages_across_batches(tmp_path, monkeypat
             assert source.examined == len(expected["rows"]) + body.get("offset", 0)
 
 
+def test_bm25_common_scalar_filter_streams_exact_pages(tmp_path, monkeypatch):
+    store = Store(tmp_path / "text.db")
+    category = "deadbeef-0000-4000-8000-0123456789ab"
+    other = "deadbeef-0000-4000-8000-0123456789ac"
+    rows = [{"id": key, "text": "coral reef", "category": category} for key in range(1250)]
+    rows[0].update(text="coral coral coral coral coral reef", category=other)
+    rows[1].update(text="coral fish kelp fish kelp fish kelp", category=other)
+    rows[2].update(category=None)
+    rows[3].pop("category")
+    rows[4]["text"] = None
+    rows[7]["text"] = "fish kelp"
+    rows[997]["text"] = "coral coral coral reef"
+    rows[998]["text"] = "coral coral coral reef"
+    schema = {"text": {"type": "string", "full_text_search": True}, "category": "uuid"}
+    write(store, "docs", {"schema": schema, "upsert_rows": rows})
+    monkeypatch.setattr(index.settings, "attribute_cap", 5)
+    monkeypatch.setattr(index.settings, "posting_budget", 5)
+
+    def unexpected_scan(source):
+        pytest.fail("the broad equality filter should stream indexed keys")
+
+    monkeypatch.setattr(IndexedSource, "all", unexpected_scan)
+    query = {
+        "rank_by": ["text", "BM25", "coral coral reef"],
+        "filters": ["category", "Eq", "{" + category.upper() + "}"],
+        "limit": 4,
+        "offset": 1,
+    }
+    with store.transaction() as db:
+        info = store.info(db, "docs")
+        for body in (query, query | {"offset": 100}, query | {"offset": 1239}):
+            source = IndexedSource(store, db, info)
+            actual = search(source, body, info["schema"], info["metric"])[0]
+            expected = search(ListSource(rows), body, info["schema"], info["metric"])[0]
+            assert actual == expected
+            assert source.examined == len(expected["rows"]) + body["offset"]
+        source = IndexedSource(store, db, info)
+        first = search(source, query, info["schema"], info["metric"])[0]
+        assert [row["id"] for row in first["rows"]] == [998, 5, 6, 8]
+
+
+def test_bm25_filter_stream_rejects_non_scalar_or_non_exact_filters(tmp_path, monkeypatch):
+    store = Store(tmp_path / "text.db")
+    rows = [
+        {"id": key, "text": "reef", "category": True, "tags": ["a", "b"], "weight": 1.0}
+        for key in range(30)
+    ]
+    schema = {"text": {"type": "string", "full_text_search": True}}
+    write(store, "docs", {"schema": schema, "upsert_rows": rows})
+    monkeypatch.setattr(index.settings, "attribute_cap", 3)
+    with store.transaction() as db:
+        info = store.info(db, "docs")
+        rank_by = ["text", "BM25", "reef"]
+        cases = [
+            (rank_by, ["tags", "Eq", ["a", "b"]]),
+            (rank_by, ["category", "Eq", None]),
+            (rank_by, ["category", "In", [True]]),
+            (rank_by, ["weight", "Eq", 1.0]),
+            (rank_by, ["And", [["category", "Eq", True], ["id", "Gt", 14]]]),
+            (["Sum", [rank_by]], ["category", "Eq", True]),
+        ]
+        for expr, filters in cases:
+            query = {"rank_by": expr, "filters": filters, "top_k": 5}
+            source = IndexedSource(store, db, info)
+            actual = search(source, query, info["schema"], info["metric"])[0]
+            expected = search(ListSource(rows), query, info["schema"], info["metric"])[0]
+            assert actual == expected
+            assert source.examined == len(rows)
+
+
 def test_bm25_postings_lifecycle_is_transactional_and_excludes_encrypted_data(tmp_path, monkeypatch):
     keys = tmp_path / "keys.json"
     keys.write_text(json.dumps({"k": base64.b64encode(bytes(32)).decode()}))

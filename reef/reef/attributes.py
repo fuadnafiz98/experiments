@@ -125,3 +125,18 @@ def filter_keys(source, expr, schema, cap):
     if not candidate_safe(expr, schema):
         return None
     return _Planner(source, fields(schema), cap).keys(expr)
+
+
+def scalar_equality_keys(source, expr, schema):
+    """Stream exact matches for a validated non-null scalar equality filter."""
+    if len(expr) != 3:
+        return None
+    field, op, value = expr
+    kind = fields(schema).get(field)
+    if op != "Eq" or kind is None or kind.startswith("[]") or value is None:
+        return None
+    rows = source.db.execute(
+        "SELECT key FROM attrs WHERE name=? AND field=? AND value=? ORDER BY key",
+        (source.name, field, _value(_scalar(value, kind, False))),
+    )
+    return (row[0] for row in rows)

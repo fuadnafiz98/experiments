@@ -5,7 +5,7 @@ from heapq import merge
 from itertools import batched, groupby, islice
 from operator import itemgetter
 
-from .attributes import filter_keys
+from .attributes import filter_keys, scalar_equality_keys
 from .ranking import BM25Corpus, BM25Field, _bm25_query, rank
 from .schema import type_of
 from .text import tokenize
@@ -156,14 +156,16 @@ def _lookup(source, field, term, budget, filtered):
     frequency = _frequency(db, *args)
     rows = []
     for keys in batched(filtered, 500):
-        placeholders = ",".join("?" for _ in keys)
-        rows.extend(
-            db.execute(
-                f"SELECT key,tf,len FROM postings WHERE name=? AND field=? AND term=? AND key IN ({placeholders})",
-                (*args, *keys),
-            )
-        )
+        rows.extend(_postings_by_key(db, *args, keys))
     return rows, frequency, budget
+
+
+def _postings_by_key(db, name, field, term, keys):
+    placeholders = ",".join("?" for _ in keys)
+    return db.execute(
+        f"SELECT key,tf,len FROM postings WHERE name=? AND field=? AND term=? AND key IN ({placeholders})",
+        (name, field, term, *keys),
+    )
 
 
 def _frequency(db, name, field, term):
@@ -194,7 +196,7 @@ def _load(source, terms, schema, budget, filtered):
     return ids, BM25Corpus(source.count, stats)
 
 
-def _documents(db, name, field, terms, numeric):
+def _documents(db, name, field, terms):
     def postings(term):
         for key, tf, length in db.execute(
             "SELECT key,tf,len FROM postings WHERE name=? AND field=? AND term=? ORDER BY key",
@@ -207,11 +209,21 @@ def _documents(db, name, field, terms, numeric):
         words = Counter()
         for _, term, tf, length in hits:
             words[term] = tf
-        yield int(key) if numeric else key, words, length
+        yield key, words, length
 
 
-def _stream(source, expr, terms, schema, metric, needed):
-    # One ordered SQLite cursor per distinct term avoids sorting all postings into a temp table.
+def _filtered_documents(db, name, field, terms, filtered):
+    for keys in batched(filtered, 500):
+        documents = {}
+        lengths = {}
+        for term in terms:
+            for key, tf, length in _postings_by_key(db, name, field, term, keys):
+                documents.setdefault(key, Counter())[term] = tf
+                lengths[key] = length
+        yield from ((key, words, lengths[key]) for key, words in documents.items())
+
+
+def _stream(source, expr, terms, schema, metric, needed, filtered=None):
     field = expr[0]
     db, name = source.db, source.name
     stats = BM25Field(
@@ -222,13 +234,19 @@ def _stream(source, expr, terms, schema, metric, needed):
     )
     corpus = BM25Corpus(source.count, {field: stats})
     numeric = type_of(schema.get("id")) == "uint"
+    if filtered is None:
+        # An ordered cursor per term avoids sorting all postings into a temporary table.
+        docs = _documents(db, name, field, terms)
+    else:
+        docs = _filtered_documents(db, name, field, terms, filtered)
+    documents = ((int(key) if numeric else key, words, length) for key, words, length in docs)
     winners = []
 
     def order(hit):
         key, score, _, _ = hit
         return -score, key
 
-    for batch in batched(_documents(db, name, field, terms, numeric), max(1024, needed)):
+    for batch in batched(documents, max(1024, needed)):
         stats.documents = {key: words for key, words, _ in batch}
         stats.lengths = {key: length for key, _, length in batch}
         rows = [{"id": key} for key, _, _ in batch]
@@ -264,29 +282,36 @@ def select(source, part, schema, metric, budget, attribute_cap):
         limit, offset, per = _parse_limit(part, schema, required=True)
         if per is not None or sum(map(len, field_terms.values())) > budget:
             raise _Fallback
-        filtered = None
-        if part.get("filters") is not None:
+        stream_terms = None
+        if len(expr) in (3, 4) and expr[1] == "BM25" and len(field_terms[expr[0]]) <= 256:
+            stream_terms = field_terms[expr[0]]
+        filtered = stream_filter = None
+        if (filters := part.get("filters")) is not None:
             cap = min(attribute_cap, max(1, source.count // 4))
-            filtered = filter_keys(source, part["filters"], schema, cap)
+            filtered = filter_keys(source, filters, schema, cap)
             if filtered is None:
-                raise _Fallback
-        try:
-            ids, corpus = _load(source, field_terms, schema, budget, filtered)
-        except _PostingBudgetExceeded:
-            if (
-                filtered is not None
-                or len(expr) not in (3, 4)
-                or expr[1] != "BM25"
-                or len(field_terms[expr[0]]) > 256
-            ):
-                raise
-            keys, corpus = _stream(source, expr, field_terms[expr[0]], schema, metric, limit + offset)
+                if stream_terms is None:
+                    raise _Fallback
+                stream_filter = scalar_equality_keys(source, filters, schema)
+                if stream_filter is None:
+                    raise _Fallback
+        if stream_filter is not None:
+            keys, corpus = _stream(
+                source, expr, stream_terms, schema, metric, limit + offset, stream_filter
+            )
         else:
-            if filtered is None:
-                ranked = rank([{"id": key} for key in ids], expr, schema, metric, corpus=corpus)
-                keys = [str(row["id"]) for row, _ in ranked[: limit + offset]]
+            try:
+                ids, corpus = _load(source, field_terms, schema, budget, filtered)
+            except _PostingBudgetExceeded:
+                if stream_terms is None:
+                    raise
+                keys, corpus = _stream(source, expr, stream_terms, schema, metric, limit + offset)
             else:
-                keys = sorted(str(key) for key in ids)
+                if filtered is None:
+                    ranked = rank([{"id": key} for key in ids], expr, schema, metric, corpus=corpus)
+                    keys = [str(row["id"]) for row, _ in ranked[: limit + offset]]
+                else:
+                    keys = sorted(str(key) for key in ids)
     except (_Fallback, ValueError):
         # The exhaustive path preserves the engine's validation order.
         return None
