@@ -34,6 +34,10 @@ def test_legacy_sdk_columns(client, attributes):
 
 def test_legacy_sdk_rows_and_deletes(client):
     result = client.post(
+        BASE, json={"ids": [2], "vectors": [[0.0, 1.0]], "distance_metric": "euclidean_squared"}
+    )
+    assert result.status_code == 200, result.text
+    result = client.post(
         BASE,
         json={
             "upserts": [{"id": 1, "vector": [1.0, 0.0], "attributes": None, "dist": None}],
@@ -45,11 +49,14 @@ def test_legacy_sdk_rows_and_deletes(client):
     result = client.post(BASE, json={"ids": [1], "vectors": [None], "attributes": None})
     assert result.status_code == 200, result.text
     assert result.json()["rows_deleted"] == 1
-    assert client.get(BASE).json()["ids"] == []
+    assert client.get(BASE).json()["ids"] == [2]
 
 
 def test_legacy_sdk_query_nulls(client):
-    result = client.post(BASE, json={"upserts": [{"id": 1, "vector": [1.0, 0.0]}]})
+    result = client.post(
+        BASE,
+        json={"upserts": [{"id": 1, "vector": [1.0, 0.0]}], "distance_metric": "cosine_distance"},
+    )
     assert result.status_code == 200, result.text
     query = {
         "vector": [1.0, 0.0],
@@ -75,7 +82,8 @@ def test_legacy_query_honors_ranking_and_distance_metric(client):
     result = client.post(
         v2,
         json={
-            "schema": {"label": {"type": "string", "full_text_search": True}},
+            "distance_metric": "cosine_distance",
+            "schema": {"label": {"type": "string", "full_text_search": True, "filterable": True}},
             "upsert_rows": [
                 {"id": 1, "vector": [1.0, 0.0], "label": "apple pie"},
                 {"id": 2, "vector": [0.0, 1.0], "label": "banana split"},
@@ -112,7 +120,8 @@ def test_legacy_query_honors_ranking_and_distance_metric(client):
 
 @pytest.mark.parametrize(("version", "status"), [("v1", "ok"), ("v2", "OK")])
 def test_delete_namespace_status(client, version, status):
-    assert client.post(BASE, json={"upserts": [{"id": 1, "vector": [1.0, 0.0]}]}).is_success
+    result = client.post(BASE, json={"upsert_rows": [{"id": 1, "label": "apple"}]})
+    assert result.status_code == 200, result.text
     deleted = client.delete(BASE.replace("/v1/", f"/{version}/"))
     assert deleted.status_code == 200, deleted.text
     assert deleted.json() == {"status": status}
