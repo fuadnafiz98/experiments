@@ -96,6 +96,12 @@ Use the [write](https://turbopuffer.com/docs/write), [query](https://turbopuffer
 | `DELETE /v2/namespaces/{name}` | Removes the named namespace. Existing branches retain their documents. |
 | Legacy v1 | Column and row writes, query, metadata, HEAD, paginated export and deletion |
 
+### Selective filters
+
+Reef stores a lookup table for filterable string, signed and unsigned integer, UUID and boolean attributes, including array elements. Equality, membership and containment can narrow the rows read for a query. An AND can use a selective subset of its predicates. An OR needs coverage of every alternative. The query engine checks the original filter again and scores all retained candidates. For example, an ANN search within a small tenant can rank every matching vector exactly.
+
+The planner limits candidate sets to 1,024 keys and roughly one quarter of the namespace. Broad or unsupported filters keep the existing search path. Computed attributes and BM25 retain access to corpus statistics. [See the measured comparison](benchmarks/results/s3-10k-384.md). Index format changes require a startup backfill. Take an online backup before the first restart.
+
 ### Index operation
 
 Unpinned, unencrypted namespaces can use the persistent vector index. Set `REEF_ANN_PROBES=all` for exhaustive probes or use kNN when exact distance ranking is required. `REEF_INDEX=0` selects scans and writes in that mode can remove derived indexes. Startup rebuilds missing or outdated indexes when indexing is enabled. Allow time and disk space for backfill before sending traffic.

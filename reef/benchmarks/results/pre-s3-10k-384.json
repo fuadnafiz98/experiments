@@ -1,0 +1,176 @@
+{
+  "started_at": "2026-12-18T09:25:26+00:00",
+  "host": {
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "cores": 3,
+    "ram_gb": 9.73,
+    "python": "3.12.14",
+    "numpy": "2.3.5",
+    "sqlite": "3.53.1",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "git_commit": null,
+    "reef_dirty": null,
+    "reef_env": {}
+  },
+  "config": {
+    "docs": 10000,
+    "dims": 384,
+    "queries": 10,
+    "counts": {
+      "order_by": 6
+    },
+    "seed": 0,
+    "batch": 1000,
+    "threads": 4,
+    "duration": 10.0,
+    "writer_batch": 10,
+    "workloads": [
+      "ingest",
+      "ann",
+      "knn",
+      "ann_filter_cat",
+      "ann_filter_tenant",
+      "order_by"
+    ],
+    "workdir": "/tmp/reef-bench-wk0h9yy6",
+    "clusters": 100,
+    "generate_s": 0.16
+  },
+  "results": {
+    "startup": {
+      "healthz_s": 0.508,
+      "server_peak_rss_mb": 56.5,
+      "server_rss_mb": 56.5
+    },
+    "ingest": {
+      "docs": 10000,
+      "batch_size": 1000,
+      "request_mb": 76.19,
+      "docs_per_s": 1071.8,
+      "mb_per_s": 8.17,
+      "wall_docs_per_s": 859.6,
+      "batch": {
+        "queries": 10,
+        "cold_ms": 1188.87,
+        "p50_ms": 901.59,
+        "p95_ms": 1067.57,
+        "p99_ms": 1105.94,
+        "mean_ms": 904.59,
+        "qps": 1.07
+      },
+      "db_bytes": 130523136,
+      "db_mb": 124.48,
+      "server_peak_rss_mb": 168.8,
+      "server_rss_mb": 159.2,
+      "workload_s": 11.65
+    },
+    "ann": {
+      "queries": 10,
+      "cold_ms": 43.05,
+      "p50_ms": 50.32,
+      "p95_ms": 57.26,
+      "p99_ms": 57.75,
+      "mean_ms": 49.86,
+      "qps": 20.32,
+      "recall_at_10": 1.0,
+      "recall_at_100": 0.99,
+      "top100": {
+        "queries": 2,
+        "cold_ms": 49.58,
+        "p50_ms": 67.45,
+        "p95_ms": 67.45,
+        "p99_ms": 67.45,
+        "mean_ms": 67.45,
+        "qps": 17.06
+      },
+      "server_peak_rss_mb": 168.8,
+      "server_rss_mb": 158.5,
+      "workload_s": 0.66
+    },
+    "knn": {
+      "queries": 10,
+      "cold_ms": 56.18,
+      "p50_ms": 53.62,
+      "p95_ms": 64.2,
+      "p99_ms": 67.08,
+      "mean_ms": 53.07,
+      "qps": 18.72,
+      "recall_at_10": 1.0,
+      "recall_at_100": 1.0,
+      "top100": {
+        "queries": 2,
+        "cold_ms": 56.58,
+        "p50_ms": 53.57,
+        "p95_ms": 53.57,
+        "p99_ms": 53.57,
+        "mean_ms": 53.57,
+        "qps": 18.09
+      },
+      "server_peak_rss_mb": 194.3,
+      "server_rss_mb": 165.0,
+      "workload_s": 0.69
+    },
+    "ann_filter_cat": {
+      "queries": 10,
+      "cold_ms": 81.57,
+      "p50_ms": 81.71,
+      "p95_ms": 145.2,
+      "p99_ms": 156.97,
+      "mean_ms": 93.32,
+      "qps": 10.85,
+      "recall_at_10": 0.98,
+      "selectivity": 0.04935,
+      "recall_at_100": 0.71,
+      "top100": {
+        "queries": 2,
+        "cold_ms": 334.32,
+        "p50_ms": 318.32,
+        "p95_ms": 318.32,
+        "p99_ms": 318.32,
+        "mean_ms": 318.32,
+        "qps": 3.06
+      },
+      "server_peak_rss_mb": 194.3,
+      "server_rss_mb": 163.5,
+      "workload_s": 1.62
+    },
+    "ann_filter_tenant": {
+      "queries": 10,
+      "cold_ms": 248.49,
+      "p50_ms": 220.63,
+      "p95_ms": 569.58,
+      "p99_ms": 717.24,
+      "mean_ms": 264.12,
+      "qps": 3.81,
+      "recall_at_10": 0.87,
+      "selectivity": 0.01029,
+      "recall_at_100": 1.0,
+      "top100": {
+        "queries": 2,
+        "cold_ms": 1816.94,
+        "p50_ms": 1605.86,
+        "p95_ms": 1605.86,
+        "p99_ms": 1605.86,
+        "mean_ms": 1605.86,
+        "qps": 0.58
+      },
+      "server_peak_rss_mb": 273.6,
+      "server_rss_mb": 174.9,
+      "workload_s": 6.09
+    },
+    "order_by": {
+      "queries": 6,
+      "cold_ms": 1341.57,
+      "p50_ms": 1226.49,
+      "p95_ms": 1421.74,
+      "p99_ms": 1448.31,
+      "mean_ms": 1256.45,
+      "qps": 0.79,
+      "exact_fraction": 1.0,
+      "server_peak_rss_mb": 273.6,
+      "server_rss_mb": 188.6,
+      "workload_s": 7.63
+    }
+  },
+  "total_s": 29.19
+}

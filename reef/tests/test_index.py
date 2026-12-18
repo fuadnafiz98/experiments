@@ -14,13 +14,14 @@ from threading import Event
 import numpy as np
 import pytest
 
-from reef import index
+from reef import attributes, index
+from reef.filters import compile_filter
 from reef.layout import Codec, read_layout
 from reef.models import search
 from reef.source import IndexedSource, ListSource
 from reef.store import Store, encode
 
-TABLES = ["index_meta", "vectors", "ivf", "centroids", "ivf_state"]
+TABLES = ["index_meta", "vectors", "ivf", "centroids", "ivf_state", "attrs"]
 
 
 @pytest.fixture
@@ -604,3 +605,154 @@ def test_mixed_fetch_and_scan_counts_each_document_once(tmp_path):
         assert source.examined == 50
         search(source, {"rank_by": ["vector", "kNN", [9.0, 1.0]], "top_k": 5}, info["schema"], None)
         assert source.examined == 50
+
+
+def test_attribute_candidates_contain_all_matches_and_run_exact_queries(tmp_path, small):
+    store = Store(tmp_path / "attrs.db")
+    uid = "deadbeef-0000-4000-8000-0123456789ab"
+    big_uint = 2**64 - 1
+    small_int = -(2**63)
+    rows = [{"id": i, "v": [i, 1], "label": "common", "n": i, "tags": ["common"]} for i in range(100)]
+    rows[2].update(
+        label="Rare 🪸\0", tags=["reef", "reef", "wet"], count=big_uint, floor=small_int, uid=uid
+    )
+    rows[3].update(tags=["wet"], counts=[big_uint], ready=True, uids=[uid])
+    rows[4].update(label=None, tags=[])
+    rows[5].update(ready=False, counts=[1], floor=-1)
+    schema = {"count": "uint", "counts": "[]uint", "uid": "uuid", "uids": "[]uuid", "v": "[2]f32"}
+    write(store, "docs", {"distance_metric": "euclidean_squared", "schema": schema, "upsert_rows": rows})
+    filters = [
+        ["label", "Eq", "Rare 🪸\0"],
+        ["id", "In", [2, 9]],
+        ["count", "In", [big_uint]],
+        ["floor", "Eq", small_int],
+        ["uid", "Eq", "{" + uid.upper() + "}"],
+        ["uids", "Contains", uid.upper()],
+        ["counts", "ContainsAny", [0, big_uint]],
+        ["ready", "In", [True, False]],
+        ["tags", "Contains", "reef"],
+        ["tags", "In", ["wet"]],
+        ["tags", "Eq", ["reef", "wet"]],
+        ["tags", "ContainsAny", ["wet", "absent"]],
+        ["And", [["label", "Eq", "common"], ["id", "Eq", 10], ["n", "Gt", 0]]],
+        ["Or", [["tags", "Contains", "reef"], ["count", "Eq", big_uint], ["id", "Eq", 10]]],
+        ["Or", []],
+    ]
+    with store.transaction() as db:
+        info = store.info(db, "docs")
+        for expr in filters:
+            for operation in (
+                {"rank_by": ["v", "ANN", [2, 1]], "top_k": 10},
+                {"rank_by": ["n", "desc"], "top_k": 10},
+                {"aggregate_by": {"count": ["Count"], "total": ["Sum", "n"]}},
+                {"aggregate_by": {"count": ["Count"]}, "group_by": ["label"]},
+            ):
+                body = operation | {"filters": expr}
+                schema, metric = info["schema"], info["metric"]
+                source = IndexedSource(store, db, info)
+                keys = attributes.candidates(source, body, schema, cap=20)
+                predicate = compile_filter(expr, schema)
+                matched = {str(row["id"]) for row in rows if predicate(row)}
+                assert keys is not None and matched <= keys, expr
+                assert (
+                    search(source, body, schema, metric)[0]
+                    == search(ListSource(rows), body, schema, metric)[0]
+                ), body
+                assert source.examined == len(keys)
+                assert source.vectors == 0
+
+
+def test_attribute_planner_falls_back_for_corpus_unsafe_and_broad_filters(tmp_path):
+    store = Store(tmp_path / "attrs.db")
+    rows = [
+        {"id": i, "label": "common", "content": "coral reef", "tags": ["part", "other"]}
+        for i in range(40)
+    ]
+    rows[2].update(label="rare", content="coral")
+    write(
+        store,
+        "docs",
+        {"schema": {"content": {"type": "string", "full_text_search": True}}, "upsert_rows": rows},
+    )
+    selective = ["label", "Eq", "rare"]
+    cases = [
+        (["Sum", [["content", "BM25", "coral"]]], selective),
+        (["id", "asc"], ["Or", [selective, ["id", "Gt", 20]]]),
+        (["id", "asc"], ["label", "Eq", "common"]),
+        (["id", "asc"], ["label", "Eq", None]),
+        (["id", "asc"], ["And", [["tags", "Gt", ["part", None]], selective]]),
+    ]
+    with store.transaction() as db:
+        info = store.info(db, "docs")
+        for rank, expr in cases:
+            body = {"rank_by": rank, "filters": expr, "top_k": 10}
+            source = IndexedSource(store, db, info)
+            assert attributes.candidates(source, body, info["schema"], cap=10) is None
+            indexed, exhaustive = both(store, "docs", body)
+            assert indexed == exhaustive
+        assert (
+            attributes.candidates(
+                source, {"filters": selective, "compute_attributes": {}}, info["schema"], cap=10
+            )
+            is None
+        )
+
+
+def test_attribute_schema_changes_and_rollback_preserve_postings(tmp_path, monkeypatch):
+    store = Store(tmp_path / "attrs.db")
+    rows = [{"id": i, "v": [i, 1], "label": "reef"} for i in range(10)]
+    write(
+        store,
+        "docs",
+        {
+            "schema": {"label": {"type": "string", "filterable": False}, "v": "[2]f32"},
+            "distance_metric": "euclidean_squared",
+            "upsert_rows": rows,
+        },
+    )
+    with store.transaction() as db:
+        identity = db.execute("SELECT identity FROM index_meta WHERE name='docs'").fetchone()[0]
+    with monkeypatch.context() as patch:
+
+        def unexpected_scan(*args):
+            pytest.fail("adding a new non-vector field should not scan existing documents")
+
+        patch.setattr(store, "documents", unexpected_scan)
+        write(store, "docs", {"patch_rows": [{"id": 2, "tag": "coral"}]})
+    write(store, "docs", {"schema": {"label": {"filterable": True}}, "deletes": [1]})
+    with pytest.raises(RuntimeError, match="abort"):
+        with store.transaction(write=True) as db:
+            store.write(db, "docs", {"patch_rows": [{"id": 2, "tag": "changed"}]})
+            raise RuntimeError("abort")
+    with store.transaction() as db:
+        assert db.execute("SELECT identity FROM index_meta WHERE name='docs'").fetchone()[0] == identity
+        assert db.execute("SELECT count(*) FROM attrs WHERE field='label'").fetchone()[0] == 9
+        assert db.execute("SELECT value FROM attrs WHERE field='tag'").fetchone()[0] == '"coral"'
+    assert verified(store, "docs") == []
+    write(store, "docs", {"schema": {"label": {"filterable": False}, "tag": {"drop": True}}})
+    with store.transaction() as db:
+        assert [row[0] for row in db.execute("SELECT DISTINCT field FROM attrs")] == ["id"]
+    assert verified(store, "docs") == []
+
+
+def test_attribute_postings_from_other_format_are_untrusted(tmp_path):
+    store = Store(tmp_path / "attrs.db")
+    write(store, "docs", {"upsert_rows": [{"id": i, "label": "old"} for i in range(12)]})
+    with store.transaction(write=True) as db:
+        codec = Codec(read_layout(db, "docs"), store.keys)
+        db.execute("DELETE FROM docs WHERE name='docs' AND key='0'")
+        store.insert(db, "docs", codec, 0, encode({"id": 0, "label": "new"}))
+        db.execute("UPDATE index_meta SET version=1, signature='{}', changes=0 WHERE name='docs'")
+    body = {"rank_by": ["id", "asc"], "top_k": 5, "filters": ["label", "Eq", "new"]}
+    with store.transaction() as db:
+        info = store.info(db, "docs")
+        source = IndexedSource(store, db, info)
+        assert search(source, body, info["schema"], info["metric"])[0]["rows"] == [{"id": 0}]
+        assert source.examined == 12
+    index.backfill(store)
+    with store.transaction() as db:
+        info = store.info(db, "docs")
+        source = IndexedSource(store, db, info)
+        assert search(source, body, info["schema"], info["metric"])[0]["rows"] == [{"id": 0}]
+        assert source.examined == 1
+    assert verified(store, "docs") == []
