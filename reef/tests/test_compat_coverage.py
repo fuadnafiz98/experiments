@@ -119,7 +119,10 @@ def test_branch_of_pinned_namespace_starts_unpinned(client):
     write(client, [{"id": 1, "text": "reef"}])
     assert client.patch(LEGACY + "/metadata", json={"pinning": {"replicas": 1}}).is_success
     assert client.post("/v2/namespaces/branch", json={"branch_from_namespace": "docs"}).is_success
-    assert client.get(BASE + "/metadata").json()["pinning"] == {"replicas": 1}
+    assert client.get(BASE + "/metadata").json()["pinning"] == {
+        "replicas": 1,
+        "status": {"replicas": 0, "ready_replicas": 0, "utilization": 0.0},
+    }
     metadata = client.get("/v2/namespaces/branch/metadata").json()
     assert "pinning" not in metadata and metadata["approx_row_count"] == 1
 

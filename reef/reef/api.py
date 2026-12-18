@@ -78,7 +78,7 @@ async def payload(request: Request):
     return body
 
 
-def metadata(db, info, v1=False):
+def metadata(db, info, v1=False, cache=None):
     count, size = db.execute(
         "SELECT count(*),coalesce(sum(length(body)),0) FROM docs JOIN payloads USING(pid) WHERE name=?",
         (info["name"],),
@@ -104,9 +104,11 @@ def metadata(db, info, v1=False):
     lineage = db.execute("SELECT parent, depth FROM branches WHERE name=?", (info["name"],)).fetchone()
     if lineage:
         result["branching"] = dict(lineage)
-    pin = db.execute("SELECT workers FROM pins WHERE name=?", (info["name"],)).fetchone()
+    pin = db.execute("SELECT workers,generation FROM pins WHERE name=?", (info["name"],)).fetchone()
     if pin:
         result["pinning"] = {"replicas": pin[0]}
+        if cache is not None:
+            result["pinning"]["status"] = cache.status(info["name"], pin[1], pin[0])
     if info.get("last_write_at"):
         result["last_write_at"] = info["last_write_at"]
     if info["read_only"]:
@@ -284,7 +286,7 @@ def create_app(path=None, key=None):
     @app.get(V2 + "/metadata")
     def get_metadata(request: Request, name: str):
         with store.transaction() as db:
-            return metadata(db, store.info(db, name), request.url.path.startswith("/v1/"))
+            return metadata(db, store.info(db, name), request.url.path.startswith("/v1/"), cache)
 
     @app.delete(V1 + "/index")
     def delete_index(name: str):
