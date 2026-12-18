@@ -1,0 +1,100 @@
+{
+  "config": {
+    "train_rows": 2000,
+    "dims": 384,
+    "repetitions": 3,
+    "seed": 0
+  },
+  "results": {
+    "initial_training": {
+      "idle": {
+        "begin_immediate_ms": {
+          "median": 0.21351800023694523,
+          "max": 0.23298599990084767
+        },
+        "response_ms": {
+          "median": 3.173017001245171,
+          "max": 3.3159489976242185
+        }
+      },
+      "during_maintenance": {
+        "begin_immediate_ms": {
+          "median": 0.2667259977897629,
+          "max": 0.28756699975929223
+        },
+        "response_ms": {
+          "median": 3.640972001448972,
+          "max": 5.026380000344943
+        },
+        "stage_ms": {
+          "median": 47.95363299854216,
+          "max": 51.80065099921194
+        },
+        "overlap_ms": {
+          "median": 3.373414001544006,
+          "max": 4.76290300139226
+        }
+      }
+    },
+    "retraining": {
+      "idle": {
+        "begin_immediate_ms": {
+          "median": 0.24052800290519372,
+          "max": 0.2738470029726159
+        },
+        "response_ms": {
+          "median": 3.4050110007228795,
+          "max": 3.9230559996212833
+        }
+      },
+      "during_maintenance": {
+        "begin_immediate_ms": {
+          "median": 0.31493799906456843,
+          "max": 0.31503799982601777
+        },
+        "response_ms": {
+          "median": 7.151450001401827,
+          "max": 11.979884999163914
+        },
+        "stage_ms": {
+          "median": 277.23655099907774,
+          "max": 285.85596999982954
+        },
+        "overlap_ms": {
+          "median": 6.646287998592015,
+          "max": 10.213707999355393
+        }
+      }
+    },
+    "startup_backfill": {
+      "idle": {
+        "begin_immediate_ms": {
+          "median": 0.11536199963302352,
+          "max": 0.2403879989287816
+        },
+        "response_ms": {
+          "median": 4.69949699981953,
+          "max": 5.38121499994304
+        }
+      },
+      "during_maintenance": {
+        "begin_immediate_ms": {
+          "median": 329.5268620022398,
+          "max": 329.932655000448
+        },
+        "response_ms": {
+          "median": 332.5292810004612,
+          "max": 335.62252500269096
+        },
+        "stage_ms": {
+          "median": 298.06852399997297,
+          "max": 304.2278970024199
+        },
+        "overlap_ms": {
+          "median": 298.06852399997297,
+          "max": 304.2278970024199
+        }
+      }
+    }
+  }
+}
