@@ -74,7 +74,9 @@ async def payload(request: Request):
     encoding = request.headers.get("content-encoding", "identity").lower()
     body = await run_in_threadpool(parse_body, data, encoding, limit)
     if request.scope["route"].path in (V1, V2, V2 + "/async"):
-        request.state.grant.check_sources(body)
+        body = request.state.grant.check_sources(
+            body, request.app.state.grants, request.app.state.region
+        )
     return body
 
 
@@ -128,6 +130,8 @@ def create_app(path=None, key=None):
     index.backfill(store)
     cache = readers.Readers(store)
     app = FastAPI(title="Reef", lifespan=cache.lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.grants = grants
+    app.state.region = os.environ.get("REEF_REGION")
     app.add_middleware(GZipMiddleware, minimum_size=1024)
 
     @app.middleware("http")
