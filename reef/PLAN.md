@@ -27,7 +27,7 @@ Cause: every query, and every patch/delete/conditional write, scans and JSON-dec
 | P1 | Blowfish built and smoke-tested natively (auth, write, ANN, BM25, restart) | hybrid, S3, SDK suite and performance comparison still open |
 | R | Code review | 5 of 6 reviewers finished; the `tests` reviewer and 3 verifiers never ran |
 | S3 | Attribute index for selective filters | [Implemented and measured](benchmarks/results/s3-10k-384.md). Tenant recall@10 reached 1.00 on the 10k sample. |
-| S4 | Persistent inverted index for BM25 | Draft on reef-checkpoint-6df9698 at 99c566c. Verification and dedicated regression tests outstanding. |
+| S4 | Persistent inverted index for BM25 | [Implemented and measured](benchmarks/results/s4-10k-384.md). Includes selective filtering, composite BM25 and transactional maintenance. |
 
 The training lock and initial migration changes are in 494fde0. The v1 tests use replayed payloads. Validate against an actual 0.1.x client when available. Further verification should cover sharded memory under fallback, query-time provider latency under WAL readers and performance at larger sizes.
 
@@ -117,10 +117,8 @@ Range/attribute-order queries and aggregates without a selective Eq filter still
 No object storage, replication or multi-node. Tokenizer parity: turbopuffer publishes its analyzer as the
 `alyze` crate (github.com/turbopuffer/alyze), a better reference than the current approximations.
 
-## Resume after the S4 checkpoint
+## Resume after S4
 
-The reviewed feature branch is at 48d1fb5. The checkpoint adds format 3 BM25 postings, text lengths and totals. Before promotion run scripts/verify.sh with extended simulation and wire settings. Add parity tests for filtered ranking with global statistics, pagination, composite scoring, tokenizer changes, deletes, copies, rollback and old-format backfill. Measure ingestion time and database growth before enabling this in production. The first 10k run was still ingesting when work paused. Reproduce the baseline on 48d1fb5 and compare with the checkpoint using the same options.
+The initial text index at `da3217d` incurred a namespace scan on each document replacement. The fix at `1da22d1` selects the two existing key indexes directly. The [comparison](benchmarks/results/s4-10k-384.md) includes the original scan implementation, the first postings implementation and the fix. The [verification guide](VERIFICATION.md) covers correctness and the SQLite instruction-count regression.
 
-```sh
-OPENBLAS_NUM_THREADS=1 python -m benchmarks.run --docs 10000 --dims 384 --queries 6 --seed 0 --only bm25,bm25_filter,hybrid --out results.json
-```
+Next measure 100k and larger collections on a host with enough space for the database, WAL and recovery copies. Check selective and broad filters, ingest throughput and concurrent writer wait time. Investigate sharded fallback memory, long read transactions around external models, and index backfill duration. Compare against Blowfish on the same corpus. The earlier review reports are historical and require reproduction on the current revision.

@@ -102,6 +102,14 @@ Reef stores a lookup table for filterable string, signed and unsigned integer, U
 
 The planner limits candidate sets to 1,024 keys and roughly one quarter of the namespace. Broad or unsupported filters keep the existing search path. Computed attributes and BM25 retain access to corpus statistics. [See the measured comparison](benchmarks/results/s3-10k-384.md). Index format changes require a startup backfill. Take an online backup before the first restart.
 
+### Full-text index
+
+Reef stores term frequencies, document lengths and field totals transactionally for fields with `full_text_search`. Simple BM25 and combinations of BM25 leaves using Sum, Max and nonnegative Product weights can read postings directly. A selective attribute filter can reduce the documents fetched while scores still use term frequencies and average lengths across the whole namespace. Reef applies the complete filter before taking the requested page.
+
+Prefix search, computed attributes such as highlights, per-group limits, unsupported ranking expressions and requests beyond the posting budget fall back to the scan implementation. Pinned namespaces query decoded snapshots. Encrypted namespaces keep document contents out of the index tables. The current text index stores no token positions, so phrase matching still uses the analyzer.
+
+See the [10k query and ingestion measurements](benchmarks/results/s4-10k-384.md) for the read and write tradeoff. Index format 3 adds text tables. The first restart after an upgrade rebuilds older derived indexes from document payloads before serving requests. Back up the database, retain any external keys and allow space for the larger database and its write-ahead log. For a rollback, restore a pre-upgrade backup into a separate volume. Avoid sharing a database between different writer versions.
+
 ### Index operation
 
 Unpinned, unencrypted namespaces can use the persistent vector index. Set `REEF_ANN_PROBES=all` for exhaustive probes or use kNN when exact distance ranking is required. `REEF_INDEX=0` selects scans and writes in that mode can remove derived indexes. Startup rebuilds missing or outdated indexes when indexing is enabled. Allow time and disk space for backfill before sending traffic.
@@ -112,7 +120,7 @@ Use `python -m reef.index check --db PATH` on an existing database. To regenerat
 
 * SQLite serializes writers. Reads use a committed snapshot, including requests allowing eventual consistency. Multi-query runs against one snapshot. Branches copy document references in linear time and share immutable payloads until writes diverge.
 * Pinning keeps decoded rows in memory after the first query. Each pinned namespace has a pool of 1–8 local read workers sharing that snapshot. Writes invalidate it. These workers share the host's CPU and memory. Run one server process per database.
-* Filters and text tokenization run locally. Unicode segmentation, dictionaries, stemming, glob rules, highlights, numeric precision, limits and validation errors can differ from the hosted service. BM25 recomputes corpus statistics. Use your own workload to check rankings and latency.
+* Filters and text tokenization run locally. Unicode segmentation, dictionaries, stemming, glob rules, highlights, numeric precision, limits and validation errors can differ from the hosted service. BM25 scan fallbacks recompute corpus statistics. Use your own workload to check rankings and latency.
 * Billing fields are local byte estimates. The default encryption metadata describes the API mode only. Cloud KMS, per-tenant identity management, managed model hosting, distributed indexing, cross-region replication and automatic backup scheduling remain outside the local engine. Read-only mode blocks document and schema writes. An administrator with the key can still delete a namespace.
 * Use a local filesystem with SQLite locking support. Size RAM for concurrent scans, decoded JSON, temporary vector matrices and any pinned namespaces. Monitor free space on the volume. The HTTP API is designed for trusted clients.
 
