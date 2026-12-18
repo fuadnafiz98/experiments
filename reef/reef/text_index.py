@@ -88,10 +88,13 @@ def update(store, db, name, old_schema, schema, deleted, changed):
         for key in (*deleted, *changed):
             args = (name, str(key))
             for field, length in db.execute(
-                "DELETE FROM text_lengths WHERE name=? AND key=? RETURNING field,len", args
+                """DELETE FROM text_lengths INDEXED BY text_lengths_keys
+                WHERE name=? AND key=? RETURNING field,len""",
+                args,
             ):
                 totals[field] -= length
-            db.execute("DELETE FROM postings WHERE name=? AND key=?", args)
+            # SQLite otherwise sometimes scans all postings in a namespace for each key.
+            db.execute("DELETE FROM postings INDEXED BY postings_keys WHERE name=? AND key=?", args)
         if totals:
             _totals(db, name, totals)
     insert(db, name, indexed, changed.values())
