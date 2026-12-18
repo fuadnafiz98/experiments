@@ -1,17 +1,19 @@
 # Reef compatibility matrix
 
-This file measures how much of the public turbopuffer HTTP API Reef covers. It replaces estimated completion percentages. Each row names a feature from the reference, the Reef code that handles it, the test or recorded fixture that exercises it, and a status. Where no test was found, the evidence column says `none`. Every `missing` and `partial` row was checked against a running app, not inferred from reading code.
+This file measures how much of the public turbopuffer HTTP API Reef covers. It replaces estimated completion percentages. Each row names a feature from the reference, the Reef code that handles it, the test or recorded fixture that exercises it, and a status. Where no test was found, the evidence column says `none`. The original probes describe a historical build. Updated entries cite current regression tests.
 
-Scope: Reef code at commit `24d8221` (`reef/reef/*.py`, `reef/tests/*.py`). The persistent vector index (`reef/index.py`, `tests/test_index.py`) landed afterwards and is not itemized here; it changes how ANN/kNN queries are executed, not the API surface. turbopuffer.com could not be reached, so the reference is `docs/research/turbopuffer-api.md` in the pinned Blowfish checkout (`937ca88`). Its section numbers appear as §N. That document was researched on 2026-11-14 from the docs, the OpenAPI spec and Python SDK v3.1.0.
+See [the Python reference review](docs/PYTHON-CONTRACT.md) for updated sources and migration criteria. Counts track coverage of the original catalog. The catalog does not enumerate every feature added since the audit.
+
+Original scope at commit `24d8221` (`reef/reef/*.py`, `reef/tests/*.py`). The persistent vector index (`reef/index.py`, `tests/test_index.py`) landed afterwards and is not itemized here; it changes how ANN/kNN queries are executed, not the API surface. turbopuffer.com could not be reached, so the reference is `docs/research/turbopuffer-api.md` in the pinned Blowfish checkout (`937ca88`). Its section numbers appear as §N. That document was researched on 2026-11-14 from the docs, the OpenAPI spec and Python SDK v3.1.0.
 
 ## Summary
 
 | Status | Rows | Meaning |
 | --- | --- | --- |
-| verified | 224 | At least one passing test or recorded fixture exercises the feature |
-| implemented-untested | 17 | The code handles it and a probe confirmed the behavior, but no test was found |
+| verified | 242 | At least one passing test or recorded fixture exercises the feature |
+| implemented-untested | 0 | The code handles it and a probe confirmed the behavior, but no test was found |
 | partial | 14 | Works with a documented difference from the reference, confirmed by a probe |
-| missing | 8 | Not implemented, confirmed by a probe |
+| missing | 7 | Not implemented, confirmed by a probe |
 | **Total** | **263** | |
 
 "verified" means that a test or fixture exercises the feature and passes. It does not mean the behavior matches the hosted service in every detail. The fixture harness drops `performance`, `billing` and timestamps before comparing results. For error responses it compares only the status code and a keyword category of the error message. It also replaces every `approx_*` count with 0. See "Known differences" in each row.
@@ -22,7 +24,9 @@ Scope: Reef code at commit `24d8221` (`reef/reef/*.py`, `reef/tests/*.py`). The 
 * `python -m scripts.compat <blowfish checkout>` (Blowfish `937ca88`, Python SDK harness): **121/121 fixtures passed, plus models 7/7 (run twice) and sdk-retry 4/4**. **The 121-fixture suite runs with `REEF_LEGACY_I8=1`.** In that mode, base64 vector output for `i8` columns uses the older raw signed-byte convention. In the default mode Reef returns little-endian f32 base64 for every vector type, as §3 requires. The unit tests cover the default mode, and the 121 fixtures do not. Do not describe the result as "121 default-mode matches".
 * Probes: `TestClient(create_app(tmp_db, key))` one-off scripts that were not kept in the repository. Quoted probe output appears in the "Known differences" column as `probe: <status> <message>`.
 
-### Missing or partial features most likely to affect a client application
+### Historical findings from 24d8221
+
+Use the tables below for updated results. The list records the original discrepancies.
 
 1. **`Dist` over a `datetime` attribute fails when any candidate lacks the value.** `["Decay", ["Dist", ["Attribute","when"], "2026-01-01T06:00:00Z"], {"midpoint":"6h"}]` returns `400 expected finite number` if any row has no `when`. It works once the query adds `["when","NotEq",null]` as a filter. A numeric `Dist` treats a missing value as distance 0, which gives that row the highest `Decay` score (§5.2).
 2. **`["Attribute", x]` on a signed type is accepted without a wrapper.** The reference rejects it unless it is wrapped in `Max` or `Saturate`. Reef accepts it and returns rows with negative scores, for example `$dist: -2.0` (§5.2).
@@ -80,7 +84,7 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 | Dense vectors as base64 little-endian f32 on write | §0.1.4, §3 | schema.py:_vector_values/_decode | f:m7_i8 (base64 write); every SDK fixture write (the SDK base64-encodes float vectors) | verified | |
 | `upsert_columns.vector` as one concatenated base64 string | §3 (spec `Columns.vector`) | none | none | missing | Unverified in the reference itself. probe: `400 all upsert_columns arrays must have the same length`. |
 | Gzip request bodies (`Content-Encoding: gzip`) | §0.1.5, §1 | api.py:parse_body | f:raw_gzip; t:test_api.py::test_auth_compression_and_validation | verified | Decompressed size capped at 512 MB for writes and 64 MiB otherwise. |
-| Gzip responses (`Accept-Encoding: gzip`) | §0.1.5, §1 | api.py:create_app (GZipMiddleware, minimum 1024 bytes) | none | implemented-untested | probe: a 200-row query returned `content-encoding: gzip`. |
+| Gzip responses (`Accept-Encoding: gzip`) | §0.1.5, §1 | api.py:create_app (GZipMiddleware, minimum 1024 bytes) | t:test_compat_coverage.py::test_large_query_response_is_gzip_compressed_when_accepted | verified | probe: a 200-row query returned `content-encoding: gzip`. |
 | Retry headers on 429 (`retry-after-ms`, `Retry-After`, `x-should-retry`) | §0.1.6 | api.py:backpressure | sdk-retry 4/4 (compat/src/compat/sdk_retry.py) | verified | |
 | SDK telemetry and `X-Stainless-*` headers ignored | §0.1.7 | not read | every SDK fixture | verified | |
 
@@ -98,7 +102,7 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 | Invalid JSON returns 400 | §1 | api.py:parse_body | f:raw_invalid_json | verified | |
 | 409 while an index is building | §1, §3 | none | none | missing | Reef has no asynchronous index build. probe: enabling `regex` on an existing attribute followed by a `Regex` query returned 200 immediately. |
 | 429 write backpressure | §1, §4.1, §12 | store.py:Store.window, Backpressure | sdk-retry 4/4; t:test_models.py::test_deterministic_write_window | partial | Triggered by a per-namespace bytes-per-second window (`REEF_WRITE_BYTES_PER_SECOND`, off by default), not by 2 GB of unindexed data. |
-| 429 after 16 concurrent queries per namespace | §1, §12 | none | none | missing | probe: 40 concurrent `group_by` queries on one namespace all returned 200. |
+| 429 when the namespace query budget is exhausted | [limits](https://turbopuffer.com/docs/limits.md) | admission.py:QueryGate | t:test_admission.py | verified | Per app, unpinned capacity 16. kNN costs two slots. Combined requests over budget return 400. |
 | 503 when storage is unavailable; 502 when a model provider fails | not in reference | api.py:unavailable, unavailable_model | t:test_write_path.py::test_http_embedding_errors | verified | |
 | Async operation document (`status`, `start_time`, `finish_time`, exactly one of `success`/`error`) | §1 | operations.py | f:async_copy, f:async_copy_failure (harness checks the shape) | verified | |
 | Async results retained 1 hour, then 404 | §1, §12 | api.py:poll, operations.py:cleanup | t:test_operation_fixes.py::test_poll_expires_old_results | verified | |
@@ -140,13 +144,13 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 | Tokenizers `smartcn`, `kuromoji`, `nori` | §3 | cjk.py:dictionary_tokens | t:test_schema_limits.py::test_pre_tokenized_array_metadata_requires_case_sensitive_array (configuration only) | partial | Local dictionaries approximate the hosted analyzers (README). No test compares segmentation output. |
 | Tokenizer `pre_tokenized_array` | §3 | text.py | t:test_ranking.py::test_pre_tokenized_and_ascii_folding; t:test_filter_properties.py::test_phrase_filter_supports_consecutive_custom_tokens | verified | |
 | `case_sensitive` | §3 | text.py | t:test_schema_limits.py::test_pre_tokenized_array_metadata_requires_case_sensitive_array; t:test_filters.py::test_fuzzy | verified | |
-| `language` (18 languages) | §3 | text.py:_stemmer (snowballstemmer) | t:test_schema_limits.py::test_pre_tokenized_array_metadata_requires_case_sensitive_array (configuration only) | implemented-untested | probe: all 18 languages accepted with `stemming: true`. No test checks language-specific analysis. |
-| `stemming` | §3 | text.py | none (test_oracle.py runs with `stemming: False`) | implemented-untested | probe: with english stemming, BM25 `run fox` matched `Running foxes` (`$dist 1.22`). |
-| `remove_stopwords`, rejected for unsupported languages | §3 | text.py (stopwordsiso) | t:test_schema_limits.py::test_invalid_tokenizer_options_are_rejected_on_write (rejection only) | implemented-untested | probe: greek with stopwords returns `400 Stopword removal is unavailable for greek`. Removal itself is untested. The list comes from `stopwordsiso`, not the snowball english list the reference cites. |
+| `language` (18 languages) | §3 | text.py:_stemmer (snowballstemmer) | t:test_compat_coverage.py::test_language_specific_stemming_and_switch | verified | English and French stemming tested directly. No claim of identical analyzer output across all languages. |
+| `stemming` | §3 | text.py | t:test_compat_coverage.py::test_language_specific_stemming_and_switch | verified | probe: with english stemming, BM25 `run fox` matched `Running foxes` (`$dist 1.22`). |
+| `remove_stopwords`, rejected for unsupported languages | §3 | text.py (stopwordsiso) | t:test_compat_coverage.py::test_stopword_configuration_changes_matching | verified | English matching with removal on and off. Unsupported Greek configuration covered by test_schema_limits.py. |
 | `ascii_folding` | §3 | text.py | t:test_ranking.py::test_pre_tokenized_and_ascii_folding | verified | |
 | `max_token_length` (1..254) | §3 | schema.py:_full_text | t:test_schema_properties.py::test_typed_rows_roundtrip_through_json_and_metadata | verified | |
 | `k1`, `b` | §3 | schema.py:_full_text, ranking.py:_bm25 | t:test_schema.py::test_schema_updates_keep_type_and_filterability; t:test_oracle.py | verified | |
-| `k3` | §3 | schema.py:_full_text, ranking.py:_bm25 | none | implemented-untested | Shown in metadata (`"k3": 8.0`). No test changes it. |
+| `k3` | §3 | schema.py:_full_text, ranking.py:_bm25 | t:test_compat_coverage.py::test_bm25_repeated_term_weight_uses_configured_k3 | verified | Two coefficients checked against the independent BM25 oracle. |
 | `ann: true` / `{"distance_metric"}` | §3 | schema.py:_canonical_ann | f:m7_schema; t:test_review_fixes.py::test_dict_ann_accepts_true_later | verified | |
 | `ann.late_interaction` | §3 | schema.py | f:m7_multivector | verified | |
 | `sparse_knn: {"distance_metric":"dot_product"}` | §3 | schema.py | f:m7_sparse, f:m7_schema | verified | |
@@ -166,7 +170,7 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 | `upsert_columns` (null for a missing value) | §4.1 | writes.py:_documents | f:write_upsert_columns; t:test_writes.py::test_column_upsert_and_patch | verified | |
 | `patch_rows` (missing IDs ignored) | §4.1 | writes.py:apply | f:write_patch_rows | verified | |
 | `patch_columns` | §4.1 | writes.py:apply | f:write_patch_columns | verified | |
-| Vectors cannot be patched | §4.1 | writes.py:_validate_patch | f:m7_sparse (sparse patch allowed); none for dense | implemented-untested | probe: `400 cannot patch vector attribute 'vector'`. |
+| Vectors cannot be patched | §4.1 | writes.py:_validate_patch | t:test_compat_coverage.py::test_dense_vector_patch_is_rejected_without_committing | verified | probe: `400 cannot patch vector attribute 'vector'`. |
 | `deletes` | §4.1 | writes.py:apply | f:write_deletes | verified | |
 | `upsert_condition` with `$ref_new` | §4.1 | writes.py:condition_allows | f:write_upsert_condition; t:test_api.py::test_concurrent_conditional_writes | verified | |
 | `patch_condition` | §4.1 | writes.py | f:write_patch_condition | verified | |
@@ -206,7 +210,7 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 | Branch survives deletion of its parent | §4.3, §9 | store.py | f:m7_branch | verified | |
 | Branch into a non-empty namespace fails | §4.3 | store.py:Store.copy | f:m7_branch (`nonempty_status`) | verified | |
 | Metadata `branching: {"parent", "depth"}` | §7.1 | api.py:metadata | f:m7_branch | verified | |
-| Branch does not inherit pinning | §4.1 | store.py | none | implemented-untested | probe: a branch of a pinned namespace has no `pinning` field in its metadata. |
+| Branch does not inherit pinning | §4.1 | store.py | t:test_compat_coverage.py::test_branch_of_pinned_namespace_starts_unpinned | verified | probe: a branch of a pinned namespace has no `pinning` field in its metadata. |
 | `pinning: {"replicas": n}` / `true` / `false` / `null` | §7.2 | readers.py:configure | f:metadata_pinning; t:test_api.py::test_pin_and_schema_changes | partial | A local in-memory snapshot with 1–8 reader workers. probe: metadata returns only `{"replicas": 2}`, without the `status` sub-object (`ready_replicas`, `utilization`). |
 
 ## 8. Query request fields (§5.1)
@@ -217,15 +221,15 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 | `top_k` / `limit` (int or `{"total"}`), max 10,000 | §5.1, §12 | query.py:_parse_limit | f:error_limit; t:test_query.py::test_invalid_queries | verified | |
 | `limit.per` diversification | §5.1 | query.py:_page | f:limit_per; t:test_query.py::test_projection_and_diversification | verified | |
 | `offset` | §5.1, §5.7 | query.py:_page | f:offset | verified | |
-| `limit + offset` < 10,000 | §5.1, §12 | query.py:_parse_limit | none | implemented-untested | probe: `top_k: 9999, offset: 1` was accepted with 200. Whether the boundary is exclusive was not checked against the hosted service. |
+| `limit + offset` < 10,000 | §5.1, §12 | query.py:_parse_limit | t:test_compat_coverage.py::test_query_limit_offset_current_inclusive_boundary | partial | Positive offsets at the upper boundary differ from the current public query docs. |
 | `filters` | §5.1, §6 | filters.py:compile_filter | f:filter_* | verified | |
 | `include_attributes` as a list, `true` or `false`; default `id` only | §5.1, §14 | query.py:_project_attributes | f:include, every `include_attributes: True` fixture | verified | probe: an unknown name returns `400 Unknown attribute 'nope'`. |
 | `exclude_attributes` (mutually exclusive with include) | §5.1 | query.py:_project_attributes | f:exclude | verified | |
 | `compute_attributes` (max 256) | §5.1, §5.4 | query.py:_computed_attributes | f:m7_highlight; models_embed_write_and_query (`VectorDist`) | verified | probe: 257 fields returns 400. |
 | `aggregate_by` (max 8) | §5.1, §5.3 | query.py:_aggregate_spec | f:aggregate_*; t:test_query.py::test_invalid_queries | verified | |
-| `group_by` (max 10k groups) | §5.1, §5.3 | query.py:_group_aggregates | f:aggregate_group; t:test_limits.py::test_group_by_total_memberships_bounded | partial | probe: `group_by` without `limit` is accepted and returns at most 10,000 groups; the reference requires `limit.total`. |
+| `group_by` (max 10k groups returned) | §5.1, §5.3 | query.py:_group_aggregates | f:aggregate_group, t:test_compat_coverage.py::test_aggregation_offset_requires_group_by_and_pages_groups | verified | Current public aggregation examples permit omitted limits. |
 | `rerank_by` model on a single query | §5.1 | models.py:_rerank_options | models_rerank_single | verified | Local lexical or operator-configured models only. |
-| `distance_metric` on a query (legacy) | §5.1 | ranking.py:rank | none | implemented-untested | probe: `euclidean_squared` on a cosine namespace returned `$dist 2.0`, so it overrides the namespace metric. |
+| `distance_metric` on a query (legacy) | §5.1 | ranking.py:rank | t:test_compat_coverage.py::test_legacy_query_distance_metric_override | verified | probe: `euclidean_squared` on a cosine namespace returned `$dist 2.0`, so it overrides the namespace metric. |
 | `vector_encoding` `float` / `base64` | §5.1 | query.py:_wire_value | f:base64; t:test_query.py::test_grouped_vector_encoding | verified | Under `REEF_LEGACY_I8=1`, i8 output is raw signed bytes. |
 | `consistency.level: strong` | §5.1 | query.py:query | f:strong | verified | |
 | `consistency.level: eventual` with `max_staleness_seconds` | §5.1, §12 | query.py:query | f:eventual; t:test_query.py::test_invalid_queries | partial | Reads the same committed snapshot as strong. probe: `max_staleness_seconds: 0` is accepted; the reference range is 1..3600. |
@@ -271,7 +275,7 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 | --- | --- | --- | --- | --- | --- |
 | `Eq` (and `Eq null` = missing) | §6.2 | filters.py:_prepare | f:filter_eq, f:filter_null | verified | |
 | `NotEq` (and `NotEq null` = present) | §6.2 | filters.py | f:filter_noteq, f:filter_not_null | verified | |
-| `Eq` on an array value | §6.2 | filters.py:_equal | none | implemented-untested | probe: `["tags","Eq",["a"]]` matched only the row whose array is exactly `["a"]`; `Eq []` matched the empty array. |
+| `Eq` on an array value | §6.2 | filters.py:_equal | t:test_compat_coverage.py::test_array_equality_preserves_order_multiplicity_and_empty_arrays | verified | probe: `["tags","Eq",["a"]]` matched only the row whose array is exactly `["a"]`; `Eq []` matched the empty array. |
 | `In`, `NotIn` | §6.2 | filters.py | f:filter_in, f:filter_notin | verified | |
 | `Contains`, `NotContains` | §6.2 | filters.py | f:filter_contains, f:filter_notcontains | verified | |
 | `ContainsAny`, `NotContainsAny` | §6.2 | filters.py | f:filter_containsany, f:filter_notcontainsany | verified | |
@@ -301,9 +305,9 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 | Deprecated `["Count", attr]` | §5.3, §13 | none | none | missing | probe: `400 Invalid aggregate expression`. |
 | `group_by` attribute list | §5.3 | query.py:_group_aggregates | f:aggregate_group | verified | |
 | `group_by` with `ForEachUnique` | §5.3 | query.py:_group_fields | f:aggregate_foreachunique; t:test_query.py::test_group_array_deduplicates | verified | |
-| `offset` with aggregations | §5.1 | query.py | none | implemented-untested | probe: without `group_by` returns `400 Aggregation offset requires group_by`. With `group_by` it is accepted, but the reference says offset is "not for aggregations". |
+| `offset` with aggregations | §5.1 | query.py | t:test_compat_coverage.py::test_aggregation_offset_requires_group_by_and_pages_groups | verified | Grouped pagination is supported and ungrouped offset is rejected per current query docs. |
 | `["attr","VectorDist", vector]` computed attribute | §5.4 | query.py:_computed_attributes | models_embed_write_and_query (with `Embed`) | verified | probe: plain-vector form returns 200. |
-| Rank expression as a computed attribute (for example BM25) | §5.4 | query.py:_computed_attributes | none | implemented-untested | probe: `{"b":["t","BM25","fox"]}` returned `0.693...`. |
+| Rank expression as a computed attribute (for example BM25) | §5.4 | query.py:_computed_attributes | t:test_compat_coverage.py::test_computed_bm25_scoring_uses_global_corpus | verified | probe: `{"b":["t","BM25","fox"]}` returned `0.693...`. |
 | `Highlight`: `fragment_by` word / sentence / paragraph / none | §5.4 | highlight.py | f:m7_highlight | verified | |
 | `Highlight`: `include_offsets` utf-8 / utf-16 / codepoints | §5.4 | highlight.py | f:m7_highlight; t:test_query.py::test_highlight_utf16 | verified | |
 | `Highlight`: `fragment_limit` (max 1024) | §5.4, §12 | highlight.py | f:m7_highlight | verified | probe: 1025 returns 400. |
@@ -348,7 +352,7 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 | v1 metadata field names | §7.1 | api.py:metadata (`v1=True`) | t:test_api.py::test_legacy_and_pagination | partial | `/v1/.../metadata` uses `approx_num_rows`, `approx_size_bytes` and `{"sse": false}`, which the reference calls stale names. SDKs call `/v2` and are not affected. |
 | Listing in lexicographic order | §8 | api.py:namespaces | f:list_pagination | verified | |
 | Recall `num`, `top_k`, `filters` | §11 | recall.py:evaluate | f:debug_recall; t:test_contract.py::test_recall_detects_lost_candidate | verified | |
-| Recall `rank_by` | §11 | recall.py:evaluate | none | implemented-untested | probe: `rank_by: ["vector","ANN",[1,0]]` with `num: 1` returned 200 with `avg_recall: 1.0`. |
+| Recall `rank_by` | §11 | recall.py:evaluate | t:test_compat_coverage.py::test_recall_rank_by_uses_named_vector_and_explicit_sample | verified | probe: `rank_by: ["vector","ANN",[1,0]]` with `num: 1` returned 200 with `avg_recall: 1.0`. |
 | Recall `include_ground_truth` | §11 | recall.py:evaluate | t:test_contract.py::test_async_recall_and_polling | verified | |
 
 ## 15. Limits (§12)
@@ -357,8 +361,8 @@ Limits already listed in earlier tables (top_k, multi-query count, compute attri
 
 | Feature | Reference section | Implemented in | Evidence | Status | Known differences |
 | --- | --- | --- | --- | --- | --- |
-| Max 8 vector columns | §3, §12 | schema.py:merge_schema | none | implemented-untested | probe: 9 columns returns `400 A namespace can have at most 8 vector attributes`. |
-| Max 4 embedded attributes | §12 | schema.py | none | implemented-untested | probe: 5 returns `400 A namespace can have at most 4 embedded attributes`. |
+| Max 8 vector columns | §3, §12 | schema.py:merge_schema | t:test_compat_coverage.py::test_namespace_supports_eight_vector_columns | verified | probe: 9 columns returns `400 A namespace can have at most 8 vector attributes`. |
+| Max 4 embedded attributes | §12 | schema.py | t:test_compat_coverage.py::test_namespace_supports_four_embedding_sources | verified | probe: 5 returns `400 A namespace can have at most 4 embedded attributes`. |
 | Dense dims max 10,752 | §12 | schema.py | t:test_schema_properties.py::test_typed_rows_roundtrip_through_json_and_metadata | verified | |
 | Sparse dims max 4,096 per vector | §12 | schema.py | t:test_schema_properties.py::test_malformed_schema_raises_value_error_without_changing_original | verified | |
 | Max 256 auto-embedded rows per write | §12 | models.py:auto_embed | models_embed_write_limit | verified | Configurable through `REEF_EMBED_MAX_BATCH_SIZE`. |
@@ -366,7 +370,7 @@ Limits already listed in earlier tables (top_k, multi-query count, compute attri
 | Attribute value max 8 MiB; filterable value max 4 KiB | §12 | schema.py:_scalar | t:test_schema_limits.py::test_filterable_arrays_apply_element_and_total_byte_limits | verified | |
 | Document max 64 MiB | §12 | schema.py:validate_row | t:test_schema_limits.py::test_document_limit_does_not_commit_inferred_attributes | verified | |
 | Attribute name max 128 bytes, no leading `$` | §3, §12 | schema.py:_attribute_name | t:test_schema_properties.py::test_malformed_schema_raises_value_error_without_changing_original | verified | |
-| Max 1,024 attribute names | §3, §12 | schema.py:merge_schema, validate_row | none | implemented-untested | probe: a row with 1,025 attributes returns `400 A document can have at most 1024 attributes`. |
+| Max 1,024 attribute names | §3, §12 | schema.py:merge_schema, validate_row | t:test_compat_coverage.py::test_namespace_and_row_support_1024_attribute_names | verified | probe: a row with 1,025 attributes returns `400 A document can have at most 1024 attributes`. |
 | Namespace name `[A-Za-z0-9-_.]{1,128}` | §4, §12 | store.py:check_name | t:test_api.py::test_reader_key_cannot_mutate_including_reserved_names | verified | |
 | Max aggregation groups 10k | §12 | query.py | t:test_limits.py::test_group_by_total_memberships_bounded | verified | Excess groups are truncated to 10,000 without an error (probe). |
 
@@ -394,7 +398,7 @@ Limits already listed in earlier tables (top_k, multi-query count, compute attri
 | `POST /v1/namespaces/{ns}/query` (nested `attributes`, `dist`) | §13 | legacy.py:search | f:legacy_query | verified | |
 | `GET /v1/namespaces/{ns}` export with a cursor | §13 | legacy.py:export | f:legacy_export | verified | |
 | `HEAD /v1/namespaces/{ns}` metadata headers | §13 | legacy.py:head | f:legacy_head | verified | |
-| `DELETE /v1/namespaces/{ns}` | §13 | api.py:delete | none | implemented-untested | probe: returns `{"status":"OK"}`; the legacy response was `"ok"`. |
+| `DELETE /v1/namespaces/{ns}` | §13 | api.py:delete | t:test_compat_coverage.py::test_legacy_delete_returns_lowercase_status_and_removes_namespace | verified | v1 returns lowercase ok. |
 | `DELETE /v1/namespaces/{ns}/index` | §13 | none | none | missing | probe: `404 {"detail":"Not Found"}`. |
 
 ## Not checked
