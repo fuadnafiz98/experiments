@@ -3,7 +3,7 @@
 import json
 from functools import cached_property
 
-from . import attributes, index
+from . import attributes, index, text_index
 from .layout import Codec, read_layout
 
 
@@ -75,6 +75,17 @@ class IndexedSource:
                 if keys is not None:
                     rows = list(self.fetch(sorted(keys)).values())
                     return rows, rows
+            if (
+                selected := text_index.select(
+                    self,
+                    part,
+                    schema,
+                    metric,
+                    index.settings.posting_budget,
+                    index.settings.attribute_cap,
+                )
+            ) is not None:
+                return selected
             try:
                 rows = index.select(self, part, schema, metric)
                 return rows, rows

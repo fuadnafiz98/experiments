@@ -17,12 +17,12 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import attributes
+from . import attributes, text_index
 from .layout import read_layout
 from .ranking import dense_distances, dense_query
 from .schema import type_of
 
-FORMAT = 2
+FORMAT = 3
 logger = logging.getLogger(__name__)
 _training_lock = Lock()
 _training = set()
@@ -37,8 +37,10 @@ settings = SimpleNamespace(
     min_probes=32,
     filter_budget=20_000,
     attribute_cap=1024,
+    posting_budget=20_000,
 )
-DDL = """
+DDL = (
+    """
 CREATE TABLE IF NOT EXISTS index_meta(
     name TEXT PRIMARY KEY REFERENCES namespaces ON DELETE CASCADE,
     version INTEGER NOT NULL, docs INTEGER NOT NULL, signature TEXT NOT NULL,
@@ -74,6 +76,8 @@ CREATE TRIGGER IF NOT EXISTS index_delete AFTER DELETE ON docs BEGIN
     UPDATE index_meta SET changes=changes+1 WHERE name=old.name;
 END;
 """
+    + text_index.DDL
+)
 TABLES = {
     "index_meta": "version,docs,signature,identity",
     "vectors": "col,key,vec",
@@ -81,6 +85,7 @@ TABLES = {
     "centroids": "col,gen,k,trained,data",
     "ivf_state": "col,count",
     "attrs": "field,value,key",
+    **text_index.TABLES,
 }
 DENSE = re.compile(r"(\[\])?\[(\d+)\](?:f16|f32|i8)")
 JOINED = """SELECT ivf.key, vec FROM ivf JOIN vectors USING(name, col, key)
@@ -117,6 +122,7 @@ def signature(schema, metric):
         {
             "vectors": columns(schema, metric),
             "attrs": attributes.fields(schema),
+            "text": text_index.fields(schema),
         },
         sort_keys=True,
         separators=(",", ":"),
@@ -440,6 +446,7 @@ def update(store, db, name, codec, before, schema, metric, deleted, changed, rem
     )
     gone = [str(key) for key in deleted]
     _update_attributes(store, db, name, before, schema, gone, changed)
+    text_index.update(store, db, name, before[0] if before else {}, schema, deleted, changed)
     for col, (_, dims, effective) in columns(schema, metric).items():
         _apply(db, name, col, dims, effective, gone, changed)
         newest = _newest(db, name, col)
@@ -492,10 +499,12 @@ def rebuild(store, db, name):
     )
     found = columns(info["schema"], info["metric"])
     indexed = attributes.fields(info["schema"])
+    text_fields = text_index.fields(info["schema"])
     docs = 0
     for rows in batched(store.documents(db, name), 1000):
         docs += len(rows)
         attributes.insert(db, name, indexed, rows)
+        text_index.insert(db, name, text_fields, rows)
         for col, (_, dims, effective) in found.items():
             _apply(db, name, col, dims, effective, [], {row["id"]: row for row in rows})
     db.execute("UPDATE index_meta SET docs=? WHERE name=?", (docs, name))
@@ -719,10 +728,18 @@ def verify(store, db, name):
     expected = {}
     expected_attrs = set()
     indexed = attributes.fields(info["schema"])
+    text_fields = text_index.fields(info["schema"])
+    expected_postings = set()
+    expected_lengths = set()
+    expected_totals = Counter()
     docs = 0
     for row in store.documents(db, name):
         docs += 1
         expected_attrs.update(attributes.entries(row, indexed))
+        for field, key, words, length in text_index.entries(row, text_fields):
+            expected_postings.update((field, term, key, tf, length) for term, tf in words.items())
+            expected_lengths.add((field, key, length))
+            expected_totals[field] += length
         for col in found:
             if row.get(col) is not None:
                 expected[col, str(row["id"])] = _blob(row[col])
@@ -746,6 +763,17 @@ def verify(store, db, name):
     }
     report("attribute postings missing", expected_attrs - actual_attrs)
     report("unexpected attribute postings", actual_attrs - expected_attrs)
+    for table, expected_rows in (
+        ("postings", expected_postings),
+        ("text_lengths", expected_lengths),
+        ("text_totals", set(expected_totals.items())),
+    ):
+        actual_rows = {
+            tuple(row)
+            for row in db.execute(f"SELECT {TABLES[table]} FROM {table} WHERE name=?", (name,))
+        }
+        report(f"{table} entries missing", expected_rows - actual_rows)
+        report(f"unexpected {table} entries", actual_rows - expected_rows)
     stray = set()
     for table in ("vectors", "ivf", "centroids", "ivf_state"):
         stray.update(row[0] for row in db.execute(f"SELECT col FROM {table} WHERE name=?", (name,)))

@@ -4,6 +4,7 @@ import base64
 import math
 import re
 from collections import Counter
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 import numpy as np
@@ -28,7 +29,7 @@ def _schema_config(schema, field):
     return config if isinstance(config, dict) else {"type": config}
 
 
-def _bm25(rows, corpus, field, query, schema, options=None):
+def _bm25_query(field, query, schema, options=None):
     config = _schema_config(schema, field).get("full_text_search")
     if config is None or config is False:
         raise ValueError(f"{field} must have full_text_search enabled")
@@ -48,12 +49,38 @@ def _bm25(rows, corpus, field, query, schema, options=None):
     k3 = _number(opts.get("k3", 8.0))
     if k1 <= 0 or k3 <= 0 or not 0 <= b <= 1:
         raise ValueError("invalid BM25 parameters")
-    documents = {row["id"]: Counter(tokenize(row.get(field), config)) for row in corpus}
-    population = len(documents)
+    return config, query_terms, prefix, k1, b, k3
+
+
+@dataclass
+class BM25Field:
+    total: int
+    frequencies: Counter
+    documents: dict
+    lengths: dict
+
+
+@dataclass
+class BM25Corpus:
+    population: int
+    fields: dict[str, BM25Field]
+
+
+def _bm25(rows, corpus, field, query, schema, options=None):
+    config, query_terms, prefix, k1, b, k3 = _bm25_query(field, query, schema, options)
+    indexed = isinstance(corpus, BM25Corpus)
+    if indexed:
+        stats = corpus.fields[field]
+        population = corpus.population
+        documents, total, doc_freq = stats.documents, stats.total, stats.frequencies
+    else:
+        documents = {row["id"]: Counter(tokenize(row.get(field), config)) for row in corpus}
+        population = len(documents)
+        total = sum(words.total() for words in documents.values())
+        doc_freq = Counter(term for words in documents.values() for term in words if term in query_terms)
     if not population or (not query_terms and prefix is None):
         return [0.0] * len(rows)
-    doc_freq = Counter(term for words in documents.values() for term in words if term in query_terms)
-    mean_length = sum(words.total() for words in documents.values()) / population or 1.0
+    mean_length = total / population or 1.0
     term_weight = {
         term: math.log1p((population - doc_freq[term] + 0.5) / (doc_freq[term] + 0.5))
         * (qtf * (k3 + 1) / (qtf + k3))
@@ -61,10 +88,12 @@ def _bm25(rows, corpus, field, query, schema, options=None):
     }
     scores = []
     for row in rows:
-        words = documents.get(row["id"])
+        key = row["id"]
+        words = documents.get(key)
         if words is None:
-            words = Counter(tokenize(row.get(field), config))
-        normalizer = k1 * (1 - b + b * words.total() / mean_length)
+            words = Counter() if indexed else Counter(tokenize(row.get(field), config))
+        length = stats.lengths.get(key, 0) if indexed else words.total()
+        normalizer = k1 * (1 - b + b * length / mean_length)
         exact_score = sum(
             weight * words[term] * (k1 + 1) / (words[term] + normalizer)
             for term, weight in term_weight.items()

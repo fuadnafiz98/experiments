@@ -117,6 +117,10 @@ def candidates(source, part, schema, cap):
     expr = part.get("filters")
     if expr is None or "compute_attributes" in part or _uses_corpus(part.get("rank_by")):
         return None
+    return filter_keys(source, expr, schema, cap)
+
+
+def filter_keys(source, expr, schema, cap):
     compile_filter(expr, schema, allow_ref_new=False)
     if not candidate_safe(expr, schema):
         return None
