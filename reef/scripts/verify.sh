@@ -27,12 +27,15 @@ fi
 ruff check .
 ruff format --check .
 "$python" -m pytest -q
-"$python" -m scripts.check_refinement
+verify_work=$(mktemp -d)
+trap 'rm -rf -- "$verify_work"' EXIT
+"$python" -m scripts.check_refinement --export "$verify_work/contract-v1.jsonl"
+gzip -cd -- proofs/contract-v1.jsonl.gz | cmp - "$verify_work/contract-v1.jsonl"
 
 if [[ -z $reference ]]; then
     revision=$("$python" -c 'from scripts.compat import REVISION; print(REVISION)')
-    reference=$(mktemp -d)
-    trap 'rm -rf -- "$reference"' EXIT
+    reference=$verify_work/reference
+    mkdir -- "$reference"
     git -C "$reference" init -q
     git -C "$reference" fetch -q --depth=1 https://github.com/Endgame-Labs/blowfish.git "$revision"
     git -C "$reference" checkout -q --detach FETCH_HEAD
