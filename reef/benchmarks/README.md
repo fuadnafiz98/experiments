@@ -11,6 +11,18 @@ python -m benchmarks.report before.json after.json --out comparison.md
 
 Useful options: `--only ann,bm25` (ingest always runs first), `--counts knn=10,hybrid=10` (per-workload query counts), `--threads 4 --duration 10 --writer-batch 10` (concurrency), `--batch 1000` (ingest), `--keep` (keep the per-run directory under `--workdir`; otherwise it is deleted). With two result files the report adds a B/A ratio column.
 
+## Native Blowfish comparison
+
+Run the same workload suite against a locally built Blowfish binary by adding `--blowfish /absolute/path/to/blowfish`. The [indexed deployment notes](../indexed/README.md) identify the pinned reference revision.
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.run --docs 10000 --dims 384 --queries 50 \
+  --only ann,ann_filter_tenant,bm25,bm25_filter,hybrid,restart \
+  --blowfish /absolute/path/to/blowfish --out blowfish.json
+```
+
+Run the same command with the Blowfish option omitted and a different output path to get the Reef comparison. Each Blowfish run launches the binary on loopback with a generated admin key and a fresh `file://` store under the run directory. The report records the engine, executable SHA-256, and the total size of files in that store. The restart workload reopens that same store. The SQLite backup workload is omitted by default for Blowfish and is rejected if explicitly selected.
+
 ## Writer contention
 
 ```sh

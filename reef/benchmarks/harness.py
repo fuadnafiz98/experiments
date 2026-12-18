@@ -1,9 +1,11 @@
 """Server lifecycle, HTTP client and latency statistics shared by all workloads."""
 
+import hashlib
 import json
 import os
 import secrets
 import socket
+import stat
 import subprocess
 import sys
 import time
@@ -29,6 +31,10 @@ def dumps(body):
 class Server:
     """A Reef subprocess on a free loopback port with its own database and random key."""
 
+    cwd = ROOT
+    ready_path = "/healthz"
+    ready_status = "ok"
+
     def __init__(self, workdir, extra_env=None):
         self.workdir = Path(workdir)
         self.workdir.mkdir(parents=True, exist_ok=True)
@@ -42,15 +48,28 @@ class Server:
         self.process = None
         self.client = None
 
+    def command(self):
+        return [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "reef.api:create_app",
+            "--factory",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(self.port),
+            "--no-access-log",
+            "--log-level",
+            "warning",
+        ]
+
     def start(self, timeout=60):
-        """Spawn the server and return seconds until /healthz answers ok."""
+        """Spawn the server and return seconds until its readiness endpoint responds."""
         self.port = free_port()
         self.url = f"http://127.0.0.1:{self.port}"
-        command = [sys.executable, "-m", "uvicorn", "reef.api:create_app", "--factory"]
-        command += ["--host", "127.0.0.1", "--port", str(self.port), "--no-access-log"]
-        command += ["--log-level", "warning"]
         start = time.perf_counter()
-        self.process = subprocess.Popen(command, env=self.env, cwd=ROOT)
+        self.process = subprocess.Popen(self.command(), env=self.env, cwd=self.cwd)
         self.client = httpx.Client(
             base_url=self.url,
             headers={"Authorization": f"Bearer {self.key}"},
@@ -60,14 +79,15 @@ class Server:
         )
         while time.perf_counter() - start < timeout:
             if self.process.poll() is not None:
-                raise RuntimeError(f"Reef exited with status {self.process.returncode}")
+                raise RuntimeError(f"{type(self).__name__} exited with status {self.process.returncode}")
             try:
-                if self.client.get("/healthz", timeout=1).json() == {"status": "ok"}:
+                response = self.client.get(self.ready_path, timeout=1)
+                if response.status_code == 200 and response.json() == {"status": self.ready_status}:
                     return time.perf_counter() - start
-            except httpx.TransportError:
+            except (httpx.TransportError, ValueError):
                 pass
             time.sleep(0.01)
-        raise TimeoutError("Reef never became healthy")
+        raise TimeoutError(f"{type(self).__name__} never became healthy at {self.ready_path}")
 
     def stop(self):
         if self.client is not None:
@@ -113,6 +133,56 @@ class Server:
             for path in (self.db, Path(f"{self.db}-wal"), Path(f"{self.db}-shm"))
             if path.exists()
         )
+
+
+class BlowfishServer(Server):
+    """Run a local Blowfish binary with a fresh file-backed store."""
+
+    ready_path = "/"
+    ready_status = "🐡"
+
+    def __init__(self, workdir, binary):
+        self.workdir = Path(workdir).resolve()
+        self.workdir.mkdir(parents=True, exist_ok=True)
+        self.cwd = self.workdir
+        self.storage = self.workdir / "store"
+        self.storage.mkdir()
+        scratch = self.workdir / "scratch"
+        scratch.mkdir()
+        self.binary = binary
+        self.key = secrets.token_urlsafe(24)
+        self.env = {
+            "BLOWFISH_ADMIN_KEY": self.key,
+            "TMPDIR": str(scratch),
+            "RUST_LOG": "warn",
+        }
+        self.process = self.client = None
+
+    def command(self):
+        return [
+            str(self.binary),
+            "serve",
+            "--listen",
+            f"127.0.0.1:{self.port}",
+            "--require-auth",
+            "--storage-url",
+            self.storage.as_uri(),
+        ]
+
+    def binary_sha256(self):
+        with self.binary.open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").hexdigest()
+
+    def disk(self):
+        total = 0
+        for path in self.storage.rglob("*"):
+            try:
+                status = path.stat()
+            except FileNotFoundError:
+                continue  # Background compaction may have replaced this object.
+            if stat.S_ISREG(status.st_mode):
+                total += status.st_size
+        return total
 
 
 def summarize(latencies, wall=None):
