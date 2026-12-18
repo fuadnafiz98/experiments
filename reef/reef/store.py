@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from . import index
+from .admission import QueryGate, slots
 from .layout import Codec, create_layout, load_keys, read_layout, shard
 from .models import Stale, auto_embed, embed_sources
 from .schema import is_vector_type, merge_schema, type_of, validate_filterable_strings
@@ -182,6 +183,7 @@ class Rows:
 class Store:
     def __init__(self, path, *, clock=time.time):
         self.keys = load_keys()
+        self.query_gate = QueryGate()
         self.clock = clock
         self.byte_limit = int(os.getenv("REEF_WRITE_BYTES_PER_SECOND", "0"))
         if self.byte_limit < 0:
@@ -258,6 +260,13 @@ class Store:
         with self.transaction() as db:
             info = self.info(db, name)
             return info, list(self.documents(db, name))
+
+    def admit_query(self, name, body, db=None):
+        if db is None:
+            with self.transaction() as snapshot:
+                return self.admit_query(name, body, snapshot)
+        pinned = db.execute("SELECT 1 FROM pins WHERE name=?", (name,)).fetchone() is not None
+        return self.query_gate.admit(name, pinned=pinned, weight=slots(body))
 
     def copy(self, db, name, body):
         keys = set(body) & {"copy_from_namespace", "branch_from_namespace"}

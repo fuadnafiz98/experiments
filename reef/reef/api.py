@@ -16,6 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
 
 from . import access, index, legacy, operations, readers, recall
+from .admission import QueryBusy
 from .filters import UnknownOperator
 from .layout import KeyUnavailable, read_layout
 from .models import ModelRateLimited, ModelUnavailable
@@ -179,6 +180,10 @@ def create_app(path=None, key=None):
         )
         return response
 
+    @app.exception_handler(QueryBusy)
+    def query_busy(request, exc):
+        return error(exc, 429)
+
     @app.exception_handler(ModelUnavailable)
     def unavailable_model(request, exc):
         return error(exc, 502)
@@ -324,6 +329,10 @@ def create_app(path=None, key=None):
     @app.post(V2 + "/query")
     def search(name: str, body=Depends(payload)):
         start = time.monotonic()
+        with store.admit_query(name, body):
+            return search_admitted(name, body, start)
+
+    def search_admitted(name, body, start):
         with store.transaction() as db:
             info = store.info(db, name)
             ready = time.monotonic()
@@ -398,7 +407,7 @@ def create_app(path=None, key=None):
                     "Location": f"/v1/namespaces/{name}/operations/{token}",
                 },
             )
-        with store.transaction() as db:
+        with store.admit_query(name, {"rank_by": body.get("rank_by")}), store.transaction() as db:
             return recall.evaluate(store, db, name, body)
 
     legacy.register(app, store, payload)

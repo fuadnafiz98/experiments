@@ -79,6 +79,10 @@ def register(app, store, payload):
 
     @app.post(BASE + "/query")
     def search(name: str, body=Depends(payload)):
+        with store.admit_query(name, {"rank_by": body.get("rank_by")}):
+            return search_admitted(name, body)
+
+    def search_admitted(name, body):
         info, rows = store.snapshot(name)
         body = {key: value for key, value in body.items() if value is not None}
         attrs = body.get("include_attributes", False)
