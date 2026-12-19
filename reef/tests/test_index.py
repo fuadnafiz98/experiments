@@ -485,9 +485,11 @@ def test_stalled_training_allows_other_writes_and_refreshes_sample(tmp_path, mon
             release.set()
         assert training.result(timeout=5)["rows_upserted"] == 40
 
-    assert sizes == [40, 41]
+    # The concurrent insert no longer voids the run: the first sample publishes and the new
+    # row is drained from generation zero into the published centroids.
+    assert sizes == [40]
     with store.transaction() as db:
-        assert db.execute("SELECT trained FROM centroids").fetchone()[0] == 41
+        assert db.execute("SELECT trained FROM centroids").fetchone()[0] == 40
         assert db.execute("SELECT count(*) FROM ivf WHERE gen=0").fetchone()[0] == 0
     assert verified(store, "main") == []
 

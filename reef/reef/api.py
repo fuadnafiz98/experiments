@@ -1,13 +1,17 @@
 """Authenticated HTTP API for Reef's local engine."""
 
+import asyncio
 import base64
 import gzip
 import io
 import json
+import logging
 import os
 import sqlite3
 import time
 import zlib
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -16,7 +20,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
 
 from . import access, index, legacy, operations, readers, recall
-from .admission import QueryBusy, is_knn
+from .admission import QueryBusy, env_count, is_knn
 from .filters import UnknownOperator
 from .layout import KeyUnavailable, read_layout
 from .models import ModelRateLimited, ModelUnavailable
@@ -25,16 +29,32 @@ from .schema import public_schema
 from .source import IndexedSource, ListSource
 from .store import Backpressure, Missing, Store, check_name, encode
 
-MAX_BODY = 64 * 1024**2
+logger = logging.getLogger("reef")
+
 V1 = "/v1/namespaces/{name}"
 V2 = "/v2/namespaces/{name}"
+WRITE_ROUTES = frozenset({V1, V2})
+DEFAULT_MAX_WRITE_BODY = 512_000_000
+# Query, recall, schema, metadata and async-copy bodies are small; bound them well below writes.
+DEFAULT_MAX_QUERY_BODY = 4 * 1024**2
+DEFAULT_MAX_QUERY_CONTAINERS = 100_000
 
 
 def error(message, status=400):
     return JSONResponse({"status": "error", "error": str(message)}, status_code=status)
 
 
-def parse_body(data, encoding, limit):
+def body_limits(route):
+    """Return (decoded byte limit, JSON container limit or None) for a route; writes get the large limit."""
+    if route in WRITE_ROUTES:
+        return env_count("REEF_MAX_WRITE_BODY_BYTES", DEFAULT_MAX_WRITE_BODY), None
+    return (
+        env_count("REEF_MAX_QUERY_BODY_BYTES", DEFAULT_MAX_QUERY_BODY),
+        env_count("REEF_MAX_QUERY_JSON_CONTAINERS", DEFAULT_MAX_QUERY_CONTAINERS),
+    )
+
+
+def parse_body(data, encoding, limit, max_containers=None):
     if encoding == "gzip":
         try:
             with gzip.GzipFile(fileobj=io.BytesIO(data)) as stream:
@@ -45,6 +65,10 @@ def parse_body(data, encoding, limit):
             raise ValueError(f"Decoded request exceeds {limit} bytes")
     elif encoding != "identity":
         raise ValueError("Unsupported Content-Encoding")
+    # Count brackets before parsing so a tiny compressed body cannot build millions of objects.
+    # Brackets inside strings are counted too, which only makes the bound stricter.
+    if max_containers is not None and data.count(b"[") + data.count(b"{") > max_containers:
+        raise ValueError(f"JSON request has more than {max_containers} arrays and objects")
     try:
         body = json.loads(data or b"{}")
         # Reject non-finite numbers, invalid UTF-8 scalar values and excessive nesting before dispatch.
@@ -66,14 +90,14 @@ def parse_body(data, encoding, limit):
 
 async def payload(request: Request):
     route = request.scope["route"].path
-    limit = 512_000_000 if route in (V1, V2) else MAX_BODY
+    limit, max_containers = body_limits(route)
     data = bytearray()
     async for chunk in request.stream():
         data.extend(chunk)
         if len(data) > limit:
             raise ValueError(f"Request exceeds {limit} bytes")
     encoding = request.headers.get("content-encoding", "identity").lower()
-    body = await run_in_threadpool(parse_body, data, encoding, limit)
+    body = await run_in_threadpool(parse_body, data, encoding, limit, max_containers)
     if route in (V1, V2, V2 + "/async"):
         body = request.state.grant.check_sources(
             body, request.app.state.grants, request.app.state.region
@@ -125,6 +149,73 @@ def metadata(db, info, v1=False, cache=None):
     return result
 
 
+def log_storage_error(request, exc):
+    """Log a storage failure with method, route template and namespace; never bodies or keys."""
+    route = request.scope.get("route")
+    logger.error(
+        "storage error on %s %s namespace=%s: %s: %s",
+        request.method,
+        route.path if route is not None else request.url.path,
+        request.path_params.get("name", "-"),
+        type(exc).__name__,
+        exc,
+    )
+
+
+HEALTH_CACHE_SECONDS = 1.0
+HEALTH_WRITABLE_HEADER = "x-reef-writable"
+HEALTH_PROBE_TIMEOUT = 1.0
+HEALTH_LOCK_TIMEOUT = 0.2
+
+
+def probe_storage(path):
+    """Run one short read and one write-lock probe; return whether each succeeded."""
+    readable = writable = False
+    try:
+        with closing(sqlite3.connect(path, timeout=HEALTH_PROBE_TIMEOUT)) as db:
+            db.execute("SELECT name FROM namespaces LIMIT 1").fetchone()
+            readable = True
+            db.execute(f"PRAGMA busy_timeout={int(HEALTH_LOCK_TIMEOUT * 1000)}")
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("ROLLBACK")
+            writable = True
+    except sqlite3.Error as exc:
+        logger.warning("health probe failed (readable=%s): %s", readable, exc)
+    return {"readable": readable, "writable": writable}
+
+
+class HealthProbe:
+    """Cache a storage probe for HEALTH_CACHE_SECONDS and run it on a dedicated thread."""
+
+    def __init__(self, path, clock=time.monotonic):
+        self.path = path
+        self.clock = clock
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="reef-health")
+        self._result = None
+        self._checked = None
+        self._pending = None
+
+    async def check(self):
+        """Return the cached probe result, refreshing it at most once per HEALTH_CACHE_SECONDS."""
+        fresh = self._checked is not None and self.clock() - self._checked < HEALTH_CACHE_SECONDS
+        if fresh:
+            return self._result
+        if self._pending is None:
+            self._pending = self._executor.submit(probe_storage, self.path)
+        pending = self._pending
+        try:
+            result = await asyncio.wait_for(
+                asyncio.shield(asyncio.wrap_future(pending)), HEALTH_PROBE_TIMEOUT
+            )
+        except TimeoutError:
+            logger.warning("health probe did not finish within %.1f s", HEALTH_PROBE_TIMEOUT)
+            return {"readable": False, "writable": False}
+        if self._pending is pending:
+            self._pending = None
+        self._result, self._checked = result, self.clock()
+        return result
+
+
 def elapsed(start):
     return round((time.monotonic() - start) * 1000)
 
@@ -132,7 +223,7 @@ def elapsed(start):
 def create_app(path=None, key=None):
     key = key or os.environ.get("REEF_API_KEY")
     grants = access.load(key)
-    store = Store(path or os.environ.get("REEF_DB", "data/reef.sqlite3"))
+    store = Store(path or os.environ.get("REEF_DB", "data/reef.sqlite3"), exclusive=True)
     operations.recover(store)
     index.backfill(store)
     cache = readers.Readers(store)
@@ -208,14 +299,24 @@ def create_app(path=None, key=None):
 
     @app.exception_handler(sqlite3.OperationalError)
     def unavailable(request, exc):
+        log_storage_error(request, exc)
         return error("Storage unavailable", 503)
+
+    health_probe = HealthProbe(store.path)
+    app.state.health_probe = health_probe
+    app.state.query_limit = store.query_limit
 
     @app.get("/healthz")
     @app.get("/")
-    def health():
-        with store.transaction() as db:
-            db.execute("SELECT name FROM namespaces LIMIT 1").fetchone()
-        return {"status": "ok"}
+    async def health():
+        # Runs on the event loop with its own probe thread, so a saturated request pool cannot delay it.
+        result = await health_probe.check()
+        if not result["readable"]:
+            return error("Storage unavailable", 503)
+        # The body stays {"status": "ok"} for existing probes; write-lock status is a header.
+        return JSONResponse(
+            {"status": "ok"}, headers={HEALTH_WRITABLE_HEADER: str(result["writable"]).lower()}
+        )
 
     @app.get("/v1/namespaces")
     def namespaces(request: Request, prefix: str = "", cursor: str = "", page_size: int = 100):
@@ -344,7 +445,7 @@ def create_app(path=None, key=None):
 
     @app.get(V1 + "/hint_cache_warm", status_code=202)
     def warm(name: str):
-        with store.transaction() as db:
+        with store.admit_query(name, {}, weight=legacy.SCAN_WEIGHT), store.transaction() as db:
             store.info(db, name)
             for _ in db.execute("SELECT body FROM docs JOIN payloads USING(pid) WHERE name=?", (name,)):
                 pass
@@ -420,6 +521,7 @@ def create_app(path=None, key=None):
 
     @app.post(V1 + "/_debug/recall")
     def evaluate_recall(request: Request, tasks: BackgroundTasks, name: str, body=Depends(payload)):
+        recall.validate(body)
         if "respond-async" in request.headers.get("prefer", "").lower():
             token = operations.schedule_recall(store, name, body)
             tasks.add_task(operations.run, store, token)
@@ -431,8 +533,26 @@ def create_app(path=None, key=None):
                     "Location": f"/v1/namespaces/{name}/operations/{token}",
                 },
             )
+        return run_recall(name, body)
+
+    def run_recall(name, body):
+        """Evaluate recall synchronously under query admission."""
         with store.admit_query(name, {"rank_by": body.get("rank_by")}), store.transaction() as db:
             return recall.evaluate(store, db, name, body)
+
+    @app.get(V1 + "/_debug/recall")
+    def evaluate_recall_legacy(request: Request, name: str):
+        # SDK 0.1.x sends GET with num and top_k as query parameters and no body.
+        body = {}
+        for field in ("num", "top_k"):
+            value = request.query_params.get(field)
+            if value is not None:
+                try:
+                    body[field] = int(value)
+                except ValueError:
+                    raise ValueError(f"Recall {field} must be an integer") from None
+        recall.validate(body)
+        return run_recall(name, body)
 
     legacy.register(app, store, payload)
     return app

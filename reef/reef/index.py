@@ -9,7 +9,9 @@ import logging
 import math
 import os
 import re
+import sqlite3
 import sys
+import time
 from collections import Counter
 from itertools import batched, islice
 from threading import Lock
@@ -22,8 +24,25 @@ from .layout import read_layout
 from .ranking import dense_distances, dense_query
 from .schema import type_of
 
-FORMAT = 3
+# 4: attribute values longer than attributes.MAX_POSTING_BYTES have no postings.
+FORMAT = 4
 logger = logging.getLogger(__name__)
+
+
+def env_int(name, default, minimum=0):
+    """Integer setting from the environment; a malformed or too-small value fails at import."""
+    raw = os.getenv(name)
+    if raw is None or raw.strip() == "":
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ValueError(f"{name} must be an integer, not {raw!r}") from None
+    if value < minimum:
+        raise ValueError(f"{name} must be at least {minimum}")
+    return value
+
+
 _training_lock = Lock()
 _training = set()
 settings = SimpleNamespace(
@@ -33,6 +52,8 @@ settings = SimpleNamespace(
     max_sample=50_000,
     iterations=10,
     migrate=2000,
+    # Longest pause after each generation-zero drain chunk, so waiting writers take the lock.
+    drain_pause=env_int("REEF_INDEX_DRAIN_PAUSE_MS", 20) / 1000,
     probe_fraction=0.08,
     min_probes=32,
     filter_budget=20_000,
@@ -122,6 +143,8 @@ def signature(schema, metric):
         {
             "vectors": columns(schema, metric),
             "attrs": attributes.fields(schema),
+            # Changing the limit changes which postings exist, so the index must be rebuilt.
+            "attr_max_bytes": attributes.MAX_POSTING_BYTES,
             "text": text_index.fields(schema),
         },
         sort_keys=True,
@@ -302,39 +325,47 @@ def _training_state(store, db, name, col):
     return identity, info["schema"], info["metric"], column, gen, count
 
 
+def _publication_key(state):
+    """Parts of a training state that must be unchanged for its centroids to be published."""
+    identity, _, metric, column, gen, _ = state
+    return identity, metric, column, gen
+
+
 def _train(store, name, col):
-    # A same-namespace writer can change the count while training. Give a fresh sample a
-    # chance to publish without requiring another write, but yield under sustained churn.
-    for _ in range(3):
-        with store.transaction() as db:
-            state = _training_state(store, db, name, col)
-            if state is None:
-                return
-            _, _, _, (_, dims, metric), gen, count = state
-            k = min(4096, max(16, round(2 * math.sqrt(count))))
-            size = min(count, settings.max_sample, settings.sample_per_centroid * k)
-            step = max(1, count // size)
-            keys = db.execute(
-                "SELECT key FROM ivf INDEXED BY ivf_keys WHERE name=? AND col=? ORDER BY key",
-                (name, col),
-            )
-            blobs = [
-                db.execute(
-                    "SELECT vec FROM vectors WHERE name=? AND col=? AND key=?", (name, col, key)
-                ).fetchone()[0]
-                for (key,) in islice(keys, 0, size * step, step)
-            ]
-        k = min(k, len(blobs))
-        if not k:
+    """Sample, run k-means outside any transaction, and publish the next generation.
+
+    Rows written by other writers during k-means do not void the run: they stay in the current
+    newest generation and migrate to the new centroids like any other older-generation row.
+    """
+    with store.transaction() as db:
+        state = _training_state(store, db, name, col)
+        if state is None:
             return
-        centers = _kmeans(_matrix(blobs, dims), k, metric).astype("<f4").tobytes()
-        with store.transaction(write=True) as db:
-            if _training_state(store, db, name, col) == state:
-                db.execute(
-                    "INSERT INTO centroids VALUES(?,?,?,?,?,?)",
-                    (name, col, gen + 1, k, count, centers),
-                )
-                return
+        _, _, _, (_, dims, metric), gen, count = state
+        k = min(4096, max(16, round(2 * math.sqrt(count))))
+        size = min(count, settings.max_sample, settings.sample_per_centroid * k)
+        step = max(1, count // size)
+        keys = db.execute(
+            "SELECT key FROM ivf INDEXED BY ivf_keys WHERE name=? AND col=? ORDER BY key",
+            (name, col),
+        )
+        blobs = [
+            db.execute(
+                "SELECT vec FROM vectors WHERE name=? AND col=? AND key=?", (name, col, key)
+            ).fetchone()[0]
+            for (key,) in islice(keys, 0, size * step, step)
+        ]
+    k = min(k, len(blobs))
+    if not k:
+        return
+    centers = _kmeans(_matrix(blobs, dims), k, metric).astype("<f4").tobytes()
+    with store.transaction(write=True) as db:
+        current = _training_state(store, db, name, col)
+        if current is not None and _publication_key(current) == _publication_key(state):
+            db.execute(
+                "INSERT INTO centroids VALUES(?,?,?,?,?,?)",
+                (name, col, gen + 1, k, count, centers),
+            )
 
 
 def _migrate(db, name, col, dims, metric, newest):
@@ -363,27 +394,44 @@ def _migrate(db, name, col, dims, metric, newest):
     )
 
 
-def _drain_initial(store, name, col):
-    """Finish generation zero in separate transactions, including after a restart."""
+def _pause_between_chunks(held):
+    """Sleep with no transaction open so other writers get the lock; at most as long as it was held."""
+    pause = min(settings.drain_pause, held)
+    if pause > 0:
+        time.sleep(pause)
+
+
+def _has_generation_zero(db, name, col):
+    """Whether any vector of the column still waits in the untrained generation zero."""
     query = "SELECT 1 FROM ivf WHERE name=? AND col=? AND gen=0 LIMIT 1"
+    return db.execute(query, (name, col)).fetchone() is not None
+
+
+def _drain_initial(store, name, col):
+    """Finish generation zero in bounded write transactions, yielding the lock between them.
+
+    An interrupted drain is resumed by the next write to the namespace or by startup backfill.
+    """
     while True:
         with store.transaction() as db:
-            pending = db.execute(query, (name, col)).fetchone()
+            pending = _has_generation_zero(db, name, col)
             trained = db.execute(
                 "SELECT 1 FROM centroids WHERE name=? AND col=? LIMIT 1", (name, col)
             ).fetchone()
             if not pending or not trained:
                 return
+        started = time.monotonic()
         with store.transaction(write=True) as db:
             info = store.info(db, name, optional=True)
             if not info or not valid(db, info):
                 return
             column = columns(info["schema"], info["metric"]).get(col)
             newest = _newest(db, name, col)
-            if not column or not newest or not db.execute(query, (name, col)).fetchone():
+            if not column or not newest or not _has_generation_zero(db, name, col):
                 return
             _, dims, metric = column
             _migrate(db, name, col, dims, metric, newest)
+        _pause_between_chunks(time.monotonic() - started)
 
 
 def maintain(store, name):
@@ -452,6 +500,9 @@ def update(store, db, name, codec, before, schema, metric, deleted, changed, rem
         newest = _newest(db, name, col)
         if newest:
             _migrate(db, name, col, dims, effective, newest)
+            if _has_generation_zero(db, name, col):
+                # Resume a drain that failed or was interrupted after the centroids were published.
+                db.index_work.add(name)
         if newest is None or _count(db, name, col) >= settings.growth * newest[2]:
             if _count(db, name, col) >= settings.train_min:
                 db.index_work.add(name)
@@ -825,28 +876,67 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not args.db.is_file():
         parser.error(f"database file does not exist: {args.db}")
+    if args.command == "check":
+        try:
+            return _check(Store(args.db, read_only=True), args.namespace)
+        except sqlite3.DatabaseError as error:
+            print(f"{args.db}: cannot be checked: {error}")
+            return 1
     store = Store(args.db)
+    names = _selected_namespaces(store, args.namespace)
+    if names is None:
+        return 1
+    for name in names:
+        # One write transaction per namespace: other writers wait until it finishes.
+        with store.transaction(write=True) as db:
+            rebuild(store, db, name)
+            state = "rebuilt" if _meta(db, name) else "not indexed (encrypted or disabled)"
+        print(f"{name}: {state}")
+    return 0
+
+
+def _selected_namespaces(store, namespace):
+    """All namespace names, or just `namespace`; None (after printing why) if it does not exist."""
     with store.transaction() as db:
         names = [row[0] for row in db.execute("SELECT name FROM namespaces ORDER BY name")]
-    if args.namespace:
-        if args.namespace not in names:
-            print(f"{args.namespace}: no such namespace")
-            return 1
-        names = [args.namespace]
+    if namespace is None:
+        return names
+    if namespace not in names:
+        print(f"{namespace}: no such namespace")
+        return None
+    return [namespace]
+
+
+def _outdated_tables(db):
+    """Index tables or columns missing from a database written by an older Reef version."""
+    missing = []
+    # `changes` is maintained by triggers, so it is not among the copied TABLES fields.
+    for table, fields in {**TABLES, "index_meta": TABLES["index_meta"] + ",changes"}.items():
+        found = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+        missing.extend(f"{table}.{field}" for field in fields.split(",") if field not in found)
+    return missing
+
+
+def _check(store, namespace):
+    """Verify the index of a read-only store; return the process exit code."""
+    with store.transaction() as db:
+        missing = _outdated_tables(db)
+    if missing:
+        print(
+            f"index tables predate this version (missing {', '.join(missing[:3])}); "
+            "start the server once or run rebuild to upgrade"
+        )
+        return 1
+    names = _selected_namespaces(store, namespace)
+    if names is None:
+        return 1
     problems = []
     for name in names:
-        if args.command == "rebuild":
-            with store.transaction(write=True) as db:
-                rebuild(store, db, name)
-                state = "rebuilt" if _meta(db, name) else "not indexed (encrypted or disabled)"
-            print(f"{name}: {state}")
-        else:
-            with store.transaction() as db:
-                problems.extend(verify(store, db, name))
+        with store.transaction() as db:
+            problems.extend(verify(store, db, name))
     for problem in problems:
         print(problem)
-    if args.command == "check":
-        print(f"{len(names)} namespaces checked, {len(problems)} problems")
+    print(f"{len(names)} namespaces checked, {len(problems)} problems")
     return 1 if problems else 0
 
 

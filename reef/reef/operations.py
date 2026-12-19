@@ -7,7 +7,7 @@ import sqlite3
 import time
 
 from . import recall
-from .admission import QueryBusy
+from .admission import QueryBusy, env_count
 from .layout import Codec, KeyUnavailable, read_layout
 from .store import Missing, check_name, encode, normalize_copy, now
 
@@ -27,8 +27,25 @@ def enqueue(store, name, body):
     return _schedule(store, name, body, "copy")
 
 
+DEFAULT_MAX_PENDING_RECALLS = 4
+
+
 def schedule_recall(store, name, body):
+    """Validate and queue an asynchronous recall; at most REEF_MAX_PENDING_RECALLS per namespace."""
+    recall.validate(body)
     return _schedule(store, name, body, "recall")
+
+
+def _check_pending_recalls(db, name):
+    """Raise QueryBusy when the namespace already has the maximum number of queued recalls."""
+    limit = env_count("REEF_MAX_PENDING_RECALLS", DEFAULT_MAX_PENDING_RECALLS)
+    queued = db.execute(
+        """SELECT count(*) FROM pending JOIN operations USING(token)
+        WHERE operations.name=? AND json_extract(pending.body, '$.recall') IS NOT NULL""",
+        (name,),
+    ).fetchone()[0]
+    if queued >= limit:
+        raise QueryBusy(f"Namespace already has {limit} pending recall operations")
 
 
 def _schedule(store, name, body, kind):
@@ -37,6 +54,7 @@ def _schedule(store, name, body, kind):
         expire(db)
         if kind == "recall":
             store.info(db, name)
+            _check_pending_recalls(db, name)
             layout = read_layout(db, name)
             codec = Codec(layout, store.keys)
             body = {
@@ -154,32 +172,46 @@ def complete(store, token):
         _finish(db, token, encode(state))
 
 
+logger = logging.getLogger("reef")
+
+
+def _mark_failed(store, token, exc, status_code=500):
+    """Finish a pending operation with an error result; log instead of raising if storage fails."""
+    state = {"status": "finished", "finish_time": now()}
+    state["result"] = {
+        "error": {"status_code": status_code, "detail": {"error": str(exc), "status": "error"}}
+    }
+    try:
+        with store.transaction(write=True) as db:
+            if db.execute("SELECT 1 FROM pending WHERE token=?", (token,)).fetchone():
+                _finish(db, token, encode(state))
+    except sqlite3.OperationalError:
+        logger.exception("Operation %s could not be marked failed; it stays pending", token)
+
+
 def run(store, token, sleep=time.sleep, delays=(0.5, 1, 2, 4)):
     for delay in (*delays, None):
         try:
             return complete(store, token)
         except sqlite3.OperationalError:
             if delay is None:
-                logging.getLogger("reef").exception("Operation %s left pending for recovery", token)
+                logger.exception("Operation %s left pending for recovery", token)
                 return
             sleep(delay)
         except Exception as exc:
-            logging.getLogger("reef").exception("Operation %s failed", token)
-            state = {"status": "finished", "finish_time": now()}
-            state["result"] = {
-                "error": {"status_code": 500, "detail": {"error": str(exc), "status": "error"}}
-            }
-            try:
-                with store.transaction(write=True) as db:
-                    if db.execute("SELECT 1 FROM pending WHERE token=?", (token,)).fetchone():
-                        _finish(db, token, encode(state))
-            except sqlite3.OperationalError:
-                pass
+            logger.exception("Operation %s failed", token)
+            _mark_failed(store, token, exc)
             return
 
 
 def recover(store):
+    """Re-run pending operations at startup; a failing operation is logged and marked failed, never fatal."""
     with store.transaction() as db:
         tokens = db.execute("SELECT token FROM pending ORDER BY rowid").fetchall()
     for (token,) in tokens:
-        complete(store, token)
+        try:
+            complete(store, token)
+        except Exception as exc:
+            logger.exception("Pending operation %s failed during startup recovery", token)
+            status = 503 if isinstance(exc, sqlite3.OperationalError) else 500
+            _mark_failed(store, token, f"Operation failed during startup recovery: {exc}", status)

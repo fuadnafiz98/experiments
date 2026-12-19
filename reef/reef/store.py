@@ -1,17 +1,21 @@
 """One SQLite transaction per snapshot or mutation. Branches share immutable payloads."""
 
+import fcntl
 import json
+import logging
 import os
 import re
 import sqlite3
 import time
+import weakref
 from collections import namedtuple
 from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Lock
 
 from . import index
-from .admission import QueryGate, slots
+from .admission import QueryGate, QueryLimit, slots
 from .layout import Codec, create_layout, load_keys, read_layout, shard
 from .models import Stale, auto_embed, embed_sources
 from .schema import is_vector_type, merge_schema, type_of, validate_filterable_strings
@@ -72,6 +76,58 @@ disable_backpressure schema create_namespace distance_metric
 copy_from_namespace branch_from_namespace sharding encryption
 """.split()
 )
+
+
+logger = logging.getLogger(__name__)
+# How long any connection waits for the SQLite write lock before reporting the database busy.
+BUSY_TIMEOUT_SECONDS = 15
+# Longest time a WAL checkpoint holds off new writers while waiting for readers to finish.
+WAL_CHECKPOINT_WAIT_SECONDS = 0.1
+# Pause before retrying a WAL checkpoint that readers kept from completing.
+WAL_CHECKPOINT_RETRY_SECONDS = 1.0
+
+
+# Lock files this process holds, by resolved database path: [open file, number of stores].
+_claimed = {}
+_claim_lock = Lock()
+
+
+class DatabaseInUse(RuntimeError):
+    pass
+
+
+def claim_database(owner, path):
+    """Take the advisory `<db>.lock` file so a second server process on the database fails fast.
+
+    Several stores in one process (tests, app factories) share the claim; the lock is released
+    when the last owning store is garbage collected.
+    """
+    resolved = Path(path).resolve()
+    with _claim_lock:
+        if resolved not in _claimed:
+            handle = open(f"{resolved}.lock", "a+")  # noqa: SIM115 - closed by _release_database
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                handle.close()
+                raise DatabaseInUse(
+                    f"Another Reef process is using {resolved}; run one server process per database"
+                ) from None
+            _claimed[resolved] = [handle, 0]
+        _claimed[resolved][1] += 1
+    weakref.finalize(owner, _release_database, resolved)
+
+
+def _release_database(resolved):
+    """Drop one store's share of the process lock and close the lock file after the last one."""
+    with _claim_lock:
+        claim = _claimed.get(resolved)
+        if claim is None:
+            return
+        claim[1] -= 1
+        if claim[1] == 0:
+            del _claimed[resolved]
+            claim[0].close()
 
 
 class Backpressure(Exception):
@@ -181,16 +237,31 @@ class Rows:
 
 
 class Store:
-    def __init__(self, path, *, clock=time.time):
+    def __init__(self, path, *, clock=time.time, read_only=False, exclusive=False):
+        """Open the database; a read_only store never creates, migrates or writes it.
+
+        An exclusive store (the server) first takes the per-database process lock.
+        """
+        self.read_only = read_only
         self.keys = load_keys()
         self.query_gate = QueryGate()
+        self.query_limit = QueryLimit.from_env()
         self.clock = clock
         self.byte_limit = int(os.getenv("REEF_WRITE_BYTES_PER_SECOND", "0"))
         if self.byte_limit < 0:
             raise ValueError("Invalid write byte limit")
+        self.wal_limit = index.env_int("REEF_WAL_CHECKPOINT_BYTES", 64 * 1024 * 1024)
+        self._checkpoint_lock = Lock()
+        self._next_checkpoint = 0.0
         self.path = Path(path)
+        if read_only:
+            if not self.path.is_file():
+                raise FileNotFoundError(f"Database file does not exist: {self.path}")
+            return
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with closing(sqlite3.connect(self.path)) as db:
+        if exclusive:
+            claim_database(self, self.path)
+        with closing(sqlite3.connect(self.path, timeout=BUSY_TIMEOUT_SECONDS)) as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(DDL)
             index.install(db)
@@ -210,17 +281,59 @@ class Store:
 
     @contextmanager
     def transaction(self, write=False):
-        with closing(sqlite3.connect(self.path, timeout=15, factory=_Connection)) as db:
+        connection = self._connect(write)
+        with closing(connection) as db:
             db.row_factory = sqlite3.Row
             db.index_work = set()
             db.execute("PRAGMA foreign_keys=ON")
+            if write and self.wal_limit:
+                # A writer that restarts the WAL also truncates the file to this size.
+                db.execute(f"PRAGMA journal_size_limit={self.wal_limit}")
             with db:
                 db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
                 yield db
         # A rollback skips this point. Maintenance uses its own connections and cannot
         # change the result of a write whose transaction has already committed.
+        if write:
+            self.checkpoint_wal()
         for name in db.index_work:
             index.maintain(self, name)
+
+    def _connect(self, write):
+        """New connection for one transaction; read-only stores open the file with mode=ro."""
+        if not self.read_only:
+            return sqlite3.connect(self.path, timeout=BUSY_TIMEOUT_SECONDS, factory=_Connection)
+        if write:
+            raise sqlite3.OperationalError("This store was opened read-only")
+        uri = self.path.resolve().as_uri() + "?mode=ro"
+        return sqlite3.connect(uri, uri=True, timeout=BUSY_TIMEOUT_SECONDS, factory=_Connection)
+
+    def checkpoint_wal(self):
+        """Checkpoint and truncate the WAL once it exceeds the limit; never raises.
+
+        Readers holding older snapshots keep the WAL from restarting, so under overlapping
+        traffic it would grow without bound. TRUNCATE holds off new writers for at most
+        WAL_CHECKPOINT_WAIT_SECONDS while it waits for those readers to finish.
+        """
+        if not self.wal_limit or time.monotonic() < self._next_checkpoint:
+            return
+        try:
+            size = os.path.getsize(f"{self.path}-wal")
+        except OSError:
+            return
+        if size <= self.wal_limit or not self._checkpoint_lock.acquire(blocking=False):
+            return
+        try:
+            with closing(sqlite3.connect(self.path, timeout=WAL_CHECKPOINT_WAIT_SECONDS)) as db:
+                busy = db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+            if busy:
+                logger.info("WAL checkpoint of %s waited for readers; will retry", self.path)
+                self._next_checkpoint = time.monotonic() + WAL_CHECKPOINT_RETRY_SECONDS
+        except sqlite3.Error:
+            logger.warning("WAL checkpoint of %s failed", self.path, exc_info=True)
+            self._next_checkpoint = time.monotonic() + WAL_CHECKPOINT_RETRY_SECONDS
+        finally:
+            self._checkpoint_lock.release()
 
     @staticmethod
     def info(db, name, optional=False):
@@ -261,12 +374,25 @@ class Store:
             info = self.info(db, name)
             return info, list(self.documents(db, name))
 
-    def admit_query(self, name, body, db=None):
-        if db is None:
-            with self.transaction() as snapshot:
-                return self.admit_query(name, body, snapshot)
-        pinned = db.execute("SELECT 1 FROM pins WHERE name=?", (name,)).fetchone() is not None
-        return self.query_gate.admit(name, pinned=pinned, weight=slots(body))
+    @contextmanager
+    def admit_query(self, name, body, db=None, weight=None):
+        """Admit one query: process-wide ticket, per-namespace slots, then an executing slot."""
+        deadline = time.monotonic() + self.query_gate.timeout
+        with self.query_limit.ticket():
+            if db is None:
+                with self.transaction() as snapshot:
+                    pinned = self._pinned(snapshot, name)
+            else:
+                pinned = self._pinned(db, name)
+            weight = slots(body) if weight is None else weight
+            with self.query_gate.admit(name, pinned=pinned, weight=weight):
+                with self.query_limit.execute(deadline):
+                    yield
+
+    @staticmethod
+    def _pinned(db, name):
+        """Return whether the namespace is served by pinned reader workers."""
+        return db.execute("SELECT 1 FROM pins WHERE name=?", (name,)).fetchone() is not None
 
     def copy(self, db, name, body):
         keys = set(body) & {"copy_from_namespace", "branch_from_namespace"}
