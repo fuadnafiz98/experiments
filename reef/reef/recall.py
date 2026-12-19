@@ -1,12 +1,14 @@
 """Measure the live search path against an exhaustive scan of the same snapshot."""
 
 import random
+from contextlib import closing
+from operator import itemgetter
 
 import numpy as np
 
-from . import ann, index, readers
+from . import ann, index, ivf, readers
 from .config import env_int
-from .deadline import checked
+from .deadline import check, checked
 from .index_meta import columns
 from .query import query
 from .schema import _vector_values
@@ -135,16 +137,26 @@ def _row_sample(rows, num):
 
 def _sidecar_sample(db, name, num):
     """`num` stored SAMPLE_COLUMN vectors drawn with replacement from the float32 sidecar; empty when none exist."""
-    keys = [
-        key
-        for (key,) in checked(
-            db.execute(
-                "SELECT key FROM ivf INDEXED BY ivf_keys WHERE name=? AND col=?", (name, SAMPLE_COLUMN)
-            )
-        )
-    ]
-    if not keys:
+    check()
+    params = (name, SAMPLE_COLUMN)
+    count = ivf.stored_count(db, *params)
+    if not count:
         return []
+    # Draw in the same index order as the original key list, then resolve ordinals in one pass.
+    ordinals = random.choices(range(count), k=num)
+    keys = [None] * num
+    with closing(
+        db.execute("SELECT key FROM ivf INDEXED BY ivf_keys WHERE name=? AND col=? ORDER BY key", params)
+    ) as cursor:
+        rows = enumerate(checked(cursor))
+        current = -1
+        for sample, ordinal in sorted(enumerate(ordinals), key=itemgetter(1)):
+            while current < ordinal:
+                row = next(rows, None)
+                if row is None:
+                    raise ValueError("Recall sample exceeds the indexed vector count")
+                current, (key,) = row
+            keys[sample] = key
     return [
         np.frombuffer(
             db.execute(
@@ -152,7 +164,7 @@ def _sidecar_sample(db, name, num):
             ).fetchone()[0],
             dtype="<f4",
         ).tolist()
-        for key in checked(random.choices(keys, k=num), interval=1)
+        for key in checked(keys, interval=1)
     ]
 
 
