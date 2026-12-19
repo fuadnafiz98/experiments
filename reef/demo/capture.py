@@ -460,8 +460,9 @@ print(f"after restart: {n} rows; acknowledged {len(acked) * 100}; whole batches:
 
         # k. tests -----------------------------------------------------------------------
         if skip_tests:
-            return self.reuse_tail()
-        self.tests()
+            self.reuse_tail()
+        else:
+            self.tests()
         self.limits()
 
     def tests(self):
@@ -486,12 +487,13 @@ print(f"after restart: {n} rows; acknowledged {len(acked) * 100}; whole batches:
             out = self.sh(command, env={**env, "REEF_API_KEY": "", "REEF_DB": ""}, timeout=1800)
             out = "\n".join(line for line in out.splitlines() if line.strip())
             note = f"\n[wall time {time.perf_counter() - t0:.0f}s]"
-            self.add(sid, title, narration, command, self.trim(out, "tail", 14) + note,
+            self.add(sid, title, narration, command, self.trim(out, "tail", 8) + note,
                      lang="bash", keep="tail")
 
     def limits(self):
         command = """
-grep -E '^\\| (Metric|ANN|BM25|Hybrid|Ingest)' benchmarks/results/single-instance.md | tail -6 | cut -c1-78
+sed -n '/Matched native Blowfish/,$p' benchmarks/results/single-instance.md \\
+  | grep -E '^\\| (Metric|ANN \\||ANN, cat|BM25 \\||Hybrid|Ingest)' | sed -E 's/\\[([^]]*)\\]\\([^)]*\\)/\\1/g'
 grep -o 'Category recall@100 was 1.00 on Blowfish and 0.895 on Reef' benchmarks/results/single-instance.md
 sed -n '/^| Status | Rows/,/Total/p' COMPATIBILITY.md | cut -d'|' -f2,3
 """
@@ -504,9 +506,9 @@ sed -n '/^| Status | Rows/,/Total/p' COMPATIBILITY.md | cut -d'|' -f2,3
                  extra={"duration": 16.0})
 
     def reuse_tail(self):
-        """--skip-tests: keep scenes k* and l from the previous scenes.json."""
+        """--skip-tests: keep the test scenes k* from the previous scenes.json."""
         old = json.loads(OUT.read_text())["scenes"] if OUT.exists() else []
-        self.scenes += [s for s in old if s["id"].startswith(("k", "l"))]
+        self.scenes += [s for s in old if s["id"].startswith("k")]
         self.save()
 
 
@@ -517,7 +519,7 @@ if __name__ == "__main__":
     capture = Capture()
     if previous and "--skip-tests" in sys.argv:
         OUT.write_text(previous)
-        old_tail = [s for s in json.loads(previous)["scenes"] if s["id"].startswith(("k", "l"))]
+        old_tail = [s for s in json.loads(previous)["scenes"] if s["id"].startswith("k")]
         capture.reuse_tail = lambda: (capture.scenes.extend(old_tail), capture.save())
     capture.run(skip_tests="--skip-tests" in sys.argv)
     print(f"wrote {OUT} ({len(capture.scenes)} scenes)")

@@ -7,3 +7,4 @@
 - Real findings: ANN top hit id 42 $dist 0.0044; 24 concurrent queries vs limit 1 -> {200: 7, 429: 17}; kill -9 after 207 acked batches -> 20700 rows after restart, index check 0 problems.
 - Deadline note: exact kNN (top_k 10, 1800 rows) did NOT trip a 1 ms REEF_QUERY_TIMEOUT_SECONDS (finished in 6 ms, 200); group_by / BM25 scans do return 503. Demo uses group_by. (Possible gap: kNN path may not check the deadline; worth a look by the owner of reef/deadline.py.)
 - Full capture (with tests) started.
+## Step 3: capture rerun ok (895 passed; Lean 7203/2187/1248; sim 1 passed; fuzz 1 passed); player.html, build.py, record.js, README written

@@ -36,3 +36,35 @@ workdir on local disk (scratchpad).
 - Added `- Status (2026-12-19): ...` under all 90 verdict lines and a status table at the top (script asserted one
   match per heading). Totals: 35 fixed, 25 partly, 30 open (fixed counts include 6 items fixed in this uncommitted
   working tree: benchmarks/docs/compose).
+- r2-gaussian-100k.json (/dev/shm, --queries 20, reproduction counts; 13 GiB free before): ANN recall@10 **0.31**
+  (min 0.0), @100 0.21; cat filter (5%, 5,000 rows > attribute cap, IVF walk) 0.23 / 0.17; score filter 0.225 / 0.22;
+  tenant 1.00; kNN 1.00; BM25 and BM25+filter exact 10/10; ANN p50 172 ms, kNN 477 ms, BM25 411 ms, hybrid 639 ms;
+  peak RSS 872 MiB (sequential kNN); 2 readers + writer: 2.42 req/s, reader p50 821 ms. The step-4 audit probes
+  (in-process TestClient, a few seconds of CPU) overlapped the start of this run's query phase; latencies may be
+  slightly inflated, recall is unaffected.
+
+## Step 4: COMPATIBILITY.md
+- Rows updated (status unchanged, evidence and notes rewritten): historical findings 2, 6, 11 get "Since fixed"
+  notes; /healthz (x-reef-writable, async probe); recall (legacy GET, validation bounds, pending cap); gzip body
+  limits (4 MiB / 100,000 containers on non-write routes); key roles (write-only grant rule); 429 row (per-namespace
+  gate + process cap, multi-query capped at 16 slots, immediate 429 when queue full, pinned, legacy routes); 503 row
+  (query timeout); return_affected_ids; unknown query fields (+unknown rank_by attribute 400); ANN row (no longer
+  "exact scan, recall 1.0": approximate IVF, measured recall, REEF_ANN_PROBES/kNN); BM25 row (persisted stats);
+  signed Attribute/Max; integer Sum; 16 subqueries incl. 9-16 kNN; reranking_tokens; write/other body limit row;
+  legacy export and HEAD; Embed (validated before provider calls, 16 texts).
+- Recount: 252 verified / 1 implemented-untested / 11 partial / 3 missing grep hits = 251/0/10/2 rows (summary table
+  already correct; no row added or removed, I folded new behaviours into existing rows to keep the catalog denominator).
+- Audit (bounded; about 25 minutes): systematic sample of every 10th 'verified' row (lines 62, 87, 102, 119, 129, 144,
+  155, 165, 180, 191, 206, 224, 234, 251, 261, 272, 287, 297, 312, 327, 342, 359, 376, 396) plus 65 (explain_query)
+  = 25 rows, each across sections 1-17. Opened the cited test or fixture (fixtures in
+  /home/user/tools/blowfish/x/compat/fixtures; models_* scenarios in compat/src/compat/models.py) and probed with
+  TestClient(create_app(tmp_db, key)) (scripts in the session scratchpad: audit.py, audit2.py).
+  Result: all 25 hold. Six first-pass failures were probe mistakes, re-probed correctly: 165 (a list under a name
+  other than `vector` is a float array, not a vector; declaring `[2]f32` or `[2]f16` on an existing namespace gives
+  400 "configured at namespace creation"); 206 (copy included a row my own probe had added); 234 (rerank_by needs
+  `attribute`); 287 (NotGlob also returned a row with no `name`; not part of the claim); 297 ($ref_new is
+  `{"$ref_new": attr}`: condition true -> 1 row, false -> 0, in a query filter -> 400); 396 (new namespace needs
+  distance_metric, as in the fixture). **No row downgraded.** Weak citations noted, not downgraded: row 155 (`k1`,
+  `b`) cites the whole t:test_oracle.py file; row 165's test covers only a namespace without vectors (the probe
+  covered adding a second vector column). Extra probes of edited rows: unknown rank_by attribute -> 400; /healthz
+  -> 200 {"status":"ok"} with x-reef-writable: true; legacy GET recall -> 200.

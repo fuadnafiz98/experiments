@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-12-19 10:16:10 UTC",
+ "generated_at": "2026-12-19 10:19:47 UTC",
  "source": "reef/demo/capture.py against this checkout",
  "scenes": [
   {
@@ -17,7 +17,7 @@
    "narration": "The server starts with a fresh database and a random API key. The health endpoint also reports, in the x-reef-writable header, whether the database accepts writes.",
    "lang": "bash",
    "code": "export REEF_API_KEY=$(python -c 'import secrets; print(secrets.token_hex(16))')\nexport REEF_DB=$DEMO_DIR/reef.sqlite3\npython -m uvicorn reef.api:create_app --factory --host 127.0.0.1 --port $PORT &\ncurl -si http://127.0.0.1:$PORT/healthz",
-   "output": "INFO:     Started server process [20238]\nINFO:     Waiting for application startup.\nINFO:     Application startup complete.\nINFO:     Uvicorn running on http://127.0.0.1:36545 (Press CTRL+C to quit)\nINFO:     127.0.0.1:37358 - \"GET /healthz HTTP/1.1\" 200 OK\n$ curl -si http://127.0.0.1:36545/healthz\nHTTP/1.1 200 OK\ndate: Sat, 19 Dec 2026 10:15:56 GMT\nserver: uvicorn\nx-reef-writable: true\ncontent-length: 15\ncontent-type: application/json\n\n{\"status\":\"ok\"}",
+   "output": "INFO:     Started server process [21606]\nINFO:     Waiting for application startup.\nINFO:     Application startup complete.\nINFO:     Uvicorn running on http://127.0.0.1:47491 (Press CTRL+C to quit)\nINFO:     127.0.0.1:49054 - \"GET /healthz HTTP/1.1\" 200 OK\n$ curl -si http://127.0.0.1:47491/healthz\nHTTP/1.1 200 OK\ndate: Sat, 19 Dec 2026 10:18:26 GMT\nserver: uvicorn\nx-reef-writable: true\ncontent-length: 15\ncontent-type: application/json\n\n{\"status\":\"ok\"}",
    "duration": 11.8
   },
   {
@@ -26,7 +26,7 @@
    "narration": "The unmodified turbopuffer Python SDK writes 2,000 documents: a 64-dimension vector, a full-text field, and category and tenant attributes, from seeded numpy data.",
    "lang": "python",
    "code": "import numpy as np, time\nfrom turbopuffer import Turbopuffer\nclient = Turbopuffer()   # reads TURBOPUFFER_BASE_URL and TURBOPUFFER_API_KEY\nns = client.namespace(\"articles\")\nrng = np.random.default_rng(7)\nN, DIM = 2000, 64\nvectors = rng.normal(size=(N, DIM)).astype(np.float32)\ntopics = [\"coral reef\", \"kelp forest\", \"deep sea vent\", \"tide pool\", \"mangrove\"]\nwords = [\"survey\", \"bleaching\", \"recovery\", \"night\", \"dive\", \"sensor\", \"census\", \"map\",\n         \"storm\", \"larvae\", \"spawning\", \"turtle\", \"algae\", \"temperature\"]\nrows = [{\"id\": i, \"vector\": vectors[i].tolist(), \"version\": 1,\n         \"text\": topics[i % 5] + \" \" + \" \".join(rng.choice(words, rng.integers(1, 7))),\n         \"category\": [\"reef\", \"kelp\", \"vent\", \"tidal\"][i % 4], \"tenant\": f\"t{i % 10}\"}\n        for i in range(N)]\nprint(\"base_url:\", client.base_url)\nt0 = time.perf_counter()\nfor start in range(0, N, 500):\n    r = ns.write(upsert_rows=rows[start:start + 500], distance_metric=\"cosine_distance\",\n                 schema={\"text\": {\"type\": \"string\", \"full_text_search\": True}})\n    print(f\"batch {start:>4}-{start + 499}: rows_affected={r.rows_affected}\")\nprint(f\"wrote {N} docs in {time.perf_counter() - t0:.2f}s\")",
-   "output": "base_url: http://127.0.0.1:36545\nbatch    0-499: rows_affected=500\nbatch  500-999: rows_affected=500\nbatch 1000-1499: rows_affected=500\nbatch 1500-1999: rows_affected=500\nwrote 2000 docs in 0.37s",
+   "output": "base_url: http://127.0.0.1:47491\nbatch    0-499: rows_affected=500\nbatch  500-999: rows_affected=500\nbatch 1000-1499: rows_affected=500\nbatch 1500-1999: rows_affected=500\nwrote 2000 docs in 0.47s",
    "duration": 16.0
   },
   {
@@ -35,7 +35,7 @@
    "narration": "An approximate nearest-neighbour query near document 42 returns the closest ids with their distance. The performance block reports the server time and its exhaustive_search_count.",
    "lang": "python",
    "code": "q = (vectors[42] + 0.1 * rng.normal(size=DIM)).tolist()\nr = ns.query(rank_by=(\"vector\", \"ANN\", q), top_k=5, include_attributes=[\"category\"])\nfor row in r.rows:\n    print(f\"id={row.id:<5} $dist={row['$dist']:.4f}  category={row['category']}\")\np = r.performance.model_dump()\nfor k in [\"server_total_ms\", \"query_execution_ms\", \"exhaustive_search_count\",\n          \"approx_namespace_size\"]:\n    print(f\"performance.{k} = {p[k]}\")",
-   "output": "id=42    $dist=0.0054  category=vent\nid=413   $dist=0.6229  category=kelp\nid=1044  $dist=0.6442  category=reef\nid=1608  $dist=0.6450  category=reef\nid=666   $dist=0.6876  category=vent\nperformance.server_total_ms = 4\nperformance.query_execution_ms = 3\nperformance.exhaustive_search_count = 5\nperformance.approx_namespace_size = 2000",
+   "output": "id=42    $dist=0.0054  category=vent\nid=413   $dist=0.6229  category=kelp\nid=1044  $dist=0.6442  category=reef\nid=1608  $dist=0.6450  category=reef\nid=666   $dist=0.6876  category=vent\nperformance.server_total_ms = 8\nperformance.query_execution_ms = 7\nperformance.exhaustive_search_count = 5\nperformance.approx_namespace_size = 2000",
    "duration": 12.4
   },
   {
@@ -125,7 +125,7 @@
    "narration": "A second server opens the backup with a limit of one running query and no queue. Of 24 concurrent queries, the excess is rejected at once with HTTP 429 so clients can retry.",
    "lang": "python",
    "code": "# server B opens the backup: REEF_DB=backup.sqlite3 REEF_MAX_CONCURRENT_QUERIES=1\n#   REEF_MAX_QUEUED_QUERIES=0 python -m uvicorn reef.api:create_app --factory --port $PORT_B\nimport httpx, collections\nfrom concurrent.futures import ThreadPoolExecutor\nb = Turbopuffer(base_url=busy_url, max_retries=0).namespace(\"articles\")\nprint(\"rows in backup:\", b.query(aggregate_by={\"n\": (\"Count\",)}).aggregations[\"n\"])\nbody = {\"rank_by\": [\"vector\", \"kNN\", q], \"top_k\": 10}\ndef one(_):\n    return httpx.post(f\"{busy_url}/v2/namespaces/articles/query\", json=body, timeout=30,\n                      headers={\"Authorization\": f\"Bearer {client.api_key}\"})\nwith ThreadPoolExecutor(24) as pool:\n    responses = list(pool.map(one, range(24)))\nprint(\"24 concurrent queries:\", dict(collections.Counter(r.status_code for r in responses)))\nprint(\"429 body:\", next(r.text for r in responses if r.status_code == 429))",
-   "output": "rows in backup: 1800\n24 concurrent queries: {200: 10, 429: 14}\n429 body: {\"status\":\"error\",\"error\":\"Server query concurrency limit reached\"}",
+   "output": "rows in backup: 1800\n24 concurrent queries: {429: 16, 200: 8}\n429 body: {\"status\":\"error\",\"error\":\"Server query concurrency limit reached\"}",
    "duration": 15.8
   },
   {
@@ -134,7 +134,7 @@
    "narration": "Every query runs under a deadline. With a 1 millisecond limit a group_by scan over every row stops with HTTP 503 instead of holding a worker; the main server answers normally.",
    "lang": "python",
    "code": "# server C: REEF_QUERY_TIMEOUT_SECONDS=0.001 (a 1 ms per-query deadline, default 30 s)\nbody = {\"aggregate_by\": {\"n\": [\"Count\"]}, \"group_by\": [\"tenant\"], \"limit\": 10}\nauth = {\"Authorization\": f\"Bearer {client.api_key}\"}\nr = httpx.post(f\"{slow_url}/v2/namespaces/articles/query\", json=body, headers=auth)\nprint(\"server C:\", r.status_code, r.text)\nr = httpx.post(f\"{client.base_url}/v2/namespaces/articles/query\", json=body, headers=auth)\nprint(\"main server:\", r.status_code, len(r.json()[\"aggregation_groups\"]), \"groups,\",\n      \"server_total_ms =\", r.json()[\"performance\"][\"server_total_ms\"])",
-   "output": "server C: 503 {\"status\":\"error\",\"error\":\"Query exceeded the REEF_QUERY_TIMEOUT_SECONDS limit; narrow the filters or ranking\"}\nmain server: 200 9 groups, server_total_ms = 44",
+   "output": "server C: 503 {\"status\":\"error\",\"error\":\"Query exceeded the REEF_QUERY_TIMEOUT_SECONDS limit; narrow the filters or ranking\"}\nmain server: 200 9 groups, server_total_ms = 40",
    "duration": 12.2
   },
   {
@@ -143,7 +143,7 @@
    "narration": "The server is killed with SIGKILL while a client streams batches. After a restart every acknowledged batch is there, and no batch is half applied.",
    "lang": "python",
    "code": "import threading\ncrash = client.namespace(\"crash-test\")\nacked = []\ndef ingest():\n    for b in range(1000):\n        try:\n            crash.write(upsert_rows=[{\"id\": b * 100 + i, \"vector\": vectors[i].tolist()}\n                                     for i in range(100)], distance_metric=\"cosine_distance\")\n            acked.append(b)\n        except Exception:\n            return\nt = threading.Thread(target=ingest); t.start()\ntime.sleep(4)\nmain.kill9(); t.join()            # os.kill(server_pid, SIGKILL) mid-ingest\nprint(f\"killed pid {main.proc.pid} with SIGKILL after {len(acked)} acknowledged batches\")\nmain.start()                      # same command, same REEF_DB\nn = Turbopuffer(base_url=main.url).namespace(\"crash-test\").query(\n    aggregate_by={\"n\": (\"Count\",)}).aggregations[\"n\"]\nprint(f\"after restart: {n} rows; acknowledged {len(acked) * 100}; whole batches: {n % 100 == 0}\")",
-   "output": "killed pid 20238 with SIGKILL after 197 acknowledged batches\nafter restart: 19800 rows; acknowledged 19700; whole batches: True",
+   "output": "killed pid 21606 with SIGKILL after 134 acknowledged batches\nafter restart: 13400 rows; acknowledged 13400; whole batches: True",
    "duration": 15.4
   },
   {
@@ -154,6 +154,51 @@
    "code": "python -m reef.index check --db $REEF_DB",
    "output": "3 namespaces checked, 0 problems",
    "duration": 5.7
+  },
+  {
+   "id": "k1",
+   "title": "Test suite: pytest",
+   "narration": "The whole pytest suite runs against this checkout: unit, API, property-based, crash and contract tests.",
+   "lang": "bash",
+   "code": "python -m pytest -q -p no:cacheprovider",
+   "output": "...\n........................................................................ [ 64%]\n........................................................................ [ 72%]\n............................................................ [ 79%]\n........................................................................ [ 87%]\n........................................................................ [ 95%]\n...........................................                              [100%]\n895 passed, 12 subtests passed in 57.78s\n[wall time 59s]",
+   "duration": 8.1
+  },
+  {
+   "id": "k2",
+   "title": "Refinement check against Lean models",
+   "narration": "Production write, admission and aggregate code is compared with formal Lean models of the same operations.",
+   "lang": "bash",
+   "code": "PATH=/home/user/tools/lean-4.8.0-linux/bin:$PATH python -m scripts.check_refinement",
+   "output": "Lean and SQLite agree on 7203 traces\nLean and the Python query gate agree on 2187 traces\nLean and the Python aggregate evaluator agree on 1248 cases\n[wall time 5s]",
+   "duration": 7.1
+  },
+  {
+   "id": "k3",
+   "title": "Deterministic simulation, one seed",
+   "narration": "A seeded simulation drives random writes, queries, crashes and restarts, and compares Reef with a reference model.",
+   "lang": "bash",
+   "code": "REEF_TEST_SEEDS=0 REEF_TEST_STEPS=256 python -m pytest -q -p no:cacheprovider tests/test_simulation.py",
+   "output": ".                                                                        [100%]\n1 passed in 0.59s\n[wall time 1s]",
+   "duration": 7.0
+  },
+  {
+   "id": "k4",
+   "title": "Wire fuzz",
+   "narration": "The wire fuzzer sends randomized and malformed HTTP requests and checks every response against the API contract.",
+   "lang": "bash",
+   "code": "REEF_WIRE_SEED=82 REEF_WIRE_STEPS=500 python -m pytest -q -p no:cacheprovider tests/test_wire_fuzz.py",
+   "output": ".                                                                        [100%]\n1 passed in 2.11s\n[wall time 3s]",
+   "duration": 7.0
+  },
+  {
+   "id": "l",
+   "title": "Honest limits",
+   "narration": "Reef is single-node Python: in the matched benchmark it is one to two orders of magnitude slower than the native Blowfish engine, and ANN recall is approximate and depends on the data (0.895 recall@100 on a 5% category filter at 100k). COMPATIBILITY.md counts 251 of 263 API features verified, 10 partial and 2 missing.",
+   "lang": "bash",
+   "code": "sed -n '/Matched native Blowfish/,$p' benchmarks/results/single-instance.md \\\n  | grep -E '^\\| (Metric|ANN \\||ANN, cat|BM25 \\||Hybrid|Ingest)' | sed -E 's/\\[([^]]*)\\]\\([^)]*\\)/\\1/g'\ngrep -o 'Category recall@100 was 1.00 on Blowfish and 0.895 on Reef' benchmarks/results/single-instance.md\nsed -n '/^| Status | Rows/,/Total/p' COMPATIBILITY.md | cut -d'|' -f2,3",
+   "output": "| Metric | Reef 10k | Blowfish 10k | Reef 100k | Blowfish 100k |\n| ANN | 37.87 | 1.77 | 153.57 | 14.81 |\n| ANN, category (~5%) | 71.47 | 3.02 | 179.48 | 65.06 |\n| BM25 | 50.34 | 2.05 | 391.82 | 2.15 |\n| Hybrid | 82.87 | 3.23 | 618.50 | 3.47 |\n| Ingest, docs/s including client | 643 | 3,210 | 705 | 3,558 |\nCategory recall@100 was 1.00 on Blowfish and 0.895 on Reef\n Status | Rows\n --- | ---\n verified | 251\n implemented-untested | 0\n partial | 10\n missing | 2\n **Total** | **263**",
+   "duration": 16.0
   }
  ]
 }
