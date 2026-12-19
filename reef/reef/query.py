@@ -56,6 +56,26 @@ def _known_attributes(names, schema):
         raise ValueError(f"Unknown attribute {min(unknown)!r}")
 
 
+VECTOR_OPERATORS = ("ANN", "kNN", "VectorDist")
+
+
+def _check_ranked_attributes(rank_by, schema):
+    """Reject ordering by, or vector search on, an attribute the namespace does not have."""
+    if not isinstance(rank_by, list) or not rank_by:
+        return
+    first = rank_by[0]
+    if isinstance(first, list):
+        names = [pair[0] for pair in rank_by if isinstance(pair, list) and pair and isinstance(pair[0], str)]
+    elif isinstance(first, str) and (
+        len(rank_by) == 2 and rank_by[1] in ("asc", "desc")
+        or len(rank_by) == 3 and rank_by[1] in VECTOR_OPERATORS
+    ):
+        names = [first]
+    else:
+        return
+    _known_attributes(names, schema)
+
+
 def _parse_limit(body, schema, *, required):
     if "limit" in body and "top_k" in body:
         raise ValueError("Specify only one of limit and top_k")
@@ -304,6 +324,8 @@ def _computed_attributes(body, candidates, schema, metric, corpus):
             raise ValueError(f"Reserved computed attribute {name!r}")
         if not isinstance(expr, list) or len(expr) < 2:
             raise ValueError("Invalid computed attribute expression")
+        if expr[1] == "VectorDist":
+            _check_ranked_attributes(expr, schema)
         if expr[0] == "Highlight":
             scores[name] = highlight(candidates, expr, body["rank_by"], schema, metric)
         else:
@@ -332,6 +354,8 @@ def _single(source, body, schema, metric, encoding):
         raise ValueError("Specify exactly one of rank_by and aggregate_by")
     if ranked and body["rank_by"] is None:
         raise ValueError("rank_by must be an array")
+    if ranked:
+        _check_ranked_attributes(body["rank_by"], schema)
     rows, corpus = source.select(body, schema, metric)
     candidates = rows
     if body.get("filters") is not None:

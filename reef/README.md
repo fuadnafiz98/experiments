@@ -201,13 +201,15 @@ With `REEF_EMBED_URL` set, `REEF_EMBED_MODELS` can register named models as a JS
 }
 ```
 
-`REEF_EMBED_MAX_BATCH_SIZE` caps automatic embeddings per attribute in a write. `REEF_EMBED_MAX_INPUTS` caps provider inputs per HTTP request and defaults to 2,048. `REEF_EMBED_CONCURRENCY` caps concurrent provider requests per embedding batch and defaults to 10. Reef sends `dimensions` and `encoding_format: "float"` to the embedding endpoint.
+`REEF_EMBED_MAX_BATCH_SIZE` caps automatic embeddings per attribute in a write. `REEF_EMBED_MAX_INPUTS` caps provider inputs per HTTP request and defaults to 2,048. `REEF_EMBED_CONCURRENCY` caps concurrent provider requests per embedding batch and defaults to 10. Reef sends `dimensions` and `encoding_format: "float"` to the embedding endpoint. A query is validated before any provider call, may embed at most 16 distinct texts with an external model, and sends them in one request per model.
 
 ### Storage and access
 
+* Reef refuses to start when `REEF_API_KEY` is shorter than 16 characters; set `REEF_ALLOW_WEAK_KEY=1` to allow it (for local experiments only).
 * Set `REEF_READ_KEY` to a separate bearer token for read access across all namespaces. Keep the admin key private. Both keys are service-wide.
 * Set `REEF_WRITE_BYTES_PER_SECOND` to a positive integer to enable per-namespace backpressure. Once a one-second window reaches the limit, further ordinary writes get HTTP 429 with retry headers. The first request can exceed the limit. The setting is off by default. It controls request volume, independent of indexing.
 * `REEF_MAX_CONCURRENT_QUERIES` (default 8) caps queries executing at once across all namespaces, and `REEF_MAX_QUEUED_QUERIES` (default 16) caps queries waiting for a slot; beyond that, or after the 0.8 s admission wait, queries get HTTP 429. Pinned namespaces and heavy legacy reads share this cap. `/healthz` answers from a storage probe cached for one second and reports a short write-lock check in the `x-reef-writable` header.
+* `REEF_QUERY_TIMEOUT_SECONDS` (default 30, `0` disables) bounds the work of one query: filter scans, ranking, aggregation, highlighting and pattern matching stop cooperatively and the request gets HTTP 503.
 * Decoded request bodies are limited to `REEF_MAX_WRITE_BODY_BYTES` (default 512,000,000) on namespace writes and `REEF_MAX_QUERY_BODY_BYTES` (default 4 MiB) on every other route, where `REEF_MAX_QUERY_JSON_CONTAINERS` (default 100,000) also caps JSON arrays and objects before parsing.
 * `/_debug/recall` accepts only `num`, `top_k`, `filters`, `rank_by` and `include_ground_truth`, with `num * top_k` up to `REEF_RECALL_MAX_ROWS` (default 10,000) and results up to `REEF_RECALL_MAX_RESULT_BYTES` (default 4 MiB); `REEF_MAX_PENDING_RECALLS` (default 4) caps queued asynchronous recalls per namespace.
 * On creation, use `"sharding":{"num_shards":4}` for stable local hash partitions. Unpinned dense vector searches with simple numeric limits can scan one shard at a time and merge the nearest candidates. Other queries use the full snapshot. Copies can change shard count. All partitions share a host and database.
@@ -255,7 +257,7 @@ The [API overview](https://turbopuffer.com/docs/api-overview), [schema](https://
 
 Base64 vector output defaults to little-endian float32. The external Blowfish comparison sets `REEF_LEGACY_I8=1` for its older signed-byte output convention. The unit suite tests default float32 output.
 
-For scoped access, point `REEF_ACCESS_FILE` at a private JSON file outside the repo and use `docker compose -f compose.yaml -f compose.access.yaml up --build --wait`. Replace the placeholder with a random secret. Keys load at startup. The caller needs write access to the destination and read access to the source. A copy can instead supply a separate local source credential as described below. Listing requires list or admin access. The existing read key no longer lists namespaces.
+For scoped access, point `REEF_ACCESS_FILE` at a private JSON file outside the repo and use `docker compose -f compose.yaml -f compose.access.yaml up --build --wait`. Replace the placeholder with a random secret. Keys load at startup. The caller needs write access to the destination and read access to the source. A copy can instead supply a separate local source credential as described below. Listing requires list or admin access. The existing read key no longer lists namespaces. A grant with `write` but not `read` cannot use write conditions, `patch_by_filter`, `delete_by_filter` or `return_affected_ids`, because their results reveal stored documents.
 
 ```json
 [{"key":"REPLACE_WITH_RANDOM_SECRET","prefix":"team-","permissions":["list","read","write"]}]

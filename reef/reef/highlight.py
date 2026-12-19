@@ -3,6 +3,7 @@
 import re
 from collections import defaultdict
 
+from .deadline import checked
 from .filters import compile_filter
 from .ranking import rank
 from .text import tokenize_query, tokenize_spans
@@ -296,7 +297,7 @@ def highlight(rows, expr, default_rank, schema, metric):
     rank([], expression, fragment_schema, metric)
     matchers = [_matcher(clause, fragment_schema, unit) for clause in clauses]
     results = {}
-    for row in rows:
+    for row in checked(rows, interval=1):
         value = row.get(attribute)
         is_array = isinstance(value, list)
         strings = value if is_array else [value]

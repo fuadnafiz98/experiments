@@ -3,7 +3,8 @@
 import json
 from functools import cached_property
 
-from . import attributes, index, text_index
+from . import ann, attributes, index, text_index
+from .config import index_settings
 from .layout import Codec, read_layout
 
 
@@ -70,7 +71,7 @@ class IndexedSource:
     def select(self, part, schema, metric):
         if self.indexed:
             if part.get("filters") is not None:
-                cap = min(index.settings.attribute_cap, max(1, self.count // 4))
+                cap = min(index_settings.attribute_cap, max(1, self.count // 4))
                 keys = attributes.candidates(self, part, schema, cap)
                 if keys is not None:
                     rows = list(self.fetch(sorted(keys)).values())
@@ -81,15 +82,15 @@ class IndexedSource:
                     part,
                     schema,
                     metric,
-                    index.settings.posting_budget,
-                    index.settings.attribute_cap,
+                    index_settings.posting_budget,
+                    index_settings.attribute_cap,
                 )
             ) is not None:
                 return selected
             try:
-                rows = index.select(self, part, schema, metric)
+                rows = ann.select(self, part, schema, metric)
                 return rows, rows
-            except index.Fallback:
+            except ann.Fallback:
                 pass
         return self.all(), self.all()
 

@@ -7,6 +7,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .store import check_name
+from .writes import CONDITIONS, FILTER_FIELDS
+
+# Write fields that evaluate filters over stored documents or report which documents
+# matched; their results reveal document contents, so they also need read permission.
+READ_DEPENDENT_WRITE_FIELDS = frozenset({*CONDITIONS, *FILTER_FIELDS, "return_affected_ids"})
 
 
 class Forbidden(Exception):
@@ -51,7 +56,17 @@ class Grant:
         if not self.allows(permission):
             raise Forbidden(f"{permission} permission required")
 
+    def check_reads_in_write(self, body):
+        """Require read permission for write fields that reveal stored document contents."""
+        if self.allows("read"):
+            return
+        used = {field for field in READ_DEPENDENT_WRITE_FIELDS if body.get(field) not in (None, False)}
+        if used:
+            raise Forbidden(f"read permission required for {min(used)}")
+
     def check_sources(self, body, grants, region):
+        """Check the read access a write body needs: inspecting fields and copy sources."""
+        self.check_reads_in_write(body)
         for field in ("copy_from_namespace", "branch_from_namespace"):
             if field not in body:
                 continue
@@ -92,6 +107,20 @@ class Grant:
             ):
                 raise Forbidden("Source namespace access denied")
         return body
+
+
+MIN_ADMIN_KEY_LENGTH = 16
+
+
+def admin_key_from_env():
+    """Return REEF_API_KEY, refusing a short key unless REEF_ALLOW_WEAK_KEY=1."""
+    key = os.environ.get("REEF_API_KEY")
+    if key and len(key) < MIN_ADMIN_KEY_LENGTH and os.environ.get("REEF_ALLOW_WEAK_KEY") != "1":
+        raise RuntimeError(
+            f"REEF_API_KEY must be at least {MIN_ADMIN_KEY_LENGTH} characters "
+            "(for example openssl rand -hex 32); set REEF_ALLOW_WEAK_KEY=1 to override"
+        )
+    return key
 
 
 def load(admin):

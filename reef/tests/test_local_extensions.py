@@ -47,9 +47,9 @@ def test_concatenated_base64_upsert_columns_is_validated_atomically(tmp_path):
 @pytest.mark.parametrize(
     ("model", "usage", "tokens"),
     [
-        (models.LEXICAL, None, 5),
+        (models.LEXICAL, None, 6),
         ("remote", {"total_tokens": 15}, 15),
-        ("remote", None, 6),
+        ("remote", None, 7),
     ],
 )
 def test_rerank_performance_reports_local_provider_or_estimated_tokens(

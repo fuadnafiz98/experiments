@@ -61,9 +61,7 @@ def check():
     """Raise QueryTimeout if the current context's deadline has passed."""
     deadline = _deadline.get()
     if deadline is not None and time.monotonic() > deadline:
-        raise QueryTimeout(
-            f"Query exceeded the {TIMEOUT_VARIABLE} limit; narrow the filters or ranking"
-        )
+        raise QueryTimeout(f"Query exceeded the {TIMEOUT_VARIABLE} limit; narrow the filters or ranking")
 
 
 def checked(items, interval=CHECK_INTERVAL):

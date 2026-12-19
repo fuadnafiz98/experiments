@@ -14,7 +14,7 @@ from threading import Event
 import numpy as np
 import pytest
 
-from reef import attributes, index
+from reef import attributes, index, ivf
 from reef.filters import compile_filter
 from reef.layout import Codec, read_layout
 from reef.models import search
@@ -453,7 +453,7 @@ def test_crash_around_a_training_commit(tmp_path, small, point):
 def test_stalled_training_allows_other_writes_and_refreshes_sample(tmp_path, monkeypatch, small):
     store = Store(tmp_path / "reef.sqlite")
     started, release = Event(), Event()
-    kmeans = index._kmeans
+    kmeans = ivf._kmeans
     sizes = []
 
     def stall(data, k, metric):
@@ -463,7 +463,7 @@ def test_stalled_training_allows_other_writes_and_refreshes_sample(tmp_path, mon
             assert release.wait(10)
         return kmeans(data, k, metric)
 
-    monkeypatch.setattr(index, "_kmeans", stall)
+    monkeypatch.setattr(ivf, "_kmeans", stall)
     with ThreadPoolExecutor(max_workers=2) as pool:
         training = pool.submit(
             write,
@@ -502,7 +502,7 @@ def test_postcommit_training_failure_can_be_recovered_on_startup(tmp_path, monke
         raise RuntimeError("training failed")
 
     with monkeypatch.context() as patch:
-        patch.setattr(index, "_kmeans", fail)
+        patch.setattr(ivf, "_kmeans", fail)
         result = write(
             store,
             "main",

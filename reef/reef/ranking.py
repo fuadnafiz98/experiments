@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 
 import numpy as np
 
+from .deadline import checked
 from .schema import type_of
 from .text import tokenize as tokenize
 from .text import tokenize_query
@@ -83,7 +84,7 @@ def _bm25(rows, corpus, field, query, schema, options=None):
         population = corpus.population
         documents, total, doc_freq = stats.documents, stats.total, stats.frequencies
     else:
-        documents = {row["id"]: Counter(tokenize(row.get(field), config)) for row in corpus}
+        documents = {row["id"]: Counter(tokenize(row.get(field), config)) for row in checked(corpus)}
         population = len(documents)
         total = sum(words.total() for words in documents.values())
         doc_freq = Counter(term for words in documents.values() for term in words if term in query_terms)
@@ -96,7 +97,7 @@ def _bm25(rows, corpus, field, query, schema, options=None):
         for term, qtf in query_terms.items()
     }
     scores = []
-    for row in rows:
+    for row in checked(rows):
         key = row["id"]
         words = documents.get(key)
         if words is None:
@@ -125,7 +126,7 @@ def _late_interaction(rows, field, query, metric, dim):
         raise ValueError(f"unknown distance metric: {metric}")
     q_norms = np.linalg.norm(query, axis=1)
     pairs = []
-    for row in rows:
+    for row in checked(rows):
         if not row.get(field):
             continue
         tokens = np.asarray(row[field], dtype=np.float64)

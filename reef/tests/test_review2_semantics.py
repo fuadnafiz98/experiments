@@ -1,9 +1,14 @@
 """Regression tests for the second review's query-semantics and security findings."""
 
+import json
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
+from reef import deadline, models
 from reef.api import create_app
+from reef.deadline import QueryTimeout
 from reef.query import query
 from reef.ranking import rank
 
@@ -102,3 +107,195 @@ def test_multi_query_with_nine_to_sixteen_knn_subqueries_is_admitted(client):
     response = client.post(ns + "/query", json=_knn_multi_query(17))
     assert response.status_code == 400
     assert "sixteen" in response.json()["error"]
+
+
+SLOW_FILTER = ["missing", "In", list(range(20_000))]
+
+
+def _slow_rows(count):
+    """Rows whose scan against SLOW_FILTER takes seconds without a deadline."""
+    return [{"id": key, "n": key} for key in range(count)]
+
+
+def test_query_deadline_stops_a_slow_filter_scan(monkeypatch):
+    monkeypatch.setenv("REEF_QUERY_TIMEOUT_SECONDS", "0.05")
+    body = {"rank_by": ["id", "asc"], "top_k": 10, "filters": SLOW_FILTER}
+    started = time.monotonic()
+    with pytest.raises(QueryTimeout):
+        query(_slow_rows(5_000), body, {"n": "int"}, None)
+    assert time.monotonic() - started < 2
+
+
+def test_query_deadline_covers_aggregates_and_slow_patterns(monkeypatch):
+    monkeypatch.setenv("REEF_QUERY_TIMEOUT_SECONDS", "0.02")
+    rows = [{"id": key, "s": "a" * 2_000} for key in range(2_000)]
+    schema = {"s": {"type": "string", "glob": True}}
+    slow_glob = ["Or", [["s", "Glob", "*a" + "?" * 200 + "zz"]] * 50]
+    with pytest.raises(QueryTimeout):
+        query(rows, {"aggregate_by": {"c": ["Count"]}, "filters": slow_glob}, schema, None)
+    with pytest.raises(QueryTimeout):
+        query(_slow_rows(5_000), {"aggregate_by": {"c": ["Count"]}, "filters": SLOW_FILTER}, {}, None)
+
+
+def test_disabled_deadline_and_outside_queries_do_not_raise(monkeypatch):
+    monkeypatch.setenv("REEF_QUERY_TIMEOUT_SECONDS", "0")
+    body = {"rank_by": ["id", "asc"], "top_k": 1, "filters": ["n", "Gte", 0]}
+    assert query(_slow_rows(3), body, {"n": "int"}, None)["rows"] == [{"id": 0}]
+    assert not deadline.active()
+    with deadline.query_deadline(0.000_001):
+        time.sleep(0.01)
+        with deadline.query_deadline(60):
+            with pytest.raises(QueryTimeout):
+                deadline.check()
+
+
+@pytest.mark.parametrize("value", ["soon", "-1", "nan", "inf"])
+def test_malformed_query_timeout_fails_at_startup(tmp_path, monkeypatch, value):
+    monkeypatch.setenv("REEF_QUERY_TIMEOUT_SECONDS", value)
+    with pytest.raises(ValueError, match="REEF_QUERY_TIMEOUT_SECONDS"):
+        create_app(tmp_path / "timeout.db", KEY)
+
+
+def test_query_timeout_returns_503(client, monkeypatch):
+    monkeypatch.setenv("REEF_INDEX", "0")
+    ns = "/v2/namespaces/slow"
+    rows = [{"id": key, "n": key} for key in range(5_000)]
+    assert client.post(ns, json={"upsert_rows": rows}).status_code == 200
+    monkeypatch.setenv("REEF_QUERY_TIMEOUT_SECONDS", "0.05")
+    body = {"rank_by": ["id", "asc"], "top_k": 10, "filters": SLOW_FILTER}
+    response = client.post(ns + "/query", json=body)
+    assert response.status_code == 503
+    assert "REEF_QUERY_TIMEOUT_SECONDS" in response.json()["error"]
+    monkeypatch.setenv("REEF_QUERY_TIMEOUT_SECONDS", "30")
+    fast = {"rank_by": ["id", "asc"], "top_k": 1, "filters": ["n", "Eq", 3]}
+    assert client.post(ns + "/query", json=fast).json()["rows"] == [{"id": 3}]
+
+
+@pytest.fixture
+def provider_calls(monkeypatch):
+    """Configure a fake external embedding provider and record each request it receives."""
+    monkeypatch.setenv("REEF_EMBED_URL", "http://127.0.0.1:9/embeddings")
+    monkeypatch.setenv("REEF_EMBED_MODEL", "remote")
+    monkeypatch.setenv("REEF_EMBED_DIMS", "2")
+    calls = []
+
+    def fake_post(task, data):
+        calls.append(data["input"])
+        vectors = [{"index": i, "embedding": [1.0, float(i)]} for i in range(len(data["input"]))]
+        return {"data": vectors}
+
+    monkeypatch.setattr(models, "_post", fake_post)
+    return calls
+
+
+VECTOR_ROWS = [{"id": 0, "v": [1.0, 0.0]}, {"id": 1, "v": [0.0, 1.0]}]
+VECTOR_SCHEMA = {"v": {"type": "[2]f32"}}
+
+
+def _embed_query(text):
+    """A remote-model ANN subquery for ``text``."""
+    return {"rank_by": ["v", "ANN", ["Embed", text, {"model": "remote"}]], "top_k": 1}
+
+
+def test_invalid_query_makes_no_provider_call(provider_calls):
+    invalid = [
+        _embed_query("coral") | {"unknown": 1},
+        _embed_query("coral") | {"filters": ["v", "Eq", 1]},
+        {"queries": [_embed_query("a"), _embed_query("b") | {"top_k": 0}]},
+        {
+            "rank_by": ["v", "ANN", [1.0, 0.0]],
+            "top_k": 1,
+            "compute_attributes": {f"d{i}": ["v", "VectorDist", ["Embed", str(i)]] for i in range(3)}
+            | {"bad": ["Highlight"]},
+        },
+        _embed_query("coral") | {"rerank_by": {"model": "nope", "query": "q", "attribute": "v"}},
+    ]
+    for body in invalid:
+        with pytest.raises(ValueError):
+            models.search(VECTOR_ROWS, body, VECTOR_SCHEMA, None)
+    assert provider_calls == []
+
+
+def test_provider_embeddings_are_capped_and_batched(provider_calls):
+    cap = models.MAX_PROVIDER_EMBEDDINGS_PER_QUERY
+    body = {"queries": [_embed_query(f"text {i}") for i in range(cap)]}
+    result, stats = models.search(VECTOR_ROWS, body, VECTOR_SCHEMA, None)
+    assert len(result["results"]) == cap
+    assert len(provider_calls) == 1 and len(provider_calls[0]) == cap
+    assert stats["embedding_tokens"] > 0
+    computed = {f"d{i}": ["v", "VectorDist", ["Embed", f"extra {i}", {"model": "remote"}]] for i in range(cap)}
+    too_many = _embed_query("query") | {"compute_attributes": computed}
+    with pytest.raises(ValueError, match=f"at most {cap} distinct texts"):
+        models.search(VECTOR_ROWS, too_many, VECTOR_SCHEMA, None)
+    assert len(provider_calls) == 1
+    repeated = {"queries": [_embed_query("same")] * 16}
+    models.search(VECTOR_ROWS, repeated, VECTOR_SCHEMA, None)
+    assert provider_calls[-1] == ["same"]
+
+
+INSPECTING_WRITES = [
+    {"patch_rows": [{"id": 1, "n": 0}], "patch_condition": ["secret", "Glob", "alpha*"]},
+    {"upsert_rows": [{"id": 1}], "upsert_condition": ["secret", "Eq", "alpha"]},
+    {"deletes": [1], "delete_condition": ["secret", "Eq", "alpha"]},
+    {"patch_by_filter": {"filters": ["n", "Gt", 0], "patch": {}}},
+    {"delete_by_filter": ["secret", "Eq", "nothing"]},
+    {"upsert_rows": [{"id": 3}], "return_affected_ids": True},
+]
+
+
+@pytest.fixture
+def scoped_client(tmp_path, monkeypatch):
+    """An admin client plus a write-only and a read-write grant on the ``team-`` prefix."""
+    grants = [
+        {"key": "writer-only-key", "prefix": "team-", "permissions": ["write"]},
+        {"key": "read-write-key", "prefix": "team-", "permissions": ["read", "write"]},
+    ]
+    path = tmp_path / "access.json"
+    path.write_text(json.dumps(grants))
+    monkeypatch.setenv("REEF_ACCESS_FILE", str(path))
+    app = create_app(tmp_path / "scoped.db", KEY)
+    with TestClient(app, headers={"Authorization": f"Bearer {KEY}"}) as test_client:
+        yield test_client
+
+
+@pytest.mark.parametrize("route", ["/v2/namespaces/team-a", "/v1/namespaces/team-a"])
+def test_write_only_grant_cannot_inspect_documents_through_writes(scoped_client, route):
+    rows = [{"id": 1, "secret": "alpha-9731", "n": 1}, {"id": 2, "secret": "beta", "n": 2}]
+    assert scoped_client.post("/v2/namespaces/team-a", json={"upsert_rows": rows}).is_success
+    writer = {"Authorization": "Bearer writer-only-key"}
+    both = {"Authorization": "Bearer read-write-key"}
+    bodies = INSPECTING_WRITES if route.startswith("/v2") else INSPECTING_WRITES[-2:-1]
+    for body in bodies:
+        response = scoped_client.post(route, json=body, headers=writer)
+        assert response.status_code == 403, body
+        assert "read permission required" in response.json()["error"]
+        assert scoped_client.post(route, json=body, headers=both).status_code == 200, body
+    plain = {"upsert_rows": [{"id": 4}], "return_affected_ids": False}
+    assert scoped_client.post("/v2/namespaces/team-a", json=plain, headers=writer).is_success
+
+
+def test_short_admin_key_from_environment_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setenv("REEF_API_KEY", "a")
+    with pytest.raises(RuntimeError, match="at least 16 characters"):
+        create_app(tmp_path / "weak.db")
+    monkeypatch.setenv("REEF_ALLOW_WEAK_KEY", "1")
+    assert create_app(tmp_path / "weak.db") is not None
+    monkeypatch.delenv("REEF_ALLOW_WEAK_KEY")
+    monkeypatch.setenv("REEF_API_KEY", "x" * 16)
+    assert create_app(tmp_path / "strong.db") is not None
+    assert create_app(tmp_path / "explicit.db", "short") is not None
+
+
+def test_local_reranking_tokens_count_the_query_per_candidate():
+    passages = ["coral reef one", "coral reef two", "kelp forest three"]
+    assert models._scores(models.LEXICAL, "coral reef 3", passages)[1] == 3 * 3 + 9
+    assert models._scores(models.LEXICAL, "coral reef 3", []) == ([], 0)
+    rows = [{"id": 1, "text": "coral"}]
+    schema = {"text": {"type": "string", "full_text_search": True}}
+    body = {
+        "rank_by": ["text", "BM25", "zzz"],
+        "top_k": 3,
+        "rerank_by": {"model": models.LEXICAL, "query": "coral reef", "attribute": "text"},
+    }
+    result, stats = models.search(rows, body, schema, None)
+    assert result["rows"] == [] and stats["reranking_tokens"] == 0
