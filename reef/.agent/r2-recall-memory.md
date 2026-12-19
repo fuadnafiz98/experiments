@@ -35,3 +35,33 @@ Tests: `test_exact_scan_stops_at_an_expired_deadline` (kNN, small-column ANN, an
 
 Doubt: the filtered-walk test simulates a slow fetch by returning no rows; it is white-box (sets `deadline._deadline`).
 
+## Item 2: default recall above REEF_ANN_EXACT_BELOW (done; harness confirmation run below)
+
+Measured: in-process sweep (no HTTP) over the benchmark gaussian corpus, 100,000 x 384, seed 0, 40 queries (`Corpus.query_vectors`), ground truth `benchmarks.generate.ground_truth`, OPENBLAS_NUM_THREADS=1, DB on /dev/shm, 15 GB free. Saved as `benchmarks/results/r3-gaussian-100k-sweep.json` (the script was a scratch file; its method is in the JSON description). The column had two live generations of about 330 clusters, so "probes=N" loads about N/330 of the column.
+
+| setting | top_k | share of column loaded | recall | min | share of queries < 0.9 | p50 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| kNN (exact scan) | 10 | 1.000 | 1.000 | 1.00 | 0.00 | 388 |
+| kNN (exact scan) | 100 | 1.000 | 1.000 | 1.00 | 0.00 | 389 |
+| old default (32 probes) | 10 | 0.104 | 0.297 | 0.10 | 1.00 | 165 |
+| old default (32 probes) | 100 | 0.104 | 0.249 | 0.14 | 1.00 | 194 |
+| probes=64 | 10 | 0.194 | 0.420 | 0.10 | 1.00 | 333 |
+| probes=128 | 10 | 0.388 | 0.637 | 0.30 | 0.95 | 649 |
+| probes=192 | 10 | 0.581 | 0.780 | 0.50 | 0.65 | 1,055 |
+| probes=256 | 10 | 0.777 | 0.900 | 0.70 | 0.33 | 1,242 |
+| probes=256 | 100 | 0.777 | 0.889 | 0.82 | 0.65 | 1,254 |
+| probes=all | 10 | 1.000 | 1.000 | 1.00 | 0.00 | 1,549 |
+
+Conclusion: recall@10 0.9 needs about 78% of the column, which costs 3.2x the exact scan; probing costs about 4x the exact scan per vector (key lookups through `ivf JOIN vectors` instead of a sequential read), so any probe set above about 25% of the column is slower than exact. Following the item's rule:
+
+* `index_settings.probe_fraction` 0.08 -> 0.8 (reef/reef/config.py, one-line edit outside my files, with a comment); `min_probes` unchanged (32).
+* `ann.EXACT_PROBE_FRACTION = 0.25` (break-even 388/1,587 ms = 0.245), explained in a comment with the numbers above.
+* `ann.exact_planned(db, name, col)` replaces item 1's helper: REEF_ANN_PROBES set -> always probe; column <= REEF_ANN_EXACT_BELOW -> exact; newest generation's `probes(k) > EXACT_PROBE_FRACTION * k` -> exact; untrained column (no centroids; probing would load generation 0 = everything) -> exact.
+* Consequence (important for the owner): with these defaults every default ANN query is exact at every size; IVF probing is used only when REEF_ANN_PROBES is set (or index_settings are lowered in code). On clustered data the old default was about 1.0 recall at about 10% of the column, which is now traded for exactness: ANN latency becomes kNN latency (about 0.4 s at 100k x 384 in process, about 4 s extrapolated at 1M). Filtered ANN also becomes exact (it walks the exact distance order), which settles item 6.
+* README (outside my files, minimal): REEF_ANN_PROBES row default text, and the "ANN is approximate" paragraph under sizing rewritten to describe the new default. The "Memory" sizing row still describes the old exact-scan memory (fixed with item 3 numbers below).
+
+Tests: `test_wide_default_probe_set_scans_exactly` (EXACT_BELOW=0, default probe rule: ANN JSON == kNN JSON, every vector scored; fails at HEAD), `test_narrow_probe_set_still_probes` (probe_fraction below the share: IVF used), `test_exact_plan_follows_the_column` (threshold, narrow probes, untrained column, PROBES override).
+Edited existing test: `tests/test_index.py::test_recall_and_probe_budget` additionally sets `index.settings.probe_fraction = 0.08` (it checks IVF recall >= 0.9 with < 40% examined on clustered data; that is now an opt-in mode). Assertions unchanged.
+
+Doubt: whether the owner prefers exact-by-default over a fast approximate default; the item's decision rule leads here. If not, lower `probe_fraction` (the exact switch then only triggers for wide probe sets) and keep REEF_ANN_EXACT_BELOW.
+

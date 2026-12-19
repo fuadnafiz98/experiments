@@ -471,3 +471,21 @@ def test_sigterm_finishes_in_flight_writes_and_checkpoints_the_wal(tmp_path):
     assert not wal.exists() or wal.stat().st_size <= 64 * 1024
     restarted = Store(path)
     assert {n: len(restarted.snapshot(n)[1]) for n in ("fast", "slow")} == {"fast": 500, "slow": 500}
+
+
+def test_malformed_reclaim_pages_fails_at_startup(tmp_path, monkeypatch):
+    monkeypatch.setenv("REEF_RECLAIM_PAGES", "lots")
+    with pytest.raises(ValueError, match="REEF_RECLAIM_PAGES"):
+        api.create_app(tmp_path / "x.db", KEY)
+
+
+def test_container_files_match_the_server():
+    """The image runs as a non-root user that owns only /data, and compose passes new settings."""
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parent.parent
+    dockerfile = (root / "Dockerfile").read_text()
+    assert "COPY --chown" not in dockerfile and "chown 10001:10001 /data" in dockerfile
+    assert "USER 10001:10001" in dockerfile and "--no-access-log" in dockerfile
+    compose = (root / "compose.yaml").read_text()
+    assert "REEF_RECLAIM_PAGES:" in compose and "stop_grace_period" in compose

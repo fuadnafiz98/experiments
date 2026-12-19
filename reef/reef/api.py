@@ -26,7 +26,7 @@ from .admission import QueryBusy, env_count, is_knn
 from .deadline import QueryTimeout, configured_timeout
 from .filters import UnknownOperator
 from .layout import KeyUnavailable, read_layout
-from .maintenance import RUNNING, Startup, reclaim, storage_stats
+from .maintenance import RUNNING, Startup, reclaim, reclaim_pages, storage_stats
 from .models import ModelRateLimited, ModelUnavailable
 from .models import search as run_search
 from .schema import public_schema
@@ -246,6 +246,20 @@ STORAGE_HELP = {
 }
 
 
+def scrape_gauges(store, startup):
+    """(name, help, value) gauges computed at scrape: query slots, startup and storage sizes."""
+    stats = store.query_limit.stats()
+    waiting = stats["tickets"] - stats["executing"]
+    gauges = [
+        ("reef_queries_executing", "Queries executing now", stats["executing"]),
+        ("reef_queries_waiting", "Queries waiting for an executing slot", waiting),
+        ("reef_startup_running", "1 while startup work runs", int(startup.state == RUNNING)),
+    ]
+    for field, value in storage_stats(store.path).items():
+        gauges.append((f"reef_{field}", STORAGE_HELP[field], value))
+    return gauges
+
+
 def elapsed(start):
     return round((time.monotonic() - start) * 1000)
 
@@ -271,6 +285,7 @@ def create_app(path=None, key=None):
     key = key or access.admin_key_from_env()
     grants = access.load(key)
     configured_timeout()  # Fail at startup on a malformed REEF_QUERY_TIMEOUT_SECONDS.
+    reclaim_pages()  # Likewise for REEF_RECLAIM_PAGES.
     store = Store(path or os.environ.get("REEF_DB", "data/reef.sqlite3"), exclusive=True)
     cache = readers.Readers(store)
     startup = Startup(store)
@@ -401,23 +416,8 @@ def create_app(path=None, key=None):
 
     @app.get("/metrics")
     def get_metrics():
-        stats = store.query_limit.stats()
-        gauges = [
-            ("reef_queries_executing", "Queries executing now", stats["executing"]),
-            (
-                "reef_queries_waiting",
-                "Queries waiting for an executing slot",
-                stats["tickets"] - stats["executing"],
-            ),
-            (
-                "reef_startup_running",
-                "1 while startup recovery and index backfill run",
-                int(startup.state == RUNNING),
-            ),
-        ]
-        for field, value in storage_stats(store.path).items():
-            gauges.append((f"reef_{field}", STORAGE_HELP[field], value))
-        return Response(metrics.REGISTRY.render(gauges), media_type=METRICS_CONTENT_TYPE)
+        text = metrics.REGISTRY.render(scrape_gauges(store, startup))
+        return Response(text, media_type=METRICS_CONTENT_TYPE)
 
     @app.get("/v1/namespaces")
     def namespaces(request: Request, prefix: str = "", cursor: str = "", page_size: int = 100):

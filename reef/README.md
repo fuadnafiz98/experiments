@@ -90,7 +90,7 @@ Reef is one Python process serving one SQLite database on one host. Everything b
 | CPU | Queries execute mostly on one core | Sequential throughput is the whole-server ceiling: at 100k about 6 ANN, 3 BM25 and under 2 hybrid queries per second; at 10k about 30, 24 and 10. More clients raise latency, not throughput. Two cores leave room for SQLite, the health probe and the OS. |
 | Ingest | About 1,000 documents/s inside the request (batches of 1,000) | Index maintenance runs inside the write that triggers it, so some writes take much longer than the median. |
 
-ANN is approximate. Recall was 1.00 on a clustered corpus and 0.45 (10k) and 0.31 (100k) recall@10 on independent Gaussian vectors with the default probes. Raise `REEF_ANN_PROBES`, use `kNN`, and measure with the SDK's `recall()` on your own data.
+By default ANN returns the exact kNN answer: a column of at most `REEF_ANN_EXACT_BELOW` vectors is scanned, and above that the default probe set (80% of clusters, the smallest setting with recall@10 0.9 on independent Gaussian vectors) would cost more than the scan, so ANN scans too. Setting `REEF_ANN_PROBES` selects approximate IVF probing, which is faster but loses recall on data without cluster structure (0.30 recall@10 at 32 probes on 100k Gaussian vectors, 1.00 on a clustered corpus). Measure with the SDK's `recall()` on your own data.
 
 ### Settings
 
@@ -106,11 +106,12 @@ Every `REEF_*` variable the server and tools read. "Startup" means a malformed v
 | `REEF_KEYS_FILE` | unset | JSON keyring of base64 AES-256 keys for encrypted namespaces | startup |
 | `REEF_REGION` | unset | Region name that `copy_from_namespace.source_region` must match | |
 | `REEF_INDEX` | `1` | `0` disables the derived vector, attribute and text indexes (scans only) | |
-| `REEF_ANN_PROBES` | max(32, 8% of clusters) | IVF clusters probed per generation: an integer or `all` | silent |
+| `REEF_ANN_PROBES` | unset (exact scan) | IVF clusters probed per generation: an integer or `all`; when set, ANN always probes | silent |
 | `REEF_ANN_EXACT_BELOW` | `20000` | ANN queries on a vector column of at most this many vectors use the exact scan; `0` disables; ignored while `REEF_ANN_PROBES` is set | per request |
 | `REEF_INDEX_DRAIN_PAUSE_MS` | `20` | Longest pause between index migration chunks so other writers get the lock; `0` disables | startup |
 | `REEF_ATTRIBUTE_POSTING_MAX_BYTES` | `256` | Longest encoded filterable value that gets a filter posting; changing it rebuilds indexes at startup | startup |
 | `REEF_WAL_CHECKPOINT_BYTES` | `67108864` | WAL size that triggers a truncating checkpoint after a write; `0` disables | startup |
+| `REEF_RECLAIM_PAGES` | `2048` | Free pages returned to the file system per incremental vacuum step after a namespace or index delete (databases created by this version or after `python -m reef.maintenance vacuum`) | startup |
 | `REEF_WRITE_BYTES_PER_SECOND` | `0` (off) | Per-namespace write volume per one-second window before HTTP 429 | startup |
 | `REEF_MAX_CONCURRENT_QUERIES` | `8` | Queries executing at once across all namespaces | startup |
 | `REEF_MAX_QUEUED_QUERIES` | `16` | Queries waiting for an executing slot; more get HTTP 429 at once | startup |

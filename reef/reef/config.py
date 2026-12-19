@@ -43,7 +43,8 @@ index_settings = SimpleNamespace(
     migrate=2000,
     # Longest pause after each generation-zero drain chunk, so waiting writers take the lock.
     drain_pause=env_int("REEF_INDEX_DRAIN_PAUSE_MS", 20) / 1000,
-    probe_fraction=0.08,
+    # Smallest measured fraction with recall@10 0.9 on Gaussian vectors; see ann.EXACT_PROBE_FRACTION.
+    probe_fraction=0.8,
     min_probes=32,
     filter_budget=20_000,
     attribute_cap=1024,

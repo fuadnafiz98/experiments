@@ -64,7 +64,8 @@ def test_small_column_ann_is_exact(tmp_path, monkeypatch, small):
 
 
 @pytest.mark.parametrize(
-    "setting", [("REEF_ANN_EXACT_BELOW", "0"), ("REEF_ANN_EXACT_BELOW", "1999"), ("REEF_ANN_PROBES", "1")]
+    "setting",
+    [("REEF_ANN_EXACT_BELOW", "0"), ("REEF_ANN_EXACT_BELOW", "1999"), ("REEF_ANN_PROBES", "1")],
 )
 def test_disabled_or_overridden_exact_answer_probes(tmp_path, monkeypatch, small, setting):
     few_probes(monkeypatch)
@@ -84,6 +85,42 @@ def test_malformed_exact_below_names_the_setting(monkeypatch):
     monkeypatch.setenv("REEF_ANN_EXACT_BELOW", "lots")
     with pytest.raises(ValueError, match="REEF_ANN_EXACT_BELOW"):
         ann.exact_below()
+
+
+# Item 2: above REEF_ANN_EXACT_BELOW, a default probe set covering most of the column scans exactly.
+
+
+def test_wide_default_probe_set_scans_exactly(tmp_path, monkeypatch, small):
+    monkeypatch.setenv("REEF_ANN_EXACT_BELOW", "0")
+    store, queries = vector_store(tmp_path)
+    for query in queries[:3]:
+        exact, _ = run(store, {"rank_by": ["v", "kNN", query], "top_k": 10})
+        approximate, scored = run(store, {"rank_by": ["v", "ANN", query], "top_k": 10})
+        assert json.dumps(approximate) == json.dumps(exact) and scored == ROWS
+
+
+def test_narrow_probe_set_still_probes(tmp_path, monkeypatch, small):
+    monkeypatch.setenv("REEF_ANN_EXACT_BELOW", "0")
+    monkeypatch.setattr(ann.settings, "probe_fraction", ann.EXACT_PROBE_FRACTION / 2)
+    monkeypatch.setattr(ann.settings, "min_probes", 1)
+    store, queries = vector_store(tmp_path)
+    _, scored = run(store, {"rank_by": ["v", "ANN", queries[0]], "top_k": 10})
+    assert 0 < scored < ROWS * ann.EXACT_PROBE_FRACTION
+
+
+def test_exact_plan_follows_the_column(tmp_path, monkeypatch, small):
+    store, _ = vector_store(tmp_path)
+    with store.transaction() as db:
+        monkeypatch.setenv("REEF_ANN_EXACT_BELOW", str(ROWS))
+        assert ann.exact_planned(db, "ns", "v")
+        monkeypatch.setenv("REEF_ANN_EXACT_BELOW", "0")
+        monkeypatch.setattr(ann.settings, "probe_fraction", 0.0)
+        monkeypatch.setattr(ann.settings, "min_probes", 1)
+        assert not ann.exact_planned(db, "ns", "v")
+        db.execute("DELETE FROM centroids")  # untrained: probing would load every vector anyway
+        assert ann.exact_planned(db, "ns", "v")
+        monkeypatch.setenv("REEF_ANN_PROBES", "all")
+        assert not ann.exact_planned(db, "ns", "v")
 
 
 # Item 3: the exact scan reads the sidecar in batches and keeps only the nearest candidates.
@@ -161,7 +198,9 @@ def test_exact_scan_holds_one_batch_of_rows(tmp_path, monkeypatch):
     store, queries = vector_store(tmp_path, rows=1000)
     sizes = []
     real = ann._matrix
-    monkeypatch.setattr(ann, "_matrix", lambda blobs, dims: sizes.append(len(blobs)) or real(blobs, dims))
+    monkeypatch.setattr(
+        ann, "_matrix", lambda blobs, dims: sizes.append(len(blobs)) or real(blobs, dims)
+    )
     response, scored = run(store, {"rank_by": ["v", "kNN", queries[0]], "top_k": 10})
     assert scored == 1000 and len(response["rows"]) == 10
     assert sizes and max(sizes) <= 64

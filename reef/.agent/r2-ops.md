@@ -190,3 +190,56 @@ stuck reader) and then reports that it was blocked. uvicorn waits for in-flight 
 limit by default; a write stuck behind the 15 s busy timeout delays exit accordingly. Compose's
 `stop_grace_period` (item 5) bounds that from outside; a killed write rolls back atomically.
 
+## Item 5: Dockerfile and compose (done, statically; no Docker daemon)
+
+`docker info`: the CLI (29.9.3, compose v5.7.1) is installed but there is no daemon
+(`/var/run/docker.sock` missing), so no image was built or run.
+
+Changed:
+- `Dockerfile`: `COPY reef/ reef/` without `--chown`, so the code is root-owned and the service
+  user 10001 can write only `/data` (created and chowned in the RUN step, a volume in compose) and
+  `/tmp` (compose tmpfs; the root fs is `read_only: true` in compose). CMD adds `--no-access-log`
+  (Reef's `reef.access` line replaces uvicorn's, with timestamp and duration) and
+  `--timeout-graceful-shutdown 20`.
+- `compose.yaml`: `REEF_RECLAIM_PAGES:` in the environment list; `stop_grace_period: 30s` (above
+  the 20 s uvicorn grace, so the final checkpoint runs before SIGKILL); json-file log rotation
+  `max-size: 10m`, `max-file: "3"` (review: healthcheck lines grow logs without rotation).
+- `README.md` settings table: one row for `REEF_RECLAIM_PAGES` (validated at startup:
+  `create_app` calls `maintenance.reclaim_pages()`).
+
+Validation:
+- `python3 -c yaml.safe_load` on compose.yaml, compose.access.yaml, compose.keys.yaml: all parse
+  with service `search`. `docker compose -f compose.yaml -f compose.access.yaml -f
+  compose.keys.yaml config -q` (works without a daemon): ok.
+- Ran the exact CMD arguments locally on a free port (`python -m uvicorn reef.api:create_app
+  --factory --host 127.0.0.1 --port $PORT --limit-concurrency 64 --no-access-log
+  --timeout-graceful-shutdown 20`, script `cmdcheck.sh` in scratch): `/healthz` 200 with
+  `x-reef-writable: true`, `x-reef-startup: done`, `x-reef-disk-free-bytes`; the HEALTHCHECK
+  python one-liner succeeded; `/metrics` 401 without a key, 45 `reef_` samples with the admin
+  key; SIGTERM: "Application shutdown complete", final checkpoint logged, exit status 143 (uvicorn
+  re-raises SIGTERM, see item 4).
+- Container user: by reading the Dockerfile, only `/data` is chowned to 10001; everything else
+  in the image is root-owned; compose adds `read_only: true`, a `/tmp` tmpfs, `cap_drop: ALL`
+  and `no-new-privileges`. `maintenance vacuum` writes its copy beside the database (in `/data`),
+  not in the 128 MB `/tmp`. Test `test_container_files_match_the_server` pins these lines.
+
+Tests: `test_malformed_reclaim_pages_fails_at_startup`, `test_container_files_match_the_server`.
+
+Doubts: not built under Docker; the `HEALTHCHECK` start period (5 s) is now enough because
+startup work no longer blocks the port. `python -m reef.maintenance vacuum` must be run with the
+container stopped (e.g. `docker compose run --rm search python -m reef.maintenance vacuum` after
+`docker compose stop search`); not added to README prose because README is not my file beyond
+the settings row.
+
+## Final verification
+
+- `ruff check .`: all checks passed. `ruff format .`: 120 files left unchanged.
+- `python -m pytest -q` (whole suite, including the other agent's work in progress):
+  936 passed, 12 subtests passed in 68 s. Baseline at start was 895 passed.
+- `REEF_TEST_SEEDS=0,1,2,3,4,5,6,7 REEF_TEST_STEPS=256 python -m pytest -q tests/test_simulation.py`:
+  8 passed.
+- tests/test_operability.py: 17 tests.
+
+Files touched outside my list (minimal, recorded above): `reef/access.py` (/metrics grant, 5
+lines), `README.md` (one settings row), `tests/test_index.py` and `tests/test_request_limits.py`
+(start-and-wait for background startup, 2-3 lines each). Not committed, per instructions.

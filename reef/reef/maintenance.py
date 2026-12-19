@@ -112,13 +112,18 @@ RECLAIM_LOCK_TIMEOUT_SECONDS = 1.0
 _reclaiming = threading.Lock()
 
 
+def reclaim_pages():
+    """Pages per reclaim step from REEF_RECLAIM_PAGES (default DEFAULT_RECLAIM_PAGES)."""
+    return env_int("REEF_RECLAIM_PAGES", DEFAULT_RECLAIM_PAGES, minimum=1)
+
+
 def reclaim(path, pages=None):
     """Return free pages to the file system in bounded incremental_vacuum steps; return pages freed.
 
     Only databases created with auto_vacuum=INCREMENTAL (new databases, or after `vacuum`) can
     shrink this way; for others this does nothing. Each step is its own short write transaction.
     """
-    pages = pages or env_int("REEF_RECLAIM_PAGES", DEFAULT_RECLAIM_PAGES, minimum=1)
+    pages = pages or reclaim_pages()
     if not _reclaiming.acquire(blocking=False):
         return 0  # Another reclaim is running and will continue to an empty freelist.
     freed = 0

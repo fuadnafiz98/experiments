@@ -28,6 +28,15 @@ SCAN_BATCH_ROWS = 8192
 # ANN on a column of at most this many vectors is answered by the exact scan (0 disables).
 EXACT_BELOW_VARIABLE = "REEF_ANN_EXACT_BELOW"
 DEFAULT_EXACT_BELOW = 20_000
+# Probing loads vectors by key through the IVF table, about 4x the cost per vector of the
+# sequential exact scan (100k x 384: exact 388 ms, probing 10.4% of the column 165 ms). A probe
+# set larger than this share of the column is therefore slower than the exact scan, and ANN
+# scans exactly instead. The default probe rule (index_settings.probe_fraction 0.8) is the
+# smallest measured setting with recall@10 0.9 on independent Gaussian vectors at 100k x 384
+# (0.78 of the column, 1,242 ms); since that exceeds this share, default ANN queries on trained
+# columns are exact, and REEF_ANN_PROBES selects faster approximate probing.
+# Measurements: benchmarks/results/r3-gaussian-100k-sweep.json.
+EXACT_PROBE_FRACTION = 0.25
 EXACT = "SELECT key,vec FROM vectors WHERE name=? AND col=?"
 JOINED = """SELECT ivf.key, vec FROM ivf JOIN vectors USING(name, col, key)
 WHERE ivf.name=? AND ivf.col=? AND ivf.gen=?"""
@@ -75,10 +84,22 @@ def exact_below():
     return env_int(EXACT_BELOW_VARIABLE, DEFAULT_EXACT_BELOW)
 
 
-def small_column(db, name, col):
-    """Whether ANN on the column should scan exactly: it is small and REEF_ANN_PROBES is unset."""
+def exact_planned(db, name, col):
+    """Whether an ANN query on the column uses the exact scan instead of probing IVF clusters.
+
+    REEF_ANN_PROBES, when set, always probes. Otherwise a column of at most REEF_ANN_EXACT_BELOW
+    vectors is scanned, and so is a column whose default probe set would load more than
+    EXACT_PROBE_FRACTION of it (an untrained column loads all of it).
+    """
+    if probe_override() is not None:
+        return False
     limit = exact_below()
-    return probe_override() is None and limit > 0 and stored_count(db, name, col) <= limit
+    if limit and stored_count(db, name, col) <= limit:
+        return True
+    newest = db.execute(
+        "SELECT k FROM centroids WHERE name=? AND col=? ORDER BY gen DESC LIMIT 1", (name, col)
+    ).fetchone()
+    return newest is None or probes(newest[0]) > EXACT_PROBE_FRACTION * newest[0]
 
 
 @dataclass
@@ -218,7 +239,7 @@ def select(source, part, schema, metric):
         if not candidate_safe(expr, schema):
             raise Fallback
     needed = planned.needed
-    exact = planned.exact or small_column(source.db, source.name, planned.column)
+    exact = planned.exact or exact_planned(source.db, source.name, planned.column)
     candidates = Candidates(
         source.db,
         source.name,
