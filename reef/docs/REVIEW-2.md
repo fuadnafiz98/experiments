@@ -2,9 +2,11 @@
 
 Nine of ten reviewers finished (docs-compat did not). Only the `attributes` findings were adversarially verified; the rest are UNVERIFIED.
 
+**Subsequent correction in 81599ff.** The two findings about nine kNN queries and the signed Max recommendation below conflict with the current [slot rules](https://turbopuffer.com/docs/limits.md) and [scoring rules](https://turbopuffer.com/docs/fts.md). Reef again rejects requests over 16 slots and requires a nonnegative scalar for Max to protect a signed attribute. Counts below describe the historical review.
+
 ## Status after the review-2 fixes (2026-12-19)
 
-Each finding below has a `Status (2026-12-19)` line under its verdict, decided from the four agent reports (`.agent/r2-*.md`) and the code. "Working tree after 16b0e2a" means the benchmark and documentation changes made after 16b0e2a and not yet committed.
+Each finding below has a `Status (2026-12-19)` line under its verdict, decided from the four agent reports ([reports](reports/)) and the code. "Working tree after 16b0e2a" means the benchmark and documentation changes made after 16b0e2a and not yet committed.
 
 | Lens | Findings | Fixed | Partly fixed | Open |
 | --- | ---: | ---: | ---: | ---: |
@@ -20,7 +22,7 @@ Each finding below has a `Status (2026-12-19)` line under its verdict, decided f
 | **Total** | 90 | 35 | 25 | 30 |
 
 
-## {'type': 'result', 'key': 'v2:70a3f974e2f6c3e29d8087e4b9919cbffefb161b77f9d878c4b07106c9e19e15', 'agentId': 'a47032cbd64
+## Admission
 
 Scope: reef/reef/admission.py, its call sites (api.py, legacy.py, operations.py, store.py) and the request path under real concurrency. I drove real uvicorn subprocesses on 127.0.0.1 random ports with httpx threads and the official turbopuffer SDK 3.2.2. All scripts and logs are in <scratch>/r2-admission/. Nothing in the repo was modified; all servers were stopped.
 
@@ -97,7 +99,7 @@ Not findings, for information:
 - Evidence: Measured with e7_misc.py: `with store.admit_query(name, body): pass` costs about 517 microseconds per call on an idle store (noisy host), against 3.2 microseconds for the bare `gate.admit`. Reading: store.py:264-269 and api.py:359-365 (the second pins read).
 - Suggested fix: Cache pinned names in memory on the Store (a set updated by readers.configure and namespace delete, both of which already run in this process) and consult it in admit_query. Alternatively always charge the gate and let pinned namespaces use a separate, larger limit, which also addresses finding 2.
 
-## {'type': 'result', 'key': 'v2:e54d056ed1a26440d8e1e1539544d938cc9ba82b8a4ab53a068a9d646a2129bc', 'agentId': 'ad215517bb2
+## Attribute postings
 
 Lens: persistent attribute postings (reef/reef/attributes.py) and their planner use in source.py / index.py / text_index.py / query.py. I found no violation of the superset invariant and no indexed-vs-exhaustive result difference; the three findings are cost and observability issues, not wrong results.
 
@@ -145,7 +147,7 @@ Not covered: ANN with default probes on a trained index is approximate by design
 - Suggested fix: In explain(), open an IndexedSource when index.indexed(db, info) and report whether attributes.candidates() returns a key set (e.g. 'Attribute postings (k keys)' vs 'Snapshot scan'). In metadata(), derive index.status from index.valid(db, info), for example reporting 'updating' or an explicit unindexed flag when the namespace has no valid index_meta row.
 - Verifier fix note: The suggested direction is right, but two details need care. Metadata: do not invent a new flag; use the turbopuffer shape {'status': 'updating', 'unindexed_bytes': size, 'unindexed_rows': count}, which the SDK already models. Report it only when the namespace should be indexed but is not (index.enabled(), layout unencrypted, and not index.valid(db, info)). With REEF_INDEX=0 or an encrypted namespace keep 'up-to-date', otherwise a client that polls for 'up-to-date' never terminates; even in the dropped-index case it stays 'updating' until restart or a manual rebuild, which is accurate but should be documented. Explain: calling attributes.candidates() from explain() covers only the attribute planner (not text_index.select or index.select), runs real posting lookups, ignores the pins check that search_admitted applies (api.py:363-365), and makes explain start returning 400 for invalid filters where it now returns 200. A smaller change is to pick the first plan stage from the same condition the query path uses (no pins row and index.indexed(db, info)): 'Index candidates with scan fallback (N rows)' vs 'SQLite snapshot scan (N rows)'; reporting the exact per-query planner choice would be better done by exposing a plan method on IndexedSource shared with select().
 
-## {'type': 'result', 'key': 'v2:e0bfdd3f91f8a9df991ea81acbfe7b4bf777023652493e92d03c001729de41f4', 'agentId': 'a6aca57aec5
+## Performance
 
 Scope: benchmark harness, all result JSON/MD, and perf/accuracy numbers in HANDOFF/PLAN/README/COMPATIBILITY. Nothing in the repo was modified; all scripts and outputs are under <scratch>/r2-perf/ (scripts in <scratch>/r2-perf/scripts/). All servers I started have exited.
 
@@ -291,7 +293,7 @@ Independent check with cross.py and cross2.py, 50 queries each at 10k and 100k: 
 - HANDOFF.md:51-52 says 'ANN p50 1,225 -> 25 ms ... +57% database size ... filtered ANN is still weak'. Current 10k ANN p50 is 39.5 ms published (33.0 in my run), and the database is 148.22 MB against 79.04 at baseline, which is +88%.
 - Suggested fix: Change COMPATIBILITY.md:246 to 'IVF probing by default; recall is data dependent (REEF_ANN_PROBES=all or kNN for exact)'. Replace the 912 / 2-3 ms figure with the JSON values or label it as an unsaved in-process measurement. Correct '10%-selective' to 5%. Update the HANDOFF bullet to the current single-10k.json numbers or mark it explicitly as historical S2 data.
 
-## {'type': 'result', 'key': 'v2:80ae1d5d2846fc0b19a48157019b96da16a167360db3ccfe865808f226efacdc', 'agentId': 'a096f564ed1
+## Query semantics
 
 Scope: reef/reef/aggregate_expr.py and the 6df9698..ae4069c changes to query.py, ranking.py, filters.py, schema.py, writes.py, legacy.py, models.py, exercised over HTTP with TestClient(create_app(tmp_db, key)). All scripts are in <scratch>/r2-aggexpr/. The repo is untouched (git status clean).
 
@@ -403,7 +405,7 @@ By reading: _scores starts `count = terms.total()` and adds each passage; the fa
 - Suggested fix: Use `count = len(passages) * terms.total() + sum(passage tokens)` for the local model, and `len(passages) * _estimated_tokens(text) + sum(...)` for the estimate, so zero candidates report 0.
 - Verifier fix note: Suggested fix is correct and minimal: lexical `count = len(passages) * terms.total() + sum(passage token counts)`, fallback `len(passages) * _estimated_tokens(text) + sum(map(_estimated_tokens, passages))`; zero candidates then yield 0 on every path. Update the two expected values in tests/test_local_extensions.py (lexical 5 -> 6; remote estimate 6 -> 7 for query 'red' and passages 'red reef', 'coral kelp') and delete the stale COMPATIBILITY.md line 44.
 
-## {'type': 'result', 'key': 'v2:e049f411d12254d2844f178a911d9f73813e78b785b9f1d8a6a4a1c23a136700', 'agentId': 'a51aa32a727
+## Operations
 
 I ran HEAD ae4069c under uvicorn on random loopback ports with fresh REEF_DBs, driving it with the official turbopuffer Python SDK 3.2.2. Docker has no daemon here, so the Dockerfile and compose points are by reading only. All scripts and logs are in <scratch>/r2-ops/; the repository is unmodified.
 
@@ -545,7 +547,7 @@ Reproduced:
 - On the corrupted copy, `check` ended with `sqlite3.DatabaseError: database disk image is malformed` from store.py:244.
 - Suggested fix: Open the database read-only for `check` (`file:...?mode=ro` without running `Store.__init__` migrations, or refuse with a message when the schema is older than the current format). Document that `rebuild` blocks all writers and should be run in a maintenance window, or batch it. Catch `sqlite3.DatabaseError` in `main()` and report it as a problem with exit code 1.
 
-## {'type': 'result', 'key': 'v2:0a848288f86ed1930450dbd9396d233c160db93055bd360a1631be70f649e660', 'agentId': 'a02233b9f9b
+## Index maintenance
 
 Scope: reef/reef/index.py at ae4069c plus its callers. Nothing in the repo was modified; all scripts and databases are under <scratch>/r2-index/. No server was started (HTTP checks used the in-process TestClient). The machine was heavily loaded (load average 15-20 on 4 cores), so absolute timings are inflated; the ratios and mechanisms are what count.
 
@@ -606,7 +608,7 @@ What did not hold up is operational, not correctness: six findings below. The mo
 - Evidence: Reproduced with clilock.py: with a 7 s write transaction held by another connection, `python -m reef.index check --db ...` exited rc 1 after 5.2 s with 'sqlite3.OperationalError: database is locked'; idle, it returned '1 namespaces checked, 0 problems'. Also seen in conc2.py, where a fourth Store() died in index.install with the same error while three threads were writing. The migration-on-check point is by reading index.install (lines 132-143).
 - Suggested fix: Pass timeout=15 to the sqlite3.connect call in Store.__init__. Skip the DDL and BEGIN IMMEDIATE when the schema is already current (e.g. a PRAGMA user_version check under a plain read), so read-only tools do not need the write lock.
 
-## {'type': 'result', 'key': 'v2:dfc684d3208996a8dfab99be2be0569ccca26dc11a1cdd669b2144dc56deff37', 'agentId': 'a557ec741b6
+## Text index
 
 Correctness of the BM25 postings index held up everywhere I pushed it; every finding below is a latency or availability cliff, not a wrong result. No repository file was modified; all scripts are in <scratch>/r2-textindex/.
 
@@ -690,7 +692,7 @@ By reading only: a field literally named "Product" cannot be BM25-ranked (rankin
 - Evidence: By reading. PLAN.md:47 says IndexedSource.select 'falls back to the full scan on any exception', but source.py:89-93 catches only index.Fallback and text_index.select (text_index.py:315) catches only _Fallback and ValueError; any other error propagates. PLAN.md:46 ('BM25, order-by and aggregate queries still scan') and HANDOFF.md:63 ('Still exhaustive: BM25 (re-tokenizes the corpus per query)') contradict README.md:130-134. COMPATIBILITY.md:254 says corpus statistics are 'recomputed per query over the whole namespace', which is now true only on the scan fallback.
 - Suggested fix: Update those four lines to the current behaviour: postings-backed BM25 with persisted statistics, and scan fallback only for the shapes README lists. Either correct the 'any exception' sentence or make it true by catching sqlite3.Error in IndexedSource.select and falling back to self.all().
 
-## {'type': 'result', 'key': 'v2:558f4b1e14112eb28aa5a4b0165e10a13d144c673b16befd9189bfd32a5bfe7f', 'agentId': 'a7e134c4907
+## Security
 
 Scope: access.py, api.py (every route), legacy.py, operations.py, recall.py, models.py, filters.py/query.py limits, layout.py/index.py encryption paths, Dockerfile/compose. All experiments ran against scratch servers on 127.0.0.1 random ports; scripts and DBs are in <scratch>/r2-security/ (harness.py, t_*.py). No repository file was modified; all servers I started were stopped.
 
@@ -792,7 +794,7 @@ DID NOT HOLD UP: denial of service from the lowest-privilege (read-only) key is 
 - Evidence: Observed: stat on the scratch database created by the server printed '644 .../r2-security/dos.sqlite3' with umask 0022; by reading, Store.__init__ calls mkdir(parents=True, exist_ok=True) and sqlite3.connect with no mode handling.
 - Suggested fix: Before the first connect, create the file with os.open(path, os.O_CREAT | os.O_RDWR, 0o600) (and the directory with mode 0o700 when Reef creates it), or set os.umask(0o077) at the top of create_app; mention the expected permissions in README.
 
-## {'type': 'result', 'key': 'v2:270653e00a668a324fd820bc5cf7781cecf6a782944514a34c4cb733b71760d3', 'agentId': 'a15282c41ac
+## Code quality
 
 Lens: code quality. I read all 23 modules in reef/reef (6,697 lines) and surveyed the 36 test files. Nothing in the repository was modified (git status clean at ae4069c); all scratch work is under <scratch>/r2-quality/. No server was started.
 

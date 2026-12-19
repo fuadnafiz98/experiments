@@ -6,6 +6,7 @@ from itertools import batched, groupby, islice
 from operator import itemgetter
 
 from .attributes import candidate_cap, fields_to_backfill, filter_keys, scalar_equality_keys
+from .deadline import checked
 from .ranking import BM25Corpus, BM25Field, _bm25_query, rank
 from .schema import type_of
 from .text import tokenize
@@ -167,7 +168,7 @@ def _lookup(source, field, term, budget, filtered):
         raise _Fallback
     frequency = _frequency(db, *args)
     rows = []
-    for keys in batched(filtered, KEY_BATCH):
+    for keys in checked(batched(filtered, KEY_BATCH), interval=1):
         rows.extend(_postings_by_key(db, *args, keys))
     return rows, frequency, budget
 
@@ -197,10 +198,10 @@ def _load(source, terms, schema, budget, filtered):
     numeric = type_of(schema.get("id")) == "uint"
     for field, queries in terms.items():
         stats[field] = field_stats = BM25Field(_total(source.db, source.name, field), Counter(), {}, {})
-        for term in queries:
+        for term in checked(queries, interval=1):
             rows, frequency, budget = _lookup(source, field, term, budget, filtered)
             field_stats.frequencies[term] = frequency
-            for key, tf, length in rows:
+            for key, tf, length in checked(rows):
                 key = int(key) if numeric else key
                 field_stats.documents.setdefault(key, Counter())[term] = tf
                 field_stats.lengths[key] = length
@@ -225,7 +226,7 @@ def _documents(db, name, field, terms):
 
 
 def _filtered_documents(db, name, field, terms, filtered):
-    for keys in batched(filtered, KEY_BATCH):
+    for keys in checked(batched(filtered, KEY_BATCH), interval=1):
         documents = {}
         lengths = {}
         for term in terms:
@@ -258,7 +259,7 @@ def _stream(source, expr, terms, schema, metric, needed, filtered=None):
         key, score, _, _ = hit
         return -score, key
 
-    for batch in batched(documents, max(MIN_STREAM_BATCH, needed)):
+    for batch in checked(batched(documents, max(MIN_STREAM_BATCH, needed)), interval=1):
         stats.documents = {key: words for key, words, _ in batch}
         stats.lengths = {key: length for key, _, length in batch}
         rows = [{"id": key} for key, _, _ in batch]

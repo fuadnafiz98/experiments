@@ -178,7 +178,7 @@ The server takes an exclusive advisory lock on `<database>.lock` before touching
 
 ### Limits
 
-* Queries: 16 slots per unpinned namespace (kNN costs two, a multi-query at most 16), at most 8 executing and 16 waiting in the process (`REEF_MAX_CONCURRENT_QUERIES`, `REEF_MAX_QUEUED_QUERIES`), then HTTP 429; a waiting query gives up after 0.8 s. Each query has a cooperative 30 s limit (`REEF_QUERY_TIMEOUT_SECONDS`) and then gets HTTP 503; a single numpy or SQLite call is not interrupted, and a client disconnect does not cancel a query. Writes have no time limit.
+* Queries: 16 slots per unpinned namespace (kNN costs two, a multi-query over 16 slots returns HTTP 400), at most 8 executing and 16 waiting in the process (`REEF_MAX_CONCURRENT_QUERIES`, `REEF_MAX_QUEUED_QUERIES`), then HTTP 429; a waiting query gives up after 0.8 s. After admission, each query has a cooperative 30 s limit (`REEF_QUERY_TIMEOUT_SECONDS`) and returns HTTP 503 when it expires. Individual SQLite, NumPy and model calls can run until they return. A client disconnect does not cancel a query. Writes have no time limit.
 * Bodies: 512 MB decoded for writes, 4 MiB decoded and 100,000 JSON arrays and objects for everything else.
 * `top_k`/`limit` at most 10,000, at most 16 subqueries, BM25 queries at most 8,192 characters; recall `num * top_k` at most 10,000.
 * Startup work (index rebuild, resuming pending copies and recalls) runs before the port opens.
@@ -210,7 +210,7 @@ Use the [write](https://turbopuffer.com/docs/write), [query](https://turbopuffer
 
 ### Query and write contracts
 
-Each application process allows 16 query slots per unpinned namespace. Exact kNN uses two slots. Other searches use one. Multi-query requests reserve all slots together, capped at the namespace's 16, so a multi-query of 9 to 16 kNN subqueries waits for the whole budget. A request that cannot acquire enough slots within 800 ms gets HTTP 429. A process-wide cap (`REEF_MAX_CONCURRENT_QUERIES`, `REEF_MAX_QUEUED_QUERIES`) applies on top; see [Limits](#limits).
+Each application process allows 16 query slots per unpinned namespace. Exact kNN uses two slots. Other searches use one. Multi-query requests reserve all slots together. A request that needs more than 16 slots returns HTTP 400. A request that cannot acquire enough slots within 800 ms gets HTTP 429. A process-wide cap (`REEF_MAX_CONCURRENT_QUERIES`, `REEF_MAX_QUEUED_QUERIES`) applies on top; see [Limits](#limits).
 
 `aggregate_by` supports sorted `Distinct`, `CountDistinct` and the older non-null `["Count", "field"]`. Numeric expressions support `Add`, `Sub`, `Mul`, `Div`, `Least`, `Greatest` and `Cast`. Use `DateTrunc` and `DatePart` for UTC grouping. Subtracting timestamps yields milliseconds. Each expression accepts at most 16 nodes. For example, to group by start hour and measure elapsed time, declare both fields as `datetime` and send
 
@@ -289,7 +289,7 @@ print(response.rows)
 
 The example requires the local SDK environment above. The generated column defaults to `embed_text`. To supply a vector directly, include it under that name in an upsert. Replace the whole row to change embedded text. Up to 256 automatic embeddings per attribute are allowed per write by default.
 
-For a separate model service, set the following environment variables before starting Reef. Only use trusted endpoints. Requests for the configured model send text to that endpoint, including when a later write condition skips the document. Provider calls during a write hold the SQLite write lock. Provider failures abort the batch.
+For a separate model service, set the following environment variables before starting Reef. Only use trusted endpoints. Requests for the configured model send text to that endpoint, including when a later write condition skips the document. Automatic write embeddings run before Reef takes the SQLite write lock. A concurrent change to the embedding schema can trigger another provider call. Provider failures abort the batch.
 
 | Task | Required settings | Optional authorization |
 | --- | --- | --- |
@@ -320,11 +320,11 @@ With `REEF_EMBED_URL` set, `REEF_EMBED_MODELS` can register named models as a JS
 * Set `REEF_READ_KEY` to a separate bearer token for read access across all namespaces. Keep the admin key private. Both keys are service-wide.
 * Set `REEF_WRITE_BYTES_PER_SECOND` to a positive integer to enable per-namespace backpressure. Once a one-second window reaches the limit, further ordinary writes get HTTP 429 with retry headers. The first request can exceed the limit. The setting is off by default. It controls request volume, independent of indexing.
 * `REEF_MAX_CONCURRENT_QUERIES` (default 8) caps queries executing at once across all namespaces, and `REEF_MAX_QUEUED_QUERIES` (default 16) caps queries waiting for a slot; beyond that, or after the 0.8 s admission wait, queries get HTTP 429. Pinned namespaces and heavy legacy reads share this cap. `/healthz` answers from a storage probe cached for one second and reports a short write-lock check in the `x-reef-writable` header.
-* `REEF_QUERY_TIMEOUT_SECONDS` (default 30, `0` disables) bounds the work of one query: filter scans, ranking, aggregation, highlighting and pattern matching stop cooperatively and the request gets HTTP 503.
+* `REEF_QUERY_TIMEOUT_SECONDS` (default 30, `0` disables) starts after admission and covers reading snapshots, index candidate selection, every shard of a search, ranking, aggregation and highlighting. Active work checks the deadline cooperatively and returns HTTP 503 on expiry.
 * Decoded request bodies are limited to `REEF_MAX_WRITE_BODY_BYTES` (default 512,000,000) on namespace writes and `REEF_MAX_QUERY_BODY_BYTES` (default 4 MiB) on every other route, where `REEF_MAX_QUERY_JSON_CONTAINERS` (default 100,000) also caps JSON arrays and objects before parsing.
 * `/_debug/recall` accepts only `num`, `top_k`, `filters`, `rank_by` and `include_ground_truth`, with `num * top_k` up to `REEF_RECALL_MAX_ROWS` (default 10,000) and results up to `REEF_RECALL_MAX_RESULT_BYTES` (default 4 MiB); `REEF_MAX_PENDING_RECALLS` (default 4) caps queued asynchronous recalls per namespace.
 * On creation, use `"sharding":{"num_shards":4}` for stable local hash partitions. Unpinned dense vector searches with simple numeric limits can scan one shard at a time and merge the nearest candidates. Other queries use the full snapshot. Copies can change shard count. All partitions share a host and database.
-* Asynchronous copies enqueue local work in SQLite. Poll the returned Location for the result. Unfinished work resumes on server startup. A copy sees the source at execution time. Allow copies to finish before changing or deleting the source.
+* Asynchronous copies enqueue local work in SQLite. Poll the returned Location for the result. Unfinished work resumes on server startup. A copy sees writes made to the original source before execution. If its source or destination namespace lifetime changes, the operation reports a 409 result. A namespace deletion also removes operations addressed to that name.
 
 ### Optional encrypted payloads
 
@@ -376,4 +376,4 @@ For scoped access, point `REEF_ACCESS_FILE` at a private JSON file outside the r
 
 For a copy between local scopes, pass `copy_from_namespace` as an object with `source_namespace` and `source_api_key`. The latter must be a locally configured token with read permission on the source. The destination still requires the caller's write permission. Supply secrets only over a trusted connection and keep request bodies out of logs. Reef removes the source key before it stores pending operations. Branches always use the caller's own source access. The optional `source_region` must match an explicitly configured `REEF_REGION`. All copies stay in the same SQLite database.
 
-Asynchronous copy and recall requests accept `Prefer: respond-async`. Poll the Location header for stage progress and results. Completed results expire from the API after an hour and are cleaned up on subsequent submissions. Copies allocate independent payloads in the same database. Keep off-host backups.
+Asynchronous copy and recall requests accept `Prefer: respond-async`. Poll the Location header for stage progress and results. On upgrade, unfinished jobs queued before namespace lifetime tracking finish with a 409 result and can be resubmitted. Completed results expire from the API after an hour and are cleaned up on subsequent submissions. Copies allocate independent payloads in the same database. Keep off-host backups.

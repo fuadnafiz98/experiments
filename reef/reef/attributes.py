@@ -3,6 +3,7 @@
 import json
 
 from .config import env_int
+from .deadline import checked
 from .filters import candidate_safe, compile_filter
 from .schema import _scalar, type_of
 
@@ -123,7 +124,7 @@ class _Planner:
 
     def combine(self, groups, union):
         result = set() if union else None
-        for keys in groups:
+        for keys in checked(groups):
             if keys is None:
                 if union:
                     return None
@@ -142,7 +143,7 @@ class _Planner:
             "SELECT key FROM attrs WHERE name=? AND field=? AND value=? LIMIT ?",
             (self.name, field, value, self.cap + 1),
         )
-        keys = {row[0] for row in rows}
+        keys = {row[0] for row in checked(rows)}
         return keys if len(keys) <= self.cap else None
 
     def keys(self, expr):
@@ -166,7 +167,8 @@ class _Planner:
         if not array and None in values:
             return None
         encoded = {
-            _value(_scalar(value, kind, False) if value is not None else None) for value in values
+            _value(_scalar(value, kind, False) if value is not None else None)
+            for value in checked(values)
         }
         # Count distinct operands: repeated values resolve to the same postings.
         if len(encoded) > self.cap or not all(postable(value) for value in encoded):
@@ -208,4 +210,4 @@ def scalar_equality_keys(source, expr, schema):
         "SELECT key FROM attrs WHERE name=? AND field=? AND value=? ORDER BY key",
         (source.name, field, encoded),
     )
-    return (row[0] for row in rows)
+    return (row[0] for row in checked(rows))

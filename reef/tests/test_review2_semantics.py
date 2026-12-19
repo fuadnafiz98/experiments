@@ -6,11 +6,13 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from reef import deadline, models
+from reef import ann, deadline, models, readers
 from reef.api import create_app
 from reef.deadline import QueryTimeout
 from reef.query import query
 from reef.ranking import rank
+from reef.source import IndexedSource
+from reef.store import Store
 
 KEY = "review2-key"
 
@@ -74,38 +76,46 @@ SIGNED_ROWS = [
 SIGNED_SCHEMA = {"n": "int", "txt": {"type": "string", "full_text_search": True}}
 
 
-def test_max_protects_signed_attribute_without_a_literal():
+def test_max_requires_nonnegative_literal_to_protect_signed_attribute():
     attribute = ["Attribute", "n"]
-    assert [row["id"] for row, _ in rank(SIGNED_ROWS, ["Max", [attribute]], SIGNED_SCHEMA, None)] == [
-        1,
-        2,
-    ]
-    mixed = ["Max", [attribute, ["txt", "BM25", "coral"]]]
-    ranked = rank(SIGNED_ROWS, mixed, SIGNED_SCHEMA, None)
+    bm25 = ["txt", "BM25", "coral"]
+    for expression in (
+        ["Max", [attribute]],
+        ["Max", [-1, attribute]],
+        ["Max", [bm25, attribute]],
+        ["Sum", [bm25, ["Max", [attribute]]]],
+        ["Sum", [attribute]],
+    ):
+        with pytest.raises(ValueError, match="protected signed"):
+            rank(SIGNED_ROWS, expression, SIGNED_SCHEMA, None)
+
+    assert [
+        (row["id"], score)
+        for row, score in rank(SIGNED_ROWS, ["Max", [0, attribute]], SIGNED_SCHEMA, None)
+    ] == [(1, 3), (2, 1)]
+    ranked = rank(SIGNED_ROWS, ["Max", [0, attribute, bm25]], SIGNED_SCHEMA, None)
     assert {row["id"] for row, _ in ranked} == {0, 1, 2}
     assert all(score > 0 for _, score in ranked)
-    nested = ["Sum", [["txt", "BM25", "coral"], ["Max", [attribute]]]]
-    assert all(score >= 0 for _, score in rank(SIGNED_ROWS, nested, SIGNED_SCHEMA, None))
-    with pytest.raises(ValueError, match="protected signed"):
-        rank(SIGNED_ROWS, ["Sum", [attribute]], SIGNED_SCHEMA, None)
 
 
-def _knn_multi_query(count):
-    """Build a multi-query of ``count`` filtered kNN subqueries."""
-    subquery = {"rank_by": ["v", "kNN", [1.0, 0.0]], "filters": ["id", "Gte", 0], "top_k": 1}
-    return {"queries": [subquery] * count}
-
-
-def test_multi_query_with_nine_to_sixteen_knn_subqueries_is_admitted(client):
+@pytest.mark.parametrize(
+    ("knn", "ann", "expected"),
+    [(8, 0, 200), (9, 0, 400), (7, 2, 200), (7, 3, 400), (0, 16, 200), (0, 17, 400)],
+)
+def test_multi_query_enforces_combined_slot_limit(client, knn, ann, expected):
     ns = "/v2/namespaces/knn"
     assert client.post(ns, json={"upsert_rows": [{"id": 1, "v": [1.0, 0.0]}]}).status_code == 200
-    for count in (9, 16):
-        response = client.post(ns + "/query", json=_knn_multi_query(count))
-        assert response.status_code == 200, response.text
-        assert len(response.json()["results"]) == count
-    response = client.post(ns + "/query", json=_knn_multi_query(17))
-    assert response.status_code == 400
-    assert "sixteen" in response.json()["error"]
+    spec = {"filters": ["id", "Gte", 0], "top_k": 1}
+    request = {
+        "queries": [spec | {"rank_by": ["v", "kNN", [1.0, 0.0]]}] * knn
+        + [spec | {"rank_by": ["v", "ANN", [1.0, 0.0]]}] * ann
+    }
+    response = client.post(ns + "/query", json=request)
+    assert response.status_code == expected, response.text
+    if expected == 200:
+        assert len(response.json()["results"]) == knn + ann
+    else:
+        assert "more than 16 slots" in response.json()["error"]
 
 
 SLOW_FILTER = ["missing", "In", list(range(20_000))]
@@ -141,11 +151,13 @@ def test_disabled_deadline_and_outside_queries_do_not_raise(monkeypatch):
     body = {"rank_by": ["id", "asc"], "top_k": 1, "filters": ["n", "Gte", 0]}
     assert query(_slow_rows(3), body, {"n": "int"}, None)["rows"] == [{"id": 0}]
     assert not deadline.active()
-    with deadline.query_deadline(0.000_001):
-        time.sleep(0.01)
+    now = [0]
+    monkeypatch.setattr(deadline, "monotonic", lambda: now[0])
+    with pytest.raises(QueryTimeout), deadline.query_deadline(1):
+        now[0] = 2
         with deadline.query_deadline(60):
-            with pytest.raises(QueryTimeout):
-                deadline.check()
+            deadline.check()
+    assert not deadline.active()
 
 
 @pytest.mark.parametrize("value", ["soon", "-1", "nan", "inf"])
@@ -168,6 +180,100 @@ def test_query_timeout_returns_503(client, monkeypatch):
     monkeypatch.setenv("REEF_QUERY_TIMEOUT_SECONDS", "30")
     fast = {"rank_by": ["id", "asc"], "top_k": 1, "filters": ["n", "Eq", 3]}
     assert client.post(ns + "/query", json=fast).json()["rows"] == [{"id": 3}]
+
+
+@pytest.fixture
+def query_clock(monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr(deadline, "monotonic", lambda: now[0])
+    monkeypatch.setenv("REEF_QUERY_TIMEOUT_SECONDS", "1")
+    return now
+
+
+def write_vectors(client, **options):
+    namespace = "/v2/namespaces/vectors"
+    rows = [{"id": key, "vector": [key + 1, 0]} for key in range(8)]
+    response = client.post(
+        namespace, json={"upsert_rows": rows, "distance_metric": "euclidean_squared", **options}
+    )
+    assert response.status_code == 200, response.text
+    return namespace + "/query"
+
+
+@pytest.mark.parametrize("kind", ["ANN", "kNN"])
+def test_indexed_vector_deadline_stops_before_payload_fetch(client, monkeypatch, query_clock, kind):
+    url = write_vectors(client)
+    original = ann.dense_distances
+    calls = []
+
+    def advance_clock(*args):
+        calls.append("distances")
+        result = original(*args)
+        query_clock[0] = 2
+        return result
+
+    def unexpected_fetch(*args):
+        pytest.fail("Indexed query fetched payloads after its vector deadline")
+
+    monkeypatch.setattr(ann, "dense_distances", advance_clock)
+    monkeypatch.setattr(IndexedSource, "fetch", unexpected_fetch)
+    response = client.post(url, json={"rank_by": ["vector", kind, [1, 0]], "top_k": 1})
+    assert response.status_code == 503
+    assert calls == ["distances"]
+    assert client.app.state.query_limit.stats() == {"tickets": 0, "executing": 0}
+
+
+def test_shards_share_one_deadline(client, monkeypatch, query_clock):
+    monkeypatch.setenv("REEF_INDEX", "0")
+    url = write_vectors(client, sharding={"num_shards": 4})
+    original = readers.query
+    calls = []
+
+    def advance_after_search(*args):
+        result = original(*args)
+        calls.append("shard")
+        query_clock[0] += 0.6
+        return result
+
+    monkeypatch.setattr(readers, "query", advance_after_search)
+    response = client.post(url, json={"rank_by": ["vector", "kNN", [1, 0]], "top_k": 1})
+    assert response.status_code == 503
+    assert calls == ["shard", "shard"]
+    assert client.app.state.query_limit.stats() == {"tickets": 0, "executing": 0}
+
+
+def test_unindexed_snapshot_decode_counts_towards_deadline(client, monkeypatch, query_clock):
+    monkeypatch.setenv("REEF_INDEX", "0")
+    url = write_vectors(client)
+    original = Store.scan
+
+    def expire_during_scan(*args):
+        with pytest.raises(QueryTimeout):
+            query_clock[0] = 2
+            deadline.check()
+        return original(*args)
+
+    monkeypatch.setattr(Store, "scan", expire_during_scan)
+    response = client.post(url, json={"rank_by": ["id", "asc"], "top_k": 1})
+    assert response.status_code == 503
+
+
+def test_pinned_workers_inherit_the_query_deadline(client, monkeypatch, query_clock):
+    url = write_vectors(client)
+    pin = client.patch("/v1/namespaces/vectors/metadata", json={"pinning": {"replicas": 1}})
+    assert pin.status_code == 200
+    original = readers.search
+
+    def expire_on_reader(*args):
+        query_clock[0] = 2
+        with pytest.raises(QueryTimeout):
+            deadline.check()
+        return original(*args)
+
+    monkeypatch.setattr(readers, "search", expire_on_reader)
+    body = {"rank_by": ["vector", "kNN", [1, 0]], "top_k": 1}
+    assert client.post(url, json=body).status_code == 503
+    assert client.app.state.query_limit.stats() == {"tickets": 0, "executing": 0}
 
 
 @pytest.fixture

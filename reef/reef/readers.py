@@ -2,9 +2,11 @@
 
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from contextvars import copy_context
 from threading import Lock
 from typing import NamedTuple
 
+from .deadline import check, checked
 from .layout import read_layout
 from .models import search
 from .query import _parse_limit, query
@@ -74,7 +76,7 @@ def partitioned(store, db, info, body):
     part.update(offset=0, limit=limit + offset)
     best = []
     size = total = 0
-    for index in range(count):
+    for index in checked(range(count), interval=1):
         rows = []
         for row, length in store.scan(db, name, index):
             rows.append(row)
@@ -151,6 +153,7 @@ class Readers:
             with self.lock:
                 self.active[pool] = self.active.get(pool, 0) + 1
             try:
+                check()
                 return search(rows, body, *args)
             finally:
                 with self.lock:
@@ -158,7 +161,7 @@ class Readers:
                     if not self.active[pool]:
                         del self.active[pool]
 
-        return pool.submit(execute)
+        return pool.submit(copy_context().run, execute)
 
     def submit(self, db, info, body):
         """Check the persisted generation in the caller's SQLite snapshot before every reuse."""

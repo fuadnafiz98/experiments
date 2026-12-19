@@ -44,7 +44,7 @@ services:
     mem_limit: 4g
     # Queries execute mostly on one core; the second leaves room for SQLite, the health probe and the OS.
     cpus: 2.0
-    # Threads count against this: about 40 request threads plus 1-8 reader threads per pinned namespace.
+    # Allow for 40 default AnyIO tokens, 24 query tokens by default, and 1-8 reader threads per pinned namespace.
     pids_limit: 512
     read_only: true
     tmpfs:

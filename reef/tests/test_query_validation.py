@@ -49,7 +49,7 @@ def test_signed_attribute_ranking_requires_protection(kind):
     rows = [{"id": 0, "score": -2}, {"id": 1, "score": 3}]
     schema = {"score": kind}
     value = ["Attribute", "score"]
-    for expr in (value, ["Sum", [3, value]], ["Product", 2, value]):
+    for expr in (value, ["Sum", [3, value]], ["Max", [-1, value]], ["Product", 2, value]):
         with pytest.raises(ValueError, match="protected signed"):
             rank(rows, expr, schema, None)
     assert rank(rows, ["Max", [0, value]], schema, None) == [(rows[1], 3)]

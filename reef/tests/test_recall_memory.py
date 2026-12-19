@@ -222,7 +222,7 @@ def test_exact_scan_stops_at_an_expired_deadline(tmp_path, monkeypatch, small):
         with store.transaction() as db:
             info = store.info(db, "ns")
             body = {"rank_by": ["v", mode, queries[0]], "top_k": 10}
-            with query_deadline(1e-9), pytest.raises(QueryTimeout):
+            with pytest.raises(QueryTimeout), query_deadline(1e-9):
                 ann.select(IndexedSource(store, db, info), body, info["schema"], info["metric"])
         assert scored == [], (mode, probes)
 
@@ -244,7 +244,7 @@ def test_filtered_walk_stops_between_fetch_batches(tmp_path, monkeypatch):
     body = {"rank_by": ["v", "kNN", queries[0]], "top_k": 100, "filters": ["cat", "Eq", 3]}
     with store.transaction() as db:
         info = store.info(db, "ns")
-        with query_deadline(60), pytest.raises(QueryTimeout):
+        with pytest.raises(QueryTimeout), query_deadline(60):
             ann.select(IndexedSource(store, db, info), body, info["schema"], info["metric"])
     assert len(fetches) == 1
 

@@ -439,7 +439,9 @@ def test_crash_around_a_training_commit(tmp_path, small, point):
     assert (trained, docs) == ((1, 39) if point == "after-commit" else (0, 30))
 
 
-def test_stalled_training_allows_other_writes_and_refreshes_sample(tmp_path, monkeypatch, small):
+def test_stalled_training_allows_other_writes_and_publishes_original_sample(
+    tmp_path, monkeypatch, small
+):
     store = Store(tmp_path / "reef.sqlite")
     started, release = Event(), Event()
     kmeans = ivf._kmeans

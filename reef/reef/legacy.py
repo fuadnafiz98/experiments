@@ -69,7 +69,7 @@ def translate(body):
     return body
 
 
-def register(app, store, payload):
+def register(app, store, payload, run_query):
     @app.post(BASE)
     def write(name: str, body=Depends(payload)):
         start = time.monotonic()
@@ -80,9 +80,8 @@ def register(app, store, payload):
         return result
 
     @app.post(BASE + "/query")
-    def search(name: str, body=Depends(payload)):
-        with store.admit_query(name, {"rank_by": body.get("rank_by")}):
-            return search_admitted(name, body)
+    async def search(name: str, body=Depends(payload)):
+        return await run_query(search_admitted, name, body, body)
 
     def search_admitted(name, body):
         info, rows = store.snapshot(name)
@@ -123,12 +122,13 @@ def register(app, store, payload):
         return output
 
     @app.get(BASE)
-    def export(name: str, cursor: int = 0, page_size: int = 1000):
+    async def export(name: str, cursor: int = 0, page_size: int = 1000):
         if not 1 <= page_size <= 10000 or cursor < 0:
             raise ValueError("Invalid page")
-        # A full export decodes the namespace, so it shares query admission.
-        with store.admit_query(name, {}, weight=SCAN_WEIGHT):
-            _, rows = store.snapshot(name)
+        return await run_query(export_admitted, name, {}, cursor, page_size, weight=SCAN_WEIGHT)
+
+    def export_admitted(name, cursor, page_size):
+        _, rows = store.snapshot(name)
         page = sorted(rows, key=lambda row: row["id"])[cursor : cursor + page_size]
         keys = {k for row in page for k in row} - {"id", "vector"}
         return {
@@ -139,8 +139,11 @@ def register(app, store, payload):
         }
 
     @app.head(BASE)
-    def head(name: str):
-        with store.admit_query(name, {}, weight=SCAN_WEIGHT), store.transaction() as db:
+    async def head(name: str):
+        return await run_query(head_admitted, name, {}, weight=SCAN_WEIGHT)
+
+    def head_admitted(name):
+        with store.transaction() as db:
             info = store.info(db, name)
             count = db.execute("SELECT count(*) FROM docs WHERE name=?", (name,)).fetchone()[0]
             first = next(store.documents(db, name), None)

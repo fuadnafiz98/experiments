@@ -6,6 +6,7 @@ import numpy as np
 
 from . import ann, index, readers
 from .config import env_int
+from .deadline import checked
 from .index_meta import columns
 from .query import query
 from .schema import _vector_values
@@ -85,7 +86,7 @@ def evaluate(store, db, name, body):
     ann_count = exact_count = 0
     recall = 0.0
     truth = []
-    for expr in searches:
+    for expr in checked(searches, interval=1):
         spec = {
             "rank_by": expr,
             "filters": body.get("filters"),
@@ -128,7 +129,7 @@ def evaluate(store, db, name, body):
 
 def _row_sample(rows, num):
     """`num` SAMPLE_COLUMN values drawn with replacement from decoded rows; empty when none exist."""
-    vectors = [row[SAMPLE_COLUMN] for row in rows if row.get(SAMPLE_COLUMN)]
+    vectors = [row[SAMPLE_COLUMN] for row in checked(rows) if row.get(SAMPLE_COLUMN)]
     return random.choices(vectors, k=num) if vectors else []
 
 
@@ -136,8 +137,10 @@ def _sidecar_sample(db, name, num):
     """`num` stored SAMPLE_COLUMN vectors drawn with replacement from the float32 sidecar; empty when none exist."""
     keys = [
         key
-        for (key,) in db.execute(
-            "SELECT key FROM ivf INDEXED BY ivf_keys WHERE name=? AND col=?", (name, SAMPLE_COLUMN)
+        for (key,) in checked(
+            db.execute(
+                "SELECT key FROM ivf INDEXED BY ivf_keys WHERE name=? AND col=?", (name, SAMPLE_COLUMN)
+            )
         )
     ]
     if not keys:
@@ -149,7 +152,7 @@ def _sidecar_sample(db, name, num):
             ).fetchone()[0],
             dtype="<f4",
         ).tolist()
-        for key in random.choices(keys, k=num)
+        for key in checked(random.choices(keys, k=num), interval=1)
     ]
 
 
