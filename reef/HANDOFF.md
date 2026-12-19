@@ -4,6 +4,8 @@ Work in `reef/` on the [reef-self-hosted branch](https://github.com/fuadnafiz98/
 
 ## Follow-up review after d4b3cf1
 
+**Verification at ca24308.** Ruff passed. The expanded run passed 994 tests and 12 subtests with one Starlette deprecation warning, 32 simulation seeds of 512 steps each, and 3,000 wire steps at seed 82. Lean matched 7,203 storage traces, 2,187 gate traces and 1,248 aggregate cases. The SDK suite passed 121 fixtures, both seven-case model runs, four retries and both TypeScript checks. See [the reproduction commands](docs/INDEPENDENT-REVIEW-3.md#commands-for-another-reviewer). These checks do not prove crash safety or full hosted parity.
+
 Run `git diff d4b3cf1..ca24308 -- reef/reef reef/tests` at the repository root. Start with the storage changes.
 
 * **9235e24** fixes a file deletion hazard in offline vacuum. The old command unlinked any existing file at `<database>.vacuum`. The new command uses a private temporary directory on the database volume, checks the WAL checkpoint result, leaves SQLite in charge of its sidecars and takes a separate exclusive lock even in a process hosting Reef. Tests cover a held snapshot, a server in the same process, an injected rename failure, preserved file mode, a preexisting sibling and successful retry. Stop the server and other SQLite clients first. External writers that ignore the advisory lock can race a replacement. A full volume still requires freeing space or expanding the volume before vacuum.
