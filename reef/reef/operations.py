@@ -55,10 +55,27 @@ def _check_pending_recalls(db, name):
         raise QueryBusy(f"Namespace already has {limit} pending recall operations")
 
 
+class LifetimeChanged(ValueError):
+    """A pending operation cannot publish against its original namespace lifetimes."""
+
+
+def _lifetime(db, name):
+    row = db.execute("SELECT generation FROM namespace_lifetimes WHERE name=?", (name,)).fetchone()
+    return row[0] if row is not None else None
+
+
+def _check_lifetimes(db, raw):
+    if raw is None:
+        raise LifetimeChanged("Operation predates namespace lifetime tracking; submit it again")
+    if any(_lifetime(db, name) != expected for name, expected in json.loads(raw).items()):
+        raise LifetimeChanged("A namespace was replaced after this operation was queued")
+
+
 def _schedule(store, name, body, kind):
     token = secrets.token_urlsafe(TOKEN_BYTES)
     with store.transaction(write=True) as db:
         expire(db)
+        lifetimes = {name: _lifetime(db, name)}
         if kind == "recall":
             store.info(db, name)
             _check_pending_recalls(db, name)
@@ -69,9 +86,15 @@ def _schedule(store, name, body, kind):
                 "key": layout.key_name,
                 "salt": (layout.salt or b"").hex(),
             }
+        else:
+            source = body["copy_from_namespace"]
+            lifetimes[source] = _lifetime(db, source)
         state = encode({"status": "running", "start_time": now(), "progress": kind + ": queued"})
         db.execute("INSERT INTO operations VALUES(?,?,?,unixepoch())", (token, name, state))
-        db.execute("INSERT INTO pending VALUES(?,?)", (token, encode(body)))
+        db.execute(
+            "INSERT INTO pending(token,body,lifetimes) VALUES(?,?,?)",
+            (token, encode(body), encode(lifetimes)),
+        )
     return token
 
 
@@ -113,7 +136,13 @@ def _finish(db, token, raw):
 
 
 def _failure(exc):
-    code = {KeyUnavailable: 503, Missing: 404, QueryBusy: 429, QueryTimeout: 503}.get(type(exc), 400)
+    code = {
+        KeyUnavailable: 503,
+        Missing: 404,
+        LifetimeChanged: 409,
+        QueryBusy: 429,
+        QueryTimeout: 503,
+    }.get(type(exc), 400)
     return {"error": {"status_code": code, "detail": {"error": str(exc), "status": "error"}}}
 
 
@@ -123,11 +152,12 @@ def complete(store, token):
     """Run one pending operation and record its result; storage errors propagate for retry."""
     with store.transaction(write=True) as db:
         row = db.execute(
-            "SELECT name,result,body FROM operations JOIN pending USING(token) WHERE token=?", (token,)
+            "SELECT name,result,body,lifetimes FROM operations JOIN pending USING(token) WHERE token=?",
+            (token,),
         ).fetchone()
         if not row:
             return
-        name, raw, request = row
+        name, raw, request, lifetimes = row
         body = json.loads(request)
         state = json.loads(raw)
         if "recall" in body:
@@ -139,6 +169,7 @@ def complete(store, token):
         codec = None
         try:
             with store.transaction() as db:
+                _check_lifetimes(db, lifetimes)
                 store.info(db, name)
                 layout = read_layout(db, name)
                 if (layout.key_name, (layout.salt or b"").hex()) != (body["key"], body["salt"]):
@@ -162,19 +193,26 @@ def complete(store, token):
             )
         with store.transaction(write=True) as db:
             if db.execute("SELECT 1 FROM pending WHERE token=?", (token,)).fetchone():
+                try:
+                    _check_lifetimes(db, lifetimes)
+                except LifetimeChanged as exc:
+                    state["result"] = _failure(exc)
+                    raw = encode(state)
                 _finish(db, token, raw)
         return
 
     with store.transaction(write=True) as db:
         row = db.execute(
-            "SELECT name,result,body FROM operations JOIN pending USING(token) WHERE token=?", (token,)
+            "SELECT name,result,body,lifetimes FROM operations JOIN pending USING(token) WHERE token=?",
+            (token,),
         ).fetchone()
         if row is None:
             return
-        name, result, body = row
+        name, result, body, lifetimes = row
         state = json.loads(result)
         db.execute("SAVEPOINT clone")
         try:
+            _check_lifetimes(db, lifetimes)
             state["result"] = {"success": store.write(db, name, json.loads(body))}
         except (ValueError, KeyUnavailable) as exc:
             db.execute("ROLLBACK TO clone")
@@ -188,11 +226,12 @@ def complete(store, token):
 logger = logging.getLogger("reef")
 
 
-def _mark_failed(store, token, exc, status_code=500):
+def _mark_failed(store, token, status_code=500):
     """Finish a pending operation with an error result; log instead of raising if storage fails."""
     state = {"status": "finished", "finish_time": now()}
+    message = "Storage unavailable" if status_code == 503 else "Operation failed"
     state["result"] = {
-        "error": {"status_code": status_code, "detail": {"error": str(exc), "status": "error"}}
+        "error": {"status_code": status_code, "detail": {"error": message, "status": "error"}}
     }
     try:
         with store.transaction(write=True) as db:
@@ -212,9 +251,9 @@ def run(store, token, sleep=time.sleep, delays=(0.5, 1, 2, 4)):
                 logger.exception("Operation %s left pending for recovery", token)
                 return
             sleep(delay)
-        except Exception as exc:
+        except Exception:
             logger.exception("Operation %s failed", token)
-            _mark_failed(store, token, exc)
+            _mark_failed(store, token)
             return
 
 
@@ -228,4 +267,4 @@ def recover(store):
         except Exception as exc:
             logger.exception("Pending operation %s failed during startup recovery", token)
             status = 503 if isinstance(exc, sqlite3.OperationalError) else 500
-            _mark_failed(store, token, f"Operation failed during startup recovery: {exc}", status)
+            _mark_failed(store, token, status)

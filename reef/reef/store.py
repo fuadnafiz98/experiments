@@ -30,6 +30,17 @@ CREATE TABLE IF NOT EXISTS namespaces(
     created TEXT NOT NULL, updated TEXT NOT NULL, read_only INTEGER NOT NULL DEFAULT 0,
     last_write_at TEXT
 );
+CREATE TABLE IF NOT EXISTS namespace_lifetimes(
+    name TEXT PRIMARY KEY, generation INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS namespace_created AFTER INSERT ON namespaces BEGIN
+    INSERT INTO namespace_lifetimes VALUES(new.name, 1)
+    ON CONFLICT(name) DO UPDATE SET generation=generation+1;
+END;
+CREATE TRIGGER IF NOT EXISTS namespace_deleted AFTER DELETE ON namespaces BEGIN
+    INSERT INTO namespace_lifetimes VALUES(old.name, 1)
+    ON CONFLICT(name) DO UPDATE SET generation=generation+1;
+END;
 CREATE TABLE IF NOT EXISTS payloads(
     pid INTEGER PRIMARY KEY, body BLOB NOT NULL
 );
@@ -66,7 +77,8 @@ CREATE TABLE IF NOT EXISTS operations(
     token TEXT PRIMARY KEY, name TEXT NOT NULL, result BLOB NOT NULL, created INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS pending(
-    token TEXT PRIMARY KEY REFERENCES operations ON DELETE CASCADE, body BLOB NOT NULL
+    token TEXT PRIMARY KEY REFERENCES operations ON DELETE CASCADE, body BLOB NOT NULL,
+    lifetimes BLOB
 );
 """
 
@@ -309,6 +321,11 @@ class Store:
                         """UPDATE namespaces SET last_write_at=updated
                         WHERE EXISTS (SELECT 1 FROM docs WHERE name=namespaces.name)"""
                     )
+                if "lifetimes" not in {row[1] for row in db.execute("PRAGMA table_info(pending)")}:
+                    db.execute("ALTER TABLE pending ADD COLUMN lifetimes BLOB")
+                # Retain generation rows for deleted names too. This lets a queued
+                # operation distinguish continuous absence from a create/delete cycle.
+                db.execute("INSERT OR IGNORE INTO namespace_lifetimes SELECT name,1 FROM namespaces")
 
     @contextmanager
     def transaction(self, write=False):
