@@ -1,5 +1,9 @@
 # Reef independent review and handoff
 
+**Final tested code at 070f928.** For an independent review, start at the repository root with `git diff 2b90421..070f928 -- reef/reef reef/tests`. Read the integration and BM25 sections before the historical review. The highest-risk changes are durable job identity, admission under cancellation, and candidate pruning with filters.
+
+The final run of `scripts/verify.sh` with the expanded settings below passed Ruff, 987 tests and 12 subtests, including simulation seeds 0 through 31 at 512 steps each and 3,000 wire steps with seed 82. One Starlette deprecation warning remains. Lean agreed on 7,203 / 2,187 / 1,248 comparisons. Both model runs passed 7/7, retries 4/4, fixtures 121/121 and both TypeScript checks passed. Docker image validation remains outstanding.
+
 The historical baseline is `484a94d` on top of `ae4069c`. The branch had advanced to `357c721` with review notes only. All baseline checks used a separate detached checkout. The next code review should start with `git diff 357c721..f138874 -- reef/reef reef/tests` at the repository root. The fifth batch landed separately during verification. The historical sections below predate its integration.
 
 **Decision.** The baseline has two API regressions, a worker starvation problem at higher concurrency settings, and a durable job identity problem inherited from before this range. Fixes are committed below. IVF recall is too data dependent to promise a quality floor. Use exact kNN where recall matters and size memory for concurrent scans. No hosted service or production data was used.
