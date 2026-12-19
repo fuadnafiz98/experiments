@@ -86,7 +86,7 @@ Reef is one Python process serving one SQLite database on one host. Everything b
 | Resource | Measured | Guidance |
 | --- | --- | --- |
 | Disk | 148 MB for 10,000 documents, 1.5 GB for 100,000, including the WAL | About 15 KB per document at 384 dimensions with short text. Keep free space for one more full copy (backups stage or write a copy) and for the index rebuild after an upgrade. |
-| Memory | About 70 MB idle; peak 200 MB at 10k; 310 MB after ingest at 100k and 870 MB with sequential exact kNN | Each exact kNN query (and ANN before the first training) loads the whole vector column, about 6.5 KB per 384-d row (650 MB at 100k), and up to `REEF_MAX_CONCURRENT_QUERIES` queries run at once. Budget base + that many scans, plus decoded rows of pinned namespaces. |
+| Memory | About 70 MB idle; peak 200 MB at 10k; 310 MB after ingest at 100k (exact kNN no longer raises it) | Each exact scan (kNN, and ANN by default) reads the vector column in batches of 8,192 rows, about 75 MB of working memory per query at 384 dimensions whatever the namespace size, plus about 100 bytes per row for filtered queries; up to `REEF_MAX_CONCURRENT_QUERIES` queries run at once. Budget base + that many scans, plus decoded rows of pinned namespaces. |
 | CPU | Queries execute mostly on one core | Sequential throughput is the whole-server ceiling: at 100k about 6 ANN, 3 BM25 and under 2 hybrid queries per second; at 10k about 30, 24 and 10. More clients raise latency, not throughput. Two cores leave room for SQLite, the health probe and the OS. |
 | Ingest | About 1,000 documents/s inside the request (batches of 1,000) | Index maintenance runs inside the write that triggers it, so some writes take much longer than the median. |
 

@@ -65,3 +65,39 @@ Edited existing test: `tests/test_index.py::test_recall_and_probe_budget` additi
 
 Doubt: whether the owner prefers exact-by-default over a fast approximate default; the item's decision rule leads here. If not, lower `probe_fraction` (the exact switch then only triggers for wide probe sets) and keep REEF_ANN_EXACT_BELOW.
 
+## Item 3: bounded memory for exact kNN (done)
+
+Changed (`reef/reef/ann.py`): `SCAN_BATCH_ROWS = 8192`; `Candidates._scored(cursor)` reads a `(key, vec)` cursor with `fetchmany(SCAN_BATCH_ROWS)`, builds the float64 matrix and float64 distances per batch (same `dense_distances`, which is row by row, so per-row values are identical to the whole-matrix computation); `Candidates._load` accumulates keys and distances and, when `keep` is set, prunes after each batch with the new module function `nearest(keys, distances, count)` (the `count` nearest plus everything within `_margin(cutoff)`, in input order). `select()` passes `keep=needed` for unfiltered queries (exact scan, generation 0, probed clusters) and `keep=None` for the filtered walk, which keeps every key and float64 distance (about 100 bytes per row) but no matrix. The final unfiltered prune uses the same `nearest`. Why identical: the running cutoff is the true needed-th distance of everything seen so far (pruning never drops one of the needed nearest), it only decreases, and a dropped key is beyond the margin of a cutoff at least as large as the final one, so it would also be dropped by the final prune; kept keys stay in sidecar key order, so `fetch` and engine ranking see the same rows in the same order.
+
+Measured: one kNN top_k=10 query on the 100k x 384 sweep database, fresh process, `resource.getrusage` and tracemalloc (`knnmem.py`, scratch; DB built by the sweep):
+
+| | tracemalloc peak | maxrss after query (before: 48 MB) | 
+| --- | ---: | ---: |
+| HEAD, unfiltered | 753.7 MB | 845 MB |
+| HEAD, filter `cat Lt 10` | 753.7 MB | 846 MB |
+| after, unfiltered | 74.1 MB | 160 MB |
+| after, filtered | 79.0 MB | 177 MB |
+
+Harness at 100k (`benchmarks/results/r3-gaussian-100k.json` vs the earlier `r2-gaussian-100k.json`, same host type): server peak RSS after the kNN workload 872 MB -> 309 MB (the ingest peak; queries no longer raise it); kNN p50 477 -> 421 ms.
+
+Tests: `test_batched_exact_scan_matches_the_full_scan` (3 kinds f16/f32/i8 x 2 metrics x 12 seeds x 15 random queries = 1,080 comparisons of the full JSON response, including $dist and tie order, IndexedSource vs ListSource; SCAN_BATCH_ROWS=5 so pruning runs many times; integer vector palettes of 3-12 distinct values plus zero vectors give heavy ties; kNN and ANN, offsets, Eq/In/Lt filters). Mutation check: replacing `nearest` with a strict top-count (no ties) makes it fail on the first seed. `test_nearest_keeps_ties_in_input_order`, `test_exact_scan_holds_one_batch_of_rows` (no `_matrix` call over 64 rows with SCAN_BATCH_ROWS=64).
+README (outside my files, minimal): the "Memory" sizing row now describes per-query scan memory.
+
+Doubt: 75 MB per concurrent scan at 384 dims is mostly the float64 batch and its temporaries; SCAN_BATCH_ROWS could be halved for less memory at slightly more Python overhead. Not tuned.
+
+## Item 5: /_debug/recall without a whole-namespace decode (done)
+
+Changed (`reef/reef/recall.py`): `evaluate()` decides `sidecar = indexed and column in index_meta.columns(...)` (indexed already excludes pinned namespaces, REEF_INDEX=0 and invalid indexes; encrypted namespaces are not indexed). On the sidecar path it never calls `store.documents`: `_sidecar_sample(db, name, num)` draws sample keys from the `ivf_keys` index and reads their float32 vectors from `vectors` (the request without rank_by samples column `SAMPLE_COLUMN = "vector"` as before); `_sidecar_truth(store, db, info, knn)` computes ground truth with `ann.select` on a kNN part (the bounded exact scan of item 3; never reads IVF clusters; fetches only the documents a filter or the result needs), then ranks those candidates with `query()` exactly as before. If that scan raises `ann.Fallback` (filter not candidate-safe, walk over `filter_budget`, non-finite distances) it decodes the namespace once and uses today's scan. Unindexed, pinned or encrypted namespaces, and columns that are not indexed, keep today's path unchanged. The rank_by validation moved before any work (same message). `_row_sample()` replaces the inline list. Response shape unchanged.
+
+Measured (fresh process per call on the 100k x 384 sweep database, `recallmem.py` in scratch; maxrss before the call about 46 MB):
+
+| request | HEAD maxrss / time | after maxrss / time |
+| --- | --- | --- |
+| num 10, top_k 10 | 2,216 MB / 32.2 s (avg_recall 0.35, old default probes) | 162 MB / 7.9 s (avg_recall 1.0, default ANN is now exact) |
+| num 5, top_k 100, filter `cat Lt 10` | 1,918 MB / 16.5 s (0.222) | 173 MB / 5.0 s (1.0) |
+| num 10, top_k 10, REEF_ANN_PROBES=32 | | 162 MB / 6.4 s (avg_recall 0.31: the measured side still differs) |
+
+Tests: `test_indexed_recall_reads_no_documents_for_ground_truth` x3 (no filter, `cat Eq 2`, `cat Lt 3`; Store.scan never called; every returned ground-truth list equals today's exhaustive scan result; REEF_ANN_PROBES=1 keeps avg_recall < 1 except for the Eq filter, which the attribute postings answer exactly), `test_recall_with_rank_by_uses_the_sidecar`, `test_recall_falls_back_to_the_scan` x2 (REEF_INDEX=0; filter_budget=1 forcing Fallback; both scan and still match). The existing pins in tests/test_index.py (`test_indexed_recall_uses_the_index`: monkeypatched IndexedSource.select still gives 0.5 because ground truth calls `ann.select` directly, not `IndexedSource.select`; `test_recall_measures_the_index_without_filters`: recall < 1 with PROBES=1, no scans) and tests/test_contract.py pass without edits.
+
+Doubt: sample query vectors are now the float32 sidecar values instead of the decoded document values (identical for f32 data sent as float32; f16/i8 values are exactly representable). `include_ground_truth.query_vector` therefore shows float32-rounded numbers for f32 columns written with float64 JSON values.
+
