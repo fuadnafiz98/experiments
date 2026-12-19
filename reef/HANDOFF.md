@@ -1,6 +1,6 @@
 # Reef engineering handoff
 
-Work in `reef/` on the [reef-self-hosted branch](https://github.com/fuadnafiz98/experiments/tree/reef-self-hosted/reef). Check `git status -sb` before resuming. This file describes the tree at `16b0e2a` plus the uncommitted benchmark and documentation changes recorded in `.agent/r2-docs.md`. The [work plan](PLAN.md) holds design decisions and the step history, the [second independent review](docs/REVIEW-2.md) holds every open finding with a status line, and [SESSION-HANDOFF.md](SESSION-HANDOFF.md) is historical.
+Work in `reef/` on the [reef-self-hosted branch](https://github.com/fuadnafiz98/experiments/tree/reef-self-hosted/reef). Check `git status -sb` before resuming. This file describes the tree at `16b0e2a` plus the benchmark, documentation and demo commit that follows it. The [work plan](PLAN.md) holds design decisions and the step history, the [second independent review](docs/REVIEW-2.md) holds every open finding with a status line, and [SESSION-HANDOFF.md](SESSION-HANDOFF.md) is historical.
 
 ## Objective
 
@@ -8,9 +8,9 @@ The owner wants to run existing turbopuffer clients against a self-hosted servic
 
 ## Status at 16b0e2a
 
-* **Tests:** `python -m pytest -q` passes 895 tests and 12 subtests in about 60 s on a 4-core machine (2026-12-19, including two new benchmark tests from the uncommitted changes; 893 at 16b0e2a itself). `python -m scripts.check_refinement` agreed on 7,203 / 2,187 / 1,248 Lean comparisons in both review-2 fix runs. The 121-fixture SDK comparison (`scripts/compat.py`) was last run on 2026-12-14 and was not re-run after 851e6fd or 16b0e2a.
+* **Tests:** `python -m pytest -q` passes 895 tests and 12 subtests in about 60 s on a 4-core machine (2026-12-19, including two new benchmark tests added in the following commit; 893 at 16b0e2a itself). `python -m scripts.check_refinement` agreed on 7,203 / 2,187 / 1,248 Lean comparisons in both review-2 fix runs. The 121-fixture SDK comparison (`scripts/compat.py`) was last run on 2026-12-14 and was not re-run after 851e6fd or 16b0e2a.
 * **Compatibility:** the original 263-row catalog has 251 verified, 10 partial and 2 missing rows ([COMPATIBILITY.md](COMPATIBILITY.md)). A 25-row sample of verified rows was re-probed on 2026-12-19 and held.
-* **Review 2:** of 90 findings, 35 are fixed, 25 partly fixed and 30 open ([table](docs/REVIEW-2.md#status-at-16b0e2a-plus-the-uncommitted-r2-docs-changes-2026-12-19)). 851e6fd hardened the request path and index maintenance; 16b0e2a fixed query semantics and access gaps, added the query deadline and split the index module.
+* **Review 2:** of 90 findings, 35 are fixed, 25 partly fixed and 30 open ([table](docs/REVIEW-2.md#status-after-the-review-2-fixes-2026-12-19)). 851e6fd hardened the request path and index maintenance; 16b0e2a fixed query semantics and access gaps, added the query deadline and split the index module.
 * **Accuracy:** default ANN is approximate. Recall@10 is 1.00 on the clustered benchmark corpus but 0.45 at 10k and 0.31 at 100k on independent Gaussian vectors; `REEF_ANN_PROBES` or `kNN` trades speed for recall ([measurements](benchmarks/results/single-instance.md)). BM25 rankings match an independent numpy oracle.
 * **Operations:** see [Running Reef in production](README.md#running-reef-in-production-single-instance) for sizing, every setting, upgrades, backups, health checks and limits.
 

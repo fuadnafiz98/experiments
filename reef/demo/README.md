@@ -16,7 +16,7 @@ node demo/record.js        # Playwright recording -> demo/reef-demo.mp4 and demo
   fresh `REEF_DB` in a temp dir and a random 32-hex `REEF_API_KEY` that is never written out
   (it appears as `$REEF_API_KEY`). Python scenes are executed exactly as shown with `exec`,
   shell scenes with `bash`. `--skip-tests` keeps the test scenes from the previous
-  `scenes.json`. The Lean refinement scene needs `/home/user/tools/lean-4.8.0-linux/bin`.
+  `scenes.json`. The Lean refinement scene needs Lean 4.8.0 on PATH (the capture script uses `/home/user/tools/lean-4.8.0-linux/bin`).
 - `player.html` is self-contained (no network). Open `build/index.html?speed=4` for a quick preview.
   It sets `window.__demoDone = true` at the end.
 - `record.js` needs Node's pre-installed `playwright` and `/usr/bin/ffmpeg`. `CRF=34` makes a smaller file.

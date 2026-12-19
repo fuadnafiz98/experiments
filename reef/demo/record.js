@@ -51,6 +51,7 @@ const SHOT_IDS = (process.env.SHOT_IDS || 'b,d,i2,k1').split(',');
   execFileSync('/usr/bin/ffmpeg', ['-y', '-loglevel', 'error', '-i', webm,
     '-c:v', 'libx264', '-preset', 'slow', '-crf', CRF, '-pix_fmt', 'yuv420p',
     '-vf', 'scale=1280:720', '-r', '25', '-movflags', '+faststart', '-an', MP4], { stdio: 'inherit' });
+  fs.rmSync(VIDEO_DIR, { recursive: true, force: true });  // keep only the mp4
   const mb = fs.statSync(MP4).size / 1e6;
   console.log(`wrote ${MP4} (${mb.toFixed(2)} MB)`);
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -4,7 +4,7 @@ Run these commands from `reef/` with Python 3.12, the development requirements a
 
 ## Status at 16b0e2a (2026-12-19)
 
-* `python -m pytest -q`: 895 passed, 12 subtests passed in about 60 s (893 at 16b0e2a; two benchmark tests were added afterwards in the uncommitted working tree).
+* `python -m pytest -q`: 895 passed, 12 subtests passed in about 60 s (893 at 16b0e2a; two benchmark tests were added in the following commit).
 * `python -m scripts.check_refinement`: Lean and SQLite agree on 7,203 traces, Lean and the Python query gate on 2,187, Lean and the aggregate evaluator on 1,248 (reported by both review-2 fix runs).
 * `REEF_TEST_SEEDS=0,1,2,3,4,5,6,7 REEF_TEST_STEPS=256 python -m pytest -q tests/test_simulation.py`: 8 passed (reported by the 16b0e2a fix run).
 * Not re-run since 2026-12-14: `scripts/verify.sh` as a whole, the 121 SDK fixtures, the model and retry scenarios and the Node SDK checks. The figures in the next section are from effd372.

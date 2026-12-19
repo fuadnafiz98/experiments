@@ -2,7 +2,7 @@
 
 Nine of ten reviewers finished (docs-compat did not). Only the `attributes` findings were adversarially verified; the rest are UNVERIFIED.
 
-## Status at 16b0e2a plus the uncommitted r2-docs changes (2026-12-19)
+## Status after the review-2 fixes (2026-12-19)
 
 Each finding below has a `Status (2026-12-19)` line under its verdict, decided from the four agent reports (`.agent/r2-*.md`) and the code. "Working tree after 16b0e2a" means the benchmark and documentation changes made after 16b0e2a and not yet committed.
 
@@ -168,7 +168,7 @@ Also verified: BM25 and filtered-BM25 top-10 IDs and order are identical between
 ### [high] Published ANN recall of 1.00 comes from a planted-cluster corpus; default recall is 0.69-0.87 on non-clustered data
 - Where: reef/benchmarks/generate.py:43
 - Verdict: unverified
-- Status (2026-12-19): partly fixed: working tree after 16b0e2a (uncommitted) adds --corpus gaussian and publishes recall for both corpora with caveats; default ANN probing is unchanged (REEF_ANN_PROBES is the knob)
+- Status (2026-12-19): partly fixed: the commit after 16b0e2a adds --corpus gaussian and publishes recall for both corpora with caveats; default ANN probing is unchanged (REEF_ANN_PROBES is the knob)
 - Scenario: A user reads 'ANN recall@10 was 1.00 for all four vector workloads' in single-instance.md and deploys default ANN on real embeddings. The benchmark corpus is sqrt(N) isotropic Gaussian clusters with no overlap, so any IVF that finds the nearest cell scores about 1.0. With vectors that have no planted clusters, default probing (max(32, 8% of k)) silently returns about 80% of the true neighbours at 40k rows, and less with a filter.
 - Evidence: Reproduced, plus one measurement of the corpus itself.
 
@@ -201,7 +201,7 @@ By reading: Candidates.__init__ with exact=True calls _load, which does fetchall
 ### [medium] Blowfish comparison measures transient post-ingest state; the 100k column is not reproducible and the one row Reef wins is a warm-up artifact
 - Where: reef/benchmarks/run.py:163
 - Verdict: unverified
-- Status (2026-12-19): partly fixed: caveat documented in single-instance.md (working tree after 16b0e2a (uncommitted)); the harness still does not wait for Blowfish indexing
+- Status (2026-12-19): partly fixed: caveat documented in single-instance.md (the commit after 16b0e2a); the harness still does not wait for Blowfish indexing
 - Scenario: The harness starts querying immediately after ingest. Reef indexes synchronously in the write path; Blowfish indexes in the background. At 10k every Blowfish 'ANN' query in the published run was therefore an exhaustive scan of the unindexed log, and at 100k its numbers depend on which workload happens to overlap indexing or cache warm-up. A reader of the table concludes that Reef beats Blowfish on tenant-filtered ANN at 100k (14.99 vs 58.88 ms) and treats the Blowfish 100k column as a stable baseline.
 - Evidence: Reproduced with <scratch>/r2-perf/scripts/cross.py and cross2.py (outputs cross-10k.json, cross-100k.json).
 
@@ -217,7 +217,7 @@ The overall direction, Blowfish several times faster on everything else, held in
 ### [medium] Category-filtered ANN recall@100 at 100k is about 0.88 with half of queries below 0.9; the harness estimates recall@100 from only 4 queries
 - Where: reef/benchmarks/workloads.py:99
 - Verdict: unverified
-- Status (2026-12-19): partly fixed: working tree after 16b0e2a (uncommitted) computes recall@100 over every query with min and fraction below 0.9; the filtered IVF walk (ann._walk) is unchanged
+- Status (2026-12-19): partly fixed: the commit after 16b0e2a computes recall@100 over every query with min and fraction below 0.9; the filtered IVF walk (ann._walk) is unchanged
 - Scenario: A 5% equality filter on a 100k namespace exceeds the 1,024-key attribute cap, so the query takes the IVF walk and returns the best 100 passing rows from the first 32 probed cells. The published 0.895 is a mean over n // 5 = 4 queries, which hides the per-query spread, and this is on the easy clustered corpus.
 - Evidence: Reproduced with recall_check.py at 100k on the harness corpus, own exact oracle, 50 queries (recall-harness-100k.json): ANN + cat filter recall@100 0.880, min 0.73, 54% of queries below 0.9; recall@10 1.00. My harness re-run gives 0.895 on the same 4 queries as published.
 
@@ -231,7 +231,7 @@ Engine: in _walk, after collecting `needed` passing rows, expand probes at least
 ### [medium] Throughput is one core for the whole server: flat with client concurrency and halved by a small writer
 - Where: reef/benchmarks/results/single-instance.md:22
 - Verdict: unverified
-- Status (2026-12-19): partly fixed: stated as a limit in README and single-instance.md (working tree after 16b0e2a (uncommitted)); no thread sweep, server unchanged
+- Status (2026-12-19): partly fixed: stated as a limit in README and single-instance.md (the commit after 16b0e2a); no thread sweep, server unchanged
 - Scenario: single-instance.md reports only '2 readers + 1 writer: 2.88 requests/s' at 100k and sequential per-workload medians. An operator sizing a production instance may read sequential qps as per-client. In fact it is the whole-server ceiling: adding clients multiplies latency and adds no throughput.
 - Evidence: Reproduced on a 100k x 384 namespace with recall_check.py --extra, 8 s phases back to back on the same server. Absolute values are inflated by a load average above 15; the ratios are the point.
 
@@ -259,7 +259,7 @@ By reading: recall.py:21 is `rows = list(store.documents(db, name))`, and the gr
 ### [low] Ingest row in the Blowfish table is dominated by client time and understates the gap about 3x; Blowfish sub-3 ms latencies include about 1 ms of Python client
 - Where: reef/benchmarks/results/single-instance.md:63
 - Verdict: unverified
-- Status (2026-12-19): fixed in working tree after 16b0e2a (uncommitted) (table shows in-request and wall ingest rates; client-floor caveat)
+- Status (2026-12-19): fixed in the commit after 16b0e2a (table shows in-request and wall ingest rates; client-floor caveat)
 - Scenario: The 'Ingest, docs/s including client' row uses wall_docs_per_s, which includes the Python client generating rows and serialising 7.6 MB of JSON per batch. For Blowfish that client work is about three quarters of the wall time, so the row shows a 5x gap where the servers differ by about 17x. Blowfish's figure also excludes index build, which is asynchronous there and synchronous in Reef.
 - Evidence: From the published JSON: compare-bf-10k.json has ingest.docs_per_s 12,778.5 in-request against wall_docs_per_s 3,210.2; compare-reef-10k.json has 755.8 against 642.9. At 100k: 14,324.6 against 3,558.2 for Blowfish and 833.1 against 704.6 for Reef.
 
@@ -271,7 +271,7 @@ Client floor, measured with time.thread_time in cross.py: 0.74-0.90 ms of client
 ### [low] Text and hybrid workloads check only hit counts (ranking verified correct independently; the caveat can become a harness check)
 - Where: reef/benchmarks/workloads.py:138
 - Verdict: unverified
-- Status (2026-12-19): fixed in working tree after 16b0e2a (uncommitted) (numpy BM25 oracle: exact_fraction for bm25/bm25_filter; hybrid compared with RRF of exact legs)
+- Status (2026-12-19): fixed in the commit after 16b0e2a (numpy BM25 oracle: exact_fraction for bm25/bm25_filter; hybrid compared with RRF of exact legs)
 - Scenario: _text and hybrid record mean_hits only, so a ranking regression in the streaming BM25 path at 100k would not show in any benchmark result. single-instance.md accordingly says 'Equal counts do not establish equal ranking'.
 - Evidence: By reading: workloads.py:138 and :168 compute only len(rows).
 
@@ -281,7 +281,7 @@ Independent check with cross.py and cross2.py, 50 queries each at 10k and 100k: 
 ### [low] Stale or unsupported performance and accuracy statements in COMPATIBILITY, HANDOFF, PLAN and SESSION-HANDOFF
 - Where: reef/COMPATIBILITY.md:246
 - Verdict: unverified
-- Status (2026-12-19): fixed in working tree after 16b0e2a (uncommitted) (COMPATIBILITY ANN row, HANDOFF and PLAN figures corrected; SESSION-HANDOFF marked historical)
+- Status (2026-12-19): fixed in the commit after 16b0e2a (COMPATIBILITY ANN row, HANDOFF and PLAN figures corrected; SESSION-HANDOFF marked historical)
 - Scenario: Readers of the top-level docs get figures that either contradict current behaviour or do not appear in the result JSON they point to. All of these lines pre-date the reviewed commit range, but the range edited these files and left them.
 - Evidence: By reading and comparing with the JSON:
 - COMPATIBILITY.md:246 says ANN is an 'Exact scan, so recall is 1.0 by construction'. At HEAD ANN probes IVF cells; published recall@100 values are 0.895, 0.9875 and 0.995, and I measured as low as 0.46.
@@ -669,7 +669,7 @@ By reading only: a field literally named "Product" cannot be BM25-ranked (rankin
 ### [low] Streaming cost is linear in the total postings of the query terms (no pruning)
 - Where: reef/reef/text_index.py:249
 - Verdict: unverified
-- Status (2026-12-19): partly fixed: envelope stated in single-instance.md (working tree after 16b0e2a (uncommitted)); no pruning
+- Status (2026-12-19): partly fixed: envelope stated in single-instance.md (the commit after 16b0e2a); no pruning
 - Scenario: A bare-leaf query whose terms exceed the budget is scored by merging every posting of every term through Python (rank() per 1,024-document batch). remove_stopwords defaults to false, as upstream does, so natural-language queries carry near-universal terms and latency grows with corpus size times common terms.
 - Evidence: Reproduced with perf2.py 30000 (results equal exhaustive). 1 common term, 29,743 postings: 102 ms. 4 terms, 99,901 postings: 220 ms. 8 terms, 160,084: 304 ms. 16 terms, 232,787: 444-476 ms. That is roughly 2-3 microseconds per posting, so about 1.5 s at 100k docs and about 15 s at 1M for the 16-term query (extrapolated, not measured).
 - Suggested fix: At minimum, state this envelope in README and benchmarks/results/single-instance.md and recommend remove_stopwords for natural-language fields. For a real fix, order terms by idf and stop opening cursors for terms whose maximum possible contribution cannot change the current top-k (MaxScore), keeping the exact rescoring of winners that _single already does.
@@ -685,7 +685,7 @@ By reading only: a field literally named "Product" cannot be BM25-ranked (rankin
 ### [low] Docs still describe BM25 as exhaustive and overstate the fallback guarantee
 - Where: reef/PLAN.md:47
 - Verdict: unverified
-- Status (2026-12-19): fixed in working tree after 16b0e2a (uncommitted) (PLAN, HANDOFF and COMPATIBILITY lines rewritten)
+- Status (2026-12-19): fixed in the commit after 16b0e2a (PLAN, HANDOFF and COMPATIBILITY lines rewritten)
 - Scenario: An operator reading the hand-off documents gets a wrong picture of what is indexed and of the failure mode of an index bug.
 - Evidence: By reading. PLAN.md:47 says IndexedSource.select 'falls back to the full scan on any exception', but source.py:89-93 catches only index.Fallback and text_index.select (text_index.py:315) catches only _Fallback and ValueError; any other error propagates. PLAN.md:46 ('BM25, order-by and aggregate queries still scan') and HANDOFF.md:63 ('Still exhaustive: BM25 (re-tokenizes the corpus per query)') contradict README.md:130-134. COMPATIBILITY.md:254 says corpus statistics are 'recomputed per query over the whole namespace', which is now true only on the scan fallback.
 - Suggested fix: Update those four lines to the current behaviour: postings-backed BM25 with persisted statistics, and scan fallback only for the shapes README lists. Either correct the 'any exception' sentence or make it true by catching sqlite3.Error in IndexedSource.select and falling back to self.all().
@@ -771,7 +771,7 @@ DID NOT HOLD UP: denial of service from the lowest-privilege (read-only) key is 
 ### [low] compose.yaml sets no memory, CPU or pids limits and uvicorn runs with no concurrency cap
 - Where: reef/compose.yaml:3
 - Verdict: unverified
-- Status (2026-12-19): fixed in working tree after 16b0e2a (uncommitted) (compose limits and --limit-concurrency; not run under docker here)
+- Status (2026-12-19): fixed in the commit after 16b0e2a (compose limits and --limit-concurrency; not run under docker here)
 - Scenario: With the memory amplification above, one request can push the container to multiple GB and, without mem_limit, take host memory with it. The healthcheck only marks the container unhealthy; restart: unless-stopped does not act on it.
 - Evidence: By reading compose.yaml and the Dockerfile CMD: no mem_limit/deploy.resources, no pids_limit, no --limit-concurrency or --timeout-keep-alive. The measured 3 GB (t_dos1.py) and 2 GB (t_pool.py) peaks show the effect on an unlimited process.
 - Suggested fix: Add mem_limit (and memswap_limit), cpus and pids_limit to the search service, and add '--limit-concurrency 64 --timeout-keep-alive 5' to the uvicorn CMD. Treat this as defence in depth, after the in-process limits.
