@@ -13,8 +13,9 @@ from threading import Event
 
 import numpy as np
 import pytest
+from conftest import verified, write
 
-from reef import attributes, index
+from reef import attributes, index, ivf
 from reef.filters import compile_filter
 from reef.layout import Codec, read_layout
 from reef.models import search
@@ -34,18 +35,6 @@ TABLES = [
 ]
 
 
-@pytest.fixture
-def small(monkeypatch):
-    monkeypatch.setattr(index.settings, "train_min", 32)
-    monkeypatch.setattr(index.settings, "migrate", 16)
-    return index.settings
-
-
-def write(store, name, body):
-    with store.transaction(write=True) as db:
-        return store.write(db, name, copy.deepcopy(body))
-
-
 def both(store, name, body):
     """Search through IndexedSource and through the full scan; return (indexed, exhaustive)."""
     outcomes = []
@@ -60,11 +49,6 @@ def both(store, name, body):
             except Exception as error:
                 outcomes.append((type(error), str(error)))
     return outcomes
-
-
-def verified(store, name):
-    with store.transaction() as db:
-        return index.verify(store, db, name)
 
 
 def rows_in(store, name):
@@ -453,7 +437,7 @@ def test_crash_around_a_training_commit(tmp_path, small, point):
 def test_stalled_training_allows_other_writes_and_refreshes_sample(tmp_path, monkeypatch, small):
     store = Store(tmp_path / "reef.sqlite")
     started, release = Event(), Event()
-    kmeans = index._kmeans
+    kmeans = ivf._kmeans
     sizes = []
 
     def stall(data, k, metric):
@@ -463,7 +447,7 @@ def test_stalled_training_allows_other_writes_and_refreshes_sample(tmp_path, mon
             assert release.wait(10)
         return kmeans(data, k, metric)
 
-    monkeypatch.setattr(index, "_kmeans", stall)
+    monkeypatch.setattr(ivf, "_kmeans", stall)
     with ThreadPoolExecutor(max_workers=2) as pool:
         training = pool.submit(
             write,
@@ -502,7 +486,7 @@ def test_postcommit_training_failure_can_be_recovered_on_startup(tmp_path, monke
         raise RuntimeError("training failed")
 
     with monkeypatch.context() as patch:
-        patch.setattr(index, "_kmeans", fail)
+        patch.setattr(ivf, "_kmeans", fail)
         result = write(
             store,
             "main",

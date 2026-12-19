@@ -3,6 +3,7 @@
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from threading import Lock
+from typing import NamedTuple
 
 from .layout import read_layout
 from .models import search
@@ -13,6 +14,7 @@ MAX_PINNED_NAMESPACES = 256
 
 
 def configure(db, name, pin):
+    """Store, change or remove a namespace's pinning configuration."""
     if pin is None or pin is False:
         db.execute("DELETE FROM pins WHERE name=?", (name,))
         return
@@ -30,6 +32,7 @@ def configure(db, name, pin):
 
 
 def scan(store, db, name):
+    """(every decoded row, total payload bytes) of a namespace."""
     rows = []
     size = 0
     for row, length in store.scan(db, name):
@@ -63,7 +66,7 @@ def partitioned(store, db, info, body):
     except ValueError:
         return None
     name = info["name"]
-    count = read_layout(db, name)[0]
+    count = read_layout(db, name).shards
     if count == 1 or db.execute("SELECT 1 FROM pins WHERE name=?", (name,)).fetchone():
         return None
     part = dict(body)
@@ -84,12 +87,24 @@ def partitioned(store, db, info, body):
 
 
 def solved(rows, body, args):
+    """A completed Future holding the search result."""
     future = Future()
     future.set_result(search(rows, body, *args))
     return future
 
 
+class Pinned(NamedTuple):
+    """A pinned namespace's reader pool and the decoded snapshot of one pin generation."""
+
+    generation: bytes
+    pool: ThreadPoolExecutor
+    rows: list
+    size: int
+
+
 class Readers:
+    """Reader thread pools of pinned namespaces, each serving an in-memory snapshot."""
+
     def __init__(self, store):
         self.store = store
         self.lock = Lock()
@@ -100,31 +115,35 @@ class Readers:
 
     @asynccontextmanager
     async def lifespan(self, app):
+        """App lifespan that shuts every reader pool down on exit."""
         try:
             yield
         finally:
-            for _, pool, _, _ in self.pools.values():
-                pool.shutdown()
+            for pinned in self.pools.values():
+                pinned.pool.shutdown()
             self.pools.clear()
 
     def release(self, name):
+        """Shut down a namespace's reader pool, if any."""
         with self.lock:
             self.releases += 1
             old = self.pools.pop(name, None)
             if old:
-                old[1].shutdown(wait=False)
+                old.pool.shutdown(wait=False)
 
     def committed(self, name):
+        """The namespace's committed pin generation, or None when it is not pinned."""
         with self.store.transaction() as db:
             row = db.execute("SELECT generation FROM pins WHERE name=?", (name,)).fetchone()
         return row and row[0]
 
     def status(self, name, generation, workers):
+        """Pinning status (replicas and utilization) of the namespace's current generation."""
         with self.lock:
             current = self.pools.get(name)
-            if current is None or current[0] != generation:
+            if current is None or current.generation != generation:
                 return {"ready_replicas": 0, "replicas": 0, "utilization": 0.0}
-            used = self.active.get(current[1], 0)
+            used = self.active.get(current.pool, 0)
             return {"ready_replicas": workers, "replicas": workers, "utilization": used / workers}
 
     def _submit(self, pool, rows, body, args):
@@ -155,9 +174,13 @@ class Readers:
         key = name, generation
         with self.lock:
             current = self.pools.get(name)
-            if current is not None and current[0] == generation:
-                _, pool, rows, size = current
-                return rows, size, True, self._submit(pool, rows, body, args)
+            if current is not None and current.generation == generation:
+                return (
+                    current.rows,
+                    current.size,
+                    True,
+                    self._submit(current.pool, current.rows, body, args),
+                )
             load = self.loads.get(key)
             owner = load is None
             if owner:
@@ -167,8 +190,8 @@ class Readers:
             rows, size = load.result()
             with self.lock:
                 current = self.pools.get(name)
-                if current is not None and current[0] == generation:
-                    return rows, size, False, self._submit(current[1], rows, body, args)
+                if current is not None and current.generation == generation:
+                    return rows, size, False, self._submit(current.pool, rows, body, args)
             return rows, size, False, solved(rows, body, args)
         try:
             rows, size = scan(self.store, db, name)
@@ -184,9 +207,9 @@ class Readers:
             if fresh and epoch == self.releases:
                 current = self.pools.get(name)
                 if current:
-                    current[1].shutdown(wait=False)
+                    current.pool.shutdown(wait=False)
                 pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="reef-read")
-                self.pools[name] = (generation, pool, rows, size)
+                self.pools[name] = Pinned(generation, pool, rows, size)
                 future = self._submit(pool, rows, body, args)
         load.set_result((rows, size))
         return rows, size, False, future or solved(rows, body, args)

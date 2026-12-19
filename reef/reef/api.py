@@ -21,6 +21,7 @@ from starlette.middleware.gzip import GZipMiddleware
 
 from . import access, index, legacy, operations, readers, recall
 from .admission import QueryBusy, env_count, is_knn
+from .deadline import QueryTimeout, configured_timeout
 from .filters import UnknownOperator
 from .layout import KeyUnavailable, read_layout
 from .models import ModelRateLimited, ModelUnavailable
@@ -221,8 +222,9 @@ def elapsed(start):
 
 
 def create_app(path=None, key=None):
-    key = key or os.environ.get("REEF_API_KEY")
+    key = key or access.admin_key_from_env()
     grants = access.load(key)
+    configured_timeout()  # Fail at startup on a malformed REEF_QUERY_TIMEOUT_SECONDS.
     store = Store(path or os.environ.get("REEF_DB", "data/reef.sqlite3"), exclusive=True)
     operations.recover(store)
     index.backfill(store)
@@ -288,6 +290,10 @@ def create_app(path=None, key=None):
     @app.exception_handler(QueryBusy)
     def query_busy(request, exc):
         return error(exc, 429)
+
+    @app.exception_handler(QueryTimeout)
+    def query_timeout(request, exc):
+        return error(exc, 503)
 
     @app.exception_handler(ModelUnavailable)
     def unavailable_model(request, exc):

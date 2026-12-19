@@ -10,6 +10,8 @@ import tempfile
 from contextlib import closing
 from pathlib import Path
 
+from .config import db_path
+
 # Staging directories beside the database are named <prefix><pid>-<random>.
 STAGING_PREFIX = ".reef-backup-"
 # Exit status after SIGTERM, matching the shell convention 128 + signal number.
@@ -76,10 +78,11 @@ def _exit_on_sigterm(signum, frame):
 
 
 def main(argv=None):
+    """Write a consistent copy of REEF_DB to stdout or --output; return the exit code."""
     parser = argparse.ArgumentParser(prog="python -m reef.backup", description=__doc__)
     parser.add_argument("--output", type=Path, help="write here instead of stdout (atomic rename)")
     args = parser.parse_args(argv)
-    source = Path(os.environ.get("REEF_DB", "data/reef.sqlite3"))
+    source = Path(db_path())
     if not source.is_file():
         parser.error(f"database file does not exist: {source}")
     signal.signal(signal.SIGTERM, _exit_on_sigterm)

@@ -8,8 +8,10 @@ import re
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from urllib import error, request
 
+from .deadline import query_deadline
 from .query import MAX_LIMIT, _attribute_type, _page, _parse_limit, _project_attributes, query
 from .schema import embedding_aliases
 from .source import ListSource
@@ -270,7 +272,22 @@ def auto_embed(docs, schema, stats, *, prepared=False):
     return rows
 
 
-def _resolve(expr, schema, aliases, stats, embedded):
+# Distinct texts one query may send to an external embedding provider.
+MAX_PROVIDER_EMBEDDINGS_PER_QUERY = 16
+
+
+@dataclass(frozen=True)
+class EmbedRequest:
+    """A query-time ['Embed', text] expression, resolved to a vector after validation."""
+
+    model: str
+    dims: int
+    dtype: str
+    text: str
+
+
+def _resolve(expr, schema, aliases, requests):
+    """Map aliases and replace each Embed expression with an EmbedRequest, calling no model."""
     if not isinstance(expr, list):
         return expr
     if len(expr) == 3 and isinstance(expr[0], str) and expr[1] in ("ANN", "kNN", "VectorDist"):
@@ -297,25 +314,62 @@ def _resolve(expr, schema, aliases, stats, embedded):
             text = value[1]
             _check_texts([text])
             dims, dtype = int(match[1]), match[2]
-            key = model, dims, dtype, text
-            if key not in embedded:
-                embedded[key] = embed([text], model, dims, stats, dtype=dtype)[0]
-            return [target, op, embedded[key]]
+            if model != HASH:
+                validate_model_shape(model, dims, dtype)
+            wanted = EmbedRequest(model, dims, dtype, text)
+            requests.setdefault(wanted, None)
+            return [target, op, wanted]
         return [field, op, value]
-    return [_resolve(child, schema, aliases, stats, embedded) for child in expr]
+    return [_resolve(child, schema, aliases, requests) for child in expr]
 
 
-def _scores(model, text, passages):
+def _substitute(expr, vectors):
+    """Replace EmbedRequest placeholders in a resolved expression with vectors."""
+    if isinstance(expr, EmbedRequest):
+        return vectors[expr]
+    if isinstance(expr, list):
+        return [_substitute(child, vectors) for child in expr]
+    return expr
+
+
+def _with_vectors(spec, multi, vectors):
+    """Return a copy of the query with every EmbedRequest replaced by its vector."""
+    parts = spec["queries"] if multi else [spec]
+    filled = []
+    for part in parts:
+        part = dict(part)
+        if "rank_by" in part:
+            part["rank_by"] = _substitute(part["rank_by"], vectors)
+        if isinstance(part.get("compute_attributes"), dict):
+            part["compute_attributes"] = {
+                name: _substitute(expr, vectors) for name, expr in part["compute_attributes"].items()
+            }
+        filled.append(part)
+    return spec | {"queries": filled} if multi else filled[0]
+
+
+def _embed_requests(requests, stats):
+    """Embed the requested texts with one model call per model, size and precision."""
+    remote = sum(wanted.model != HASH for wanted in requests)
+    if remote > MAX_PROVIDER_EMBEDDINGS_PER_QUERY:
+        raise ValueError(
+            f"A query can embed at most {MAX_PROVIDER_EMBEDDINGS_PER_QUERY} distinct texts "
+            "with an external model"
+        )
+    groups = {}
+    for wanted in requests:
+        groups.setdefault((wanted.model, wanted.dims, wanted.dtype), []).append(wanted)
+    vectors = {}
+    for (model, dims, dtype), group in groups.items():
+        embedded = embed([wanted.text for wanted in group], model, dims, stats, dtype=dtype)
+        vectors.update(zip(group, embedded, strict=True))
+    return vectors
+
+
+def _check_rerank_model(model):
+    """Raise ValueError unless the reranking model is local or the configured external one."""
     if model == LEXICAL:
-        terms = Counter(words(text))
-        count = terms.total()
-        scores = []
-        for passage in passages:
-            tokens = Counter(words(passage))
-            count += tokens.total()
-            matches = tokens & terms
-            scores.append(matches.total() / max(1, terms.total()))
-        return scores, count
+        return
     if (
         not isinstance(model, str)
         or not model
@@ -323,6 +377,21 @@ def _scores(model, text, passages):
         or not os.getenv("REEF_RERANK_URL")
     ):
         raise ValueError("Unknown reranking model")
+
+
+def _scores(model, text, passages):
+    if model == LEXICAL:
+        terms = Counter(words(text))
+        # Like hosted reranking, count the query once per candidate plus each candidate.
+        count = len(passages) * terms.total()
+        scores = []
+        for passage in passages:
+            tokens = Counter(words(passage))
+            count += tokens.total()
+            matches = tokens & terms
+            scores.append(matches.total() / max(1, terms.total()))
+        return scores, count
+    _check_rerank_model(model)
     if not passages:
         return [], 0
     result = _post("RERANK", {"model": model, "query": text, "documents": passages})
@@ -340,7 +409,7 @@ def _scores(model, text, passages):
     count = next((value for value in reported if type(value) is int and value >= 0), None)
     if count is None:
         # Match the byte-based token estimate used when embedding providers omit usage.
-        count = _estimated_tokens(text) + sum(map(_estimated_tokens, passages))
+        count = len(passages) * _estimated_tokens(text) + sum(map(_estimated_tokens, passages))
     return scores, count
 
 
@@ -373,6 +442,7 @@ def _rerank_options(rerank, parts, schema):
         isinstance(value, str) and value.strip() for value in rerank.values()
     ):
         raise ValueError("Expected rerank_by with model, query and attribute")
+    _check_rerank_model(rerank["model"])
     field = rerank["attribute"]
     if _attribute_type(field, schema) != "string":
         raise ValueError("Reranking requires a stored string field")
@@ -398,11 +468,18 @@ def _rerank_options(rerank, parts, schema):
 
 
 def search(rows, body, schema, metric):
+    """Run a public query, resolving embeddings and model reranking, under the query deadline."""
+    with query_deadline():
+        return _search(rows, body, schema, metric)
+
+
+def _search(rows, body, schema, metric):
+    """Resolve model expressions, run the query and apply model reranking; see ``search``."""
     if not isinstance(body, dict):
         raise ValueError("Query request must be an object")
     source = ListSource(rows) if isinstance(rows, list) else rows
     stats = {}
-    embedded = {}
+    requests = {}
     spec = body.copy()
     multi = "queries" in spec
     parts = spec.get("queries", [spec])
@@ -429,12 +506,18 @@ def search(rows, body, schema, metric):
             limit, per = MAX_LIMIT, None
     for part in parts:
         if "rank_by" in part:
-            part["rank_by"] = _resolve(part["rank_by"], schema, aliases, stats, embedded)
+            part["rank_by"] = _resolve(part["rank_by"], schema, aliases, requests)
         computed = part.get("compute_attributes")
         if isinstance(computed, dict):
             part["compute_attributes"] = {
-                name: _resolve(expr, schema, aliases, stats, embedded) for name, expr in computed.items()
+                name: _resolve(expr, schema, aliases, requests) for name, expr in computed.items()
             }
+    if requests:
+        # Validate the whole query on no rows before any model call, so a rejected
+        # query never reaches an embedding provider.
+        placeholders = {wanted: [1.0] * wanted.dims for wanted in requests}
+        query(ListSource([]), _with_vectors(spec, multi, placeholders), schema, metric)
+        spec = _with_vectors(spec, multi, _embed_requests(requests, stats))
     result = query(source, spec, schema, metric)
     if any(projections):
         if isinstance(rerank, list):

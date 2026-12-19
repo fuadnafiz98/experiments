@@ -15,29 +15,13 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
+from conftest import verified, write
 
-from reef import attributes, backup, index
+from reef import attributes, backup, index, index_cli, ivf
 from reef import store as store_module
 from reef.models import search
 from reef.source import IndexedSource, ListSource
 from reef.store import Store
-
-
-@pytest.fixture
-def small(monkeypatch):
-    monkeypatch.setattr(index.settings, "train_min", 32)
-    monkeypatch.setattr(index.settings, "migrate", 16)
-    return index.settings
-
-
-def write(store, name, body):
-    with store.transaction(write=True) as db:
-        return store.write(db, name, copy.deepcopy(body))
-
-
-def verified(store, name):
-    with store.transaction() as db:
-        return index.verify(store, db, name)
 
 
 def generations(store, name):
@@ -56,7 +40,7 @@ def test_training_publishes_while_another_writer_changes_the_row_count(tmp_path,
     """Every k-means run overlaps an insert by a second writer, yet centroids are published."""
     path = tmp_path / "reef.sqlite"
     store, other = Store(path), Store(path)
-    kmeans = index._kmeans
+    kmeans = ivf._kmeans
     runs = []
 
     def kmeans_with_concurrent_insert(data, k, metric):
@@ -65,7 +49,7 @@ def test_training_publishes_while_another_writer_changes_the_row_count(tmp_path,
         write(other, "main", {"upsert_rows": [{"id": new_id, "vector": [1.0, 2.0]}]})
         return kmeans(data, k, metric)
 
-    monkeypatch.setattr(index, "_kmeans", kmeans_with_concurrent_insert)
+    monkeypatch.setattr(ivf, "_kmeans", kmeans_with_concurrent_insert)
     write(store, "main", {"distance_metric": "cosine_distance", "upsert_rows": vectors(0, 40)})
     with store.transaction() as db:
         trained = db.execute("SELECT trained FROM centroids WHERE name='main'").fetchall()
@@ -92,7 +76,7 @@ def test_generation_zero_drain_yields_the_write_lock_between_chunks(tmp_path, mo
         finally:
             probe.close()
 
-    monkeypatch.setattr(index, "_pause_between_chunks", probe_write_lock)
+    monkeypatch.setattr(ivf, "_pause_between_chunks", probe_write_lock)
     write(store, "main", {"distance_metric": "cosine_distance", "upsert_rows": vectors(0, 100)})
     # 100 generation-zero rows in chunks of 16: at least six pauses, each with the lock free.
     assert len(free_at_pause) >= 6
@@ -103,7 +87,7 @@ def test_generation_zero_drain_yields_the_write_lock_between_chunks(tmp_path, mo
 
 def test_interrupted_generation_zero_drain_resumes_on_the_next_write(tmp_path, monkeypatch, small):
     store = Store(tmp_path / "reef.sqlite")
-    migrate = index._migrate
+    migrate = ivf._migrate
     calls = []
 
     def fail_second_chunk(*args):
@@ -113,7 +97,7 @@ def test_interrupted_generation_zero_drain_resumes_on_the_next_write(tmp_path, m
         return migrate(*args)
 
     with monkeypatch.context() as patch:
-        patch.setattr(index, "_migrate", fail_second_chunk)
+        patch.setattr(ivf, "_migrate", fail_second_chunk)
         write(store, "main", {"distance_metric": "cosine_distance", "upsert_rows": vectors(0, 100)})
     backlog = generations(store, "main").get(0, 0)
     assert backlog > small.migrate
@@ -125,7 +109,7 @@ def test_interrupted_generation_zero_drain_resumes_on_the_next_write(tmp_path, m
 def test_startup_backfill_resumes_an_interrupted_drain(tmp_path, monkeypatch, small):
     path = tmp_path / "reef.sqlite"
     store = Store(path)
-    migrate = index._migrate
+    migrate = ivf._migrate
     calls = []
 
     def fail_second_chunk(*args):
@@ -135,7 +119,7 @@ def test_startup_backfill_resumes_an_interrupted_drain(tmp_path, monkeypatch, sm
         return migrate(*args)
 
     with monkeypatch.context() as patch:
-        patch.setattr(index, "_migrate", fail_second_chunk)
+        patch.setattr(ivf, "_migrate", fail_second_chunk)
         write(store, "main", {"distance_metric": "cosine_distance", "upsert_rows": vectors(0, 100)})
     assert generations(store, "main").get(0, 0) > 0
     restarted = Store(path)
@@ -302,7 +286,7 @@ def test_index_check_is_read_only_and_reports_an_outdated_database(tmp_path, cap
         db.execute("CREATE TABLE namespaces(name TEXT PRIMARY KEY, schema_json TEXT NOT NULL)")
         db.commit()
     before = database_fingerprint(path)
-    assert index.main(["check", "--db", str(path)]) == 1
+    assert index_cli.main(["check", "--db", str(path)]) == 1
     assert "predate this version" in capsys.readouterr().out
     assert database_fingerprint(path) == before
 
@@ -315,7 +299,7 @@ def test_index_check_runs_while_a_writer_holds_the_lock(tmp_path, capsys):
         writer.execute("BEGIN IMMEDIATE")
         writer.execute("DELETE FROM write_windows")
         started = time.monotonic()
-        assert index.main(["check", "--db", str(path)]) == 0
+        assert index_cli.main(["check", "--db", str(path)]) == 0
         assert time.monotonic() - started < 5
         writer.rollback()
     assert "1 namespaces checked, 0 problems" in capsys.readouterr().out
@@ -324,12 +308,12 @@ def test_index_check_runs_while_a_writer_holds_the_lock(tmp_path, capsys):
 def test_index_check_rejects_missing_and_corrupt_files(tmp_path, capsys):
     missing = tmp_path / "missing.sqlite"
     with pytest.raises(SystemExit) as exit_info:
-        index.main(["check", "--db", str(missing)])
+        index_cli.main(["check", "--db", str(missing)])
     assert exit_info.value.code == 2
     assert not missing.exists()
     corrupt = tmp_path / "corrupt.sqlite"
     corrupt.write_bytes(b"not a database" * 100)
-    assert index.main(["check", "--db", str(corrupt)]) == 1
+    assert index_cli.main(["check", "--db", str(corrupt)]) == 1
     assert "cannot be checked" in capsys.readouterr().out
 
 
@@ -337,8 +321,8 @@ def test_index_rebuild_cli_still_rebuilds(tmp_path, capsys):
     path = tmp_path / "reef.sqlite"
     store = Store(path)
     write(store, "main", {"distance_metric": "cosine_distance", "upsert_rows": vectors(0, 10)})
-    assert index.main(["rebuild", "--db", str(path), "--namespace", "main"]) == 0
-    assert index.main(["rebuild", "--db", str(path), "--namespace", "absent"]) == 1
+    assert index_cli.main(["rebuild", "--db", str(path), "--namespace", "main"]) == 0
+    assert index_cli.main(["rebuild", "--db", str(path), "--namespace", "absent"]) == 1
     assert "main: rebuilt" in capsys.readouterr().out
     assert verified(store, "main") == []
 

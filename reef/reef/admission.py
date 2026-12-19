@@ -1,37 +1,49 @@
 """Per-namespace and process-wide query admission for one app instance."""
 
-import os
 import time
 from contextlib import contextmanager
 from threading import Condition
 
+from .config import env_int
+
 LIMIT = 16
+# How long a query waits for its namespace's slots before QueryBusy (HTTP 429).
+ADMISSION_TIMEOUT_SECONDS = 0.8
 
 
 class QueryBusy(Exception):
-    pass
+    """No query slot became free in time (HTTP 429)."""
 
 
 def is_knn(query):
+    """Whether a query part ranks by exact kNN."""
     rank = query.get("rank_by") if isinstance(query, dict) else None
     return isinstance(rank, (list, tuple)) and len(rank) == 3 and rank[1] == "kNN"
 
 
 def slots(body):
+    """Return the namespace slots a query reserves, capped at the whole budget.
+
+    A valid multi-query of 9 to 16 kNN subqueries costs more than LIMIT; it takes the
+    whole namespace budget instead of being rejected outright.
+    """
     queries = body.get("queries")
     if isinstance(queries, list):
-        return max(1, sum(1 + is_knn(query) for query in queries))
+        return min(LIMIT, max(1, sum(1 + is_knn(query) for query in queries)))
     return 1 + is_knn(body)
 
 
 class QueryGate:
-    def __init__(self, timeout=0.8):
+    """Per-namespace bound on concurrent query slots."""
+
+    def __init__(self, timeout=ADMISSION_TIMEOUT_SECONDS):
         self.timeout = timeout
         self._active = {}
         self._changed = Condition()
 
     @contextmanager
     def admit(self, name, *, pinned=False, weight=1):
+        """Hold `weight` slots of the namespace while the block runs, or raise QueryBusy after the timeout."""
         if not 1 <= weight <= LIMIT:
             raise ValueError(f"Query requires more than {LIMIT} slots")
         if pinned:
@@ -59,17 +71,8 @@ DEFAULT_MAX_WAITING = 16
 
 
 def env_count(variable, default, minimum=1):
-    """Read a positive integer setting from the environment, failing fast on a bad value."""
-    raw = os.environ.get(variable)
-    if raw is None or raw.strip() == "":
-        return default
-    try:
-        value = int(raw)
-    except ValueError:
-        raise ValueError(f"{variable} must be an integer, got {raw!r}") from None
-    if value < minimum:
-        raise ValueError(f"{variable} must be at least {minimum}")
-    return value
+    """Positive integer setting; alias of config.env_int kept for api.py."""
+    return env_int(variable, default, minimum)
 
 
 class QueryLimit:
@@ -93,8 +96,8 @@ class QueryLimit:
     def from_env(cls):
         """Build the limit from REEF_MAX_CONCURRENT_QUERIES and REEF_MAX_QUEUED_QUERIES."""
         return cls(
-            env_count("REEF_MAX_CONCURRENT_QUERIES", DEFAULT_MAX_EXECUTING),
-            env_count("REEF_MAX_QUEUED_QUERIES", DEFAULT_MAX_WAITING, minimum=0),
+            env_int("REEF_MAX_CONCURRENT_QUERIES", DEFAULT_MAX_EXECUTING, minimum=1),
+            env_int("REEF_MAX_QUEUED_QUERIES", DEFAULT_MAX_WAITING, minimum=0),
         )
 
     def stats(self):

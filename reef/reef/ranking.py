@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 
 import numpy as np
 
+from .deadline import checked
 from .schema import type_of
 from .text import tokenize as tokenize
 from .text import tokenize_query
@@ -83,7 +84,7 @@ def _bm25(rows, corpus, field, query, schema, options=None):
         population = corpus.population
         documents, total, doc_freq = stats.documents, stats.total, stats.frequencies
     else:
-        documents = {row["id"]: Counter(tokenize(row.get(field), config)) for row in corpus}
+        documents = {row["id"]: Counter(tokenize(row.get(field), config)) for row in checked(corpus)}
         population = len(documents)
         total = sum(words.total() for words in documents.values())
         doc_freq = Counter(term for words in documents.values() for term in words if term in query_terms)
@@ -96,7 +97,7 @@ def _bm25(rows, corpus, field, query, schema, options=None):
         for term, qtf in query_terms.items()
     }
     scores = []
-    for row in rows:
+    for row in checked(rows):
         key = row["id"]
         words = documents.get(key)
         if words is None:
@@ -125,7 +126,7 @@ def _late_interaction(rows, field, query, metric, dim):
         raise ValueError(f"unknown distance metric: {metric}")
     q_norms = np.linalg.norm(query, axis=1)
     pairs = []
-    for row in rows:
+    for row in checked(rows):
         if not row.get(field):
             continue
         tokens = np.asarray(row[field], dtype=np.float64)
@@ -251,10 +252,13 @@ def _score(rows, expr, schema, corpus, *, depth=0, guarded=False):
     if op in {"Sum", "Max"} and len(expr) == 2:
         if not isinstance(expr[1], (list, tuple)) or not expr[1]:
             raise ValueError(f"{op} requires a non-empty list of score expressions")
-        clamp = op == "Max" and any(type(term) in (int, float) and term >= 0 for term in expr[1])
+        # Max protects signed attributes (reference 5.2); its result is clamped at zero so
+        # scores stay non-negative, as Saturate's implicit max(x, 0) does.
+        clamp = op == "Max"
         clauses = [child(clause, safe=guarded or clamp) for clause in expr[1]]
-        combine = sum if op == "Sum" else max
-        return [combine(values) for values in zip(*clauses)]
+        if op == "Sum":
+            return [sum(values) for values in zip(*clauses)]
+        return [max(0, *values) for values in zip(*clauses)]
     if op == "Product" and len(expr) == 3:
         weight, operand = expr[1:] if type(expr[1]) in (int, float) else expr[:0:-1]
         weight = _number(weight)

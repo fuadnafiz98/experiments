@@ -1,31 +1,36 @@
 """Persistent attribute postings and conservative filter candidate selection."""
 
 import json
-import os
 
+from .config import env_int
 from .filters import candidate_safe, compile_filter
 from .schema import _scalar, type_of
 
 _KINDS = {"string", "int", "uint", "bool", "uuid"}
-
-
-def _posting_limit():
-    """Longest JSON-encoded value, in UTF-8 bytes, that gets an attribute posting."""
-    raw = os.getenv("REEF_ATTRIBUTE_POSTING_MAX_BYTES", "256")
-    try:
-        limit = int(raw)
-    except ValueError:
-        raise ValueError(f"REEF_ATTRIBUTE_POSTING_MAX_BYTES must be an integer, not {raw!r}") from None
-    if limit < 1:
-        raise ValueError("REEF_ATTRIBUTE_POSTING_MAX_BYTES must be at least 1")
-    return limit
+TABLES = {"attrs": "field,value,key"}
+DDL = """
+CREATE TABLE IF NOT EXISTS attrs(
+    name TEXT REFERENCES namespaces ON DELETE CASCADE,
+    field TEXT NOT NULL, value TEXT NOT NULL, key TEXT NOT NULL,
+    PRIMARY KEY(name, field, value, key)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS attrs_keys ON attrs(name, key);
+"""
 
 
 # Longer values (chunk text, long URLs) are not posted: a filter on one falls back to the scan.
-MAX_POSTING_BYTES = _posting_limit()
+MAX_POSTING_BYTES = env_int("REEF_ATTRIBUTE_POSTING_MAX_BYTES", 256, minimum=1)
+# Candidate sets larger than 1/CANDIDATE_FRACTION of the namespace are cheaper to scan.
+CANDIDATE_FRACTION = 4
+
+
+def candidate_cap(attribute_cap, count):
+    """Most candidate keys a planner may use for a namespace of `count` documents (at least 1)."""
+    return min(attribute_cap, max(1, count // CANDIDATE_FRACTION))
 
 
 def fields(schema):
+    """Filterable scalar and array fields that get attribute postings, mapped to their types."""
     return {
         name: kind
         for name, spec in schema.items()
@@ -46,6 +51,7 @@ def postable(encoded):
 
 
 def entries(row, indexed):
+    """The (field, encoded value, key) postings of one row."""
     key = str(row["id"])
     for field in row.keys() & indexed.keys():
         value = row[field]
@@ -57,11 +63,43 @@ def entries(row, indexed):
 
 
 def insert(db, name, indexed, rows):
+    """Add the postings of `rows` for the `indexed` fields."""
     if indexed:
         db.executemany(
             "INSERT INTO attrs(name,field,value,key) VALUES(?,?,?,?)",
             ((name, *entry) for row in rows for entry in entries(row, indexed)),
         )
+
+
+def fields_to_backfill(old_fields, new_fields, old_schema):
+    """Indexed fields whose postings must be rebuilt for documents the write did not touch.
+
+    Newly declared fields have no non-null values in prior documents; a changed indexing
+    configuration of an existing field does.
+    """
+    return {
+        field: config
+        for field, config in new_fields.items()
+        if field in old_schema and old_fields.get(field) != config
+    }
+
+
+def update(store, db, name, old_schema, schema, deleted, changed):
+    """Maintain attribute postings for one write; `old_schema` is {} when the write created the namespace."""
+    old, indexed = fields(old_schema), fields(schema)
+    db.executemany(
+        "DELETE FROM attrs WHERE name=? AND field=?",
+        ((name, field) for field, kind in old.items() if indexed.get(field) != kind),
+    )
+    if populate := fields_to_backfill(old, indexed, old_schema):
+        insert(
+            db, name, populate, (row for row in store.documents(db, name) if row["id"] not in changed)
+        )
+    db.executemany(
+        "DELETE FROM attrs WHERE name=? AND key=?",
+        ((name, str(key)) for key in (*deleted, *changed)),
+    )
+    insert(db, name, indexed, changed.values())
 
 
 def _uses_corpus(expr):
@@ -147,6 +185,7 @@ def candidates(source, part, schema, cap):
 
 
 def filter_keys(source, expr, schema, cap):
+    """Exact candidate keys for a filter, or None when it cannot be answered from postings within `cap`."""
     compile_filter(expr, schema, allow_ref_new=False)
     if not candidate_safe(expr, schema):
         return None
