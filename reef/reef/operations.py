@@ -7,7 +7,8 @@ import sqlite3
 import time
 
 from . import recall
-from .admission import QueryBusy, env_count
+from .admission import QueryBusy
+from .config import env_int
 from .layout import Codec, KeyUnavailable, read_layout
 from .store import Missing, check_name, encode, normalize_copy, now
 
@@ -38,7 +39,7 @@ def schedule_recall(store, name, body):
 
 def _check_pending_recalls(db, name):
     """Raise QueryBusy when the namespace already has the maximum number of queued recalls."""
-    limit = env_count("REEF_MAX_PENDING_RECALLS", DEFAULT_MAX_PENDING_RECALLS)
+    limit = env_int("REEF_MAX_PENDING_RECALLS", DEFAULT_MAX_PENDING_RECALLS, minimum=1)
     queued = db.execute(
         """SELECT count(*) FROM pending JOIN operations USING(token)
         WHERE operations.name=? AND json_extract(pending.body, '$.recall') IS NOT NULL""",

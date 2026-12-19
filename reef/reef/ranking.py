@@ -251,10 +251,13 @@ def _score(rows, expr, schema, corpus, *, depth=0, guarded=False):
     if op in {"Sum", "Max"} and len(expr) == 2:
         if not isinstance(expr[1], (list, tuple)) or not expr[1]:
             raise ValueError(f"{op} requires a non-empty list of score expressions")
-        clamp = op == "Max" and any(type(term) in (int, float) and term >= 0 for term in expr[1])
+        # Max protects signed attributes (reference 5.2); its result is clamped at zero so
+        # scores stay non-negative, as Saturate's implicit max(x, 0) does.
+        clamp = op == "Max"
         clauses = [child(clause, safe=guarded or clamp) for clause in expr[1]]
-        combine = sum if op == "Sum" else max
-        return [combine(values) for values in zip(*clauses)]
+        if op == "Sum":
+            return [sum(values) for values in zip(*clauses)]
+        return [max(0, *values) for values in zip(*clauses)]
     if op == "Product" and len(expr) == 3:
         weight, operand = expr[1:] if type(expr[1]) in (int, float) else expr[:0:-1]
         weight = _number(weight)

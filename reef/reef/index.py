@@ -20,6 +20,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from . import attributes, text_index
+from .config import db_path, env_int
 from .layout import read_layout
 from .ranking import dense_distances, dense_query
 from .schema import type_of
@@ -27,20 +28,6 @@ from .schema import type_of
 # 4: attribute values longer than attributes.MAX_POSTING_BYTES have no postings.
 FORMAT = 4
 logger = logging.getLogger(__name__)
-
-
-def env_int(name, default, minimum=0):
-    """Integer setting from the environment; a malformed or too-small value fails at import."""
-    raw = os.getenv(name)
-    if raw is None or raw.strip() == "":
-        return default
-    try:
-        value = int(raw)
-    except ValueError:
-        raise ValueError(f"{name} must be an integer, not {raw!r}") from None
-    if value < minimum:
-        raise ValueError(f"{name} must be at least {minimum}")
-    return value
 
 
 _training_lock = Lock()
@@ -871,7 +858,7 @@ def main(argv=None):
 
     parser = argparse.ArgumentParser(prog="python -m reef.index", description=__doc__)
     parser.add_argument("command", choices=["check", "rebuild"])
-    parser.add_argument("--db", type=Path, default=os.environ.get("REEF_DB", "data/reef.sqlite3"))
+    parser.add_argument("--db", type=Path, default=db_path())
     parser.add_argument("--namespace")
     args = parser.parse_args(argv)
     if not args.db.is_file():

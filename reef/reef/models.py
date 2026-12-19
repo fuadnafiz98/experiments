@@ -10,6 +10,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from urllib import error, request
 
+from .deadline import query_deadline
 from .query import MAX_LIMIT, _attribute_type, _page, _parse_limit, _project_attributes, query
 from .schema import embedding_aliases
 from .source import ListSource
@@ -398,6 +399,13 @@ def _rerank_options(rerank, parts, schema):
 
 
 def search(rows, body, schema, metric):
+    """Run a public query, resolving embeddings and model reranking, under the query deadline."""
+    with query_deadline():
+        return _search(rows, body, schema, metric)
+
+
+def _search(rows, body, schema, metric):
+    """Resolve model expressions, run the query and apply model reranking; see ``search``."""
     if not isinstance(body, dict):
         raise ValueError("Query request must be an object")
     source = ListSource(rows) if isinstance(rows, list) else rows

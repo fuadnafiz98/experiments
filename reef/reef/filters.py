@@ -6,6 +6,7 @@ import re
 from datetime import UTC, datetime
 from functools import lru_cache
 
+from . import deadline
 from .schema import _scalar, is_vector_type, type_of
 
 _COMPARISONS = {"Lt": operator.lt, "Lte": operator.le, "Gt": operator.gt, "Gte": operator.ge}
@@ -41,8 +42,16 @@ def candidate_safe(expr, schema):
     )
 
 
-def compile_filter(expr, schema=None, *, allow_ref_new=True, _depth=0):
-    """Return a callable accepting a row and optional conditional write values."""
+def compile_filter(expr, schema=None, *, allow_ref_new=True):
+    """Return a callable accepting a row and optional conditional write values.
+
+    Under a query deadline the callable checks it periodically, so a scan stops on time.
+    """
+    return deadline.guard(_compile_filter(expr, schema, allow_ref_new=allow_ref_new))
+
+
+def _compile_filter(expr, schema, *, allow_ref_new, _depth=0):
+    """Compile one filter node; ``_depth`` bounds nesting."""
     if expr is None and _depth == 0:
         return lambda row, new=None: True
     if _depth >= 64 or not isinstance(expr, (list, tuple)) or not expr:
@@ -52,12 +61,12 @@ def compile_filter(expr, schema=None, *, allow_ref_new=True, _depth=0):
         raise ValueError("Expected a filter operator or attribute name")
     if len(expr) == 2:
         if name == "Not":
-            child = compile_filter(expr[1], schema, allow_ref_new=allow_ref_new, _depth=_depth + 1)
+            child = _compile_filter(expr[1], schema, allow_ref_new=allow_ref_new, _depth=_depth + 1)
             return lambda row, new=None: not child(row, new)
         if name not in {"And", "Or"} or not isinstance(expr[1], (list, tuple)):
             raise ValueError("Invalid logical filter")
         children = [
-            compile_filter(child, schema, allow_ref_new=allow_ref_new, _depth=_depth + 1)
+            _compile_filter(child, schema, allow_ref_new=allow_ref_new, _depth=_depth + 1)
             for child in expr[1]
         ]
         combine = all if name == "And" else any
@@ -217,16 +226,33 @@ def _prepare(op, expected, field, options, dynamic=False):
         return None
     if not isinstance(expected, str):
         raise ValueError(f"{op} requires a string")
+    # Pattern matches can be slow per value, so they check the query deadline each time.
     if op in {"Glob", "IGlob"}:
         pattern = _glob_regex(expected.lower() if op == "IGlob" else expected)
-        return lambda actual: any(
-            pattern.fullmatch(value.lower() if op == "IGlob" else value) is not None
-            for value in _strings(actual)
-        )
+
+        def glob(actual):
+            deadline.check()
+            return any(
+                pattern.fullmatch(value.lower() if op == "IGlob" else value) is not None
+                for value in _strings(actual)
+            )
+
+        return glob
     if op == "Regex":
         pattern = _regex(expected)
-        return lambda actual: isinstance(actual, str) and pattern.search(actual) is not None
-    return _fuzzy_test(expected, options)
+
+        def regex(actual):
+            deadline.check()
+            return isinstance(actual, str) and pattern.search(actual) is not None
+
+        return regex
+    fuzzy = _fuzzy_test(expected, options)
+
+    def fuzzy_checked(actual):
+        deadline.check()
+        return fuzzy(actual)
+
+    return fuzzy_checked
 
 
 def _strings(actual):

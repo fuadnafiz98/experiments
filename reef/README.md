@@ -99,7 +99,7 @@ Use the [write](https://turbopuffer.com/docs/write), [query](https://turbopuffer
 
 ### Query and write contracts
 
-Each application process allows 16 query slots per unpinned namespace. Exact kNN uses two slots. Other searches use one. Multi-query requests reserve all slots together. A request over budget gets HTTP 400. A request that cannot acquire enough slots within 800 ms gets HTTP 429. Use one process when a single admission budget matters.
+Each application process allows 16 query slots per unpinned namespace. Exact kNN uses two slots. Other searches use one. Multi-query requests reserve all slots together, capped at the namespace's 16, so a multi-query of 9 to 16 kNN subqueries waits for the whole budget. A request that cannot acquire enough slots within 800 ms gets HTTP 429. Use one process when a single admission budget matters.
 
 `aggregate_by` supports sorted `Distinct`, `CountDistinct` and the older non-null `["Count", "field"]`. Numeric expressions support `Add`, `Sub`, `Mul`, `Div`, `Least`, `Greatest` and `Cast`. Use `DateTrunc` and `DatePart` for UTC grouping. Subtracting timestamps yields milliseconds. Each expression accepts at most 16 nodes. For example, to group by start hour and measure elapsed time, declare both fields as `datetime` and send
 

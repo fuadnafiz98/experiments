@@ -1,9 +1,10 @@
 """Per-namespace and process-wide query admission for one app instance."""
 
-import os
 import time
 from contextlib import contextmanager
 from threading import Condition
+
+from .config import env_int
 
 LIMIT = 16
 
@@ -18,9 +19,14 @@ def is_knn(query):
 
 
 def slots(body):
+    """Return the namespace slots a query reserves, capped at the whole budget.
+
+    A valid multi-query of 9 to 16 kNN subqueries costs more than LIMIT; it takes the
+    whole namespace budget instead of being rejected outright.
+    """
     queries = body.get("queries")
     if isinstance(queries, list):
-        return max(1, sum(1 + is_knn(query) for query in queries))
+        return min(LIMIT, max(1, sum(1 + is_knn(query) for query in queries)))
     return 1 + is_knn(body)
 
 
@@ -59,17 +65,8 @@ DEFAULT_MAX_WAITING = 16
 
 
 def env_count(variable, default, minimum=1):
-    """Read a positive integer setting from the environment, failing fast on a bad value."""
-    raw = os.environ.get(variable)
-    if raw is None or raw.strip() == "":
-        return default
-    try:
-        value = int(raw)
-    except ValueError:
-        raise ValueError(f"{variable} must be an integer, got {raw!r}") from None
-    if value < minimum:
-        raise ValueError(f"{variable} must be at least {minimum}")
-    return value
+    """Positive integer setting; alias of config.env_int kept for api.py."""
+    return env_int(variable, default, minimum)
 
 
 class QueryLimit:
@@ -93,8 +90,8 @@ class QueryLimit:
     def from_env(cls):
         """Build the limit from REEF_MAX_CONCURRENT_QUERIES and REEF_MAX_QUEUED_QUERIES."""
         return cls(
-            env_count("REEF_MAX_CONCURRENT_QUERIES", DEFAULT_MAX_EXECUTING),
-            env_count("REEF_MAX_QUEUED_QUERIES", DEFAULT_MAX_WAITING, minimum=0),
+            env_int("REEF_MAX_CONCURRENT_QUERIES", DEFAULT_MAX_EXECUTING, minimum=1),
+            env_int("REEF_MAX_QUEUED_QUERIES", DEFAULT_MAX_WAITING, minimum=0),
         )
 
     def stats(self):

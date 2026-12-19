@@ -1,28 +1,16 @@
 """Persistent attribute postings and conservative filter candidate selection."""
 
 import json
-import os
 
+from .config import env_int
 from .filters import candidate_safe, compile_filter
 from .schema import _scalar, type_of
 
 _KINDS = {"string", "int", "uint", "bool", "uuid"}
 
 
-def _posting_limit():
-    """Longest JSON-encoded value, in UTF-8 bytes, that gets an attribute posting."""
-    raw = os.getenv("REEF_ATTRIBUTE_POSTING_MAX_BYTES", "256")
-    try:
-        limit = int(raw)
-    except ValueError:
-        raise ValueError(f"REEF_ATTRIBUTE_POSTING_MAX_BYTES must be an integer, not {raw!r}") from None
-    if limit < 1:
-        raise ValueError("REEF_ATTRIBUTE_POSTING_MAX_BYTES must be at least 1")
-    return limit
-
-
 # Longer values (chunk text, long URLs) are not posted: a filter on one falls back to the scan.
-MAX_POSTING_BYTES = _posting_limit()
+MAX_POSTING_BYTES = env_int("REEF_ATTRIBUTE_POSTING_MAX_BYTES", 256, minimum=1)
 
 
 def fields(schema):

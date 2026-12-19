@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from .schema import type_of
 
 NUMERIC = {"int", "uint", "float"}
-_RANGES = {"int": (-(2**63), 2**63 - 1), "uint": (0, 2**64 - 1)}
+INTEGER_RANGES = {"int": (-(2**63), 2**63 - 1), "uint": (0, 2**64 - 1)}
 _BINARY = {
     "Add": operator.add,
     "Sub": operator.sub,
@@ -23,7 +23,7 @@ def _checked(value, kind):
     if kind == "float":
         if math.isfinite(value):
             return float(value)
-    elif _RANGES[kind][0] <= value <= _RANGES[kind][1]:
+    elif INTEGER_RANGES[kind][0] <= value <= INTEGER_RANGES[kind][1]:
         return value
     raise ValueError(f"Aggregate expression overflow for {kind}")
 
@@ -130,6 +130,10 @@ def compile_expression(expr, schema):
             consume()
             if kind not in NUMERIC:
                 raise ValueError("A numeric literal requires a numeric operand")
+            if kind != "float" and type(value) is float and not value.is_integer():
+                raise ValueError(
+                    f"A fractional literal requires a float operand; Cast the {kind} operand to float"
+                )
             converted = _convert(value, kind)
             return kind, lambda row: converted
 

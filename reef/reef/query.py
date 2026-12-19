@@ -11,7 +11,8 @@ from sys import float_info
 
 import numpy as np
 
-from .aggregate_expr import NUMERIC, compile_expression
+from .aggregate_expr import INTEGER_RANGES, NUMERIC, compile_expression
+from .deadline import checked, query_deadline
 from .filters import compile_filter
 from .highlight import highlight
 from .ranking import rank
@@ -130,7 +131,7 @@ def _aggregate_spec(aggregate, schema):
             raise ValueError("Invalid aggregate expression")
         op = expr[0]
         if len(expr) == 1:
-            spec[label] = op, None, None
+            spec[label] = op, None, None, None
             continue
         kind, get = compile_expression(expr[1], schema)
         if op in {"Sum", "Avg", "ApproxPercentile"} and kind not in NUMERIC and kind is not None:
@@ -141,17 +142,23 @@ def _aggregate_spec(aggregate, schema):
         quantile = expr[2] if len(expr) == 3 else None
         if op == "ApproxPercentile" and (type(quantile) not in (int, float) or not 0 <= quantile <= 1):
             raise ValueError("ApproxPercentile quantile must be a number from 0 to 1")
-        spec[label] = op, get, quantile
+        spec[label] = op, get, quantile, kind
     return spec
+
+
+def _fits(value, kind):
+    """Return whether an integer lies inside the 64-bit range of an int or uint kind."""
+    low, high = INTEGER_RANGES[kind]
+    return low <= value <= high
 
 
 def _aggregates(rows, spec):
     result = {}
-    for label, (operator, get, quantile) in spec.items():
+    for label, (operator, get, quantile, kind) in spec.items():
         if get is None:
             result[label] = len(rows)
             continue
-        values = [value for row in rows if (value := get(row)) is not None]
+        values = [value for row in checked(rows) if (value := get(row)) is not None]
         if operator in {"Sum", "Avg", "ApproxPercentile"} and any(
             type(value) not in (int, float) for value in values
         ):
@@ -166,6 +173,8 @@ def _aggregates(rows, spec):
             total = sum(values)
             if isinstance(total, float) and not math.isfinite(total):
                 raise ValueError("Sum exceeds the representable float range")
+            if kind in INTEGER_RANGES and not _fits(total, kind):
+                raise ValueError(f"Sum exceeds the 64-bit {kind} range")
             result[label] = total
         elif not values:
             continue
@@ -218,7 +227,7 @@ def _group_aggregates(rows, spec, groups, offset, limit, encoding):
     grouped = defaultdict(list)
     originals = {}
     budget = MAX_GROUP_MEMBERSHIPS
-    for row in rows:
+    for row in checked(rows):
         dimensions = []
         for _, _, expand, get in groups:
             value = get(row)
@@ -407,7 +416,16 @@ def _fuse(source, results, specification, body, schema):
 
 
 def query(rows, body, schema, metric):
-    """Evaluate one query or multiple subqueries over a single row snapshot."""
+    """Evaluate one query or multiple subqueries over a single row snapshot.
+
+    Runs under the REEF_QUERY_TIMEOUT_SECONDS deadline (or the caller's, if earlier).
+    """
+    with query_deadline():
+        return _query(rows, body, schema, metric)
+
+
+def _query(rows, body, schema, metric):
+    """Validate and run a query request; see ``query``."""
     source = ListSource(rows) if isinstance(rows, list) else rows
     if not isinstance(body, dict):
         raise ValueError("Query request must be an object")

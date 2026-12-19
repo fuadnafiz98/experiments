@@ -16,6 +16,7 @@ from threading import Lock
 
 from . import index
 from .admission import QueryGate, QueryLimit, slots
+from .config import env_int
 from .layout import Codec, create_layout, load_keys, read_layout, shard
 from .models import Stale, auto_embed, embed_sources
 from .schema import is_vector_type, merge_schema, type_of, validate_filterable_strings
@@ -247,10 +248,8 @@ class Store:
         self.query_gate = QueryGate()
         self.query_limit = QueryLimit.from_env()
         self.clock = clock
-        self.byte_limit = int(os.getenv("REEF_WRITE_BYTES_PER_SECOND", "0"))
-        if self.byte_limit < 0:
-            raise ValueError("Invalid write byte limit")
-        self.wal_limit = index.env_int("REEF_WAL_CHECKPOINT_BYTES", 64 * 1024 * 1024)
+        self.byte_limit = env_int("REEF_WRITE_BYTES_PER_SECOND", 0)
+        self.wal_limit = env_int("REEF_WAL_CHECKPOINT_BYTES", 64 * 1024 * 1024)
         self._checkpoint_lock = Lock()
         self._next_checkpoint = 0.0
         self.path = Path(path)

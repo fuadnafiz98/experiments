@@ -3,7 +3,7 @@
 import random
 
 from . import index, readers
-from .admission import env_count
+from .config import env_int
 from .query import query
 from .schema import _vector_values
 from .source import IndexedSource
@@ -18,12 +18,12 @@ DEFAULT_MAX_RESULT_BYTES = 4 * 1024**2
 
 def max_rows():
     """Largest num * top_k a recall may request (REEF_RECALL_MAX_ROWS)."""
-    return env_count("REEF_RECALL_MAX_ROWS", DEFAULT_MAX_ROWS)
+    return env_int("REEF_RECALL_MAX_ROWS", DEFAULT_MAX_ROWS, minimum=1)
 
 
 def max_result_bytes():
     """Largest encoded recall result kept or returned (REEF_RECALL_MAX_RESULT_BYTES)."""
-    return env_count("REEF_RECALL_MAX_RESULT_BYTES", DEFAULT_MAX_RESULT_BYTES)
+    return env_int("REEF_RECALL_MAX_RESULT_BYTES", DEFAULT_MAX_RESULT_BYTES, minimum=1)
 
 
 def validate(body):
