@@ -7,10 +7,12 @@ from typing import NamedTuple
 
 import numpy as np
 
+from .config import env_int
 from .config import index_settings as settings
+from .deadline import check
 from .filters import candidate_safe, compile_filter
 from .index_meta import DENSE, columns
-from .ivf import _matrix
+from .ivf import _matrix, stored_count
 from .ranking import dense_distances, dense_query
 
 # Tie margin added to a cutoff distance: relative to it, plus an absolute floor.
@@ -21,6 +23,19 @@ MAX_QUERY_COMPONENT = 1e100
 # First payload fetch of a filtered walk: FETCH_CHUNK_PER_NEEDED rows per needed row, at least this.
 MIN_FETCH_CHUNK = 256
 FETCH_CHUNK_PER_NEEDED = 4
+# Sidecar rows read and scored at a time, so a scan holds one batch plus the kept candidates.
+SCAN_BATCH_ROWS = 8192
+# ANN on a column of at most this many vectors is answered by the exact scan (0 disables).
+# At 100k x 384 the exact scan takes about 0.4 s and 75 MB, and its recall is 1.0 on any data,
+# while default probing reached only 0.31 recall@10 on independent Gaussian vectors.
+EXACT_BELOW_VARIABLE = "REEF_ANN_EXACT_BELOW"
+DEFAULT_EXACT_BELOW = 100_000
+# Probing loads vectors by key through the IVF table, about 4x the cost per vector of the
+# sequential exact scan (100k x 384: exact 388 ms, probing 10.4% of the column 165 ms). A probe
+# set larger than this share of the column is therefore slower than the exact scan, and ANN
+# scans exactly instead. Measurements: benchmarks/results/r3-gaussian-100k-sweep.json.
+EXACT_PROBE_FRACTION = 0.25
+EXACT = "SELECT key,vec FROM vectors WHERE name=? AND col=?"
 JOINED = """SELECT ivf.key, vec FROM ivf JOIN vectors USING(name, col, key)
 WHERE ivf.name=? AND ivf.col=? AND ivf.gen=?"""
 
@@ -40,16 +55,49 @@ class VectorPlan(NamedTuple):
     needed: int
 
 
-def probes(k):
-    """Clusters to probe per generation of k clusters (REEF_ANN_PROBES: a count or `all`)."""
+def probe_override():
+    """REEF_ANN_PROBES as a cluster count or `all`; None when unset or not a count."""
     override = os.getenv("REEF_ANN_PROBES")
     if override == "all":
-        return k
+        return override
     try:
-        count = int(override)
+        return int(override)
     except (TypeError, ValueError):
+        return None
+
+
+def probes(k):
+    """Clusters to probe per generation of k clusters (REEF_ANN_PROBES: a count or `all`)."""
+    override = probe_override()
+    if override == "all":
+        return k
+    count = override
+    if count is None:
         count = max(settings.min_probes, math.ceil(settings.probe_fraction * k))
     return max(1, min(k, count))
+
+
+def exact_below():
+    """Largest vector column whose ANN queries scan exactly (REEF_ANN_EXACT_BELOW; 0 disables)."""
+    return env_int(EXACT_BELOW_VARIABLE, DEFAULT_EXACT_BELOW)
+
+
+def exact_planned(db, name, col):
+    """Whether an ANN query on the column uses the exact scan instead of probing IVF clusters.
+
+    REEF_ANN_PROBES, when set, always probes. Otherwise a column of at most REEF_ANN_EXACT_BELOW
+    vectors is scanned, and so is a column whose default probe set would load more than
+    EXACT_PROBE_FRACTION of it (an untrained column loads all of it).
+    """
+    if probe_override() is not None:
+        return False
+    limit = exact_below()
+    if limit and stored_count(db, name, col) <= limit:
+        return True
+    newest = db.execute(
+        "SELECT k FROM centroids WHERE name=? AND col=? ORDER BY gen DESC LIMIT 1", (name, col)
+    ).fetchone()
+    return newest is None or probes(newest[0]) > EXACT_PROBE_FRACTION * newest[0]
 
 
 @dataclass
@@ -64,13 +112,15 @@ class _Probing:
 class Candidates:
     """Distances from one query vector to a column's stored vectors, loaded cluster by cluster."""
 
-    def __init__(self, db, name, col, dims, metric, query, exact):
+    def __init__(self, db, name, col, dims, metric, query, exact, keep=None):
+        """Score the exact scan or the first probes; with `keep`, hold only that many nearest."""
         self.db, self.name, self.col = db, name, col
         self.dims, self.metric, self.query = dims, metric, query
+        self.keep = keep
         self.loaded = 0
         self.plans = []
         if exact:
-            self.first = self._load("SELECT key,vec FROM vectors WHERE name=? AND col=?", (name, col))
+            self.first = self._load(EXACT, (name, col))
             return
         parts = [self._load(JOINED, (name, col, 0))]
         for gen, k, data in db.execute(
@@ -83,17 +133,27 @@ class Candidates:
             parts.append(self._clusters(gen, order[:count]))
         self.first = self._join(parts)
 
+    def _scored(self, cursor):
+        """(keys, float64 distances) for each batch of SCAN_BATCH_ROWS rows of a (key, vec) cursor."""
+        while rows := cursor.fetchmany(SCAN_BATCH_ROWS):
+            check()
+            self.loaded += len(rows)
+            matrix = _matrix([row[1] for row in rows], self.dims).astype(np.float64)
+            distances = dense_distances(matrix, self.query, self.metric)
+            if not np.isfinite(distances).all():
+                raise Fallback
+            yield [row[0] for row in rows], distances
+
     def _load(self, sql, args):
-        rows = self.db.execute(sql, args).fetchall()
-        self.loaded += len(rows)
-        keys = [row[0] for row in rows]
-        if not rows:
-            return keys, np.zeros(0)
-        matrix = _matrix([row[1] for row in rows], self.dims).astype(np.float64)
-        distances = dense_distances(matrix, self.query, self.metric)
-        if not np.isfinite(distances).all():
-            raise Fallback
-        return keys, distances
+        """Keys and distances of the rows `sql` selects, in its order, pruned to `keep` per batch."""
+        keys, parts = [], []
+        for batch_keys, batch_distances in self._scored(self.db.execute(sql, args)):
+            keys += batch_keys
+            parts.append(batch_distances)
+            if self.keep is not None and len(keys) > self.keep:
+                keys, kept = nearest(keys, np.concatenate(parts), self.keep)
+                parts = [kept]
+        return keys, np.concatenate(parts) if parts else np.zeros(0)
 
     def _clusters(self, gen, clusters):
         marks = ",".join("?" * len(clusters))
@@ -118,6 +178,19 @@ class Candidates:
 def _margin(distance):
     # Superset of the ties: the engine recomputes distances and orders the candidates exactly.
     return distance + abs(distance) * TIE_RELATIVE_MARGIN + TIE_ABSOLUTE_MARGIN
+
+
+def nearest(keys, distances, count):
+    """The `count` nearest keys and every key within the tie margin of them, in input order.
+
+    Pruning batch by batch keeps the same set as pruning once at the end: the running cutoff only
+    falls, and every key dropped is beyond the margin of a cutoff at least as large as the final one.
+    """
+    if len(keys) <= count:
+        return keys, distances
+    cutoff = np.partition(distances, count - 1)[count - 1]
+    kept = distances <= _margin(cutoff)
+    return [key for key, keep in zip(keys, kept) if keep], distances[kept]
 
 
 def plan(part, schema, metric):
@@ -164,6 +237,7 @@ def select(source, part, schema, metric):
         if not candidate_safe(expr, schema):
             raise Fallback
     needed = planned.needed
+    exact = planned.exact or exact_planned(source.db, source.name, planned.column)
     candidates = Candidates(
         source.db,
         source.name,
@@ -171,16 +245,16 @@ def select(source, part, schema, metric):
         planned.dims,
         planned.metric,
         planned.query,
-        planned.exact,
+        exact,
+        # A filtered walk needs every distance; otherwise only the nearest `needed` can be returned.
+        keep=needed if test is None else None,
     )
-    keys, distances = candidates.first
     try:
+        keys, distances = candidates.first
         if test is None:
             while len(keys) < needed and (more := candidates.expand()):
                 keys, distances = keys + more[0], np.concatenate([distances, more[1]])
-            if len(keys) > needed:
-                cutoff = np.partition(distances, needed - 1)[needed - 1]
-                keys = [key for key, keep in zip(keys, distances <= _margin(cutoff)) if keep]
+            keys, _ = nearest(keys, distances, needed)
             return list(source.fetch(keys).values())
         return _walk(source, candidates, keys, distances, needed, test)
     finally:
@@ -200,6 +274,7 @@ def _walk(source, candidates, keys, distances, needed, test):
                 bound = sorted(distance for distance, _ in passing)[needed - 1]
                 if distances[order[position]] > _margin(bound):
                     return [row for _, row in passing]
+            check()
             batch = order[position : position + chunk]
             position += len(batch)
             fetched += len(batch)

@@ -43,6 +43,9 @@ index_settings = SimpleNamespace(
     migrate=2000,
     # Longest pause after each generation-zero drain chunk, so waiting writers take the lock.
     drain_pause=env_int("REEF_INDEX_DRAIN_PAUSE_MS", 20) / 1000,
+    # Share of clusters probed above REEF_ANN_EXACT_BELOW: fast but approximate. Recall depends on
+    # how clustered the data is (1.00 on the clustered benchmark corpus, 0.31 on independent
+    # Gaussian vectors at 100k x 384); see ann.EXACT_PROBE_FRACTION and REEF_ANN_PROBES.
     probe_fraction=0.08,
     min_probes=32,
     filter_budget=20_000,

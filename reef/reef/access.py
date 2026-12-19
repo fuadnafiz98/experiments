@@ -36,6 +36,10 @@ class Grant:
             raise Forbidden("List permission required")
         if path == "/" and self.allows("read"):
             return
+        if path == "/metrics":
+            if self.prefix == "" and (self.allows("metrics") or self.allows("read")):
+                return
+            raise Forbidden("metrics or read permission on every namespace required")
         parts = path.split("/", 4)
         if (
             len(parts) < 4
@@ -142,7 +146,7 @@ def load(admin):
         if (
             not isinstance(permissions, list)
             or not permissions
-            or any(p not in ("list", "read", "write", "admin") for p in permissions)
+            or any(p not in ("list", "read", "write", "admin", "metrics") for p in permissions)
         ):
             raise RuntimeError("Invalid permissions")
         grants[key] = Grant(prefix, frozenset(permissions))

@@ -25,8 +25,18 @@ services:
       REEF_MAX_QUEUED_QUERIES:
       REEF_QUERY_TIMEOUT_SECONDS:
       REEF_ANN_PROBES:
+      # Free pages returned per incremental vacuum step after a namespace or index delete (default 2048).
+      REEF_RECLAIM_PAGES:
     volumes:
       - data:/data
+    # SIGTERM first; uvicorn finishes in-flight requests (up to --timeout-graceful-shutdown 20 s),
+    # stops startup work and checkpoints the WAL before this grace period ends in SIGKILL.
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
     # Conservative resource limits for one instance; size them with README "Running Reef in production".
     # Memory: 100k x 384 documents peaked at about 0.9 GB with one exact kNN query, and each concurrent
     # exact kNN adds about 0.65 GB at that size (up to REEF_MAX_CONCURRENT_QUERIES at once). An OOM kill

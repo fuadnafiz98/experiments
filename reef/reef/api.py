@@ -7,11 +7,13 @@ import io
 import json
 import logging
 import os
+import shutil
 import sqlite3
 import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import asynccontextmanager, closing
+from pathlib import Path
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -19,16 +21,17 @@ from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
 
-from . import access, index, legacy, operations, readers, recall
+from . import access, index, legacy, metrics, operations, readers, recall
 from .admission import QueryBusy, env_count, is_knn
 from .deadline import QueryTimeout, configured_timeout
 from .filters import UnknownOperator
 from .layout import KeyUnavailable, read_layout
+from .maintenance import RUNNING, Startup, reclaim, reclaim_pages, storage_stats
 from .models import ModelRateLimited, ModelUnavailable
 from .models import search as run_search
 from .schema import public_schema
 from .source import IndexedSource, ListSource
-from .store import Backpressure, Missing, Store, check_name, encode
+from .store import Backpressure, Missing, Store, check_name, encode, is_full
 
 logger = logging.getLogger("reef")
 
@@ -112,6 +115,13 @@ async def payload(request: Request):
     return body
 
 
+def index_status(db, info, size):
+    """Metadata index status: 'updating' while a namespace that should be indexed is not yet."""
+    if not index.enabled() or index.valid(db, info) or read_layout(db, info["name"]).encrypted:
+        return {"status": "up-to-date"}
+    return {"status": "updating", "unindexed_bytes": size}
+
+
 def metadata(db, info, v1=False, cache=None):
     count, size = db.execute(
         "SELECT count(*),coalesce(sum(length(body)),0) FROM docs JOIN payloads USING(pid) WHERE name=?",
@@ -121,7 +131,7 @@ def metadata(db, info, v1=False, cache=None):
         "schema": public_schema(info["schema"], info["metric"], metadata=True),
         "created_at": info["created"],
         "updated_at": info["updated"],
-        "index": {"status": "up-to-date"},
+        "index": index_status(db, info, size),
         "encryption": {"sse": False} if v1 else {"mode": "default"},
     }
     shards, key, _ = read_layout(db, info["name"])
@@ -165,6 +175,15 @@ def log_storage_error(request, exc):
 
 HEALTH_CACHE_SECONDS = 1.0
 HEALTH_WRITABLE_HEADER = "x-reef-writable"
+HEALTH_DISK_FREE_HEADER = "x-reef-disk-free-bytes"
+STORAGE_FULL_MESSAGE = (
+    "Database or disk is full: free disk space, delete namespaces, "
+    "or stop the server and run python -m reef.maintenance vacuum"
+)
+# running while startup recovery and index backfill continue in the background, then done.
+HEALTH_STARTUP_HEADER = "x-reef-startup"
+# How long shutdown waits for the startup thread to stop after its current namespace.
+STARTUP_STOP_TIMEOUT_SECONDS = 5.0
 HEALTH_PROBE_TIMEOUT = 1.0
 HEALTH_LOCK_TIMEOUT = 0.2
 
@@ -182,7 +201,8 @@ def probe_storage(path):
             writable = True
     except sqlite3.Error as exc:
         logger.warning("health probe failed (readable=%s): %s", readable, exc)
-    return {"readable": readable, "writable": writable}
+    free = shutil.disk_usage(Path(path).parent).free
+    return {"readable": readable, "writable": writable, "disk_free": free}
 
 
 class HealthProbe:
@@ -210,26 +230,79 @@ class HealthProbe:
             )
         except TimeoutError:
             logger.warning("health probe did not finish within %.1f s", HEALTH_PROBE_TIMEOUT)
-            return {"readable": False, "writable": False}
+            return {"readable": False, "writable": False, "disk_free": None}
         if self._pending is pending:
             self._pending = None
         self._result, self._checked = result, self.clock()
         return result
 
 
+METRICS_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
+STORAGE_HELP = {
+    "database_bytes": "Size of the SQLite database file",
+    "wal_bytes": "Size of the SQLite write-ahead log",
+    "freelist_bytes": "Unused pages inside the database file (reusable, or reclaimable by vacuum)",
+    "disk_free_bytes": "Free bytes on the database volume",
+}
+
+
+def scrape_gauges(store, startup):
+    """(name, help, value) gauges computed at scrape: query slots, startup and storage sizes."""
+    stats = store.query_limit.stats()
+    waiting = stats["tickets"] - stats["executing"]
+    gauges = [
+        ("reef_queries_executing", "Queries executing now", stats["executing"]),
+        ("reef_queries_waiting", "Queries waiting for an executing slot", waiting),
+        ("reef_startup_running", "1 while startup work runs", int(startup.state == RUNNING)),
+    ]
+    for field, value in storage_stats(store.path).items():
+        gauges.append((f"reef_{field}", STORAGE_HELP[field], value))
+    return gauges
+
+
 def elapsed(start):
     return round((time.monotonic() - start) * 1000)
 
 
+LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+
+
+def configure_logging():
+    """Send INFO and above from the 'reef' loggers (access log included) to stderr with timestamps.
+
+    Does nothing when the root or 'reef' logger already has handlers (tests, a --log-config).
+    """
+    if logging.getLogger().handlers or logger.handlers:
+        return
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter(LOG_FORMAT))
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+
+
 def create_app(path=None, key=None):
+    configure_logging()
     key = key or access.admin_key_from_env()
     grants = access.load(key)
     configured_timeout()  # Fail at startup on a malformed REEF_QUERY_TIMEOUT_SECONDS.
+    reclaim_pages()  # Likewise for REEF_RECLAIM_PAGES.
     store = Store(path or os.environ.get("REEF_DB", "data/reef.sqlite3"), exclusive=True)
-    operations.recover(store)
-    index.backfill(store)
     cache = readers.Readers(store)
-    app = FastAPI(title="Reef", lifespan=cache.lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    startup = Startup(store)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        """Start recovery and backfill once serving; on shutdown stop them, the reader pools and the WAL."""
+        startup.start()
+        try:
+            async with cache.lifespan(app):
+                yield
+        finally:
+            await asyncio.to_thread(startup.stop, STARTUP_STOP_TIMEOUT_SECONDS)
+            await asyncio.to_thread(store.final_checkpoint)
+
+    app = FastAPI(title="Reef", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.startup = startup
     app.state.grants = grants
     app.state.region = os.environ.get("REEF_REGION")
     app.state.require_knn_filters = os.environ.get("REEF_REQUIRE_KNN_FILTERS") == "1"
@@ -289,10 +362,12 @@ def create_app(path=None, key=None):
 
     @app.exception_handler(QueryBusy)
     def query_busy(request, exc):
+        metrics.inc("reef_queries_rejected_total")
         return error(exc, 429)
 
     @app.exception_handler(QueryTimeout)
     def query_timeout(request, exc):
+        metrics.inc("reef_queries_timed_out_total")
         return error(exc, 503)
 
     @app.exception_handler(ModelUnavailable)
@@ -305,6 +380,17 @@ def create_app(path=None, key=None):
 
     @app.exception_handler(sqlite3.OperationalError)
     def unavailable(request, exc):
+        if is_full(exc):
+            store.full = True
+            metrics.inc("reef_storage_full_total")
+            logger.error(
+                "database or disk is full on %s %s: database %s, %d bytes free on its volume",
+                request.method,
+                metrics.route_template(request.scope),
+                store.path,
+                shutil.disk_usage(store.path.parent).free,
+            )
+            return error(STORAGE_FULL_MESSAGE, 507)
         log_storage_error(request, exc)
         return error("Storage unavailable", 503)
 
@@ -320,9 +406,18 @@ def create_app(path=None, key=None):
         if not result["readable"]:
             return error("Storage unavailable", 503)
         # The body stays {"status": "ok"} for existing probes; write-lock status is a header.
-        return JSONResponse(
-            {"status": "ok"}, headers={HEALTH_WRITABLE_HEADER: str(result["writable"]).lower()}
-        )
+        headers = {
+            HEALTH_WRITABLE_HEADER: str(result["writable"] and not store.full).lower(),
+            HEALTH_STARTUP_HEADER: startup.state,
+        }
+        if result["disk_free"] is not None:
+            headers[HEALTH_DISK_FREE_HEADER] = str(result["disk_free"])
+        return JSONResponse({"status": "ok"}, headers=headers)
+
+    @app.get("/metrics")
+    def get_metrics():
+        text = metrics.REGISTRY.render(scrape_gauges(store, startup))
+        return Response(text, media_type=METRICS_CONTENT_TYPE)
 
     @app.get("/v1/namespaces")
     def namespaces(request: Request, prefix: str = "", cursor: str = "", page_size: int = 100):
@@ -393,12 +488,13 @@ def create_app(path=None, key=None):
 
     @app.delete(V1)
     @app.delete(V2)
-    def delete(request: Request, name: str):
+    def delete(request: Request, tasks: BackgroundTasks, name: str):
         check_name(name)
         with store.transaction(write=True) as db:
             db.execute("DELETE FROM namespaces WHERE name=?", (name,))
             operations.forget(db, name)
         cache.release(name)
+        tasks.add_task(reclaim, store.path)
         return {"status": "ok" if request.url.path.startswith("/v1/") else "OK"}
 
     @app.get(V1 + "/metadata")
@@ -408,13 +504,14 @@ def create_app(path=None, key=None):
             return metadata(db, store.info(db, name), request.url.path.startswith("/v1/"), cache)
 
     @app.delete(V1 + "/index")
-    def delete_index(name: str):
+    def delete_index(tasks: BackgroundTasks, name: str):
         with store.transaction(write=True) as db:
             info = store.info(db, name)
             if info["read_only"]:
                 raise ValueError("💔 Writes not permitted. This namespace is read-only.")
             index.drop(db, name)
         cache.release(name)
+        tasks.add_task(reclaim, store.path)
         return {"status": "ok"}
 
     @app.patch(V1 + "/metadata")
@@ -561,4 +658,6 @@ def create_app(path=None, key=None):
         return run_recall(name, body)
 
     legacy.register(app, store, payload)
+    # Added last, so it is outermost: it times and logs every request, including 401s.
+    app.add_middleware(metrics.AccessMiddleware)
     return app

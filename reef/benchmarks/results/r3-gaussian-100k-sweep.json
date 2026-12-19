@@ -1,0 +1,138 @@
+{
+ "description": "In-process probe sweep (reef.models.search over IndexedSource, no HTTP) on the benchmark gaussian corpus: 100,000 x 384 float32, seed 0, cosine, 40 queries from Corpus.query_vectors (half perturbed corpus points, half fresh), ground truth from benchmarks.generate.ground_truth. OPENBLAS_NUM_THREADS=1, 4-core host, database on /dev/shm. Code: HEAD 484a94d plus the batched exact scan (r3). 'scored' is the mean fraction of the column's vectors loaded per query. The 'probes=all' top_k=100 row was not measured (run interrupted).",
+ "docs": 100000,
+ "dims": 384,
+ "queries": 40,
+ "results": [
+  {
+   "label": "knn",
+   "k": 10,
+   "p50_ms": 388.2,
+   "mean_ms": 394.4,
+   "recall": 1.0,
+   "recall_min": 1.0,
+   "below_0_9": 0.0,
+   "scored": 1.0
+  },
+  {
+   "label": "knn",
+   "k": 100,
+   "p50_ms": 389.3,
+   "mean_ms": 388.9,
+   "recall": 1.0,
+   "recall_min": 1.0,
+   "below_0_9": 0.0,
+   "scored": 1.0
+  },
+  {
+   "label": "default",
+   "k": 10,
+   "p50_ms": 165.2,
+   "mean_ms": 168.7,
+   "recall": 0.297,
+   "recall_min": 0.1,
+   "below_0_9": 1.0,
+   "scored": 0.104
+  },
+  {
+   "label": "default",
+   "k": 100,
+   "p50_ms": 194.0,
+   "mean_ms": 196.3,
+   "recall": 0.249,
+   "recall_min": 0.14,
+   "below_0_9": 1.0,
+   "scored": 0.104
+  },
+  {
+   "label": "probes=64",
+   "k": 10,
+   "p50_ms": 333.2,
+   "mean_ms": 335.3,
+   "recall": 0.42,
+   "recall_min": 0.1,
+   "below_0_9": 1.0,
+   "scored": 0.194
+  },
+  {
+   "label": "probes=64",
+   "k": 100,
+   "p50_ms": 338.2,
+   "mean_ms": 336.8,
+   "recall": 0.383,
+   "recall_min": 0.26,
+   "below_0_9": 1.0,
+   "scored": 0.194
+  },
+  {
+   "label": "probes=128",
+   "k": 10,
+   "p50_ms": 648.8,
+   "mean_ms": 651.5,
+   "recall": 0.637,
+   "recall_min": 0.3,
+   "below_0_9": 0.95,
+   "scored": 0.388
+  },
+  {
+   "label": "probes=128",
+   "k": 100,
+   "p50_ms": 668.0,
+   "mean_ms": 655.1,
+   "recall": 0.606,
+   "recall_min": 0.49,
+   "below_0_9": 1.0,
+   "scored": 0.388
+  },
+  {
+   "label": "probes=192",
+   "k": 10,
+   "p50_ms": 1055.3,
+   "mean_ms": 1048.9,
+   "recall": 0.78,
+   "recall_min": 0.5,
+   "below_0_9": 0.65,
+   "scored": 0.581
+  },
+  {
+   "label": "probes=192",
+   "k": 100,
+   "p50_ms": 1040.9,
+   "mean_ms": 1009.2,
+   "recall": 0.761,
+   "recall_min": 0.68,
+   "below_0_9": 0.975,
+   "scored": 0.581
+  },
+  {
+   "label": "probes=256",
+   "k": 10,
+   "p50_ms": 1242.1,
+   "mean_ms": 1289.5,
+   "recall": 0.9,
+   "recall_min": 0.7,
+   "below_0_9": 0.325,
+   "scored": 0.777
+  },
+  {
+   "label": "probes=256",
+   "k": 100,
+   "p50_ms": 1253.9,
+   "mean_ms": 1292.9,
+   "recall": 0.889,
+   "recall_min": 0.82,
+   "below_0_9": 0.65,
+   "scored": 0.777
+  },
+  {
+   "label": "probes=all",
+   "k": 10,
+   "p50_ms": 1549.3,
+   "mean_ms": 1574.9,
+   "recall": 1.0,
+   "recall_min": 1.0,
+   "below_0_9": 0.0,
+   "scored": 1.0
+  }
+ ]
+}

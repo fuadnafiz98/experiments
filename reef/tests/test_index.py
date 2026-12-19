@@ -210,7 +210,10 @@ def test_lifecycle_trains_migrates_and_stays_consistent(tmp_path, monkeypatch, s
     assert verified(store, "ns") == []
 
 
-def test_recall_and_probe_budget(tmp_path):
+def test_recall_and_probe_budget(tmp_path, monkeypatch):
+    # Measures IVF probing at the earlier 8% probe fraction; the exact-scan rules are turned off.
+    monkeypatch.setenv("REEF_ANN_EXACT_BELOW", "0")
+    monkeypatch.setattr(index.settings, "probe_fraction", 0.08)
     rng = np.random.default_rng(3)
     centres = rng.normal(0, 1, (50, 32))
     data = (centres[rng.integers(0, 50, 20_000)] + rng.normal(0, 1, (20_000, 32))).astype(np.float32)
@@ -351,7 +354,9 @@ def test_disabled_index_is_dropped_and_backfilled(tmp_path, monkeypatch, small):
     monkeypatch.setenv("REEF_INDEX", "1")
     write(store, "ns", {"deletes": [2]})
     assert rows_in(store, "ns")["vectors"] == 0
-    create_app(tmp_path / "x.db", key="test-key")
+    startup = create_app(tmp_path / "x.db", key="test-key").state.startup
+    startup.start()  # The app lifespan starts backfill in the background; run it here.
+    assert startup.wait(30)
     for name in ("ns", "old"):
         assert (
             verified(store, name) == [] and rows_in(store, name)["vectors"] == 98 + (name == "old") * 2
