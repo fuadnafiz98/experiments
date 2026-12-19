@@ -8,8 +8,13 @@ server starts listening. The command line reclaims space and prints storage stat
 """
 
 import logging
+import os
+import shutil
+import sqlite3
 import threading
 import time
+from contextlib import closing
+from pathlib import Path
 
 from . import index, operations
 
@@ -18,6 +23,32 @@ logger = logging.getLogger(__name__)
 # Startup states reported by /healthz (x-reef-startup) and /metrics.
 RUNNING = "running"
 DONE = "done"
+
+
+def _file_size(path):
+    """Size of a file in bytes, 0 when it does not exist."""
+    try:
+        return os.path.getsize(path)
+    except FileNotFoundError:
+        return 0
+
+
+def storage_stats(path):
+    """Database, WAL, free-page and free-disk bytes of a database file, read without writing."""
+    path = Path(path)
+    stats = {
+        "database_bytes": _file_size(path),
+        "wal_bytes": _file_size(f"{path}-wal"),
+        "disk_free_bytes": shutil.disk_usage(path.parent).free,
+        "freelist_bytes": 0,
+    }
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+            pages = db.execute("PRAGMA freelist_count").fetchone()[0]
+            stats["freelist_bytes"] = pages * db.execute("PRAGMA page_size").fetchone()[0]
+    except sqlite3.Error:
+        logger.warning("could not read the free page count of %s", path, exc_info=True)
+    return stats
 
 
 class Startup:

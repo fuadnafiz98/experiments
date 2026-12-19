@@ -32,6 +32,10 @@ HELP = {
     "reef_index_rebuilds_total": "Namespace index rebuilds by startup backfill",
     "reef_index_maintenance_runs_total": "Post-commit vector index maintenance runs (drain and training)",
 }
+# Counters without labels, reported as 0 before their first increment.
+UNLABELED_COUNTERS = tuple(
+    name for name in HELP if name.endswith("_total") and not name.startswith("reef_http_")
+)
 
 
 def _labels(pairs):
@@ -59,7 +63,6 @@ class Registry:
         self._counters = defaultdict(int)
         # (name, labels) -> [bucket counts..., total count, sum]
         self._histograms = {}
-        self._gauges = []
 
     def inc(self, name, amount=1, **labels):
         """Add `amount` to a counter."""
@@ -80,12 +83,8 @@ class Registry:
         with self._lock:
             return self._counters.get((name, tuple(sorted(labels.items()))), 0)
 
-    def gauge(self, callback):
-        """Register a callback returning [(name, help, value or [(labels dict, value)])] at scrape."""
-        self._gauges.append(callback)
-
-    def render(self):
-        """Every metric in the Prometheus text exposition format (version 0.0.4)."""
+    def render(self, gauges=()):
+        """Every metric, then `gauges` as (name, help, value), in the Prometheus text format 0.0.4."""
         with self._lock:
             counters = sorted(self._counters.items())
             histograms = sorted((k, list(v)) for k, v in self._histograms.items())
@@ -98,9 +97,8 @@ class Registry:
                 lines.append(f"# HELP {name} {text}")
                 lines.append(f"# TYPE {name} {kind}")
 
-        for name in HELP:
-            if name.endswith("_total") and not any(n == name for (n, _), _ in counters):
-                counters.append(((name, ()), 0))
+        present = {name for (name, _), _ in counters}
+        counters += [((name, ()), 0) for name in UNLABELED_COUNTERS if name not in present]
         for (name, labels), value in sorted(counters):
             header(name, "counter", HELP.get(name, name))
             lines.append(f"{name}{_labels(labels)} {value}")
@@ -113,12 +111,9 @@ class Registry:
                 lines.append(f"{name}_bucket{le} {cumulative}")
             lines.append(f"{name}_count{_labels(labels)} {cumulative}")
             lines.append(f"{name}_sum{_labels(labels)} {_number(float(state[-1]))}")
-        for callback in self._gauges:
-            for name, text, value in callback():
-                header(name, "gauge", text)
-                samples = value if isinstance(value, list) else [({}, value)]
-                for labels, sample in samples:
-                    lines.append(f"{name}{_labels(sorted(labels.items()))} {_number(sample)}")
+        for name, text, value in gauges:
+            header(name, "gauge", text)
+            lines.append(f"{name} {_number(value)}")
         return "\n".join(lines) + "\n"
 
 
@@ -194,7 +189,7 @@ class AccessMiddleware:
         finally:
             state.stop()
             status = None if state.disconnected else state.status
-            size = state.size if state.complete else None
+            size = state.size if state.complete and not state.disconnected else None
             record_request(scope, status, self.clock() - started, size)
 
 

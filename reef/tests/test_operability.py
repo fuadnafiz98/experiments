@@ -3,7 +3,6 @@
 import sqlite3
 import threading
 
-import pytest
 from fastapi.testclient import TestClient
 
 from reef import api, index
@@ -123,3 +122,135 @@ def test_metadata_stays_up_to_date_when_the_index_is_disabled(tmp_path, monkeypa
     monkeypatch.setenv("REEF_INDEX", "0")
     with TestClient(api.create_app(path, KEY), headers=HEADERS) as client:
         assert client.get("/v2/namespaces/ns/metadata").json()["index"] == {"status": "up-to-date"}
+
+
+def metric(text, name):
+    """Value of an unlabeled sample in Prometheus text, or None."""
+    for line in text.splitlines():
+        if line.startswith(name + " "):
+            return float(line.split()[1])
+    return None
+
+
+def test_metrics_report_requests_queries_storage_and_startup(tmp_path, monkeypatch):
+    from reef import metrics
+
+    monkeypatch.setattr(metrics, "REGISTRY", metrics.Registry())
+    with TestClient(api.create_app(tmp_path / "m.db", KEY), headers=HEADERS) as client:
+        assert client.app.state.startup.wait(WAIT)
+        client.post("/v2/namespaces/tenant-zeta", json={"upsert_rows": [{"id": 1, "tag": "a"}]})
+        query = {"rank_by": ["id", "asc"], "top_k": 1}
+        client.post("/v2/namespaces/tenant-zeta/query", json=query)
+        response = client.get("/metrics")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/plain; version=0.0.4")
+    text = response.text
+    route = 'route="/v2/namespaces/{name}/query"'
+    assert f'reef_http_requests_total{{method="POST",{route},status="2xx"}} 1' in text
+    assert f'reef_http_request_duration_seconds_bucket{{{route},le="+Inf"}} 1' in text
+    assert f"reef_http_request_duration_seconds_count{{{route}}} 1" in text
+    assert metric(text, "reef_queries_admitted_total") == 1
+    assert metric(text, "reef_queries_rejected_total") == 0
+    assert metric(text, "reef_queries_executing") == 0
+    assert metric(text, "reef_startup_running") == 0
+    assert metric(text, "reef_database_bytes") > 0
+    assert metric(text, "reef_disk_free_bytes") > 0
+    for name in ("reef_wal_bytes", "reef_freelist_bytes", "reef_queries_waiting"):
+        assert metric(text, name) is not None
+    assert "tenant-zeta" not in text  # Labels hold route templates only.
+
+
+def test_metrics_count_rejected_queries(tmp_path, monkeypatch):
+    from reef import metrics
+    from reef.admission import QueryLimit
+
+    monkeypatch.setattr(metrics, "REGISTRY", metrics.Registry())
+    monkeypatch.setattr(QueryLimit, "from_env", classmethod(lambda cls: cls(1, 0)))
+    with TestClient(api.create_app(tmp_path / "m.db", KEY), headers=HEADERS) as client:
+        client.post("/v2/namespaces/ns", json={"upsert_rows": [{"id": 1}]})
+        limit = client.app.state.query_limit
+        with limit.ticket():  # The only place is taken, so the next query is rejected at once.
+            busy = client.post("/v2/namespaces/ns/query", json={"rank_by": ["id", "asc"]})
+        assert busy.status_code == 429
+        assert metric(client.get("/metrics").text, "reef_queries_rejected_total") == 1
+
+
+def test_metrics_require_admin_metrics_or_global_read(tmp_path, monkeypatch):
+    grants = tmp_path / "grants.json"
+    grants.write_text(
+        '[{"key": "scoped-reader", "prefix": "team-", "permissions": ["read"]},'
+        ' {"key": "global-reader", "prefix": "", "permissions": ["read"]},'
+        ' {"key": "scraper", "prefix": "", "permissions": ["metrics"]},'
+        ' {"key": "writer", "prefix": "", "permissions": ["write"]}]'
+    )
+    monkeypatch.setenv("REEF_ACCESS_FILE", str(grants))
+    with TestClient(api.create_app(tmp_path / "m.db", KEY)) as client:
+        codes = {
+            key: client.get("/metrics", headers={"Authorization": f"Bearer {key}"}).status_code
+            for key in (KEY, "scraper", "global-reader", "scoped-reader", "writer", "wrong")
+        }
+        scraper = {"Authorization": "Bearer scraper"}
+        assert client.get("/v2/namespaces/x/metadata", headers=scraper).status_code == 403
+    assert codes == {
+        KEY: 200,
+        "scraper": 200,
+        "global-reader": 200,
+        "scoped-reader": 403,
+        "writer": 403,
+        "wrong": 401,
+    }
+
+
+def test_access_log_has_route_status_duration_and_size_but_no_secrets(tmp_path, caplog):
+    secret_value = "very-secret-document-text"
+    with TestClient(api.create_app(tmp_path / "a.db", KEY), headers=HEADERS) as client:
+        with caplog.at_level("INFO", logger="reef.access"):
+            client.post("/v2/namespaces/logs", json={"upsert_rows": [{"id": 1, "s": secret_value}]})
+            client.get("/v1/namespaces?prefix=private-prefix")
+            client.get("/no/such/path/with-user-data")
+    lines = [r.getMessage() for r in caplog.records if r.name == "reef.access"]
+    assert len(lines) == 3
+    method, path, status, duration, size = lines[0].split()
+    assert (method, path, status) == ("POST", "/v2/namespaces/logs", "200")
+    assert duration.endswith("ms") and float(duration[:-2]) >= 0 and int(size) > 0
+    assert lines[1].startswith("GET /v1/namespaces 200 ")
+    assert lines[2].startswith("GET <unmatched> 404 ")
+    joined = "\n".join(lines)
+    for leaked in (secret_value, "private-prefix", "with-user-data", KEY):
+        assert leaked not in joined
+
+
+async def _asgi_request(app, messages):
+    """Drive an ASGI HTTP request whose receive returns `messages`, then waits forever."""
+    import asyncio
+
+    scope = {"type": "http", "method": "POST", "path": "/x", "headers": [(b"content-length", b"2")]}
+    queue = list(messages)
+
+    async def receive():
+        if queue:
+            return queue.pop(0)
+        await asyncio.Event().wait()
+
+    async def send(message):
+        pass
+
+    await app(scope, receive, send)
+
+
+def test_access_log_records_a_client_disconnect(caplog):
+    import asyncio
+
+    from reef.metrics import AccessMiddleware
+
+    async def slow_app(scope, receive, send):
+        await receive()  # The body; then the client goes away while the app works.
+        await asyncio.sleep(0.05)
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    body = {"type": "http.request", "body": b"{}", "more_body": False}
+    with caplog.at_level("INFO", logger="reef.access"):
+        asyncio.run(_asgi_request(AccessMiddleware(slow_app), [body, {"type": "http.disconnect"}]))
+    [line] = [r.getMessage() for r in caplog.records if r.name == "reef.access"]
+    assert line.split()[2] == "disconnected" and line.endswith(" -")

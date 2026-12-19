@@ -1,14 +1,16 @@
 """Exact answers for small columns, bounded exact scans, index-path deadlines and recall cost."""
 
+import copy
 import json
 
 import numpy as np
 import pytest
 from conftest import write
 
-from reef import ann
+from reef import ann, deadline
+from reef.deadline import QueryTimeout, query_deadline
 from reef.models import search
-from reef.source import IndexedSource
+from reef.source import IndexedSource, ListSource
 from reef.store import Store
 
 ROWS = 2000
@@ -81,3 +83,127 @@ def test_malformed_exact_below_names_the_setting(monkeypatch):
     monkeypatch.setenv("REEF_ANN_EXACT_BELOW", "lots")
     with pytest.raises(ValueError, match="REEF_ANN_EXACT_BELOW"):
         ann.exact_below()
+
+
+# Item 3: the exact scan reads the sidecar in batches and keeps only the nearest candidates.
+
+
+def outcome(source, body, info):
+    """JSON of a search result, or the error type and message, for differential comparison."""
+    try:
+        return json.dumps(search(source, copy.deepcopy(body), info["schema"], info["metric"])[0])
+    except Exception as error:  # noqa: BLE001 - both sources must fail the same way
+        return type(error).__name__, str(error)
+
+
+def tied_store(path, rng, kind, metric):
+    """A namespace of small integer vectors, many duplicated, some of them zero."""
+    store = Store(path)
+    schema = {"id": "uint", "v": {"type": f"[3]{kind}", "ann": True}, "cat": "uint"}
+    write(store, "ns", {"schema": schema, "distance_metric": metric, "create_namespace": True})
+    palette = rng.integers(-2, 3, size=(int(rng.integers(3, 12)), 3))
+    rows = []
+    for i in range(int(rng.integers(40, 160))):
+        vector = palette[rng.integers(0, len(palette))] if rng.random() > 0.1 else np.zeros(3)
+        rows.append({"id": i, "cat": int(rng.integers(0, 4)), "v": vector.tolist()})
+    write(store, "ns", {"upsert_rows": rows})
+    return store, palette
+
+
+def random_body(rng, palette):
+    """A kNN or ANN query with a random limit, offset and filter, often at a tied distance."""
+    query = palette[rng.integers(0, len(palette))] if rng.random() < 0.7 else rng.normal(size=3)
+    body = {
+        "rank_by": ["v", "kNN" if rng.random() < 0.5 else "ANN", np.round(query, 3).tolist()],
+        "top_k": int(rng.integers(1, 30)),
+        "include_attributes": ["v", "cat"],
+    }
+    if rng.random() < 0.4:
+        body["offset"] = int(rng.integers(0, 20))
+    roll = rng.random()
+    if roll < 0.25:
+        body["filters"] = ["cat", "Eq", int(rng.integers(0, 4))]
+    elif roll < 0.5:
+        body["filters"] = ["cat", "In", [0, 2]]
+    elif roll < 0.6:
+        body["filters"] = ["cat", "Lt", 9]
+    return body
+
+
+@pytest.mark.parametrize("kind", ["f16", "f32", "i8"])
+@pytest.mark.parametrize("metric", ["cosine_distance", "euclidean_squared"])
+def test_batched_exact_scan_matches_the_full_scan(tmp_path, monkeypatch, kind, metric):
+    # Batches of a few rows force many prunings of the running candidates.
+    monkeypatch.setattr(ann, "SCAN_BATCH_ROWS", 5)
+    for seed in range(12):
+        rng = np.random.default_rng([seed, len(kind), len(metric)])
+        store, palette = tied_store(tmp_path / f"{seed}.db", rng, kind, metric)
+        with store.transaction() as db:
+            info = store.info(db, "ns")
+            rows = [row for row, _ in store.scan(db, "ns")]
+            for _ in range(15):
+                body = random_body(rng, palette)
+                indexed = outcome(IndexedSource(store, db, info), body, info)
+                assert indexed == outcome(ListSource(rows), body, info), (seed, body)
+
+
+def test_nearest_keeps_ties_in_input_order():
+    keys = list("abcdef")
+    distances = np.array([3.0, 1.0, 2.0, 1.0, 1.0 + 1e-15, 0.5])
+    kept_keys, kept = ann.nearest(keys, distances, 2)
+    assert kept_keys == ["b", "d", "e", "f"] and kept.tolist() == [1.0, 1.0, 1.0 + 1e-15, 0.5]
+    assert ann.nearest(keys, distances, 6)[0] == keys
+
+
+def test_exact_scan_holds_one_batch_of_rows(tmp_path, monkeypatch):
+    monkeypatch.setattr(ann, "SCAN_BATCH_ROWS", 64)
+    store, queries = vector_store(tmp_path, rows=1000)
+    sizes = []
+    real = ann._matrix
+    monkeypatch.setattr(ann, "_matrix", lambda blobs, dims: sizes.append(len(blobs)) or real(blobs, dims))
+    response, scored = run(store, {"rank_by": ["v", "kNN", queries[0]], "top_k": 10})
+    assert scored == 1000 and len(response["rows"]) == 10
+    assert sizes and max(sizes) <= 64
+
+
+# Item 4: index paths check the query deadline at batch granularity.
+
+
+def test_exact_scan_stops_at_an_expired_deadline(tmp_path, monkeypatch, small):
+    monkeypatch.setattr(ann, "SCAN_BATCH_ROWS", 64)
+    store, queries = vector_store(tmp_path, rows=1000)
+    scored = []
+    real = ann._matrix
+    monkeypatch.setattr(ann, "_matrix", lambda blobs, dims: scored.append(1) or real(blobs, dims))
+    for mode, probes in (("kNN", None), ("ANN", None), ("ANN", "all")):
+        if probes:
+            monkeypatch.setenv("REEF_ANN_PROBES", probes)
+        scored.clear()
+        with store.transaction() as db:
+            info = store.info(db, "ns")
+            body = {"rank_by": ["v", mode, queries[0]], "top_k": 10}
+            with query_deadline(1e-9), pytest.raises(QueryTimeout):
+                ann.select(IndexedSource(store, db, info), body, info["schema"], info["metric"])
+        assert scored == [], (mode, probes)
+
+
+def test_filtered_walk_stops_between_fetch_batches(tmp_path, monkeypatch):
+    monkeypatch.setattr(ann.settings, "attribute_cap", 0)
+    store, queries = vector_store(tmp_path, rows=3000)
+    fetches = []
+
+    def fetch_then_expire(self, keys):
+        # A slow fetch: the deadline passes during it. No rows come back, so the per-row filter
+        # test (which checks the deadline itself) never runs and only the walk can stop the query.
+        fetches.append(len(keys))
+        deadline._deadline.set(0.0)
+        return {}
+
+    monkeypatch.setattr(IndexedSource, "fetch", fetch_then_expire)
+    # About one row in seven passes, so 100 passing rows need several fetch batches.
+    body = {"rank_by": ["v", "kNN", queries[0]], "top_k": 100, "filters": ["cat", "Eq", 3]}
+    with store.transaction() as db:
+        info = store.info(db, "ns")
+        with query_deadline(60), pytest.raises(QueryTimeout):
+            ann.select(IndexedSource(store, db, info), body, info["schema"], info["metric"])
+    assert len(fetches) == 1

@@ -15,7 +15,7 @@ from pathlib import Path
 from threading import Lock
 from typing import NamedTuple
 
-from . import index
+from . import index, metrics
 from .admission import QueryGate, QueryLimit, slots
 from .config import env_int
 from .layout import Codec, create_layout, load_keys, read_layout, shard
@@ -328,6 +328,7 @@ class Store:
         if write:
             self.checkpoint_wal()
         for name in db.index_work:
+            metrics.inc("reef_index_maintenance_runs_total")
             index.maintain(self, name)
 
     def _connect(self, write):
@@ -423,6 +424,7 @@ class Store:
             weight = slots(body) if weight is None else weight
             with self.query_gate.admit(name, pinned=pinned, weight=weight):
                 with self.query_limit.execute(deadline):
+                    metrics.inc("reef_queries_admitted_total")
                     yield
 
     @staticmethod

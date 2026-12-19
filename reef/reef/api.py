@@ -19,12 +19,12 @@ from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
 
-from . import access, index, legacy, operations, readers, recall
+from . import access, index, legacy, metrics, operations, readers, recall
 from .admission import QueryBusy, env_count, is_knn
 from .deadline import QueryTimeout, configured_timeout
 from .filters import UnknownOperator
 from .layout import KeyUnavailable, read_layout
-from .maintenance import Startup
+from .maintenance import RUNNING, Startup, storage_stats
 from .models import ModelRateLimited, ModelUnavailable
 from .models import search as run_search
 from .schema import public_schema
@@ -229,11 +229,37 @@ class HealthProbe:
         return result
 
 
+METRICS_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
+STORAGE_HELP = {
+    "database_bytes": "Size of the SQLite database file",
+    "wal_bytes": "Size of the SQLite write-ahead log",
+    "freelist_bytes": "Unused pages inside the database file (reusable, or reclaimable by vacuum)",
+    "disk_free_bytes": "Free bytes on the database volume",
+}
+
+
 def elapsed(start):
     return round((time.monotonic() - start) * 1000)
 
 
+LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+
+
+def configure_logging():
+    """Send INFO and above from the 'reef' loggers (access log included) to stderr with timestamps.
+
+    Does nothing when the root or 'reef' logger already has handlers (tests, a --log-config).
+    """
+    if logging.getLogger().handlers or logger.handlers:
+        return
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter(LOG_FORMAT))
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+
+
 def create_app(path=None, key=None):
+    configure_logging()
     key = key or access.admin_key_from_env()
     grants = access.load(key)
     configured_timeout()  # Fail at startup on a malformed REEF_QUERY_TIMEOUT_SECONDS.
@@ -312,10 +338,12 @@ def create_app(path=None, key=None):
 
     @app.exception_handler(QueryBusy)
     def query_busy(request, exc):
+        metrics.inc("reef_queries_rejected_total")
         return error(exc, 429)
 
     @app.exception_handler(QueryTimeout)
     def query_timeout(request, exc):
+        metrics.inc("reef_queries_timed_out_total")
         return error(exc, 503)
 
     @app.exception_handler(ModelUnavailable)
@@ -348,6 +376,26 @@ def create_app(path=None, key=None):
             HEALTH_STARTUP_HEADER: startup.state,
         }
         return JSONResponse({"status": "ok"}, headers=headers)
+
+    @app.get("/metrics")
+    def get_metrics():
+        stats = store.query_limit.stats()
+        gauges = [
+            ("reef_queries_executing", "Queries executing now", stats["executing"]),
+            (
+                "reef_queries_waiting",
+                "Queries waiting for an executing slot",
+                stats["tickets"] - stats["executing"],
+            ),
+            (
+                "reef_startup_running",
+                "1 while startup recovery and index backfill run",
+                int(startup.state == RUNNING),
+            ),
+        ]
+        for field, value in storage_stats(store.path).items():
+            gauges.append((f"reef_{field}", STORAGE_HELP[field], value))
+        return Response(metrics.REGISTRY.render(gauges), media_type=METRICS_CONTENT_TYPE)
 
     @app.get("/v1/namespaces")
     def namespaces(request: Request, prefix: str = "", cursor: str = "", page_size: int = 100):
@@ -586,4 +634,6 @@ def create_app(path=None, key=None):
         return run_recall(name, body)
 
     legacy.register(app, store, payload)
+    # Added last, so it is outermost: it times and logs every request, including 401s.
+    app.add_middleware(metrics.AccessMiddleware)
     return app
