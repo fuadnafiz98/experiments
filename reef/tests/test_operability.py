@@ -463,8 +463,10 @@ def test_sigterm_finishes_in_flight_writes_and_checkpoints_the_wal(tmp_path):
         output, _ = server.communicate(timeout=WAIT)
     finally:
         server.kill()
-    assert server.returncode == 0, output
-    assert "final WAL checkpoint" in output
+    # uvicorn (0.29+) re-raises the captured SIGTERM after a complete graceful shutdown, so the
+    # process ends by that signal; supervisors (Docker, systemd) treat this as a clean stop.
+    assert server.returncode in (0, -signal.SIGTERM), output
+    assert "Application shutdown complete" in output and "final WAL checkpoint" in output
     wal = tmp_path / "server.db-wal"
     assert not wal.exists() or wal.stat().st_size <= 64 * 1024
     restarted = Store(path)

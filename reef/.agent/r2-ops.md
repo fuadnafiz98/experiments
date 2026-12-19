@@ -155,3 +155,38 @@ What works and what does not (honest):
 - RLIMIT_FSIZE / EFBIG ("disk I/O error") stays 503: I did not map SQLITE_IOERR to 507 because it
   also covers real I/O faults.
 
+## Item 4: graceful shutdown (done)
+
+Measured with a real server subprocess (uvicorn 0.52.1, free port, `uvicorn.run(factory=True)`):
+on SIGTERM uvicorn stops accepting, logs "Waiting for connections to close", lets the in-flight
+request (including its BackgroundTasks, e.g. reclaim or an async copy's `operations.run`) finish,
+then runs the lifespan shutdown. Before this change the lifespan only shut the reader pools; the
+startup thread did not exist (work was synchronous) and there was no final checkpoint.
+
+Changed:
+- `reef/api.py` lifespan exit order: reader pools (`Readers.lifespan`), then
+  `startup.stop(5 s)` (Event + join), then `store.final_checkpoint()`, both via
+  `asyncio.to_thread` so the loop is not blocked.
+- `reef/store.py`: `Store.final_checkpoint()` runs `PRAGMA wal_checkpoint(TRUNCATE)` on its own
+  connection with a 2 s busy timeout (`FINAL_CHECKPOINT_TIMEOUT_SECONDS`), logs frames copied, or
+  a warning when another connection blocked it or it failed; never raises.
+
+Test `test_sigterm_finishes_in_flight_writes_and_checkpoints_the_wal`: a server subprocess whose
+`Store.write` for namespace `slow` touches a marker file and holds the write lock 0.2 s; the test
+waits for the marker, sends SIGTERM, and checks that the in-flight write returns 200, the log has
+"Application shutdown complete" and "final WAL checkpoint", the `-wal` file is absent or at most
+64 KiB, and after reopening both namespaces have all 500 documents.
+
+Deviation from the brief (exit code 0): uvicorn 0.29+ re-raises the captured SIGTERM after a
+complete graceful shutdown (`uvicorn/server.py` `capture_signals`), so the process ends by
+SIGTERM (returncode -15, shell 143) even though shutdown finished cleanly. Docker and systemd
+treat that as a normal stop. The test accepts 0 or -SIGTERM and asserts the shutdown log lines
+instead. Making the exit code literally 0 needs a custom entry point around uvicorn (not in my
+files).
+
+Doubts: SQLite already checkpoints and deletes the WAL when the last connection closes, so the
+final checkpoint usually copies 0 frames; it matters when a connection was left open (e.g. a
+stuck reader) and then reports that it was blocked. uvicorn waits for in-flight requests without
+limit by default; a write stuck behind the 15 s busy timeout delays exit accordingly. Compose's
+`stop_grace_period` (item 5) bounds that from outside; a killed write rolls back atomically.
+
