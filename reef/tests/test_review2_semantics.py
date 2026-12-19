@@ -74,38 +74,46 @@ SIGNED_ROWS = [
 SIGNED_SCHEMA = {"n": "int", "txt": {"type": "string", "full_text_search": True}}
 
 
-def test_max_protects_signed_attribute_without_a_literal():
+def test_max_requires_nonnegative_literal_to_protect_signed_attribute():
     attribute = ["Attribute", "n"]
-    assert [row["id"] for row, _ in rank(SIGNED_ROWS, ["Max", [attribute]], SIGNED_SCHEMA, None)] == [
-        1,
-        2,
-    ]
-    mixed = ["Max", [attribute, ["txt", "BM25", "coral"]]]
-    ranked = rank(SIGNED_ROWS, mixed, SIGNED_SCHEMA, None)
+    bm25 = ["txt", "BM25", "coral"]
+    for expression in (
+        ["Max", [attribute]],
+        ["Max", [-1, attribute]],
+        ["Max", [bm25, attribute]],
+        ["Sum", [bm25, ["Max", [attribute]]]],
+        ["Sum", [attribute]],
+    ):
+        with pytest.raises(ValueError, match="protected signed"):
+            rank(SIGNED_ROWS, expression, SIGNED_SCHEMA, None)
+
+    assert [
+        (row["id"], score)
+        for row, score in rank(SIGNED_ROWS, ["Max", [0, attribute]], SIGNED_SCHEMA, None)
+    ] == [(1, 3), (2, 1)]
+    ranked = rank(SIGNED_ROWS, ["Max", [0, attribute, bm25]], SIGNED_SCHEMA, None)
     assert {row["id"] for row, _ in ranked} == {0, 1, 2}
     assert all(score > 0 for _, score in ranked)
-    nested = ["Sum", [["txt", "BM25", "coral"], ["Max", [attribute]]]]
-    assert all(score >= 0 for _, score in rank(SIGNED_ROWS, nested, SIGNED_SCHEMA, None))
-    with pytest.raises(ValueError, match="protected signed"):
-        rank(SIGNED_ROWS, ["Sum", [attribute]], SIGNED_SCHEMA, None)
 
 
-def _knn_multi_query(count):
-    """Build a multi-query of ``count`` filtered kNN subqueries."""
-    subquery = {"rank_by": ["v", "kNN", [1.0, 0.0]], "filters": ["id", "Gte", 0], "top_k": 1}
-    return {"queries": [subquery] * count}
-
-
-def test_multi_query_with_nine_to_sixteen_knn_subqueries_is_admitted(client):
+@pytest.mark.parametrize(
+    ("knn", "ann", "expected"),
+    [(8, 0, 200), (9, 0, 400), (7, 2, 200), (7, 3, 400), (0, 16, 200), (0, 17, 400)],
+)
+def test_multi_query_enforces_combined_slot_limit(client, knn, ann, expected):
     ns = "/v2/namespaces/knn"
     assert client.post(ns, json={"upsert_rows": [{"id": 1, "v": [1.0, 0.0]}]}).status_code == 200
-    for count in (9, 16):
-        response = client.post(ns + "/query", json=_knn_multi_query(count))
-        assert response.status_code == 200, response.text
-        assert len(response.json()["results"]) == count
-    response = client.post(ns + "/query", json=_knn_multi_query(17))
-    assert response.status_code == 400
-    assert "sixteen" in response.json()["error"]
+    spec = {"filters": ["id", "Gte", 0], "top_k": 1}
+    request = {
+        "queries": [spec | {"rank_by": ["v", "kNN", [1.0, 0.0]]}] * knn
+        + [spec | {"rank_by": ["v", "ANN", [1.0, 0.0]]}] * ann
+    }
+    response = client.post(ns + "/query", json=request)
+    assert response.status_code == expected, response.text
+    if expected == 200:
+        assert len(response.json()["results"]) == knn + ann
+    else:
+        assert "more than 16 slots" in response.json()["error"]
 
 
 SLOW_FILTER = ["missing", "In", list(range(20_000))]

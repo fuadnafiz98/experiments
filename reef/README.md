@@ -176,7 +176,7 @@ The server takes an exclusive advisory lock on `<database>.lock` before touching
 
 ### Limits
 
-* Queries: 16 slots per unpinned namespace (kNN costs two, a multi-query at most 16), at most 8 executing and 16 waiting in the process (`REEF_MAX_CONCURRENT_QUERIES`, `REEF_MAX_QUEUED_QUERIES`), then HTTP 429; a waiting query gives up after 0.8 s. Each query has a cooperative 30 s limit (`REEF_QUERY_TIMEOUT_SECONDS`) and then gets HTTP 503; a single numpy or SQLite call is not interrupted, and a client disconnect does not cancel a query. Writes have no time limit.
+* Queries: 16 slots per unpinned namespace (kNN costs two, a multi-query over 16 slots returns HTTP 400), at most 8 executing and 16 waiting in the process (`REEF_MAX_CONCURRENT_QUERIES`, `REEF_MAX_QUEUED_QUERIES`), then HTTP 429; a waiting query gives up after 0.8 s. Each query has a cooperative 30 s limit (`REEF_QUERY_TIMEOUT_SECONDS`) and then gets HTTP 503; a single numpy or SQLite call is not interrupted, and a client disconnect does not cancel a query. Writes have no time limit.
 * Bodies: 512 MB decoded for writes, 4 MiB decoded and 100,000 JSON arrays and objects for everything else.
 * `top_k`/`limit` at most 10,000, at most 16 subqueries, BM25 queries at most 8,192 characters; recall `num * top_k` at most 10,000.
 * Startup work (index rebuild, resuming pending copies and recalls) runs before the port opens.
@@ -208,7 +208,7 @@ Use the [write](https://turbopuffer.com/docs/write), [query](https://turbopuffer
 
 ### Query and write contracts
 
-Each application process allows 16 query slots per unpinned namespace. Exact kNN uses two slots. Other searches use one. Multi-query requests reserve all slots together, capped at the namespace's 16, so a multi-query of 9 to 16 kNN subqueries waits for the whole budget. A request that cannot acquire enough slots within 800 ms gets HTTP 429. A process-wide cap (`REEF_MAX_CONCURRENT_QUERIES`, `REEF_MAX_QUEUED_QUERIES`) applies on top; see [Limits](#limits).
+Each application process allows 16 query slots per unpinned namespace. Exact kNN uses two slots. Other searches use one. Multi-query requests reserve all slots together. A request that needs more than 16 slots returns HTTP 400. A request that cannot acquire enough slots within 800 ms gets HTTP 429. A process-wide cap (`REEF_MAX_CONCURRENT_QUERIES`, `REEF_MAX_QUEUED_QUERIES`) applies on top; see [Limits](#limits).
 
 `aggregate_by` supports sorted `Distinct`, `CountDistinct` and the older non-null `["Count", "field"]`. Numeric expressions support `Add`, `Sub`, `Mul`, `Div`, `Least`, `Greatest` and `Cast`. Use `DateTrunc` and `DatePart` for UTC grouping. Subtracting timestamps yields milliseconds. Each expression accepts at most 16 nodes. For example, to group by start hour and measure elapsed time, declare both fields as `datetime` and send
 

@@ -22,14 +22,10 @@ def is_knn(query):
 
 
 def slots(body):
-    """Return the namespace slots a query reserves, capped at the whole budget.
-
-    A valid multi-query of 9 to 16 kNN subqueries costs more than LIMIT; it takes the
-    whole namespace budget instead of being rejected outright.
-    """
+    """Return the total namespace slots requested by all query parts."""
     queries = body.get("queries")
     if isinstance(queries, list):
-        return min(LIMIT, max(1, sum(1 + is_knn(query) for query in queries)))
+        return max(1, sum(1 + is_knn(query) for query in queries))
     return 1 + is_knn(body)
 
 
