@@ -6,8 +6,10 @@ from threading import Lock
 
 from .layout import read_layout
 from .models import search
-from .query import query
+from .query import _parse_limit, query
 from .schema import embedding_aliases
+
+MAX_PINNED_NAMESPACES = 256
 
 
 def configure(db, name, pin):
@@ -21,6 +23,9 @@ def configure(db, name, pin):
     count = pin.get("replicas", 1)
     if type(count) is not int or not 1 <= count <= 8:
         raise ValueError("Pinning supports 1 to 8 local read workers")
+    if not db.execute("SELECT 1 FROM pins WHERE name=?", (name,)).fetchone():
+        if db.execute("SELECT count(*) FROM pins").fetchone()[0] >= MAX_PINNED_NAMESPACES:
+            raise ValueError(f"At most {MAX_PINNED_NAMESPACES} namespaces can be pinned")
     db.execute("INSERT OR REPLACE INTO pins(name,workers) VALUES(?,?)", (name, count))
 
 
@@ -51,13 +56,11 @@ def partitioned(store, db, info, body):
         return None
     limit = body.get("limit", body.get("top_k"))
     offset = body.get("offset", 0)
-    if (
-        type(limit) is not int
-        or type(offset) is not int
-        or limit < 1
-        or offset < 0
-        or limit + offset > 10000
-    ):
+    if type(limit) is not int or type(offset) is not int:
+        return None
+    try:
+        _parse_limit(body, info["schema"], required=True)
+    except ValueError:
         return None
     name = info["name"]
     count = read_layout(db, name)[0]
@@ -92,6 +95,7 @@ class Readers:
         self.lock = Lock()
         self.pools = {}
         self.loads = {}
+        self.active = {}
         self.releases = 0
 
     @asynccontextmanager
@@ -115,6 +119,28 @@ class Readers:
             row = db.execute("SELECT generation FROM pins WHERE name=?", (name,)).fetchone()
         return row and row[0]
 
+    def status(self, name, generation, workers):
+        with self.lock:
+            current = self.pools.get(name)
+            if current is None or current[0] != generation:
+                return {"ready_replicas": 0, "replicas": 0, "utilization": 0.0}
+            used = self.active.get(current[1], 0)
+            return {"ready_replicas": workers, "replicas": workers, "utilization": used / workers}
+
+    def _submit(self, pool, rows, body, args):
+        def execute():
+            with self.lock:
+                self.active[pool] = self.active.get(pool, 0) + 1
+            try:
+                return search(rows, body, *args)
+            finally:
+                with self.lock:
+                    self.active[pool] -= 1
+                    if not self.active[pool]:
+                        del self.active[pool]
+
+        return pool.submit(execute)
+
     def submit(self, db, info, body):
         """Check the persisted generation in the caller's SQLite snapshot before every reuse."""
         name = info["name"]
@@ -131,7 +157,7 @@ class Readers:
             current = self.pools.get(name)
             if current is not None and current[0] == generation:
                 _, pool, rows, size = current
-                return rows, size, True, pool.submit(search, rows, body, *args)
+                return rows, size, True, self._submit(pool, rows, body, args)
             load = self.loads.get(key)
             owner = load is None
             if owner:
@@ -142,7 +168,7 @@ class Readers:
             with self.lock:
                 current = self.pools.get(name)
                 if current is not None and current[0] == generation:
-                    return rows, size, False, current[1].submit(search, rows, body, *args)
+                    return rows, size, False, self._submit(current[1], rows, body, args)
             return rows, size, False, solved(rows, body, args)
         try:
             rows, size = scan(self.store, db, name)
@@ -161,6 +187,6 @@ class Readers:
                     current[1].shutdown(wait=False)
                 pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="reef-read")
                 self.pools[name] = (generation, pool, rows, size)
-                future = pool.submit(search, rows, body, *args)
+                future = self._submit(pool, rows, body, args)
         load.set_result((rows, size))
         return rows, size, False, future or solved(rows, body, args)

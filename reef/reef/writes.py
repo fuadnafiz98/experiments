@@ -5,7 +5,15 @@ from itertools import chain
 
 from .filters import compile_filter
 from .models import auto_embed
-from .schema import is_vector_type, normalize_id, type_of, validate_row, value_size
+from .schema import (
+    _DENSE,
+    _vector_values,
+    is_vector_type,
+    normalize_id,
+    type_of,
+    validate_row,
+    value_size,
+)
 
 FILTER_LIMITS = {"delete_by_filter": 5_000_000, "patch_by_filter": 50_000}
 BOOLEAN_FIELDS = (
@@ -37,7 +45,7 @@ def logical_size(row, schema, *, discounted=False):
     return size - discount // 2
 
 
-def _documents(body, action):
+def _documents(body, action, schema):
     row_key = f"{action}_rows"
     column_key = f"{action}_columns"
     rows = body.get(row_key, [])
@@ -49,6 +57,21 @@ def _documents(body, action):
     if not isinstance(columns, dict) or not isinstance(columns.get("id"), list):
         raise ValueError(f"{column_key} requires an id array")
     size = len(columns["id"])
+    if action == "upsert" and isinstance(columns.get("vector"), str):
+        kind = type_of(schema.get("vector"))
+        declared = _DENSE.fullmatch(kind) if kind is not None else None
+        if kind is not None and (not declared or declared["multi"]):
+            raise ValueError("A base64 vector column requires a dense single-vector attribute")
+        values = _vector_values(columns["vector"])
+        if not size or not values or len(values) % size:
+            raise ValueError("Base64 vector column must contain one equal-length vector per ID")
+        dims = len(values) // size
+        if not 1 <= dims <= 10752 or declared is not None and dims != int(declared["dims"]):
+            raise ValueError("Base64 vector column dimension does not match schema")
+        columns = {
+            **columns,
+            "vector": [values[start : start + dims] for start in range(0, len(values), dims)],
+        }
     if any(not isinstance(values, list) or len(values) != size for values in columns.values()):
         raise ValueError(f"all {column_key} arrays must have the same length")
     return chain(rows, (dict(zip(columns, values)) for values in zip(*columns.values())))
@@ -78,8 +101,8 @@ def apply(rows, body, schema, metric, *, embedded=None):
     ):
         raise ValueError("disable_backpressure requires unconditional upserts or deletes by ID")
     working_schema = deepcopy(schema)
-    upsert_docs = _documents(body, "upsert")
-    patch_docs = _documents(body, "patch")
+    upsert_docs = _documents(body, "upsert", working_schema)
+    patch_docs = _documents(body, "patch", working_schema)
     deletes = body.get("deletes", [])
     if not isinstance(deletes, list):
         raise ValueError("deletes must be an array")
@@ -237,6 +260,11 @@ def apply(rows, body, schema, metric, *, embedded=None):
         }
 
     schema.update(working_schema)
-    final_upserts = [row for row in overlay.values() if row is not None]
+    # Null and empty-array values cannot establish a type or reserve a stored attribute.
+    final_upserts = [
+        {name: value for name, value in row.items() if name in working_schema}
+        for row in overlay.values()
+        if row is not None
+    ]
     physical_deletes = [row_id for row_id, row in overlay.items() if row is None and row_id in rows]
     return final_upserts, physical_deletes, response

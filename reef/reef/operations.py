@@ -7,6 +7,7 @@ import sqlite3
 import time
 
 from . import recall
+from .admission import QueryBusy
 from .layout import Codec, KeyUnavailable, read_layout
 from .store import Missing, check_name, encode, normalize_copy, now
 
@@ -82,7 +83,7 @@ def _finish(db, token, raw):
 
 
 def _failure(exc):
-    code = 503 if isinstance(exc, KeyUnavailable) else 404 if isinstance(exc, Missing) else 400
+    code = {KeyUnavailable: 503, Missing: 404, QueryBusy: 429}.get(type(exc), 400)
     return {"error": {"status_code": code, "detail": {"error": str(exc), "status": "error"}}}
 
 
@@ -113,8 +114,9 @@ def complete(store, token):
                     raise ValueError("Namespace encryption changed")
                 codec = Codec(layout, store.keys)
                 args = json.loads(codec.open("request:" + token, bytes.fromhex(body["recall"])))
-                state["result"] = {"success": recall.evaluate(store, db, name, args)}
-        except (ValueError, KeyUnavailable) as exc:
+                with store.admit_query(name, {"rank_by": args.get("rank_by")}, db):
+                    state["result"] = {"success": recall.evaluate(store, db, name, args)}
+        except (ValueError, KeyUnavailable, QueryBusy) as exc:
             state["result"] = _failure(exc)
         state.pop("progress")
         state.update(status="finished", finish_time=now())

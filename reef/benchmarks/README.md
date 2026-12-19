@@ -11,6 +11,30 @@ python -m benchmarks.report before.json after.json --out comparison.md
 
 Useful options: `--only ann,bm25` (ingest always runs first), `--counts knn=10,hybrid=10` (per-workload query counts), `--threads 4 --duration 10 --writer-batch 10` (concurrency), `--batch 1000` (ingest), `--keep` (keep the per-run directory under `--workdir`; otherwise it is deleted). With two result files the report adds a B/A ratio column.
 
+## Native Blowfish comparison
+
+Run the same workload suite against a locally built Blowfish binary by adding `--blowfish /absolute/path/to/blowfish`. The [indexed deployment notes](../indexed/README.md) identify the pinned reference revision.
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.run --docs 10000 --dims 384 --queries 50 \
+  --only ann,ann_filter_tenant,bm25,bm25_filter,hybrid,restart \
+  --blowfish /absolute/path/to/blowfish --out blowfish.json
+```
+
+Run the same command with the Blowfish option omitted and a different output path to get the Reef comparison. Each Blowfish run launches the binary on loopback with a generated admin key and a fresh `file://` store under the run directory. The report records the engine, executable SHA-256, and the total size of files in that store. The restart workload reopens that same store.
+
+The Blowfish default runs ingest, ANN, all three filtered ANN workloads, BM25, filtered BM25, hybrid, concurrency, and restart. Use `--only` to select other workload combinations. The pinned Blowfish build requires filters for `kNN`, and the benchmark's `knn` workload is unfiltered. The SQLite backup workload requires Reef.
+
+## Writer contention
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m benchmarks.contention --repetitions 3
+```
+
+Each repetition uses a fresh database and compares the same single-row patch to an unrelated namespace at idle and during initial centroid training, retraining, and startup backfill. The benchmark calls the storage layer directly so it can measure the time spent in SQLite's `BEGIN IMMEDIATE` separately from the full `Store.submit` latency. The start of real k-means or rebuild work is synchronized with the competing writer's attempt to acquire SQLite's write lock. The report includes the measured operation duration and overlap. Every sample checks the writer's update and verifies the expected trained generation and persistent index. Backfill calls the same routine as API startup against reopened storage.
+
+For a quick check, use `--train-rows 128 --dims 16 --repetitions 1`. Larger values extend the work window. Use the same seed, dimensions, row count, and BLAS thread count when comparing runs.
+
 The baseline in `results/` used `--docs 10000 --dims 384 --queries 30 --counts ann_filter_score=20,bm25_filter=15,hybrid=15,order_by=15,aggregate=15,point_writes=10,restart=10 --duration 10`.
 
 ## Corpus
@@ -43,5 +67,5 @@ The baseline in `results/` used `--docs 10000 --dims 384 --queries 30 --counts a
 
 * Client and server share the host's cores; the client is a Python process with a GIL. Run on an otherwise idle machine and compare only results from the same host.
 * Workloads run in a fixed order on one namespace. Point writes and the concurrency writer remove the documents they add, but `patch_by_filter` leaves a `touched` attribute on the patched tenants.
-* Reef currently scans every document per query, so ANN and kNN return identical results and recall is 1.0 by construction; the recall columns exist to catch regressions once an approximate index lands.
+* ANN probes a subset of IVF clusters on eligible queries. Compare its recall with kNN and inspect tenant and category filters separately. The harness launches an isolated server and strips inherited REEF_* options.
 * Small query counts make p99 meaningless; look at p50 and the count before drawing conclusions.

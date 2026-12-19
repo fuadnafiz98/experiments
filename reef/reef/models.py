@@ -308,11 +308,14 @@ def _resolve(expr, schema, aliases, stats, embedded):
 def _scores(model, text, passages):
     if model == LEXICAL:
         terms = Counter(words(text))
+        count = terms.total()
         scores = []
         for passage in passages:
-            matches = Counter(words(passage)) & terms
+            tokens = Counter(words(passage))
+            count += tokens.total()
+            matches = tokens & terms
             scores.append(matches.total() / max(1, terms.total()))
-        return scores
+        return scores, count
     if (
         not isinstance(model, str)
         or not model
@@ -321,14 +324,24 @@ def _scores(model, text, passages):
     ):
         raise ValueError("Unknown reranking model")
     if not passages:
-        return []
+        return [], 0
     result = _post("RERANK", {"model": model, "query": text, "documents": passages})
     if not isinstance(result, dict):
         raise ModelUnavailable("Invalid reranking response")
     scores = _ordered(result.get("results"), len(passages), "relevance_score")
     if not all(map(_finite, scores)):
         raise ModelUnavailable("Invalid relevance scores")
-    return scores
+    usage = result.get("usage")
+    reported = (
+        (usage.get(field) for field in ("total_tokens", "input_tokens", "prompt_tokens"))
+        if isinstance(usage, dict)
+        else ()
+    )
+    count = next((value for value in reported if type(value) is int and value >= 0), None)
+    if count is None:
+        # Match the byte-based token estimate used when embedding providers omit usage.
+        count = _estimated_tokens(text) + sum(map(_estimated_tokens, passages))
+    return scores, count
 
 
 def _legacy_projections(part, aliases):
@@ -439,9 +452,13 @@ def search(rows, body, schema, metric):
             candidates.setdefault(hit["id"], {}).update(hit)
     originals = source.lookup(candidates)
     passages = [originals[row_id].get(field) for row_id in candidates]
-    scores = iter(
-        _scores(rerank["model"], rerank["query"], [text for text in passages if text is not None])
+    started = time.monotonic()
+    scored, count = _scores(
+        rerank["model"], rerank["query"], [text for text in passages if text is not None]
     )
+    stats["reranking_ms"] = round(1000 * (time.monotonic() - started))
+    stats["reranking_tokens"] = count
+    scores = iter(scored)
     ranked = [
         (originals[row_id], 0.0 if text is None else next(scores))
         for row_id, text in zip(candidates, passages, strict=True)

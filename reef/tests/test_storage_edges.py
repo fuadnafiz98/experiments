@@ -164,6 +164,26 @@ def test_async_failed_rekey_rolls_back_partially_inserted_copy(tmp_path, monkeyp
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
 
 
+@pytest.mark.parametrize("operation", ["copy_from_namespace", "branch_from_namespace"])
+def test_copy_into_an_empty_namespace_preserves_destination_pin(tmp_path, operation):
+    store = Store(tmp_path / "reef.db")
+    row = {"id": 1, "content": "data"}
+    with store.transaction(write=True) as db:
+        store.write(db, "source", {"upsert_rows": [row]})
+        store.write(
+            db,
+            "destination",
+            {"create_namespace": True, "schema": {"id": "uint"}, "sharding": {"num_shards": 4}},
+        )
+        db.execute("INSERT INTO pins(name,workers) VALUES('destination',3)")
+        before = db.execute("SELECT generation FROM pins WHERE name='destination'").fetchone()[0]
+        store.write(db, "destination", {operation: "source"})
+        pin = db.execute("SELECT workers,generation FROM pins WHERE name='destination'").fetchone()
+        assert pin["workers"] == 3 and pin["generation"] != before
+        assert read_layout(db, "destination") == (4, None, None)
+    assert store.snapshot("destination")[1] == [row]
+
+
 def test_pre_shard_database_migrates_existing_payload_references(tmp_path):
     original = Store(tmp_path / "reef.db")
     rows = [{"id": 1}, {"id": 2}]

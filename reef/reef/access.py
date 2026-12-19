@@ -51,19 +51,47 @@ class Grant:
         if not self.allows(permission):
             raise Forbidden(f"{permission} permission required")
 
-    def check_sources(self, body):
+    def check_sources(self, body, grants, region):
         for field in ("copy_from_namespace", "branch_from_namespace"):
             if field not in body:
                 continue
             source = body[field]
+            grant = self
             if isinstance(source, dict):
+                if field == "copy_from_namespace":
+                    if "source_api_key" in source:
+                        key = source["source_api_key"]
+                        if (
+                            not isinstance(key, str)
+                            or not key
+                            or not key.isascii()
+                            or not key.isprintable()
+                            or key.strip() != key
+                        ):
+                            raise ValueError("Invalid source API key")
+                        grant = _lookup(f"Bearer {key}".encode(), grants)
+                        if grant is None:
+                            raise Forbidden("Source namespace access denied")
+                    if "source_region" in source:
+                        selected = source["source_region"]
+                        if not isinstance(selected, str) or not selected.strip() or selected != region:
+                            raise ValueError("Copy source region must match the configured local region")
+                    body = {
+                        **body,
+                        field: {
+                            k: v
+                            for k, v in source.items()
+                            if k not in {"source_api_key", "source_region"}
+                        },
+                    }
                 source = source.get("source_namespace")
             if (
-                not self.allows("read")
+                not grant.allows("read")
                 or not isinstance(source, str)
-                or not source.startswith(self.prefix)
+                or not source.startswith(grant.prefix)
             ):
                 raise Forbidden("Source namespace access denied")
+        return body
 
 
 def load(admin):
@@ -104,6 +132,9 @@ def load(admin):
     return [(f"Bearer {key}".encode(), grant) for key, grant in grants.items()]
 
 
-def authenticate(request, grants):
-    auth = request.headers.get("authorization", "").encode()
+def _lookup(auth, grants):
     return next((grant for key, grant in grants if hmac.compare_digest(auth, key)), None)
+
+
+def authenticate(request, grants):
+    return _lookup(request.headers.get("authorization", "").encode(), grants)

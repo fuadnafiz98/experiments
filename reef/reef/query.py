@@ -11,6 +11,7 @@ from sys import float_info
 
 import numpy as np
 
+from .aggregate_expr import NUMERIC, compile_expression
 from .filters import compile_filter
 from .highlight import highlight
 from .ranking import rank
@@ -58,11 +59,12 @@ def _parse_limit(body, schema, *, required):
     if "limit" in body and "top_k" in body:
         raise ValueError("Specify only one of limit and top_k")
     limit = body.get("limit", body.get("top_k"))
-    offset = _integer(body.get("offset", 0), "offset", 0, MAX_LIMIT - 1)
+    offset = _integer(body.get("offset", 0), "offset", 0, MAX_LIMIT - 2)
+    maximum = MAX_LIMIT - offset - bool(offset)
     if not body.keys() & {"limit", "top_k"}:
         if required:
             raise ValueError("limit or top_k is required")
-        return MAX_LIMIT - offset, offset, None
+        return maximum, offset, None
     per = None
     if isinstance(limit, dict):
         if "top_k" in body or set(limit) - {"total", "per"}:
@@ -72,7 +74,7 @@ def _parse_limit(body, schema, *, required):
             if not isinstance(per, dict) or set(per) != {"attributes", "limit"}:
                 raise ValueError("limit.per requires attributes and limit")
         limit = limit.get("total")
-    limit = _integer(limit, "limit", 1, MAX_LIMIT - offset)
+    limit = _integer(limit, "limit", 1, maximum)
     if per is not None:
         attributes = _attribute_list(per["attributes"], "limit.per.attributes")
         _known_attributes(attributes, schema)
@@ -108,44 +110,59 @@ def _page(ranked, limit, offset, per):
 def _aggregate_spec(aggregate, schema):
     if not isinstance(aggregate, dict) or not 1 <= len(aggregate) <= 8:
         raise ValueError("aggregate_by must contain one to eight aggregations")
-    arity = {"Count": 1, "Sum": 2, "Avg": 2, "Min": 2, "Max": 2, "ApproxPercentile": 3}
-    for expr in aggregate.values():
+    arity = {
+        "Sum": 2,
+        "Avg": 2,
+        "Min": 2,
+        "Max": 2,
+        "Distinct": 2,
+        "CountDistinct": 2,
+        "ApproxPercentile": 3,
+    }
+    spec = {}
+    for label, expr in aggregate.items():
         if (
             not isinstance(expr, list)
             or not expr
             or not isinstance(expr[0], str)
-            or len(expr) != arity.get(expr[0], 0)
+            or (len(expr) not in (1, 2) if expr[0] == "Count" else len(expr) != arity.get(expr[0], 0))
         ):
             raise ValueError("Invalid aggregate expression")
-        if len(expr) > 1:
-            if not isinstance(expr[1], str):
-                raise ValueError("An aggregate attribute must be a string")
-            _known_attributes([expr[1]], schema)
-            kind = type_of(schema.get(expr[1]))
-            if expr[0] in {"Sum", "Avg", "ApproxPercentile"} and kind not in {"int", "uint", "float"}:
-                if expr[1] != "id" or kind is not None:
-                    raise ValueError(f"{expr[0]} requires a numeric scalar attribute")
-            if expr[0] in {"Min", "Max"} and isinstance(kind, str):
-                if kind.startswith(("[", "sparse", "vector")) or kind == "bytes":
-                    raise ValueError(f"{expr[0]} requires a non-bytes scalar attribute")
-        if len(expr) == 3 and (type(expr[2]) not in (int, float) or not 0 <= expr[2] <= 1):
+        op = expr[0]
+        if len(expr) == 1:
+            spec[label] = op, None, None
+            continue
+        kind, get = compile_expression(expr[1], schema)
+        if op in {"Sum", "Avg", "ApproxPercentile"} and kind not in NUMERIC and kind is not None:
+            raise ValueError(f"{op} requires a numeric scalar attribute")
+        if op in {"Min", "Max", "Distinct", "CountDistinct"} and isinstance(kind, str):
+            if kind.startswith("[]") or is_vector_type(kind) or kind == "bytes":
+                raise ValueError(f"{op} requires a non-bytes scalar attribute")
+        quantile = expr[2] if len(expr) == 3 else None
+        if op == "ApproxPercentile" and (type(quantile) not in (int, float) or not 0 <= quantile <= 1):
             raise ValueError("ApproxPercentile quantile must be a number from 0 to 1")
-    return aggregate
+        spec[label] = op, get, quantile
+    return spec
 
 
 def _aggregates(rows, spec):
     result = {}
-    for label, expr in spec.items():
-        operator = expr[0]
-        if operator == "Count":
+    for label, (operator, get, quantile) in spec.items():
+        if get is None:
             result[label] = len(rows)
             continue
-        values = [row[expr[1]] for row in rows if row.get(expr[1]) is not None]
+        values = [value for row in rows if (value := get(row)) is not None]
         if operator in {"Sum", "Avg", "ApproxPercentile"} and any(
             type(value) not in (int, float) for value in values
         ):
             raise ValueError(f"{operator} requires a numeric scalar attribute")
-        if operator == "Sum":
+        if operator == "Count":
+            result[label] = len(values)
+        elif operator == "CountDistinct":
+            result[label] = len(set(values))
+        elif operator == "Distinct":
+            result[label] = sorted(set(values))
+        elif operator == "Sum":
             total = sum(values)
             if isinstance(total, float) and not math.isfinite(total):
                 raise ValueError("Sum exceeds the representable float range")
@@ -160,7 +177,7 @@ def _aggregates(rows, spec):
             result[label] = max(values)
         elif operator == "ApproxPercentile":
             # Use the exact empirical quantile since the rows are available locally.
-            position = max(0, math.ceil(len(values) * expr[2]) - 1)
+            position = max(0, math.ceil(len(values) * quantile) - 1)
             result[label] = float(sorted(values)[position])
     return result
 
@@ -171,25 +188,24 @@ def _group_fields(groups, schema):
     fields = []
     for group in groups:
         if isinstance(group, str):
-            fields.append((group, group, False))
+            kind, get = compile_expression(group, schema)
+            fields.append((group, kind, False, get))
         elif isinstance(group, dict) and len(group) == 1:
             alias, expr = next(iter(group.items()))
-            if (
-                not isinstance(expr, list)
-                or len(expr) != 2
-                or expr[0] != "ForEachUnique"
-                or not isinstance(expr[1], str)
-            ):
-                raise ValueError("Invalid group_by expression")
-            fields.append((alias, expr[1], True))
+            expand = isinstance(expr, list) and bool(expr) and expr[0] == "ForEachUnique"
+            if expand:
+                if len(expr) != 2 or not isinstance(expr[1], str):
+                    raise ValueError("Invalid group_by expression")
+                kind, get = compile_expression(expr[1], schema)
+                if kind is None or not kind.startswith("[]"):
+                    raise ValueError("ForEachUnique requires an array attribute")
+                kind = kind.removeprefix("[]")
+            else:
+                kind, get = compile_expression(expr, schema)
+            fields.append((alias, kind, expand, get))
         else:
             raise ValueError("Invalid group_by expression")
-    _known_attributes([field for _, field, _ in fields], schema)
-    for _, name, expand in fields:
-        kind = type_of(schema.get(name))
-        if expand and (kind is None or not kind.startswith("[]")):
-            raise ValueError("ForEachUnique requires an array attribute")
-    if len({alias for alias, _, _ in fields}) != len(fields):
+    if len({alias for alias, _, _, _ in fields}) != len(fields):
         raise ValueError("Group field names must be unique")
     return fields
 
@@ -198,14 +214,14 @@ MAX_GROUP_COMBINATIONS = 10_000
 MAX_GROUP_MEMBERSHIPS = 10_000_000
 
 
-def _group_aggregates(rows, spec, groups, offset, limit, schema, encoding):
+def _group_aggregates(rows, spec, groups, offset, limit, encoding):
     grouped = defaultdict(list)
     originals = {}
     budget = MAX_GROUP_MEMBERSHIPS
     for row in rows:
         dimensions = []
-        for _, name, expand in groups:
-            value = row.get(name)
+        for _, _, expand, get in groups:
+            value = get(row)
             if expand:
                 if value is not None and not isinstance(value, list):
                     raise ValueError("ForEachUnique requires an array attribute")
@@ -223,10 +239,7 @@ def _group_aggregates(rows, spec, groups, offset, limit, schema, encoding):
             originals[key] = combination
             grouped[key].append(row)
     keys = sorted(grouped, key=lambda group: tuple((value is not None, value) for value in group))
-    group_types = []
-    for alias, name, expand in groups:
-        kind = type_of(schema.get(name))
-        group_types.append((alias, kind.removeprefix("[]") if expand else kind))
+    group_types = [(alias, kind) for alias, kind, _, _ in groups]
     return [
         {
             alias: _wire_value(value, kind, encoding)
@@ -313,7 +326,7 @@ def _single(source, body, schema, metric, encoding):
     rows, corpus = source.select(body, schema, metric)
     candidates = rows
     if body.get("filters") is not None:
-        predicate = compile_filter(body["filters"], schema)
+        predicate = compile_filter(body["filters"], schema, allow_ref_new=False)
         candidates = [row for row in rows if predicate(row)]
     limit, offset, per = _parse_limit(body, schema, required=ranked)
     if not ranked:
@@ -325,12 +338,10 @@ def _single(source, body, schema, metric, encoding):
                 raise ValueError("Aggregation offset requires group_by")
             return {"aggregations": _aggregates(candidates, spec)}
         groups = _group_fields(body["group_by"], schema)
-        if set(spec) & {alias for alias, _, _ in groups}:
+        if set(spec) & {alias for alias, _, _, _ in groups}:
             raise ValueError("Group fields and aggregation names must be distinct")
         return {
-            "aggregation_groups": _group_aggregates(
-                candidates, spec, groups, offset, limit, schema, encoding
-            )
+            "aggregation_groups": _group_aggregates(candidates, spec, groups, offset, limit, encoding)
         }
     if "group_by" in body:
         raise ValueError("group_by requires aggregate_by")
@@ -410,7 +421,7 @@ def query(rows, body, schema, metric):
     if consistency.keys() - options:
         raise ValueError("Invalid consistency option")
     if "max_staleness_seconds" in consistency:
-        _integer(consistency["max_staleness_seconds"], "consistency.max_staleness_seconds", 0, 3600)
+        _integer(consistency["max_staleness_seconds"], "consistency.max_staleness_seconds", 1, 3600)
     core = {name: value for name, value in body.items() if name not in COMMON_FIELDS}
     if "queries" not in core:
         return _single(source, core, schema, metric, encoding)

@@ -4,10 +4,12 @@ import base64
 import math
 import re
 from collections import Counter
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 import numpy as np
 
+from .schema import type_of
 from .text import tokenize as tokenize
 from .text import tokenize_query
 
@@ -28,7 +30,7 @@ def _schema_config(schema, field):
     return config if isinstance(config, dict) else {"type": config}
 
 
-def _bm25(rows, corpus, field, query, schema, options=None):
+def _bm25_query(field, query, schema, options=None):
     config = _schema_config(schema, field).get("full_text_search")
     if config is None or config is False:
         raise ValueError(f"{field} must have full_text_search enabled")
@@ -40,6 +42,14 @@ def _bm25(rows, corpus, field, query, schema, options=None):
         or type(options.get("last_as_prefix", False)) is not bool
     ):
         raise ValueError("invalid BM25 options")
+    if isinstance(query, str):
+        length = len(query)
+    elif isinstance(query, (list, tuple)):
+        length = sum(len(term) for term in query if isinstance(term, str))
+    else:
+        length = 0
+    if length > 8192:
+        raise ValueError("Full-text query exceeds 8192 characters")
     tokens, prefix = tokenize_query(query, config, last_as_prefix=options.get("last_as_prefix", False))
     query_terms = Counter(tokens)
     opts = config if isinstance(config, dict) else {}
@@ -48,12 +58,38 @@ def _bm25(rows, corpus, field, query, schema, options=None):
     k3 = _number(opts.get("k3", 8.0))
     if k1 <= 0 or k3 <= 0 or not 0 <= b <= 1:
         raise ValueError("invalid BM25 parameters")
-    documents = {row["id"]: Counter(tokenize(row.get(field), config)) for row in corpus}
-    population = len(documents)
+    return config, query_terms, prefix, k1, b, k3
+
+
+@dataclass
+class BM25Field:
+    total: int
+    frequencies: Counter
+    documents: dict
+    lengths: dict
+
+
+@dataclass
+class BM25Corpus:
+    population: int
+    fields: dict[str, BM25Field]
+
+
+def _bm25(rows, corpus, field, query, schema, options=None):
+    config, query_terms, prefix, k1, b, k3 = _bm25_query(field, query, schema, options)
+    indexed = isinstance(corpus, BM25Corpus)
+    if indexed:
+        stats = corpus.fields[field]
+        population = corpus.population
+        documents, total, doc_freq = stats.documents, stats.total, stats.frequencies
+    else:
+        documents = {row["id"]: Counter(tokenize(row.get(field), config)) for row in corpus}
+        population = len(documents)
+        total = sum(words.total() for words in documents.values())
+        doc_freq = Counter(term for words in documents.values() for term in words if term in query_terms)
     if not population or (not query_terms and prefix is None):
         return [0.0] * len(rows)
-    doc_freq = Counter(term for words in documents.values() for term in words if term in query_terms)
-    mean_length = sum(words.total() for words in documents.values()) / population or 1.0
+    mean_length = total / population or 1.0
     term_weight = {
         term: math.log1p((population - doc_freq[term] + 0.5) / (doc_freq[term] + 0.5))
         * (qtf * (k3 + 1) / (qtf + k3))
@@ -61,10 +97,12 @@ def _bm25(rows, corpus, field, query, schema, options=None):
     }
     scores = []
     for row in rows:
-        words = documents.get(row["id"])
+        key = row["id"]
+        words = documents.get(key)
         if words is None:
-            words = Counter(tokenize(row.get(field), config))
-        normalizer = k1 * (1 - b + b * words.total() / mean_length)
+            words = Counter() if indexed else Counter(tokenize(row.get(field), config))
+        length = stats.lengths.get(key, 0) if indexed else words.total()
+        normalizer = k1 * (1 - b + b * length / mean_length)
         exact_score = sum(
             weight * words[term] * (k1 + 1) / (words[term] + normalizer)
             for term, weight in term_weight.items()
@@ -137,11 +175,12 @@ def dense_query(query, vector_type, dim):
 def dense_distances(matrix, query, metric):
     # Row by row rather than BLAS matmul, whose rounding depends on how many rows are scored.
     with np.errstate(over="ignore", invalid="ignore"):
-        dots = np.einsum("ij,j->i", matrix, query)
         if metric == "euclidean_squared":
-            diff = matrix - query
-            distances = np.einsum("ij,ij->i", diff, diff)
-        elif metric == "dot_product":
+            squared = matrix - query
+            np.square(squared, out=squared)
+            return squared.sum(axis=1)
+        dots = np.einsum("ij,j->i", matrix, query)
+        if metric == "dot_product":
             distances = -dots
         else:
             denominator = np.linalg.norm(matrix, axis=1) * np.linalg.norm(query)
@@ -197,12 +236,12 @@ def _distance(left, right):
     return abs(_number(left) - _number(right))
 
 
-def _score(rows, expr, schema, corpus, *, depth=0):
+def _score(rows, expr, schema, corpus, *, depth=0, guarded=False):
     if depth >= 64:
         raise ValueError("rank_by expression is nested too deeply")
 
-    def child(expression):
-        return _score(rows, expression, schema, corpus, depth=depth + 1)
+    def child(expression, *, safe=guarded):
+        return _score(rows, expression, schema, corpus, depth=depth + 1, guarded=safe)
 
     if type(expr) in (int, float):
         return [_number(expr)] * len(rows)
@@ -212,7 +251,8 @@ def _score(rows, expr, schema, corpus, *, depth=0):
     if op in {"Sum", "Max"} and len(expr) == 2:
         if not isinstance(expr[1], (list, tuple)) or not expr[1]:
             raise ValueError(f"{op} requires a non-empty list of score expressions")
-        clauses = [child(clause) for clause in expr[1]]
+        clamp = op == "Max" and any(type(term) in (int, float) and term >= 0 for term in expr[1])
+        clauses = [child(clause, safe=guarded or clamp) for clause in expr[1]]
         combine = sum if op == "Sum" else max
         return [combine(values) for values in zip(*clauses)]
     if op == "Product" and len(expr) == 3:
@@ -222,16 +262,36 @@ def _score(rows, expr, schema, corpus, *, depth=0):
             raise ValueError("Product weight must be non-negative")
         return [weight * value for value in child(operand)]
     if op == "Attribute" and len(expr) == 2 and isinstance(expr[1], str):
+        kind = type_of(schema.get(expr[1]))
+        if kind != "uint" and not (guarded and kind in ("int", "float")):
+            raise ValueError("Attribute scores require uint or protected signed numeric attributes")
         return [row.get(expr[1]) if row.get(expr[1]) is not None else 0 for row in rows]
     if op == "Dist" and len(expr) == 3:
-        return [_distance(value, expr[2]) for value in child(expr[1])]
+        operand, origin = expr[1:]
+        if (
+            isinstance(operand, (list, tuple))
+            and len(operand) == 2
+            and operand[0] == "Attribute"
+            and isinstance(operand[1], str)
+            and type_of(schema.get(operand[1])) == "datetime"
+        ):
+            epoch = "1970-01-01T00:00:00Z"
+            if not isinstance(origin, str):
+                raise ValueError("Datetime Dist requires an ISO string origin")
+            missing = _distance(epoch, origin)
+            return [
+                _distance(row[operand[1]], origin) if row.get(operand[1]) is not None else missing
+                for row in rows
+            ]
+        _number(origin)
+        return [_distance(value, origin) for value in child(operand, safe=True)]
     if op in {"Saturate", "Decay"} and len(expr) == 3 and isinstance(expr[2], dict):
         midpoint = _duration(expr[2].get("midpoint"))
         exponent = _number(expr[2].get("exponent", 1))
         if midpoint <= 0 or exponent <= 0:
             raise ValueError(f"{op} parameters must be positive")
         results = []
-        for value in child(expr[1]):
+        for value in child(expr[1], safe=True):
             value = max(_number(value), 0)
             if value == 0:
                 results.append(float(op == "Decay"))
@@ -259,9 +319,14 @@ def _score(rows, expr, schema, corpus, *, depth=0):
     return [float(predicate(row)) for row in rows]
 
 
-def _attribute_sort(rows, fields):
+def _attribute_sort(rows, fields, schema):
+    if len(fields) > 8:
+        raise ValueError("A query can sort by at most 8 attributes")
     ordered = sorted(rows, key=lambda row: row["id"])
     for field, order in reversed(fields):
+        kind = type_of(schema.get(field))
+        if isinstance(kind, str) and kind.startswith("["):
+            raise ValueError(f"{field} cannot be ordered as an array")
         populated = [row for row in ordered if row.get(field) is not None]
         nulls = [row for row in ordered if row.get(field) is None]
         try:
@@ -276,7 +341,7 @@ def rank(rows, rank_by, schema, metric, *, corpus=None):
     """Return ordered (document, score) pairs, with scores absent for attribute sort."""
     schema = schema or {}
     if rank_by is None:
-        return _attribute_sort(rows, [("id", "asc")])
+        return _attribute_sort(rows, [("id", "asc")], schema)
     if not isinstance(rank_by, (list, tuple)) or not rank_by:
         raise ValueError("rank_by must be an array")
     field = rank_by[0]
@@ -289,9 +354,9 @@ def rank(rows, rank_by, schema, metric, *, corpus=None):
             for pair in rank_by
         ):
             raise ValueError("Invalid attribute ordering")
-        return _attribute_sort(rows, rank_by)
+        return _attribute_sort(rows, rank_by, schema)
     if isinstance(field, str) and len(rank_by) == 2 and rank_by[1] in ("asc", "desc"):
-        return _attribute_sort(rows, [rank_by])
+        return _attribute_sort(rows, [rank_by], schema)
     if isinstance(field, str) and len(rank_by) == 3 and rank_by[1] in ("ANN", "kNN", "VectorDist"):
         return _dense(rows, field, rank_by[2], metric or "cosine_distance", schema)
     scores = [

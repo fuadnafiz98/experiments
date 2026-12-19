@@ -1,6 +1,24 @@
 # Reef engineering handoff
 
-Updated 2026-12-14. Repository [fuadnafiz98/experiments](https://github.com/fuadnafiz98/experiments), branch `reef-self-hosted`, directory `reef/`. This handoff describes code at [eacaa95](https://github.com/fuadnafiz98/experiments/commit/eacaa9564240f0e4b89a27da0800fbf6cbaf372f). [That revision passed GitHub Actions](https://github.com/fuadnafiz98/experiments/actions/runs/49288898306). Subsequent handoff edits are documentation only.
+Work in `reef/` on the [reef-self-hosted branch](https://github.com/fuadnafiz98/experiments/tree/reef-self-hosted/reef). Check `git status -sb` before resuming. The [checkpoint review](docs/review-6df9698/README.md) records the audit of 5c414b3. The [original session handoff](SESSION-HANDOFF.md) is historical. Keep one coding worker active at a time and push incremental checkpoints.
+
+## Python compatibility checkpoint
+
+Start with the [reference review and replay format](docs/PYTHON-CONTRACT.md) and [coverage table](COMPATIBILITY.md). The single-instance Python implementation at effd372 passed 861 tests and 12 subtests, 121 legacy i8 SDK fixtures and 10,638 executable comparisons across three Lean models. The [verification script](scripts/verify.sh) regenerates the JSONL corpus and checks it against the committed gzip fixture. Reuse that fixture for a later Rust implementation. Do not equate these results with complete hosted parity.
+
+The original 263-row audit now has 251 verified, ten partial and two missing entries. Cross-region transfer and index-version HTTP 409 remain missing. Local copies can use a separate scoped source credential. Pinning uses local worker capacity. Unfiltered kNN remains an extension by default. See the [README](README.md) for the two new environment settings. The current docs also describe typed aggregation expressions, now supported outside the original catalog.
+
+## Single-instance status
+
+See the [100k measurements and engine comparison](benchmarks/results/single-instance.md). The local comparison and writer contention measurements in items 2 and 3 below are complete for this scope. Object storage, multi-node replication and the separate Docker build are outside the current target. Common BM25 terms and broad indexed scalar equality filters now have bounded streaming paths. Use the matched results for cross-engine comparisons. Allow an upgrade window for index backfill.
+
+## Search indexes
+
+The attribute planner at `48d1fb5` bounded selective search candidates. See the [S3 measurements](benchmarks/results/s3-10k-384.md). Index format 3 adds persistent text postings. Check [the work plan](PLAN.md) for updated measurements. In `text_index.update`, keep the explicit document-key indexes for deletes. SQLite otherwise chose a namespace-wide scan per changed key on the benchmark machine. Preserve global corpus size and term frequencies even when a query selects a single tenant.
+
+## Earlier verification baseline
+
+[494fde0 passed CI](https://github.com/fuadnafiz98/experiments/actions/runs/50259774760). Index training now samples a committed snapshot and runs k-means after releasing the SQLite writer lock. The originating call waits for maintenance. Publication checks index identity, schema, generation and row count. Generation zero drains in bounded transactions. If maintenance fails, committed data remains visible and startup retries. Older databases lacking change tracking must rebuild their derived indexes. Back up before upgrading and avoid mixing writer versions.
 
 ## Objective and current decision
 
@@ -15,9 +33,9 @@ Start with [the README](README.md), [verification guide](VERIFICATION.md), [CI w
 | `6e55c73` | CI and optional manual indexed smoke job |
 | `eacaa95` | API audit, independent copies, write timestamps, filters, tokenization, highlights, vector encoding, scoped grants, embedding support and async recall |
 
-**Choose one engine per data directory.** Reef is the maintained Python implementation. It uses exact scans over SQLite and works best when the query working set fits in memory. [Indexed deployment](indexed/README.md) builds a separate MIT-licensed Blowfish service at `937ca88c61a84ae0d119417823fb36e24d83bf42` with local or S3-compatible storage. It does not accelerate the Python service. Both default to loopback port 8787. They use different formats and access controls. Export, reingest and verify IDs, schema and results before switching. Preserve the source.
+**Choose one engine per data directory.** Reef is the maintained Python implementation. It uses SQLite with a persistent vector index and scan fallbacks and works best when the query working set fits in memory. [Indexed deployment](indexed/README.md) builds a separate MIT-licensed Blowfish service at `937ca88c61a84ae0d119417823fb36e24d83bf42` with local or S3-compatible storage. It does not accelerate the Python service. Both default to loopback port 8787. They use different formats and access controls. Export, reingest and verify IDs, schema and results before switching. Preserve the source.
 
-## Status after the 2026-12-14 improvement pass
+## Historical measurements before 494fde0
 
 Read [PLAN.md](PLAN.md) for the live status table, design decisions and measured costs, and
 [COMPATIBILITY.md](COMPATIBILITY.md) for per-feature coverage (263 rows: 224 verified, 17 implemented-untested,
@@ -82,7 +100,7 @@ Expect a healthy response and a successful official Python SDK write and searche
 3. **Ownership** — `docs` maps namespace and key to immutable `payloads`. A trigger collects unreferenced bodies. Branching copies mappings and shares payloads until writes diverge. Cost grows with row count. Copying allocates independent payloads in the same database. Branches survive parent deletion. Keep read-only inheritance, destination layout rules, parent lineage and last-write timestamps covered by regression tests.
 4. **Storage layout** — [layout.py](reef/layout.py) provides stable local hash partitions and optional AES-256-GCM document encryption. IDs, sizes, namespace names, schema and operational metadata remain visible. Keys come from a file and must be retained for old branches and backups. New persistent indexes must account for sensitive terms and vectors as well as payload encryption.
 5. **Reads** — [readers.py](reef/readers.py) chooses a generation-checked pinned snapshot, ordinary scan or eligible one-shard-at-a-time vector top-k merge. [query.py](reef/query.py) handles projection, computed attributes, pagination, grouping, aggregates and multi-query. Keep all subqueries on one committed snapshot. Reads allowing eventual consistency currently use the committed snapshot. Pins share local RAM and CPU.
-6. **Search** — [ranking.py](reef/ranking.py), [filters.py](reef/filters.py), [text.py](reef/text.py), [cjk.py](reef/cjk.py) and [highlight.py](reef/highlight.py) implement distance, sparse ranking, late interaction, BM25, boosts, filters, text analysis and passage offsets. Dense ANN and kNN share exhaustive scoring. BM25 recomputes corpus statistics. Preserve deterministic tie ordering, pre-filter semantics, Unicode offsets and vector precision across optimizations.
+6. **Search** — [ranking.py](reef/ranking.py), [filters.py](reef/filters.py), [text.py](reef/text.py), [cjk.py](reef/cjk.py) and [highlight.py](reef/highlight.py) implement distance, sparse ranking, late interaction, BM25, boosts, filters, text analysis and passage offsets. Eligible ANN queries probe IVF clusters. Exact kNN scores the full vector column. Both use the same distance implementation. [text_index.py](reef/text_index.py) loads BM25 postings and global statistics for eligible queries. Scans recompute statistics. Preserve deterministic tie ordering, pre-filter semantics, Unicode offsets and vector precision across optimizations.
 7. **Models** — [models.py](reef/models.py) resolves generated embedding columns and legacy aliases, runs local deterministic lexical models or configured embedding and reranking HTTP providers, and handles projected candidates. Local lexical models support offline testing. Real provider quality, latency, limits and failure behavior require independent evaluation. Only send data to approved providers.
 8. **Long jobs** — [operations.py](reef/operations.py) stores queued work in SQLite, exposes stage strings and replays pending work at startup. Prefer respond-async requests return a polling location. Results are available for one hour after completion, with old rows cleaned on subsequent submissions. Copies read the source at execution. [recall.py](reef/recall.py) compares returned IDs with an exhaustive result in the same snapshot. Shared distance code limits independence. A high score cannot rule out a common ranking bug.
 
@@ -102,7 +120,7 @@ The last command repeats the earlier checks and fetches the pinned Blowfish comp
 
 | Evidence recorded during development | Interpretation |
 | --- | --- |
-| 191 pytest tests and 12 subtests passed on the last code pass | Local unit, property, HTTP, recovery and integration checks. One Starlette/AnyIO deprecation warning was observed. |
+| 761 pytest tests and 12 subtests passed at 494fde0 | Local unit, property, HTTP, recovery and integration checks. One Starlette/AnyIO deprecation warning was observed. |
 | 121/121 scenarios, 7/7 local model cases, 7/7 simulated HTTP model cases and 4/4 SDK retry cases | Recorded fixtures via Python SDK 3.2.2. Normalization, tolerances and tie rules apply. The runner sets `REEF_LEGACY_I8=1` for raw signed-byte vector output. The default wire encoding uses little-endian float32 even for i8 and is unit-tested separately. Do not claim 121 default-mode matches. |
 | Node SDK 2.14.0 smoke and retry cases | Checks writes, search, metadata, polling and 429 retries. The tests cover a subset of client behavior. |
 | 12 Lean theorems and 7,203 executable comparisons | See [Reef.lean](proofs/Reef.lean). Three initial states times seven operations to the fourth power. Model properties include rollback, independent updates, reference survival and shard-local top-k. The comparison checks acceptance and final values for bounded traces. No proof covers the complete service, SQLite, ranking arithmetic or uptime. |
@@ -123,10 +141,10 @@ The [TigerBeetle-inspired approach](VERIFICATION.md) uses deterministic choices,
 | Priority | Task and acceptance criteria |
 | --- | --- |
 | 1 | **Establish a baseline.** Measure a seeded representative corpus at 10k and 100k rows first. Record dimensions, filter selectivity, top-k, batch sizes, concurrency, host, cold and warm p50/p95/p99, peak RSS, disk, throughput and recall. Expand to 1M and 10M only with sufficient resources. Compare default and legacy wire formats separately. |
-| 2 | **Verify the indexed option before building another index.** The previous local Rust build ran out of disk. Run the manual GitHub Actions workflow on this branch with `indexed_smoke=true` on a sufficiently large runner. Verify auth, write, ANN and BM25, then independently test persistence across restart, restore and optional S3. Capture build size and timings. Standard CI skips this job. |
-| 3 | **Reduce write contention.** Provider calls can run while SQLite holds the writer lock. Prepare embeddings before taking the lock, revalidate schema, key layout, read-only state and conditions within the transaction, then atomically commit or retry. Test a stalled provider alongside an unrelated namespace write and a concurrent schema change. Preserve rollback and avoid duplicate provider calls on retries. |
-| 4 | **Bound search memory and validate independently.** Extend streaming top-k where safe. Add an independent scalar distance and filter oracle with duplicate distances, nulls, selective filters, mixed dimensions, deletes and branches. For ANN measure recall against the oracle. Compare exact ordered IDs and score tolerances for exact paths. |
-| 5 | **Choose an indexing architecture from measurements.** If the standalone engine falls short, prototype persistent ANN and inverted text indexes in Reef. Version indexes by committed generation, merge recent changes and tombstones, handle branch isolation, rebuild after failure and fall back to exact scans on mismatch. Test crash points before and after publication. |
+| 2 | **Compare Blowfish.** Native startup, auth, write, ANN, BM25 and persistence were smoke-tested. Recheck hybrid queries with explicit limits, SDK behavior, S3 and restore. Run the separate Docker workflow with `indexed_smoke=true`. |
+| 3 | **Measure contention.** Provider calls on the HTTP write path and centroid training now run outside the write transaction. Measure unrelated writer latency during first training, retraining and startup backfill. Query-time model calls can retain a read snapshot. |
+| 4 | **Bound search memory.** Restore partition-at-a-time execution for sharded fallback queries and bound exact vector allocations. Extend the existing scalar oracle in `tests/oracle/`. |
+| 5 | **Reduce text search costs.** Preserve global corpus statistics when filtering. Compare indexed results with the existing scan on mixed-language documents, updates, deletes, copies and restarts. |
 | 6 | **Close remaining semantics.** Test CJK segmentation, stemming, Unicode highlight offsets, conditional updates and model projections against authorized reference fixtures. Improve explain plans, warm pinned snapshots, measure pin readiness, and test async recovery across namespace deletion and recreation. Current explain output simplifies reranking and warm hints read SQLite pages. |
 | 7 | **Scope infrastructure separately.** Constant-time branches, distributed indexing and replication, managed IAM/KMS, automatic cross-region recovery, continuous sampling and production-scale operations remain open. No multi-node guarantees have been established. |
 

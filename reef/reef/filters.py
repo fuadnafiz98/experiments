@@ -6,7 +6,7 @@ import re
 from datetime import UTC, datetime
 from functools import lru_cache
 
-from .schema import _scalar, is_vector_type
+from .schema import _scalar, is_vector_type, type_of
 
 _COMPARISONS = {"Lt": operator.lt, "Lte": operator.le, "Gt": operator.gt, "Gte": operator.ge}
 _NEGATIONS = {"NotEq", "NotIn", "NotContains", "NotContainsAny", "NotGlob", "NotIGlob"}
@@ -22,6 +22,23 @@ class UnknownOperator(ValueError):
 def matches(row, expr, schema=None, new=None):
     """Match one row. For repeated evaluation use compile_filter."""
     return compile_filter(expr, schema, allow_ref_new=new is not None)(row, new)
+
+
+def candidate_safe(expr, schema):
+    """Whether a validated query filter can skip rows without hiding a comparison error."""
+    if len(expr) == 2:
+        if expr[0] == "Not":
+            return candidate_safe(expr[1], schema)
+        return all(candidate_safe(child, schema) for child in expr[1])
+    name, op, value = expr[:3]
+    kind = type_of(schema.get(name)) or ""
+    # Array comparisons reach a null element only when the earlier elements tie.
+    return not (
+        op in _COMPARISONS
+        and kind.startswith("[]")
+        and isinstance(value, (list, tuple))
+        and None in value
+    )
 
 
 def compile_filter(expr, schema=None, *, allow_ref_new=True, _depth=0):

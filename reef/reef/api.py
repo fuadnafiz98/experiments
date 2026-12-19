@@ -16,6 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
 
 from . import access, index, legacy, operations, readers, recall
+from .admission import QueryBusy, is_knn
 from .filters import UnknownOperator
 from .layout import KeyUnavailable, read_layout
 from .models import ModelRateLimited, ModelUnavailable
@@ -64,7 +65,8 @@ def parse_body(data, encoding, limit):
 
 
 async def payload(request: Request):
-    limit = 512_000_000 if request.scope["route"].path in (V1, V2) else MAX_BODY
+    route = request.scope["route"].path
+    limit = 512_000_000 if route in (V1, V2) else MAX_BODY
     data = bytearray()
     async for chunk in request.stream():
         data.extend(chunk)
@@ -72,12 +74,20 @@ async def payload(request: Request):
             raise ValueError(f"Request exceeds {limit} bytes")
     encoding = request.headers.get("content-encoding", "identity").lower()
     body = await run_in_threadpool(parse_body, data, encoding, limit)
-    if request.scope["route"].path in (V1, V2, V2 + "/async"):
-        request.state.grant.check_sources(body)
+    if route in (V1, V2, V2 + "/async"):
+        body = request.state.grant.check_sources(
+            body, request.app.state.grants, request.app.state.region
+        )
+    if request.app.state.require_knn_filters and route in (V1 + "/query", V2 + "/query"):
+        parts = body.get("queries", [body]) if route == V2 + "/query" else [body]
+        if isinstance(parts, list) and any(
+            is_knn(part) and part.get("filters") is None for part in parts
+        ):
+            raise ValueError("kNN requires filters")
     return body
 
 
-def metadata(db, info, v1=False):
+def metadata(db, info, v1=False, cache=None):
     count, size = db.execute(
         "SELECT count(*),coalesce(sum(length(body)),0) FROM docs JOIN payloads USING(pid) WHERE name=?",
         (info["name"],),
@@ -103,9 +113,11 @@ def metadata(db, info, v1=False):
     lineage = db.execute("SELECT parent, depth FROM branches WHERE name=?", (info["name"],)).fetchone()
     if lineage:
         result["branching"] = dict(lineage)
-    pin = db.execute("SELECT workers FROM pins WHERE name=?", (info["name"],)).fetchone()
+    pin = db.execute("SELECT workers,generation FROM pins WHERE name=?", (info["name"],)).fetchone()
     if pin:
         result["pinning"] = {"replicas": pin[0]}
+        if cache is not None:
+            result["pinning"]["status"] = cache.status(info["name"], pin[1], pin[0])
     if info.get("last_write_at"):
         result["last_write_at"] = info["last_write_at"]
     if info["read_only"]:
@@ -125,6 +137,9 @@ def create_app(path=None, key=None):
     index.backfill(store)
     cache = readers.Readers(store)
     app = FastAPI(title="Reef", lifespan=cache.lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.grants = grants
+    app.state.region = os.environ.get("REEF_REGION")
+    app.state.require_knn_filters = os.environ.get("REEF_REQUIRE_KNN_FILTERS") == "1"
     app.add_middleware(GZipMiddleware, minimum_size=1024)
 
     @app.middleware("http")
@@ -178,6 +193,10 @@ def create_app(path=None, key=None):
             }
         )
         return response
+
+    @app.exception_handler(QueryBusy)
+    def query_busy(request, exc):
+        return error(exc, 429)
 
     @app.exception_handler(ModelUnavailable)
     def unavailable_model(request, exc):
@@ -267,19 +286,29 @@ def create_app(path=None, key=None):
 
     @app.delete(V1)
     @app.delete(V2)
-    def delete(name: str):
+    def delete(request: Request, name: str):
         check_name(name)
         with store.transaction(write=True) as db:
             db.execute("DELETE FROM namespaces WHERE name=?", (name,))
             operations.forget(db, name)
         cache.release(name)
-        return {"status": "OK"}
+        return {"status": "ok" if request.url.path.startswith("/v1/") else "OK"}
 
     @app.get(V1 + "/metadata")
     @app.get(V2 + "/metadata")
     def get_metadata(request: Request, name: str):
         with store.transaction() as db:
-            return metadata(db, store.info(db, name), request.url.path.startswith("/v1/"))
+            return metadata(db, store.info(db, name), request.url.path.startswith("/v1/"), cache)
+
+    @app.delete(V1 + "/index")
+    def delete_index(name: str):
+        with store.transaction(write=True) as db:
+            info = store.info(db, name)
+            if info["read_only"]:
+                raise ValueError("💔 Writes not permitted. This namespace is read-only.")
+            index.drop(db, name)
+        cache.release(name)
+        return {"status": "ok"}
 
     @app.patch(V1 + "/metadata")
     def update_metadata(name: str, body=Depends(payload)):
@@ -324,6 +353,10 @@ def create_app(path=None, key=None):
     @app.post(V2 + "/query")
     def search(name: str, body=Depends(payload)):
         start = time.monotonic()
+        with store.admit_query(name, body):
+            return search_admitted(name, body, start)
+
+    def search_admitted(name, body, start):
         with store.transaction() as db:
             info = store.info(db, name)
             ready = time.monotonic()
@@ -398,7 +431,7 @@ def create_app(path=None, key=None):
                     "Location": f"/v1/namespaces/{name}/operations/{token}",
                 },
             )
-        with store.transaction() as db:
+        with store.admit_query(name, {"rank_by": body.get("rank_by")}), store.transaction() as db:
             return recall.evaluate(store, db, name, body)
 
     legacy.register(app, store, payload)

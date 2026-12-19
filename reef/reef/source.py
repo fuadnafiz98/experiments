@@ -3,7 +3,7 @@
 import json
 from functools import cached_property
 
-from . import index
+from . import attributes, index, text_index
 from .layout import Codec, read_layout
 
 
@@ -37,7 +37,7 @@ class ListSource:
 
 
 class IndexedSource:
-    """Vector queries planned from the persistent index; everything else from a full scan."""
+    """Use persistent index candidates when available and scan on fallback."""
 
     def __init__(self, store, db, info):
         self.store, self.db, self.info = store, db, info
@@ -69,10 +69,27 @@ class IndexedSource:
 
     def select(self, part, schema, metric):
         if self.indexed:
+            if part.get("filters") is not None:
+                cap = min(index.settings.attribute_cap, max(1, self.count // 4))
+                keys = attributes.candidates(self, part, schema, cap)
+                if keys is not None:
+                    rows = list(self.fetch(sorted(keys)).values())
+                    return rows, rows
+            if (
+                selected := text_index.select(
+                    self,
+                    part,
+                    schema,
+                    metric,
+                    index.settings.posting_budget,
+                    index.settings.attribute_cap,
+                )
+            ) is not None:
+                return selected
             try:
                 rows = index.select(self, part, schema, metric)
                 return rows, rows
-            except Exception:
+            except index.Fallback:
                 pass
         return self.all(), self.all()
 
@@ -87,6 +104,7 @@ class IndexedSource:
         if self.scanned is None:
             self.scanned = []
             # A scan reads every document once, including any fetched by key before it.
+            self.fetched.clear()
             self.examined = self.size = 0
             for row, length in self.store.scan(self.db, self.name):
                 self.scanned.append(row)

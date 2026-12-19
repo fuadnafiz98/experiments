@@ -17,8 +17,21 @@ from types import SimpleNamespace
 import numpy as np
 
 from .generate import Corpus
-from .harness import ROOT, Server
+from .harness import ROOT, BlowfishServer, Server
 from .workloads import WORKLOADS
+
+BLOWFISH_WORKLOADS = (
+    "ingest",
+    "ann",
+    "ann_filter_cat",
+    "ann_filter_tenant",
+    "ann_filter_score",
+    "bm25",
+    "bm25_filter",
+    "hybrid",
+    "concurrency",
+    "restart",
+)
 
 
 def host():
@@ -83,11 +96,22 @@ def parse(argv):
     parser.add_argument("--out", default="results.json")
     parser.add_argument("--only", default="", help="comma-separated workloads (ingest always runs)")
     parser.add_argument("--keep", action="store_true", help="keep the run directory and database")
+    parser.add_argument("--blowfish", type=Path, help="absolute path to an executable Blowfish binary")
     args = parser.parse_args(argv)
     names = [n for n in args.only.split(",") if n]
     counts = dict(item.split("=") for item in args.counts.split(",") if item)
     if unknown := (set(names) | set(counts)) - set(WORKLOADS):
         parser.error(f"unknown workloads: {', '.join(sorted(unknown))}")
+    if args.blowfish is not None:
+        if not (
+            args.blowfish.is_absolute() and args.blowfish.is_file() and os.access(args.blowfish, os.X_OK)
+        ):
+            parser.error("--blowfish requires an absolute path to an executable file")
+        args.blowfish = args.blowfish.resolve()
+        if "backup" in names or "backup" in counts:
+            parser.error("the backup workload requires a Reef SQLite server")
+        if not names:
+            names = BLOWFISH_WORKLOADS
     args.only = ["ingest", *[n for n in WORKLOADS if n in names and n != "ingest"]] if names else None
     args.counts = {k: int(v) for k, v in counts.items()}
     return args
@@ -99,7 +123,9 @@ def run(args, log=print):
     if parent:
         parent.mkdir(parents=True, exist_ok=True)
     workdir = Path(tempfile.mkdtemp(prefix="reef-bench-", dir=parent))
-    config = {k: v for k, v in vars(args).items() if k not in ("out", "keep", "workdir", "only")} | {
+    config = {
+        k: v for k, v in vars(args).items() if k not in ("out", "keep", "workdir", "only", "blowfish")
+    } | {
         "workloads": names,
         "workdir": str(workdir),
     }
@@ -113,7 +139,14 @@ def run(args, log=print):
     corpus = Corpus(args.docs, args.dims, args.seed)
     report["config"]["clusters"] = corpus.clusters
     report["config"]["generate_s"] = round(time.perf_counter() - start, 2)
-    server = Server(workdir)
+    if args.blowfish is None:
+        server = Server(workdir)
+        config["engine"] = "reef"
+    else:
+        server = BlowfishServer(workdir, args.blowfish)
+        config.update(
+            engine="blowfish", blowfish_binary=str(args.blowfish), blowfish_sha256=server.binary_sha256()
+        )
     ctx = SimpleNamespace(
         server=server,
         corpus=corpus,

@@ -2,6 +2,28 @@
 
 Run these commands from `reef/` with Python 3.12, the development requirements and Lean 4.8.0 installed. The `lean-toolchain` file selects that release when using elan. Use an isolated test environment without production keys. The HTTP tests need loopback sockets.
 
+## Expanded Python contract run
+
+At effd372 the following command passed 861 tests, 12 subtests, 10,638 Lean comparisons, 121 SDK fixtures in legacy i8 mode, two sets of seven model cases, four retry cases and TypeScript smoke and retry checks. Starlette issued one AnyIO deprecation warning.
+
+```sh
+export OPENBLAS_NUM_THREADS=1 REEF_WIRE_STEPS=3000 REEF_TEST_STEPS=512
+export REEF_TEST_SEEDS=$(seq -s, 0 31)
+scripts/verify.sh
+```
+
+[AggregateInt.lean](proofs/AggregateInt.lean) adds eight theorems about checked integer results, bounds, nulls, signs and division. The 1,248 comparisons cover six operators with signed and unsigned 64-bit inputs. The nested expression parser, datetime operations, casts and floating-point results rely on executable tests. The [versioned corpus](docs/PYTHON-CONTRACT.md#replay-format-v1) includes all three models. The verification command checks freshly exported bytes against the pinned gzip contents before running SDK fixtures.
+
+## BM25 index checks
+
+Run `python -m pytest -q tests/test_index.py -k bm25`. These tests compare complete rows and scores with the exhaustive path, exercise filtered and composite rankings, and verify migration, rollback, copies, encryption and fallback behavior. The performance regression compares SQLite virtual machine instruction counts for one document patch as the number of unrelated postings grows. See [the HTTP measurements](benchmarks/results/s4-10k-384.md) for reproduction commands and overhead.
+
+## Index checks
+
+Run `python -m pytest -q tests/test_index.py tests/test_oracle.py tests/test_legacy_sdk.py`. The independent oracle compares exhaustive, partitioned and indexed execution. Check ANN recall separately using the [HTTP benchmark](benchmarks/README.md). The training tests stall k-means and check concurrent writes, postcommit failure recovery and upgrade from a database without change counters. The v1 tests replay wire payloads, without installing an old SDK.
+
+The [checkpoint](docs/review-6df9698/README.md) passed 761 tests and 12 subtests at 494fde0. The Python comparison runner explicitly sets `REEF_LEGACY_I8=1` for its older fixtures. Default float32 wire output is covered separately.
+
 ## Reproduce a failure
 
 ```sh
@@ -30,6 +52,10 @@ The test design draws on [TigerBeetle's VOPR](https://github.com/tigerbeetle/tig
 [Reef.lean](proofs/Reef.lean) contains 12 theorems over a partial map of integer document IDs to versions, an ownership relation and partition ranks. They cover batch rejection, rollback, read-after-write, untouched keys, commuting independent writes, monotonic and order-independent conditional updates, survival of shared references, and why a global top-k candidate survives a shard-local cut given the same deterministic total order.
 
 The [comparison runner](scripts/check_refinement.py) compiles and runs the Lean file with warnings treated as errors. It evaluates all four-operation sequences over seven operations from three initial states. These are two ordinary puts, two conditional puts, two erases and a rejected write. For each of the 7,203 traces it runs production writes under a SQLite savepoint and compares acceptance plus both final values with Lean. Changing the alphabet requires updating both implementations.
+
+[Admission.lean](proofs/Admission.lean) adds eight theorems covering the 16-slot invariant, release at any position, immediate restoration, and namespace isolation. The same command checks 2,187 three-operation schedules (nine operations, three initial occupancies) against the production Python gate. It compares each decision and both namespace totals, then checks cleanup. Run `python -m pytest -q tests/test_admission.py` for HTTP routing, barrier-controlled overlap, waiter wakeup and exception cleanup. The Lean model receives a slot weight. HTTP parsing, the operating system scheduler, wall-clock timeouts and fairness are outside its scope.
+
+See the [Python reference review](docs/PYTHON-CONTRACT.md) for what a future implementation must preserve.
 
 The theorems hold in the stated mathematical model. The finite comparison connects the model to the tested Python implementation. It does not prove equivalence for arbitrary traces, real floating-point ranking, the SQLite implementation, the operating system, or any service availability target.
 

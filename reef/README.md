@@ -6,7 +6,7 @@ Reef is a self-hosted search service that accepts turbopuffer HTTP requests. It 
 
 | Choose | How it searches | Where it stores data |
 | --- | --- | --- |
-| **Reef** (this directory) | Exact vector distances, BM25 and hybrid ranking. Most queries load the namespace into memory. | Local SQLite database with WAL |
+| **Reef** (this directory) | IVF approximate vector search, exact kNN, BM25 and hybrid ranking. Scan fallbacks can load the namespace into memory. | Local SQLite database with WAL |
 | **[Indexed deployment](indexed/)** | Standalone [Blowfish](https://github.com/Endgame-Labs/blowfish) with approximate vector and text indexes | Local volume or S3-compatible bucket |
 
 Start with Reef if a namespace and its query working data fit comfortably in RAM. For a large collection, benchmark the indexed deployment on representative data. The engines use different storage formats and both default to port 8787. Choose one at a time. Export and reingest to move between them.
@@ -84,7 +84,7 @@ Use the [write](https://turbopuffer.com/docs/write), [query](https://turbopuffer
 | Route | Local behavior |
 | --- | --- |
 | `POST /v2/namespaces/{name}` | Atomic row and column upserts, patches, deletes, filter writes, conditions including `$ref_new`, affected IDs, schema changes, local copies and branches |
-| `POST /v2/namespaces/{name}/query` | ANN and kNN via exact scans, cosine and squared Euclidean distance, f32/f16/i8, sparse dot product, multi-vector late interaction, BM25, prefixes, fuzzy matching, boosts, RRF, highlighting, ordering, projections, pagination, group aggregations and multi-query |
+| `POST /v2/namespaces/{name}/query` | IVF ANN and exact kNN, cosine and squared Euclidean distance, f32/f16/i8, sparse dot product, multi-vector late interaction, BM25, prefixes, fuzzy matching, boosts, RRF, highlighting, ordering, projections, pagination, group aggregations and multi-query |
 | `GET /v1/namespaces` | Prefix filtering and cursor pagination |
 | `GET /v2/namespaces/{name}/metadata` | Counts, schema, branch parent, index status and timestamps |
 | `PATCH /v1/namespaces/{name}/metadata` | Read-only mode and local pinning |
@@ -94,13 +94,58 @@ Use the [write](https://turbopuffer.com/docs/write), [query](https://turbopuffer
 | `POST /v1/namespaces/{name}/_debug/recall` | Samples nearest neighbors and optionally returns ground truth. Compares search results with an exhaustive scan. Supports asynchronous polling. |
 | `POST /v2/namespaces/{name}/explain_query` | Describes the local scan and query stages |
 | `DELETE /v2/namespaces/{name}` | Removes the named namespace. Existing branches retain their documents. |
+| `DELETE /v1/namespaces/{name}/index` | Admin only. Drops derived indexes for a writable namespace. Documents remain searchable by scan until startup backfill or a manual rebuild. |
 | Legacy v1 | Column and row writes, query, metadata, HEAD, paginated export and deletion |
+
+### Query and write contracts
+
+Each application process allows 16 query slots per unpinned namespace. Exact kNN uses two slots. Other searches use one. Multi-query requests reserve all slots together. A request over budget gets HTTP 400. A request that cannot acquire enough slots within 800 ms gets HTTP 429. Use one process when a single admission budget matters.
+
+`aggregate_by` supports sorted `Distinct`, `CountDistinct` and the older non-null `["Count", "field"]`. Numeric expressions support `Add`, `Sub`, `Mul`, `Div`, `Least`, `Greatest` and `Cast`. Use `DateTrunc` and `DatePart` for UTC grouping. Subtracting timestamps yields milliseconds. Each expression accepts at most 16 nodes. For example, to group by start hour and measure elapsed time, declare both fields as `datetime` and send
+
+```json
+{
+  "group_by": [{"hour": ["DateTrunc", "hour", "started"]}],
+  "aggregate_by": {
+    "users": ["CountDistinct", "user_id"],
+    "duration_ms": ["Avg", ["Sub", "finished", "started"]]
+  }
+}
+```
+
+A packed `upsert_columns.vector` is one base64 string of little-endian float32 coordinates in ID order, with equal dimensions for each ID. This is Reef's interpretation of the SDK union type. Hosted behavior has not been confirmed. Model reranking reports elapsed milliseconds and token usage. The local model counts words. External models use reported usage when present and a byte-based estimate otherwise.
+
+See the [Python reference review](docs/PYTHON-CONTRACT.md) for the evidence and migration criteria.
+
+On GET metadata, `pinning.status` describes local worker capacity. A cold or invalidated generation reports zero ready replicas. Once the snapshot is loaded, utilization is the number of actively executing tasks divided by configured worker capacity. A single database permits at most 256 pinned namespaces.
+
+The default query API permits unfiltered exact kNN. Set `REEF_REQUIRE_KNN_FILTERS=1` to require filters on public kNN queries. The internal exhaustive recall comparison remains available. A positive offset requires the combined limit and offset to be below 10,000. The standalone maximum stays 10,000. BM25 accepts up to 8,192 query characters. Missing datetime values in `Dist` use the Unix epoch, an assumption without a hosted comparison.
+
+### Selective filters
+
+Reef stores a lookup table for filterable string, signed and unsigned integer, UUID and boolean attributes, including array elements. Equality, membership and containment can narrow the rows read for a query. An AND can use a selective subset of its predicates. An OR needs coverage of every alternative. The query engine checks the original filter again and scores all retained candidates. For example, an ANN search within a small tenant can rank every matching vector exactly.
+
+The planner limits candidate sets to 1,024 keys and roughly one quarter of the namespace. Broad or unsupported filters keep the existing search path. Computed attributes and BM25 retain access to corpus statistics. [See the measured comparison](benchmarks/results/s3-10k-384.md). Index format changes require a startup backfill. Take an online backup before the first restart.
+
+### Full-text index
+
+Reef stores term frequencies, document lengths and field totals transactionally for fields with `full_text_search`. Simple BM25 and combinations of BM25 leaves using Sum, Max and nonnegative Product weights can read postings directly. A selective attribute filter can reduce the documents fetched while scores still use term frequencies and average lengths across the whole namespace. Reef applies the complete filter before taking the requested page.
+
+Simple BM25 can stream common terms beyond the posting budget, including broad scalar equality filters. Prefix search, computed attributes such as highlights, per-group limits and unsupported ranking expressions can fall back to a scan. See [the 100k measurements](benchmarks/results/single-instance.md). Pinned namespaces query decoded snapshots. Encrypted namespaces keep document contents out of the index tables. The current text index stores no token positions, so phrase matching still uses the analyzer.
+
+See the [10k query and ingestion measurements](benchmarks/results/s4-10k-384.md) for the read and write tradeoff. Index format 3 adds text tables. The first restart after an upgrade rebuilds older derived indexes from document payloads before serving requests. Back up the database, retain any external keys and allow space for the larger database and its write-ahead log. For a rollback, restore a pre-upgrade backup into a separate volume. Avoid sharing a database between different writer versions.
+
+### Index operation
+
+Unpinned, unencrypted namespaces can use the persistent vector index. Set `REEF_ANN_PROBES=all` for exhaustive probes or use kNN when exact distance ranking is required. `REEF_INDEX=0` selects scans and writes in that mode can remove derived indexes. Startup rebuilds missing or outdated indexes when indexing is enabled. Allow time and disk space for backfill before sending traffic.
+
+Use `python -m reef.index check --db PATH` on an existing database. To regenerate derived data after taking a backup, use `python -m reef.index rebuild --db PATH --namespace NAME`. Use the same key configuration as the service. Document bodies are authoritative. Training runs after commit and can increase the originating request's latency.
 
 ### Operational limits
 
 * SQLite serializes writers. Reads use a committed snapshot, including requests allowing eventual consistency. Multi-query runs against one snapshot. Branches copy document references in linear time and share immutable payloads until writes diverge.
 * Pinning keeps decoded rows in memory after the first query. Each pinned namespace has a pool of 1–8 local read workers sharing that snapshot. Writes invalidate it. These workers share the host's CPU and memory. Run one server process per database.
-* Filters and text tokenization run locally. Unicode segmentation, dictionaries, stemming, glob rules, highlights, numeric precision, limits and validation errors can differ from the hosted service. BM25 recomputes corpus statistics. Use your own workload to check rankings and latency.
+* Filters and text tokenization run locally. Unicode segmentation, dictionaries, stemming, glob rules, highlights, numeric precision, limits and validation errors can differ from the hosted service. BM25 scan fallbacks recompute corpus statistics. Use your own workload to check rankings and latency.
 * Billing fields are local byte estimates. The default encryption metadata describes the API mode only. Cloud KMS, per-tenant identity management, managed model hosting, distributed indexing, cross-region replication and automatic backup scheduling remain outside the local engine. Read-only mode blocks document and schema writes. An administrator with the key can still delete a namespace.
 * Use a local filesystem with SQLite locking support. Size RAM for concurrent scans, decoded JSON, temporary vector matrices and any pinned namespaces. Monitor free space on the volume. The HTTP API is designed for trusted clients.
 
@@ -193,7 +238,7 @@ REEF_DB="$restore_dir/reef.sqlite3" python -m uvicorn reef.api:create_app --fact
 
 See [verification and reproducible tests](VERIFICATION.md) for the TigerBeetle-inspired simulation, crash recovery, HTTP fuzzing, Lean proofs and official SDK comparisons. With Python 3.12 development requirements, Ruff 0.17.7 and Lean 4.8.0 installed, run `scripts/verify.sh` from this directory. The script fetches a pinned external test checkout unless you supply one. See [SDK scripts](scripts/README.md) for Node requirements.
 
-The separate indexed Compose configuration was validated. Its Rust build exceeded the local test machine’s disk capacity. Test that deployment independently before relying on it.
+The separate Blowfish engine passed native smoke checks for authentication, writes, ANN, BM25 and restart persistence. The Docker build previously exceeded local disk capacity. Test that deployment independently before relying on it.
 
 Reef is an independent implementation based on the public API. [Blowfish](https://github.com/Endgame-Labs/blowfish) supplies the indexed alternative and external tests. [pgpuffer](https://github.com/GitbookIO/pgpuffer) is a useful reference for PostgreSQL and pgvector deployments.
 
@@ -203,10 +248,12 @@ The [API overview](https://turbopuffer.com/docs/api-overview), [schema](https://
 
 Base64 vector output defaults to little-endian float32. The external Blowfish comparison sets `REEF_LEGACY_I8=1` for its older signed-byte output convention. The unit suite tests default float32 output.
 
-For scoped access, point `REEF_ACCESS_FILE` at a private JSON file outside the repo and use `docker compose -f compose.yaml -f compose.access.yaml up --build --wait`. Replace the placeholder with a random secret. Keys load at startup. The prefix restricts both source and destination namespaces. Listing requires list or admin access. The existing read key no longer lists namespaces.
+For scoped access, point `REEF_ACCESS_FILE` at a private JSON file outside the repo and use `docker compose -f compose.yaml -f compose.access.yaml up --build --wait`. Replace the placeholder with a random secret. Keys load at startup. The caller needs write access to the destination and read access to the source. A copy can instead supply a separate local source credential as described below. Listing requires list or admin access. The existing read key no longer lists namespaces.
 
 ```json
 [{"key":"REPLACE_WITH_RANDOM_SECRET","prefix":"team-","permissions":["list","read","write"]}]
 ```
+
+For a copy between local scopes, pass `copy_from_namespace` as an object with `source_namespace` and `source_api_key`. The latter must be a locally configured token with read permission on the source. The destination still requires the caller's write permission. Supply secrets only over a trusted connection and keep request bodies out of logs. Reef removes the source key before it stores pending operations. Branches always use the caller's own source access. The optional `source_region` must match an explicitly configured `REEF_REGION`. All copies stay in the same SQLite database.
 
 Asynchronous copy and recall requests accept `Prefer: respond-async`. Poll the Location header for stage progress and results. Completed results expire from the API after an hour and are cleaned up on subsequent submissions. Copies allocate independent payloads in the same database. Keep off-host backups.
