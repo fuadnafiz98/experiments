@@ -1,12 +1,10 @@
 # Reef
 
-[Engineering handoff and next steps](HANDOFF.md)
-
-Reef is a self-hosted search service that accepts turbopuffer HTTP requests. It works with the official Python SDK and stores documents, vectors and metadata on your own machine. No hosted account is needed.
+Reef is a self-hosted search service that accepts turbopuffer HTTP requests. It works with the official Python and TypeScript SDKs and stores documents, vectors and metadata on your own machine. No hosted account is needed.
 
 | Choose | How it searches | Where it stores data |
 | --- | --- | --- |
-| **Reef** (this directory) | IVF approximate vector search, exact kNN, BM25 and hybrid ranking. Scan fallbacks can load the namespace into memory. | Local SQLite database with WAL |
+| **Reef** (this directory) | Exact kNN, ANN with automatic exact scans for smaller columns, BM25 and hybrid ranking. Scan fallbacks can load the namespace into memory. | Local SQLite database with WAL |
 | **[Indexed deployment](indexed/)** | Standalone [Blowfish](https://github.com/Endgame-Labs/blowfish) with approximate vector and text indexes | Local volume or S3-compatible bucket |
 
 Start with Reef if a namespace and its query working data fit comfortably in RAM. For a large collection, benchmark the indexed deployment on representative data. The engines use different storage formats and both default to port 8787. Choose one at a time. Export and reingest to move between them.
@@ -50,21 +48,30 @@ curl --fail-with-body "$url/query" -H "$auth" --json '{
 
 The first result in `results[0].rows` should be **Coral reefs after dark**. A lower vector distance is better. BM25 and reciprocal rank fusion (RRF) put higher scores first.
 
-### Official client
+### Official Python SDK
 
-Use a local key and URL. Unset the hosted region to avoid conflicts with custom endpoints.
+With Reef listening on port 8787 and `REEF_API_KEY` exported, run the SDK example from `reef/`. It creates a temporary namespace, runs vector, text and hybrid searches, then deletes the namespace.
 
 ```sh
-unset TURBOPUFFER_REGION
-export TURBOPUFFER_BASE_URL=http://127.0.0.1:8787
-export TURBOPUFFER_API_KEY="$REEF_API_KEY"
 python3.12 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements-dev.txt
 python examples/search.py
 ```
 
-The [example](examples/search.py) creates and removes a unique demo namespace. It connects to `http://127.0.0.1:8787` with `REEF_API_KEY` and ignores the `TURBOPUFFER_*` variables. Existing SDK code can use the environment above and call `Turbopuffer()`.
+For your own application, pass the local URL and key to the SDK constructor.
+
+```python
+import os
+
+from turbopuffer import Turbopuffer
+
+client = Turbopuffer(
+    api_key=os.environ["REEF_API_KEY"],
+    base_url="http://127.0.0.1:8787",
+)
+namespace = client.namespace("field-notes")
+```
 
 ![Official Python SDK output for vector, text and hybrid search](../docs/screenshots/reef.png)
 
@@ -148,19 +155,35 @@ The image also sets `OPENBLAS_NUM_THREADS=1`; keep it when running directly, bec
 
 ### Backup and restore
 
+The backup command uses SQLite's online backup API and checks the resulting database for integrity. Keep the snapshot and any encryption keys off the host.
+
+For a direct Python install, run the command with the server's `REEF_DB` path. The default is `data/reef.sqlite3`. Use a new destination name. The command stages the copy next to the destination and renames it after verification.
+
 ```sh
 umask 077
 mkdir -p backups
-python -m reef.backup --output "backups/reef-$(date -u +%Y%m%dT%H%M%SZ).sqlite3"
+snapshot="backups/reef-$(date -u +%Y%m%dT%H%M%SZ).sqlite3"
+python -m reef.backup --output "$snapshot"
 ```
 
-`reef.backup` uses SQLite's online backup API while the server runs, checks integrity, and with `--output` writes `PATH.partial` and renames it only on success, so a failed run leaves no plausible-looking file. It reads `REEF_DB`. In Compose, stream it out of the container as shown in [Backup and recovery](#backup-and-recovery). To restore, stop the server, then replace the database and remove its WAL and shared-memory files so they cannot be replayed onto the restored copy:
+For Compose, stream the backup to the host. The container needs space for a staged copy on the database volume. Keep the resulting file only if the command succeeds.
 
 ```sh
-cp backups/reef-YYYYMMDDTHHMMSSZ.sqlite3 "$REEF_DB.restore"
-rm -f "$REEF_DB-wal" "$REEF_DB-shm"
-mv "$REEF_DB.restore" "$REEF_DB"
+umask 077
+mkdir -p backups
+snapshot="backups/reef-$(date -u +%Y%m%dT%H%M%SZ).sqlite3"
+docker compose exec -T search python -m reef.backup > "$snapshot"
 ```
+
+To test recovery, start a separate local process with a copy of the snapshot and query a known namespace. Use the same keyring for encrypted namespaces.
+
+```sh
+restore_dir="$(mktemp -d)"
+cp "$snapshot" "$restore_dir/reef.sqlite3"
+REEF_DB="$restore_dir/reef.sqlite3" python -m uvicorn reef.api:create_app --factory --host 127.0.0.1 --port 8788
+```
+
+For a production restore, stop the server and point it at the verified snapshot in a fresh data directory or volume. Give the service user write access to that directory. Restart and check a known namespace before sending traffic.
 
 ### Disk space and maintenance
 
@@ -256,11 +279,11 @@ Reef stores term frequencies, document lengths and field totals transactionally 
 
 Simple BM25 can stream common terms beyond the posting budget, including broad scalar equality filters. Prefix search, computed attributes such as highlights, per-group limits and unsupported ranking expressions can fall back to a scan. See [the 100k measurements](benchmarks/results/single-instance.md). Pinned namespaces query decoded snapshots. Encrypted namespaces keep document contents out of the index tables. The current text index stores no token positions, so phrase matching still uses the analyzer.
 
-See the [10k query and ingestion measurements](benchmarks/results/s4-10k-384.md) for the read and write tradeoff. Index format 3 added text tables and format 4 (current) drops postings for long filterable values. The first restart after an upgrade rebuilds older derived indexes from document payloads before serving requests. Back up the database, retain any external keys and allow space for the larger database and its write-ahead log. For a rollback, restore a pre-upgrade backup into a separate volume. Avoid sharing a database between different writer versions.
+See the [10k query and ingestion measurements](benchmarks/results/s4-10k-384.md) for the read and write tradeoff. Index format 3 added text tables and format 4 (current) drops postings for long filterable values. Older derived indexes rebuild from document payloads in the background. Queries can use scans while backfill runs. Follow the [upgrade procedure](#upgrades).
 
 ### Index operation
 
-Unpinned, unencrypted namespaces can use the persistent vector index. Set `REEF_ANN_PROBES=all` for exhaustive probes or use kNN when exact distance ranking is required. `REEF_INDEX=0` selects scans and writes in that mode can remove derived indexes. Startup rebuilds missing or outdated indexes when indexing is enabled. Allow time and disk space for backfill before sending traffic.
+Unpinned, unencrypted namespaces can use the persistent vector index. ANN scans exactly by default through 100,000 vectors per column. For larger columns, use kNN when exact ranking is required. `REEF_ANN_PROBES` overrides automatic ANN selection. `REEF_INDEX=0` selects scans and writes in that mode can remove derived indexes. Startup rebuilds missing or outdated indexes when indexing is enabled. Allow time and disk space for backfill before sending traffic.
 
 Use `python -m reef.index check --db PATH` on an existing database. To regenerate derived data after taking a backup, use `python -m reef.index rebuild --db PATH --namespace NAME`. Use the same key configuration as the service. Document bodies are authoritative. Training runs after commit and can increase the originating request's latency. `check` opens the file read-only and never migrates it. `rebuild` holds the write lock for each namespace it rebuilds, so run it in a quiet period.
 
@@ -348,35 +371,17 @@ docker compose -f compose.yaml -f compose.keys.yaml up --build --wait
 
 On the first write, include `"encryption":{"mode":"customer-managed","key_name":"catalog-v1"}` using an existing key name. AES-256-GCM protects document bodies, including vectors. IDs, namespace names, schema, sizes and operational metadata remain visible. Keys are read at startup. Copy into a fresh namespace with a new key name to rotate. Keep the old key for branches and backups. An explicit copy with `"encryption":{"mode":"default"}` writes plaintext. No cloud KMS calls occur.
 
-## Backup and recovery
-
-The backup command uses SQLite's online backup API and checks the snapshot for integrity. Allow enough space for another database copy on the source volume. Keep the resulting file off the host.
-
-```sh
-umask 077
-snapshot="reef-$(date -u +%Y%m%dT%H%M%SZ).sqlite3"
-docker compose exec -T search python -m reef.backup > "$snapshot"
-```
-
-Check the command's exit status before using the file. On a direct Python install use `python -m reef.backup` with the server's `REEF_DB` path, or `python -m reef.backup --output PATH` to write the file atomically without staging a copy beside the database. Interrupted backups leave `.reef-backup-*` staging directories that the next backup removes. To verify recovery without touching the live database, start a separate local process on a copy of the snapshot and query a known namespace.
-
-```sh
-restore_dir="$(mktemp -d)"
-cp "$snapshot" "$restore_dir/reef.sqlite3"
-REEF_DB="$restore_dir/reef.sqlite3" python -m uvicorn reef.api:create_app --factory --host 127.0.0.1 --port 8788
-```
-
 ## Verification and references
 
 See [verification and reproducible tests](VERIFICATION.md) for the TigerBeetle-inspired simulation, crash recovery, HTTP fuzzing, Lean proofs and official SDK comparisons. With Python 3.12 development requirements, Ruff 0.17.7 and Lean 4.8.0 installed, run `scripts/verify.sh` from this directory. The script fetches a pinned external test checkout unless you supply one. See [SDK scripts](scripts/README.md) for Node requirements.
 
-The separate Blowfish engine passed native smoke checks for authentication, writes, ANN, BM25 and restart persistence. The Docker build previously exceeded local disk capacity. Test that deployment independently before relying on it.
-
 Reef is an independent implementation based on the public API. [Blowfish](https://github.com/Endgame-Labs/blowfish) supplies the indexed alternative and external tests. [pgpuffer](https://github.com/GitbookIO/pgpuffer) is a useful reference for PostgreSQL and pgvector deployments.
 
-## Compatibility audit
+## API compatibility and scoped access
 
 The [API overview](https://turbopuffer.com/docs/api-overview), [schema](https://turbopuffer.com/docs/schema), [backups](https://turbopuffer.com/docs/backups) and [recall](https://turbopuffer.com/docs/recall) inform the wire format, independent copies and asynchronous jobs. The [CMU talk](https://turbopuffer.com/blog/video-andy-pavlo-cmu), [Notion talk](https://turbopuffer.com/blog/video-data-council-notion), [native filtering post](https://turbopuffer.com/blog/native-filtering) and [continuous recall post](https://turbopuffer.com/blog/continuous-recall) describe production architecture. Reef uses SQLite snapshots and on-demand recall measurements. It lacks continuous production sampling and object-store indexing. Local CJK dictionaries approximate the hosted analyzers.
+
+See the [compatibility matrix](COMPATIBILITY.md) for verified, partial and missing API behavior.
 
 Base64 vector output defaults to little-endian float32. The external Blowfish comparison sets `REEF_LEGACY_I8=1` for its older signed-byte output convention. The unit suite tests default float32 output.
 
