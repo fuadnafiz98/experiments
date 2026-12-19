@@ -4,6 +4,10 @@
 
 Keep the service in Python. Use [the current compatibility audit](COMPATIBILITY.md) and [the replay corpus](docs/PYTHON-CONTRACT.md) for future changes. Defer performance work, the Rust migration and distributed replication. The highest-value remaining evidence is a comparison against authorized hosted responses for CJK analysis, null datetime scoring, vector column packing, metadata and query validation. Keep the local single-instance behavior explicit where cloud services are unavailable.
 
+## Status (2026-12-19)
+
+The tree at 16b0e2a is described in [HANDOFF.md](HANDOFF.md), including the remaining work in priority order. Open review findings with their status are in [docs/REVIEW-2.md](docs/REVIEW-2.md). The step table and measurements below are a history of how the engine got here; current figures are in [benchmarks/results/single-instance.md](benchmarks/results/single-instance.md).
+
 ## Resume safely
 
 Start from `reef-self-hosted` and compare it with `reef-checkpoint-6df9698` before resuming. Use `git log --oneline --left-right origin/reef-self-hosted...origin/reef-checkpoint-6df9698` after fetching. The older claude/reef-wip branch predates reviewed fixes. Keep the current files when inspecting historical reports.
@@ -23,7 +27,7 @@ Cause: every query, and every patch/delete/conditional write, scans and JSON-dec
 | --- | --- | --- |
 | A1 | `benchmarks/` HTTP harness + 10k x 384 baseline | done |
 | A2 | `tests/oracle/` independent oracle + differential tests | done |
-| S1a | Point-lookup writes; embeddings outside the write lock; nulls-first asc order; reversed Product | done (delete/patch by id 912 ms -> 2-3 ms at 10k x 384) |
+| S1a | Point-lookup writes; embeddings outside the write lock; nulls-first asc order; reversed Product | done (delete/patch by id p50 1,039 / 1,018 ms in baseline-10k-384.json -> 4.31 / 4.12 ms in s2-10k-384.json, over HTTP at 10k x 384) |
 | S1b | `Source` abstraction through query/models/api | done |
 | S2 | Persistent vector index (`reef/index.py`, `IndexedSource`) | done. 10k x 384 over HTTP, p50: ANN 1,225 -> 25 ms, kNN 1,162 -> 35 ms, restart first query 1,518 -> 36 ms. Costs and gaps below |
 | S0 | Review findings | The initial ten fixes were followed by fixes for filtering long strings, undeclared null fields, pin preservation and v1 wire handling. See [original findings](docs/REVIEW-FINDINGS.md) and [index review](docs/INDEX-REVIEW.md) for the historical reports. |
@@ -41,11 +45,11 @@ The training lock and initial migration changes are in 494fde0. The v1 tests use
 - Indexed ingest about 26% slower in-process (3,370 -> 2,484 docs/s); point upsert p50 3.9 -> 6.1 ms; ingest peak
   RSS 120 -> 198 MB.
 - Filtered ANN is the weak spot until S3: 1%-selective filter p50 193 ms with recall@10 0.86; top-100 with that
-  filter about 1.1 s (budget fallback to the scan). 10%-selective: 54 ms, recall@10 0.96, recall@100 0.87.
+  filter about 1.1 s (budget fallback to the scan). 5%-selective (category; s2 JSON selectivity 0.050): 54 ms, recall@10 0.96, recall@100 0.87.
 - `min_probes` is 32, not the planned 8: the compat `ann_recall` fixture failed at 8.
-- BM25, order-by and aggregate queries still scan; unpinned indexed namespaces no longer use the snapshot cache.
-- `IndexedSource.select` falls back to the full scan on any exception, so an index bug degrades to slow, not wrong;
-  the flip side is that such a bug is silent. Tests assert `examined < docs` to catch that.
+- At S2, BM25, order-by and aggregate queries still scanned (S3 and S4 later added attribute and BM25 postings; see README for the shapes that still scan); unpinned indexed namespaces no longer use the snapshot cache.
+- `IndexedSource.select` falls back to the full scan only on `ann.Fallback` (and `text_index.select` on its own
+  fallback or a `ValueError`); any other error, including a SQLite error, propagates. A fallback is silent. Tests assert `examined < docs` to catch that.
 - Untested paths: signature-change rebuild inside a write, `filter_budget` fallback, predicate raising mid-walk.
 - A namespace first created by `POST /schema` or while `REEF_INDEX=0` is indexed only at the next process start
   (`index.backfill`), which rebuilds each such namespace in one write transaction and delays startup.
@@ -63,7 +67,7 @@ without keys and crashed on an unknown namespace; recall ignored pins.
 
 Open (all confirmed; details in `.agent/INDEX-REVIEW.md` on `claude/reef-wip`):
 
-- k-means training runs inside the write transaction: the write that crosses a 4x growth threshold held the global
+- (Since fixed in 494fde0: training runs after commit, outside the lock.) k-means training runs inside the write transaction: the write that crosses a 4x growth threshold held the global
   write lock for 4.3 s at 64k x 384, and larger namespaces could exceed the 15 s busy timeout (503 for other
   writers). The first training now also drains generation 0 in that same transaction. Fix: train outside the lock.
 - Indexed sharded namespaces lose the one-shard-at-a-time memory bound on exact kNN and on any fallback.
@@ -73,7 +77,7 @@ Open (all confirmed; details in `.agent/INDEX-REVIEW.md` on `claude/reef-wip`):
   and 400 on the exhaustive path.
 - Indexed queries keep the read transaction open across query-time embedding/rerank provider calls.
 - `$dist` can differ in the last bits for euclidean vectors wider than 8,192 dims.
-- `python -m reef.index --db <typo>` creates an empty database.
+- `python -m reef.index --db <typo>` creates an empty database. (Since fixed: a missing path is a usage error and `check` opens the file read-only, 851e6fd.)
 
 ## Design decisions
 
@@ -125,4 +129,4 @@ No object storage, replication or multi-node. Tokenizer parity: turbopuffer publ
 
 The initial text index at `da3217d` incurred a namespace scan on each document replacement. The fix at `1da22d1` selects the two existing key indexes directly. The [comparison](benchmarks/results/s4-10k-384.md) includes the original scan implementation, the first postings implementation and the fix. The [verification guide](VERIFICATION.md) covers correctness and the SQLite instruction-count regression.
 
-[Single-instance results](benchmarks/results/single-instance.md) cover 10k and 100k, native Blowfish, writer contention and the common-term BM25 fixes. Prioritize category-filtered ANN recall@100, exact vector memory and sharded fallbacks, external provider snapshot duration, and upgrade backfill. Repeat on persistent storage with application queries before sizing a deployment. Distributed replication is outside the current scope.
+[Single-instance results](benchmarks/results/single-instance.md) cover 10k and 100k, native Blowfish, writer contention and the common-term BM25 fixes. Prioritize as listed in [HANDOFF.md](HANDOFF.md#remaining-work-in-priority-order): exact vector memory, startup and maintenance work off the request path, ANN recall on non-clustered data (including category-filtered recall@100), write-side budgets and text-index fallbacks. Repeat on persistent storage with application queries before sizing a deployment. Distributed replication is outside the current scope.

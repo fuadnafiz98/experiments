@@ -27,21 +27,27 @@ The new [aggregation tests](tests/test_aggregate_expr.py) additionally cover sor
 * `python -m scripts.compat <blowfish checkout>` (Blowfish `937ca88`, Python SDK harness): **121/121 fixtures passed, plus models 7/7 (run twice) and sdk-retry 4/4**. **The 121-fixture suite runs with `REEF_LEGACY_I8=1`.** In that mode, base64 vector output for `i8` columns uses the older raw signed-byte convention. In the default mode Reef returns little-endian f32 base64 for every vector type, as §3 requires. The unit tests cover the default mode, and the 121 fixtures do not. Do not describe the result as "121 default-mode matches".
 * Probes: `TestClient(create_app(tmp_db, key))` one-off scripts that were not kept in the repository. Quoted probe output appears in the "Known differences" column as `probe: <status> <message>`.
 
+### Update and audit (2026-12-19, tree at 16b0e2a)
+
+* Rows changed by 851e6fd and 16b0e2a were rewritten (health check, recall, body limits, grants, query admission and 429s, query timeout 503, ANN accuracy, BM25 statistics, signed `Max`, integer `Sum`, multi-query kNN, reranking tokens, legacy export and HEAD, query-time embeddings). Status counts are unchanged.
+* `python -m pytest -q`: 895 passed, 12 subtests passed. The 121-fixture SDK suite was not re-run.
+* Audit: 25 `verified` rows (every tenth verified row across areas 1-17, plus `explain_query`) were checked by opening the cited test or fixture and probing with `TestClient(create_app(tmp_db, key))`. All 25 held, so none was downgraded. Two citations are weak: the `k1`, `b` row cites a whole test file, and the fixed-vector-columns test covers only a namespace created without vectors (a probe covered adding a second vector column: `400 Vector attributes must be configured at namespace creation`).
+
 ### Historical findings from 24d8221
 
 Use the tables below for updated results. The list records the original discrepancies.
 
 1. **`Dist` over a `datetime` attribute fails when any candidate lacks the value.** `["Decay", ["Dist", ["Attribute","when"], "2026-01-01T06:00:00Z"], {"midpoint":"6h"}]` returns `400 expected finite number` if any row has no `when`. It works once the query adds `["when","NotEq",null]` as a filter. A numeric `Dist` treats a missing value as distance 0, which gives that row the highest `Decay` score (§5.2).
-2. **`["Attribute", x]` on a signed type is accepted without a wrapper.** The reference rejects it unless it is wrapped in `Max` or `Saturate`. Reef accepts it and returns rows with negative scores, for example `$dist: -2.0` (§5.2).
+2. **`["Attribute", x]` on a signed type is accepted without a wrapper.** The reference rejects it unless it is wrapped in `Max` or `Saturate`. Reef accepts it and returns rows with negative scores, for example `$dist: -2.0` (§5.2). *Since fixed:* a signed `Attribute` now needs `Max` or `Saturate` protection; since 16b0e2a every child of `Max` is protected without a literal and `Max` is clamped at 0 (row in area 9).
 3. **No cross-org or cross-region copy.** A `copy_from_namespace` that includes `source_api_key` or `source_region` returns `400 Only local namespaces can be copied` (§4.1, §4.3).
 4. **CMEK is a local keyring.** `encryption` accepts only `{"mode","key_name"}` with a key from `REEF_KEYS_FILE`. `encryption_context` is rejected, and no KMS is called (§4.1).
 5. **Several query limits are not enforced.** Reef accepts more than 8 order-by keys, ordering by an array attribute, `kNN` without `filters`, full-text queries longer than 8,192 characters, `max_staleness_seconds: 0`, and `group_by` without `limit`. Each is an error or outside the documented range in the reference. A client that relies on these errors to validate its requests will not get them (§5.1, §5.2, §12).
-6. **No per-namespace concurrency limit (16 queries, then 429) and no 409 "index building" state.** Forty concurrent aggregate queries all returned 200. Indexes are exact scans, so a query never waits for an index (§1, §12).
+6. **No per-namespace concurrency limit (16 queries, then 429) and no 409 "index building" state.** Forty concurrent aggregate queries all returned 200. Indexes are exact scans, so a query never waits for an index (§1, §12). *Since fixed:* a per-namespace 16-slot gate and, since 851e6fd, a process-wide query cap return 429 (row in area 3). There is still no 409 state.
 7. **Eventual consistency reads the same committed snapshot as strong consistency.** The option is accepted but changes nothing (§5.1).
 8. **Backpressure is a configurable bytes-per-second window (`REEF_WRITE_BYTES_PER_SECOND`), not the 2 GB unindexed-data threshold.** It is off by default (§1, §4.1).
 9. **The deprecated `["Count", "attr"]` aggregate is rejected** with `400 Invalid aggregate expression` (§5.3, §13).
 10. **`GET /v1/.../metadata` returns the stale doc field names** (`approx_num_rows`, `approx_size_bytes`, `"encryption": {"sse": false}`). `/v2` returns the spec names. The metadata `pinning` object has no `status` sub-object (§7.1).
-11. **The model rerank response omits `reranking_tokens` and `reranking_ms`** (§5.6).
+11. **The model rerank response omits `reranking_tokens` and `reranking_ms`** (§5.6). *Since fixed:* both fields are reported; since 16b0e2a local token counts follow §5.6 (query counted once per candidate) (row in area 13).
 12. **Hosted model names (`voyage/...`, `cohere/...`) are unknown** unless an operator configures a provider endpoint. Only `local/hash-v1`, `local/lexical-v1` and the models configured through `REEF_EMBED_*` and `REEF_RERANK_*` exist (§13).
 
 ### How to regenerate or extend this matrix
@@ -69,10 +75,10 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 | `GET /v1/namespaces/{ns}/schema` | §7.3 | api.py:get_schema, schema.py:public_schema | f:schema, f:m7_schema | verified | |
 | `POST /v1/namespaces/{ns}/schema` | §7.3 | api.py:update_schema | t:test_api.py::test_pin_and_schema_changes | verified | |
 | `GET /v1/namespaces/{ns}/hint_cache_warm` returns 202 `ACCEPTED` | §10 | api.py:warm | f:hint_cache_warm | verified | Reads every payload row once to warm the OS page cache. |
-| `POST /v1/namespaces/{ns}/_debug/recall` | §11 | api.py:evaluate_recall, recall.py:evaluate | f:debug_recall; t:test_contract.py::test_async_recall_and_polling | verified | |
+| `POST /v1/namespaces/{ns}/_debug/recall` (and legacy `GET` with `num`/`top_k` query parameters) | §11 | api.py:evaluate_recall, evaluate_recall_legacy, recall.py:validate/evaluate | f:debug_recall; t:test_contract.py::test_async_recall_and_polling; t:test_request_limits.py::test_legacy_sdk_recall_uses_get_with_query_parameters; t:test_request_limits.py::test_recall_rejects_unknown_and_oversized_requests_before_storing | verified | Since 851e6fd: the GET form used by SDK 0.1.x exists (not re-run against a real 0.1.x client); unknown body keys, `top_k` over 10,000, `num * top_k` over `REEF_RECALL_MAX_ROWS` (10,000) and results over `REEF_RECALL_MAX_RESULT_BYTES` (4 MiB) return 400; at most `REEF_MAX_PENDING_RECALLS` (4) asynchronous recalls per namespace, then 429. Ground truth still decodes the whole namespace. |
 | `POST /v2/namespaces/{ns}/async` (startCopyFrom) returns 202, `token` and `Location` | §0, §1 | api.py:start_copy, operations.py:enqueue/run | f:async_copy, f:async_copy_failure | verified | |
 | `GET /v1/namespaces/{ns}/operations/{token}` poll | §0, §1 | api.py:poll, operations.py:unpack | f:async_copy; t:test_operation_fixes.py::test_poll_expires_old_results | verified | |
-| `GET /healthz` (Reef-only) | n/a | api.py:health | t:test_api.py::test_auth_compression_and_validation | verified | Not part of the turbopuffer API. |
+| `GET /healthz` (Reef-only) | n/a | api.py:health, HealthProbe | t:test_api.py::test_auth_compression_and_validation; t:test_request_limits.py::test_healthz_answers_when_request_thread_pool_is_exhausted, t:test_request_limits.py::test_healthz_reports_write_lock_and_caches | verified | Not part of the turbopuffer API. Since 851e6fd it runs off the request thread pool, caches its result for 1 s, returns 503 when a read fails and reports write-lock availability in the `x-reef-writable: true|false` header (status stays 200 when only writes are blocked). |
 | Unknown route returns a JSON error | §1 | FastAPI default | f:raw_unknown_route | verified | Body is FastAPI's `{"detail":"Not Found"}`, not `{"status":"error",...}`. The fixture compares only the status. |
 
 ## 2. SDK wire quirks (§0.1)
@@ -86,7 +92,7 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 | `Prefer: respond-async` on an ordinary write is answered synchronously | §0.1.3 | api.py:write | f:async_prefer_write | verified | |
 | Dense vectors as base64 little-endian f32 on write | §0.1.4, §3 | schema.py:_vector_values/_decode | f:m7_i8 (base64 write); every SDK fixture write (the SDK base64-encodes float vectors) | verified | |
 | `upsert_columns.vector` as one concatenated base64 string | §3 (spec `Columns.vector`) | writes.py:_documents | t:test_local_extensions.py | verified | Packed little-endian float32 is a local interpretation of the SDK type. Hosted behavior unconfirmed. |
-| Gzip request bodies (`Content-Encoding: gzip`) | §0.1.5, §1 | api.py:parse_body | f:raw_gzip; t:test_api.py::test_auth_compression_and_validation | verified | Decompressed size capped at 512 MB for writes and 64 MiB otherwise. |
+| Gzip request bodies (`Content-Encoding: gzip`) | §0.1.5, §1 | api.py:parse_body, body_limits | f:raw_gzip; t:test_api.py::test_auth_compression_and_validation; t:test_request_limits.py::test_query_route_rejects_amplified_gzip_bodies_before_parsing | verified | Decompressed size capped at 512 MB for writes (`REEF_MAX_WRITE_BODY_BYTES`). Since 851e6fd other routes allow 4 MiB (`REEF_MAX_QUERY_BODY_BYTES`) and 100,000 JSON arrays and objects (`REEF_MAX_QUERY_JSON_CONTAINERS`), checked before parsing. |
 | Gzip responses (`Accept-Encoding: gzip`) | §0.1.5, §1 | api.py:create_app (GZipMiddleware, minimum 1024 bytes) | t:test_compat_coverage.py::test_large_query_response_is_gzip_compressed_when_accepted | verified | probe: a 200-row query returned `content-encoding: gzip`. |
 | Retry headers on 429 (`retry-after-ms`, `Retry-After`, `x-should-retry`) | §0.1.6 | api.py:backpressure | sdk-retry 4/4 (compat/src/compat/sdk_retry.py) | verified | |
 | SDK telemetry and `X-Stainless-*` headers ignored | §0.1.7 | not read | every SDK fixture | verified | |
@@ -96,7 +102,7 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 | Feature | Reference section | Implemented in | Evidence | Status | Known differences |
 | --- | --- | --- | --- | --- | --- |
 | Bearer authentication; 401 on a bad key | §1 | api.py:authorize, access.py:authenticate | t:test_api.py::test_auth_compression_and_validation | verified | Keys are static service keys (`REEF_API_KEY`, `REEF_READ_KEY`, `REEF_ACCESS_FILE`). There is no `tpuf_` format and no per-org storage. |
-| Key roles admin / read / write / list; listing needs list or admin | §1, §8 | access.py:Grant.authorize | t:test_contract.py::test_grants; t:test_api.py::test_reader_key_cannot_mutate_including_reserved_names | verified | Grants can also be scoped to a namespace name prefix, which is a Reef extension. |
+| Key roles admin / read / write / list; listing needs list or admin | §1, §8 | access.py:Grant.authorize, Grant.check_reads_in_write | t:test_contract.py::test_grants; t:test_api.py::test_reader_key_cannot_mutate_including_reserved_names; t:test_review2_semantics.py::test_write_only_grant_cannot_inspect_documents_through_writes | verified | Grants can also be scoped to a namespace name prefix, which is a Reef extension. Since 16b0e2a a grant without `read` gets 403 for write conditions, filter writes (`delete_by_filter`, `patch_by_filter`) and `return_affected_ids`; the reference defines no write-only semantics, so this is Reef's rule. `rows_affected` still reveals whether given ids exist. |
 | Error body `{"status":"error","error":...}` | §1 | api.py:error | t:test_contract.py::test_error_shape_and_performance | verified | Error message text differs from the hosted service. Fixtures compare only status and category. |
 | 400 for invalid requests | §1 | api.py:invalid | f:error_dimensions, f:error_mixed_ids, f:error_limit | verified | |
 | 404 for a missing namespace | §1 | store.py:Missing, api.py:invalid | f:error_missing | verified | |
@@ -105,8 +111,8 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 | Invalid JSON returns 400 | §1 | api.py:parse_body | f:raw_invalid_json | verified | |
 | 409 while an index is building | §1, §3 | none | none | missing | Reef has no asynchronous index build. probe: enabling `regex` on an existing attribute followed by a `Regex` query returned 200 immediately. |
 | 429 write backpressure | §1, §4.1, §12 | store.py:Store.window, Backpressure | sdk-retry 4/4; t:test_models.py::test_deterministic_write_window | partial | Triggered by a per-namespace bytes-per-second window (`REEF_WRITE_BYTES_PER_SECOND`, off by default), not by 2 GB of unindexed data. |
-| 429 when the namespace query budget is exhausted | [limits](https://turbopuffer.com/docs/limits.md) | admission.py:QueryGate | t:test_admission.py | verified | Per app, unpinned capacity 16. kNN costs two slots. Combined requests over budget return 400. |
-| 503 when storage is unavailable; 502 when a model provider fails | not in reference | api.py:unavailable, unavailable_model | t:test_write_path.py::test_http_embedding_errors | verified | |
+| 429 when the query budget is exhausted | [limits](https://turbopuffer.com/docs/limits.md) | admission.py:QueryGate, QueryLimit, slots; store.py:Store.admit_query | t:test_admission.py; t:test_request_limits.py::test_global_query_cap_across_namespaces_keeps_writes_and_health, t:test_request_limits.py::test_pinned_namespace_burst_is_bounded_and_gets_429, t:test_request_limits.py::test_legacy_full_namespace_reads_share_the_global_query_cap; t:test_review2_semantics.py::test_multi_query_with_nine_to_sixteen_knn_subqueries_is_admitted | verified | Per namespace: 16 slots, kNN costs two, a multi-query is charged at most 16 (since 16b0e2a, so 9 to 16 kNN subqueries are admitted); aggregates cost one slot, not the reference's four. Per process (since 851e6fd): at most `REEF_MAX_CONCURRENT_QUERIES` (8) executing and `REEF_MAX_QUEUED_QUERIES` (16) waiting; when the queue is full the 429 is immediate, otherwise a query waits up to 0.8 s. Pinned namespaces skip the per-namespace gate but not the process cap. Legacy `GET`/`HEAD` namespace reads and `hint_cache_warm` are admitted with weight 1. The 429 carries no retry headers. |
+| 503 when storage is unavailable or a query exceeds its time limit; 502 when a model provider fails | not in reference | api.py:unavailable, unavailable_model, QueryTimeout handler; deadline.py | t:test_write_path.py::test_http_embedding_errors; t:test_review2_semantics.py::test_query_timeout_returns_503, t:test_review2_semantics.py::test_query_deadline_stops_a_slow_filter_scan | verified | Since 16b0e2a queries run under `REEF_QUERY_TIMEOUT_SECONDS` (default 30, 0 disables) and return 503 `{"status":"error",...}` when it passes. The check is cooperative (every 16 rows or calls); one numpy or SQLite call is not interrupted. Writes have no deadline. Storage errors are logged with route and namespace since 851e6fd. |
 | Async operation document (`status`, `start_time`, `finish_time`, exactly one of `success`/`error`) | §1 | operations.py | f:async_copy, f:async_copy_failure (harness checks the shape) | verified | |
 | Async results retained 1 hour, then 404 | §1, §12 | api.py:poll, operations.py:cleanup | t:test_operation_fixes.py::test_poll_expires_old_results | verified | |
 | `Prefer: respond-async` for recall | §1, §11 | api.py:evaluate_recall, operations.py:schedule_recall | t:test_contract.py::test_async_recall_and_polling | verified | |
@@ -182,7 +188,7 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 | `delete_by_filter_allow_partial`, `rows_remaining`, limit of 5M | §4.1, §12 | writes.py:FILTER_LIMITS | t:test_writes.py::test_partial_filter_writes | verified | |
 | `patch_by_filter` | §4.1 | writes.py | f:write_patch_by_filter | verified | |
 | `patch_by_filter_allow_partial`, limit of 50k | §4.1, §12 | writes.py:FILTER_LIMITS | t:test_writes.py::test_partial_filter_writes | verified | |
-| `return_affected_ids` | §4.1, §4.2 | writes.py | t:test_writes.py::test_conditional_writes | verified | |
+| `return_affected_ids` | §4.1, §4.2 | writes.py | t:test_writes.py::test_conditional_writes; t:test_review2_semantics.py::test_write_only_grant_cannot_inspect_documents_through_writes | verified | Requires `read` as well as `write` on a scoped grant (16b0e2a). |
 | `distance_metric` (`cosine_distance`, `euclidean_squared`), required for vectors | §4.1 | store.py:Store.merged_schema | f:ann; t:test_ranking.py::test_exact_metrics_and_zero_distance | verified | |
 | `schema` on any write | §4.1 | store.py:Store.write | f:type_scalars | verified | |
 | `create_namespace` true / false | §4.1 | store.py:Store.write | t:test_storage_edges.py::test_copy_preserves_empty_destination_layout_unless_overridden | verified | probe: `true` without an `id` type returns 400; `false` on a missing namespace returns 404. |
@@ -236,22 +242,22 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 | `vector_encoding` `float` / `base64` | §5.1 | query.py:_wire_value | f:base64; t:test_query.py::test_grouped_vector_encoding | verified | Under `REEF_LEGACY_I8=1`, i8 output is raw signed bytes. |
 | `consistency.level: strong` | §5.1 | query.py:query | f:strong | verified | |
 | `consistency.level: eventual` with `max_staleness_seconds` | §5.1, §12 | query.py:query | t:test_query_validation.py | partial | Validates 1 through 3600. The local committed snapshot is shared with strong reads. |
-| Unknown query fields rejected | not specified | query.py:_single | t:test_query.py::test_invalid_queries | verified | probe: `400 Unsupported query option 'bogus'`. |
+| Unknown query fields rejected | not specified | query.py:_single, _check_ranked_attributes | t:test_query.py::test_invalid_queries; t:test_review2_semantics.py::test_ranking_by_an_unknown_attribute_is_rejected | verified | probe: `400 Unsupported query option 'bogus'`. Since 16b0e2a ranking by an attribute or vector column that is not in the schema (`["nope","asc"]`, `["nope","ANN",v]`, `VectorDist`) also returns 400 instead of 200 with unsorted or empty rows. |
 | Export by `["id","asc"]` and an `id Gt` cursor | §5.7 | query.py | f:export_page, f:export_full | verified | |
 
 ## 9. `rank_by` forms (§5.2)
 
 | Feature | Reference section | Implemented in | Evidence | Status | Known differences |
 | --- | --- | --- | --- | --- | --- |
-| `[attr, "ANN", vector]` | §5.2 | ranking.py:_dense | f:ann, f:ann_recall | verified | Exact scan, so recall is 1.0 by construction. |
+| `[attr, "ANN", vector]` | §5.2 | ranking.py:_dense, ann.py:select | f:ann, f:ann_recall | verified | Approximate on unpinned, unencrypted namespaces: IVF probing of max(32, 8% of the clusters) per generation. Recall is data dependent: 1.00 at 10k on the clustered benchmark corpus, 0.45 recall@10 on independent Gaussian 384-d vectors ([results](benchmarks/results/single-instance.md)). `REEF_ANN_PROBES=<n>` or `all`, or `kNN`, gives more or exact recall. Pinned and encrypted namespaces scan exactly. |
 | `[attr, "ANN", [[...],...]]` (multi-vector) | §5.2 | ranking.py:_late_interaction | f:m7_multivector | verified | |
-| `[attr, "ANN", ["Embed", text, {model}]]` | §5.2 | models.py:_resolve | models_embed_write_and_query | verified | |
+| `[attr, "ANN", ["Embed", text, {model}]]` | §5.2 | models.py:_resolve | models_embed_write_and_query; t:test_review2_semantics.py::test_invalid_query_makes_no_provider_call, t:test_review2_semantics.py::test_provider_embeddings_are_capped_and_batched | verified | Since 16b0e2a the query is validated before any provider call, and an external model gets at most 16 distinct texts per query in one batched call (more returns 400). |
 | `[attr, "kNN", vector]` | §5.2 | ranking.py:_dense | f:knn | verified | |
 | `kNN` requires `filters` | §5.2 | api.py:payload | t:test_query_validation.py | partial | Set REEF_REQUIRE_KNN_FILTERS=1 for strict public requests. The default allows unfiltered exact searches. |
 | `kNN` with Multi and Embed forms | §5.2 | ranking.py, models.py | t:test_search_properties.py::test_random_late_interaction_matches_minimum_per_query_token | verified | probe: `["text","kNN",["Embed","coral"]]` returns 200. |
 | Query vector must match the column dimension | §5.2 | ranking.py:_dense | f:error_dimensions | verified | |
 | `[attr, "SparseKNN", {...}]` (and inside `Sum`/`Max`/`Saturate`) | §5.2 | ranking.py:_score | f:m7_sparse | verified | |
-| `[attr, "BM25", "text"]` | §5.2 | ranking.py:_bm25 | f:bm25_single, f:bm25_multi; t:test_search_properties.py::test_random_bm25_matches_reference_with_statistics_before_filtering | verified | Corpus statistics are recomputed per query over the whole namespace. |
+| `[attr, "BM25", "text"]` | §5.2 | ranking.py:_bm25, text_index.py:select | f:bm25_single, f:bm25_multi; t:test_search_properties.py::test_random_bm25_matches_reference_with_statistics_before_filtering | verified | Corpus statistics cover the whole namespace (filters do not change them). With the text index they come from persisted postings and statistics; shapes the index cannot serve (see README) fall back to a scan that recomputes them. |
 | `[attr, "BM25", ["tok", ...]]` (`pre_tokenized_array`) | §5.2 | ranking.py:_bm25 | t:test_ranking.py::test_pre_tokenized_and_ascii_folding | verified | |
 | BM25 `last_as_prefix` (prefix match scores 1.0) | §5.2, §14 | ranking.py:_bm25 | f:bm25_prefix; t:test_ranking.py::test_bm25_prefix_and_corpus | verified | |
 | `Sum` | §5.2 | ranking.py:_score | f:score_sum | verified | |
@@ -259,7 +265,7 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 | `Product` (weight first or second; non-negative) | §5.2 | ranking.py:_score | f:score_product; t:test_oracle.py::test_product_accepts_weight_after_expression | verified | probe: a negative weight returns 400. |
 | Filter used as a score (1 or 0) | §5.2 | ranking.py:_score | f:score_sum, f:score_max | verified | |
 | `["Attribute", x]` | §5.2 | ranking.py:_score | f:score_attribute (wrapped in `Max`) | verified | |
-| Signed `Attribute` must be wrapped in `Max`/`Saturate` | §5.2 | ranking.py:_score | t:test_query_validation.py | verified | Signed attributes need non-negative protection or distance scoring. |
+| Signed `Attribute` must be wrapped in `Max`/`Saturate` | §5.2 | ranking.py:_score | t:test_query_validation.py; t:test_review2_semantics.py::test_max_protects_signed_attribute_without_a_literal | verified | Since 16b0e2a every child of `Max` is protected without needing a literal, and `Max` is clamped at 0 so scores stay non-negative (hosted behaviour for an all-negative `Max` unconfirmed). |
 | `Saturate` | §5.2 | ranking.py:_score | f:score_saturate; t:test_ranking.py::test_composite_boost | verified | |
 | `Decay` | §5.2 | ranking.py:_score | f:score_decay | verified | |
 | `Dist` on a numeric attribute | §5.2 | ranking.py:_distance | f:score_dist | verified | probe: a missing numeric value is treated as distance 0, so `Decay` gives it the highest score (1.0). The reference does not specify this case. |
@@ -303,7 +309,7 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 | Feature | Reference section | Implemented in | Evidence | Status | Known differences |
 | --- | --- | --- | --- | --- | --- |
 | `["Count"]` | §5.3 | query.py:_aggregates | f:aggregate_count | verified | |
-| `["Sum", attr]` | §5.3 | query.py:_aggregates | f:aggregate_sum | verified | |
+| `["Sum", attr]` | §5.3 | query.py:_aggregates | f:aggregate_sum; t:test_review2_semantics.py::test_integer_sum_is_range_checked | verified | Since 16b0e2a an integer `Sum` outside the 64-bit range of its type returns 400. |
 | `["Min", attr]`, `["Max", attr]` (any scalar except bytes) | §5.3 | query.py:_aggregates | f:aggregate_min, f:aggregate_max | verified | probe: `Min` on a string returned `"lazy dog"`. |
 | Deprecated `["Count", attr]` | §5.3, §13 | query.py:_aggregates | t:test_aggregate_expr.py | verified | Counts non-null values. |
 | `group_by` attribute list | §5.3 | query.py:_group_aggregates | f:aggregate_group | verified | |
@@ -321,7 +327,7 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 
 | Feature | Reference section | Implemented in | Evidence | Status | Known differences |
 | --- | --- | --- | --- | --- | --- |
-| Up to 16 subqueries on one snapshot | §5.5 | query.py:query, readers.py | f:multi_query; t:test_query.py::test_invalid_queries | verified | probe: 17 returns 400. |
+| Up to 16 subqueries on one snapshot | §5.5 | query.py:query, readers.py | f:multi_query; t:test_query.py::test_invalid_queries; t:test_review2_semantics.py::test_multi_query_with_nine_to_sixteen_knn_subqueries_is_admitted | verified | probe: 17 returns 400. Since 16b0e2a, 9 to 16 kNN subqueries are accepted (previously 400 from admission). |
 | `["RRF"]` with defaults | §5.5 | query.py:_fuse | f:multi_rrf | verified | |
 | `["RRF", {"rank_constant", "weights"}]` | §5.5 | query.py:_fuse | t:test_oracle.py::test_oracle_aggregates_and_fusion_match_recorded_turbopuffer | verified | |
 | RRF requires 2 or more ranked subqueries | §5.5 | query.py:_fuse | t:test_query.py::test_multi_query_and_fusion_shapes | verified | probe: one subquery returns `400 RRF requires at least two ranked subqueries`. |
@@ -338,7 +344,7 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 | Required `performance` fields (`cache_hit_ratio`, `cache_temperature`, `server_total_ms`, `query_execution_ms`, `exhaustive_search_count`, `approx_namespace_size`) | §5.6 | api.py:search | t:test_contract.py::test_error_shape_and_performance; the harness checks their types on every query | verified | Values are local: `cache_temperature` is only `hot` (pinned snapshot hit) or `cold`. |
 | `performance.last_included_write_at` | §5.6 | api.py:search | harness type check | verified | |
 | `performance.embedding_tokens` / `embedding_ms` on queries | §5.6 | models.py | models_embed_write_and_query | verified | |
-| `performance.reranking_tokens` / `reranking_ms` | §5.6 | models.py:_scores | t:test_local_extensions.py | verified | Provider usage, local word counts or a byte-based estimate. |
+| `performance.reranking_tokens` / `reranking_ms` | §5.6 | models.py:_scores | t:test_local_extensions.py; t:test_review2_semantics.py::test_local_reranking_tokens_count_the_query_per_candidate | verified | Provider usage, local word counts or a byte-based estimate. Local counts follow §5.6 since 16b0e2a (query once per candidate plus candidate text; 0 without candidates). |
 | `billing.billable_logical_bytes_queried` / `returned` | §5.6 | api.py:search | harness type check | verified | Local byte estimates. |
 
 ## 14. Namespace metadata, listing and recall details (§7, §8, §11)
@@ -369,7 +375,7 @@ Limits already listed in earlier tables (top_k, multi-query count, compute attri
 | Dense dims max 10,752 | §12 | schema.py | t:test_schema_properties.py::test_typed_rows_roundtrip_through_json_and_metadata | verified | |
 | Sparse dims max 4,096 per vector | §12 | schema.py | t:test_schema_properties.py::test_malformed_schema_raises_value_error_without_changing_original | verified | |
 | Max 256 auto-embedded rows per write | §12 | models.py:auto_embed | models_embed_write_limit | verified | Configurable through `REEF_EMBED_MAX_BATCH_SIZE`. |
-| Write request max 512 MB; other requests 64 MiB | §4, §12 | api.py:payload | t:test_limits.py::test_body_parsed_off_event_loop | verified | The 64 MiB cap on non-write requests is Reef's own; the reference does not give one. |
+| Write request max 512 MB; other requests 4 MiB | §4, §12 | api.py:payload, body_limits | t:test_limits.py::test_body_parsed_off_event_loop; t:test_request_limits.py::test_query_route_rejects_amplified_gzip_bodies_before_parsing | verified | The cap on non-write requests (4 MiB decoded and 100,000 JSON containers since 851e6fd; 64 MiB before) is Reef's own; the reference does not give one. |
 | Attribute value max 8 MiB; filterable value max 4 KiB | §12 | schema.py:_scalar | t:test_schema_limits.py::test_filterable_arrays_apply_element_and_total_byte_limits | verified | |
 | Document max 64 MiB | §12 | schema.py:validate_row | t:test_schema_limits.py::test_document_limit_does_not_commit_inferred_attributes | verified | |
 | Attribute name max 128 bytes, no leading `$` | §3, §12 | schema.py:_attribute_name | t:test_schema_properties.py::test_malformed_schema_raises_value_error_without_changing_original | verified | |
@@ -399,8 +405,8 @@ Limits already listed in earlier tables (top_k, multi-query count, compute attri
 | v1 `delete_by_filter` | §13 | legacy.py | f:legacy_delete_filter | verified | |
 | v1 `copy_from_namespace` | §13 | legacy.py | f:legacy_copy | verified | |
 | `POST /v1/namespaces/{ns}/query` (nested `attributes`, `dist`) | §13 | legacy.py:search | f:legacy_query | verified | |
-| `GET /v1/namespaces/{ns}` export with a cursor | §13 | legacy.py:export | f:legacy_export | verified | |
-| `HEAD /v1/namespaces/{ns}` metadata headers | §13 | legacy.py:head | f:legacy_head | verified | |
+| `GET /v1/namespaces/{ns}` export with a cursor | §13 | legacy.py:export | f:legacy_export; t:test_request_limits.py::test_legacy_full_namespace_reads_share_the_global_query_cap | verified | Admitted under the query cap since 851e6fd. Each page still loads and sorts the whole namespace. |
+| `HEAD /v1/namespaces/{ns}` metadata headers | §13 | legacy.py:head | f:legacy_head; t:test_request_limits.py::test_legacy_full_namespace_reads_share_the_global_query_cap | verified | Admitted under the query cap and no longer decodes the namespace (851e6fd). |
 | `DELETE /v1/namespaces/{ns}` | §13 | api.py:delete | t:test_compat_coverage.py::test_legacy_delete_returns_lowercase_status_and_removes_namespace | verified | v1 returns lowercase ok. |
 | `DELETE /v1/namespaces/{ns}/index` | §13 | api.py:delete_index | t:test_local_extensions.py | verified | Drops derived indexes only. Scan fallback until manual rebuild or startup backfill. |
 

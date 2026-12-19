@@ -64,7 +64,7 @@ python -m pip install -r requirements-dev.txt
 python examples/search.py
 ```
 
-The [example](examples/search.py) creates and removes a unique demo namespace. Existing SDK code can use the environment above and call `Turbopuffer()`.
+The [example](examples/search.py) creates and removes a unique demo namespace. It connects to `http://127.0.0.1:8787` with `REEF_API_KEY` and ignores the `TURBOPUFFER_*` variables. Existing SDK code can use the environment above and call `Turbopuffer()`.
 
 ![Official Python SDK output for vector, text and hybrid search](../docs/screenshots/reef.png)
 
@@ -77,9 +77,118 @@ python -m pip install -r requirements.txt
 python -m uvicorn reef.api:create_app --factory --host 127.0.0.1 --port 8787
 ```
 
+## Running Reef in production (single instance)
+
+Reef is one Python process serving one SQLite database on one host. Everything below applies to that shape. Measurements come from [benchmarks/results/single-instance.md](benchmarks/results/single-instance.md) (384-dimension vectors, 30-60 words of text per document, one seed, synthetic data); repeat them with your own data before you size a machine.
+
+### Sizing
+
+| Resource | Measured | Guidance |
+| --- | --- | --- |
+| Disk | 148 MB for 10,000 documents, 1.5 GB for 100,000, including the WAL | About 15 KB per document at 384 dimensions with short text. Keep free space for one more full copy (backups stage or write a copy) and for the index rebuild after an upgrade. |
+| Memory | About 70 MB idle; peak 200 MB at 10k; 310 MB after ingest at 100k and 870 MB with sequential exact kNN | Each exact kNN query (and ANN before the first training) loads the whole vector column, about 6.5 KB per 384-d row (650 MB at 100k), and up to `REEF_MAX_CONCURRENT_QUERIES` queries run at once. Budget base + that many scans, plus decoded rows of pinned namespaces. |
+| CPU | Queries execute mostly on one core | Sequential throughput is the whole-server ceiling: at 100k about 6 ANN, 3 BM25 and under 2 hybrid queries per second; at 10k about 30, 24 and 10. More clients raise latency, not throughput. Two cores leave room for SQLite, the health probe and the OS. |
+| Ingest | About 1,000 documents/s inside the request (batches of 1,000) | Index maintenance runs inside the write that triggers it, so some writes take much longer than the median. |
+
+ANN is approximate. Recall was 1.00 on a clustered corpus and 0.45 (10k) and 0.31 (100k) recall@10 on independent Gaussian vectors with the default probes. Raise `REEF_ANN_PROBES`, use `kNN`, and measure with the SDK's `recall()` on your own data.
+
+### Settings
+
+Every `REEF_*` variable the server and tools read. "Startup" means a malformed value stops startup; "per request" means it is read when used, so a malformed value makes those requests fail; "silent" means a malformed value falls back to the default.
+
+| Variable | Default | Meaning | Checked |
+| --- | --- | --- | --- |
+| `REEF_API_KEY` | required | Admin bearer token, at least 16 characters | startup |
+| `REEF_ALLOW_WEAK_KEY` | unset | `1` accepts a shorter `REEF_API_KEY` (local experiments only) | |
+| `REEF_READ_KEY` | unset | Optional read-only bearer token for all namespaces | |
+| `REEF_ACCESS_FILE` | unset | JSON file of scoped grants (key, prefix, permissions) | startup |
+| `REEF_DB` | `data/reef.sqlite3` (`/data/reef.sqlite3` in the image) | Database path; also used by `reef.backup` and `reef.index` | |
+| `REEF_KEYS_FILE` | unset | JSON keyring of base64 AES-256 keys for encrypted namespaces | startup |
+| `REEF_REGION` | unset | Region name that `copy_from_namespace.source_region` must match | |
+| `REEF_INDEX` | `1` | `0` disables the derived vector, attribute and text indexes (scans only) | |
+| `REEF_ANN_PROBES` | max(32, 8% of clusters) | IVF clusters probed per generation: an integer or `all` | silent |
+| `REEF_INDEX_DRAIN_PAUSE_MS` | `20` | Longest pause between index migration chunks so other writers get the lock; `0` disables | startup |
+| `REEF_ATTRIBUTE_POSTING_MAX_BYTES` | `256` | Longest encoded filterable value that gets a filter posting; changing it rebuilds indexes at startup | startup |
+| `REEF_WAL_CHECKPOINT_BYTES` | `67108864` | WAL size that triggers a truncating checkpoint after a write; `0` disables | startup |
+| `REEF_WRITE_BYTES_PER_SECOND` | `0` (off) | Per-namespace write volume per one-second window before HTTP 429 | startup |
+| `REEF_MAX_CONCURRENT_QUERIES` | `8` | Queries executing at once across all namespaces | startup |
+| `REEF_MAX_QUEUED_QUERIES` | `16` | Queries waiting for an executing slot; more get HTTP 429 at once | startup |
+| `REEF_QUERY_TIMEOUT_SECONDS` | `30` | Cooperative per-query time limit, then HTTP 503; `0` disables | startup |
+| `REEF_MAX_WRITE_BODY_BYTES` | `512000000` | Decoded body limit for namespace writes | per request |
+| `REEF_MAX_QUERY_BODY_BYTES` | `4194304` | Decoded body limit for every other route | per request |
+| `REEF_MAX_QUERY_JSON_CONTAINERS` | `100000` | JSON arrays and objects allowed in a non-write body, counted before parsing | per request |
+| `REEF_RECALL_MAX_ROWS` | `10000` | Largest `num * top_k` for `/_debug/recall` | per request |
+| `REEF_RECALL_MAX_RESULT_BYTES` | `4194304` | Largest encoded recall result | per request |
+| `REEF_MAX_PENDING_RECALLS` | `4` | Queued asynchronous recalls per namespace before HTTP 429 | per request |
+| `REEF_REQUIRE_KNN_FILTERS` | unset | `1` rejects kNN queries without filters, as the reference does | |
+| `REEF_LEGACY_I8` | unset | `1` returns i8 vectors as raw signed bytes in base64 (old convention) | |
+| `REEF_EMBED_URL` | unset | OpenAI-compatible embedding endpoint | |
+| `REEF_EMBED_MODEL` | unset | Model name served at `REEF_EMBED_URL` | |
+| `REEF_EMBED_DIMS` | `512` | Output dimensions of `REEF_EMBED_MODEL` | per request |
+| `REEF_EMBED_MODELS` | `{}` | JSON object of additional named models at the same endpoint | per request |
+| `REEF_EMBED_TOKEN` | unset | Bearer token for the embedding endpoint | |
+| `REEF_EMBED_MAX_BATCH_SIZE` | `256` | Automatic embeddings per attribute per write | per request |
+| `REEF_EMBED_MAX_INPUTS` | `2048` | Provider inputs per HTTP request (at most 2,048) | per request |
+| `REEF_EMBED_CONCURRENCY` | `10` | Concurrent provider requests per embedding batch | per request |
+| `REEF_RERANK_URL` | unset | Cohere-style reranking endpoint | |
+| `REEF_RERANK_MODEL` | unset | Model name served at `REEF_RERANK_URL` | |
+| `REEF_RERANK_TOKEN` | unset | Bearer token for the reranking endpoint | |
+
+The image also sets `OPENBLAS_NUM_THREADS=1`; keep it when running directly, because the server already runs queries in parallel threads.
+
+### Upgrades
+
+1. Take a backup (below) and keep it off the host, together with any `REEF_KEYS_FILE` keyring.
+2. Stop the server, install the new version and start it again. Only one process may open the database (see below), so never run old and new side by side on one file.
+3. The first start after an index format change rebuilds the derived indexes of every unencrypted namespace before the port opens. The current format is 4 (since 851e6fd: values over `REEF_ATTRIBUTE_POSTING_MAX_BYTES` lose their postings), so an upgrade from an older build rebuilds once. The rebuild is silent, holds the write lock per namespace, and needs extra disk for the larger database and WAL. Its duration at your size was not measured; allow minutes per 100,000 documents and raise any orchestrator health-check start period accordingly.
+4. Afterwards run `python -m reef.index check --db "$REEF_DB"`. It opens the file read-only and can run beside the server.
+5. To roll back, stop the server and restore the pre-upgrade backup into a fresh directory. Do not point an older build at a database the newer build has written.
+
+### Backup and restore
+
+```sh
+umask 077
+mkdir -p backups
+python -m reef.backup --output "backups/reef-$(date -u +%Y%m%dT%H%M%SZ).sqlite3"
+```
+
+`reef.backup` uses SQLite's online backup API while the server runs, checks integrity, and with `--output` writes `PATH.partial` and renames it only on success, so a failed run leaves no plausible-looking file. It reads `REEF_DB`. In Compose, stream it out of the container as shown in [Backup and recovery](#backup-and-recovery). To restore, stop the server, then replace the database and remove its WAL and shared-memory files so they cannot be replayed onto the restored copy:
+
+```sh
+cp backups/reef-YYYYMMDDTHHMMSSZ.sqlite3 "$REEF_DB.restore"
+rm -f "$REEF_DB-wal" "$REEF_DB-shm"
+mv "$REEF_DB.restore" "$REEF_DB"
+```
+
+Deleting data does not shrink the database file; there is no vacuum or compaction command. A full disk makes writes return 503 (logged as storage errors) until space is freed.
+
+### Health check
+
+`GET /healthz` (also `GET /`) needs no key. It runs on the event loop with its own probe thread, so a saturated request pool does not delay it, and caches the probe result for one second.
+
+* `200 {"status":"ok"}` with header `x-reef-writable: true`: a read succeeded and the write lock was free within 0.2 s.
+* `200 {"status":"ok"}` with `x-reef-writable: false`: reads work, but a write transaction holds the lock (a long write, a schema reindex, an index rebuild) or the database cannot be written. The status stays 200 so a long write does not restart the container; alert on the header if you need write availability.
+* `503 {"status":"error",...}`: the database cannot be read.
+
+### One process per database
+
+The server takes an exclusive advisory lock on `<database>.lock` before touching the schema; a second server process on the same file (including `uvicorn --workers 2`) fails at startup with "Another Reef process is using ...". The lock needs a local filesystem with `flock` support; it may not work on NFS. `reef.backup` and `reef.index check` do not take the lock and may run beside the server. `reef.index rebuild` also does not, but it holds the write lock per namespace, so run it in a quiet period.
+
+### Limits
+
+* Queries: 16 slots per unpinned namespace (kNN costs two, a multi-query at most 16), at most 8 executing and 16 waiting in the process (`REEF_MAX_CONCURRENT_QUERIES`, `REEF_MAX_QUEUED_QUERIES`), then HTTP 429; a waiting query gives up after 0.8 s. Each query has a cooperative 30 s limit (`REEF_QUERY_TIMEOUT_SECONDS`) and then gets HTTP 503; a single numpy or SQLite call is not interrupted, and a client disconnect does not cancel a query. Writes have no time limit.
+* Bodies: 512 MB decoded for writes, 4 MiB decoded and 100,000 JSON arrays and objects for everything else.
+* `top_k`/`limit` at most 10,000, at most 16 subqueries, BM25 queries at most 8,192 characters; recall `num * top_k` at most 10,000.
+* Startup work (index rebuild, resuming pending copies and recalls) runs before the port opens.
+* Compose: `compose.yaml` sets `mem_limit: 4g`, `cpus: 2.0` and `pids_limit: 512`, and the image runs uvicorn with `--limit-concurrency 64` (more open connections get an immediate 503). Raise the memory limit for namespaces of more than about 100,000 384-dimension vectors or for concurrent exact kNN (see Sizing).
+
+### Not provided
+
+TLS (terminate it at a reverse proxy), replication or failover, multi-node or multi-process serving, automatic backup scheduling, a metrics endpoint, access logs with timestamps and durations (uvicorn's access log only), request rate limiting by client, and disk space reclamation. Storage is plaintext unless you use encrypted namespaces or an encrypted disk. The database file is created with the process umask (0644 by default); set `umask 077` or restrict the data directory.
+
 ## API coverage
 
-Use the [write](https://turbopuffer.com/docs/write), [query](https://turbopuffer.com/docs/query) and [filter](https://turbopuffer.com/docs/filtering) references for request syntax. All routes except `GET /healthz` require a bearer token. Write requests accept up to 512 MB. Other JSON and gzip requests are limited to 64 MiB before and after decompression.
+Use the [write](https://turbopuffer.com/docs/write), [query](https://turbopuffer.com/docs/query) and [filter](https://turbopuffer.com/docs/filtering) references for request syntax. All routes except `GET /healthz` require a bearer token. Write requests accept up to 512 MB after decompression. Other JSON and gzip requests are limited to 4 MiB after decompression and 100,000 JSON arrays and objects (see [Settings](#settings)).
 
 | Route | Local behavior |
 | --- | --- |
@@ -91,7 +200,7 @@ Use the [write](https://turbopuffer.com/docs/write), [query](https://turbopuffer
 | `GET` and `POST /v1/namespaces/{name}/schema` | Read and update schema, including scalar attribute drops |
 | `POST /v2/namespaces/{name}/async` | Durable background copy with polling for one hour after completion. |
 | `GET /v1/namespaces/{name}/hint_cache_warm` | Reads namespace pages into the OS page cache |
-| `POST /v1/namespaces/{name}/_debug/recall` | Samples nearest neighbors and optionally returns ground truth. Compares search results with an exhaustive scan. Supports asynchronous polling. |
+| `POST /v1/namespaces/{name}/_debug/recall` (and `GET` with `num`, `top_k` for SDK 0.1.x) | Samples nearest neighbors and optionally returns ground truth. Compares search results with an exhaustive scan that decodes the whole namespace. Supports asynchronous polling. |
 | `POST /v2/namespaces/{name}/explain_query` | Describes the local scan and query stages |
 | `DELETE /v2/namespaces/{name}` | Removes the named namespace. Existing branches retain their documents. |
 | `DELETE /v1/namespaces/{name}/index` | Admin only. Drops derived indexes for a writable namespace. Documents remain searchable by scan until startup backfill or a manual rebuild. |
@@ -99,7 +208,7 @@ Use the [write](https://turbopuffer.com/docs/write), [query](https://turbopuffer
 
 ### Query and write contracts
 
-Each application process allows 16 query slots per unpinned namespace. Exact kNN uses two slots. Other searches use one. Multi-query requests reserve all slots together, capped at the namespace's 16, so a multi-query of 9 to 16 kNN subqueries waits for the whole budget. A request that cannot acquire enough slots within 800 ms gets HTTP 429. Use one process when a single admission budget matters.
+Each application process allows 16 query slots per unpinned namespace. Exact kNN uses two slots. Other searches use one. Multi-query requests reserve all slots together, capped at the namespace's 16, so a multi-query of 9 to 16 kNN subqueries waits for the whole budget. A request that cannot acquire enough slots within 800 ms gets HTTP 429. A process-wide cap (`REEF_MAX_CONCURRENT_QUERIES`, `REEF_MAX_QUEUED_QUERIES`) applies on top; see [Limits](#limits).
 
 `aggregate_by` supports sorted `Distinct`, `CountDistinct` and the older non-null `["Count", "field"]`. Numeric expressions support `Add`, `Sub`, `Mul`, `Div`, `Least`, `Greatest` and `Cast`. Use `DateTrunc` and `DatePart` for UTC grouping. Subtracting timestamps yields milliseconds. Each expression accepts at most 16 nodes. For example, to group by start hour and measure elapsed time, declare both fields as `datetime` and send
 
@@ -133,7 +242,7 @@ Reef stores term frequencies, document lengths and field totals transactionally 
 
 Simple BM25 can stream common terms beyond the posting budget, including broad scalar equality filters. Prefix search, computed attributes such as highlights, per-group limits and unsupported ranking expressions can fall back to a scan. See [the 100k measurements](benchmarks/results/single-instance.md). Pinned namespaces query decoded snapshots. Encrypted namespaces keep document contents out of the index tables. The current text index stores no token positions, so phrase matching still uses the analyzer.
 
-See the [10k query and ingestion measurements](benchmarks/results/s4-10k-384.md) for the read and write tradeoff. Index format 3 adds text tables. The first restart after an upgrade rebuilds older derived indexes from document payloads before serving requests. Back up the database, retain any external keys and allow space for the larger database and its write-ahead log. For a rollback, restore a pre-upgrade backup into a separate volume. Avoid sharing a database between different writer versions.
+See the [10k query and ingestion measurements](benchmarks/results/s4-10k-384.md) for the read and write tradeoff. Index format 3 added text tables and format 4 (current) drops postings for long filterable values. The first restart after an upgrade rebuilds older derived indexes from document payloads before serving requests. Back up the database, retain any external keys and allow space for the larger database and its write-ahead log. For a rollback, restore a pre-upgrade backup into a separate volume. Avoid sharing a database between different writer versions.
 
 ### Index operation
 

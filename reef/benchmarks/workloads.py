@@ -8,7 +8,7 @@ from collections import Counter
 
 import numpy as np
 
-from .generate import SCHEMA, ground_truth
+from .generate import SCHEMA, bm25_truth, ground_truth, rrf
 from .harness import dumps, summarize, timed
 
 NAMESPACE = "bench"
@@ -20,12 +20,34 @@ def _ids(result):
     return [row["id"] for row in result["rows"]]
 
 
-def _recall(results, truth):
-    scores = [
+def _recall_scores(results, truth):
+    return [
         len(set(got) & set(want)) / len(want) if want else float(not got)
         for got, want in zip(results, truth)
     ]
+
+
+def _recall(results, truth):
+    scores = _recall_scores(results, truth)
     return round(float(np.mean(scores)), 4) if scores else None
+
+
+def _recall_detail(name, results, truth):
+    """Mean, minimum and fraction of queries below 0.9 for one recall measurement."""
+    scores = _recall_scores(results, truth)
+    if not scores:
+        return {name: None}
+    return {
+        name: round(float(np.mean(scores)), 4),
+        f"{name}_min": round(float(np.min(scores)), 4),
+        f"{name}_below_0_9": round(float(np.mean(np.array(scores) < 0.9)), 4),
+    }
+
+
+def _exact_fraction(results, truth):
+    """Fraction of queries whose returned ids equal the expected ids in order."""
+    pairs = list(zip(results, truth))
+    return round(sum(got == want for got, want in pairs) / len(pairs), 4) if pairs else None
 
 
 def _finish(ctx, metrics):
@@ -93,13 +115,15 @@ def _vector(ctx, name, mode, kind=None, stream=0):
 
     latencies, wall, results = timed(ctx.server, QUERY, bodies(10, n))
     truth = ground_truth(ctx.corpus.vectors, vectors, 10, masks)
-    metrics = summarize(latencies, wall) | {"recall_at_10": _recall(map(_ids, results), truth)}
+    metrics = summarize(latencies, wall) | _recall_detail(
+        "recall_at_10", [_ids(r) for r in results], truth
+    )
     if kind:
         metrics["selectivity"] = round(float(np.mean([m.mean() for m in masks])), 5)
-    m = max(1, n // 5)
-    latencies, wall, results = timed(ctx.server, QUERY, bodies(100, m))
-    truth = ground_truth(ctx.corpus.vectors, vectors[:m], 100, masks[:m])
-    metrics["recall_at_100"] = _recall(map(_ids, results), truth)
+    # recall@100 uses every query of the workload (earlier versions used only a fifth of them).
+    latencies, wall, results = timed(ctx.server, QUERY, bodies(100, n))
+    truth = ground_truth(ctx.corpus.vectors, vectors, 100, masks)
+    metrics |= _recall_detail("recall_at_100", [_ids(r) for r in results], truth)
     metrics["top100"] = summarize(latencies, wall)
     return _finish(ctx, metrics)
 
@@ -136,7 +160,18 @@ def _text(ctx, name, kind=None, stream=0):
         bodies.append(dumps(body))
     latencies, wall, results = timed(ctx.server, QUERY, bodies)
     hits = [len(r["rows"]) for r in results]
-    return _finish(ctx, summarize(latencies, wall) | {"mean_hits": round(float(np.mean(hits)), 2)})
+    got = [_ids(r) for r in results]
+    masks = [ctx.corpus.mask(f) for f in filters] if kind else None
+    truth = bm25_truth(ctx.corpus, texts, 10, ctx.batch, masks)
+    return _finish(
+        ctx,
+        summarize(latencies, wall)
+        | {
+            "mean_hits": round(float(np.mean(hits)), 2),
+            "exact_fraction": _exact_fraction(got, truth),
+            "id_recall_at_10": _recall(got, truth),
+        },
+    )
 
 
 def bm25(ctx):
@@ -166,7 +201,24 @@ def hybrid(ctx):
     ]
     latencies, wall, results = timed(ctx.server, QUERY, bodies)
     hits = [len(r["results"][0]["rows"]) for r in results]
-    return _finish(ctx, summarize(latencies, wall) | {"mean_hits": round(float(np.mean(hits)), 2)})
+    # Expected: RRF of the exact vector top-10 and the exact BM25 top-10. A mismatch can come from
+    # approximate ANN in the vector leg as well as from fusion, so read it with the ANN recall.
+    expected = [
+        rrf(pair, 10)
+        for pair in zip(
+            ground_truth(ctx.corpus.vectors, vectors, 10), bm25_truth(ctx.corpus, texts, 10, ctx.batch)
+        )
+    ]
+    got = [[row["id"] for row in r["results"][0]["rows"]] for r in results]
+    return _finish(
+        ctx,
+        summarize(latencies, wall)
+        | {
+            "mean_hits": round(float(np.mean(hits)), 2),
+            "exact_vs_exact_legs_fraction": _exact_fraction(got, expected),
+            "id_recall_vs_exact_legs": _recall(got, expected),
+        },
+    )
 
 
 def order_by(ctx):

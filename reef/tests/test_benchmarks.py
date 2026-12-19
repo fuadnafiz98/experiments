@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from benchmarks import harness, report, run, workloads
-from benchmarks.generate import Corpus, ground_truth
+from benchmarks.generate import Corpus, bm25_truth, ground_truth, rrf
 
 
 def test_harness_smoke(tmp_path):
@@ -20,12 +20,18 @@ def test_harness_smoke(tmp_path):
     results = result["results"]
     assert set(results) == {"startup", *run.WORKLOADS}
     assert results["ingest"]["docs"] == 300 and results["ingest"]["db_bytes"] > 0
-    assert results["knn"]["recall_at_10"] == 1.0
+    assert results["knn"]["recall_at_10"] == results["knn"]["recall_at_100"] == 1.0
+    assert results["knn"]["recall_at_100_min"] == 1.0 and results["knn"]["recall_at_100_below_0_9"] == 0
+    assert result["config"]["corpus"] == "clustered" and result["config"]["clusters"] > 0
+    for name in ("bm25", "bm25_filter"):
+        assert results[name]["exact_fraction"] == results[name]["id_recall_at_10"] == 1.0
+    assert results["hybrid"]["id_recall_vs_exact_legs"] is not None
     for name in ("ann", "knn", "ann_filter_cat", "ann_filter_tenant", "ann_filter_score"):
         assert results[name]["queries"] == 3
         assert {"p50_ms", "p95_ms", "p99_ms", "mean_ms", "qps", "cold_ms", "recall_at_100"} <= results[
             name
         ].keys()
+        assert results[name]["top100"]["queries"] == 3  # recall@100 uses every query
         assert results[name]["server_peak_rss_mb"] > 0
     assert results["order_by"]["exact_fraction"] == results["aggregate"]["exact_fraction"] == 1.0
     assert results["concurrency"]["reader"]["queries"] > 0 and not results["concurrency"]["errors"]
@@ -40,6 +46,54 @@ def test_harness_smoke(tmp_path):
     assert ground_truth(a.vectors, queries, 5, [a.mask(["cat", "Eq", 1])] * 4)[0][0] in set(
         a.mask(["cat", "Eq", 1]).nonzero()[0].tolist()
     )
+
+
+def test_gaussian_corpus_is_seeded_unclustered_and_shares_attributes():
+    clustered, a, b = (
+        Corpus(400, 8, seed=2),
+        Corpus(400, 8, 2, "gaussian"),
+        Corpus(400, 8, 2, "gaussian"),
+    )
+    assert (a.vectors == b.vectors).all() and a.rows(0, 50) == b.rows(0, 50)
+    assert (a.query_vectors(6) == b.query_vectors(6)).all()
+    assert a.clusters is None and clustered.clusters == 20
+    assert not (a.vectors == clustered.vectors).all()
+    # Text and filter attributes do not depend on the vector distribution.
+    assert (a.cat == clustered.cat).all() and a.text(0, 20) == clustered.text(0, 20)
+    # Independent standard normal draws: mean near 0, variance near 1, no shared centres.
+    assert abs(float(a.vectors.mean())) < 0.1 and abs(float(a.vectors.var()) - 1) < 0.1
+    with pytest.raises(ValueError):
+        Corpus(10, 2, kind="uniform")
+    assert run.parse(["--corpus", "gaussian"]).corpus == "gaussian"
+    assert run.parse(["--server-env", "REEF_ANN_PROBES=all"]).server_env == {"REEF_ANN_PROBES": "all"}
+    for bad in ("REEF_DB=x", "PATH=/", "REEF_ANN_PROBES"):
+        with pytest.raises(SystemExit):
+            run.parse(["--server-env", bad])
+    with pytest.raises(SystemExit):
+        run.parse(["--corpus", "uniform"])
+
+
+def test_bm25_oracle_matches_reef_scan_ranking():
+    from reef.query import query
+
+    corpus = Corpus(300, 4, seed=5)
+    batch = 100
+    rows = [row for rows in corpus.batches(batch) for row in rows]
+    texts = corpus.text_queries(6, 1) + [" ".join(corpus.rows(7, 8)[0]["text"].split()[:2])]
+    schema = {"text": {"type": "string", "full_text_search": True}}
+    mask = corpus.mask(["cat", "Eq", 3])
+    found = 0
+    for masks in (None, [mask] * len(texts)):
+        expected = bm25_truth(corpus, texts, 10, batch, masks)
+        for text, want in zip(texts, expected):
+            body = {"rank_by": ["text", "BM25", text], "top_k": 10}
+            if masks:
+                body["filters"] = ["cat", "Eq", 3]
+            got = [row["id"] for row in query(rows, body, schema, None)["rows"]]
+            assert got == want
+            found += bool(got)
+    assert found >= 4
+    assert rrf([[1, 2, 3], [3, 4]], 3) == [3, 1, 2]
 
 
 def test_blowfish_adapter_uses_private_local_storage_and_stable_restart(tmp_path, monkeypatch):
@@ -131,5 +185,6 @@ def test_hybrid_uses_explicit_outer_limit(monkeypatch):
         return [0.1], 0.1, [{"results": [{"rows": [{"id": 1}]}]}]
 
     monkeypatch.setattr(workloads, "timed", timed)
-    ctx = SimpleNamespace(server=server, corpus=Corpus(5, 2), count=lambda _: 1)
-    assert workloads.hybrid(ctx)["mean_hits"] == 1
+    ctx = SimpleNamespace(server=server, corpus=Corpus(5, 2), count=lambda _: 1, batch=1000)
+    metrics = workloads.hybrid(ctx)
+    assert metrics["mean_hits"] == 1 and metrics["id_recall_vs_exact_legs"] is not None

@@ -1,3 +1,5 @@
+> **Historical (2026-12-18).** Superseded by [HANDOFF.md](HANDOFF.md) and [docs/REVIEW-2.md](docs/REVIEW-2.md); figures and open items below describe the tree before 851e6fd and are not maintained.
+
 # Reef session handoff (2026-12-18)
 
 For the next agent. Repository `fuadnafiz98/experiments`, branch `reef-self-hosted`, directory `reef/`.
