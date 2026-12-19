@@ -9,7 +9,7 @@ python -m benchmarks.run --docs 10000 --dims 384 --queries 50 --seed 0 --workdir
 python -m benchmarks.report before.json after.json --out comparison.md
 ```
 
-Useful options: `--only ann,bm25` (ingest always runs first), `--counts knn=10,hybrid=10` (per-workload query counts), `--threads 4 --duration 10 --writer-batch 10` (concurrency), `--batch 1000` (ingest), `--keep` (keep the per-run directory under `--workdir`; otherwise it is deleted). With two result files the report adds a B/A ratio column.
+Useful options: `--corpus gaussian` (non-clustered vectors; default `clustered`), `--server-env REEF_ANN_PROBES=all` (repeatable; Reef settings for the spawned server, which otherwise gets no `REEF_*` variables from the caller), `--only ann,bm25` (ingest always runs first), `--counts knn=10,hybrid=10` (per-workload query counts), `--threads 4 --duration 10 --writer-batch 10` (concurrency), `--batch 1000` (ingest), `--keep` (keep the per-run directory under `--workdir`; otherwise it is deleted). With two result files the report adds a B/A ratio column.
 
 ## Native Blowfish comparison
 
@@ -39,17 +39,17 @@ The baseline in `results/` used `--docs 10000 --dims 384 --queries 30 --counts a
 
 ## Corpus
 
-`generate.py` is deterministic for a given `--seed`, `--docs` and `--dims`. Vectors are float32 draws from a mixture of about sqrt(N) Gaussian clusters. Each document has `text` (30-60 words from a Zipf-distributed 20k-word synthetic vocabulary, full-text indexed), `cat` (int, 20 uniform values), `tenant` (string, about N/100 values, so about 100 docs each), `score` (uniform float) and `ts` (datetime). Query vectors are half perturbed corpus points and half fresh mixture draws; BM25 queries are 2-3 Zipf-sampled words.
+`generate.py` is deterministic for a given `--seed`, `--docs`, `--dims` and `--corpus`. With `--corpus clustered` (the default and the corpus of every result before the r2 files) vectors are float32 draws from a mixture of about sqrt(N) well separated Gaussian clusters; every true neighbour lies in the query's cluster, so IVF recall is close to 1.0 by construction. With `--corpus gaussian` every vector is an independent standard-normal draw, which is the hard case for IVF. Text and attribute columns are identical for both. Each document has `text` (30-60 words from a Zipf-distributed 20k-word synthetic vocabulary, full-text indexed), `cat` (int, 20 uniform values), `tenant` (string, about N/100 values, so about 100 docs each), `score` (uniform float) and `ts` (datetime). Query vectors are half perturbed corpus points and half fresh draws from the same distribution; BM25 queries are 2-3 Zipf-sampled words.
 
 ## Workloads and metrics
 
 | Workload | What it sends |
 | --- | --- |
 | `ingest` | `upsert_rows` batches of 1000 with `cosine_distance` |
-| `ann`, `knn` | `rank_by ["vector","ANN"/"kNN",v]`, `top_k` 10 (and 100 on a fifth of the queries) |
+| `ann`, `knn` | `rank_by ["vector","ANN"/"kNN",v]`, `top_k` 10, then again with `top_k` 100; recall@10 and recall@100 over every query against exact float64 numpy neighbours (mean, min, fraction below 0.9) |
 | `ann_filter_cat/tenant/score` | ANN with `["cat","Eq",v]` (~5%), `["tenant","Eq",t]` (~100 docs), `["score","Lt",0.5]` (~50%) |
-| `bm25`, `bm25_filter` | `["text","BM25",q]`, optionally with a `cat` filter |
-| `hybrid` | multi-query ANN + BM25 fused with `rerank_by ["RRF"]` |
+| `bm25`, `bm25_filter` | `["text","BM25",q]`, optionally with a `cat` filter; ids and order checked against a numpy BM25 oracle (`exact_fraction`) |
+| `hybrid` | multi-query ANN + BM25 fused with `rerank_by ["RRF"]`; compared with RRF of the exact vector and exact BM25 lists (below 1.0 when ANN is approximate) |
 | `order_by` | `rank_by ["score","desc"]` with a `cat` filter, checked against the corpus |
 | `aggregate` | `Count` grouped by `cat`, checked against the corpus |
 | `point_writes` | single-row upsert, `patch_rows`, delete by id, `patch_by_filter` on one tenant |

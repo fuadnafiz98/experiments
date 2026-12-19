@@ -183,27 +183,27 @@ class Capture:
         G["demo"] = self
 
         # a. What Reef is -------------------------------------------------------------
-        diagram = """  official turbopuffer SDK  (Python / Node, HTTP + JSON)
-               |
-               v
-  FastAPI app            reef/api.py  (auth, admission, deadline)
-          /             \\
-         v               v
-  write engine        query engine
-  writes.py, store.py query.py, ann.py, ivf.py, ranking.py
-          \\             /
-           v           v
-  SQLite (WAL mode) - one file, one process
-    vector index: IVF  ivf.py / index.py
-    attribute index    attributes.py
-    full-text index    text_index.py (BM25)
-"""
+        diagram = """\
+  official turbopuffer SDK (Python / Node)
+        |  HTTP + JSON, Authorization: Bearer $REEF_API_KEY
+        v
+  FastAPI app  reef/api.py   auth, admission, per-query deadline
+        |                              |
+        v                              v
+  write engine                   query engine
+  writes.py, store.py            query.py, ann.py, ivf.py, ranking.py
+        |                              |
+        v                              v
+  SQLite, WAL mode: one file, one process
+    vector index (IVF)  index.py, ivf.py
+    attribute index     attributes.py
+    full-text index     text_index.py (BM25)"""
         out = self.sh("sed -n 5p README.md | fold -s -w 78")
         self.add("a", "What Reef is",
                  "Reef is a self-hosted search engine that speaks the turbopuffer HTTP API, "
                  "so the official SDKs work against it unchanged. It is a single Python process "
                  "on top of one SQLite database in WAL mode.",
-                 "sed -n 5p README.md | fold -s -w 78", out + "\n\n" + diagram.rstrip(), lang="bash",
+                 "sed -n 5p README.md | fold -s -w 78", out.rstrip() + "\n" + diagram, lang="bash",
                  extra={"duration": 14.0})
 
         # b. Start the server ------------------------------------------------------------
@@ -475,11 +475,11 @@ print(f"after restart: {n} rows; acknowledged {len(acked) * 100}; whole batches:
              "code is compared with formal Lean models of the same operations.",
              "PATH=/home/user/tools/lean-4.8.0-linux/bin:$PATH python -m scripts.check_refinement",
              {"PATH": path}),
-            ("k3", "Deterministic simulation, one seed", "A seeded simulation drives random writes, "
-             "queries, crashes and restarts, and compares Reef with a reference model.",
+            ("k3", "Deterministic simulation, one seed", "A seeded state-machine test applies random writes, copies, "
+             "branches, rollbacks and reopens to the store and compares every step with a dictionary model.",
              "REEF_TEST_SEEDS=0 REEF_TEST_STEPS=256 python -m pytest -q -p no:cacheprovider tests/test_simulation.py", {}),
-            ("k4", "Wire fuzz", "The wire fuzzer sends randomized and malformed HTTP requests and checks "
-             "every response against the API contract.",
+            ("k4", "Wire fuzz", "The wire fuzzer mutates a corpus of valid requests; any unhandled "
+             "error fails the run, and every response must be 200, 400, 404 or 422.",
              "REEF_WIRE_SEED=82 REEF_WIRE_STEPS=500 python -m pytest -q -p no:cacheprovider tests/test_wire_fuzz.py", {}),
         ]
         for sid, title, narration, command, env in runs:
@@ -498,8 +498,8 @@ grep -o 'Category recall@100 was 1.00 on Blowfish and 0.895 on Reef' benchmarks/
 sed -n '/^| Status | Rows/,/Total/p' COMPATIBILITY.md | cut -d'|' -f2,3
 """
         self.add("l", "Honest limits",
-                 "Reef is single-node Python: in the matched benchmark it is one to two orders of magnitude "
-                 "slower than the native Blowfish engine, and ANN recall is approximate and depends on the data "
+                 "Reef is single-node Python: in the matched benchmark the native Blowfish engine is faster on "
+                 "almost every workload, by up to about 180 times, and Reef's ANN recall is approximate and depends on the data "
                  "(0.895 recall@100 on a 5% category filter at 100k). COMPATIBILITY.md counts 251 of 263 API "
                  "features verified, 10 partial and 2 missing.",
                  command, self.sh(textwrap.dedent(command).strip()), lang="bash",

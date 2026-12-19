@@ -14,17 +14,20 @@
   html, body { margin: 0; width: 1280px; height: 720px; overflow: hidden; background: var(--bg);
                color: var(--text); font-family: var(--sans); }
   #stage { position: absolute; inset: 0; }
-  #titlebar { position: absolute; left: 0; right: 0; top: 0; height: 64px; display: flex; align-items: center;
+  #titlebar { position: absolute; left: 0; right: 0; top: 0; height: 56px; display: flex; align-items: center;
               gap: 18px; padding: 0 28px; border-bottom: 1px solid var(--edge); background: #0e151d; }
   #brand { font-weight: 700; color: var(--accent); font-size: 22px; letter-spacing: .5px; }
   #num { font-family: var(--mono); color: var(--dim); font-size: 19px; }
   #title { font-size: 26px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #term { position: absolute; left: 24px; right: 24px; top: 80px; height: 492px; background: var(--panel);
+  #term { position: absolute; left: 24px; right: 24px; top: 66px; height: 536px; background: var(--panel);
           border: 1px solid var(--edge); border-radius: 10px; overflow: hidden; }
   #termbar { height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 14px;
              border-bottom: 1px solid var(--edge); color: var(--dim); font-family: var(--mono); font-size: 16px; }
   .dot { width: 12px; height: 12px; border-radius: 50%; background: #3b4b5b; }
   #termbody { position: absolute; top: 34px; left: 0; right: 0; bottom: 0; overflow: hidden; padding: 12px 20px; }
+  #fade { position: absolute; top: 34px; left: 0; right: 0; height: 34px; pointer-events: none; opacity: 0;
+          background: linear-gradient(var(--panel), rgba(17,26,35,0)); transition: opacity .4s; }
+  #fade.show { opacity: 1; }
   #scroller { position: relative; transition: transform .6s ease; }
   pre { margin: 0; font-family: var(--mono); font-size: 19px; line-height: 1.32; white-space: pre-wrap;
         word-break: break-word; }
@@ -36,7 +39,7 @@
   .cursor { display: inline-block; width: 10px; height: 20px; background: var(--accent); vertical-align: text-bottom;
             animation: blink 1s steps(1) infinite; }
   @keyframes blink { 50% { opacity: 0; } }
-  #caption { position: absolute; left: 24px; right: 24px; top: 584px; height: 100px; display: flex; align-items: center;
+  #caption { position: absolute; left: 24px; right: 24px; top: 606px; height: 104px; display: flex; align-items: center;
              font-size: 22px; line-height: 1.35; color: #f2f6fa; padding: 0 6px; }
   #progress { position: absolute; left: 0; right: 0; bottom: 0; height: 8px; background: #16212c; }
   #bar { height: 100%; width: 0; background: var(--accent); transition: width .4s linear; }
@@ -56,6 +59,7 @@
   <div id="term">
     <div id="termbar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span id="lang"></span></div>
     <div id="termbody"><div id="scroller"><pre id="code"></pre><pre id="out"></pre></div></div>
+    <div id="fade"></div>
   </div>
   <div id="caption"></div>
   <div id="progress"><div id="bar"></div></div>
@@ -98,10 +102,11 @@
     out.style.fontSize = "";
     if (out.classList.contains("show")) {
       let size = 19;
-      while (out.scrollHeight > room && size > 14) { size -= 1; out.style.fontSize = size + "px"; }
+      while (out.scrollHeight > room && size > 18) { size -= 1; out.style.fontSize = size + "px"; }
     }
     const over = sc.scrollHeight - room;
     sc.style.transform = over > 0 ? `translateY(${-over}px)` : "translateY(0)";
+    $("fade").classList.toggle("show", over > 0);
   }
 
   async function typeCode(scene, budget) {

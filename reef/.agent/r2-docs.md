@@ -68,3 +68,37 @@ workdir on local disk (scratchpad).
   `b`) cites the whole t:test_oracle.py file; row 165's test covers only a namespace without vectors (the probe
   covered adding a second vector column). Extra probes of edited rows: unknown rank_by attribute -> 400; /healthz
   -> 200 {"status":"ok"} with x-reef-writable: true; legacy GET recall -> 200.
+- Probe sweep (gaussian 10k, ann + ann_filter_score, --server-env REEF_ANN_PROBES): 64 -> recall@10 0.71 (p50 71 ms),
+  128 -> 0.91 (99 ms), all -> 1.00 (153 ms); exact kNN 1.00 at 43 ms, i.e. at 10k kNN beats probes=all.
+  Files r2-gaussian-10k-probes-{64,128,all}.json.
+
+## Step 2: single-instance.md
+- New top sections "Accuracy: what the recall figures mean" (table clustered 10k / gaussian 10k / gaussian 100k,
+  probe sweep, how to trade speed for recall, REEF_ANN_PROBES silent fallback on a malformed value) and "Stated
+  limits" (exact kNN memory scales with concurrency; throughput is one core; text streaming linear in postings).
+- Old 100k paragraph now says the 1.00 / 0.895 figures are from the clustered corpus and 4 queries (review: 0.880
+  over 50). Blowfish section: added caveats (transient post-ingest state, tenant-100k row is a warm-up artifact,
+  100k column not reproducible within 2x; ingest row now shows docs_per_s in-request 756/12,779/833/14,325 and wall;
+  client floor under 3 ms; recall from clustered corpus). Old result files untouched.
+- benchmarks/README.md: --corpus, --server-env, recall over every query, BM25 oracle, hybrid check.
+
+## Full suite
+- `python -m pytest -q` at 16b0e2a + this working tree: **895 passed, 12 subtests passed** (59 s); 893 before + my 2
+  new benchmark tests. ruff check/format clean on benchmarks and tests/test_benchmarks.py.
+
+## Step 5: README
+- New section "Running Reef in production (single instance)": sizing table from the measurements, all 35 REEF_*
+  variables found by grepping reef/ (name, default, meaning, and whether a malformed value fails at startup, per
+  request or silently; checked by starting create_app with `=abc` for nine of them), upgrade procedure (format 4
+  rebuild before the port opens, backup first, check afterwards, rollback by restore), backup/restore commands,
+  /healthz semantics (x-reef-writable, 503 on read failure), the <db>.lock rule, limits, and what is not provided
+  (TLS, replication, multi-node/multi-process, metrics, access-log timestamps, rate limiting, space reclamation,
+  0644 database file).
+- Fixed stale lines: 64 MiB -> 4 MiB/100,000 containers; recall route (legacy GET, decodes the namespace); "Index
+  format 3" -> format 4; query contract mentions the process-wide cap; the SDK example's fixed port.
+- Commands run (on a free port instead of 8787/8788, REEF_DB in the scratchpad): openssl key generation, the curl
+  write and RRF query (Coral first), healthz (200, x-reef-writable: true), SDK via TURBOPUFFER_BASE_URL/API_KEY,
+  `pip install -r requirements-dev.txt` (already satisfied), `python -m reef.backup --output`, `python -m reef.backup >
+  file`, `python -m reef.index check --db` (0 problems), the restore sequence and a server on the restored copy
+  (rows present), and a second server on the same file (fails with DatabaseInUse). Not run: docker commands,
+  `examples/search.py` (hard-codes port 8787, which the rules forbid; README now says so), `scripts/verify.sh`.
