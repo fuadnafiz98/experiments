@@ -26,16 +26,14 @@ FETCH_CHUNK_PER_NEEDED = 4
 # Sidecar rows read and scored at a time, so a scan holds one batch plus the kept candidates.
 SCAN_BATCH_ROWS = 8192
 # ANN on a column of at most this many vectors is answered by the exact scan (0 disables).
+# At 100k x 384 the exact scan takes about 0.4 s and 75 MB, and its recall is 1.0 on any data,
+# while default probing reached only 0.31 recall@10 on independent Gaussian vectors.
 EXACT_BELOW_VARIABLE = "REEF_ANN_EXACT_BELOW"
-DEFAULT_EXACT_BELOW = 20_000
+DEFAULT_EXACT_BELOW = 100_000
 # Probing loads vectors by key through the IVF table, about 4x the cost per vector of the
 # sequential exact scan (100k x 384: exact 388 ms, probing 10.4% of the column 165 ms). A probe
 # set larger than this share of the column is therefore slower than the exact scan, and ANN
-# scans exactly instead. The default probe rule (index_settings.probe_fraction 0.8) is the
-# smallest measured setting with recall@10 0.9 on independent Gaussian vectors at 100k x 384
-# (0.78 of the column, 1,242 ms); since that exceeds this share, default ANN queries on trained
-# columns are exact, and REEF_ANN_PROBES selects faster approximate probing.
-# Measurements: benchmarks/results/r3-gaussian-100k-sweep.json.
+# scans exactly instead. Measurements: benchmarks/results/r3-gaussian-100k-sweep.json.
 EXACT_PROBE_FRACTION = 0.25
 EXACT = "SELECT key,vec FROM vectors WHERE name=? AND col=?"
 JOINED = """SELECT ivf.key, vec FROM ivf JOIN vectors USING(name, col, key)

@@ -101,3 +101,25 @@ Tests: `test_indexed_recall_reads_no_documents_for_ground_truth` x3 (no filter, 
 
 Doubt: sample query vectors are now the float32 sidecar values instead of the decoded document values (identical for f32 data sent as float32; f16/i8 values are exactly representable). `include_ground_truth.query_vector` therefore shows float32-rounded numbers for f32 columns written with float64 JSON values.
 
+## Item 6: category-filtered ANN recall@100 at 100k (fixed by item 2's rule; no walk change)
+
+Checked with the harness on the clustered corpus, the case of the review finding: `python -m benchmarks.run --docs 100000 --dims 384 --queries 50 --seed 0 --corpus clustered --only ann,ann_filter_cat --workdir /dev/shm`, saved as `benchmarks/results/r3-clustered-100k-cat.json`.
+
+| workload (clustered, 100k) | earlier `single-100k.json` p50 / recall@10 / recall@100 | now p50 / recall@10 / recall@100 (min, share < 0.9) |
+| --- | --- | --- |
+| ann | 175 ms / 1.00 / 1.00 | 415 ms / 1.00 / 1.00 (1.00, 0.00) |
+| ann_filter_cat (~5%) | 197 ms / 1.00 / 0.895 | 468 ms (top_k 100: 678 ms) / 1.00 / 1.00 (1.00, 0.00) |
+
+Default filtered ANN now walks the exact distance order, so recall@100 is 1.0 on every query (also 1.0 on gaussian 100k in `r3-gaussian-100k.json`). The cost is latency on clustered data (2.4x for ann, where IVF was already exact enough). The filtered walk under REEF_ANN_PROBES still stops expanding once `needed` passing rows are found in the probed clusters; I did not change that, since setting REEF_ANN_PROBES is now an explicit request for approximate search.
+
+## Final checks
+
+* `ruff check .` clean; `ruff format .` 127 files unchanged.
+* `python -m pytest -q` (whole suite, with the other agent's concurrent changes in the tree): 936 passed, 12 subtests passed in 64 s.
+* `REEF_TEST_SEEDS=0,1,2,3,4,5,6,7 REEF_TEST_STEPS=256 python -m pytest -q tests/test_simulation.py`: 8 passed.
+* `tests/test_recall_memory.py`: 24 tests; 19 fail against a HEAD copy (extracted with `git archive`, no git state touched); the 5 that pass at HEAD pin preserved behaviour (approximate probing when disabled or overridden, scan fallbacks).
+
+Files I changed: reef/reef/ann.py, reef/reef/recall.py, tests/test_recall_memory.py (new), benchmarks/results/r3-gaussian-10k.json, r3-gaussian-100k.json, r3-gaussian-100k-sweep.json, r3-clustered-100k-cat.json (new). Minimal edits outside my files: reef/reef/config.py (`probe_fraction` 0.08 -> 0.8 with a comment), tests/test_index.py (`test_recall_and_probe_budget` sets `REEF_ANN_EXACT_BELOW=0` and `probe_fraction=0.08`), README.md (new `REEF_ANN_EXACT_BELOW` row, `REEF_ANN_PROBES` row default, the "ANN is approximate" paragraph and the "Memory" sizing row). Not changed: ivf.py, source.py, readers.py, index_meta.py; index format and SQL schema unchanged.
+
+Follow-ups for whoever owns the docs: benchmarks/results/single-instance.md, HANDOFF.md ("Accuracy" bullet, remaining-work items 1, 3 and 6) and docs/REVIEW-2.md status lines still describe approximate default ANN and whole-column scans. A git-ignored note: one call `git stash push -- reef/ann.py` + `git stash pop` was run early by mistake to compare against HEAD; it touched only my own file and was restored immediately (stash list is empty again); later comparisons used `git archive` into scratch.
+
