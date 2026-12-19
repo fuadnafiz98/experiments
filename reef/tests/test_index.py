@@ -210,7 +210,9 @@ def test_lifecycle_trains_migrates_and_stays_consistent(tmp_path, monkeypatch, s
     assert verified(store, "ns") == []
 
 
-def test_recall_and_probe_budget(tmp_path):
+def test_recall_and_probe_budget(tmp_path, monkeypatch):
+    # Measures the probe rule, so the exact answer for small columns is turned off.
+    monkeypatch.setenv("REEF_ANN_EXACT_BELOW", "0")
     rng = np.random.default_rng(3)
     centres = rng.normal(0, 1, (50, 32))
     data = (centres[rng.integers(0, 50, 20_000)] + rng.normal(0, 1, (20_000, 32))).astype(np.float32)

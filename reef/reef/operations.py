@@ -217,11 +217,19 @@ def run(store, token, sleep=time.sleep, delays=(0.5, 1, 2, 4)):
             return
 
 
-def recover(store):
-    """Re-run pending operations at startup; a failing operation is logged and marked failed, never fatal."""
+def recover(store, stop=None):
+    """Re-run pending operations at startup; a failing operation is logged and marked failed, never fatal.
+
+    `stop` is an optional threading.Event checked between operations; the rest stay pending.
+    """
     with store.transaction() as db:
         tokens = db.execute("SELECT token FROM pending ORDER BY rowid").fetchall()
+    if tokens:
+        logger.info("recovering %d pending operations", len(tokens))
     for (token,) in tokens:
+        if stop is not None and stop.is_set():
+            logger.info("operation recovery stopped; remaining operations stay pending")
+            return
         try:
             complete(store, token)
         except Exception as exc:

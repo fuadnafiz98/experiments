@@ -6,18 +6,22 @@ plans vector queries over them. Payload bodies stay the source of truth: everyth
 be dropped, rebuilt and verified.
 """
 
+import logging
 import sys
+import time
 from collections import Counter
 from dataclasses import dataclass, field
 from itertools import batched
 from typing import NamedTuple
 
-from . import attributes, index_meta, ivf, text_index
+from . import attributes, index_meta, ivf, metrics, text_index
 from .ann import Fallback, select
 from .config import index_settings as settings
 from .index_meta import FORMAT, IndexMeta, columns, enabled, read_meta, signature, valid
 from .ivf import maintain
 from .layout import read_layout
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "FORMAT",
@@ -167,19 +171,54 @@ def clone(store, db, source, name):
     request_maintenance(db, name)
 
 
-def backfill(store):
-    """Index every unindexed, unencrypted namespace, one write transaction each."""
+def backfill(store, stop=None):
+    """Index every unindexed, unencrypted namespace, one write transaction (commit) each.
+
+    `stop` is an optional threading.Event checked between namespaces, so shutdown loses at most
+    the namespace in progress. Each rebuild is logged with its position and duration.
+    """
     if not enabled():
         return
     with store.transaction() as db:
         names = [row[0] for row in db.execute("SELECT name FROM namespaces ORDER BY name")]
-    for name in names:
-        with store.transaction(write=True) as db:
-            info = store.info(db, name, optional=True)
-            if info and not read_layout(db, name).encrypted and not valid(db, info):
-                rebuild(store, db, name)
-            elif info and not read_layout(db, name).encrypted:
-                request_maintenance(db, name)
+    started = time.monotonic()
+    rebuilt = 0
+    for position, name in enumerate(names, 1):
+        if stop is not None and stop.is_set():
+            logger.info("index backfill stopped after %d of %d namespaces", position - 1, len(names))
+            return
+        if _backfill_one(store, name, position, len(names)):
+            rebuilt += 1
+    if rebuilt:
+        logger.info(
+            "index backfill rebuilt %d of %d namespaces in %.1f s",
+            rebuilt,
+            len(names),
+            time.monotonic() - started,
+        )
+
+
+def _backfill_one(store, name, position, total):
+    """Rebuild one namespace's index if it is not valid, else queue its maintenance; True if rebuilt."""
+    started = time.monotonic()
+    with store.transaction(write=True) as db:
+        info = store.info(db, name, optional=True)
+        if not info or read_layout(db, name).encrypted:
+            return False
+        if valid(db, info):
+            request_maintenance(db, name)
+            return False
+        logger.info("index backfill %d of %d: rebuilding namespace %s", position, total, name)
+        rebuild(store, db, name)
+    metrics.inc("reef_index_rebuilds_total")
+    logger.info(
+        "index backfill %d of %d: namespace %s done in %.1f s",
+        position,
+        total,
+        name,
+        time.monotonic() - started,
+    )
+    return True
 
 
 @dataclass

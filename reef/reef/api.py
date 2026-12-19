@@ -11,7 +11,7 @@ import sqlite3
 import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import asynccontextmanager, closing
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -24,6 +24,7 @@ from .admission import QueryBusy, env_count, is_knn
 from .deadline import QueryTimeout, configured_timeout
 from .filters import UnknownOperator
 from .layout import KeyUnavailable, read_layout
+from .maintenance import Startup
 from .models import ModelRateLimited, ModelUnavailable
 from .models import search as run_search
 from .schema import public_schema
@@ -112,6 +113,13 @@ async def payload(request: Request):
     return body
 
 
+def index_status(db, info, size):
+    """Metadata index status: 'updating' while a namespace that should be indexed is not yet."""
+    if not index.enabled() or index.valid(db, info) or read_layout(db, info["name"]).encrypted:
+        return {"status": "up-to-date"}
+    return {"status": "updating", "unindexed_bytes": size}
+
+
 def metadata(db, info, v1=False, cache=None):
     count, size = db.execute(
         "SELECT count(*),coalesce(sum(length(body)),0) FROM docs JOIN payloads USING(pid) WHERE name=?",
@@ -121,7 +129,7 @@ def metadata(db, info, v1=False, cache=None):
         "schema": public_schema(info["schema"], info["metric"], metadata=True),
         "created_at": info["created"],
         "updated_at": info["updated"],
-        "index": {"status": "up-to-date"},
+        "index": index_status(db, info, size),
         "encryption": {"sse": False} if v1 else {"mode": "default"},
     }
     shards, key, _ = read_layout(db, info["name"])
@@ -165,6 +173,10 @@ def log_storage_error(request, exc):
 
 HEALTH_CACHE_SECONDS = 1.0
 HEALTH_WRITABLE_HEADER = "x-reef-writable"
+# running while startup recovery and index backfill continue in the background, then done.
+HEALTH_STARTUP_HEADER = "x-reef-startup"
+# How long shutdown waits for the startup thread to stop after its current namespace.
+STARTUP_STOP_TIMEOUT_SECONDS = 5.0
 HEALTH_PROBE_TIMEOUT = 1.0
 HEALTH_LOCK_TIMEOUT = 0.2
 
@@ -226,10 +238,21 @@ def create_app(path=None, key=None):
     grants = access.load(key)
     configured_timeout()  # Fail at startup on a malformed REEF_QUERY_TIMEOUT_SECONDS.
     store = Store(path or os.environ.get("REEF_DB", "data/reef.sqlite3"), exclusive=True)
-    operations.recover(store)
-    index.backfill(store)
     cache = readers.Readers(store)
-    app = FastAPI(title="Reef", lifespan=cache.lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    startup = Startup(store)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        """Start recovery and backfill once serving; on shutdown stop them and the reader pools."""
+        startup.start()
+        try:
+            async with cache.lifespan(app):
+                yield
+        finally:
+            await asyncio.to_thread(startup.stop, STARTUP_STOP_TIMEOUT_SECONDS)
+
+    app = FastAPI(title="Reef", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.startup = startup
     app.state.grants = grants
     app.state.region = os.environ.get("REEF_REGION")
     app.state.require_knn_filters = os.environ.get("REEF_REQUIRE_KNN_FILTERS") == "1"
@@ -320,9 +343,11 @@ def create_app(path=None, key=None):
         if not result["readable"]:
             return error("Storage unavailable", 503)
         # The body stays {"status": "ok"} for existing probes; write-lock status is a header.
-        return JSONResponse(
-            {"status": "ok"}, headers={HEALTH_WRITABLE_HEADER: str(result["writable"]).lower()}
-        )
+        headers = {
+            HEALTH_WRITABLE_HEADER: str(result["writable"]).lower(),
+            HEALTH_STARTUP_HEADER: startup.state,
+        }
+        return JSONResponse({"status": "ok"}, headers=headers)
 
     @app.get("/v1/namespaces")
     def namespaces(request: Request, prefix: str = "", cursor: str = "", page_size: int = 100):
