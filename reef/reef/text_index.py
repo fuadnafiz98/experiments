@@ -5,7 +5,7 @@ from heapq import merge
 from itertools import batched, groupby, islice
 from operator import itemgetter
 
-from .attributes import filter_keys, scalar_equality_keys
+from .attributes import fields_to_backfill, filter_keys, scalar_equality_keys
 from .ranking import BM25Corpus, BM25Field, _bm25_query, rank
 from .schema import type_of
 from .text import tokenize
@@ -100,12 +100,7 @@ def update(store, db, name, old_schema, schema, deleted, changed):
         if totals:
             _totals(db, name, totals)
     insert(db, name, indexed, changed.values())
-    populate = {
-        field: config
-        for field, config in indexed.items()
-        if field in old_schema and old.get(field) != config
-    }
-    if populate:
+    if populate := fields_to_backfill(old, indexed, old_schema):
         insert(
             db, name, populate, (row for row in store.documents(db, name) if row["id"] not in changed)
         )

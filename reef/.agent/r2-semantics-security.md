@@ -69,3 +69,22 @@ Test file: tests/test_review2_semantics.py
 - Existing test changed: tests/test_local_extensions.py::test_rerank_performance_reports_local_provider_or_estimated_tokens expected values lexical 5 -> 6 and remote estimate 6 -> 7 (query "red" now counted once per each of the 2 candidates); nothing else changed.
 - Tests: test_local_reranking_tokens_count_the_query_per_candidate (3 x 3 + 9 = 18; empty -> 0; HTTP-less search with no BM25 match -> 0).
 - Doubts: COMPATIBILITY.md line 44 stale statement not edited (not owned).
+
+## 10. Several requests the reference treats as invalid are still accepted with 200
+- Found: reproduced (c) `rank_by ["nope","asc"]` -> all rows and (d) `["nope","ANN",[1,0]]` -> empty rows with 200. The reference (5.2) requires the query vector to match the column; Blowfish rejects unknown attributes; Reef already rejects unknown names elsewhere. Not changed, as the verifier concluded they are not confirmed by the reference: (a) offset with group_by (documented deliberate divergence), (b) limit on ungrouped aggregation, (e) extra Saturate/Decay keys, (f) BM25 length unit.
+- Changed: reef/reef/query.py: `VECTOR_OPERATORS` constant and `_check_ranked_attributes(rank_by, schema)` (order keys, single or multi-key, and the ANN/kNN/VectorDist field must be in the schema or be `id`); called in `_single` before `source.select` (so indexed, partitioned and scan paths are all covered) and for VectorDist computed attributes in `_computed_attributes`. Done at the query layer so `ranking.rank(..., schema=None)` unit callers are unaffected.
+- Tests: test_ranking_by_an_unknown_attribute_is_rejected (4 rank_by forms + VectorDist computed attribute; ordering by id still works).
+- Doubts: a namespace whose schema lacks an attribute because no document ever set it now gets 400 instead of empty rows/unsorted rows (intended).
+
+## Final verification
+- `ruff check .` -> All checks passed; `ruff format .` -> 112 files left unchanged (after renaming a loop variable that shadowed `urllib.request` in models.py).
+- `python -m pytest -q` (whole suite) -> 893 passed, 12 subtests passed in 53.45 s.
+- `python -m scripts.check_refinement` (Lean 4.8.0 on PATH) -> Lean and SQLite agree on 7203 traces; Lean and the Python query gate agree on 2187 traces; Lean and the Python aggregate evaluator agree on 1248 cases.
+
+## Edits outside owned files (all minimal)
+- reef/reef/admission.py `slots()`: cap at LIMIT (item 4); `QueryGate.admit` untouched.
+- reef/reef/api.py: import of `QueryTimeout, configured_timeout`; `@app.exception_handler(QueryTimeout)` -> 503; `configured_timeout()` call at the top of `create_app`; `key = key or access.admin_key_from_env()`.
+- README.md: kNN multi-query sentence; REEF_QUERY_TIMEOUT_SECONDS line; REEF_API_KEY length / REEF_ALLOW_WEAK_KEY line; embedding-cap sentence; write-only grant sentence.
+- Tests changed (old behaviour): tests/test_query_validation.py (drop `["Max",[-1,value]]` rejection), tests/test_admission.py (9 kNN subqueries now succeed), tests/test_local_extensions.py (reranking token expectations 5->6, 6->7).
+- New: reef/reef/deadline.py, tests/test_review2_semantics.py (30 tests).
+- Stale docs not edited (not owned): COMPATIBILITY.md lines ~35, ~44, ~108.

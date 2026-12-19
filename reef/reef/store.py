@@ -141,7 +141,7 @@ class Missing(ValueError):
 
 
 class _Connection(sqlite3.Connection):
-    pass
+    """Connection carrying `index_work`: namespaces whose index needs post-commit maintenance."""
 
 
 def now():
@@ -647,7 +647,9 @@ class Store:
         for key, row in changed.items():
             self.insert(db, name, codec, key, encode(row))
         before = (old, previous) if info else None
-        index.update(self, db, name, codec, before, schema, metric, deletes, changed, removed)
+        encrypted = codec.cipher is not None
+        write = index.IndexedWrite(encrypted, before, schema, metric, deletes, changed, removed)
+        index.update(self, db, name, write)
         if self.byte_limit:
             db.execute(
                 "INSERT OR REPLACE INTO write_windows VALUES(?,?,?)",

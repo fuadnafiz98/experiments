@@ -22,6 +22,7 @@ def client(tmp_path):
     with TestClient(app, headers={"Authorization": f"Bearer {KEY}"}) as test_client:
         yield test_client
 
+
 INT_ROWS = [{"id": 0, "i": 10, "u": 10}, {"id": 1, "i": 7, "u": 7}]
 INT_SCHEMA = {"i": "int", "u": "uint"}
 
@@ -53,9 +54,7 @@ def test_integral_float_literal_and_cast_still_work():
     assert _aggregate(INT_ROWS, INT_SCHEMA, halved) == [3.5, 5.0]
 
 
-@pytest.mark.parametrize(
-    ("kind", "value"), [("int", 2**63 - 1), ("int", -(2**63)), ("uint", 2**64 - 1)]
-)
+@pytest.mark.parametrize(("kind", "value"), [("int", 2**63 - 1), ("int", -(2**63)), ("uint", 2**64 - 1)])
 def test_integer_sum_is_range_checked(kind, value):
     schema = {"n": kind}
     assert _aggregate([{"id": 0, "n": value}], schema, ["Sum", "n"]) == value
@@ -223,7 +222,9 @@ def test_provider_embeddings_are_capped_and_batched(provider_calls):
     assert len(result["results"]) == cap
     assert len(provider_calls) == 1 and len(provider_calls[0]) == cap
     assert stats["embedding_tokens"] > 0
-    computed = {f"d{i}": ["v", "VectorDist", ["Embed", f"extra {i}", {"model": "remote"}]] for i in range(cap)}
+    computed = {
+        f"d{i}": ["v", "VectorDist", ["Embed", f"extra {i}", {"model": "remote"}]] for i in range(cap)
+    }
     too_many = _embed_query("query") | {"compute_attributes": computed}
     with pytest.raises(ValueError, match=f"at most {cap} distinct texts"):
         models.search(VECTOR_ROWS, too_many, VECTOR_SCHEMA, None)
@@ -299,3 +300,23 @@ def test_local_reranking_tokens_count_the_query_per_candidate():
     }
     result, stats = models.search(rows, body, schema, None)
     assert result["rows"] == [] and stats["reranking_tokens"] == 0
+
+
+@pytest.mark.parametrize(
+    "rank_by",
+    [
+        ["nope", "asc"],
+        [["id", "asc"], ["nope", "desc"]],
+        ["nope", "ANN", [1.0, 0.0]],
+        ["nope", "kNN", [1.0, 0.0]],
+    ],
+)
+def test_ranking_by_an_unknown_attribute_is_rejected(rank_by):
+    body = {"rank_by": rank_by, "top_k": 5, "filters": ["id", "Gte", 0]}
+    with pytest.raises(ValueError, match="Unknown attribute 'nope'"):
+        query(VECTOR_ROWS, body, VECTOR_SCHEMA, None)
+    computed = {"rank_by": ["id", "asc"], "top_k": 5}
+    computed["compute_attributes"] = {"d": ["nope", "VectorDist", [1.0, 0.0]]}
+    with pytest.raises(ValueError, match="Unknown attribute 'nope'"):
+        query(VECTOR_ROWS, computed, VECTOR_SCHEMA, None)
+    assert query(VECTOR_ROWS, {"rank_by": ["id", "desc"], "top_k": 5}, VECTOR_SCHEMA, None)["rows"]

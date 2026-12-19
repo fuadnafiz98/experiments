@@ -63,7 +63,8 @@ class TrainingState(NamedTuple):
     count: int
 
 
-def _blob(value):
+def vector_blob(value):
+    """A vector as stored in the sidecar: little-endian float32 bytes."""
     return np.asarray(value, dtype="<f4").tobytes()
 
 
@@ -117,7 +118,8 @@ def _centroids(newest, dims):
     return np.frombuffer(newest.data, dtype="<f4").reshape(newest.k, dims)
 
 
-def _count(db, name, col):
+def stored_count(db, name, col):
+    """Number of vectors the column's sidecar holds, as tracked in ivf_state."""
     found = db.execute("SELECT count FROM ivf_state WHERE name=? AND col=?", (name, col)).fetchone()
     return found[0] if found else 0
 
@@ -130,7 +132,7 @@ def _apply(db, name, col, dims, metric, gone, changed):
         if row.get(col) is None:
             removed.append(str(key))
         else:
-            pending.append((str(key), _blob(row[col])))
+            pending.append((str(key), vector_blob(row[col])))
     delta = -db.executemany(
         "DELETE FROM vectors WHERE name=? AND col=? AND key=?", ((name, col, key) for key in removed)
     ).rowcount
@@ -175,7 +177,34 @@ def _apply(db, name, col, dims, metric, gone, changed):
         )
 
 
+def _training_due(count, trained):
+    """Whether a column holding `count` vectors, last trained at `trained` rows, should be (re)trained."""
+    return count >= settings.train_min and count >= settings.growth * trained
+
+
+def insert(db, name, found, rows):
+    """Add the vectors of freshly indexed rows to every indexed column in `found`."""
+    for col, column in found.items():
+        _apply(db, name, col, column.dims, column.metric, [], {row["id"]: row for row in rows})
+
+
+def update(db, name, found, deleted, changed):
+    """Apply one write to every indexed column; True when post-commit maintenance is due."""
+    gone = [str(key) for key in deleted]
+    due = False
+    for col, column in found.items():
+        _apply(db, name, col, column.dims, column.metric, gone, changed)
+        newest = _newest(db, name, col)
+        if newest:
+            _migrate(db, name, col, column.dims, column.metric, newest)
+            # Resume a drain that failed or was interrupted after the centroids were published.
+            due |= _has_generation_zero(db, name, col)
+        due |= _training_due(stored_count(db, name, col), newest.trained if newest else 0)
+    return due
+
+
 def _training_state(store, db, name, col):
+    """The TrainingState of a column due for training, or None when it is not due."""
     info = store.info(db, name, optional=True)
     if not info or not valid(db, info):
         return None
@@ -187,8 +216,8 @@ def _training_state(store, db, name, col):
         (name, col),
     ).fetchone()
     gen, trained = newest if newest else (0, 0)
-    count = _count(db, name, col)
-    if count < settings.train_min or count < settings.growth * trained:
+    count = stored_count(db, name, col)
+    if not _training_due(count, trained):
         return None
     if db.execute(
         "SELECT 1 FROM ivf WHERE name=? AND col=? AND gen<? LIMIT 1", (name, col, gen)

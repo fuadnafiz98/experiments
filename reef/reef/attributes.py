@@ -7,6 +7,15 @@ from .filters import candidate_safe, compile_filter
 from .schema import _scalar, type_of
 
 _KINDS = {"string", "int", "uint", "bool", "uuid"}
+TABLES = {"attrs": "field,value,key"}
+DDL = """
+CREATE TABLE IF NOT EXISTS attrs(
+    name TEXT REFERENCES namespaces ON DELETE CASCADE,
+    field TEXT NOT NULL, value TEXT NOT NULL, key TEXT NOT NULL,
+    PRIMARY KEY(name, field, value, key)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS attrs_keys ON attrs(name, key);
+"""
 
 
 # Longer values (chunk text, long URLs) are not posted: a filter on one falls back to the scan.
@@ -50,6 +59,37 @@ def insert(db, name, indexed, rows):
             "INSERT INTO attrs(name,field,value,key) VALUES(?,?,?,?)",
             ((name, *entry) for row in rows for entry in entries(row, indexed)),
         )
+
+
+def fields_to_backfill(old_fields, new_fields, old_schema):
+    """Indexed fields whose postings must be rebuilt for documents the write did not touch.
+
+    Newly declared fields have no non-null values in prior documents; a changed indexing
+    configuration of an existing field does.
+    """
+    return {
+        field: config
+        for field, config in new_fields.items()
+        if field in old_schema and old_fields.get(field) != config
+    }
+
+
+def update(store, db, name, old_schema, schema, deleted, changed):
+    """Maintain attribute postings for one write; `old_schema` is {} when the write created the namespace."""
+    old, indexed = fields(old_schema), fields(schema)
+    db.executemany(
+        "DELETE FROM attrs WHERE name=? AND field=?",
+        ((name, field) for field, kind in old.items() if indexed.get(field) != kind),
+    )
+    if populate := fields_to_backfill(old, indexed, old_schema):
+        insert(
+            db, name, populate, (row for row in store.documents(db, name) if row["id"] not in changed)
+        )
+    db.executemany(
+        "DELETE FROM attrs WHERE name=? AND key=?",
+        ((name, str(key)) for key in (*deleted, *changed)),
+    )
+    insert(db, name, indexed, changed.values())
 
 
 def _uses_corpus(expr):

@@ -316,9 +316,9 @@ def _resolve(expr, schema, aliases, requests):
             dims, dtype = int(match[1]), match[2]
             if model != HASH:
                 validate_model_shape(model, dims, dtype)
-            request = EmbedRequest(model, dims, dtype, text)
-            requests.setdefault(request, None)
-            return [target, op, request]
+            wanted = EmbedRequest(model, dims, dtype, text)
+            requests.setdefault(wanted, None)
+            return [target, op, wanted]
         return [field, op, value]
     return [_resolve(child, schema, aliases, requests) for child in expr]
 
@@ -350,18 +350,18 @@ def _with_vectors(spec, multi, vectors):
 
 def _embed_requests(requests, stats):
     """Embed the requested texts with one model call per model, size and precision."""
-    remote = sum(request.model != HASH for request in requests)
+    remote = sum(wanted.model != HASH for wanted in requests)
     if remote > MAX_PROVIDER_EMBEDDINGS_PER_QUERY:
         raise ValueError(
             f"A query can embed at most {MAX_PROVIDER_EMBEDDINGS_PER_QUERY} distinct texts "
             "with an external model"
         )
     groups = {}
-    for request in requests:
-        groups.setdefault((request.model, request.dims, request.dtype), []).append(request)
+    for wanted in requests:
+        groups.setdefault((wanted.model, wanted.dims, wanted.dtype), []).append(wanted)
     vectors = {}
     for (model, dims, dtype), group in groups.items():
-        embedded = embed([request.text for request in group], model, dims, stats, dtype=dtype)
+        embedded = embed([wanted.text for wanted in group], model, dims, stats, dtype=dtype)
         vectors.update(zip(group, embedded, strict=True))
     return vectors
 
@@ -515,7 +515,7 @@ def _search(rows, body, schema, metric):
     if requests:
         # Validate the whole query on no rows before any model call, so a rejected
         # query never reaches an embedding provider.
-        placeholders = {request: [1.0] * request.dims for request in requests}
+        placeholders = {wanted: [1.0] * wanted.dims for wanted in requests}
         query(ListSource([]), _with_vectors(spec, multi, placeholders), schema, metric)
         spec = _with_vectors(spec, multi, _embed_requests(requests, stats))
     result = query(source, spec, schema, metric)

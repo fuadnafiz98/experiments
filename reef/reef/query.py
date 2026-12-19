@@ -65,10 +65,14 @@ def _check_ranked_attributes(rank_by, schema):
         return
     first = rank_by[0]
     if isinstance(first, list):
-        names = [pair[0] for pair in rank_by if isinstance(pair, list) and pair and isinstance(pair[0], str)]
+        names = [
+            pair[0] for pair in rank_by if isinstance(pair, list) and pair and isinstance(pair[0], str)
+        ]
     elif isinstance(first, str) and (
-        len(rank_by) == 2 and rank_by[1] in ("asc", "desc")
-        or len(rank_by) == 3 and rank_by[1] in VECTOR_OPERATORS
+        len(rank_by) == 2
+        and rank_by[1] in ("asc", "desc")
+        or len(rank_by) == 3
+        and rank_by[1] in VECTOR_OPERATORS
     ):
         names = [first]
     else:
