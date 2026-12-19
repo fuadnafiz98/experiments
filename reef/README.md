@@ -203,6 +203,7 @@ With `REEF_EMBED_URL` set, `REEF_EMBED_MODELS` can register named models as a JS
 
 * Set `REEF_READ_KEY` to a separate bearer token for read access across all namespaces. Keep the admin key private. Both keys are service-wide.
 * Set `REEF_WRITE_BYTES_PER_SECOND` to a positive integer to enable per-namespace backpressure. Once a one-second window reaches the limit, further ordinary writes get HTTP 429 with retry headers. The first request can exceed the limit. The setting is off by default. It controls request volume, independent of indexing.
+* `REEF_MAX_CONCURRENT_QUERIES` (default 8) caps queries executing at once across all namespaces, and `REEF_MAX_QUEUED_QUERIES` (default 16) caps queries waiting for a slot; beyond that, or after the 0.8 s admission wait, queries get HTTP 429. Pinned namespaces and heavy legacy reads share this cap. `/healthz` answers from a probe cached for one second and reports `writable` from a short write-lock check.
 * On creation, use `"sharding":{"num_shards":4}` for stable local hash partitions. Unpinned dense vector searches with simple numeric limits can scan one shard at a time and merge the nearest candidates. Other queries use the full snapshot. Copies can change shard count. All partitions share a host and database.
 * Asynchronous copies enqueue local work in SQLite. Poll the returned Location for the result. Unfinished work resumes on server startup. A copy sees the source at execution time. Allow copies to finish before changing or deleting the source.
 

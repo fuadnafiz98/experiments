@@ -1,13 +1,17 @@
 """Authenticated HTTP API for Reef's local engine."""
 
+import asyncio
 import base64
 import gzip
 import io
 import json
+import logging
 import os
 import sqlite3
 import time
 import zlib
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -24,6 +28,8 @@ from .models import search as run_search
 from .schema import public_schema
 from .source import IndexedSource, ListSource
 from .store import Backpressure, Missing, Store, check_name, encode
+
+logger = logging.getLogger("reef")
 
 MAX_BODY = 64 * 1024**2
 V1 = "/v1/namespaces/{name}"
@@ -125,6 +131,59 @@ def metadata(db, info, v1=False, cache=None):
     return result
 
 
+HEALTH_CACHE_SECONDS = 1.0
+HEALTH_PROBE_TIMEOUT = 1.0
+HEALTH_LOCK_TIMEOUT = 0.2
+
+
+def probe_storage(path):
+    """Run one short read and one write-lock probe; return whether each succeeded."""
+    readable = writable = False
+    try:
+        with closing(sqlite3.connect(path, timeout=HEALTH_PROBE_TIMEOUT)) as db:
+            db.execute("SELECT name FROM namespaces LIMIT 1").fetchone()
+            readable = True
+            db.execute(f"PRAGMA busy_timeout={int(HEALTH_LOCK_TIMEOUT * 1000)}")
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("ROLLBACK")
+            writable = True
+    except sqlite3.Error as exc:
+        logger.warning("health probe failed (readable=%s): %s", readable, exc)
+    return {"readable": readable, "writable": writable}
+
+
+class HealthProbe:
+    """Cache a storage probe for HEALTH_CACHE_SECONDS and run it on a dedicated thread."""
+
+    def __init__(self, path, clock=time.monotonic):
+        self.path = path
+        self.clock = clock
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="reef-health")
+        self._result = None
+        self._checked = None
+        self._pending = None
+
+    async def check(self):
+        """Return the cached probe result, refreshing it at most once per HEALTH_CACHE_SECONDS."""
+        fresh = self._checked is not None and self.clock() - self._checked < HEALTH_CACHE_SECONDS
+        if fresh:
+            return self._result
+        if self._pending is None:
+            self._pending = self._executor.submit(probe_storage, self.path)
+        pending = self._pending
+        try:
+            result = await asyncio.wait_for(
+                asyncio.shield(asyncio.wrap_future(pending)), HEALTH_PROBE_TIMEOUT
+            )
+        except TimeoutError:
+            logger.warning("health probe did not finish within %.1f s", HEALTH_PROBE_TIMEOUT)
+            return {"readable": False, "writable": False}
+        if self._pending is pending:
+            self._pending = None
+        self._result, self._checked = result, self.clock()
+        return result
+
+
 def elapsed(start):
     return round((time.monotonic() - start) * 1000)
 
@@ -210,12 +269,18 @@ def create_app(path=None, key=None):
     def unavailable(request, exc):
         return error("Storage unavailable", 503)
 
+    health_probe = HealthProbe(store.path)
+    app.state.health_probe = health_probe
+    app.state.query_limit = store.query_limit
+
     @app.get("/healthz")
     @app.get("/")
-    def health():
-        with store.transaction() as db:
-            db.execute("SELECT name FROM namespaces LIMIT 1").fetchone()
-        return {"status": "ok"}
+    async def health():
+        # Runs on the event loop with its own probe thread, so a saturated request pool cannot delay it.
+        result = await health_probe.check()
+        if not result["readable"]:
+            return error("Storage unavailable", 503)
+        return {"status": "ok", "writable": result["writable"]}
 
     @app.get("/v1/namespaces")
     def namespaces(request: Request, prefix: str = "", cursor: str = "", page_size: int = 100):
@@ -344,7 +409,7 @@ def create_app(path=None, key=None):
 
     @app.get(V1 + "/hint_cache_warm", status_code=202)
     def warm(name: str):
-        with store.transaction() as db:
+        with store.admit_query(name, {}, weight=legacy.SCAN_WEIGHT), store.transaction() as db:
             store.info(db, name)
             for _ in db.execute("SELECT body FROM docs JOIN payloads USING(pid) WHERE name=?", (name,)):
                 pass

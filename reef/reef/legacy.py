@@ -7,6 +7,8 @@ from fastapi import Depends, Response
 from .query import query
 
 BASE = "/v1/namespaces/{name}"
+# Admission slots charged to legacy routes that decode the whole namespace.
+SCAN_WEIGHT = 1
 
 
 def filters(value):
@@ -124,7 +126,9 @@ def register(app, store, payload):
     def export(name: str, cursor: int = 0, page_size: int = 1000):
         if not 1 <= page_size <= 10000 or cursor < 0:
             raise ValueError("Invalid page")
-        _, rows = store.snapshot(name)
+        # A full export decodes the namespace, so it shares query admission.
+        with store.admit_query(name, {}, weight=SCAN_WEIGHT):
+            _, rows = store.snapshot(name)
         page = sorted(rows, key=lambda row: row["id"])[cursor : cursor + page_size]
         keys = {k for row in page for k in row} - {"id", "vector"}
         return {
@@ -136,11 +140,14 @@ def register(app, store, payload):
 
     @app.head(BASE)
     def head(name: str):
-        info, rows = store.snapshot(name)
+        with store.admit_query(name, {}, weight=SCAN_WEIGHT), store.transaction() as db:
+            info = store.info(db, name)
+            count = db.execute("SELECT count(*) FROM docs WHERE name=?", (name,)).fetchone()[0]
+            first = next(store.documents(db, name), None)
         return Response(
             headers={
                 "x-turbopuffer-created-at": info["created"],
-                "x-turbopuffer-approx-num-vectors": str(len(rows)),
-                "x-turbopuffer-dimensions": str(len(rows[0].get("vector") or []) if rows else 0),
+                "x-turbopuffer-approx-num-vectors": str(count),
+                "x-turbopuffer-dimensions": str(len(first.get("vector") or []) if first else 0),
             }
         )

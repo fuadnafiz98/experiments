@@ -51,6 +51,8 @@ def test_query_slot_weights_and_pinned_isolation():
 
 def test_v2_legacy_and_async_recall_share_query_admission(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "QueryGate", lambda: QueryGate(timeout=0))
+    # This test isolates the per-namespace gate; the process-wide cap is tested in test_request_limits.
+    monkeypatch.setenv("REEF_MAX_CONCURRENT_QUERIES", "32")
     filled = Barrier(9)
     release = Event()
     original = api.run_search

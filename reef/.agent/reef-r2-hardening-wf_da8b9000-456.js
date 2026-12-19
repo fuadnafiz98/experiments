@@ -1,0 +1,42 @@
+export const meta = {
+  name: 'reef-r2-hardening',
+  description: 'Two Opus agents fix the highest-severity production findings (request path, index maintenance), each reproducing first and logging progress to disk',
+  phases: [{ title: 'Implement', model: 'opus' }],
+}
+const CTX = `Repository /home/user/experiments (branch reef-self-hosted), project dir reef/ (Python 3.12, FastAPI, SQLite WAL, numpy). Run things as: cd /home/user/experiments/reef && . .venv/bin/activate && python -m pytest -q ... ; ruff check . ; ruff format .
+Reef is a turbopuffer-API-compatible search engine that must be usable as a SINGLE-INSTANCE production service.
+An independent review is recorded in reef/docs/REVIEW-2.md. You are assigned the findings listed below BY TITLE; read each one's full entry there (scenario, evidence, suggested fix). Most are UNVERIFIED.
+
+METHOD, for each finding, in the given order:
+1. Reproduce it with a small script or failing test first. If it does not reproduce, change nothing for it and record "not reproduced" with what you tried.
+2. Fix it with the smallest clear change. Prefer named constants and short helper functions with a one-line docstring; no cryptic names; no broad 'except Exception' without logging.
+3. Add a regression test in the test file named below that fails before your fix and passes after. No sleeps longer than 0.2 s, no fixed ports, no wall-clock assertions tighter than a generous bound.
+4. Run the affected test files, then go on.
+DURABILITY: after EACH finding, append a section to your report file (path below) with: title, reproduced yes/no and how, what you changed (files/functions), tests added, anything you are unsure about. Write it immediately, not at the end; your session may be cut off at any time.
+RULES: only edit the files you own (listed below) plus your test file; if a fix truly needs another file, make the minimal edit and say so in the report. Do NOT commit, push, or touch git state. Do NOT weaken or delete existing tests; if an existing test encodes the old behaviour, change only what is necessary and record it. Do NOT run scripts/compat or scripts/verify.sh (fixed ports). Keep API behaviour for well-formed normal requests unchanged. New limits must be configurable by a REEF_* environment variable with a sensible default, documented in one line in reef/README.md's settings section.
+At the end run: ruff check . && ruff format . && python -m pytest -q (whole suite) and put the final counts in the report. Your final message: a 10-line summary and the report path.`
+const TASKS = [
+  { key: 'request-path', prompt: `Report file: /home/user/experiments/reef/.agent/r2-request-path.md. Test file: reef/tests/test_request_limits.py. Files you own: reef/reef/api.py, reef/reef/admission.py, reef/reef/operations.py, reef/reef/recall.py, reef/reef/legacy.py.
+Findings, in priority order:
+1. "Admission waits inside the shared 40-thread worker pool with no global cap, so busy namespaces starve /healthz, writes and other namespaces" together with "/healthz shares the request thread pool and only proves a read works" and "No global bound on scan-query concurrency or memory...". Intended design: (a) a process-wide cap on concurrently EXECUTING queries (REEF_MAX_CONCURRENT_QUERIES, default 8) and a bounded number of WAITING queries; a request that cannot be admitted within the existing queue budget gets the existing 429 shape; waiting must not occupy more worker threads than a bounded number, so writes and health checks always have threads; (b) /healthz must answer without going through the saturated pool (an 'async def' handler doing a cheap check, e.g. a cached result of a short read done at most once per second, plus reporting whether the last write-lock probe succeeded) . Keep the existing per-namespace admission semantics and its Lean-checked pure function unchanged (scripts/check_refinement.py must still pass: run python -m scripts.check_refinement with PATH including /home/user/tools/lean-4.8.0-linux/bin).
+2. "Pinned namespaces bypass admission and queue without bound inside worker threads".
+3. "Legacy GET/HEAD /v1/namespaces/{name} load the whole namespace with no admission" (put heavy legacy read routes and hint_cache_warm behind the same global gate).
+4. "_debug/recall lets a read-only key produce a 385 MB response from a 57-byte request and store it" and "/_debug/recall decodes the whole namespace": cap num and top_k to the reference's limits, reject unknown/oversized fields, bound what is stored for async results.
+5. "A pending async operation that fails with a storage error stops the server from starting (crash loop)" and "Pending operations are re-run synchronously inside create_app at startup with no error guard": startup must never crash because of one bad pending operation; mark it failed and log it.
+6. "A 61 KB gzip request from a read-only key makes the server allocate 3 GB (decoded-body JSON amplification)": reproduce first; if real, bound it (for example a lower decoded-size limit for query routes than for write routes, and/or a cap on JSON nesting/element count before building objects).
+7. "Legacy SDK 0.1.x recall() gets 405 because the recall endpoint only accepts POST".
+8. If time remains: "Observability gaps: storage errors are not logged, access lines have no timestamp or duration" -> log storage errors (with route and namespace, never bodies or keys) through the standard logging module.` },
+  { key: 'index-maintenance', prompt: `Report file: /home/user/experiments/reef/.agent/r2-index-maintenance.md. Test file: reef/tests/test_index_maintenance.py. Files you own: reef/reef/index.py, reef/reef/store.py, reef/reef/backup.py, reef/reef/text_index.py, reef/reef/attributes.py.
+Findings, in priority order:
+1. "Training never publishes while another writer changes the namespace's row count" (HIGH). Publication must tolerate a changed row count: assign rows written since the sample to the new centroids at publish time (bounded work), or accept a count within a tolerance; a continuously written namespace must still get trained centroids. Keep the invariant index.verify(...) == [] and the stale-index rule.
+2. "Generation-0 drain runs back-to-back write transactions and starves other writers" and "A failed or interrupted generation-0 drain is not resumed by later writes": drain in bounded chunks that yield the write lock between chunks, and let any later write (or startup) resume a pending drain.
+3. "WAL is never explicitly checkpointed: under sustained overlapping traffic it grows without bound": reproduce; add a bounded-frequency checkpoint (for example PRAGMA wal_checkpoint(PASSIVE) after a write when the WAL exceeds REEF_WAL_CHECKPOINT_BYTES, with a TRUNCATE attempt when idle) without blocking writers.
+4. "Long default-filterable strings are stored three times (payload, attrs primary key, attrs_keys index)" (verified): skip attribute postings for encoded values longer than a named limit (256 UTF-8 bytes); the planner must then treat a leaf with any over-limit operand as not plannable (superset property preserved); index.verify must stay consistent; bump the index FORMAT so startup backfill rebuilds; add a differential test indexed == exhaustive around the limit.
+5. "In/ContainsAny list length is compared to the cap before de-duplication".
+6. "The index CLI is not safe to point at arbitrary files: check migrates the database it inspects" and "python -m reef.index check needs the SQLite write lock": check must open read-only and never create or migrate; a missing path is an error.
+7. "An interrupted backup leaves a full-size snapshot directory in the data volume, and nothing cleans it up".
+8. If time remains: "Running more than one process on a database is documented as unsupported but nothing prevents it" -> an advisory lock file next to the database taken by the server process (not by read-only CLI use), with a clear startup error.
+After your changes also run: REEF_TEST_SEEDS=0,1,2,3,4,5,6,7 REEF_TEST_STEPS=256 python -m pytest -q tests/test_simulation.py and python -m pytest -q tests/test_index.py tests/test_oracle.py tests/test_crash.py.` },
+]
+const out = await parallel(TASKS.map(t => () => agent(`${CTX}\n\n${t.prompt}`, { label: `implement:${t.key}`, phase: 'Implement', model: 'opus', effort: 'medium' }).then(r => ({ key: t.key, report: r }))))
+return out
