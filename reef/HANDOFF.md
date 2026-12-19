@@ -56,18 +56,13 @@ python -m scripts.check_refinement
 
 ## Remaining work in priority order
 
-Taken from the open and partly fixed findings in [REVIEW-2.md](docs/REVIEW-2.md); each line names the finding.
+Read the [independent review](docs/INDEPENDENT-REVIEW-3.md) first. It covers the earlier findings, integration and reproduction commands.
 
-1. **Bound exact-scan memory.** Stream the vector column in blocks with a running top-k instead of loading it as float32 and float64 ("Exact kNN memory scales with concurrency", "Exact kNN ... loads the whole vector column"). Today 8 concurrent exact kNN at 100k x 384 can need several GB.
-2. **Move startup and maintenance work off the request path.** Index backfill and pending-operation recovery run before the port opens with no progress log; k-means runs in the triggering request ("Upgrade backfill and recovery run inside the app factory", "Maintenance runs inside the triggering request").
-3. **ANN recall on real data.** Consider a higher default probe fraction or expanding probes until the k-th distance stops improving, and one extra expansion for filtered walks ("Published ANN recall of 1.00 ...", "Category-filtered ANN recall@100 ..."). Make a malformed `REEF_ANN_PROBES` fail at startup.
-4. **Write-side budgets.** Filter writes run under the global write lock with no deadline ("A writer scoped to one namespace can block writes to every other namespace"); FTS config changes reindex in one transaction ("Changing or enabling a field's full_text_search reindexes ...").
-5. **Text index fallbacks.** Broad or non-equality filters, composite BM25 and 21+ term queries scan the namespace; legacy v1 query never uses the index; stemming is not memoized (text-index lens, six open findings).
-6. **Recall endpoint cost.** Ground truth still decodes the whole namespace ("/_debug/recall decodes the whole namespace").
-7. **Observability and disk.** Access logs with timestamps and durations, abandoned-request logging, a metrics endpoint; disk is never reclaimed after deletes; the database file is created 0644.
-8. **Admission details.** No FIFO in the gate; aggregates cost 1 slot (reference: 4); an extra connection per query for the pin flag; no per-namespace bound for pinned namespaces; client disconnect does not cancel a query.
-9. **Code quality.** Sixteen open and seven partly fixed findings (create_app size, duplicated regexes and shape checks, writes.apply mutating its argument, Store.write size, remaining lazy imports). Do these as behaviour-preserving changes with the full suite as the gate.
-10. **Re-run the SDK comparison** (`scripts/compat.py`) and the Node SDK checks on the current tree, and re-measure Blowfish after its indexing settles.
+1. Exercise upgrades, async publication and disk exhaustion on disposable volumes. Check vacuum and restart after recovery.
+2. Measure recall immediately above the automatic exact threshold on real embeddings, then consider training cost below it. Track memory for large ties and filters.
+3. Review text-index fallbacks and write-side budgets. Wide requests can still starve, and a long write can block writers across namespaces.
+4. Validate the Docker build and graceful stop on a host with sufficient build storage. Refresh the recorded demo after the operating model settles.
+5. Recheck the remaining code-quality findings and compatibility matrix against public documentation.
 
 ## Operations and safety
 

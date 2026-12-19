@@ -1,5 +1,7 @@
 # Independent review of 6df9698..ae4069c (2026-12-18)
 
+**After 2b90421.** Historical verdicts below predate background recovery, metrics, 507 handling, offline vacuum and the new exact scan. See [the follow-up review](INDEPENDENT-REVIEW-3.md) for updated evidence and remaining limits.
+
 Nine of ten reviewers finished (docs-compat did not). Only the `attributes` findings were adversarially verified; the rest are UNVERIFIED.
 
 **Subsequent correction in 81599ff.** The two findings about nine kNN queries and the signed Max recommendation below conflict with the current [slot rules](https://turbopuffer.com/docs/limits.md) and [scoring rules](https://turbopuffer.com/docs/fts.md). Reef again rejects requests over 16 slots and requires a nonnegative scalar for Max to protect a signed attribute. Counts below describe the historical review.

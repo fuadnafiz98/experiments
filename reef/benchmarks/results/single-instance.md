@@ -1,5 +1,7 @@
 # Single-instance benchmark
 
+**Current defaults since 2b90421.** Up to 100,000 vectors per column, ANN scans exactly unless probes are explicitly configured. Above that point it can use IVF. The pre-change tables below measure the former default. See the newer [10k](r3-gaussian-10k.json) and [100k](r3-gaussian-100k.json) runs and the [independent baseline](../../docs/INDEPENDENT-REVIEW-3.md).
+
 ## Accuracy: what the recall figures mean
 
 Default ANN in Reef is **approximate**. On unpinned, unencrypted namespaces it probes max(32, 8% of the clusters) of each IVF generation, so recall depends on the data. Exact kNN, pinned namespaces and encrypted namespaces rank by exhaustive distance. The earlier results on this page reported ANN recall of 1.00. That figure holds only for the benchmark's original corpus, which has about sqrt(N) well separated Gaussian clusters, so every true neighbour lies in the query's planted cluster. It does not carry over to data without that structure.
