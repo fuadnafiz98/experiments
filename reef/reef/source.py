@@ -71,7 +71,7 @@ class IndexedSource:
     def select(self, part, schema, metric):
         if self.indexed:
             if part.get("filters") is not None:
-                cap = min(index_settings.attribute_cap, max(1, self.count // 4))
+                cap = attributes.candidate_cap(index_settings.attribute_cap, self.count)
                 keys = attributes.candidates(self, part, schema, cap)
                 if keys is not None:
                     rows = list(self.fetch(sorted(keys)).values())

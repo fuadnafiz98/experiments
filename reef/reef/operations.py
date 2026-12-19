@@ -9,7 +9,7 @@ import time
 from . import recall
 from .admission import QueryBusy
 from .config import env_int
-from .layout import Codec, KeyUnavailable, read_layout
+from .layout import Codec, KeyUnavailable, Layout, read_layout
 from .store import Missing, check_name, encode, normalize_copy, now
 
 
@@ -29,6 +29,10 @@ def enqueue(store, name, body):
 
 
 DEFAULT_MAX_PENDING_RECALLS = 4
+# Finished operations are kept this long for polling, then expired.
+OPERATION_TTL_SECONDS = 3600
+# Random bytes in an operation token.
+TOKEN_BYTES = 24
 
 
 def schedule_recall(store, name, body):
@@ -50,7 +54,7 @@ def _check_pending_recalls(db, name):
 
 
 def _schedule(store, name, body, kind):
-    token = secrets.token_urlsafe(24)
+    token = secrets.token_urlsafe(TOKEN_BYTES)
     with store.transaction(write=True) as db:
         expire(db)
         if kind == "recall":
@@ -60,8 +64,8 @@ def _schedule(store, name, body, kind):
             codec = Codec(layout, store.keys)
             body = {
                 "recall": codec.seal("request:" + token, encode(body)).hex(),
-                "key": layout[1],
-                "salt": (layout[2] or b"").hex(),
+                "key": layout.key_name,
+                "salt": (layout.salt or b"").hex(),
             }
         state = encode({"status": "running", "start_time": now(), "progress": kind + ": queued"})
         db.execute("INSERT INTO operations VALUES(?,?,?,unixepoch())", (token, name, state))
@@ -71,7 +75,8 @@ def _schedule(store, name, body, kind):
 
 def expire(db):
     db.execute(
-        "DELETE FROM operations WHERE created<unixepoch()-3600 AND token NOT IN (SELECT token FROM pending)"
+        "DELETE FROM operations WHERE created<unixepoch()-? AND token NOT IN (SELECT token FROM pending)",
+        (OPERATION_TTL_SECONDS,),
     )
 
 
@@ -91,7 +96,7 @@ def forget(db, name):
 def unpack(store, token, raw):
     state = json.loads(raw)
     if "sealed" in state:
-        codec = Codec((1, state["key"], bytes.fromhex(state["salt"])), store.keys)
+        codec = Codec(Layout(1, state["key"], bytes.fromhex(state["salt"])), store.keys)
         return codec.open("response:" + token, bytes.fromhex(state["sealed"]))
     return raw
 
@@ -129,7 +134,7 @@ def complete(store, token):
             with store.transaction() as db:
                 store.info(db, name)
                 layout = read_layout(db, name)
-                if (layout[1], (layout[2] or b"").hex()) != (body["key"], body["salt"]):
+                if (layout.key_name, (layout.salt or b"").hex()) != (body["key"], body["salt"]):
                     raise ValueError("Namespace encryption changed")
                 codec = Codec(layout, store.keys)
                 args = json.loads(codec.open("request:" + token, bytes.fromhex(body["recall"])))

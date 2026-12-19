@@ -20,6 +20,13 @@ CREATE INDEX IF NOT EXISTS attrs_keys ON attrs(name, key);
 
 # Longer values (chunk text, long URLs) are not posted: a filter on one falls back to the scan.
 MAX_POSTING_BYTES = env_int("REEF_ATTRIBUTE_POSTING_MAX_BYTES", 256, minimum=1)
+# Candidate sets larger than 1/CANDIDATE_FRACTION of the namespace are cheaper to scan.
+CANDIDATE_FRACTION = 4
+
+
+def candidate_cap(attribute_cap, count):
+    """Most candidate keys a planner may use for a namespace of `count` documents (at least 1)."""
+    return min(attribute_cap, max(1, count // CANDIDATE_FRACTION))
 
 
 def fields(schema):

@@ -13,6 +13,14 @@ from .index_meta import DENSE, columns
 from .ivf import _matrix
 from .ranking import dense_distances, dense_query
 
+# Tie margin added to a cutoff distance: relative to it, plus an absolute floor.
+TIE_RELATIVE_MARGIN = 1e-9
+TIE_ABSOLUTE_MARGIN = 1e-12
+# Larger query components could make float64 distances overflow; such queries scan instead.
+MAX_QUERY_COMPONENT = 1e100
+# First payload fetch of a filtered walk: FETCH_CHUNK_PER_NEEDED rows per needed row, at least this.
+MIN_FETCH_CHUNK = 256
+FETCH_CHUNK_PER_NEEDED = 4
 JOINED = """SELECT ivf.key, vec FROM ivf JOIN vectors USING(name, col, key)
 WHERE ivf.name=? AND ivf.col=? AND ivf.gen=?"""
 
@@ -108,7 +116,7 @@ class Candidates:
 
 def _margin(distance):
     # Superset of the ties: the engine recomputes distances and orders the candidates exactly.
-    return distance + abs(distance) * 1e-9 + 1e-12
+    return distance + abs(distance) * TIE_RELATIVE_MARGIN + TIE_ABSOLUTE_MARGIN
 
 
 def plan(part, schema, metric):
@@ -135,7 +143,7 @@ def plan(part, schema, metric):
         return None
     query = dense_query(rank[2], found.kind, DENSE.fullmatch(found.kind))
     # Keeps every float64 distance finite, as the exhaustive engine requires of all rows.
-    if np.abs(query.astype(np.float64)).max() > 1e100:
+    if np.abs(query.astype(np.float64)).max() > MAX_QUERY_COMPONENT:
         return None
     return VectorPlan(rank[0], found.dims, found.metric, query, rank[1] == "kNN", limit + offset)
 
@@ -181,7 +189,7 @@ def select(source, part, schema, metric):
 def _walk(source, candidates, keys, distances, needed, test):
     """Fetch payloads in distance order until the closest passing rows are settled."""
     passing = []
-    chunk = max(4 * needed, 256)
+    chunk = max(FETCH_CHUNK_PER_NEEDED * needed, MIN_FETCH_CHUNK)
     fetched = 0
     while True:
         order = np.argsort(distances, kind="stable")

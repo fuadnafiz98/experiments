@@ -5,11 +5,19 @@ from heapq import merge
 from itertools import batched, groupby, islice
 from operator import itemgetter
 
-from .attributes import fields_to_backfill, filter_keys, scalar_equality_keys
+from .attributes import candidate_cap, fields_to_backfill, filter_keys, scalar_equality_keys
 from .ranking import BM25Corpus, BM25Field, _bm25_query, rank
 from .schema import type_of
 from .text import tokenize
 
+# Deeper rank expressions are left to the exhaustive engine.
+MAX_EXPRESSION_DEPTH = 64
+# Keys per `IN (...)` lookup, well below SQLite's bound on statement parameters.
+KEY_BATCH = 500
+# Documents ranked per streaming step (at least the rows the page needs).
+MIN_STREAM_BATCH = 1024
+# A single-field query with more distinct terms is not streamed.
+MAX_STREAM_TERMS = 256
 TABLES = {
     "postings": "field,term,key,tf,len",
     "text_lengths": "field,key,len",
@@ -115,7 +123,12 @@ class _PostingBudgetExceeded(_Fallback):
 
 
 def _leaves(expr, depth=0):
-    if depth >= 64 or not isinstance(expr, (list, tuple)) or not expr or not isinstance(expr[0], str):
+    if (
+        depth >= MAX_EXPRESSION_DEPTH
+        or not isinstance(expr, (list, tuple))
+        or not expr
+        or not isinstance(expr[0], str)
+    ):
         raise _Fallback
     op = expr[0]
     if op in {"Sum", "Max"} and len(expr) == 2 and isinstance(expr[1], (list, tuple)) and expr[1]:
@@ -150,7 +163,7 @@ def _lookup(source, field, term, budget, filtered):
         raise _Fallback
     frequency = _frequency(db, *args)
     rows = []
-    for keys in batched(filtered, 500):
+    for keys in batched(filtered, KEY_BATCH):
         rows.extend(_postings_by_key(db, *args, keys))
     return rows, frequency, budget
 
@@ -208,7 +221,7 @@ def _documents(db, name, field, terms):
 
 
 def _filtered_documents(db, name, field, terms, filtered):
-    for keys in batched(filtered, 500):
+    for keys in batched(filtered, KEY_BATCH):
         documents = {}
         lengths = {}
         for term in terms:
@@ -241,7 +254,7 @@ def _stream(source, expr, terms, schema, metric, needed, filtered=None):
         key, score, _, _ = hit
         return -score, key
 
-    for batch in batched(documents, max(1024, needed)):
+    for batch in batched(documents, max(MIN_STREAM_BATCH, needed)):
         stats.documents = {key: words for key, words, _ in batch}
         stats.lengths = {key: length for key, _, length in batch}
         rows = [{"id": key} for key, _, _ in batch]
@@ -278,11 +291,11 @@ def select(source, part, schema, metric, budget, attribute_cap):
         if per is not None or sum(map(len, field_terms.values())) > budget:
             raise _Fallback
         stream_terms = None
-        if len(expr) in (3, 4) and expr[1] == "BM25" and len(field_terms[expr[0]]) <= 256:
+        if len(expr) in (3, 4) and expr[1] == "BM25" and len(field_terms[expr[0]]) <= MAX_STREAM_TERMS:
             stream_terms = field_terms[expr[0]]
         filtered = stream_filter = None
         if (filters := part.get("filters")) is not None:
-            cap = min(attribute_cap, max(1, source.count // 4))
+            cap = candidate_cap(attribute_cap, source.count)
             filtered = filter_keys(source, filters, schema, cap)
             if filtered is None:
                 if stream_terms is None:

@@ -7,6 +7,8 @@ from threading import Condition
 from .config import env_int
 
 LIMIT = 16
+# How long a query waits for its namespace's slots before QueryBusy (HTTP 429).
+ADMISSION_TIMEOUT_SECONDS = 0.8
 
 
 class QueryBusy(Exception):
@@ -31,7 +33,7 @@ def slots(body):
 
 
 class QueryGate:
-    def __init__(self, timeout=0.8):
+    def __init__(self, timeout=ADMISSION_TIMEOUT_SECONDS):
         self.timeout = timeout
         self._active = {}
         self._changed = Condition()

@@ -33,6 +33,8 @@ __all__ = [
 ]
 
 DDL = index_meta.DDL + ivf.DDL + attributes.DDL + index_meta.TRIGGERS + text_index.DDL
+# Documents decoded and indexed per step of a rebuild.
+REBUILD_BATCH_ROWS = 1000
 TABLES = {
     **index_meta.TABLES,
     **ivf.TABLES,
@@ -127,7 +129,7 @@ def rebuild(store, db, name):
     """Drop and rebuild a namespace's index from its documents inside the caller's transaction."""
     drop(db, name)
     info = store.info(db, name)
-    if not enabled() or read_layout(db, name)[1] is not None:
+    if not enabled() or read_layout(db, name).encrypted:
         return
     db.execute(
         "INSERT INTO index_meta VALUES(?,?,0,?,0,randomblob(16))",
@@ -137,7 +139,7 @@ def rebuild(store, db, name):
     indexed = attributes.fields(info["schema"])
     text_fields = text_index.fields(info["schema"])
     docs = 0
-    for rows in batched(store.documents(db, name), 1000):
+    for rows in batched(store.documents(db, name), REBUILD_BATCH_ROWS):
         docs += len(rows)
         attributes.insert(db, name, indexed, rows)
         text_index.insert(db, name, text_fields, rows)
@@ -149,7 +151,7 @@ def rebuild(store, db, name):
 
 def clone(store, db, source, name):
     """Leave an unencrypted copy or branch destination indexed, sharing the source's training."""
-    if not enabled() or read_layout(db, name)[1] is not None:
+    if not enabled() or read_layout(db, name).encrypted:
         return
     if not valid(db, store.info(db, source)):
         rebuild(store, db, name)
@@ -172,9 +174,9 @@ def backfill(store):
     for name in names:
         with store.transaction(write=True) as db:
             info = store.info(db, name, optional=True)
-            if info and read_layout(db, name)[1] is None and not valid(db, info):
+            if info and not read_layout(db, name).encrypted and not valid(db, info):
                 rebuild(store, db, name)
-            elif info and read_layout(db, name)[1] is None:
+            elif info and not read_layout(db, name).encrypted:
                 request_maintenance(db, name)
 
 
@@ -301,7 +303,7 @@ def verify_clusters(db, name, expected):
 def verify(store, db, name):
     """Human-readable inconsistencies between a namespace's documents and its index."""
     info = store.info(db, name)
-    if read_layout(db, name)[1] is not None or not valid(db, info):
+    if read_layout(db, name).encrypted or not valid(db, info):
         counts = {
             table: db.execute(f"SELECT count(*) FROM {table} WHERE name=?", (name,)).fetchone()[0]
             for table in TABLES

@@ -13,6 +13,12 @@ from .config import index_settings as settings
 from .index_meta import Column, columns, enabled, valid
 
 logger = logging.getLogger(__name__)
+# Rows x centroids scored per block when assigning clusters, so memory stays bounded.
+NEAREST_BLOCK_ELEMENTS = 4_000_000
+# Cluster count of a training run: CLUSTERS_PER_ROOT * sqrt(rows), within these bounds.
+MIN_CLUSTERS = 16
+MAX_CLUSTERS = 4096
+CLUSTERS_PER_ROOT = 2
 DDL = """
 CREATE TABLE IF NOT EXISTS vectors(
     name TEXT REFERENCES namespaces ON DELETE CASCADE, col TEXT NOT NULL, key TEXT NOT NULL,
@@ -81,7 +87,7 @@ def _nearest(data, centroids, metric):
     else:
         targets = centroids
         offsets = np.einsum("ij,ij->i", centroids, centroids) / 2
-    step = max(1, 4_000_000 // len(centroids))
+    step = max(1, NEAREST_BLOCK_ELEMENTS // len(centroids))
     labels = [
         np.argmin(offsets - data[start : start + step] @ targets.T, axis=1)
         for start in range(0, len(data), step)
@@ -243,7 +249,7 @@ def _train(store, name, col):
         if state is None:
             return
         dims, metric, gen, count = state.column.dims, state.column.metric, state.gen, state.count
-        k = min(4096, max(16, round(2 * math.sqrt(count))))
+        k = min(MAX_CLUSTERS, max(MIN_CLUSTERS, round(CLUSTERS_PER_ROOT * math.sqrt(count))))
         size = min(count, settings.max_sample, settings.sample_per_centroid * k)
         step = max(1, count // size)
         keys = db.execute(

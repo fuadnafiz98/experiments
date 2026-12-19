@@ -12,6 +12,9 @@ from .store import encode
 RECALL_FIELDS = frozenset({"num", "top_k", "filters", "rank_by", "include_ground_truth"})
 MAX_NUM = 100
 MAX_TOP_K = 10_000
+# Sample size and result depth when the request leaves them out (num is 1 for a given rank_by).
+DEFAULT_NUM = 25
+DEFAULT_TOP_K = 10
 DEFAULT_MAX_ROWS = 10_000
 DEFAULT_MAX_RESULT_BYTES = 4 * 1024**2
 
@@ -34,12 +37,12 @@ def validate(body):
     rank = body.get("rank_by")
     num = body.get("num")
     if num is None:
-        num = 1 if rank is not None else 25
+        num = 1 if rank is not None else DEFAULT_NUM
     if type(num) is not int or not 1 <= num <= MAX_NUM or (rank is not None and num != 1):
         raise ValueError("Invalid recall sample size")
     top_k = body.get("top_k")
     if top_k is None:
-        top_k = 10
+        top_k = DEFAULT_TOP_K
     if type(top_k) is not int or not 1 <= top_k <= MAX_TOP_K:
         raise ValueError(f"Recall top_k must be an integer from 1 to {MAX_TOP_K}")
     if num * top_k > max_rows():

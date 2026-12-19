@@ -48,3 +48,28 @@ Gate after each item: tests/test_index.py test_index_maintenance.py test_oracle.
 - Changed (index.py): one pass over the documents fills a small `_Expected` dataclass (found columns, field maps, docs, vectors, attrs, postings, lengths, totals; `add(row)`); `verify` now does the not-indexed shortcut, the docs-count check and then concatenates `verify_vectors`, `verify_attributes`, `verify_text` and `verify_clusters` (stray columns, cluster placement, drained generations, ivf_state counts), each `(db, name, expected) -> list[str]`. The `report` closure became `_differences(name, label, items) -> list`. Problem texts and their order are unchanged (checked by hand on a deliberately corrupted scratch db: vectors missing, attrs missing, postings missing, cluster entries, ivf_state count all reported). The per-table row counts are now only computed on the not-indexed branch that uses them.
 - ivf.py: `_blob` -> public `vector_blob`, `_count` -> public `stored_count` (used by index.verify; tests did not patch them).
 - Tests: gate green (221).
+
+## 7. Layout, pinned-pool and merged-schema tuples indexed by number
+- Found: confirmed in index.py (5x `read_layout(...)[1] is not None`), operations.py (layout[1]/[2], a hand-built (1, key, salt)), store.py copy (defaults[1], origin[1:], origin[0] == destination[0], merged_schema(...)[3]), readers.py (read_layout(...)[0], pools tuples current[0]/[1], old[1]).
+- Changed:
+  - layout.py: `Layout(shards=1, key_name=None, salt=None)` NamedTuple with an `encrypted` property; read_layout and create_layout return it (read_layout wraps its default too). Still a tuple: api.py's `shards, key, _ = read_layout(...)`, Codec's unpacking and the tests' `== (4, None, None)` comparisons keep working.
+  - index.py: `.encrypted`; operations.py: `.key_name` / `.salt`, `Layout(1, key, salt)`; readers.py: `.shards`; store.py copy: `defaults.encrypted`, `defaults._replace(key_name=origin.key_name, salt=origin.salt)` (same as `(defaults[0], *origin[1:])`), `origin.shards == destination.shards`.
+  - readers.py: `Pinned(generation, pool, rows, size)` NamedTuple for Readers.pools, all index reads replaced by field names.
+  - store.py: `MergedSchema(old, previous, metric, schema)` returned by Store.merged_schema; `.schema` used in prepare; the existing 4-name unpacking in write unchanged.
+- Tests: gate + layout/pinning/readers/write-path files green (255).
+
+## 8. Unnamed numeric limits (owned files only)
+- Found: confirmed for the owned modules. Literals in query.py, ranking.py, api.py, models.py, schema.py, writes.py (8192, 709, 96, 512_000_000, 10752, the API's 3600, ...) are not mine and were left alone.
+- Changed (each a module constant with a one-line comment):
+  - ivf.py: NEAREST_BLOCK_ELEMENTS (4_000_000), MIN_CLUSTERS / MAX_CLUSTERS / CLUSTERS_PER_ROOT (16 / 4096 / 2).
+  - ann.py: TIE_RELATIVE_MARGIN / TIE_ABSOLUTE_MARGIN (1e-9 / 1e-12), MAX_QUERY_COMPONENT (1e100), MIN_FETCH_CHUNK / FETCH_CHUNK_PER_NEEDED (256 / 4).
+  - index.py: REBUILD_BATCH_ROWS (1000).
+  - text_index.py: MAX_EXPRESSION_DEPTH (64), KEY_BATCH (500, used twice), MIN_STREAM_BATCH (1024), MAX_STREAM_TERMS (256).
+  - attributes.py: CANDIDATE_FRACTION (4) and `candidate_cap(attribute_cap, count)`, replacing the duplicated `min(cap, max(1, count // 4))` in source.py and text_index.py.
+  - admission.py: ADMISSION_TIMEOUT_SECONDS (0.8).
+  - layout.py: KEY_BYTES (32), NONCE_BYTES (12, used 6 times), KEY_CHECK_AAD (b"reef-key-check", twice), MAX_SHARDS (256, also interpolated into the unchanged error text).
+  - store.py: BACKPRESSURE_WINDOW_MS (1000, twice), MIN_RETRY_AFTER_MS (500), EMBEDDING_WRITE_ATTEMPTS (3). BUSY_TIMEOUT_SECONDS already existed.
+  - operations.py: OPERATION_TTL_SECONDS (3600, now a bound SQL parameter in expire), TOKEN_BYTES (24).
+  - recall.py: DEFAULT_NUM (25), DEFAULT_TOP_K (10).
+- Not done: the metric tuple ("cosine_distance", "euclidean_squared") in store.merged_schema (valid metrics) and index_meta.columns (indexable metrics) are left as two literals: they are two different rules that happen to coincide today, and the canonical place (schema.py) is not mine. api.py's two "3600" SQL literals should use operations.OPERATION_TTL_SECONDS (api.py not owned).
+- Tests: gate + layout/operations/request-limits/write-path/admission green (269).

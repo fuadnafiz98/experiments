@@ -13,6 +13,7 @@ from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock
+from typing import NamedTuple
 
 from . import index
 from .admission import QueryGate, QueryLimit, slots
@@ -82,6 +83,12 @@ copy_from_namespace branch_from_namespace sharding encryption
 logger = logging.getLogger(__name__)
 # How long any connection waits for the SQLite write lock before reporting the database busy.
 BUSY_TIMEOUT_SECONDS = 15
+# Write backpressure: bytes are counted per window of this length; a throttled writer is told
+# to retry after the rest of the window, but never sooner than the minimum.
+BACKPRESSURE_WINDOW_MS = 1000
+MIN_RETRY_AFTER_MS = 500
+# Attempts at a write whose embedding schema changed while providers were called.
+EMBEDDING_WRITE_ATTEMPTS = 3
 # Longest time a WAL checkpoint holds off new writers while waiting for readers to finish.
 WAL_CHECKPOINT_WAIT_SECONDS = 0.1
 # Pause before retrying a WAL checkpoint that readers kept from completing.
@@ -138,6 +145,15 @@ class Backpressure(Exception):
 
 class Missing(ValueError):
     pass
+
+
+class MergedSchema(NamedTuple):
+    """A write's schema change: stored schema and metric before it, and the merged result."""
+
+    old: dict
+    previous: str | None
+    metric: str | None
+    schema: dict
 
 
 class _Connection(sqlite3.Connection):
@@ -416,10 +432,11 @@ class Store:
         origin = read_layout(db, source)
         Codec(origin, self.keys)
         defaults = read_layout(db, name, origin)
-        if branching and defaults[1] is not None and defaults[1] != origin[1]:
+        if branching and defaults.encrypted and defaults.key_name != origin.key_name:
             raise ValueError("Branch destination encryption must match its source")
-        if branching or defaults[1] is None:
-            defaults = (defaults[0], *origin[1:])
+        if branching or not defaults.encrypted:
+            # Keep the destination's shard count; encryption comes from the source.
+            defaults = defaults._replace(key_name=origin.key_name, salt=origin.salt)
 
         pin = db.execute("SELECT workers FROM pins WHERE name=?", (name,)).fetchone()
         db.execute("DELETE FROM namespaces WHERE name=?", (name,))
@@ -442,7 +459,7 @@ class Store:
         if pin is not None:
             db.execute("INSERT INTO pins(name,workers) VALUES(?,?)", (name, pin[0]))
         if branching:
-            if origin[0] == destination[0]:
+            if origin.shards == destination.shards:
                 db.execute(
                     "INSERT INTO docs(name,key,pid,shard) SELECT ?,key,pid,shard FROM docs WHERE name=?",
                     (name, source),
@@ -452,7 +469,7 @@ class Store:
                 db.execute(
                     """INSERT INTO docs(name,key,pid,shard)
                     SELECT ?,key,pid,reef_shard(key,?) FROM docs WHERE name=?""",
-                    (name, destination[0], source),
+                    (name, destination.shards, source),
                 )
             db.execute(
                 """INSERT INTO branches VALUES(?,?,1+coalesce(
@@ -485,9 +502,11 @@ class Store:
             return None, 0
         started = int(self.clock() * 1000)
         window = db.execute("SELECT started,bytes FROM write_windows WHERE name=?", (name,)).fetchone()
-        if window and 0 <= started - window[0] < 1000:
+        if window and 0 <= started - window[0] < BACKPRESSURE_WINDOW_MS:
             if window[1] >= self.byte_limit and not body.get("disable_backpressure"):
-                raise Backpressure(max(500, 1000 - (started - window[0])))
+                raise Backpressure(
+                    max(MIN_RETRY_AFTER_MS, BACKPRESSURE_WINDOW_MS - (started - window[0]))
+                )
             return tuple(window)
         return started, 0
 
@@ -507,7 +526,7 @@ class Store:
             raise ValueError("Vector attributes must be configured at namespace creation")
         if not metric and any(field.get("embed") for field in schema.values()):
             metric = "cosine_distance"
-        return old, previous, metric, schema
+        return MergedSchema(old, previous, metric, schema)
 
     def prepare(self, db, name, body):
         """Return upsert documents and the embedding signature when the write will embed."""
@@ -529,7 +548,7 @@ class Store:
         ):
             return None
         self.window(db, name, body)
-        schema = self.merged_schema(info, body)[3]
+        schema = self.merged_schema(info, body).schema
         if not embed_sources(schema):
             return None
         try:
@@ -540,7 +559,7 @@ class Store:
 
     def submit(self, name, body):
         """Write one request, calling embedding providers before taking the write lock."""
-        for _ in range(3):
+        for _ in range(EMBEDDING_WRITE_ATTEMPTS):
             with self.transaction() as db:
                 plan = self.prepare(db, name, body)
             request, prepared = body, Prepared(None, {}, None)
