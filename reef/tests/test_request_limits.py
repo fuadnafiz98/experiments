@@ -2,6 +2,7 @@
 
 import sqlite3
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import anyio.to_thread
@@ -85,7 +86,7 @@ def test_global_query_cap_across_namespaces_keeps_writes_and_health(tmp_path, mo
             try:
                 assert entered.acquire(timeout=WAIT) and entered.acquire(timeout=WAIT)
                 # Each namespace is far below its own 16-slot budget; only the global cap applies.
-                busy = [f.result(WAIT) for f in futures if f.done() or _wait(f)]
+                busy = [f.result() for f in _first_done(futures, 3)]
                 assert sorted(r.status_code for r in busy) == [429, 429, 429]
                 assert busy[0].json()["status"] == "error"
                 assert not entered.acquire(timeout=0.05)
@@ -96,6 +97,14 @@ def test_global_query_cap_across_namespaces_keeps_writes_and_health(tmp_path, mo
             statuses = sorted(f.result(WAIT).status_code for f in futures)
         assert statuses == [200, 200, 429, 429, 429]
         assert client.app.state.query_limit.stats() == {"tickets": 0, "executing": 0}
+
+
+def _first_done(futures, count, timeout=WAIT):
+    """Wait until ``count`` futures are done and return those that are."""
+    deadline = time.monotonic() + timeout
+    while sum(f.done() for f in futures) < count and time.monotonic() < deadline:
+        time.sleep(0.02)
+    return [f for f in futures if f.done()]
 
 
 def _wait(future, timeout=1.5):
@@ -173,8 +182,7 @@ def test_pinned_namespace_burst_is_bounded_and_gets_429(tmp_path, monkeypatch):
         burst = 10
         with ThreadPoolExecutor(max_workers=burst) as pool:
             futures = [
-                pool.submit(client.post, "/v2/namespaces/pinned/query", json=QUERY)
-                for _ in range(burst)
+                pool.submit(client.post, "/v2/namespaces/pinned/query", json=QUERY) for _ in range(burst)
             ]
             try:
                 assert entered.acquire(timeout=WAIT)
@@ -304,3 +312,68 @@ def test_failing_pending_operation_does_not_stop_startup(tmp_path, monkeypatch, 
         assert done["result"]["success"]["avg_recall"] == 1.0
     with sqlite3.connect(path) as db:
         assert db.execute("SELECT count(*) FROM pending").fetchone()[0] == 0
+
+
+def test_query_route_rejects_amplified_gzip_bodies_before_parsing(tmp_path, monkeypatch):
+    import gzip
+
+    parsed = []
+    original = api.json.loads
+
+    def counting_loads(data, *args, **kwargs):
+        parsed.append(len(data))
+        return original(data, *args, **kwargs)
+
+    with make_client(tmp_path) as client:
+        write(client, "g", [{"id": 1, "vector": [1, 1]}])
+        monkeypatch.setattr(api.json, "loads", counting_loads)
+        gz = {"Content-Encoding": "gzip"}
+        nested = b'{"filters":[' + b"[]," * 200_000 + b"[]]}"
+        response = client.post("/v2/namespaces/g/query", content=gzip.compress(nested), headers=gz)
+        assert response.status_code == 400 and "arrays and objects" in response.json()["error"]
+        huge = b'{"top_k":1,"rank_by":["id","asc"],"pad":"' + b"a" * (5 * 1024**2) + b'"}'
+        response = client.post("/v2/namespaces/g/query", content=gzip.compress(huge), headers=gz)
+        assert response.status_code == 400 and "exceeds" in response.json()["error"]
+        response = client.post(RECALL.replace("/r/", "/g/"), content=gzip.compress(nested), headers=gz)
+        assert response.status_code == 400
+        assert not [size for size in parsed if size > 100_000], "amplified body reached json.loads"
+        monkeypatch.setenv("REEF_MAX_QUERY_BODY_BYTES", "64")
+        assert client.post("/v2/namespaces/g/query", json=QUERY | {"x": "y" * 100}).status_code == 400
+        monkeypatch.delenv("REEF_MAX_QUERY_BODY_BYTES")
+        assert client.post("/v2/namespaces/g/query", json=QUERY).status_code == 200
+        # Write routes keep their own, larger limit and no container pre-check.
+        assert api.body_limits(api.V2) == (api.DEFAULT_MAX_WRITE_BODY, None)
+        many = b'{"upsert_rows":[' + b'{"id":1},' * 150_000 + b'{"id":2}]}'
+        assert (
+            len(api.parse_body(many, "identity", api.DEFAULT_MAX_WRITE_BODY)["upsert_rows"]) == 150_001
+        )
+
+
+def test_legacy_sdk_recall_uses_get_with_query_parameters(tmp_path):
+    with make_client(tmp_path) as client:
+        write(client, "r", [{"id": i, "vector": [i, 1]} for i in range(4)])
+        response = client.get(RECALL, params={"num": 2, "top_k": 2})
+        assert response.status_code == 200, response.text
+        assert response.json()["avg_recall"] == 1.0
+        assert client.get(RECALL, params={"num": "two"}).status_code == 400
+        assert client.get(RECALL, params={"num": 1000}).status_code == 400
+        assert client.get(RECALL).status_code == 200
+
+
+def test_storage_errors_are_logged_with_route_and_namespace(tmp_path, monkeypatch, caplog):
+    from reef.store import Store
+
+    def locked(self, name, body):
+        raise sqlite3.OperationalError("database is locked")
+
+    with make_client(tmp_path) as client:
+        monkeypatch.setattr(Store, "submit", locked)
+        with caplog.at_level("ERROR", logger="reef"):
+            response = client.post("/v2/namespaces/locktest", json={"upsert_rows": [{"id": 1}]})
+        assert response.status_code == 503
+    messages = [record.getMessage() for record in caplog.records]
+    assert any(
+        "POST /v2/namespaces/{name}" in m and "namespace=locktest" in m and "database is locked" in m
+        for m in messages
+    ), messages
+    assert not any(KEY in m or "upsert_rows" in m for m in messages)

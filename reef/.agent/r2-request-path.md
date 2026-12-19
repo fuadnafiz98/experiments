@@ -98,3 +98,37 @@ Method: reproduce (test against a scratch copy of HEAD sources), fix, regression
 - Not changed: recovery still runs synchronously in create_app before the port opens (tests/test_contract.py
   test_async_recovery_and_encrypted_results relies on recover() completing recalls). Moving it to a background thread
   after startup is the remaining part of the reviewer's suggestion.
+
+## 6. Decoded-body JSON amplification ("A 61 KB gzip request from a read-only key makes the server allocate 3 GB")
+- Reproduced: yes, in-process: `api.parse_body` on a 7.8 KB gzip body decoding to 8 MB of `[],` accepted it,
+  peak traced allocation 350 MB, 10.5 s. (Not re-run at 60 MB.)
+- Changes (api.py): `body_limits(route)`: write routes (POST /v1|v2/namespaces/{name}) keep 512,000,000 decoded bytes,
+  now configurable as REEF_MAX_WRITE_BODY_BYTES; every other body route (query, explain, recall, schema, metadata
+  PATCH, /v2 async copy) gets REEF_MAX_QUERY_BODY_BYTES (default 4 MiB, was 64 MiB) and REEF_MAX_QUERY_JSON_CONTAINERS
+  (default 100,000). `parse_body(..., max_containers)` counts `[` and `{` bytes in the decoded data before json.loads
+  (brackets inside strings count too, which only makes it stricter). Removed the now-unused MAX_BODY constant.
+- Tests added: test_query_route_rejects_amplified_gzip_bodies_before_parsing (200k containers rejected without the big
+  body ever reaching json.loads; 5 MiB decoded query rejected; recall route covered; env override works; write route
+  has no container cap). Fails on HEAD (the nested body reaches query validation instead).
+- Existing test changed: tests/test_limits.py::test_body_parsed_off_event_loop sends 1M empty arrays to /query to
+  make parsing slow; it now sets REEF_MAX_QUERY_JSON_CONTAINERS=2000000 so it still exercises the off-loop parse.
+- Not done: no semaphore on concurrent large parses; write routes can still be amplified up to 512 MB by a write key
+  (only the read-key/query path was in scope). The second `encode(body)` validation pass was left as is.
+- README: two lines (body limits; recall limits).
+
+## 7. Legacy SDK 0.1.x recall() gets 405
+- Reproduced: yes. GET /v1/namespaces/r/_debug/recall?num=2&top_k=2 -> 405 {"detail":"Method Not Allowed"} on HEAD.
+- Changes (api.py): `@app.get(V1 + "/_debug/recall")` `evaluate_recall_legacy` converts num/top_k query parameters to
+  int (400 for non-integers), runs `recall.validate`, and shares the new `run_recall()` helper (admission + read
+  transaction) with the POST route. access.py already treats GET as a read, so read keys can use it.
+- Test added: test_legacy_sdk_recall_uses_get_with_query_parameters.
+- Unsure: not re-run against the real turbopuffer==0.1.39 SDK (no network venv here); shape follows the reviewer's
+  reading of the SDK (GET with query params, no body). FastAPI 404/405 bodies still use {"detail"} (separate gap).
+
+## 8. Observability: storage errors not logged (partial)
+- Reproduced: yes. A write whose Store.submit raises "database is locked" returned 503 with no log line on HEAD.
+- Changes (api.py): `log_storage_error()` called from the sqlite3.OperationalError handler: logs at ERROR on logger
+  "reef" with method, route template (e.g. `/v2/namespaces/{name}`), `namespace=<name>`, exception class and message.
+  Never logs bodies, headers or keys. Startup recovery and health-probe failures are also logged (findings 1 and 5).
+- Test added: test_storage_errors_are_logged_with_route_and_namespace (also asserts neither the key nor body text is logged).
+- Not done: access-log timestamps/durations, abandoned-request logging, /metrics, catch-all JSON 500 handler.

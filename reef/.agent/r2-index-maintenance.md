@@ -46,3 +46,88 @@ Test file: reef/tests/test_index_maintenance.py. Baseline before any change: 832
     `test_startup_backfill_resumes_an_interrupted_drain` guards that (it passed before too).
 - Docs: one line for REEF_INDEX_DRAIN_PAUSE_MS in README "Index operation" (see end).
 - Not done: moving maintenance off the request thread (separate finding, not assigned).
+
+## 3. WAL is never explicitly checkpointed (MEDIUM)
+
+- Reproduced: yes. Scratch script (3 threads opening overlapping 30 ms read transactions, one
+  writer of 200 x 500-byte rows per txn through `Store`): WAL reached 544 MB in 10 s
+  (923 writes). After the fix: peak 67.1 MB (limit 64 MiB), 829 writes in 10 s (~10% fewer,
+  noisy machine). With REEF_WAL_CHECKPOINT_BYTES=0 (disabled) it again grew to 270 MB in 5 s.
+- Change (reef/reef/store.py):
+  - Constants `BUSY_TIMEOUT_SECONDS = 15` (now also used by `Store.__init__`, which used
+    sqlite's 5 s default), `WAL_CHECKPOINT_WAIT_SECONDS = 0.1`, `WAL_CHECKPOINT_RETRY_SECONDS = 1.0`.
+  - `Store.wal_limit` from `REEF_WAL_CHECKPOINT_BYTES` (default 64 MiB, 0 disables), parsed with
+    `index.env_int` (renamed from the private helper added in section 2).
+  - Write connections set `PRAGMA journal_size_limit=<limit>`.
+  - New `Store.checkpoint_wal()`, called after every committed write transaction (before index
+    maintenance): if the -wal file exceeds the limit and no retry pause is active, one thread
+    (non-blocking Lock) runs `PRAGMA wal_checkpoint(TRUNCATE)` on its own connection with a
+    0.1 s busy timeout. If readers keep it busy it logs at INFO and waits 1 s before retrying;
+    sqlite errors are logged with a traceback and never raised.
+- Trade-off / unsure: TRUNCATE holds off new writers for up to 0.1 s while it waits for readers,
+  and runs on the request thread of the write that crossed the limit (adds up to ~0.1 s to it).
+  With the 64 MiB default that happens about once per 64 MiB written. I chose this over a pure
+  PASSIVE checkpoint because PASSIVE cannot restart the WAL while overlapping readers exist
+  (which is exactly the failing scenario). Long readers (> 0.1 s, continuously overlapping)
+  can still defeat it; the WAL then grows until a 0.1 s gap occurs.
+- Test: `test_wal_stays_bounded_under_overlapping_readers` (80 writes, 3 reader threads; limit
+  256 KiB): disabled -> ~12 MB peak (asserted > 8x limit), enabled -> < 4x limit. Before the fix
+  the env var did nothing, so the second assertion failed. ~2 s runtime.
+
+## 4. Long default-filterable strings are stored three times (MEDIUM, verified)
+
+- Reproduced: yes. 500 docs with a 3.8 KB `chunk` and no schema: attrs held values up to 3,805
+  bytes, 1.9 MB of posting values (stored again in attrs_keys). New tests failed before the fix.
+- Change:
+  - reef/reef/attributes.py: `MAX_POSTING_BYTES` from `REEF_ATTRIBUTE_POSTING_MAX_BYTES`
+    (default 256, minimum 1; parsed by `_posting_limit()`), and `postable(encoded)` comparing the
+    UTF-8 length of the JSON-encoded value. Applied identically on the write side (`entries`,
+    which `insert` and `index.verify` both use) and the lookup side: `_Planner.keys` returns None
+    for a leaf with any over-limit operand (And ignores it, Or falls back, superset preserved) and
+    `scalar_equality_keys` returns None (mandatory: text_index treats that stream as exact).
+  - reef/reef/index.py: `FORMAT = 4` (startup backfill rebuilds every unencrypted namespace's
+    index once: vectors, IVF and text postings too; worth a release note), and the limit is part
+    of `signature()` so changing the env var also invalidates and rebuilds the index.
+- Tests: `test_long_strings_get_no_postings_and_filters_on_them_still_match_the_scan` (values
+  with encoded length limit-2 .. limit+2 and 4000 bytes, with a 2-byte UTF-8 character; Eq, In,
+  Contains, ContainsAny, array Eq, And, Or; each with ["id","asc"] and BM25 ranking; indexed ==
+  exhaustive and non-empty; verify == []; planner None/not None at the boundary;
+  scalar_equality_keys None over the limit) and
+  `test_attribute_posting_limit_is_part_of_the_index_signature`.
+- Behaviour note: an equality filter on a value over 256 bytes now scans (correct results,
+  slower). README line added suggesting `filterable:false` for large text is still worth adding
+  to docs; I added the env var line only.
+
+## 5. In/ContainsAny list length is compared to the cap before de-duplication (LOW, verified)
+
+- Reproduced: yes. `test_in_list_cap_counts_distinct_operands` (cap 30): `["id","In",[5]*50]`
+  was not planned before the fix (verified by temporarily restoring the old check: test failed).
+- Change (reef/reef/attributes.py `_Planner.keys`): the `None in values` check stays before
+  encoding; the cap is now compared to `len(encoded)` (distinct encoded operands).
+- Not done: the verifier's optional companion (set-based In membership in filters._prepare and a
+  larger allowance for `id`); filters.py is not mine.
+
+## 6. Index CLI `check` migrates the database it inspects / needs the write lock (LOW + LOW)
+
+- Reproduced: yes. On a minimal older-style file (only a `namespaces` table), constructing
+  `Store(path)` as the old `check` did created 33 schema objects and then crashed with
+  `OperationalError: no such column: updated`. Write-lock dependence by reading
+  (`index.install` runs `BEGIN IMMEDIATE`); not timed before the fix.
+- Change:
+  - reef/reef/store.py: `Store(path, read_only=True)` raises FileNotFoundError for a missing
+    file and skips mkdir, DDL, `index.install` and migrations. New `Store._connect(write)` opens
+    `file:...?mode=ro` for read-only stores and refuses write transactions. Writable stores also
+    now use the 15 s busy timeout in `__init__` (was sqlite's 5 s default).
+    Note: SQLite still creates `-wal`/`-shm` side files next to a WAL database when opened
+    read-only, if they are missing; the main database file is not modified.
+  - reef/reef/index.py: `main` dispatches `check` to new `_check(store, namespace)` on a read-only
+    store and reports `sqlite3.DatabaseError` (corrupt / not a database) as
+    "<path>: cannot be checked: ..." with exit 1. `_outdated_tables(db)` reports missing index
+    tables/columns ("index tables predate this version ... start the server once or run
+    rebuild"), exit 1, without touching the file. `_selected_namespaces` shared by check and
+    rebuild. A missing path is still a usage error (exit 2) and is not created. `rebuild`
+    behaviour unchanged (one write transaction per namespace, blocks other writers meanwhile).
+- Tests: `test_index_check_is_read_only_and_reports_an_outdated_database` (schema and file bytes
+  identical after check), `test_index_check_runs_while_a_writer_holds_the_lock` (returns 0 in
+  < 5 s while another connection holds BEGIN IMMEDIATE), `test_index_check_rejects_missing_and_corrupt_files`,
+  `test_index_rebuild_cli_still_rebuilds` (there was no CLI test before).

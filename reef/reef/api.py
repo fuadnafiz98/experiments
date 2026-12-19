@@ -20,7 +20,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
 
 from . import access, index, legacy, operations, readers, recall
-from .admission import QueryBusy, is_knn
+from .admission import QueryBusy, env_count, is_knn
 from .filters import UnknownOperator
 from .layout import KeyUnavailable, read_layout
 from .models import ModelRateLimited, ModelUnavailable
@@ -31,16 +31,30 @@ from .store import Backpressure, Missing, Store, check_name, encode
 
 logger = logging.getLogger("reef")
 
-MAX_BODY = 64 * 1024**2
 V1 = "/v1/namespaces/{name}"
 V2 = "/v2/namespaces/{name}"
+WRITE_ROUTES = frozenset({V1, V2})
+DEFAULT_MAX_WRITE_BODY = 512_000_000
+# Query, recall, schema, metadata and async-copy bodies are small; bound them well below writes.
+DEFAULT_MAX_QUERY_BODY = 4 * 1024**2
+DEFAULT_MAX_QUERY_CONTAINERS = 100_000
 
 
 def error(message, status=400):
     return JSONResponse({"status": "error", "error": str(message)}, status_code=status)
 
 
-def parse_body(data, encoding, limit):
+def body_limits(route):
+    """Return (decoded byte limit, JSON container limit or None) for a route; writes get the large limit."""
+    if route in WRITE_ROUTES:
+        return env_count("REEF_MAX_WRITE_BODY_BYTES", DEFAULT_MAX_WRITE_BODY), None
+    return (
+        env_count("REEF_MAX_QUERY_BODY_BYTES", DEFAULT_MAX_QUERY_BODY),
+        env_count("REEF_MAX_QUERY_JSON_CONTAINERS", DEFAULT_MAX_QUERY_CONTAINERS),
+    )
+
+
+def parse_body(data, encoding, limit, max_containers=None):
     if encoding == "gzip":
         try:
             with gzip.GzipFile(fileobj=io.BytesIO(data)) as stream:
@@ -51,6 +65,10 @@ def parse_body(data, encoding, limit):
             raise ValueError(f"Decoded request exceeds {limit} bytes")
     elif encoding != "identity":
         raise ValueError("Unsupported Content-Encoding")
+    # Count brackets before parsing so a tiny compressed body cannot build millions of objects.
+    # Brackets inside strings are counted too, which only makes the bound stricter.
+    if max_containers is not None and data.count(b"[") + data.count(b"{") > max_containers:
+        raise ValueError(f"JSON request has more than {max_containers} arrays and objects")
     try:
         body = json.loads(data or b"{}")
         # Reject non-finite numbers, invalid UTF-8 scalar values and excessive nesting before dispatch.
@@ -72,14 +90,14 @@ def parse_body(data, encoding, limit):
 
 async def payload(request: Request):
     route = request.scope["route"].path
-    limit = 512_000_000 if route in (V1, V2) else MAX_BODY
+    limit, max_containers = body_limits(route)
     data = bytearray()
     async for chunk in request.stream():
         data.extend(chunk)
         if len(data) > limit:
             raise ValueError(f"Request exceeds {limit} bytes")
     encoding = request.headers.get("content-encoding", "identity").lower()
-    body = await run_in_threadpool(parse_body, data, encoding, limit)
+    body = await run_in_threadpool(parse_body, data, encoding, limit, max_containers)
     if route in (V1, V2, V2 + "/async"):
         body = request.state.grant.check_sources(
             body, request.app.state.grants, request.app.state.region
@@ -129,6 +147,19 @@ def metadata(db, info, v1=False, cache=None):
     if info["read_only"]:
         result["read_only"] = True
     return result
+
+
+def log_storage_error(request, exc):
+    """Log a storage failure with method, route template and namespace; never bodies or keys."""
+    route = request.scope.get("route")
+    logger.error(
+        "storage error on %s %s namespace=%s: %s: %s",
+        request.method,
+        route.path if route is not None else request.url.path,
+        request.path_params.get("name", "-"),
+        type(exc).__name__,
+        exc,
+    )
 
 
 HEALTH_CACHE_SECONDS = 1.0
@@ -267,6 +298,7 @@ def create_app(path=None, key=None):
 
     @app.exception_handler(sqlite3.OperationalError)
     def unavailable(request, exc):
+        log_storage_error(request, exc)
         return error("Storage unavailable", 503)
 
     health_probe = HealthProbe(store.path)
@@ -497,8 +529,26 @@ def create_app(path=None, key=None):
                     "Location": f"/v1/namespaces/{name}/operations/{token}",
                 },
             )
+        return run_recall(name, body)
+
+    def run_recall(name, body):
+        """Evaluate recall synchronously under query admission."""
         with store.admit_query(name, {"rank_by": body.get("rank_by")}), store.transaction() as db:
             return recall.evaluate(store, db, name, body)
+
+    @app.get(V1 + "/_debug/recall")
+    def evaluate_recall_legacy(request: Request, name: str):
+        # SDK 0.1.x sends GET with num and top_k as query parameters and no body.
+        body = {}
+        for field in ("num", "top_k"):
+            value = request.query_params.get(field)
+            if value is not None:
+                try:
+                    body[field] = int(value)
+                except ValueError:
+                    raise ValueError(f"Recall {field} must be an integer") from None
+        recall.validate(body)
+        return run_recall(name, body)
 
     legacy.register(app, store, payload)
     return app

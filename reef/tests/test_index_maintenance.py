@@ -1,14 +1,19 @@
 """Index maintenance under concurrent writers: training publication, drains, WAL and backups."""
 
 import copy
+import json
 import os
 import sqlite3
 import threading
+import time
+from contextlib import closing
 
 import pytest
 
-from reef import index
+from reef import attributes, index
 from reef import store as store_module
+from reef.models import search
+from reef.source import IndexedSource, ListSource
 from reef.store import Store
 
 
@@ -165,8 +170,168 @@ def test_wal_stays_bounded_under_overlapping_readers(tmp_path, monkeypatch):
     limit = 256 * 1024
     monkeypatch.setattr(store_module, "WAL_CHECKPOINT_RETRY_SECONDS", 0.01)
     monkeypatch.setenv("REEF_WAL_CHECKPOINT_BYTES", "0")
-    unbounded = peak_wal_size_under_overlapping_readers(tmp_path / "off.sqlite", 200)
+    unbounded = peak_wal_size_under_overlapping_readers(tmp_path / "off.sqlite", 80)
     monkeypatch.setenv("REEF_WAL_CHECKPOINT_BYTES", str(limit))
-    bounded = peak_wal_size_under_overlapping_readers(tmp_path / "on.sqlite", 200)
+    bounded = peak_wal_size_under_overlapping_readers(tmp_path / "on.sqlite", 80)
     assert unbounded > 8 * limit
     assert bounded < 4 * limit
+
+
+def both(store, name, body):
+    """Search through IndexedSource and through the full scan; return (indexed, exhaustive)."""
+    outcomes = []
+    with store.transaction() as db:
+        info = store.info(db, name)
+        rows = [row for row, _ in store.scan(db, name)]
+        for source in (IndexedSource(store, db, info), ListSource(rows)):
+            outcomes.append(
+                json.dumps(search(source, copy.deepcopy(body), info["schema"], info["metric"])[0])
+            )
+    return outcomes
+
+
+def text_of_encoded_length(length, seed):
+    """A string whose JSON encoding is exactly `length` UTF-8 bytes, with a multi-byte character."""
+    body = "é" + str(seed) + "-"
+    return body + "x" * (length - 2 - len(body.encode()))
+
+
+def test_long_strings_get_no_postings_and_filters_on_them_still_match_the_scan(tmp_path):
+    store = Store(tmp_path / "reef.sqlite")
+    limit = attributes.MAX_POSTING_BYTES
+    lengths = [limit - 2, limit - 1, limit, limit + 1, limit + 2, 4000]
+    values = {length: text_of_encoded_length(length, length) for length in lengths}
+    rows = []
+    for i in range(60):
+        length = lengths[i % len(lengths)]
+        rows.append(
+            {
+                "id": i,
+                "chunk": values[length],
+                "tags": [values[length], "short"],
+                "body": "coral reef" if i % 2 else "kelp forest",
+                "tenant": f"t{i % 3}",
+            }
+        )
+    schema = {"body": {"type": "string", "full_text_search": True}}
+    write(store, "docs", {"schema": schema, "upsert_rows": rows})
+    with store.transaction() as db:
+        longest = db.execute("SELECT max(length(CAST(value AS BLOB))) FROM attrs").fetchone()[0]
+    assert longest <= limit
+    assert verified(store, "docs") == []
+
+    over, under = values[limit + 1], values[limit]
+    filters = [
+        ["chunk", "Eq", under],
+        ["chunk", "Eq", over],
+        ["chunk", "In", [under, over]],
+        ["chunk", "In", [values[limit - 1], under]],
+        ["tags", "Contains", over],
+        ["tags", "ContainsAny", [under, over]],
+        ["tags", "Eq", [over, "short"]],
+        ["And", [["chunk", "Eq", over], ["tenant", "Eq", "t1"]]],
+        ["Or", [["chunk", "Eq", over], ["tenant", "Eq", "t1"]]],
+    ]
+    for expr in filters:
+        for rank in (["id", "asc"], ["body", "BM25", "coral"]):
+            body = {"rank_by": rank, "filters": expr, "top_k": 100}
+            indexed, exhaustive = both(store, "docs", body)
+            assert indexed == exhaustive, body
+            assert json.loads(exhaustive), body
+    with store.transaction() as db:
+        info = store.info(db, "docs")
+        source = IndexedSource(store, db, info)
+
+        def planned(expr):
+            body = {"rank_by": ["id", "asc"], "filters": expr}
+            return attributes.candidates(source, body, info["schema"], cap=1000)
+
+        assert planned(["chunk", "Eq", under]) is not None
+        assert planned(["chunk", "Eq", over]) is None
+        assert planned(["chunk", "In", [under, over]]) is None
+        assert planned(["And", [["chunk", "Eq", over], ["tenant", "Eq", "t1"]]]) is not None
+        assert attributes.scalar_equality_keys(source, ["chunk", "Eq", over], info["schema"]) is None
+
+
+def test_attribute_posting_limit_is_part_of_the_index_signature(monkeypatch):
+    schema = {"chunk": {"type": "string"}}
+    before = index.signature(schema, None)
+    monkeypatch.setattr(attributes, "MAX_POSTING_BYTES", attributes.MAX_POSTING_BYTES + 1)
+    assert index.signature(schema, None) != before
+
+
+def test_in_list_cap_counts_distinct_operands(tmp_path):
+    store = Store(tmp_path / "reef.sqlite")
+    rows = [{"id": i, "tenant": f"t{i % 4}"} for i in range(100)]
+    write(store, "docs", {"upsert_rows": rows})
+    cap = 30
+    with store.transaction() as db:
+        info = store.info(db, "docs")
+        source = IndexedSource(store, db, info)
+
+        def planned(expr):
+            body = {"rank_by": ["id", "asc"], "filters": expr}
+            return attributes.candidates(source, body, info["schema"], cap=cap)
+
+        assert planned(["id", "In", [5] * (cap + 20)]) == {"5"}
+        assert planned(["id", "In", [5, 6] * cap]) == {"5", "6"}
+        assert planned(["id", "In", list(range(cap + 1))]) is None
+    for expr in (["id", "In", [5] * 50], ["tenant", "In", ["t1"] * 50]):
+        indexed, exhaustive = both(
+            store, "docs", {"rank_by": ["id", "asc"], "filters": expr, "top_k": 100}
+        )
+        assert indexed == exhaustive
+
+
+def database_fingerprint(path):
+    """Schema text and file bytes, to prove a command left the database untouched."""
+    with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as db:
+        schema = db.execute("SELECT type,name,sql FROM sqlite_master ORDER BY name").fetchall()
+    return schema, path.read_bytes()
+
+
+def test_index_check_is_read_only_and_reports_an_outdated_database(tmp_path, capsys):
+    path = tmp_path / "old.sqlite"
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("CREATE TABLE namespaces(name TEXT PRIMARY KEY, schema_json TEXT NOT NULL)")
+        db.commit()
+    before = database_fingerprint(path)
+    assert index.main(["check", "--db", str(path)]) == 1
+    assert "predate this version" in capsys.readouterr().out
+    assert database_fingerprint(path) == before
+
+
+def test_index_check_runs_while_a_writer_holds_the_lock(tmp_path, capsys):
+    path = tmp_path / "reef.sqlite"
+    store = Store(path)
+    write(store, "main", {"distance_metric": "cosine_distance", "upsert_rows": vectors(0, 10)})
+    with closing(sqlite3.connect(path, timeout=0)) as writer:
+        writer.execute("BEGIN IMMEDIATE")
+        writer.execute("DELETE FROM write_windows")
+        started = time.monotonic()
+        assert index.main(["check", "--db", str(path)]) == 0
+        assert time.monotonic() - started < 5
+        writer.rollback()
+    assert "1 namespaces checked, 0 problems" in capsys.readouterr().out
+
+
+def test_index_check_rejects_missing_and_corrupt_files(tmp_path, capsys):
+    missing = tmp_path / "missing.sqlite"
+    with pytest.raises(SystemExit) as exit_info:
+        index.main(["check", "--db", str(missing)])
+    assert exit_info.value.code == 2
+    assert not missing.exists()
+    corrupt = tmp_path / "corrupt.sqlite"
+    corrupt.write_bytes(b"not a database" * 100)
+    assert index.main(["check", "--db", str(corrupt)]) == 1
+    assert "cannot be checked" in capsys.readouterr().out
+
+
+def test_index_rebuild_cli_still_rebuilds(tmp_path, capsys):
+    path = tmp_path / "reef.sqlite"
+    store = Store(path)
+    write(store, "main", {"distance_metric": "cosine_distance", "upsert_rows": vectors(0, 10)})
+    assert index.main(["rebuild", "--db", str(path), "--namespace", "main"]) == 0
+    assert index.main(["rebuild", "--db", str(path), "--namespace", "absent"]) == 1
+    assert "main: rebuilt" in capsys.readouterr().out
+    assert verified(store, "main") == []

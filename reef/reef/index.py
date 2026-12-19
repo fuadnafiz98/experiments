@@ -9,6 +9,7 @@ import logging
 import math
 import os
 import re
+import sqlite3
 import sys
 import time
 from collections import Counter
@@ -23,7 +24,8 @@ from .layout import read_layout
 from .ranking import dense_distances, dense_query
 from .schema import type_of
 
-FORMAT = 3
+# 4: attribute values longer than attributes.MAX_POSTING_BYTES have no postings.
+FORMAT = 4
 logger = logging.getLogger(__name__)
 
 
@@ -141,6 +143,8 @@ def signature(schema, metric):
         {
             "vectors": columns(schema, metric),
             "attrs": attributes.fields(schema),
+            # Changing the limit changes which postings exist, so the index must be rebuilt.
+            "attr_max_bytes": attributes.MAX_POSTING_BYTES,
             "text": text_index.fields(schema),
         },
         sort_keys=True,
@@ -872,28 +876,67 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not args.db.is_file():
         parser.error(f"database file does not exist: {args.db}")
+    if args.command == "check":
+        try:
+            return _check(Store(args.db, read_only=True), args.namespace)
+        except sqlite3.DatabaseError as error:
+            print(f"{args.db}: cannot be checked: {error}")
+            return 1
     store = Store(args.db)
+    names = _selected_namespaces(store, args.namespace)
+    if names is None:
+        return 1
+    for name in names:
+        # One write transaction per namespace: other writers wait until it finishes.
+        with store.transaction(write=True) as db:
+            rebuild(store, db, name)
+            state = "rebuilt" if _meta(db, name) else "not indexed (encrypted or disabled)"
+        print(f"{name}: {state}")
+    return 0
+
+
+def _selected_namespaces(store, namespace):
+    """All namespace names, or just `namespace`; None (after printing why) if it does not exist."""
     with store.transaction() as db:
         names = [row[0] for row in db.execute("SELECT name FROM namespaces ORDER BY name")]
-    if args.namespace:
-        if args.namespace not in names:
-            print(f"{args.namespace}: no such namespace")
-            return 1
-        names = [args.namespace]
+    if namespace is None:
+        return names
+    if namespace not in names:
+        print(f"{namespace}: no such namespace")
+        return None
+    return [namespace]
+
+
+def _outdated_tables(db):
+    """Index tables or columns missing from a database written by an older Reef version."""
+    missing = []
+    # `changes` is maintained by triggers, so it is not among the copied TABLES fields.
+    for table, fields in {**TABLES, "index_meta": TABLES["index_meta"] + ",changes"}.items():
+        found = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
+        missing.extend(f"{table}.{field}" for field in fields.split(",") if field not in found)
+    return missing
+
+
+def _check(store, namespace):
+    """Verify the index of a read-only store; return the process exit code."""
+    with store.transaction() as db:
+        missing = _outdated_tables(db)
+    if missing:
+        print(
+            f"index tables predate this version (missing {', '.join(missing[:3])}); "
+            "start the server once or run rebuild to upgrade"
+        )
+        return 1
+    names = _selected_namespaces(store, namespace)
+    if names is None:
+        return 1
     problems = []
     for name in names:
-        if args.command == "rebuild":
-            with store.transaction(write=True) as db:
-                rebuild(store, db, name)
-                state = "rebuilt" if _meta(db, name) else "not indexed (encrypted or disabled)"
-            print(f"{name}: {state}")
-        else:
-            with store.transaction() as db:
-                problems.extend(verify(store, db, name))
+        with store.transaction() as db:
+            problems.extend(verify(store, db, name))
     for problem in problems:
         print(problem)
-    if args.command == "check":
-        print(f"{len(names)} namespaces checked, {len(problems)} problems")
+    print(f"{len(names)} namespaces checked, {len(problems)} problems")
     return 1 if problems else 0
 
 

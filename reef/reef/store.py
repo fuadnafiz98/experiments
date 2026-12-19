@@ -192,7 +192,9 @@ class Rows:
 
 
 class Store:
-    def __init__(self, path, *, clock=time.time):
+    def __init__(self, path, *, clock=time.time, read_only=False):
+        """Open the database; a read_only store never creates, migrates or writes it."""
+        self.read_only = read_only
         self.keys = load_keys()
         self.query_gate = QueryGate()
         self.query_limit = QueryLimit.from_env()
@@ -204,6 +206,10 @@ class Store:
         self._checkpoint_lock = Lock()
         self._next_checkpoint = 0.0
         self.path = Path(path)
+        if read_only:
+            if not self.path.is_file():
+                raise FileNotFoundError(f"Database file does not exist: {self.path}")
+            return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(self.path, timeout=BUSY_TIMEOUT_SECONDS)) as db:
             db.execute("PRAGMA journal_mode=WAL")
@@ -225,7 +231,7 @@ class Store:
 
     @contextmanager
     def transaction(self, write=False):
-        connection = sqlite3.connect(self.path, timeout=BUSY_TIMEOUT_SECONDS, factory=_Connection)
+        connection = self._connect(write)
         with closing(connection) as db:
             db.row_factory = sqlite3.Row
             db.index_work = set()
@@ -242,6 +248,15 @@ class Store:
             self.checkpoint_wal()
         for name in db.index_work:
             index.maintain(self, name)
+
+    def _connect(self, write):
+        """New connection for one transaction; read-only stores open the file with mode=ro."""
+        if not self.read_only:
+            return sqlite3.connect(self.path, timeout=BUSY_TIMEOUT_SECONDS, factory=_Connection)
+        if write:
+            raise sqlite3.OperationalError("This store was opened read-only")
+        uri = self.path.resolve().as_uri() + "?mode=ro"
+        return sqlite3.connect(uri, uri=True, timeout=BUSY_TIMEOUT_SECONDS, factory=_Connection)
 
     def checkpoint_wal(self):
         """Checkpoint and truncate the WAL once it exceeds the limit; never raises.

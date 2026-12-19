@@ -55,6 +55,8 @@ def test_body_parsed_off_event_loop(client, monkeypatch):
         return json.loads(data)
 
     monkeypatch.setattr(api, "json", SimpleNamespace(loads=loads))
+    # This test needs a slow parse; lift the container pre-check (tested in test_request_limits).
+    monkeypatch.setenv("REEF_MAX_QUERY_JSON_CONTAINERS", "2000000")
     raw = b'{"filters":[' + b"[]," * 1_000_000 + b"[]]}"
     result = {}
 
