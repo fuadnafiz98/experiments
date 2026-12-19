@@ -14,6 +14,12 @@ The upstream branch advanced during review. Merge `4c1f26d` reconciled the ANN, 
 * **Disk.** The 507 regression limits SQLite pages. It does not reproduce an exhausted filesystem that cannot extend its WAL. A delete can fail on such a volume. Preserve headroom and free unrelated space first. Old databases require the offline vacuum to enable incremental reclamation. An automatic rewrite on startup would require extra disk and downtime without operator scheduling. Follow the [operating guide](../README.md).
 * **Documentation.** `92caf36` corrects upgrade, health, disk, access and supervision guidance, exposes the exact threshold through Compose and labels the older performance tables and recording. The MP4 has not been recaptured.
 
+## Filtered BM25 follow-up
+
+In `50b1c4f`, broad filters that lack a selective attribute plan can use a small set of matching postings. The scalar equality stream retains priority. The bounded path requires a safe filter, at most 4,096 postings and the planner's smaller row and query budgets. It collects the union of matching documents and retains full-namespace scoring statistics. The engine applies the complete predicate before ranking and pagination. A query that could raise an error on an excluded row must still scan.
+
+Run `PYTHONPATH=. python docs/reports/r3_bm25.py` from reef. To compare older code, set PYTHONPATH to the absolute path of a separate checkout's reef directory at `a097862`. I measured both revisions. With 500 rows, 10 containing quartz, the range filter and conjunction each went from 500 decoded documents to 10. Both returned the same complete scores and pages as the exhaustive source. For coral, a term present in all 500 documents, both versions still examined 500 rows. This addresses rare terms, including supported combinations of BM25 leaves. It leaves broad common terms, unsupported expressions and some prefix searches on the scan path.
+
 ## Findings by historical commit
 
 ### fb1786a — initial review
