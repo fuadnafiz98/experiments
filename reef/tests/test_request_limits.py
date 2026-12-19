@@ -143,19 +143,25 @@ def test_healthz_reports_write_lock_and_caches(tmp_path):
         now = [0.0]
         probe.clock = lambda: now[0]
         probe._checked = None
-        assert client.get("/healthz").json() == {"status": "ok", "writable": True}
+
+        def writable():
+            response = client.get("/healthz")
+            assert response.status_code == 200 and response.json() == {"status": "ok"}
+            return response.headers["x-reef-writable"]
+
+        assert writable() == "true"
         holder = sqlite3.connect(tmp_path / "test.db")
         try:
             holder.execute("BEGIN IMMEDIATE")
             # Cached for one second: still reports the previous result.
-            assert client.get("/healthz").json()["writable"] is True
+            assert writable() == "true"
             now[0] += 2
-            assert client.get("/healthz").json() == {"status": "ok", "writable": False}
+            assert writable() == "false"
         finally:
             holder.rollback()
             holder.close()
         now[0] += 2
-        assert client.get("/healthz").json()["writable"] is True
+        assert writable() == "true"
 
 
 def test_pinned_namespace_burst_is_bounded_and_gets_429(tmp_path, monkeypatch):

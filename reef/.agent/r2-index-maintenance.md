@@ -131,3 +131,48 @@ Test file: reef/tests/test_index_maintenance.py. Baseline before any change: 832
   identical after check), `test_index_check_runs_while_a_writer_holds_the_lock` (returns 0 in
   < 5 s while another connection holds BEGIN IMMEDIATE), `test_index_check_rejects_missing_and_corrupt_files`,
   `test_index_rebuild_cli_still_rebuilds` (there was no CLI test before).
+
+## 7. An interrupted backup leaves a full-size snapshot directory in the data volume (MEDIUM)
+
+- Reproduced: yes. HEAD's backup.py run as `python old_backup.py | sleep 3` on a 300 KB
+  database, SIGTERM after 1.5 s: `tmp3qyrnnrg/snapshot.sqlite3` remained beside the database.
+- Change (reef/reef/backup.py, rewritten, same default behaviour of streaming to stdout):
+  - Staging directories are named `.reef-backup-<pid>-<random>` (`STAGING_PREFIX`).
+  - `remove_stale_staging(directory)` runs at the start of every backup and deletes staging
+    directories whose owning pid no longer exists (`_process_alive` via `os.kill(pid, 0)`);
+    a concurrent live backup's directory is kept.
+  - `main()` installs a SIGTERM handler raising `SystemExit(143)` (`TERMINATED_EXIT_CODE`) so the
+    TemporaryDirectory context manager cleans up. Broken pipes already raised and cleaned up.
+  - New `--output PATH` (`backup_to_file`): writes `PATH.partial` next to the destination,
+    integrity-checks, fsyncs, then `os.replace`s; a failure removes the partial file, so a failed
+    run never leaves a plausible-looking backup and nothing is staged on the data volume.
+  - A missing REEF_DB file is now an argparse usage error (exit 2) instead of a sqlite traceback.
+- Tests: `test_backup_removes_stale_staging_but_not_live_ones`,
+  `test_sigterm_during_backup_removes_the_staging_directory` (subprocess; stdout pipe never read
+  so the copy blocks with the snapshot staged; exit 143 and no staging dir left),
+  `test_backup_to_output_file_is_atomic` (success and corrupt-source failure). The existing
+  tests/test_api.py backup test still passes.
+- Unsure / not done: staging directories left by older versions (`tmpXXXX/snapshot.sqlite3`) are
+  not cleaned automatically, since their owner cannot be identified; operators should delete
+  them once. No `VACUUM INTO` compaction. README backup section now mentions `--output`.
+
+## 8. Running more than one process on a database is not prevented (LOW)
+
+- Reproduced: by reading only (`create_app` took no lock); did not run `uvicorn --workers 2`
+  (fixed ports are off-limits). The new test fails before the change (no `exclusive` option).
+- Change:
+  - reef/reef/store.py: `claim_database(owner, path)` takes a non-blocking `fcntl.flock` on
+    `<db>.lock` before any DDL/migration and raises `DatabaseInUse` ("Another Reef process is
+    using <path>; run one server process per database"). Stores in one process share the claim
+    (reference count in `_claimed`); `weakref.finalize` releases it and closes the file when the
+    last owning store is collected. `Store(..., exclusive=True)` opts in.
+  - reef/reef/api.py (not my file; one-line edit): `create_app` now constructs
+    `Store(..., exclusive=True)`. CLI tools (`reef.index`, `reef.backup`, plain `Store(path)`)
+    do not take the lock, so `check`/`rebuild`/backup still work beside a running server.
+- Tests: `test_second_server_process_on_a_database_fails_with_a_clear_error` (subprocess holds
+  the claim; a second exclusive store raises; plain and read-only stores still open; claim
+  reusable after the holder exits) and
+  `test_process_lock_is_released_when_the_last_server_store_is_collected`.
+- Unsure: flock is advisory and only works on filesystems with lock support (NFS may not); the
+  `.lock` file is left in the data directory (harmless, by design). With `--workers 2` the second
+  worker now fails at startup with that message instead of silently doubling per-process state.

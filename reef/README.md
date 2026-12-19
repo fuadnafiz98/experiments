@@ -139,12 +139,16 @@ See the [10k query and ingestion measurements](benchmarks/results/s4-10k-384.md)
 
 Unpinned, unencrypted namespaces can use the persistent vector index. Set `REEF_ANN_PROBES=all` for exhaustive probes or use kNN when exact distance ranking is required. `REEF_INDEX=0` selects scans and writes in that mode can remove derived indexes. Startup rebuilds missing or outdated indexes when indexing is enabled. Allow time and disk space for backfill before sending traffic.
 
-Use `python -m reef.index check --db PATH` on an existing database. To regenerate derived data after taking a backup, use `python -m reef.index rebuild --db PATH --namespace NAME`. Use the same key configuration as the service. Document bodies are authoritative. Training runs after commit and can increase the originating request's latency.
+Use `python -m reef.index check --db PATH` on an existing database. To regenerate derived data after taking a backup, use `python -m reef.index rebuild --db PATH --namespace NAME`. Use the same key configuration as the service. Document bodies are authoritative. Training runs after commit and can increase the originating request's latency. `check` opens the file read-only and never migrates it. `rebuild` holds the write lock for each namespace it rebuilds, so run it in a quiet period.
+
+* `REEF_INDEX_DRAIN_PAUSE_MS` (default 20, 0 disables) is the longest pause between index migration chunks so other writers can take the write lock.
+* `REEF_ATTRIBUTE_POSTING_MAX_BYTES` (default 256) is the longest JSON-encoded filterable value that gets a filter posting. Filters on longer values scan, so declare large text `filterable: false`. Changing it rebuilds indexes at startup.
+* `REEF_WAL_CHECKPOINT_BYTES` (default 67108864, 0 disables) is the write-ahead log size at which a write triggers a truncating checkpoint, holding off other writers for at most 0.1 s.
 
 ### Operational limits
 
 * SQLite serializes writers. Reads use a committed snapshot, including requests allowing eventual consistency. Multi-query runs against one snapshot. Branches copy document references in linear time and share immutable payloads until writes diverge.
-* Pinning keeps decoded rows in memory after the first query. Each pinned namespace has a pool of 1–8 local read workers sharing that snapshot. Writes invalidate it. These workers share the host's CPU and memory. Run one server process per database.
+* Pinning keeps decoded rows in memory after the first query. Each pinned namespace has a pool of 1–8 local read workers sharing that snapshot. Writes invalidate it. These workers share the host's CPU and memory. Run one server process per database: the server holds a lock on `<database>.lock` and a second server process fails at startup.
 * Filters and text tokenization run locally. Unicode segmentation, dictionaries, stemming, glob rules, highlights, numeric precision, limits and validation errors can differ from the hosted service. BM25 scan fallbacks recompute corpus statistics. Use your own workload to check rankings and latency.
 * Billing fields are local byte estimates. The default encryption metadata describes the API mode only. Cloud KMS, per-tenant identity management, managed model hosting, distributed indexing, cross-region replication and automatic backup scheduling remain outside the local engine. Read-only mode blocks document and schema writes. An administrator with the key can still delete a namespace.
 * Use a local filesystem with SQLite locking support. Size RAM for concurrent scans, decoded JSON, temporary vector matrices and any pinned namespaces. Monitor free space on the volume. The HTTP API is designed for trusted clients.
@@ -203,7 +207,7 @@ With `REEF_EMBED_URL` set, `REEF_EMBED_MODELS` can register named models as a JS
 
 * Set `REEF_READ_KEY` to a separate bearer token for read access across all namespaces. Keep the admin key private. Both keys are service-wide.
 * Set `REEF_WRITE_BYTES_PER_SECOND` to a positive integer to enable per-namespace backpressure. Once a one-second window reaches the limit, further ordinary writes get HTTP 429 with retry headers. The first request can exceed the limit. The setting is off by default. It controls request volume, independent of indexing.
-* `REEF_MAX_CONCURRENT_QUERIES` (default 8) caps queries executing at once across all namespaces, and `REEF_MAX_QUEUED_QUERIES` (default 16) caps queries waiting for a slot; beyond that, or after the 0.8 s admission wait, queries get HTTP 429. Pinned namespaces and heavy legacy reads share this cap. `/healthz` answers from a probe cached for one second and reports `writable` from a short write-lock check.
+* `REEF_MAX_CONCURRENT_QUERIES` (default 8) caps queries executing at once across all namespaces, and `REEF_MAX_QUEUED_QUERIES` (default 16) caps queries waiting for a slot; beyond that, or after the 0.8 s admission wait, queries get HTTP 429. Pinned namespaces and heavy legacy reads share this cap. `/healthz` answers from a storage probe cached for one second and reports a short write-lock check in the `x-reef-writable` header.
 * Decoded request bodies are limited to `REEF_MAX_WRITE_BODY_BYTES` (default 512,000,000) on namespace writes and `REEF_MAX_QUERY_BODY_BYTES` (default 4 MiB) on every other route, where `REEF_MAX_QUERY_JSON_CONTAINERS` (default 100,000) also caps JSON arrays and objects before parsing.
 * `/_debug/recall` accepts only `num`, `top_k`, `filters`, `rank_by` and `include_ground_truth`, with `num * top_k` up to `REEF_RECALL_MAX_ROWS` (default 10,000) and results up to `REEF_RECALL_MAX_RESULT_BYTES` (default 4 MiB); `REEF_MAX_PENDING_RECALLS` (default 4) caps queued asynchronous recalls per namespace.
 * On creation, use `"sharding":{"num_shards":4}` for stable local hash partitions. Unpinned dense vector searches with simple numeric limits can scan one shard at a time and merge the nearest candidates. Other queries use the full snapshot. Copies can change shard count. All partitions share a host and database.
@@ -229,7 +233,7 @@ snapshot="reef-$(date -u +%Y%m%dT%H%M%SZ).sqlite3"
 docker compose exec -T search python -m reef.backup > "$snapshot"
 ```
 
-Check the command's exit status before using the file. On a direct Python install use `python -m reef.backup` with the server's `REEF_DB` path. To verify recovery without touching the live database, start a separate local process on a copy of the snapshot and query a known namespace.
+Check the command's exit status before using the file. On a direct Python install use `python -m reef.backup` with the server's `REEF_DB` path, or `python -m reef.backup --output PATH` to write the file atomically without staging a copy beside the database. Interrupted backups leave `.reef-backup-*` staging directories that the next backup removes. To verify recovery without touching the live database, start a separate local process on a copy of the snapshot and query a known namespace.
 
 ```sh
 restore_dir="$(mktemp -d)"

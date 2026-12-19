@@ -163,6 +163,7 @@ def log_storage_error(request, exc):
 
 
 HEALTH_CACHE_SECONDS = 1.0
+HEALTH_WRITABLE_HEADER = "x-reef-writable"
 HEALTH_PROBE_TIMEOUT = 1.0
 HEALTH_LOCK_TIMEOUT = 0.2
 
@@ -222,7 +223,7 @@ def elapsed(start):
 def create_app(path=None, key=None):
     key = key or os.environ.get("REEF_API_KEY")
     grants = access.load(key)
-    store = Store(path or os.environ.get("REEF_DB", "data/reef.sqlite3"))
+    store = Store(path or os.environ.get("REEF_DB", "data/reef.sqlite3"), exclusive=True)
     operations.recover(store)
     index.backfill(store)
     cache = readers.Readers(store)
@@ -312,7 +313,10 @@ def create_app(path=None, key=None):
         result = await health_probe.check()
         if not result["readable"]:
             return error("Storage unavailable", 503)
-        return {"status": "ok", "writable": result["writable"]}
+        # The body stays {"status": "ok"} for existing probes; write-lock status is a header.
+        return JSONResponse(
+            {"status": "ok"}, headers={HEALTH_WRITABLE_HEADER: str(result["writable"]).lower()}
+        )
 
     @app.get("/v1/namespaces")
     def namespaces(request: Request, prefix: str = "", cursor: str = "", page_size: int = 100):

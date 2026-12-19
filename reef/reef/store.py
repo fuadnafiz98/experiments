@@ -1,11 +1,13 @@
 """One SQLite transaction per snapshot or mutation. Branches share immutable payloads."""
 
+import fcntl
 import json
 import logging
 import os
 import re
 import sqlite3
 import time
+import weakref
 from collections import namedtuple
 from contextlib import closing, contextmanager
 from datetime import UTC, datetime
@@ -83,6 +85,49 @@ BUSY_TIMEOUT_SECONDS = 15
 WAL_CHECKPOINT_WAIT_SECONDS = 0.1
 # Pause before retrying a WAL checkpoint that readers kept from completing.
 WAL_CHECKPOINT_RETRY_SECONDS = 1.0
+
+
+# Lock files this process holds, by resolved database path: [open file, number of stores].
+_claimed = {}
+_claim_lock = Lock()
+
+
+class DatabaseInUse(RuntimeError):
+    pass
+
+
+def claim_database(owner, path):
+    """Take the advisory `<db>.lock` file so a second server process on the database fails fast.
+
+    Several stores in one process (tests, app factories) share the claim; the lock is released
+    when the last owning store is garbage collected.
+    """
+    resolved = Path(path).resolve()
+    with _claim_lock:
+        if resolved not in _claimed:
+            handle = open(f"{resolved}.lock", "a+")  # noqa: SIM115 - closed by _release_database
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                handle.close()
+                raise DatabaseInUse(
+                    f"Another Reef process is using {resolved}; run one server process per database"
+                ) from None
+            _claimed[resolved] = [handle, 0]
+        _claimed[resolved][1] += 1
+    weakref.finalize(owner, _release_database, resolved)
+
+
+def _release_database(resolved):
+    """Drop one store's share of the process lock and close the lock file after the last one."""
+    with _claim_lock:
+        claim = _claimed.get(resolved)
+        if claim is None:
+            return
+        claim[1] -= 1
+        if claim[1] == 0:
+            del _claimed[resolved]
+            claim[0].close()
 
 
 class Backpressure(Exception):
@@ -192,8 +237,11 @@ class Rows:
 
 
 class Store:
-    def __init__(self, path, *, clock=time.time, read_only=False):
-        """Open the database; a read_only store never creates, migrates or writes it."""
+    def __init__(self, path, *, clock=time.time, read_only=False, exclusive=False):
+        """Open the database; a read_only store never creates, migrates or writes it.
+
+        An exclusive store (the server) first takes the per-database process lock.
+        """
         self.read_only = read_only
         self.keys = load_keys()
         self.query_gate = QueryGate()
@@ -211,6 +259,8 @@ class Store:
                 raise FileNotFoundError(f"Database file does not exist: {self.path}")
             return
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        if exclusive:
+            claim_database(self, self.path)
         with closing(sqlite3.connect(self.path, timeout=BUSY_TIMEOUT_SECONDS)) as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(DDL)

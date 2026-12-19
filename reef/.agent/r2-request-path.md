@@ -20,7 +20,7 @@ Method: reproduce (test against a scratch copy of HEAD sources), fix, regression
     global ticket/execute limit, which also bounds finding 2.
   - api.py: `/healthz` and `/` are `async def`, using `HealthProbe`: result cached 1 s (HEALTH_CACHE_SECONDS), probe
     runs on a dedicated single-thread executor with a 1 s timeout; `probe_storage` does a short read plus
-    `BEGIN IMMEDIATE; ROLLBACK` with 0.2 s busy timeout. Response is `{"status":"ok","writable":bool}`; 503 JSON
+    `BEGIN IMMEDIATE; ROLLBACK` with 0.2 s busy timeout. Response body stays exactly `{"status":"ok"}` (benchmarks/harness.py compares it), and the write-lock result is in the `x-reef-writable: true|false` header; 503 JSON
     error if the read fails. Probe failures are logged (warning). `app.state.query_limit` exposed for tests.
   - README: one line in "Storage and access".
 - Tests added: test_query_limit_unit_bounds_tickets_and_execution, test_query_limit_rejects_bad_environment,
@@ -132,3 +132,26 @@ Method: reproduce (test against a scratch copy of HEAD sources), fix, regression
   Never logs bodies, headers or keys. Startup recovery and health-probe failures are also logged (findings 1 and 5).
 - Test added: test_storage_errors_are_logged_with_route_and_namespace (also asserts neither the key nor body text is logged).
 - Not done: access-log timestamps/durations, abandoned-request logging, /metrics, catch-all JSON 500 handler.
+
+## Final run
+- `ruff check .` -> All checks passed; `ruff format .` -> 105 files unchanged.
+- `python -m pytest -q` (whole suite) -> 863 passed, 12 subtests passed in 51.5 s.
+  (One earlier full run showed many transient failures while another agent was mid-edit on index.py/store.py and a
+  test_benchmarks failure caused by my first /healthz body change; both resolved, see finding 1.)
+- `python -m scripts.check_refinement` -> 7203 / 2187 / 1248 agree.
+- tests/test_request_limits.py: 14 tests, ~3 s.
+
+## Files touched
+- Owned: reef/api.py, reef/admission.py, reef/operations.py, reef/recall.py, reef/legacy.py.
+- Not owned, minimal: reef/store.py (Store.query_limit, Store.admit_query as composed contextmanager with weight=,
+  Store._pinned) and README.md (four setting lines).
+- Existing tests adjusted (each recorded above): tests/test_admission.py (+1 setenv), tests/test_contract.py
+  (invalid async recall now immediate 400), tests/test_limits.py (+1 setenv).
+- New: tests/test_request_limits.py.
+
+## Open points for the reviewer
+- HealthProbe's single-thread executor is per app and never shut down (thread created lazily on first /healthz).
+- Admission deadline is shared across pin lookup, namespace gate and global execute wait; total can slightly exceed 0.8 s.
+- Recall ground truth still decodes the whole namespace (kept for independence from the index; see finding 4).
+- Startup recovery still runs synchronously before the port opens (finding 5 only removes the crash).
+- Write routes keep the 512 MB decoded limit with no container cap.

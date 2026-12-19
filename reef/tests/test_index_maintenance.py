@@ -1,16 +1,22 @@
 """Index maintenance under concurrent writers: training publication, drains, WAL and backups."""
 
 import copy
+import gc
+import io
 import json
 import os
+import signal
 import sqlite3
+import subprocess
+import sys
 import threading
 import time
 from contextlib import closing
+from pathlib import Path
 
 import pytest
 
-from reef import attributes, index
+from reef import attributes, backup, index
 from reef import store as store_module
 from reef.models import search
 from reef.source import IndexedSource, ListSource
@@ -335,3 +341,129 @@ def test_index_rebuild_cli_still_rebuilds(tmp_path, capsys):
     assert index.main(["rebuild", "--db", str(path), "--namespace", "absent"]) == 1
     assert "main: rebuilt" in capsys.readouterr().out
     assert verified(store, "main") == []
+
+
+DEAD_PID = 2**30  # above Linux pid_max, so no process can have it
+
+
+def staging_directories(directory):
+    return sorted(path.name for path in directory.glob(f"{backup.STAGING_PREFIX}*"))
+
+
+def populated_database(path, rows=300):
+    store = Store(path)
+    write(store, "main", {"upsert_rows": [{"id": i, "text": "y" * 1000} for i in range(rows)]})
+    return store
+
+
+def test_backup_removes_stale_staging_but_not_live_ones(tmp_path):
+    path = tmp_path / "reef.sqlite"
+    populated_database(path, rows=5)
+    stale = tmp_path / f"{backup.STAGING_PREFIX}{DEAD_PID}-abc"
+    live = tmp_path / f"{backup.STAGING_PREFIX}{os.getpid()}-def"
+    for directory in (stale, live):
+        directory.mkdir()
+        (directory / "snapshot.sqlite3").write_bytes(b"partial")
+    output = io.BytesIO()
+    backup.backup(path, output)
+    assert output.getvalue().startswith(b"SQLite format 3")
+    assert staging_directories(tmp_path) == [live.name]
+
+
+def test_sigterm_during_backup_removes_the_staging_directory(tmp_path):
+    path = tmp_path / "reef.sqlite"
+    populated_database(path)
+    env = {**os.environ, "REEF_DB": str(path)}
+    # Nobody reads stdout, so the copy blocks on a full pipe with the snapshot staged.
+    process = subprocess.Popen(
+        [sys.executable, "-m", "reef.backup"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+        cwd=Path(backup.__file__).parent.parent,
+    )
+    try:
+        for _ in range(200):
+            if staging_directories(tmp_path) or process.poll() is not None:
+                break
+            time.sleep(0.05)
+        assert staging_directories(tmp_path), process.stderr.read() if process.poll() else ""
+        time.sleep(0.2)
+        process.send_signal(signal.SIGTERM)
+        assert process.wait(timeout=20) == backup.TERMINATED_EXIT_CODE
+    finally:
+        process.kill()
+        process.stdout.close()
+        process.stderr.close()
+    assert staging_directories(tmp_path) == []
+
+
+def test_backup_to_output_file_is_atomic(tmp_path):
+    path = tmp_path / "reef.sqlite"
+    populated_database(path, rows=5)
+    destination = tmp_path / "out" / "snapshot.sqlite3"
+    destination.parent.mkdir()
+    backup.backup_to_file(path, destination)
+    with closing(sqlite3.connect(destination)) as db:
+        assert db.execute("SELECT count(*) FROM docs").fetchone()[0] == 5
+    assert sorted(p.name for p in destination.parent.iterdir()) == ["snapshot.sqlite3"]
+    assert staging_directories(tmp_path) == []
+    corrupt = tmp_path / "corrupt.sqlite"
+    corrupt.write_bytes(b"not a database" * 100)
+    failed = tmp_path / "out" / "failed.sqlite3"
+    with pytest.raises(sqlite3.DatabaseError):
+        backup.backup_to_file(corrupt, failed)
+    assert sorted(p.name for p in destination.parent.iterdir()) == ["snapshot.sqlite3"]
+
+
+HOLD_DATABASE = """
+import sys
+from reef.store import Store
+store = Store(sys.argv[1], exclusive=True)
+print("ready", flush=True)
+sys.stdin.read()
+"""
+
+
+def test_second_server_process_on_a_database_fails_with_a_clear_error(tmp_path):
+    path = tmp_path / "reef.sqlite"
+    holder = subprocess.Popen(
+        [sys.executable, "-c", HOLD_DATABASE, str(path)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        cwd=Path(backup.__file__).parent.parent,
+    )
+    try:
+        assert holder.stdout.readline().strip() == "ready"
+        with pytest.raises(store_module.DatabaseInUse, match="one server process per database"):
+            Store(path, exclusive=True)
+        # Tools that do not serve traffic still open the database.
+        Store(path)
+        Store(path, read_only=True)
+    finally:
+        holder.stdin.close()
+        holder.wait(timeout=10)
+        holder.stdout.close()
+    Store(path, exclusive=True)
+    Store(path, exclusive=True)  # a second store in the same process shares the claim
+
+
+def test_process_lock_is_released_when_the_last_server_store_is_collected(tmp_path):
+    path = tmp_path / "reef.sqlite"
+    first, second = Store(path, exclusive=True), Store(path, exclusive=True)
+    del first
+    gc.collect()
+    assert path.resolve() in store_module._claimed
+    del second
+    gc.collect()
+    assert path.resolve() not in store_module._claimed
+    probe = subprocess.run(
+        [sys.executable, "-c", HOLD_DATABASE, str(path)],
+        input="",
+        capture_output=True,
+        text=True,
+        cwd=Path(backup.__file__).parent.parent,
+        timeout=30,
+    )
+    assert probe.returncode == 0, probe.stderr
