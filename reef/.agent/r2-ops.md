@@ -95,3 +95,63 @@ recalls and pinned reader pools are counted only when they reach the HTTP handle
 disconnect watcher only starts after the body is read, which covers the slow-query case the
 review measured (aborted scans).
 
+## Item 3: disk space (done, with limits stated below)
+
+Reproduced (scratch scripts `pages_repro.py`, `full_repro.py`):
+- `PRAGMA max_page_count=600` on every Store connection (SQLITE_FULL, "database or disk is
+  full"): the write got 503 "Storage unavailable", `/healthz` said `x-reef-writable: true`,
+  `DELETE /v2/namespaces/n0` returned 200 (deleting needs no new pages), a following write
+  succeeded, and the file kept every page: page_count 594 with 156 free pages, auto_vacuum 0.
+- `RLIMIT_FSIZE=4,000,000` in a subprocess (a file-size cap, closest to a full volume without
+  root): SQLite reports `disk I/O error` (EFBIG maps to SQLITE_IOERR_WRITE, not SQLITE_FULL), the
+  write and the namespace DELETE both got 503 because the WAL itself had reached the cap. A real
+  ENOSPC maps to SQLITE_FULL in SQLite's unix VFS (short write or ENOSPC), which the review
+  observed on a 40 MB tmpfs; I could not mount one here.
+
+Changed:
+- `reef/store.py`: `AUTO_VACUUM_INCREMENTAL`; `Store.__init__` sets `PRAGMA auto_vacuum=2` only
+  when the file has no tables yet (existing databases keep their mode); `is_full(exc)` checks
+  `exc.sqlite_errorcode == SQLITE_FULL`; `Store.full` is set by the API on SQLITE_FULL and cleared
+  after any committed write.
+- `reef/api.py`: the OperationalError handler answers SQLITE_FULL with HTTP 507 and a message
+  naming the remedies, logs `database or disk is full on METHOD /route: database PATH, N bytes free
+  on its volume`, and counts `reef_storage_full_total`. Other storage errors keep 503.
+  `/healthz`: `x-reef-writable` is false while `store.full` is set; new header
+  `x-reef-disk-free-bytes` (computed on the probe thread, cached with the probe). Namespace DELETE
+  (v1 and v2) and `DELETE /v1/namespaces/{name}/index` schedule `maintenance.reclaim` as a
+  background task (after the response, outside the write transaction).
+- `reef/maintenance.py`: `reclaim(path)` runs `PRAGMA incremental_vacuum(REEF_RECLAIM_PAGES)`
+  (default 2048 pages) steps until the freelist is empty, each its own short write transaction
+  with a 1 s lock timeout and a 10 ms pause between steps; does nothing on non-incremental files;
+  one reclaim at a time per process; errors are logged and stop it. `python -m reef.maintenance
+  stats [--db]` prints database/WAL/freelist/free-disk bytes, the auto_vacuum mode and per-namespace
+  document counts (read-only connection, safe beside the server). `python -m reef.maintenance
+  vacuum [--db]` takes the server's `<db>.lock` (refuses with exit 1 if a server holds it),
+  checks free disk against live data + WAL, checkpoints, sets auto_vacuum=INCREMENTAL, `VACUUM
+  INTO <db>.vacuum` beside the database (not the 128 MB container /tmp), integrity-checks the copy,
+  keeps the file mode, fsyncs, removes the old -wal/-shm and renames the copy over the original.
+  This also converts older databases to incremental mode. Measured: 4,517,888 -> 151,552 bytes
+  after deleting a 3,000 x 1 KB namespace; data intact.
+
+Tests: page-limited database: a write gets 507 with "full" in the message, the log line has the
+path and free bytes, `/healthz` reports `x-reef-writable: false` and a positive
+`x-reef-disk-free-bytes`, `reef_storage_full_total` is exported, DELETE of a namespace succeeds,
+the freelist is then 0 and page_count is lower, and a later write succeeds and `/healthz` is
+writable again; dropping an index returns its pages; new databases are auto_vacuum=2 and a
+pre-existing table-holding database stays 0; vacuum refuses while a subprocess holds `<db>.lock`,
+then compacts an old database to under a quarter of its size, `stats` shows incremental mode,
+zero free pages and the kept namespace's count, and the documents read back.
+
+What works and what does not (honest):
+- At a page limit (SQLITE_FULL inside SQLite), namespace DELETE works and now frees file space.
+- On a truly full volume the WAL cannot grow; DELETE needs WAL frames, so it may still fail
+  with 507 until some disk space is freed. Deleting does not need new database pages, so a few
+  MB of headroom is enough. The RLIMIT_FSIZE case (WAL at the cap) shows this: DELETE got 503.
+- Incremental reclaim only shrinks databases created by this version or vacuumed once; older
+  databases need one offline `python -m reef.maintenance vacuum`.
+- `x-reef-writable: false` is driven by an observed SQLITE_FULL; a disk that fills while no write
+  is attempted is visible only through `x-reef-disk-free-bytes` and the `reef_disk_free_bytes`
+  gauge. Backup still needs a full copy's worth of free space.
+- RLIMIT_FSIZE / EFBIG ("disk I/O error") stays 503: I did not map SQLITE_IOERR to 507 because it
+  also covers real I/O faults.
+

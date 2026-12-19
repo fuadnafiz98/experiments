@@ -93,6 +93,17 @@ EMBEDDING_WRITE_ATTEMPTS = 3
 WAL_CHECKPOINT_WAIT_SECONDS = 0.1
 # Pause before retrying a WAL checkpoint that readers kept from completing.
 WAL_CHECKPOINT_RETRY_SECONDS = 1.0
+# How long the shutdown checkpoint waits for other connections to finish.
+FINAL_CHECKPOINT_TIMEOUT_SECONDS = 2.0
+
+
+# PRAGMA auto_vacuum value of new databases: deleted pages can be returned with incremental_vacuum.
+AUTO_VACUUM_INCREMENTAL = 2
+
+
+def is_full(exc):
+    """Whether a SQLite error means the database or its disk is full (SQLITE_FULL)."""
+    return getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL
 
 
 # Lock files this process holds, by resolved database path: [open file, number of stores].
@@ -283,6 +294,8 @@ class Store:
         self.wal_limit = env_int("REEF_WAL_CHECKPOINT_BYTES", 64 * 1024 * 1024)
         self._checkpoint_lock = Lock()
         self._next_checkpoint = 0.0
+        # Set when a write failed with SQLITE_FULL; cleared by the next committed write.
+        self.full = False
         self.path = Path(path)
         if read_only:
             if not self.path.is_file():
@@ -292,6 +305,9 @@ class Store:
         if exclusive:
             claim_database(self, self.path)
         with closing(sqlite3.connect(self.path, timeout=BUSY_TIMEOUT_SECONDS)) as db:
+            if db.execute("SELECT count(*) FROM sqlite_master").fetchone()[0] == 0:
+                # Only possible before the first table exists; older databases keep their mode.
+                db.execute(f"PRAGMA auto_vacuum={AUTO_VACUUM_INCREMENTAL}")
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(DDL)
             index.install(db)
@@ -326,6 +342,7 @@ class Store:
         # A rollback skips this point. Maintenance uses its own connections and cannot
         # change the result of a write whose transaction has already committed.
         if write:
+            self.full = False
             self.checkpoint_wal()
         for name in db.index_work:
             metrics.inc("reef_index_maintenance_runs_total")
@@ -366,6 +383,21 @@ class Store:
             self._next_checkpoint = time.monotonic() + WAL_CHECKPOINT_RETRY_SECONDS
         finally:
             self._checkpoint_lock.release()
+
+    def final_checkpoint(self):
+        """Copy the WAL into the database and truncate it at shutdown; log instead of raising."""
+        if self.read_only:
+            return
+        try:
+            with closing(sqlite3.connect(self.path, timeout=FINAL_CHECKPOINT_TIMEOUT_SECONDS)) as db:
+                busy, frames, copied = db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        except sqlite3.Error:
+            logger.warning("final WAL checkpoint of %s failed", self.path, exc_info=True)
+            return
+        if busy:
+            logger.warning("final WAL checkpoint of %s was blocked by an open connection", self.path)
+        else:
+            logger.info("final WAL checkpoint of %s copied %d frames", self.path, copied)
 
     @staticmethod
     def info(db, name, optional=False):

@@ -7,9 +7,10 @@ import numpy as np
 import pytest
 from conftest import write
 
-from reef import ann, deadline
+from reef import ann, deadline, recall
 from reef.deadline import QueryTimeout, query_deadline
 from reef.models import search
+from reef.query import query as run_query
 from reef.source import IndexedSource, ListSource
 from reef.store import Store
 
@@ -207,3 +208,84 @@ def test_filtered_walk_stops_between_fetch_batches(tmp_path, monkeypatch):
         with query_deadline(60), pytest.raises(QueryTimeout):
             ann.select(IndexedSource(store, db, info), body, info["schema"], info["metric"])
     assert len(fetches) == 1
+
+
+# Item 5: /_debug/recall on an indexed namespace reads the sidecar, not every document.
+
+
+def scans_during_recall(store, monkeypatch, body):
+    """(recall result, number of whole-namespace scans) of one recall evaluation."""
+    scans = []
+    real = Store.scan
+    monkeypatch.setattr(Store, "scan", lambda *args, **kw: scans.append(1) or real(*args, **kw))
+    with store.transaction() as db:
+        result = recall.evaluate(store, db, "ns", body)
+    monkeypatch.setattr(Store, "scan", real)
+    return result, len(scans)
+
+
+def exact_rows(store, query_vector, top_k, filters):
+    """Exhaustive kNN rows over decoded documents, as the recall endpoint reported before."""
+    with store.transaction() as db:
+        info = store.info(db, "ns")
+        rows = [row for row, _ in store.scan(db, "ns")]
+    body = {
+        "rank_by": ["vector", "kNN", query_vector],
+        "top_k": top_k,
+        "filters": filters,
+        "include_attributes": ["vector"],
+    }
+    return run_query(rows, body, info["schema"], info["metric"])["rows"]
+
+
+def recall_store(tmp_path, rows=3000):
+    """A store whose namespace `ns` holds Gaussian vectors in the default `vector` column."""
+    rng = np.random.default_rng(5)
+    store = Store(tmp_path / "r.db")
+    data = rng.normal(size=(rows, 8)).astype(np.float32)
+    for start in range(0, rows, 1000):
+        batch = [{"id": i, "vector": data[i].tolist(), "cat": i % 5} for i in range(start, start + 1000)]
+        write(store, "ns", {"distance_metric": "cosine_distance", "upsert_rows": batch})
+    return store
+
+
+@pytest.mark.parametrize("filters", [None, ["cat", "Eq", 2], ["cat", "Lt", 3]])
+def test_indexed_recall_reads_no_documents_for_ground_truth(tmp_path, monkeypatch, filters):
+    monkeypatch.setenv("REEF_ANN_PROBES", "1")
+    store = recall_store(tmp_path)
+    body = {"num": 4, "top_k": 10, "filters": filters, "include_ground_truth": True}
+    result, scans = scans_during_recall(store, monkeypatch, body)
+    assert scans == 0
+    for sample in result["ground_truth"]:
+        expected = exact_rows(store, sample["query_vector"], 10, filters)
+        assert sample["nearest_neighbors"] == expected
+    assert result["avg_exhaustive_count"] == 10
+    # The measured side still probes one cluster and can miss neighbours; an equality filter is
+    # answered exactly from attribute postings instead.
+    assert result["avg_recall"] < 1 or filters[1] == "Eq"
+
+
+def test_recall_with_rank_by_uses_the_sidecar(tmp_path, monkeypatch):
+    store = recall_store(tmp_path)
+    query_vector = np.random.default_rng(9).normal(size=8).tolist()
+    body = {"rank_by": ["vector", "ANN", query_vector], "top_k": 5, "include_ground_truth": True}
+    result, scans = scans_during_recall(store, monkeypatch, body)
+    assert scans == 0
+    assert result["ground_truth"][0]["nearest_neighbors"] == exact_rows(store, query_vector, 5, None)
+    assert result["avg_recall"] == 1
+
+
+@pytest.mark.parametrize("case", ["unindexed", "over-budget"])
+def test_recall_falls_back_to_the_scan(tmp_path, monkeypatch, case):
+    store = recall_store(tmp_path)
+    if case == "unindexed":
+        monkeypatch.setenv("REEF_INDEX", "0")
+    else:
+        monkeypatch.setattr(ann.settings, "filter_budget", 1)
+        monkeypatch.setattr(ann.settings, "attribute_cap", 0)
+    query_vector = np.random.default_rng(9).normal(size=8).tolist()
+    filters = ["cat", "Eq", 1]
+    body = {"rank_by": ["vector", "kNN", query_vector], "top_k": 5, "filters": filters}
+    result, scans = scans_during_recall(store, monkeypatch, {**body, "include_ground_truth": True})
+    assert scans >= 1
+    assert result["ground_truth"][0]["nearest_neighbors"] == exact_rows(store, query_vector, 5, filters)

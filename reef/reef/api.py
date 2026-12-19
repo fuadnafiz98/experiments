@@ -7,11 +7,13 @@ import io
 import json
 import logging
 import os
+import shutil
 import sqlite3
 import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, closing
+from pathlib import Path
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -24,12 +26,12 @@ from .admission import QueryBusy, env_count, is_knn
 from .deadline import QueryTimeout, configured_timeout
 from .filters import UnknownOperator
 from .layout import KeyUnavailable, read_layout
-from .maintenance import RUNNING, Startup, storage_stats
+from .maintenance import RUNNING, Startup, reclaim, storage_stats
 from .models import ModelRateLimited, ModelUnavailable
 from .models import search as run_search
 from .schema import public_schema
 from .source import IndexedSource, ListSource
-from .store import Backpressure, Missing, Store, check_name, encode
+from .store import Backpressure, Missing, Store, check_name, encode, is_full
 
 logger = logging.getLogger("reef")
 
@@ -173,6 +175,11 @@ def log_storage_error(request, exc):
 
 HEALTH_CACHE_SECONDS = 1.0
 HEALTH_WRITABLE_HEADER = "x-reef-writable"
+HEALTH_DISK_FREE_HEADER = "x-reef-disk-free-bytes"
+STORAGE_FULL_MESSAGE = (
+    "Database or disk is full: free disk space, delete namespaces, "
+    "or stop the server and run python -m reef.maintenance vacuum"
+)
 # running while startup recovery and index backfill continue in the background, then done.
 HEALTH_STARTUP_HEADER = "x-reef-startup"
 # How long shutdown waits for the startup thread to stop after its current namespace.
@@ -194,7 +201,8 @@ def probe_storage(path):
             writable = True
     except sqlite3.Error as exc:
         logger.warning("health probe failed (readable=%s): %s", readable, exc)
-    return {"readable": readable, "writable": writable}
+    free = shutil.disk_usage(Path(path).parent).free
+    return {"readable": readable, "writable": writable, "disk_free": free}
 
 
 class HealthProbe:
@@ -222,7 +230,7 @@ class HealthProbe:
             )
         except TimeoutError:
             logger.warning("health probe did not finish within %.1f s", HEALTH_PROBE_TIMEOUT)
-            return {"readable": False, "writable": False}
+            return {"readable": False, "writable": False, "disk_free": None}
         if self._pending is pending:
             self._pending = None
         self._result, self._checked = result, self.clock()
@@ -269,13 +277,14 @@ def create_app(path=None, key=None):
 
     @asynccontextmanager
     async def lifespan(app):
-        """Start recovery and backfill once serving; on shutdown stop them and the reader pools."""
+        """Start recovery and backfill once serving; on shutdown stop them, the reader pools and the WAL."""
         startup.start()
         try:
             async with cache.lifespan(app):
                 yield
         finally:
             await asyncio.to_thread(startup.stop, STARTUP_STOP_TIMEOUT_SECONDS)
+            await asyncio.to_thread(store.final_checkpoint)
 
     app = FastAPI(title="Reef", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.startup = startup
@@ -356,6 +365,17 @@ def create_app(path=None, key=None):
 
     @app.exception_handler(sqlite3.OperationalError)
     def unavailable(request, exc):
+        if is_full(exc):
+            store.full = True
+            metrics.inc("reef_storage_full_total")
+            logger.error(
+                "database or disk is full on %s %s: database %s, %d bytes free on its volume",
+                request.method,
+                metrics.route_template(request.scope),
+                store.path,
+                shutil.disk_usage(store.path.parent).free,
+            )
+            return error(STORAGE_FULL_MESSAGE, 507)
         log_storage_error(request, exc)
         return error("Storage unavailable", 503)
 
@@ -372,9 +392,11 @@ def create_app(path=None, key=None):
             return error("Storage unavailable", 503)
         # The body stays {"status": "ok"} for existing probes; write-lock status is a header.
         headers = {
-            HEALTH_WRITABLE_HEADER: str(result["writable"]).lower(),
+            HEALTH_WRITABLE_HEADER: str(result["writable"] and not store.full).lower(),
             HEALTH_STARTUP_HEADER: startup.state,
         }
+        if result["disk_free"] is not None:
+            headers[HEALTH_DISK_FREE_HEADER] = str(result["disk_free"])
         return JSONResponse({"status": "ok"}, headers=headers)
 
     @app.get("/metrics")
@@ -466,12 +488,13 @@ def create_app(path=None, key=None):
 
     @app.delete(V1)
     @app.delete(V2)
-    def delete(request: Request, name: str):
+    def delete(request: Request, tasks: BackgroundTasks, name: str):
         check_name(name)
         with store.transaction(write=True) as db:
             db.execute("DELETE FROM namespaces WHERE name=?", (name,))
             operations.forget(db, name)
         cache.release(name)
+        tasks.add_task(reclaim, store.path)
         return {"status": "ok" if request.url.path.startswith("/v1/") else "OK"}
 
     @app.get(V1 + "/metadata")
@@ -481,13 +504,14 @@ def create_app(path=None, key=None):
             return metadata(db, store.info(db, name), request.url.path.startswith("/v1/"), cache)
 
     @app.delete(V1 + "/index")
-    def delete_index(name: str):
+    def delete_index(tasks: BackgroundTasks, name: str):
         with store.transaction(write=True) as db:
             info = store.info(db, name)
             if info["read_only"]:
                 raise ValueError("💔 Writes not permitted. This namespace is read-only.")
             index.drop(db, name)
         cache.release(name)
+        tasks.add_task(reclaim, store.path)
         return {"status": "ok"}
 
     @app.patch(V1 + "/metadata")

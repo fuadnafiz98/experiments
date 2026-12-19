@@ -7,18 +7,25 @@ server starts listening. The command line reclaims space and prints storage stat
     python -m reef.maintenance vacuum [--db PATH]
 """
 
+import argparse
 import logging
 import os
 import shutil
 import sqlite3
+import sys
 import threading
 import time
 from contextlib import closing
 from pathlib import Path
 
 from . import index, operations
+from .config import db_path, env_int
+from .store import AUTO_VACUUM_INCREMENTAL, DatabaseInUse, claim_database
 
 logger = logging.getLogger(__name__)
+
+# PRAGMA auto_vacuum values by name.
+AUTO_VACUUM_NAMES = {0: "none", 1: "full", 2: "incremental"}
 
 # Startup states reported by /healthz (x-reef-startup) and /metrics.
 RUNNING = "running"
@@ -94,3 +101,137 @@ class Startup:
             self._thread.join(timeout)
             if self._thread.is_alive():
                 logger.warning("startup work still running after %.1f s; abandoning it", timeout)
+
+
+# Free pages released per incremental_vacuum step after a namespace or index is deleted.
+DEFAULT_RECLAIM_PAGES = 2048
+# Pause between reclaim steps so writers waiting for the SQLite lock can take it.
+RECLAIM_PAUSE_SECONDS = 0.01
+# How long one reclaim step waits for the write lock before giving up until the next delete.
+RECLAIM_LOCK_TIMEOUT_SECONDS = 1.0
+_reclaiming = threading.Lock()
+
+
+def reclaim(path, pages=None):
+    """Return free pages to the file system in bounded incremental_vacuum steps; return pages freed.
+
+    Only databases created with auto_vacuum=INCREMENTAL (new databases, or after `vacuum`) can
+    shrink this way; for others this does nothing. Each step is its own short write transaction.
+    """
+    pages = pages or env_int("REEF_RECLAIM_PAGES", DEFAULT_RECLAIM_PAGES, minimum=1)
+    if not _reclaiming.acquire(blocking=False):
+        return 0  # Another reclaim is running and will continue to an empty freelist.
+    freed = 0
+    try:
+        with closing(sqlite3.connect(path, timeout=RECLAIM_LOCK_TIMEOUT_SECONDS)) as db:
+            if db.execute("PRAGMA auto_vacuum").fetchone()[0] != AUTO_VACUUM_INCREMENTAL:
+                return 0
+            while (free := db.execute("PRAGMA freelist_count").fetchone()[0]) > 0:
+                db.execute(f"PRAGMA incremental_vacuum({pages})").fetchall()
+                freed += free - db.execute("PRAGMA freelist_count").fetchone()[0]
+                time.sleep(RECLAIM_PAUSE_SECONDS)
+    except sqlite3.Error:
+        logger.warning("reclaiming free pages of %s stopped after %d pages", path, freed, exc_info=True)
+    finally:
+        _reclaiming.release()
+    return freed
+
+
+def namespace_counts(db):
+    """(namespace, document count) for every namespace, by name."""
+    return db.execute(
+        """SELECT namespaces.name, count(docs.key) FROM namespaces
+        LEFT JOIN docs ON docs.name=namespaces.name GROUP BY namespaces.name ORDER BY namespaces.name"""
+    ).fetchall()
+
+
+def print_stats(path, out):
+    """Write storage sizes, the auto_vacuum mode and per-namespace document counts to `out`."""
+    stats = storage_stats(path)
+    with closing(sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)) as db:
+        mode = db.execute("PRAGMA auto_vacuum").fetchone()[0]
+        counts = namespace_counts(db)
+    for field, value in stats.items():
+        print(f"{field}: {value}", file=out)
+    print(f"auto_vacuum: {AUTO_VACUUM_NAMES.get(mode, mode)}", file=out)
+    print(f"namespaces: {len(counts)}", file=out)
+    for name, count in counts:
+        print(f"  {name}: {count} documents", file=out)
+
+
+class _LockOwner:
+    """Holds the `<db>.lock` claim for as long as it is referenced."""
+
+
+class VacuumRefused(RuntimeError):
+    """The database cannot be vacuumed now (server running or not enough free disk)."""
+
+
+def vacuum(path):
+    """Rewrite the database compactly beside itself and swap it in; the server must be stopped.
+
+    Takes the server's `<db>.lock`, so a running server makes this fail instead of racing it.
+    The copy is made with VACUUM INTO next to the database (not in the small container /tmp),
+    switched to auto_vacuum=INCREMENTAL so later deletes can shrink it, checked, then renamed
+    over the original. Returns (bytes before, bytes after).
+    """
+    path = Path(path).resolve()
+    if not path.is_file():
+        raise FileNotFoundError(f"Database file does not exist: {path}")
+    owner = _LockOwner()
+    try:
+        claim_database(owner, path)
+    except DatabaseInUse as exc:
+        raise VacuumRefused(f"{exc}; stop the server before running vacuum") from None
+    compact = path.with_name(path.name + ".vacuum")
+    compact.unlink(missing_ok=True)
+    try:
+        before = storage_stats(path)
+        needed = before["database_bytes"] - before["freelist_bytes"] + before["wal_bytes"]
+        if before["disk_free_bytes"] < needed:
+            raise VacuumRefused(f"vacuum needs about {needed} free bytes beside {path}")
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            db.execute("PRAGMA auto_vacuum=INCREMENTAL")
+            db.execute("VACUUM INTO ?", (str(compact),))
+        with closing(sqlite3.connect(compact)) as db:
+            if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                raise RuntimeError("Integrity check of the vacuumed copy failed")
+            db.execute("PRAGMA journal_mode=WAL")
+        os.chmod(compact, path.stat().st_mode & 0o777)
+        with open(compact, "rb+") as stream:
+            os.fsync(stream.fileno())
+        for suffix in ("-wal", "-shm"):
+            Path(f"{path}{suffix}").unlink(missing_ok=True)
+        os.replace(compact, path)
+        return before["database_bytes"], path.stat().st_size
+    finally:
+        compact.unlink(missing_ok=True)
+        del owner
+
+
+def main(argv=None):
+    """Run the stats or vacuum command; return the exit code."""
+    parser = argparse.ArgumentParser(
+        prog="python -m reef.maintenance", description=__doc__.split("\n")[0]
+    )
+    parser.add_argument("command", choices=("stats", "vacuum"))
+    parser.add_argument("--db", type=Path, default=None, help="database path (default: REEF_DB)")
+    args = parser.parse_args(argv)
+    path = args.db or Path(db_path())
+    if not path.is_file():
+        parser.error(f"database file does not exist: {path}")
+    if args.command == "stats":
+        print_stats(path, sys.stdout)
+        return 0
+    try:
+        before, after = vacuum(path)
+    except VacuumRefused as exc:
+        print(f"vacuum refused: {exc}", file=sys.stderr)
+        return 1
+    print(f"vacuum: {before} -> {after} bytes")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
