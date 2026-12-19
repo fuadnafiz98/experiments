@@ -308,6 +308,8 @@ def test_failing_pending_operation_does_not_stop_startup(tmp_path, monkeypatch, 
     monkeypatch.setattr(Store, "write", full_disk)
     with caplog.at_level("ERROR", logger="reef"):
         app = api.create_app(path, KEY)
+        app.state.startup.start()  # The app lifespan starts recovery in the background.
+        assert app.state.startup.wait(30)
     assert any(copy in record.getMessage() for record in caplog.records)
     with TestClient(app, headers=HEADERS) as client:
         assert client.get("/healthz").status_code == 200

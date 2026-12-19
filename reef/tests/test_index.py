@@ -353,7 +353,9 @@ def test_disabled_index_is_dropped_and_backfilled(tmp_path, monkeypatch, small):
     monkeypatch.setenv("REEF_INDEX", "1")
     write(store, "ns", {"deletes": [2]})
     assert rows_in(store, "ns")["vectors"] == 0
-    create_app(tmp_path / "x.db", key="test-key")
+    startup = create_app(tmp_path / "x.db", key="test-key").state.startup
+    startup.start()  # The app lifespan starts backfill in the background; run it here.
+    assert startup.wait(30)
     for name in ("ns", "old"):
         assert (
             verified(store, name) == [] and rows_in(store, name)["vectors"] == 98 + (name == "old") * 2

@@ -20,7 +20,9 @@ def vector_store(tmp_path, rows=ROWS, dims=DIMS, seed=0):
     rng = np.random.default_rng(seed)
     store = Store(tmp_path / "x.db")
     schema = {"id": "uint", "v": {"type": f"[{dims}]f32", "ann": True}, "cat": "uint"}
-    write(store, "ns", {"schema": schema, "distance_metric": "cosine_distance"})
+    write(
+        store, "ns", {"schema": schema, "distance_metric": "cosine_distance", "create_namespace": True}
+    )
     data = rng.normal(size=(rows, dims)).astype(np.float32)
     for start in range(0, rows, 1000):
         batch = [
