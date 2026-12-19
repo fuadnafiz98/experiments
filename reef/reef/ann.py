@@ -41,6 +41,7 @@ class VectorPlan(NamedTuple):
 
 
 def probes(k):
+    """Clusters to probe per generation of k clusters (REEF_ANN_PROBES: a count or `all`)."""
     override = os.getenv("REEF_ANN_PROBES")
     if override == "all":
         return k

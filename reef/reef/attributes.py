@@ -30,6 +30,7 @@ def candidate_cap(attribute_cap, count):
 
 
 def fields(schema):
+    """Filterable scalar and array fields that get attribute postings, mapped to their types."""
     return {
         name: kind
         for name, spec in schema.items()
@@ -50,6 +51,7 @@ def postable(encoded):
 
 
 def entries(row, indexed):
+    """The (field, encoded value, key) postings of one row."""
     key = str(row["id"])
     for field in row.keys() & indexed.keys():
         value = row[field]
@@ -61,6 +63,7 @@ def entries(row, indexed):
 
 
 def insert(db, name, indexed, rows):
+    """Add the postings of `rows` for the `indexed` fields."""
     if indexed:
         db.executemany(
             "INSERT INTO attrs(name,field,value,key) VALUES(?,?,?,?)",
@@ -182,6 +185,7 @@ def candidates(source, part, schema, cap):
 
 
 def filter_keys(source, expr, schema, cap):
+    """Exact candidate keys for a filter, or None when it cannot be answered from postings within `cap`."""
     compile_filter(expr, schema, allow_ref_new=False)
     if not candidate_safe(expr, schema):
         return None

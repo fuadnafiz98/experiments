@@ -15,29 +15,13 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
+from conftest import verified, write
 
 from reef import attributes, backup, index, index_cli, ivf
 from reef import store as store_module
 from reef.models import search
 from reef.source import IndexedSource, ListSource
 from reef.store import Store
-
-
-@pytest.fixture
-def small(monkeypatch):
-    monkeypatch.setattr(index.settings, "train_min", 32)
-    monkeypatch.setattr(index.settings, "migrate", 16)
-    return index.settings
-
-
-def write(store, name, body):
-    with store.transaction(write=True) as db:
-        return store.write(db, name, copy.deepcopy(body))
-
-
-def verified(store, name):
-    with store.transaction() as db:
-        return index.verify(store, db, name)
 
 
 def generations(store, name):

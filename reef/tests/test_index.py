@@ -13,6 +13,7 @@ from threading import Event
 
 import numpy as np
 import pytest
+from conftest import verified, write
 
 from reef import attributes, index, ivf
 from reef.filters import compile_filter
@@ -34,18 +35,6 @@ TABLES = [
 ]
 
 
-@pytest.fixture
-def small(monkeypatch):
-    monkeypatch.setattr(index.settings, "train_min", 32)
-    monkeypatch.setattr(index.settings, "migrate", 16)
-    return index.settings
-
-
-def write(store, name, body):
-    with store.transaction(write=True) as db:
-        return store.write(db, name, copy.deepcopy(body))
-
-
 def both(store, name, body):
     """Search through IndexedSource and through the full scan; return (indexed, exhaustive)."""
     outcomes = []
@@ -60,11 +49,6 @@ def both(store, name, body):
             except Exception as error:
                 outcomes.append((type(error), str(error)))
     return outcomes
-
-
-def verified(store, name):
-    with store.transaction() as db:
-        return index.verify(store, db, name)
 
 
 def rows_in(store, name):

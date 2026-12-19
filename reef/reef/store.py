@@ -101,7 +101,7 @@ _claim_lock = Lock()
 
 
 class DatabaseInUse(RuntimeError):
-    pass
+    """Another process already serves this database file."""
 
 
 def claim_database(owner, path):
@@ -139,12 +139,14 @@ def _release_database(resolved):
 
 
 class Backpressure(Exception):
+    """The namespace exceeded its write byte rate; `wait` is the retry delay in milliseconds."""
+
     def __init__(self, wait):
         self.wait = wait
 
 
 class Missing(ValueError):
-    pass
+    """The namespace does not exist (HTTP 404)."""
 
 
 class MergedSchema(NamedTuple):
@@ -161,19 +163,23 @@ class _Connection(sqlite3.Connection):
 
 
 def now():
+    """Current UTC time as an ISO 8601 string ending in Z."""
     return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
 
 def encode(value):
+    """Compact UTF-8 JSON bytes; NaN and infinity are rejected."""
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode()
 
 
 def check_name(name):
+    """Raise ValueError unless `name` is a valid namespace name."""
     if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,128}", name):
         raise ValueError("Invalid namespace name")
 
 
 def normalize_copy(body):
+    """The body with a structured copy_from_namespace flattened to a name plus `encryption`."""
     source = body.get("copy_from_namespace")
     if not isinstance(source, dict):
         return body
@@ -188,10 +194,12 @@ def normalize_copy(body):
 
 
 def vector_columns(schema):
+    """Names of the schema's vector attributes."""
     return {name for name, field in schema.items() if is_vector_type(type_of(field))}
 
 
 def embed_signature(schema):
+    """Canonical description of the schema's embedding sources."""
     return json.dumps(sorted(embed_sources(schema)), sort_keys=True)
 
 
@@ -212,6 +220,7 @@ class Rows:
             self.scan()
 
     def get(self, row_id, default=None):
+        """The stored row with this id, or `default`."""
         if self.scanned is not None:
             return self.scanned.get(row_id, default)
         if row_id not in self.fetched:
@@ -230,6 +239,7 @@ class Rows:
         return self.get(row_id) is not None
 
     def scan(self):
+        """Every stored row by id, decoded once."""
         if self.scanned is None:
             self.scanned = {}
             sql = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name=?"
@@ -242,18 +252,23 @@ class Rows:
         return iter(self.scan())
 
     def values(self):
+        """Every stored row."""
         return self.scan().values()
 
     def items(self):
+        """Every stored (id, row) pair."""
         return self.scan().items()
 
     def loaded(self):
+        """Rows read so far, without triggering a scan."""
         if self.scanned is not None:
             return self.scanned.values()
         return [row for row in self.fetched.values() if row is not None]
 
 
 class Store:
+    """One SQLite database: namespaces, documents, derived index and operations."""
+
     def __init__(self, path, *, clock=time.time, read_only=False, exclusive=False):
         """Open the database; a read_only store never creates, migrates or writes it.
 
@@ -296,6 +311,7 @@ class Store:
 
     @contextmanager
     def transaction(self, write=False):
+        """A connection in one read or write transaction; queued index maintenance runs after commit."""
         connection = self._connect(write)
         with closing(connection) as db:
             db.row_factory = sqlite3.Row
@@ -352,6 +368,7 @@ class Store:
 
     @staticmethod
     def info(db, name, optional=False):
+        """The namespace record with its parsed schema; None (if optional) or Missing when absent."""
         check_name(name)
         record = db.execute("SELECT * FROM namespaces WHERE name=?", (name,)).fetchone()
         if record is None:
@@ -363,6 +380,7 @@ class Store:
         return info
 
     def scan(self, db, name, partition=None):
+        """(row, payload length) for every document, or for one shard partition."""
         codec = Codec(read_layout(db, name), self.keys)
         sql = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name=?"
         args = (name,)
@@ -374,10 +392,12 @@ class Store:
             yield json.loads(data), len(data)
 
     def documents(self, db, name):
+        """Every decoded document of the namespace."""
         return (row for row, _ in self.scan(db, name))
 
     @staticmethod
     def insert(db, name, codec, key, raw):
+        """Store one sealed payload and its document entry."""
         pid = db.execute("INSERT INTO payloads(body) VALUES(?)", (codec.seal(key, raw),)).lastrowid
         db.execute(
             "INSERT INTO docs(name,key,pid,shard) VALUES(?,?,?,?)",
@@ -385,6 +405,7 @@ class Store:
         )
 
     def snapshot(self, name):
+        """(info, documents) read in one transaction."""
         with self.transaction() as db:
             info = self.info(db, name)
             return info, list(self.documents(db, name))
@@ -410,6 +431,7 @@ class Store:
         return db.execute("SELECT 1 FROM pins WHERE name=?", (name,)).fetchone() is not None
 
     def copy(self, db, name, body):
+        """Copy or branch a namespace into an empty destination; return the write response."""
         keys = set(body) & {"copy_from_namespace", "branch_from_namespace"}
         allowed = {"disable_backpressure", "create_namespace"}
         if "copy_from_namespace" in body:
@@ -498,6 +520,7 @@ class Store:
         }
 
     def window(self, db, name, body):
+        """(window start ms, bytes written in it), (None, 0) without a byte limit; raises Backpressure."""
         if not self.byte_limit:
             return None, 0
         started = int(self.clock() * 1000)
@@ -512,6 +535,7 @@ class Store:
 
     @staticmethod
     def merged_schema(info, body):
+        """The MergedSchema a write would produce; raises ValueError for metric or vector changes."""
         old = info["schema"] if info else {}
         previous = info["metric"] if info else None
         metric = body.get("distance_metric", previous)
@@ -579,6 +603,7 @@ class Store:
         raise sqlite3.OperationalError("Namespace embedding schema kept changing during the write")
 
     def write(self, db, name, body, *, prepared=None):
+        """Apply one write request inside the caller's write transaction; return the write response."""
         if not isinstance(body, dict):
             raise ValueError("Expected a JSON object")
         if not body or body.keys() - WRITE_FIELDS:

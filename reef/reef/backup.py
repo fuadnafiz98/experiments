@@ -78,6 +78,7 @@ def _exit_on_sigterm(signum, frame):
 
 
 def main(argv=None):
+    """Write a consistent copy of REEF_DB to stdout or --output; return the exit code."""
     parser = argparse.ArgumentParser(prog="python -m reef.backup", description=__doc__)
     parser.add_argument("--output", type=Path, help="write here instead of stdout (atomic rename)")
     args = parser.parse_args(argv)

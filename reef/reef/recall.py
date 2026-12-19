@@ -53,6 +53,7 @@ def validate(body):
 
 
 def evaluate(store, db, name, body):
+    """Average recall of the namespace's ANN answers against exhaustive kNN, as the recall endpoint returns it."""
     info = store.info(db, name)
     num, top_k = validate(body)
     rank = body.get("rank_by")

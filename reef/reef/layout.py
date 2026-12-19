@@ -19,10 +19,11 @@ MAX_SHARDS = 256
 
 
 class KeyUnavailable(Exception):
-    pass
+    """A namespace's encryption key is missing or wrong (HTTP 503)."""
 
 
 def load_keys():
+    """AES-GCM ciphers by key name from REEF_KEYS_FILE, or {} when unset."""
     path = os.getenv("REEF_KEYS_FILE")
     if not path:
         return {}
@@ -39,6 +40,7 @@ def load_keys():
 
 
 def shard(key, count):
+    """The shard (0 to count-1) a document key belongs to."""
     if count == 1:
         return 0
     return int.from_bytes(hashlib.blake2b(str(key).encode(), digest_size=8).digest(), "little") % count
@@ -95,6 +97,8 @@ def create_layout(db, name, body, keys, defaults=Layout()):
 
 
 class Codec:
+    """Seals and opens document payloads with a namespace's key, or passes them through."""
+
     def __init__(self, layout, keys):
         self.count, key, self.salt = layout
         if key is not None and key not in keys:
@@ -107,12 +111,14 @@ class Codec:
                 raise KeyUnavailable("Incorrect namespace key") from exc
 
     def seal(self, key, data):
+        """The stored form of a payload: nonce plus ciphertext bound to the key, or the payload itself."""
         if self.cipher is None:
             return data
         nonce = os.urandom(NONCE_BYTES)
         return nonce + self.cipher.encrypt(nonce, data, self.salt + str(key).encode())
 
     def open(self, key, data):
+        """The payload of a stored body; raises KeyUnavailable when authentication fails."""
         if self.cipher is None:
             return data
         try:

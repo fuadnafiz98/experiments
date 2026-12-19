@@ -4,18 +4,7 @@ import threading
 import time
 from types import SimpleNamespace
 
-import pytest
-from fastapi.testclient import TestClient
-
 from reef import api
-from reef.api import create_app
-
-
-@pytest.fixture
-def client(tmp_path):
-    app = create_app(tmp_path / "test.db", "k")
-    with TestClient(app, headers={"Authorization": "Bearer k"}) as c:
-        yield c
 
 
 def group_query(client, aliases, extra=()):

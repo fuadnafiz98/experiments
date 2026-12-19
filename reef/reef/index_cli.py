@@ -11,6 +11,7 @@ from .store import Store
 
 
 def main(argv=None):
+    """Run `check` or `rebuild` on a database file; return the process exit code."""
     parser = argparse.ArgumentParser(prog="python -m reef.index", description=__doc__)
     parser.add_argument("command", choices=["check", "rebuild"])
     parser.add_argument("--db", type=Path, default=db_path())

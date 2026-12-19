@@ -48,6 +48,7 @@ class Column(NamedTuple):
 
 
 def enabled():
+    """Whether the derived index is in use (REEF_INDEX is not 0)."""
     return os.getenv("REEF_INDEX", "1") != "0"
 
 
@@ -69,6 +70,7 @@ def columns(schema, metric):
 
 
 def signature(schema, metric):
+    """Canonical description of everything the index covers; any change requires a rebuild."""
     return json.dumps(
         {
             "vectors": columns(schema, metric),
@@ -91,6 +93,7 @@ def read_meta(db, name):
 
 
 def valid(db, info):
+    """Whether the namespace's index is complete, current and trusted for queries."""
     meta = read_meta(db, info["name"])
     return (
         meta is not None

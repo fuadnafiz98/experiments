@@ -58,10 +58,12 @@ def install(db):
 
 
 def indexed(db, info):
+    """Whether queries on the namespace may use its derived index now."""
     return enabled() and valid(db, info)
 
 
 def drop(db, name):
+    """Delete every derived index row of the namespace; documents are untouched."""
     for table in TABLES:
         db.execute(f"DELETE FROM {table} WHERE name=?", (name,))
 

@@ -12,10 +12,11 @@ ADMISSION_TIMEOUT_SECONDS = 0.8
 
 
 class QueryBusy(Exception):
-    pass
+    """No query slot became free in time (HTTP 429)."""
 
 
 def is_knn(query):
+    """Whether a query part ranks by exact kNN."""
     rank = query.get("rank_by") if isinstance(query, dict) else None
     return isinstance(rank, (list, tuple)) and len(rank) == 3 and rank[1] == "kNN"
 
@@ -33,6 +34,8 @@ def slots(body):
 
 
 class QueryGate:
+    """Per-namespace bound on concurrent query slots."""
+
     def __init__(self, timeout=ADMISSION_TIMEOUT_SECONDS):
         self.timeout = timeout
         self._active = {}
@@ -40,6 +43,7 @@ class QueryGate:
 
     @contextmanager
     def admit(self, name, *, pinned=False, weight=1):
+        """Hold `weight` slots of the namespace while the block runs, or raise QueryBusy after the timeout."""
         if not 1 <= weight <= LIMIT:
             raise ValueError(f"Query requires more than {LIMIT} slots")
         if pinned:

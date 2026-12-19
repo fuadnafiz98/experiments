@@ -73,3 +73,22 @@ Gate after each item: tests/test_index.py test_index_maintenance.py test_oracle.
   - recall.py: DEFAULT_NUM (25), DEFAULT_TOP_K (10).
 - Not done: the metric tuple ("cosine_distance", "euclidean_squared") in store.merged_schema (valid metrics) and index_meta.columns (indexable metrics) are left as two literals: they are two different rules that happen to coincide today, and the canonical place (schema.py) is not mine. api.py's two "3600" SQL literals should use operations.OPERATION_TTL_SECONDS (api.py not owned).
 - Tests: gate + layout/operations/request-limits/write-path/admission green (269).
+
+## 9. One-line docstrings for public functions and classes (owned files)
+- Found: 73 public functions/classes/methods without a docstring across the owned files (AST walk, script in the scratchpad), e.g. every public text_index function, attributes.fields/entries/insert/filter_keys, Store and most Store methods, ListSource/IndexedSource methods, QueryGate, operations.*, readers.*, layout.*.
+- Changed: added a one-line docstring to each (what it returns / guarantees, e.g. text_index.select "(rows, BM25Corpus) holding every row that can reach the page, or None when the query needs the scan"; Store.window "(window start ms, bytes written in it), (None, 0) without a byte limit; raises Backpressure"). Exception classes whose body was only `pass` now have the docstring instead. AST check now reports 0 public defs without a docstring in the owned files (index, ivf, ann, index_cli, index_meta, config, attributes, text_index, source, store, admission, recall, operations, backup, layout, readers). Also corrected the `Pinned.generation` annotation to bytes (pins.generation is randomblob(16)).
+- Tests: gate green (221).
+
+## 10. Tests: no conftest.py, the same fixture and helpers redefined per file
+- Found: confirmed. Byte-identical copies: `small` fixture, `write(store, name, body)` and `verified(store, name)` in tests/test_index.py and tests/test_index_maintenance.py; the `client` fixture of tests/test_limits.py (admin key "k", test.db). Other `client` fixtures differ (keys "local-test"/"local"/"test-key", other db names, raise_server_exceptions=False, access files) and other `write` helpers have different signatures; the two `both()` helpers differ (one catches Exception), so they were left alone. No file defined an identical `store` fixture (tests build `Store(tmp_path / ...)` inline with differing file names), so I did not add an unused one.
+- Changed: new tests/conftest.py with fixtures `client` and `small` and plain helpers `write`, `verified` (imported as `from conftest import verified, write`). Removed the local copies from test_index.py, test_index_maintenance.py (small/write/verified) and test_limits.py (client + its now-unused imports). No test renamed or changed otherwise.
+- Tests: those three files plus the gate: 224 passed.
+
+## Final
+- `ruff check .` clean; `ruff format .` 113 files unchanged.
+- Whole suite: `python -m pytest -q` -> 893 passed, 12 subtests passed (58 s). One earlier gate run during item 1 showed a single failure that did not reproduce on three reruns (likely a timing test or the other agent's concurrent edits).
+- `REEF_TEST_SEEDS=0,1,2,3,4,5,6,7 REEF_TEST_STEPS=256 python -m pytest -q tests/test_simulation.py` -> 8 passed.
+- Line counts: reef/index.py 337 (was 944), reef/ivf.py 367, reef/ann.py 221, reef/index_cli.py 87, reef/index_meta.py 104, reef/config.py 51, tests/conftest.py 42.
+- Remaining function-level imports in the new modules: ann.plan `from .query import _parse_limit` (pre-existing cycle via query -> source; fix needs the paging helpers moved out of query.py, not mine) and index.py's `__main__` block importing index_cli.
+- Files outside my list touched: none (api.py still imports admission.env_count, kept as a 2-line alias). Test files touched: test_index.py, test_index_maintenance.py (ivf.* monkeypatch targets, index_cli.main, conftest imports), test_limits.py (client fixture removed in favour of conftest).
+- Follow-ups for the owner: api.py should use config.db_path() and operations.OPERATION_TTL_SECONDS; a shared metric tuple belongs in schema.py; the paging helpers should leave query.py to remove the last lazy imports.

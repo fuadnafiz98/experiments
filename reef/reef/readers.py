@@ -14,6 +14,7 @@ MAX_PINNED_NAMESPACES = 256
 
 
 def configure(db, name, pin):
+    """Store, change or remove a namespace's pinning configuration."""
     if pin is None or pin is False:
         db.execute("DELETE FROM pins WHERE name=?", (name,))
         return
@@ -31,6 +32,7 @@ def configure(db, name, pin):
 
 
 def scan(store, db, name):
+    """(every decoded row, total payload bytes) of a namespace."""
     rows = []
     size = 0
     for row, length in store.scan(db, name):
@@ -85,6 +87,7 @@ def partitioned(store, db, info, body):
 
 
 def solved(rows, body, args):
+    """A completed Future holding the search result."""
     future = Future()
     future.set_result(search(rows, body, *args))
     return future
@@ -93,13 +96,15 @@ def solved(rows, body, args):
 class Pinned(NamedTuple):
     """A pinned namespace's reader pool and the decoded snapshot of one pin generation."""
 
-    generation: int
+    generation: bytes
     pool: ThreadPoolExecutor
     rows: list
     size: int
 
 
 class Readers:
+    """Reader thread pools of pinned namespaces, each serving an in-memory snapshot."""
+
     def __init__(self, store):
         self.store = store
         self.lock = Lock()
@@ -110,6 +115,7 @@ class Readers:
 
     @asynccontextmanager
     async def lifespan(self, app):
+        """App lifespan that shuts every reader pool down on exit."""
         try:
             yield
         finally:
@@ -118,6 +124,7 @@ class Readers:
             self.pools.clear()
 
     def release(self, name):
+        """Shut down a namespace's reader pool, if any."""
         with self.lock:
             self.releases += 1
             old = self.pools.pop(name, None)
@@ -125,11 +132,13 @@ class Readers:
                 old.pool.shutdown(wait=False)
 
     def committed(self, name):
+        """The namespace's committed pin generation, or None when it is not pinned."""
         with self.store.transaction() as db:
             row = db.execute("SELECT generation FROM pins WHERE name=?", (name,)).fetchone()
         return row and row[0]
 
     def status(self, name, generation, workers):
+        """Pinning status (replicas and utilization) of the namespace's current generation."""
         with self.lock:
             current = self.pools.get(name)
             if current is None or current.generation != generation:

@@ -16,6 +16,7 @@ class ListSource:
         self.size = size
 
     def select(self, part, schema, metric):
+        """(candidate rows, rows) for a query part: every row."""
         return self.rows, self.rows
 
     @cached_property
@@ -23,17 +24,21 @@ class ListSource:
         return {row["id"]: row for row in self.rows}
 
     def lookup(self, ids):
+        """Rows by id for the ids that exist."""
         return {key: self._by_id[key] for key in ids if key in self._by_id}
 
     def all(self):
+        """Every row."""
         return self.rows
 
     @property
     def count(self):
+        """Number of documents in the namespace."""
         return len(self.rows)
 
     @property
     def examined(self):
+        """Number of documents read to answer the query."""
         return len(self.rows)
 
 
@@ -69,6 +74,7 @@ class IndexedSource:
         return {key: self.fetched[key] for key in keys if self.fetched[key] is not None}
 
     def select(self, part, schema, metric):
+        """(candidate rows, rows) for a query part: index candidates when exact, else every row."""
         if self.indexed:
             if part.get("filters") is not None:
                 cap = attributes.candidate_cap(index_settings.attribute_cap, self.count)
@@ -95,6 +101,7 @@ class IndexedSource:
         return self.all(), self.all()
 
     def lookup(self, ids):
+        """Rows by id for the ids that exist, without a scan unless one already happened."""
         if self.scanned is not None:
             by_id = {row["id"]: row for row in self.scanned}
             return {key: by_id[key] for key in ids if key in by_id}
@@ -102,6 +109,7 @@ class IndexedSource:
         return {key: rows[str(key)] for key in ids if rows.get(str(key), {}).get("id") == key}
 
     def all(self):
+        """Every row, scanned once and cached."""
         if self.scanned is None:
             self.scanned = []
             # A scan reads every document once, including any fetched by key before it.
@@ -116,6 +124,7 @@ class IndexedSource:
 
     @property
     def count(self):
+        """Number of documents: from index_meta when indexed, else by scanning."""
         if self.indexed:
             return self.db.execute("SELECT docs FROM index_meta WHERE name=?", (self.name,)).fetchone()[
                 0

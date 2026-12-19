@@ -14,6 +14,7 @@ from .store import Missing, check_name, encode, normalize_copy, now
 
 
 def enqueue(store, name, body):
+    """Validate and queue an asynchronous copy; return its operation token."""
     check_name(name)
     if "copy_from_namespace" not in body or body.keys() - {
         "copy_from_namespace",
@@ -74,6 +75,7 @@ def _schedule(store, name, body, kind):
 
 
 def expire(db):
+    """Delete finished operations older than OPERATION_TTL_SECONDS."""
     db.execute(
         "DELETE FROM operations WHERE created<unixepoch()-? AND token NOT IN (SELECT token FROM pending)",
         (OPERATION_TTL_SECONDS,),
@@ -81,6 +83,7 @@ def expire(db):
 
 
 def cleanup(store):
+    """Expire old operations; a busy database is ignored."""
     try:
         with store.transaction(write=True) as db:
             expire(db)
@@ -89,11 +92,13 @@ def cleanup(store):
 
 
 def forget(db, name):
+    """Delete every operation of a namespace."""
     db.execute("DELETE FROM pending WHERE token IN (SELECT token FROM operations WHERE name=?)", (name,))
     db.execute("DELETE FROM operations WHERE name=?", (name,))
 
 
 def unpack(store, token, raw):
+    """An operation's stored state as JSON bytes, decrypting a sealed recall result."""
     state = json.loads(raw)
     if "sealed" in state:
         codec = Codec(Layout(1, state["key"], bytes.fromhex(state["salt"])), store.keys)
@@ -114,6 +119,7 @@ def _failure(exc):
 def complete(store, token):
     # Publish progress before the copy takes the writer lock. Readers can
     # continue polling it from WAL snapshots until publication.
+    """Run one pending operation and record its result; storage errors propagate for retry."""
     with store.transaction(write=True) as db:
         row = db.execute(
             "SELECT name,result,body FROM operations JOIN pending USING(token) WHERE token=?", (token,)
@@ -196,6 +202,7 @@ def _mark_failed(store, token, exc, status_code=500):
 
 
 def run(store, token, sleep=time.sleep, delays=(0.5, 1, 2, 4)):
+    """Complete an operation, retrying storage errors after `delays`; other errors mark it failed."""
     for delay in (*delays, None):
         try:
             return complete(store, token)

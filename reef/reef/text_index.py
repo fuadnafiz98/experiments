@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS text_totals(
 
 
 def fields(schema):
+    """Fields with full-text search enabled, mapped to their tokenizer configuration."""
     return {
         field: config
         for field, spec in schema.items()
@@ -52,6 +53,7 @@ def fields(schema):
 
 
 def entries(row, indexed):
+    """(field, key, term counts, token count) for each non-empty full-text field of a row."""
     key = str(row["id"])
     for field in row.keys() & indexed.keys():
         words = Counter(tokenize(row[field], indexed[field]))
@@ -69,6 +71,7 @@ def _totals(db, name, totals):
 
 
 def insert(db, name, indexed, rows):
+    """Add BM25 postings, lengths and totals for `rows`."""
     if not indexed:
         return
     lengths = []
@@ -89,6 +92,7 @@ def insert(db, name, indexed, rows):
 
 
 def update(store, db, name, old_schema, schema, deleted, changed):
+    """Maintain BM25 postings for one write; `old_schema` is {} when the write created the namespace."""
     old, indexed = fields(old_schema), fields(schema)
     if old:
         reset = [(name, field) for field, config in old.items() if indexed.get(field) != config]
@@ -271,6 +275,7 @@ def _stream(source, expr, terms, schema, metric, needed, filtered=None):
 
 
 def select(source, part, schema, metric, budget, attribute_cap):
+    """(rows, BM25Corpus) holding every row that can reach the page, or None when the query needs the scan."""
     if part.keys() & {
         "compute_attributes",
         "aggregate_by",
