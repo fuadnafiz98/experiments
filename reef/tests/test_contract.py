@@ -92,8 +92,9 @@ def test_async_recall_and_polling(client):
     assert result["ground_truth"][0]["query_vector"] == [1, 0]
     assert result["ground_truth"][0]["nearest_neighbors"][0]["id"] == 1
     assert result["avg_ann_count"] == result["avg_exhaustive_count"] == result["avg_recall"] == 1
+    # Invalid recall requests are rejected before anything is stored (the server may answer synchronously).
     failure = client.post(RECALL, headers=ASYNC, json={"num": 0})
-    assert client.get(failure.headers["location"]).json()["result"]["error"]["status_code"] == 400
+    assert failure.status_code == 400 and "location" not in failure.headers
 
 
 def test_recall_detects_lost_candidate(client, monkeypatch):

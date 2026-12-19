@@ -1,6 +1,7 @@
 """One SQLite transaction per snapshot or mutation. Branches share immutable payloads."""
 
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -9,6 +10,7 @@ from collections import namedtuple
 from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Lock
 
 from . import index
 from .admission import QueryGate, QueryLimit, slots
@@ -72,6 +74,15 @@ disable_backpressure schema create_namespace distance_metric
 copy_from_namespace branch_from_namespace sharding encryption
 """.split()
 )
+
+
+logger = logging.getLogger(__name__)
+# How long any connection waits for the SQLite write lock before reporting the database busy.
+BUSY_TIMEOUT_SECONDS = 15
+# Longest time a WAL checkpoint holds off new writers while waiting for readers to finish.
+WAL_CHECKPOINT_WAIT_SECONDS = 0.1
+# Pause before retrying a WAL checkpoint that readers kept from completing.
+WAL_CHECKPOINT_RETRY_SECONDS = 1.0
 
 
 class Backpressure(Exception):
@@ -189,9 +200,12 @@ class Store:
         self.byte_limit = int(os.getenv("REEF_WRITE_BYTES_PER_SECOND", "0"))
         if self.byte_limit < 0:
             raise ValueError("Invalid write byte limit")
+        self.wal_limit = index.env_int("REEF_WAL_CHECKPOINT_BYTES", 64 * 1024 * 1024)
+        self._checkpoint_lock = Lock()
+        self._next_checkpoint = 0.0
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(sqlite3.connect(self.path, timeout=BUSY_TIMEOUT_SECONDS)) as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(DDL)
             index.install(db)
@@ -211,17 +225,50 @@ class Store:
 
     @contextmanager
     def transaction(self, write=False):
-        with closing(sqlite3.connect(self.path, timeout=15, factory=_Connection)) as db:
+        connection = sqlite3.connect(self.path, timeout=BUSY_TIMEOUT_SECONDS, factory=_Connection)
+        with closing(connection) as db:
             db.row_factory = sqlite3.Row
             db.index_work = set()
             db.execute("PRAGMA foreign_keys=ON")
+            if write and self.wal_limit:
+                # A writer that restarts the WAL also truncates the file to this size.
+                db.execute(f"PRAGMA journal_size_limit={self.wal_limit}")
             with db:
                 db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
                 yield db
         # A rollback skips this point. Maintenance uses its own connections and cannot
         # change the result of a write whose transaction has already committed.
+        if write:
+            self.checkpoint_wal()
         for name in db.index_work:
             index.maintain(self, name)
+
+    def checkpoint_wal(self):
+        """Checkpoint and truncate the WAL once it exceeds the limit; never raises.
+
+        Readers holding older snapshots keep the WAL from restarting, so under overlapping
+        traffic it would grow without bound. TRUNCATE holds off new writers for at most
+        WAL_CHECKPOINT_WAIT_SECONDS while it waits for those readers to finish.
+        """
+        if not self.wal_limit or time.monotonic() < self._next_checkpoint:
+            return
+        try:
+            size = os.path.getsize(f"{self.path}-wal")
+        except OSError:
+            return
+        if size <= self.wal_limit or not self._checkpoint_lock.acquire(blocking=False):
+            return
+        try:
+            with closing(sqlite3.connect(self.path, timeout=WAL_CHECKPOINT_WAIT_SECONDS)) as db:
+                busy = db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+            if busy:
+                logger.info("WAL checkpoint of %s waited for readers; will retry", self.path)
+                self._next_checkpoint = time.monotonic() + WAL_CHECKPOINT_RETRY_SECONDS
+        except sqlite3.Error:
+            logger.warning("WAL checkpoint of %s failed", self.path, exc_info=True)
+            self._next_checkpoint = time.monotonic() + WAL_CHECKPOINT_RETRY_SECONDS
+        finally:
+            self._checkpoint_lock.release()
 
     @staticmethod
     def info(db, name, optional=False):

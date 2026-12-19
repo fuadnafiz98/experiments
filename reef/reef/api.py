@@ -485,6 +485,7 @@ def create_app(path=None, key=None):
 
     @app.post(V1 + "/_debug/recall")
     def evaluate_recall(request: Request, tasks: BackgroundTasks, name: str, body=Depends(payload)):
+        recall.validate(body)
         if "respond-async" in request.headers.get("prefer", "").lower():
             token = operations.schedule_recall(store, name, body)
             tasks.add_task(operations.run, store, token)

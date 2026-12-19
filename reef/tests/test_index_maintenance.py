@@ -1,11 +1,14 @@
 """Index maintenance under concurrent writers: training publication, drains, WAL and backups."""
 
 import copy
+import os
 import sqlite3
+import threading
 
 import pytest
 
 from reef import index
+from reef import store as store_module
 from reef.store import Store
 
 
@@ -67,7 +70,7 @@ def test_generation_zero_drain_yields_the_write_lock_between_chunks(tmp_path, mo
     store = Store(path)
     free_at_pause = []
 
-    def probe_write_lock():
+    def probe_write_lock(held):
         probe = sqlite3.connect(path, timeout=0)
         try:
             probe.execute("BEGIN IMMEDIATE")
@@ -128,3 +131,42 @@ def test_startup_backfill_resumes_an_interrupted_drain(tmp_path, monkeypatch, sm
     index.backfill(restarted)
     assert generations(restarted, "main").get(0, 0) == 0
     assert verified(restarted, "main") == []
+
+
+def peak_wal_size_under_overlapping_readers(path, writes):
+    """Write while three reader threads keep overlapping snapshots open; return the peak WAL size."""
+    store = Store(path)
+    stop = threading.Event()
+
+    def read_repeatedly(offset):
+        stop.wait(offset)
+        while not stop.is_set():
+            with store.transaction() as db:
+                db.execute("SELECT count(*) FROM docs").fetchone()
+                stop.wait(0.02)
+
+    readers = [threading.Thread(target=read_repeatedly, args=(i * 0.007,)) for i in range(3)]
+    for reader in readers:
+        reader.start()
+    peak = 0
+    try:
+        for batch in range(writes):
+            rows = [{"id": batch * 20 + i, "text": "x" * 500} for i in range(20)]
+            write(store, "main", {"upsert_rows": rows})
+            peak = max(peak, os.path.getsize(f"{path}-wal"))
+    finally:
+        stop.set()
+        for reader in readers:
+            reader.join()
+    return peak
+
+
+def test_wal_stays_bounded_under_overlapping_readers(tmp_path, monkeypatch):
+    limit = 256 * 1024
+    monkeypatch.setattr(store_module, "WAL_CHECKPOINT_RETRY_SECONDS", 0.01)
+    monkeypatch.setenv("REEF_WAL_CHECKPOINT_BYTES", "0")
+    unbounded = peak_wal_size_under_overlapping_readers(tmp_path / "off.sqlite", 200)
+    monkeypatch.setenv("REEF_WAL_CHECKPOINT_BYTES", str(limit))
+    bounded = peak_wal_size_under_overlapping_readers(tmp_path / "on.sqlite", 200)
+    assert unbounded > 8 * limit
+    assert bounded < 4 * limit

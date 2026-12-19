@@ -27,7 +27,7 @@ FORMAT = 3
 logger = logging.getLogger(__name__)
 
 
-def _env_int(name, default, minimum=0):
+def env_int(name, default, minimum=0):
     """Integer setting from the environment; a malformed or too-small value fails at import."""
     raw = os.getenv(name)
     if raw is None or raw.strip() == "":
@@ -50,8 +50,8 @@ settings = SimpleNamespace(
     max_sample=50_000,
     iterations=10,
     migrate=2000,
-    # Pause after each generation-zero drain chunk so waiting writers can take the lock.
-    drain_pause=_env_int("REEF_INDEX_DRAIN_PAUSE_MS", 20) / 1000,
+    # Longest pause after each generation-zero drain chunk, so waiting writers take the lock.
+    drain_pause=env_int("REEF_INDEX_DRAIN_PAUSE_MS", 20) / 1000,
     probe_fraction=0.08,
     min_probes=32,
     filter_budget=20_000,
@@ -390,10 +390,11 @@ def _migrate(db, name, col, dims, metric, newest):
     )
 
 
-def _pause_between_chunks():
-    """Sleep briefly with no transaction open so other writers get the SQLite write lock."""
-    if settings.drain_pause:
-        time.sleep(settings.drain_pause)
+def _pause_between_chunks(held):
+    """Sleep with no transaction open so other writers get the lock; at most as long as it was held."""
+    pause = min(settings.drain_pause, held)
+    if pause > 0:
+        time.sleep(pause)
 
 
 def _has_generation_zero(db, name, col):
@@ -415,6 +416,7 @@ def _drain_initial(store, name, col):
             ).fetchone()
             if not pending or not trained:
                 return
+        started = time.monotonic()
         with store.transaction(write=True) as db:
             info = store.info(db, name, optional=True)
             if not info or not valid(db, info):
@@ -425,7 +427,7 @@ def _drain_initial(store, name, col):
                 return
             _, dims, metric = column
             _migrate(db, name, col, dims, metric, newest)
-        _pause_between_chunks()
+        _pause_between_chunks(time.monotonic() - started)
 
 
 def maintain(store, name):

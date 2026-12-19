@@ -46,3 +46,55 @@ Method: reproduce (test against a scratch copy of HEAD sources), fix, regression
 - Unsure: a pinned query holds an executing slot while it waits on `future.result()` for the reader pool; with 1
   replica and 8 global slots, 7 slots can be spent waiting on that pool. No per-pinned-namespace queue bound was
   added (would need a QueryGate change); the global bound removes the starvation.
+
+## 3. Legacy GET/HEAD /v1/namespaces/{name} load the whole namespace with no admission (+ hint_cache_warm)
+- Reproduced: yes. `test_legacy_full_namespace_reads_share_the_global_query_cap` (global cap 1, queue 0, one blocked v2
+  query holding the slot) against HEAD sources: legacy export GET returned 200 instead of 429.
+- Changes:
+  - legacy.py: `SCAN_WEIGHT = 1` constant; `export` wraps `store.snapshot` in `store.admit_query(name, {}, weight=SCAN_WEIGHT)`;
+    `head` is admitted the same way and no longer decodes the namespace: `count(*)` from docs plus the first decoded
+    document for the dimension header (same headers and values as before).
+  - api.py: `hint_cache_warm` is admitted with `legacy.SCAN_WEIGHT`.
+  - Legacy `/query` already used admit_query, so it gets the global cap through finding 1.
+- Test added: test_legacy_full_namespace_reads_share_the_global_query_cap (also checks HEAD headers and export output).
+- Unsure: export still loads and sorts the whole namespace per page (ids may be ints, so SQL ORDER BY key on the
+  text column would change ordering); only its concurrency is bounded now. The reviewer's "slot weights" finding
+  (aggregates = 4) is not mine and was not changed.
+
+## 4. _debug/recall amplification ("_debug/recall lets a read-only key produce a 385 MB response..." and "/_debug/recall decodes the whole namespace")
+- Reproduced: yes (small scale). Against HEAD sources: unknown 1 KB field accepted (200), a 4x4 ground-truth result
+  is not size-bounded, a second pending recall on one namespace is accepted without limit. The 385 MB case was not
+  re-run at full size; num=100, top_k=3000 is now rejected up front.
+- Changes:
+  - recall.py: `validate(body)` (run before any work or storage): only {num, top_k, filters, rank_by,
+    include_ground_truth}; num 1..100 (unchanged); top_k int 1..10,000 (query limit); num*top_k <= REEF_RECALL_MAX_ROWS
+    (default 10,000). `evaluate` raises 400 when the encoded result exceeds REEF_RECALL_MAX_RESULT_BYTES (default 4 MiB),
+    which bounds both the sync response and the stored async result.
+  - api.py: `evaluate_recall` validates before choosing sync/async, so invalid async requests return 400 at once and
+    nothing is written to `operations`/`pending`.
+  - operations.py: `schedule_recall` validates; `_check_pending_recalls` caps queued recalls per namespace at
+    REEF_MAX_PENDING_RECALLS (default 4) -> QueryBusy (429). Uses json_extract on the pending body.
+  - Recall request body size is also bounded by the query-route body limit added in finding 6.
+- Tests added: test_recall_rejects_unknown_and_oversized_requests_before_storing,
+  test_recall_result_size_is_bounded_for_sync_and_async, test_pending_recalls_per_namespace_are_capped.
+- Existing test changed: tests/test_contract.py::test_async_recall_and_polling expected an invalid async recall
+  ({"num":0}) to return 202 and a stored 400 error; it now expects an immediate 400 with no Location (the reference
+  says Prefer: respond-async is only a hint). Only those two lines changed.
+- NOT fixed: "/_debug/recall decodes the whole namespace". I tried computing ground truth through IndexedSource
+  (vector sidecar + exact kNN) but tests/test_index.py::test_indexed_recall_uses_the_index requires ground truth to be
+  independent of IndexedSource (otherwise an index bug would be invisible to recall). I reverted that and kept the
+  independent row scan. Its cost is now bounded by the global query cap (finding 1), num*top_k and the result cap.
+  A memory-light independent ground truth (stream rows once, keep per-sample top-k heaps) would be the follow-up.
+
+## 5. Pending operation failure crashes startup ("A pending async operation that fails with a storage error stops the server from starting" + "Pending operations are re-run synchronously inside create_app at startup with no error guard")
+- Reproduced: yes. `test_failing_pending_operation_does_not_stop_startup` (pending copy whose Store.write raises
+  "database or disk is full"): against HEAD sources create_app raises sqlite3.OperationalError.
+- Changes (operations.py): `recover()` wraps each token: any exception is logged with `logger.exception` and the
+  operation is finished with an error result (503 for OperationalError, 500 otherwise) via new `_mark_failed()`,
+  which `run()` now also uses (same payload as before). If even the failure write fails, it is logged and the row stays
+  pending; startup continues. Module-level `logger = logging.getLogger("reef")`.
+- Test added: test_failing_pending_operation_does_not_stop_startup (also checks a later pending recall still completes
+  and the failure is logged).
+- Not changed: recovery still runs synchronously in create_app before the port opens (tests/test_contract.py
+  test_async_recovery_and_encrypted_results relies on recover() completing recalls). Moving it to a background thread
+  after startup is the remaining part of the reviewer's suggestion.
