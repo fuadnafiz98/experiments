@@ -13,6 +13,7 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 
+from anyio import CapacityLimiter, to_thread
 from fastapi import BackgroundTasks, Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
@@ -311,6 +312,17 @@ def create_app(path=None, key=None):
     health_probe = HealthProbe(store.path)
     app.state.health_probe = health_probe
     app.state.query_limit = store.query_limit
+    query_workers = CapacityLimiter(store.query_limit.executing + store.query_limit.waiting)
+
+    async def run_query(function, name, body, *args, weight=None):
+        def admitted():
+            with store.query_slot(name, body, weight=weight):
+                return function(name, *args)
+
+        # Reject overflow before taking a worker. Query waiters use a separate
+        # budget so configured query capacity cannot exhaust write workers.
+        with store.query_limit.ticket():
+            return await to_thread.run_sync(admitted, limiter=query_workers)
 
     @app.get("/healthz")
     @app.get("/")
@@ -450,18 +462,20 @@ def create_app(path=None, key=None):
             return public_schema(info["schema"], info["metric"])
 
     @app.get(V1 + "/hint_cache_warm", status_code=202)
-    def warm(name: str):
-        with store.admit_query(name, {}, weight=legacy.SCAN_WEIGHT), store.transaction() as db:
+    async def warm(name: str):
+        return await run_query(warm_admitted, name, {}, weight=legacy.SCAN_WEIGHT)
+
+    def warm_admitted(name):
+        with store.transaction() as db:
             store.info(db, name)
             for _ in db.execute("SELECT body FROM docs JOIN payloads USING(pid) WHERE name=?", (name,)):
                 pass
         return {"status": "ACCEPTED", "message": "cache warm hint accepted"}
 
     @app.post(V2 + "/query")
-    def search(name: str, body=Depends(payload)):
+    async def search(name: str, body=Depends(payload)):
         start = time.monotonic()
-        with store.admit_query(name, body):
-            return search_admitted(name, body, start)
+        return await run_query(search_admitted, name, body, body, start)
 
     def search_admitted(name, body, start):
         with store.transaction() as db:
@@ -525,12 +539,17 @@ def create_app(path=None, key=None):
             + " -> ".join(filter(None, operations))
         }
 
+    async def run_recall_operation(token):
+        await to_thread.run_sync(operations.run, store, token, limiter=query_workers)
+
     @app.post(V1 + "/_debug/recall")
-    def evaluate_recall(request: Request, tasks: BackgroundTasks, name: str, body=Depends(payload)):
+    async def evaluate_recall(
+        request: Request, tasks: BackgroundTasks, name: str, body=Depends(payload)
+    ):
         recall.validate(body)
         if "respond-async" in request.headers.get("prefer", "").lower():
-            token = operations.schedule_recall(store, name, body)
-            tasks.add_task(operations.run, store, token)
+            token = await run_in_threadpool(operations.schedule_recall, store, name, body)
+            tasks.add_task(run_recall_operation, token)
             return JSONResponse(
                 {"token": token},
                 202,
@@ -539,15 +558,14 @@ def create_app(path=None, key=None):
                     "Location": f"/v1/namespaces/{name}/operations/{token}",
                 },
             )
-        return run_recall(name, body)
+        return await run_query(recall_admitted, name, body, body)
 
-    def run_recall(name, body):
-        """Evaluate recall synchronously under query admission."""
-        with store.admit_query(name, {"rank_by": body.get("rank_by")}), store.transaction() as db:
+    def recall_admitted(name, body):
+        with store.transaction() as db:
             return recall.evaluate(store, db, name, body)
 
     @app.get(V1 + "/_debug/recall")
-    def evaluate_recall_legacy(request: Request, name: str):
+    async def evaluate_recall_legacy(request: Request, name: str):
         # SDK 0.1.x sends GET with num and top_k as query parameters and no body.
         body = {}
         for field in ("num", "top_k"):
@@ -558,7 +576,7 @@ def create_app(path=None, key=None):
                 except ValueError:
                     raise ValueError(f"Recall {field} must be an integer") from None
         recall.validate(body)
-        return run_recall(name, body)
+        return await run_query(recall_admitted, name, body, body)
 
-    legacy.register(app, store, payload)
+    legacy.register(app, store, payload, run_query)
     return app

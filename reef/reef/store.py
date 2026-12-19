@@ -413,17 +413,22 @@ class Store:
     @contextmanager
     def admit_query(self, name, body, db=None, weight=None):
         """Admit one query: process-wide ticket, per-namespace slots, then an executing slot."""
+        with self.query_limit.ticket(), self.query_slot(name, body, db, weight=weight):
+            yield
+
+    @contextmanager
+    def query_slot(self, name, body, db=None, weight=None):
+        """Reserve namespace and execution slots for a query already holding a ticket."""
         deadline = time.monotonic() + self.query_gate.timeout
-        with self.query_limit.ticket():
-            if db is None:
-                with self.transaction() as snapshot:
-                    pinned = self._pinned(snapshot, name)
-            else:
-                pinned = self._pinned(db, name)
-            weight = slots(body) if weight is None else weight
-            with self.query_gate.admit(name, pinned=pinned, weight=weight):
-                with self.query_limit.execute(deadline):
-                    yield
+        if db is None:
+            with self.transaction() as snapshot:
+                pinned = self._pinned(snapshot, name)
+        else:
+            pinned = self._pinned(db, name)
+        weight = slots(body) if weight is None else weight
+        with self.query_gate.admit(name, pinned=pinned, weight=weight):
+            with self.query_limit.execute(deadline):
+                yield
 
     @staticmethod
     def _pinned(db, name):
