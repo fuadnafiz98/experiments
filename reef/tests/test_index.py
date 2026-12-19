@@ -949,6 +949,72 @@ def test_bm25_filter_stream_rejects_non_scalar_or_non_exact_filters(tmp_path, mo
             assert source.examined == len(rows)
 
 
+def test_rare_bm25_terms_filter_before_pagination_with_whole_corpus_scores(tmp_path, monkeypatch):
+    store = Store(tmp_path / "text.db")
+    rows = [
+        {
+            "id": key,
+            "title": "ordinary title",
+            "text": "reef landing",
+            "region": key % 2,
+            "tier": key % 3,
+        }
+        for key in range(120)
+    ]
+    text_keys = {0, 3, 6, 12, 18, 30, 42}
+    title_keys = {0, 3, 6, 15, 21, 33}
+    for key in text_keys:
+        rows[key]["text"] += " quartz quartz" if key < 6 else " quartz"
+    for key in title_keys:
+        rows[key]["title"] = "quartz title"
+    schema = {field: {"type": "string", "full_text_search": True} for field in ("text", "title")}
+    write(store, "docs", {"schema": schema, "upsert_rows": rows})
+    monkeypatch.setattr(index.settings, "attribute_cap", 3)
+
+    def unexpected_scan(source):
+        pytest.fail("A rare BM25 term should only fetch its candidate payloads")
+
+    monkeypatch.setattr(IndexedSource, "all", unexpected_scan)
+    text = ["text", "BM25", "quartz"]
+    title = ["title", "BM25", "quartz"]
+    filters = [
+        ["tier", "Eq", 0],
+        ["id", "Gt", 3],
+        ["region", "In", [0, 1]],
+        ["And", [["region", "Eq", 0], ["tier", "Eq", 0], ["id", "Gt", 3]]],
+        ["text", "ContainsTokenSequence", "reef landing quartz"],
+    ]
+    with store.transaction() as db:
+        info = store.info(db, "docs")
+        for ranking, keys in (
+            (text, text_keys),
+            (["Sum", [text, ["Product", 2, title]]], text_keys | title_keys),
+        ):
+            for expr in filters:
+                body = {"rank_by": ranking, "filters": expr, "top_k": 2, "offset": 1}
+                source = IndexedSource(store, db, info)
+                actual = search(source, body, info["schema"], info["metric"])[0]
+                expected = search(ListSource(rows), body, info["schema"], info["metric"])[0]
+                assert actual == expected and len(actual["rows"]) == 2, body
+                examined = 3 if ranking == text and expr == filters[0] else len(keys)
+                assert source.examined == examined, body
+
+
+def test_rare_bm25_terms_do_not_hide_an_error_in_a_nonmatching_document(tmp_path):
+    store = Store(tmp_path / "text.db")
+    rows = [{"id": key, "text": "reef", "labels": ["b", "c"]} for key in range(20)]
+    rows[0]["text"] = "quartz"
+    rows[19]["labels"] = ["a", "c"]
+    schema = {"text": {"type": "string", "full_text_search": True}}
+    write(store, "docs", {"schema": schema, "upsert_rows": rows})
+    body = {"rank_by": ["text", "BM25", "quartz"], "filters": ["labels", "Gt", ["a", None]], "top_k": 1}
+    with store.transaction() as db:
+        info = store.info(db, "docs")
+        for source in (IndexedSource(store, db, info), ListSource(rows)):
+            with pytest.raises(ValueError, match="Incompatible values"):
+                search(source, body, info["schema"], info["metric"])
+
+
 def test_bm25_postings_lifecycle_is_transactional_and_excludes_encrypted_data(tmp_path, monkeypatch):
     keys = tmp_path / "keys.json"
     keys.write_text(json.dumps({"k": base64.b64encode(bytes(32)).decode()}))
