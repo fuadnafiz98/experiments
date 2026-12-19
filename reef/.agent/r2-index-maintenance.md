@@ -176,3 +176,26 @@ Test file: reef/tests/test_index_maintenance.py. Baseline before any change: 832
 - Unsure: flock is advisory and only works on filesystems with lock support (NFS may not); the
   `.lock` file is left in the data directory (harmless, by design). With `--workers 2` the second
   worker now fails at startup with that message instead of silently doubling per-process state.
+
+## Docs
+
+README.md edits (shared file, three small Edits): "Index operation" now says `check` is
+read-only and `rebuild` holds the write lock per namespace, and has one line each for
+REEF_INDEX_DRAIN_PAUSE_MS, REEF_ATTRIBUTE_POSTING_MAX_BYTES (with the filterable:false advice)
+and REEF_WAL_CHECKPOINT_BYTES. "Backup and recovery" mentions `--output` and `.reef-backup-*`
+cleanup. "Operational limits" mentions the `<database>.lock` startup check.
+
+## Final verification
+
+- `ruff check .`: all checks passed. `ruff format --check .`: 105 files already formatted
+  (no reformatting needed, so I did not run a writing `ruff format` over other agents' files).
+- Whole suite: 863 passed, 12 subtests passed (48.9 s). An earlier whole-suite run had 1 failure,
+  `tests/test_benchmarks.py::test_harness_smoke` ("Server never became healthy"), while the machine
+  was loaded; it passed alone (3 passed) and in the rerun. Treat it as timing flakiness, but it
+  starts a real server process, so the reviewer may want to confirm it is unrelated to the new
+  `.lock` claim (each harness run uses its own work directory).
+- `REEF_TEST_SEEDS=0..7 REEF_TEST_STEPS=256 tests/test_simulation.py`: 8 passed.
+- `tests/test_index.py tests/test_oracle.py tests/test_crash.py`: 193 passed.
+- New file tests/test_index_maintenance.py: 17 tests.
+- Other agents were editing store.py, api.py and README.md at the same time; I used exact-match
+  edits there. Nothing committed; git state untouched.
