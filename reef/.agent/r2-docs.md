@@ -34,8 +34,8 @@ workdir on local disk (scratchpad).
 
 ## Step 3: REVIEW-2 statuses
 - Added `- Status (2026-12-19): ...` under all 90 verdict lines and a status table at the top (script asserted one
-  match per heading). Totals: 35 fixed, 25 partly, 30 open (fixed counts include 6 items fixed in this uncommitted
-  working tree: benchmarks/docs/compose).
+  match per heading). Totals: 35 fixed, 25 partly, 30 open (5 of the fixed and 5 of the partly fixed items rest
+  on this uncommitted working tree: benchmarks, docs and compose).
 - r2-gaussian-100k.json (/dev/shm, --queries 20, reproduction counts; 13 GiB free before): ANN recall@10 **0.31**
   (min 0.0), @100 0.21; cat filter (5%, 5,000 rows > attribute cap, IVF walk) 0.23 / 0.17; score filter 0.225 / 0.22;
   tenant 1.00; kNN 1.00; BM25 and BM25+filter exact 10/10; ANN p50 172 ms, kNN 477 ms, BM25 411 ms, hybrid 639 ms;
@@ -102,3 +102,42 @@ workdir on local disk (scratchpad).
   file`, `python -m reef.index check --db` (0 problems), the restore sequence and a server on the restored copy
   (rows present), and a second server on the same file (fails with DatabaseInUse). Not run: docker commands,
   `examples/search.py` (hard-codes port 8787, which the rules forbid; README now says so), `scripts/verify.sh`.
+
+## Step 6: HANDOFF / VERIFICATION / PLAN / SESSION-HANDOFF
+- HANDOFF.md rewritten (was 155 lines, now about 80): status at 16b0e2a (895 passed + 12 subtests from my run; 893 at
+  16b0e2a per the agent reports), compatibility counts, review-2 counts, accuracy summary, module table after the
+  split (index, index_meta, ivf, ann, index_cli, attributes, text_index, config, deadline, admission, ...),
+  invariants, reproduce/verify commands, 10 remaining-work items in priority order from the open/partly REVIEW-2
+  items, operations. Removed stale statements: "912 ms -> 2-3 ms", "ANN 1,225 -> 25 ms ... +57% ... filtered ANN
+  weak", "Still exhaustive: BM25 (re-tokenizes ...)", "741 pytest tests", "Twenty-eight are open", old
+  263-row 224/17/14/8 counts, "Index format 3".
+- VERIFICATION.md: new "Status at 16b0e2a" section (what was and was not re-run; new regression files), ANN recall
+  note (index tests do not measure recall; use --corpus gaussian and /_debug/recall), QueryLimit outside the Lean model.
+- PLAN.md: status pointer; corrected 912 ms -> JSON values (1,039/1,018 -> 4.31/4.12 ms), 10% -> 5% selective,
+  BM25-still-scans and "falls back on any exception" (now: only ann.Fallback / text fallback or ValueError); marked
+  two deep-review items fixed; priorities point to HANDOFF.
+- SESSION-HANDOFF.md: first line marks it historical (superseded by HANDOFF.md and REVIEW-2.md).
+
+## Step 7: compose.yaml / Dockerfile
+- compose.yaml: `mem_limit: 4g`, `cpus: 2.0`, `pids_limit: 512` with comments tying them to the measurements;
+  pass-through of REEF_MAX_CONCURRENT_QUERIES, REEF_MAX_QUEUED_QUERIES, REEF_QUERY_TIMEOUT_SECONDS, REEF_ANN_PROBES
+  (blank/unset -> defaults; checked that blank values are treated as defaults for the integer settings and the timeout).
+- Dockerfile: uvicorn `--limit-concurrency 64` (commented: beyond it uvicorn answers 503 at once, including to the
+  health check, which tolerates three failures). HEALTHCHECK unchanged.
+- Verified without docker: compose.yaml parses with PyYAML (service keys as expected); the exact CMD (host/port
+  swapped for 127.0.0.1 and a free port) starts with --limit-concurrency 64 and the HEALTHCHECK python one-liner
+  exits 0 against it. Docker itself could NOT be run here (no daemon), so the limits are untested under docker.
+  README Limits section mentions the compose limits.
+- COMPATIBILITY.md also has a short "Update and audit (2026-12-19)" evidence section.
+
+## Final state
+- Files changed (all owned): README.md, HANDOFF.md, VERIFICATION.md, PLAN.md, COMPATIBILITY.md, SESSION-HANDOFF.md,
+  docs/REVIEW-2.md, benchmarks/{generate,workloads,run}.py, benchmarks/README.md, benchmarks/results/single-instance.md,
+  tests/test_benchmarks.py, compose.yaml, Dockerfile. New: benchmarks/results/r2-{clustered-10k,gaussian-10k,
+  gaussian-100k,gaussian-10k-probes-64,-128,-all}.json. Old result files untouched. Nothing committed; git untouched.
+  (`demo/` is untracked and not mine.)
+- All servers I started were stopped by PID; none left running. No fixed ports used.
+- Open questions for the owner: the default ANN probe count gives poor recall on unstructured data (0.31 at 100k
+  gaussian); REEF_ANN_PROBES silently ignores malformed values; examples/search.py hard-codes port 8787 and
+  ignores TURBOPUFFER_* (not my file); several per-request settings (body limits, recall limits, embed settings)
+  are not validated at startup.

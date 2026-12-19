@@ -2,6 +2,15 @@
 
 Run these commands from `reef/` with Python 3.12, the development requirements and Lean 4.8.0 installed. The `lean-toolchain` file selects that release when using elan. Use an isolated test environment without production keys. The HTTP tests need loopback sockets.
 
+## Status at 16b0e2a (2026-12-19)
+
+* `python -m pytest -q`: 895 passed, 12 subtests passed in about 60 s (893 at 16b0e2a; two benchmark tests were added afterwards in the uncommitted working tree).
+* `python -m scripts.check_refinement`: Lean and SQLite agree on 7,203 traces, Lean and the Python query gate on 2,187, Lean and the aggregate evaluator on 1,248 (reported by both review-2 fix runs).
+* `REEF_TEST_SEEDS=0,1,2,3,4,5,6,7 REEF_TEST_STEPS=256 python -m pytest -q tests/test_simulation.py`: 8 passed (reported by the 16b0e2a fix run).
+* Not re-run since 2026-12-14: `scripts/verify.sh` as a whole, the 121 SDK fixtures, the model and retry scenarios and the Node SDK checks. The figures in the next section are from effd372.
+
+New regression files since the review: [tests/test_request_limits.py](tests/test_request_limits.py) (query caps, health probe, body limits, recall bounds, startup recovery), [tests/test_index_maintenance.py](tests/test_index_maintenance.py) (training publication, drain pause and resume, WAL checkpoint, posting limit, read-only check, backup cleanup, process lock) and [tests/test_review2_semantics.py](tests/test_review2_semantics.py) (literals, integer Sum, Max protection, kNN multi-query admission, query deadline, provider calls, write-only grants, admin key length, reranking tokens, unknown rank attributes).
+
 ## Expanded Python contract run
 
 At effd372 the following command passed 861 tests, 12 subtests, 10,638 Lean comparisons, 121 SDK fixtures in legacy i8 mode, two sets of seven model cases, four retry cases and TypeScript smoke and retry checks. Starlette issued one AnyIO deprecation warning.
@@ -20,7 +29,7 @@ Run `python -m pytest -q tests/test_index.py -k bm25`. These tests compare compl
 
 ## Index checks
 
-Run `python -m pytest -q tests/test_index.py tests/test_oracle.py tests/test_legacy_sdk.py`. The independent oracle compares exhaustive, partitioned and indexed execution. Check ANN recall separately using the [HTTP benchmark](benchmarks/README.md). The training tests stall k-means and check concurrent writes, postcommit failure recovery and upgrade from a database without change counters. The v1 tests replay wire payloads, without installing an old SDK.
+Run `python -m pytest -q tests/test_index.py tests/test_oracle.py tests/test_legacy_sdk.py`. The independent oracle compares exhaustive, partitioned and indexed execution. ANN is approximate, so these tests check index consistency, not recall. Measure recall with the [HTTP benchmark](benchmarks/README.md) on both `--corpus clustered` and `--corpus gaussian` (results in [single-instance.md](benchmarks/results/single-instance.md)), and with `/_debug/recall` on real data. The training tests stall k-means and check concurrent writes, postcommit failure recovery and upgrade from a database without change counters. The v1 tests replay wire payloads, without installing an old SDK.
 
 The [checkpoint](docs/review-6df9698/README.md) passed 761 tests and 12 subtests at 494fde0. The Python comparison runner explicitly sets `REEF_LEGACY_I8=1` for its older fixtures. Default float32 wire output is covered separately.
 
@@ -53,7 +62,7 @@ The test design draws on [TigerBeetle's VOPR](https://github.com/tigerbeetle/tig
 
 The [comparison runner](scripts/check_refinement.py) compiles and runs the Lean file with warnings treated as errors. It evaluates all four-operation sequences over seven operations from three initial states. These are two ordinary puts, two conditional puts, two erases and a rejected write. For each of the 7,203 traces it runs production writes under a SQLite savepoint and compares acceptance plus both final values with Lean. Changing the alphabet requires updating both implementations.
 
-[Admission.lean](proofs/Admission.lean) adds eight theorems covering the 16-slot invariant, release at any position, immediate restoration, and namespace isolation. The same command checks 2,187 three-operation schedules (nine operations, three initial occupancies) against the production Python gate. It compares each decision and both namespace totals, then checks cleanup. Run `python -m pytest -q tests/test_admission.py` for HTTP routing, barrier-controlled overlap, waiter wakeup and exception cleanup. The Lean model receives a slot weight. HTTP parsing, the operating system scheduler, wall-clock timeouts and fairness are outside its scope.
+[Admission.lean](proofs/Admission.lean) adds eight theorems covering the 16-slot invariant, release at any position, immediate restoration, and namespace isolation. The same command checks 2,187 three-operation schedules (nine operations, three initial occupancies) against the production Python gate. It compares each decision and both namespace totals, then checks cleanup. Run `python -m pytest -q tests/test_admission.py` for HTTP routing, barrier-controlled overlap, waiter wakeup and exception cleanup. The Lean model receives a slot weight. HTTP parsing, the operating system scheduler, wall-clock timeouts and fairness are outside its scope, and so is the process-wide `QueryLimit` added in 851e6fd (covered by tests/test_request_limits.py only).
 
 See the [Python reference review](docs/PYTHON-CONTRACT.md) for what a future implementation must preserve.
 

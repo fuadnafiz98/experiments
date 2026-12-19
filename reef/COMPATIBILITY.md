@@ -27,6 +27,12 @@ The new [aggregation tests](tests/test_aggregate_expr.py) additionally cover sor
 * `python -m scripts.compat <blowfish checkout>` (Blowfish `937ca88`, Python SDK harness): **121/121 fixtures passed, plus models 7/7 (run twice) and sdk-retry 4/4**. **The 121-fixture suite runs with `REEF_LEGACY_I8=1`.** In that mode, base64 vector output for `i8` columns uses the older raw signed-byte convention. In the default mode Reef returns little-endian f32 base64 for every vector type, as §3 requires. The unit tests cover the default mode, and the 121 fixtures do not. Do not describe the result as "121 default-mode matches".
 * Probes: `TestClient(create_app(tmp_db, key))` one-off scripts that were not kept in the repository. Quoted probe output appears in the "Known differences" column as `probe: <status> <message>`.
 
+### Update and audit (2026-12-19, tree at 16b0e2a)
+
+* Rows changed by 851e6fd and 16b0e2a were rewritten (health check, recall, body limits, grants, query admission and 429s, query timeout 503, ANN accuracy, BM25 statistics, signed `Max`, integer `Sum`, multi-query kNN, reranking tokens, legacy export and HEAD, query-time embeddings). Status counts are unchanged.
+* `python -m pytest -q`: 895 passed, 12 subtests passed. The 121-fixture SDK suite was not re-run.
+* Audit: 25 `verified` rows (every tenth verified row across areas 1-17, plus `explain_query`) were checked by opening the cited test or fixture and probing with `TestClient(create_app(tmp_db, key))`. All 25 held, so none was downgraded. Two citations are weak: the `k1`, `b` row cites a whole test file, and the fixed-vector-columns test covers only a namespace created without vectors (a probe covered adding a second vector column: `400 Vector attributes must be configured at namespace creation`).
+
 ### Historical findings from 24d8221
 
 Use the tables below for updated results. The list records the original discrepancies.
