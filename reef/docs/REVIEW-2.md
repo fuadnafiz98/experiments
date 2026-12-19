@@ -2,9 +2,11 @@
 
 Nine of ten reviewers finished (docs-compat did not). Only the `attributes` findings were adversarially verified; the rest are UNVERIFIED.
 
+**Subsequent correction in 81599ff.** The two findings about nine kNN queries and the signed Max recommendation below conflict with the current [slot rules](https://turbopuffer.com/docs/limits.md) and [scoring rules](https://turbopuffer.com/docs/fts.md). Reef again rejects requests over 16 slots and requires a nonnegative scalar for Max to protect a signed attribute. Counts below describe the historical review.
+
 ## Status after the review-2 fixes (2026-12-19)
 
-Each finding below has a `Status (2026-12-19)` line under its verdict, decided from the four agent reports (`.agent/r2-*.md`) and the code. "Working tree after 16b0e2a" means the benchmark and documentation changes made after 16b0e2a and not yet committed.
+Each finding below has a `Status (2026-12-19)` line under its verdict, decided from the four agent reports ([reports](reports/)) and the code. "Working tree after 16b0e2a" means the benchmark and documentation changes made after 16b0e2a and not yet committed.
 
 | Lens | Findings | Fixed | Partly fixed | Open |
 | --- | ---: | ---: | ---: | ---: |
