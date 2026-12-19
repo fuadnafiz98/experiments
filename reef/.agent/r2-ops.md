@@ -48,3 +48,50 @@ on the SQLite lock (15 s busy timeout) exactly as before, but now the port is op
 503s instead of a closed port. Pending recalls queued by read keys are still re-run (now in the
 background, under query admission), not marked interrupted.
 
+## Item 2: metrics and access logging (done)
+
+Measured before: `GET /metrics` returned 401/403 path errors (no route); the only access line was
+uvicorn's, without timestamp or duration; Reef's own INFO logs (`reef.*`) had no handler under
+uvicorn, so only WARNING+ reached stderr via logging's last-resort handler.
+
+Changed:
+- `reef/metrics.py` (new): `Registry` (thread-safe counters and fixed-bucket histograms,
+  `render(gauges)` in Prometheus text 0.0.4), process-wide `REGISTRY` and `inc()`.
+  `AccessMiddleware` (pure ASGI, outermost): counts `reef_http_requests_total{route,method,
+  status=2xx|4xx|5xx|disconnected}`, observes `reef_http_request_duration_seconds{route}`
+  (buckets 5 ms .. 30 s), and logs one line per request on logger `reef.access`:
+  `METHOD /route/template/with/namespace STATUS 12.3ms BYTES`. Labels use the route template
+  only (namespace names never become label values); the log line fills in only `{name}`; no
+  query string, body, header or key is logged; unmatched paths log as `<unmatched>` (this
+  includes 401/403 answered by the auth middleware before routing). A client disconnect is
+  detected by a watcher that waits for `http.disconnect` once the request body has been read
+  and is logged as status `disconnected` with size `-`.
+- `reef/api.py`: `GET /metrics` with gauges computed at scrape: `reef_queries_executing`,
+  `reef_queries_waiting` (from `store.query_limit.stats()`), `reef_startup_running`,
+  `reef_database_bytes`, `reef_wal_bytes`, `reef_freelist_bytes`, `reef_disk_free_bytes`
+  (`maintenance.storage_stats`, read-only connection). Counters `reef_queries_rejected_total`
+  (QueryBusy handler, 429) and `reef_queries_timed_out_total` (QueryTimeout handler, 503).
+  `configure_logging()` gives the `reef` logger a timestamped stderr handler at INFO when neither
+  root nor `reef` has handlers (so a `--log-config` or pytest wins).
+- `reef/store.py`: one line each: `reef_queries_admitted_total` when an executing slot is taken
+  in `admit_query`, `reef_index_maintenance_runs_total` per post-commit `index.maintain` call.
+  `reef/index.py` backfill counts `reef_index_rebuilds_total`. Rebuilds triggered by a write
+  (`index.update` -> `rebuild`) and k-means runs inside ivf.py are not counted (not my files).
+- `reef/access.py` (minimal edit outside my list, recorded): `/metrics` is allowed for a grant
+  with prefix "" and `metrics` or `read` (admin passes the existing admin shortcut), and
+  `metrics` is accepted as a permission name in the access file (4 + 1 lines).
+
+Tests: metrics text after one write and one query (request counter with template label,
+histogram +Inf bucket and count, admitted 1, rejected 0, executing 0, startup 0, storage gauges
+present, namespace not in labels); a 429 increments `reef_queries_rejected_total`; /metrics auth
+matrix (admin, metrics, global read 200; scoped read, write 403; wrong key 401; a metrics key gets
+403 on namespace routes); access log lines for a write, a list with a query string and an unknown
+path contain route, status, duration and size but not the document value, query string, path
+data or key; a pure-ASGI disconnect test logs `disconnected ... -`. Real uvicorn run checked the
+log format and /metrics output by hand.
+
+Doubts: counters are process-wide (tests swap `metrics.REGISTRY`). Query timeouts inside async
+recalls and pinned reader pools are counted only when they reach the HTTP handler. The
+disconnect watcher only starts after the body is read, which covers the slow-query case the
+review measured (aborted scans).
+

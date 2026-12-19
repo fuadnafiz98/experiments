@@ -2,8 +2,11 @@
 
 import random
 
-from . import index, readers
+import numpy as np
+
+from . import ann, index, readers
 from .config import env_int
+from .index_meta import columns
 from .query import query
 from .schema import _vector_values
 from .source import IndexedSource
@@ -17,6 +20,8 @@ DEFAULT_NUM = 25
 DEFAULT_TOP_K = 10
 DEFAULT_MAX_ROWS = 10_000
 DEFAULT_MAX_RESULT_BYTES = 4 * 1024**2
+# Column sampled for query vectors when the request has no rank_by.
+SAMPLE_COLUMN = "vector"
 
 
 def max_rows():
@@ -57,24 +62,26 @@ def evaluate(store, db, name, body):
     info = store.info(db, name)
     num, top_k = validate(body)
     rank = body.get("rank_by")
-    # Ground truth is an exhaustive scan of decoded rows, independent of the index under test.
-    rows = list(store.documents(db, name))
-    if rank is None:
-        vectors = [row["vector"] for row in rows if row.get("vector")]
-        if not vectors:
-            raise ValueError("No vectors to sample")
-        searches = [["vector", "ANN", vec] for vec in random.choices(vectors, k=num)]
-    elif (
+    if rank is not None and not (
         isinstance(rank, list)
         and len(rank) == 3
         and isinstance(rank[0], str)
         and rank[1] in ("ANN", "kNN", "VectorDist")
     ):
-        searches = [[rank[0], "ANN", _vector_values(rank[2])]]
-    else:
         raise ValueError("Expected a vector ranking")
     pinned = db.execute("SELECT 1 FROM pins WHERE name=?", (name,)).fetchone()
     indexed = not pinned and index.indexed(db, info)
+    column = rank[0] if rank is not None else SAMPLE_COLUMN
+    # Indexed columns sample and score from the float32 sidecar; others decode every document.
+    sidecar = indexed and column in columns(info["schema"], info["metric"])
+    rows = None if sidecar else list(store.documents(db, name))
+    if rank is not None:
+        searches = [[column, "ANN", _vector_values(rank[2])]]
+    else:
+        vectors = _sidecar_sample(db, name, num) if sidecar else _row_sample(rows, num)
+        if not vectors:
+            raise ValueError("No vectors to sample")
+        searches = [[column, "ANN", vector] for vector in vectors]
     ann_count = exact_count = 0
     recall = 0.0
     truth = []
@@ -85,9 +92,12 @@ def evaluate(store, db, name, body):
             "top_k": top_k,
             "include_attributes": [expr[0]],
         }
-        exact = query(
-            rows, {**spec, "rank_by": [expr[0], "kNN", expr[2]]}, info["schema"], info["metric"]
-        )["rows"]
+        knn = {**spec, "rank_by": [expr[0], "kNN", expr[2]]}
+        exact = _sidecar_truth(store, db, info, knn) if sidecar else None
+        if exact is None:
+            if rows is None:
+                rows = list(store.documents(db, name))
+            exact = query(rows, knn, info["schema"], info["metric"])["rows"]
         if indexed:
             actual = query(IndexedSource(store, db, info), spec, info["schema"], info["metric"])
         else:
@@ -114,3 +124,44 @@ def evaluate(store, db, name, body):
             f"Recall result exceeds {max_result_bytes()} bytes; lower num or top_k or omit include_ground_truth"
         )
     return result
+
+
+def _row_sample(rows, num):
+    """`num` SAMPLE_COLUMN values drawn with replacement from decoded rows; empty when none exist."""
+    vectors = [row[SAMPLE_COLUMN] for row in rows if row.get(SAMPLE_COLUMN)]
+    return random.choices(vectors, k=num) if vectors else []
+
+
+def _sidecar_sample(db, name, num):
+    """`num` stored SAMPLE_COLUMN vectors drawn with replacement from the float32 sidecar; empty when none exist."""
+    keys = [
+        key
+        for (key,) in db.execute(
+            "SELECT key FROM ivf INDEXED BY ivf_keys WHERE name=? AND col=?", (name, SAMPLE_COLUMN)
+        )
+    ]
+    if not keys:
+        return []
+    return [
+        np.frombuffer(
+            db.execute(
+                "SELECT vec FROM vectors WHERE name=? AND col=? AND key=?", (name, SAMPLE_COLUMN, key)
+            ).fetchone()[0],
+            dtype="<f4",
+        ).tolist()
+        for key in random.choices(keys, k=num)
+    ]
+
+
+def _sidecar_truth(store, db, info, knn):
+    """Exact kNN rows from the bounded sidecar scan, or None when that scan cannot answer.
+
+    The scan never reads the IVF clusters, so the ground truth stays independent of the ANN
+    answer being measured; only documents the filter or the result needs are fetched.
+    """
+    schema, metric = info["schema"], info["metric"]
+    try:
+        candidates = ann.select(IndexedSource(store, db, info), knn, schema, metric)
+    except ann.Fallback:
+        return None
+    return query(candidates, knn, schema, metric)["rows"]

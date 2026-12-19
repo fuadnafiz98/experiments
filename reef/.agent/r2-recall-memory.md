@@ -25,3 +25,13 @@ Edited existing test: `tests/test_index.py::test_recall_and_probe_budget` now se
 
 Doubt: the setting is read per query (env_int each call) like REEF_ANN_PROBES; a malformed value therefore fails the query with a ValueError naming it rather than failing at startup (startup validation lives in api.py, not my file).
 
+## Item 4: deadline checks in the index paths (done; written before item 2/3 sections because it finished first)
+
+Reproduced by reading and by tests at HEAD: `Candidates._load` (exact scan, generation 0, every probed cluster, `expand`) never called `deadline.check()`; the unfiltered ANN path therefore ran the whole load past the deadline, and the filtered walk relied only on the per-row filter guard (it fetched and decoded a whole chunk, up to `filter_budget` rows, without checking).
+
+Changed (`reef/reef/ann.py`): `Candidates._scored` calls `check()` before each batch of `SCAN_BATCH_ROWS` sidecar rows (covers exact scans, generation 0, first probes and every expansion); `_walk` calls `check()` before each payload fetch batch.
+
+Tests: `test_exact_scan_stops_at_an_expired_deadline` (kNN, small-column ANN, and IVF ANN with `REEF_ANN_PROBES=all`, under `query_deadline(1e-9)`: QueryTimeout before any batch is scored; fails at HEAD), `test_filtered_walk_stops_between_fetch_batches` (deadline expires inside the first fetch, which returns no rows so the filter guard never runs; the walk must stop before the second fetch; fails at HEAD because HEAD never raises). No sleeps, no wall-clock assertions: the deadline is expired by setting the context variable.
+
+Doubt: the filtered-walk test simulates a slow fetch by returning no rows; it is white-box (sets `deadline._deadline`).
+
