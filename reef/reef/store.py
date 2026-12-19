@@ -18,6 +18,7 @@ from typing import NamedTuple
 from . import index
 from .admission import QueryGate, QueryLimit, slots
 from .config import env_int
+from .deadline import checked, query_deadline
 from .layout import Codec, create_layout, load_keys, read_layout, shard
 from .models import Stale, auto_embed, embed_sources
 from .schema import is_vector_type, merge_schema, type_of, validate_filterable_strings
@@ -387,7 +388,7 @@ class Store:
         if partition is not None:
             sql += " AND shard=?"
             args += (partition,)
-        for key, body in db.execute(sql, args):
+        for key, body in checked(db.execute(sql, args)):
             data = codec.open(key, body)
             yield json.loads(data), len(data)
 
@@ -427,7 +428,7 @@ class Store:
             pinned = self._pinned(db, name)
         weight = slots(body) if weight is None else weight
         with self.query_gate.admit(name, pinned=pinned, weight=weight):
-            with self.query_limit.execute(deadline):
+            with self.query_limit.execute(deadline), query_deadline():
                 yield
 
     @staticmethod

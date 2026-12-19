@@ -4,6 +4,7 @@ import random
 
 from . import index, readers
 from .config import env_int
+from .deadline import checked
 from .query import query
 from .schema import _vector_values
 from .source import IndexedSource
@@ -60,7 +61,7 @@ def evaluate(store, db, name, body):
     # Ground truth is an exhaustive scan of decoded rows, independent of the index under test.
     rows = list(store.documents(db, name))
     if rank is None:
-        vectors = [row["vector"] for row in rows if row.get("vector")]
+        vectors = [row["vector"] for row in checked(rows) if row.get("vector")]
         if not vectors:
             raise ValueError("No vectors to sample")
         searches = [["vector", "ANN", vec] for vec in random.choices(vectors, k=num)]
@@ -78,7 +79,7 @@ def evaluate(store, db, name, body):
     ann_count = exact_count = 0
     recall = 0.0
     truth = []
-    for expr in searches:
+    for expr in checked(searches, interval=1):
         spec = {
             "rank_by": expr,
             "filters": body.get("filters"),

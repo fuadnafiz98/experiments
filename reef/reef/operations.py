@@ -9,6 +9,7 @@ import time
 from . import recall
 from .admission import QueryBusy
 from .config import env_int
+from .deadline import QueryTimeout
 from .layout import Codec, KeyUnavailable, Layout, read_layout
 from .store import Missing, check_name, encode, normalize_copy, now
 
@@ -112,7 +113,7 @@ def _finish(db, token, raw):
 
 
 def _failure(exc):
-    code = {KeyUnavailable: 503, Missing: 404, QueryBusy: 429}.get(type(exc), 400)
+    code = {KeyUnavailable: 503, Missing: 404, QueryBusy: 429, QueryTimeout: 503}.get(type(exc), 400)
     return {"error": {"status_code": code, "detail": {"error": str(exc), "status": "error"}}}
 
 
@@ -146,7 +147,7 @@ def complete(store, token):
                 args = json.loads(codec.open("request:" + token, bytes.fromhex(body["recall"])))
                 with store.admit_query(name, {"rank_by": args.get("rank_by")}, db):
                     state["result"] = {"success": recall.evaluate(store, db, name, args)}
-        except (ValueError, KeyUnavailable, QueryBusy) as exc:
+        except (ValueError, KeyUnavailable, QueryBusy, QueryTimeout) as exc:
             state["result"] = _failure(exc)
         state.pop("progress")
         state.update(status="finished", finish_time=now())

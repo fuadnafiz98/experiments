@@ -8,6 +8,7 @@ from typing import NamedTuple
 import numpy as np
 
 from .config import index_settings as settings
+from .deadline import check, checked
 from .filters import candidate_safe, compile_filter
 from .index_meta import DENSE, columns
 from .ivf import _matrix
@@ -21,6 +22,7 @@ MAX_QUERY_COMPONENT = 1e100
 # First payload fetch of a filtered walk: FETCH_CHUNK_PER_NEEDED rows per needed row, at least this.
 MIN_FETCH_CHUNK = 256
 FETCH_CHUNK_PER_NEEDED = 4
+VECTOR_BATCH_ROWS = 512
 JOINED = """SELECT ivf.key, vec FROM ivf JOIN vectors USING(name, col, key)
 WHERE ivf.name=? AND ivf.col=? AND ivf.gen=?"""
 
@@ -76,6 +78,7 @@ class Candidates:
         for gen, k, data in db.execute(
             "SELECT gen,k,data FROM centroids WHERE name=? AND col=? ORDER BY gen", (name, col)
         ).fetchall():
+            check()
             centroids = np.frombuffer(data, dtype="<f4").reshape(k, dims).astype(np.float64)
             order = np.argsort(dense_distances(centroids, query, metric), kind="stable").tolist()
             count = probes(k)
@@ -84,13 +87,20 @@ class Candidates:
         self.first = self._join(parts)
 
     def _load(self, sql, args):
-        rows = self.db.execute(sql, args).fetchall()
+        check()
+        cursor = self.db.execute(sql, args)
+        rows = []
+        while batch := cursor.fetchmany(VECTOR_BATCH_ROWS):
+            check()
+            rows.extend(batch)
         self.loaded += len(rows)
         keys = [row[0] for row in rows]
         if not rows:
             return keys, np.zeros(0)
         matrix = _matrix([row[1] for row in rows], self.dims).astype(np.float64)
+        check()
         distances = dense_distances(matrix, self.query, self.metric)
+        check()
         if not np.isfinite(distances).all():
             raise Fallback
         return keys, distances
@@ -180,7 +190,7 @@ def select(source, part, schema, metric):
                 keys, distances = keys + more[0], np.concatenate([distances, more[1]])
             if len(keys) > needed:
                 cutoff = np.partition(distances, needed - 1)[needed - 1]
-                keys = [key for key, keep in zip(keys, distances <= _margin(cutoff)) if keep]
+                keys = [key for key, keep in checked(zip(keys, distances <= _margin(cutoff))) if keep]
             return list(source.fetch(keys).values())
         return _walk(source, candidates, keys, distances, needed, test)
     finally:
@@ -193,9 +203,11 @@ def _walk(source, candidates, keys, distances, needed, test):
     chunk = max(FETCH_CHUNK_PER_NEEDED * needed, MIN_FETCH_CHUNK)
     fetched = 0
     while True:
+        check()
         order = np.argsort(distances, kind="stable")
         position = 0
         while position < len(order):
+            check()
             if len(passing) >= needed:
                 bound = sorted(distance for distance, _ in passing)[needed - 1]
                 if distances[order[position]] > _margin(bound):

@@ -22,7 +22,7 @@ from starlette.middleware.gzip import GZipMiddleware
 
 from . import access, index, legacy, operations, readers, recall
 from .admission import QueryBusy, env_count, is_knn
-from .deadline import QueryTimeout, configured_timeout
+from .deadline import QueryTimeout, checked, configured_timeout
 from .filters import UnknownOperator
 from .layout import KeyUnavailable, read_layout
 from .models import ModelRateLimited, ModelUnavailable
@@ -468,7 +468,8 @@ def create_app(path=None, key=None):
     def warm_admitted(name):
         with store.transaction() as db:
             store.info(db, name)
-            for _ in db.execute("SELECT body FROM docs JOIN payloads USING(pid) WHERE name=?", (name,)):
+            rows = db.execute("SELECT body FROM docs JOIN payloads USING(pid) WHERE name=?", (name,))
+            for _ in checked(rows):
                 pass
         return {"status": "ACCEPTED", "message": "cache warm hint accepted"}
 

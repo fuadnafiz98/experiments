@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 
 import numpy as np
 
-from .deadline import checked
+from .deadline import check, checked
 from .schema import type_of
 from .text import tokenize as tokenize
 from .text import tokenize_query
@@ -201,7 +201,7 @@ def _dense(rows, field, query, metric, schema):
     query = dense_query(query, vector_type, dim)
     if metric not in {"cosine_distance", "euclidean_squared", "dot_product"}:
         raise ValueError(f"unknown distance metric: {metric}")
-    present = [row for row in rows if row.get(field) is not None]
+    present = [row for row in checked(rows) if row.get(field) is not None]
     if not present:
         return []
     if any(
@@ -209,7 +209,9 @@ def _dense(rows, field, query, metric, schema):
     ):
         raise ValueError("query vector dimension does not match stored vectors")
     matrix = np.asarray([row[field] for row in present], dtype=np.float64)
+    check()
     distances = dense_distances(matrix, query, metric)
+    check()
     if not np.isfinite(distances).all():
         raise ValueError("non-finite vector distance")
     return sorted(zip(present, distances.tolist()), key=lambda pair: (pair[1], pair[0]["id"]))
