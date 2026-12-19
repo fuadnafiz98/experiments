@@ -1,0 +1,159 @@
+{
+ "generated_at": "2026-12-19 10:16:10 UTC",
+ "source": "reef/demo/capture.py against this checkout",
+ "scenes": [
+  {
+   "id": "a",
+   "title": "What Reef is",
+   "narration": "Reef is a self-hosted search engine that speaks the turbopuffer HTTP API, so the official SDKs work against it unchanged. It is a single Python process on top of one SQLite database in WAL mode.",
+   "lang": "bash",
+   "code": "sed -n 5p README.md | fold -s -w 78",
+   "output": "Reef is a self-hosted search service that accepts turbopuffer HTTP requests.\nIt works with the official Python SDK and stores documents, vectors and\nmetadata on your own machine. No hosted account is needed.\n\n\n  official turbopuffer SDK  (Python / Node, HTTP + JSON)\n               |\n               v\n  FastAPI app            reef/api.py  (auth, admission, deadline)\n          /             \\\n         v               v\n  write engine        query engine\n  writes.py, store.py query.py, ann.py, ivf.py, ranking.py\n          \\             /\n           v           v\n  SQLite (WAL mode) - one file, one process\n    vector index: IVF  ivf.py / index.py\n...",
+   "duration": 14.0
+  },
+  {
+   "id": "b",
+   "title": "Start the server, check /healthz",
+   "narration": "The server starts with a fresh database and a random API key. The health endpoint also reports, in the x-reef-writable header, whether the database accepts writes.",
+   "lang": "bash",
+   "code": "export REEF_API_KEY=$(python -c 'import secrets; print(secrets.token_hex(16))')\nexport REEF_DB=$DEMO_DIR/reef.sqlite3\npython -m uvicorn reef.api:create_app --factory --host 127.0.0.1 --port $PORT &\ncurl -si http://127.0.0.1:$PORT/healthz",
+   "output": "INFO:     Started server process [20238]\nINFO:     Waiting for application startup.\nINFO:     Application startup complete.\nINFO:     Uvicorn running on http://127.0.0.1:36545 (Press CTRL+C to quit)\nINFO:     127.0.0.1:37358 - \"GET /healthz HTTP/1.1\" 200 OK\n$ curl -si http://127.0.0.1:36545/healthz\nHTTP/1.1 200 OK\ndate: Sat, 19 Dec 2026 10:15:56 GMT\nserver: uvicorn\nx-reef-writable: true\ncontent-length: 15\ncontent-type: application/json\n\n{\"status\":\"ok\"}",
+   "duration": 11.8
+  },
+  {
+   "id": "c",
+   "title": "Official turbopuffer SDK, pointed at Reef",
+   "narration": "The unmodified turbopuffer Python SDK writes 2,000 documents: a 64-dimension vector, a full-text field, and category and tenant attributes, from seeded numpy data.",
+   "lang": "python",
+   "code": "import numpy as np, time\nfrom turbopuffer import Turbopuffer\nclient = Turbopuffer()   # reads TURBOPUFFER_BASE_URL and TURBOPUFFER_API_KEY\nns = client.namespace(\"articles\")\nrng = np.random.default_rng(7)\nN, DIM = 2000, 64\nvectors = rng.normal(size=(N, DIM)).astype(np.float32)\ntopics = [\"coral reef\", \"kelp forest\", \"deep sea vent\", \"tide pool\", \"mangrove\"]\nwords = [\"survey\", \"bleaching\", \"recovery\", \"night\", \"dive\", \"sensor\", \"census\", \"map\",\n         \"storm\", \"larvae\", \"spawning\", \"turtle\", \"algae\", \"temperature\"]\nrows = [{\"id\": i, \"vector\": vectors[i].tolist(), \"version\": 1,\n         \"text\": topics[i % 5] + \" \" + \" \".join(rng.choice(words, rng.integers(1, 7))),\n         \"category\": [\"reef\", \"kelp\", \"vent\", \"tidal\"][i % 4], \"tenant\": f\"t{i % 10}\"}\n        for i in range(N)]\nprint(\"base_url:\", client.base_url)\nt0 = time.perf_counter()\nfor start in range(0, N, 500):\n    r = ns.write(upsert_rows=rows[start:start + 500], distance_metric=\"cosine_distance\",\n                 schema={\"text\": {\"type\": \"string\", \"full_text_search\": True}})\n    print(f\"batch {start:>4}-{start + 499}: rows_affected={r.rows_affected}\")\nprint(f\"wrote {N} docs in {time.perf_counter() - t0:.2f}s\")",
+   "output": "base_url: http://127.0.0.1:36545\nbatch    0-499: rows_affected=500\nbatch  500-999: rows_affected=500\nbatch 1000-1499: rows_affected=500\nbatch 1500-1999: rows_affected=500\nwrote 2000 docs in 0.37s",
+   "duration": 16.0
+  },
+  {
+   "id": "d",
+   "title": "Vector search (ANN)",
+   "narration": "An approximate nearest-neighbour query near document 42 returns the closest ids with their distance. The performance block reports the server time and its exhaustive_search_count.",
+   "lang": "python",
+   "code": "q = (vectors[42] + 0.1 * rng.normal(size=DIM)).tolist()\nr = ns.query(rank_by=(\"vector\", \"ANN\", q), top_k=5, include_attributes=[\"category\"])\nfor row in r.rows:\n    print(f\"id={row.id:<5} $dist={row['$dist']:.4f}  category={row['category']}\")\np = r.performance.model_dump()\nfor k in [\"server_total_ms\", \"query_execution_ms\", \"exhaustive_search_count\",\n          \"approx_namespace_size\"]:\n    print(f\"performance.{k} = {p[k]}\")",
+   "output": "id=42    $dist=0.0054  category=vent\nid=413   $dist=0.6229  category=kelp\nid=1044  $dist=0.6442  category=reef\nid=1608  $dist=0.6450  category=reef\nid=666   $dist=0.6876  category=vent\nperformance.server_total_ms = 4\nperformance.query_execution_ms = 3\nperformance.exhaustive_search_count = 5\nperformance.approx_namespace_size = 2000",
+   "duration": 12.4
+  },
+  {
+   "id": "e1",
+   "title": "Exact kNN with a filter",
+   "narration": "Exact kNN compares the query with every document that passes the filter, so recall is exact. Here only the tidal category is searched.",
+   "lang": "python",
+   "code": "r = ns.query(rank_by=(\"vector\", \"kNN\", q), top_k=5,\n             filters=(\"category\", \"Eq\", \"tidal\"), include_attributes=[\"category\"])\nfor row in r.rows:\n    print(f\"id={row.id:<5} $dist={row['$dist']:.4f}  category={row['category']}\")\nprint(\"examined rows:\", r.performance.model_dump()[\"exhaustive_search_count\"])",
+   "output": "id=1215  $dist=0.7000  category=tidal\nid=223   $dist=0.7009  category=tidal\nid=755   $dist=0.7077  category=tidal\nid=1975  $dist=0.7102  category=tidal\nid=1879  $dist=0.7157  category=tidal\nexamined rows: 500",
+   "duration": 10.3
+  },
+  {
+   "id": "e2",
+   "title": "BM25 full-text search",
+   "narration": "The same namespace answers keyword queries with BM25 from the full-text index. Higher scores rank first.",
+   "lang": "python",
+   "code": "r = ns.query(rank_by=(\"text\", \"BM25\", \"turtle spawning\"), top_k=5,\n             include_attributes=[\"text\"])\nfor row in r.rows:\n    print(f\"id={row.id:<5} score={row['$dist']:.3f}  {row['text']}\")",
+   "output": "id=1056  score=3.700  kelp forest turtle spawning turtle\nid=1312  score=3.683  deep sea vent turtle spawning turtle sensor spawning\nid=454   score=3.482  mangrove spawning larvae spawning temperature turtle\nid=1469  score=3.482  mangrove turtle algae map spawning spawning\nid=199   score=3.400  mangrove spawning turtle algae",
+   "duration": 8.7
+  },
+  {
+   "id": "e3",
+   "title": "Hybrid search: multi-query + RRF",
+   "narration": "A multi-query runs vector and text search together, and reciprocal rank fusion merges both rankings into one list.",
+   "lang": "python",
+   "code": "r = ns.multi_query(queries=[\n        {\"rank_by\": (\"vector\", \"ANN\", q), \"top_k\": 20},\n        {\"rank_by\": (\"text\", \"BM25\", \"coral reef recovery\"), \"top_k\": 20}],\n    rerank_by=(\"RRF\",), limit=5)\nfor row in r.results[0].rows:\n    print(f\"id={row.id:<5} rrf={row['$dist']:.4f}\")",
+   "output": "id=42    rrf=0.0164\nid=350   rrf=0.0164\nid=413   rrf=0.0161\nid=915   rrf=0.0161\nid=1044  rrf=0.0159",
+   "duration": 9.6
+  },
+  {
+   "id": "f1",
+   "title": "Filter on tenant",
+   "narration": "Filters combine with And, Or and comparison operators; this one keeps tenant t3 only, ordered by id.",
+   "lang": "python",
+   "code": "r = ns.query(filters=(\"tenant\", \"Eq\", \"t3\"), rank_by=(\"id\", \"asc\"), top_k=6, include_attributes=[\"tenant\", \"category\"])\nfor row in r.rows:\n    print(f\"id={row.id:<5} tenant={row['tenant']} category={row['category']}\")",
+   "output": "id=3     tenant=t3 category=tidal\nid=13    tenant=t3 category=kelp\nid=23    tenant=t3 category=tidal\nid=33    tenant=t3 category=kelp\nid=43    tenant=t3 category=tidal\nid=53    tenant=t3 category=kelp",
+   "duration": 9.2
+  },
+  {
+   "id": "f2",
+   "title": "Aggregates and group_by",
+   "narration": "Aggregations count documents per group or over a filter, without returning the documents themselves.",
+   "lang": "python",
+   "code": "r = ns.query(aggregate_by={\"docs\": (\"Count\",)}, group_by=[\"category\"], top_k=10)\nfor group in r.aggregation_groups:\n    print(group)\nr = ns.query(aggregate_by={\"docs\": (\"Count\",)}, filters=(\"tenant\", \"Eq\", \"t3\"))\nprint(\"tenant t3 total:\", r.aggregations)",
+   "output": "{'category': 'kelp', 'docs': 500}\n{'category': 'reef', 'docs': 500}\n{'category': 'tidal', 'docs': 500}\n{'category': 'vent', 'docs': 500}\ntenant t3 total: {'docs': 200}",
+   "duration": 9.3
+  },
+  {
+   "id": "g1",
+   "title": "Patch and conditional write",
+   "narration": "A patch changes one attribute in place. A conditional upsert is applied only when its version is newer, so the stale write is skipped.",
+   "lang": "python",
+   "code": "ns.write(patch_rows=[{\"id\": 7, \"category\": \"archived\"}])\ncond = (\"version\", \"Lt\", {\"$ref_new\": \"version\"})   # only apply newer versions\nstale = ns.write(upsert_rows=[{**rows[7], \"version\": 0, \"text\": \"stale\"}],\n                 upsert_condition=cond)\nfresh = ns.write(upsert_rows=[{**rows[7], \"version\": 2, \"category\": \"archived\",\n                               \"text\": \"updated coral reef survey\"}], upsert_condition=cond)\nprint(\"stale write rows_affected:\", stale.rows_affected)\nprint(\"fresh write rows_affected:\", fresh.rows_affected)\nrow = ns.query(filters=(\"id\", \"Eq\", 7), rank_by=(\"id\", \"asc\"), top_k=1,\n               include_attributes=True).rows[0]\nprint({k: row[k] for k in [\"id\", \"version\", \"category\", \"text\"]})",
+   "output": "stale write rows_affected: 0\nfresh write rows_affected: 1\n{'id': 7, 'version': 2, 'category': 'archived', 'text': 'updated coral reef survey'}",
+   "duration": 13.9
+  },
+  {
+   "id": "g2",
+   "title": "Delete by filter",
+   "narration": "Deleting by filter removes a whole tenant in one write; the count and a follow-up query show the change at once.",
+   "lang": "python",
+   "code": "count = lambda: ns.query(aggregate_by={\"n\": (\"Count\",)}).aggregations[\"n\"]\nprint(\"before:\", count())\nr = ns.write(delete_by_filter=(\"tenant\", \"Eq\", \"t9\"))\nprint(\"delete_by_filter tenant=t9 rows_affected:\", r.rows_affected)\nprint(\"after: \", count())\nr = ns.query(filters=(\"tenant\", \"Eq\", \"t9\"), rank_by=(\"id\", \"asc\"), top_k=5)\nprint(\"rows left for t9:\", len(r.rows))",
+   "output": "before: 2000\ndelete_by_filter tenant=t9 rows_affected: 200\nafter:  1800\nrows left for t9: 0",
+   "duration": 10.3
+  },
+  {
+   "id": "h",
+   "title": "Branch a namespace",
+   "narration": "Branching creates a copy-on-write child of a namespace. Writes to the branch leave the parent unchanged.",
+   "lang": "python",
+   "code": "branch = client.namespace(\"articles-experiment\")\nr = branch.write(branch_from_namespace=\"articles\")\nprint(\"branch:\", r.message)\nbranch.write(delete_by_filter=(\"category\", \"Eq\", \"kelp\"))\nbranch.write(upsert_rows=[{\"id\": 99999, \"vector\": vectors[0].tolist(),\n                           \"text\": \"branch only\", \"category\": \"new\"}])\nfor name in [\"articles\", \"articles-experiment\"]:\n    r = client.namespace(name).query(aggregate_by={\"n\": (\"Count\",)},\n                                    group_by=[\"category\"], top_k=10)\n    print(name.ljust(20), sorted((g[\"category\"], g[\"n\"]) for g in r.aggregation_groups))",
+   "output": "branch: namespace branch successful\narticles             [('archived', 1), ('kelp', 400), ('reef', 500), ('tidal', 399), ('vent', 500)]\narticles-experiment  [('archived', 1), ('new', 1), ('reef', 500), ('tidal', 399), ('vent', 500)]",
+   "duration": 12.6
+  },
+  {
+   "id": "i1",
+   "title": "Index check and online backup",
+   "narration": "The index check compares the derived indexes with the stored documents. The backup command writes a consistent copy, including WAL data, while the server keeps running.",
+   "lang": "bash",
+   "code": "python -m reef.index check --db $REEF_DB\npython -m reef.backup --output $DEMO_DIR/backup.sqlite3 && ls -lh $DEMO_DIR/backup.sqlite3 | awk '{print $5, $9}'\npython -c \"import sqlite3; db = sqlite3.connect('$DEMO_DIR/backup.sqlite3'); print('integrity:', db.execute('PRAGMA integrity_check').fetchone()[0])\"",
+   "output": "2 namespaces checked, 0 problems\n8.7M $DEMO_DIR/backup.sqlite3\nintegrity: ok",
+   "duration": 9.3
+  },
+  {
+   "id": "i2",
+   "title": "Query admission: 429 when overloaded",
+   "narration": "A second server opens the backup with a limit of one running query and no queue. Of 24 concurrent queries, the excess is rejected at once with HTTP 429 so clients can retry.",
+   "lang": "python",
+   "code": "# server B opens the backup: REEF_DB=backup.sqlite3 REEF_MAX_CONCURRENT_QUERIES=1\n#   REEF_MAX_QUEUED_QUERIES=0 python -m uvicorn reef.api:create_app --factory --port $PORT_B\nimport httpx, collections\nfrom concurrent.futures import ThreadPoolExecutor\nb = Turbopuffer(base_url=busy_url, max_retries=0).namespace(\"articles\")\nprint(\"rows in backup:\", b.query(aggregate_by={\"n\": (\"Count\",)}).aggregations[\"n\"])\nbody = {\"rank_by\": [\"vector\", \"kNN\", q], \"top_k\": 10}\ndef one(_):\n    return httpx.post(f\"{busy_url}/v2/namespaces/articles/query\", json=body, timeout=30,\n                      headers={\"Authorization\": f\"Bearer {client.api_key}\"})\nwith ThreadPoolExecutor(24) as pool:\n    responses = list(pool.map(one, range(24)))\nprint(\"24 concurrent queries:\", dict(collections.Counter(r.status_code for r in responses)))\nprint(\"429 body:\", next(r.text for r in responses if r.status_code == 429))",
+   "output": "rows in backup: 1800\n24 concurrent queries: {200: 10, 429: 14}\n429 body: {\"status\":\"error\",\"error\":\"Server query concurrency limit reached\"}",
+   "duration": 15.8
+  },
+  {
+   "id": "i3",
+   "title": "Per-query deadline",
+   "narration": "Every query runs under a deadline. With a 1 millisecond limit a group_by scan over every row stops with HTTP 503 instead of holding a worker; the main server answers normally.",
+   "lang": "python",
+   "code": "# server C: REEF_QUERY_TIMEOUT_SECONDS=0.001 (a 1 ms per-query deadline, default 30 s)\nbody = {\"aggregate_by\": {\"n\": [\"Count\"]}, \"group_by\": [\"tenant\"], \"limit\": 10}\nauth = {\"Authorization\": f\"Bearer {client.api_key}\"}\nr = httpx.post(f\"{slow_url}/v2/namespaces/articles/query\", json=body, headers=auth)\nprint(\"server C:\", r.status_code, r.text)\nr = httpx.post(f\"{client.base_url}/v2/namespaces/articles/query\", json=body, headers=auth)\nprint(\"main server:\", r.status_code, len(r.json()[\"aggregation_groups\"]), \"groups,\",\n      \"server_total_ms =\", r.json()[\"performance\"][\"server_total_ms\"])",
+   "output": "server C: 503 {\"status\":\"error\",\"error\":\"Query exceeded the REEF_QUERY_TIMEOUT_SECONDS limit; narrow the filters or ranking\"}\nmain server: 200 9 groups, server_total_ms = 44",
+   "duration": 12.2
+  },
+  {
+   "id": "j1",
+   "title": "Crash safety: kill -9 mid-ingest",
+   "narration": "The server is killed with SIGKILL while a client streams batches. After a restart every acknowledged batch is there, and no batch is half applied.",
+   "lang": "python",
+   "code": "import threading\ncrash = client.namespace(\"crash-test\")\nacked = []\ndef ingest():\n    for b in range(1000):\n        try:\n            crash.write(upsert_rows=[{\"id\": b * 100 + i, \"vector\": vectors[i].tolist()}\n                                     for i in range(100)], distance_metric=\"cosine_distance\")\n            acked.append(b)\n        except Exception:\n            return\nt = threading.Thread(target=ingest); t.start()\ntime.sleep(4)\nmain.kill9(); t.join()            # os.kill(server_pid, SIGKILL) mid-ingest\nprint(f\"killed pid {main.proc.pid} with SIGKILL after {len(acked)} acknowledged batches\")\nmain.start()                      # same command, same REEF_DB\nn = Turbopuffer(base_url=main.url).namespace(\"crash-test\").query(\n    aggregate_by={\"n\": (\"Count\",)}).aggregations[\"n\"]\nprint(f\"after restart: {n} rows; acknowledged {len(acked) * 100}; whole batches: {n % 100 == 0}\")",
+   "output": "killed pid 20238 with SIGKILL after 197 acknowledged batches\nafter restart: 19800 rows; acknowledged 19700; whole batches: True",
+   "duration": 15.4
+  },
+  {
+   "id": "j2",
+   "title": "Crash safety: index check after restart",
+   "narration": "The derived vector, attribute and text indexes are checked against the documents after the crash.",
+   "lang": "bash",
+   "code": "python -m reef.index check --db $REEF_DB",
+   "output": "3 namespaces checked, 0 problems",
+   "duration": 5.7
+  }
+ ]
+}

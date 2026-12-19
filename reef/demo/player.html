@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reef demo</title>
+<style>
+  :root {
+    --bg: #0b1016; --panel: #111a23; --edge: #22313f; --text: #e6edf3; --dim: #8b9bab;
+    --accent: #4fd1c5; --code: #c9d7e3; --out: #e6edf3; --prompt: #7ee787; --comment: #6e8193;
+    --mono: "DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, monospace;
+    --sans: "DejaVu Sans", "Liberation Sans", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1280px; height: 720px; overflow: hidden; background: var(--bg);
+               color: var(--text); font-family: var(--sans); }
+  #stage { position: absolute; inset: 0; }
+  #titlebar { position: absolute; left: 0; right: 0; top: 0; height: 64px; display: flex; align-items: center;
+              gap: 18px; padding: 0 28px; border-bottom: 1px solid var(--edge); background: #0e151d; }
+  #brand { font-weight: 700; color: var(--accent); font-size: 22px; letter-spacing: .5px; }
+  #num { font-family: var(--mono); color: var(--dim); font-size: 19px; }
+  #title { font-size: 26px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #term { position: absolute; left: 24px; right: 24px; top: 80px; height: 492px; background: var(--panel);
+          border: 1px solid var(--edge); border-radius: 10px; overflow: hidden; }
+  #termbar { height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 14px;
+             border-bottom: 1px solid var(--edge); color: var(--dim); font-family: var(--mono); font-size: 16px; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: #3b4b5b; }
+  #termbody { position: absolute; top: 34px; left: 0; right: 0; bottom: 0; overflow: hidden; padding: 12px 20px; }
+  #scroller { position: relative; transition: transform .6s ease; }
+  pre { margin: 0; font-family: var(--mono); font-size: 19px; line-height: 1.32; white-space: pre-wrap;
+        word-break: break-word; }
+  #code { color: var(--code); }
+  #code .c { color: var(--comment); }
+  #code .p { color: var(--prompt); }
+  #out { color: var(--out); margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--edge); display: none; }
+  #out.show { display: block; }
+  .cursor { display: inline-block; width: 10px; height: 20px; background: var(--accent); vertical-align: text-bottom;
+            animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  #caption { position: absolute; left: 24px; right: 24px; top: 584px; height: 100px; display: flex; align-items: center;
+             font-size: 22px; line-height: 1.35; color: #f2f6fa; padding: 0 6px; }
+  #progress { position: absolute; left: 0; right: 0; bottom: 0; height: 8px; background: #16212c; }
+  #bar { height: 100%; width: 0; background: var(--accent); transition: width .4s linear; }
+  #card { position: absolute; inset: 0; display: none; flex-direction: column; justify-content: center;
+          padding: 0 110px; background: radial-gradient(circle at 30% 20%, #12303a, var(--bg) 60%); }
+  #card.show { display: flex; }
+  #card h1 { font-size: 54px; margin: 0 0 12px; color: var(--accent); }
+  #card h2 { font-size: 28px; margin: 0 0 26px; font-weight: 500; }
+  #card ul { margin: 0; padding-left: 26px; font-size: 22px; line-height: 1.6; }
+  #card .mono { font-family: var(--mono); font-size: 19px; color: var(--code); }
+  #card .small { margin-top: 26px; color: var(--dim); font-size: 18px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="titlebar"><span id="brand">Reef</span><span id="num"></span><span id="title"></span></div>
+  <div id="term">
+    <div id="termbar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span id="lang"></span></div>
+    <div id="termbody"><div id="scroller"><pre id="code"></pre><pre id="out"></pre></div></div>
+  </div>
+  <div id="caption"></div>
+  <div id="progress"><div id="bar"></div></div>
+  <div id="card"></div>
+</div>
+<script id="scenes-data" type="application/json">/*SCENES_JSON*/</script>
+<script>
+(function () {
+  "use strict";
+  const params = new URLSearchParams(location.search);
+  const speed = Number(params.get("speed") || 1);  // >1 plays faster, for previews
+  const $ = (id) => document.getElementById(id);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms / speed));
+  const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  window.__demoState = { index: -1, phase: "start" };
+
+  async function loadData() {
+    const inline = $("scenes-data").textContent.trim();
+    if (inline && !inline.startsWith("/*")) return JSON.parse(inline);
+    return (await fetch("scenes.json")).json();  // unbuilt preview over http only
+  }
+
+  function highlight(line, lang) {
+    if (lang === "bash") {
+      if (/^\s*#/.test(line)) return '<span class="c">' + esc(line) + "</span>";
+      return '<span class="p">$ </span>' + esc(line);
+    }
+    const i = line.indexOf("#");
+    if (i >= 0 && !/["']/.test(line.slice(i))) {
+      return esc(line.slice(0, i)) + '<span class="c">' + esc(line.slice(i)) + "</span>";
+    }
+    return esc(line);
+  }
+
+  function fit() {
+    // Keep the bottom of the content visible: scroll the code up when code + output overflow.
+    const body = $("termbody"), sc = $("scroller");
+    const room = body.clientHeight - 24;
+    const out = $("out");
+    out.style.fontSize = "";
+    if (out.classList.contains("show")) {
+      let size = 19;
+      while (out.scrollHeight > room && size > 14) { size -= 1; out.style.fontSize = size + "px"; }
+    }
+    const over = sc.scrollHeight - room;
+    sc.style.transform = over > 0 ? `translateY(${-over}px)` : "translateY(0)";
+  }
+
+  async function typeCode(scene, budget) {
+    const lines = scene.code.split("\n");
+    const code = $("code");
+    const total = scene.code.length || 1;
+    const perChar = Math.min(28, budget / total);
+    let html = [];
+    for (let li = 0; li < lines.length; li++) {
+      const line = lines[li];
+      const step = Math.max(1, Math.ceil(line.length / 12));
+      for (let c = step; c < line.length + step; c += step) {
+        const part = line.slice(0, Math.min(c, line.length));
+        code.innerHTML = html.concat([highlight(part, scene.lang) + '<span class="cursor"></span>']).join("\n");
+        fit();
+        await sleep(perChar * step);
+      }
+      if (!line.length) await sleep(perChar * 4);
+      html.push(highlight(line, scene.lang));
+    }
+    code.innerHTML = html.join("\n");
+  }
+
+  async function revealOutput(text, budget) {
+    const out = $("out");
+    out.textContent = "";
+    out.classList.add("show");
+    const lines = text.split("\n");
+    const per = Math.min(140, budget / Math.max(1, lines.length));
+    for (let i = 0; i < lines.length; i++) {
+      out.textContent = lines.slice(0, i + 1).join("\n");
+      fit();
+      await sleep(per);
+    }
+  }
+
+  function showCard(html) { $("card").innerHTML = html; $("card").classList.add("show"); }
+  function hideCard() { $("card").classList.remove("show"); }
+
+  function pick(scenes, id, re) {
+    const s = scenes.find((x) => x.id === id);
+    const m = s && s.output.match(re);
+    return m ? m[0] : null;
+  }
+
+  async function play() {
+    const data = await loadData();
+    const scenes = data.scenes;
+    const total = scenes.reduce((a, s) => a + s.duration, 0) + 12;
+    let elapsed = 0;
+    const tick = (s) => { elapsed += s; $("bar").style.width = Math.min(100, (100 * elapsed) / total) + "%"; };
+
+    showCard(`<h1>Reef</h1><h2>A self-hosted search engine that speaks the turbopuffer API</h2>
+      <ul><li>What it is and how it is built</li><li>Used through the official turbopuffer Python SDK</li>
+      <li>Operations, crash safety and how it is tested</li></ul>
+      <div class="small">Every command and output in this video was captured live from this checkout
+      by demo/capture.py (${esc(data.generated_at)}).</div>`);
+    window.__demoState = { index: -1, phase: "intro" };
+    await sleep(6000); tick(6);
+    hideCard();
+
+    for (let i = 0; i < scenes.length; i++) {
+      const s = scenes[i];
+      const ms = s.duration * 1000;
+      window.__demoState = { index: i, id: s.id, phase: "code" };
+      $("num").textContent = `${String(i + 1).padStart(2, "0")}/${scenes.length}`;
+      $("title").textContent = s.title;
+      $("lang").textContent = s.lang === "bash" ? "bash  -  reef/" : "python  -  official turbopuffer SDK";
+      $("caption").textContent = s.narration;
+      $("code").innerHTML = ""; $("out").classList.remove("show"); $("out").textContent = "";
+      $("scroller").style.transition = "none"; $("scroller").style.transform = "translateY(0)";
+      await sleep(30); $("scroller").style.transition = "";
+      const typing = Math.min(0.35 * ms, 5000);
+      await typeCode(s, typing);
+      await sleep(400);
+      window.__demoState = { index: i, id: s.id, phase: "output" };
+      const reveal = Math.min(1600, 0.15 * ms);
+      await revealOutput(s.output, reveal);
+      window.__demoState = { index: i, id: s.id, phase: "hold" };
+      await sleep(Math.max(1500, ms - typing - reveal - 400));
+      tick(s.duration);
+    }
+
+    const tests = pick(scenes, "k1", /\d+ passed[^\n]*/);
+    const fuzz = pick(scenes, "k4", /\d+ passed[^\n]*/);
+    const sim = pick(scenes, "k3", /\d+ passed[^\n]*/);
+    showCard(`<h1>Reef</h1><h2>turbopuffer-compatible search on one SQLite file</h2>
+      <ul>
+        <li>Vector (ANN and exact kNN), BM25, hybrid RRF, filters, aggregates, branches</li>
+        <li>Admission control, query deadlines, online backup, index check, crash-safe writes</li>
+        ${tests ? `<li>pytest: <span class="mono">${esc(tests)}</span></li>` : ""}
+        ${sim ? `<li>simulation seed 0: <span class="mono">${esc(sim)}</span></li>` : ""}
+        ${fuzz ? `<li>wire fuzz seed 82: <span class="mono">${esc(fuzz)}</span></li>` : ""}
+      </ul>
+      <div class="small">Single-node Python; see COMPATIBILITY.md and benchmarks/results/single-instance.md.<br>
+      Regenerate: python demo/capture.py; python demo/build.py; node demo/record.js</div>`);
+    window.__demoState = { index: scenes.length, phase: "end" };
+    await sleep(6000); tick(6);
+    window.__demoDone = true;
+  }
+
+  play().catch((e) => { document.body.textContent = "demo error: " + e; window.__demoError = String(e); window.__demoDone = true; });
+})();
+</script>
+</body>
+</html>

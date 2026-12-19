@@ -16,7 +16,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from .generate import Corpus
+from .generate import CORPORA, Corpus
 from .harness import ROOT, BlowfishServer, Server
 from .workloads import WORKLOADS
 
@@ -88,6 +88,12 @@ def parse(argv):
     parser.add_argument("--queries", type=int, default=50, help="queries per workload")
     parser.add_argument("--counts", default="", help="per-workload query overrides, e.g. bm25=10,knn=5")
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument(
+        "--corpus",
+        choices=CORPORA,
+        default="clustered",
+        help="vector distribution: planted clusters (easy for IVF) or independent Gaussian vectors",
+    )
     parser.add_argument("--batch", type=int, default=1000, help="ingest batch size")
     parser.add_argument("--threads", type=int, default=4, help="concurrency reader threads")
     parser.add_argument("--duration", type=float, default=10.0, help="concurrency seconds")
@@ -96,13 +102,29 @@ def parse(argv):
     parser.add_argument("--out", default="results.json")
     parser.add_argument("--only", default="", help="comma-separated workloads (ingest always runs)")
     parser.add_argument("--keep", action="store_true", help="keep the run directory and database")
+    parser.add_argument(
+        "--server-env",
+        action="append",
+        default=[],
+        metavar="REEF_NAME=VALUE",
+        help="REEF_* setting for the spawned Reef server (repeatable), e.g. REEF_ANN_PROBES=all",
+    )
     parser.add_argument("--blowfish", type=Path, help="absolute path to an executable Blowfish binary")
     args = parser.parse_args(argv)
+    server_env = {}
+    for item in args.server_env:
+        name, sep, value = item.partition("=")
+        if not sep or not name.startswith("REEF_") or name in ("REEF_DB", "REEF_API_KEY"):
+            parser.error("--server-env takes REEF_NAME=VALUE (not REEF_DB or REEF_API_KEY)")
+        server_env[name] = value
+    args.server_env = server_env
     names = [n for n in args.only.split(",") if n]
     counts = dict(item.split("=") for item in args.counts.split(",") if item)
     if unknown := (set(names) | set(counts)) - set(WORKLOADS):
         parser.error(f"unknown workloads: {', '.join(sorted(unknown))}")
     if args.blowfish is not None:
+        if server_env:
+            parser.error("--server-env applies to Reef only")
         if not (
             args.blowfish.is_absolute() and args.blowfish.is_file() and os.access(args.blowfish, os.X_OK)
         ):
@@ -124,8 +146,14 @@ def run(args, log=print):
         parent.mkdir(parents=True, exist_ok=True)
     workdir = Path(tempfile.mkdtemp(prefix="reef-bench-", dir=parent))
     config = {
-        k: v for k, v in vars(args).items() if k not in ("out", "keep", "workdir", "only", "blowfish")
+        k: v
+        for k, v in vars(args).items()
+        if k not in ("out", "keep", "workdir", "only", "blowfish", "server_env")
     } | {
+        "server_env": {
+            k: "<set>" if any(s in k for s in ("KEY", "TOKEN", "SECRET")) else v
+            for k, v in sorted(args.server_env.items())
+        },
         "workloads": names,
         "workdir": str(workdir),
     }
@@ -136,11 +164,11 @@ def run(args, log=print):
         "results": {},
     }
     start = time.perf_counter()
-    corpus = Corpus(args.docs, args.dims, args.seed)
+    corpus = Corpus(args.docs, args.dims, args.seed, args.corpus)
     report["config"]["clusters"] = corpus.clusters
     report["config"]["generate_s"] = round(time.perf_counter() - start, 2)
     if args.blowfish is None:
-        server = Server(workdir)
+        server = Server(workdir, args.server_env)
         config["engine"] = "reef"
     else:
         server = BlowfishServer(workdir, args.blowfish)
