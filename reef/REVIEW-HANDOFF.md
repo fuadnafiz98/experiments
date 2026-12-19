@@ -31,10 +31,20 @@ The implementing agents' own reports (what they reproduced, what they changed, w
 [docs/REVIEW-2.md](docs/REVIEW-2.md). Module layout: [HANDOFF.md](HANDOFF.md). Operations and every setting:
 [README.md](README.md), "Running Reef in production".
 
-**Not in scope yet:** a fifth batch is uncommitted and still being written (ANN recall defaults, bounded-memory
-exact kNN, recall endpoint without a full decode; background startup, `/metrics`, disk-full handling, graceful
-shutdown, a `maintenance` command). Unreviewed snapshots of it are on branch `claude/reef-wip`. Review it only
-after it lands on `reef-self-hosted`.
+**A fifth commit landed after this file was first written** (the one that updates this paragraph): ANN exact up
+to `REEF_ANN_EXACT_BELOW` (default 100,000), bounded-memory exact kNN, the query deadline on index paths,
+`/_debug/recall` from the vector sidecar; background startup, `/metrics` and access logging, SQLITE_FULL as 507,
+incremental auto-vacuum and `python -m reef.maintenance`, graceful shutdown, Dockerfile and compose changes. It is
+in scope too. Reports: `docs/reports/r2-recall-memory.md` and `docs/reports/r2-ops.md`. Points to check in it:
+
+- The implementing agent set the default so that every default ANN query was exact at every size. The planning
+  agent changed that to "exact up to 100,000 vectors, IVF probing at 8% of clusters above". Judge that default.
+- IVF centroids are still trained from 2,000 vectors although default queries do not use them below 100,000.
+- The bounded scan claims identical results to the unbounded one (1,080-response randomized test). Check ties.
+- At checks after this commit: 936 tests, Lean 7,203 / 2,187 / 1,248, 121/121 fixtures, 32 x 512 simulation,
+  3,000 fuzz steps, and a manual smoke run of a real server (healthz headers, write, query, /metrics, SIGTERM).
+- Docker was not available: the image was never built. On a truly full volume a namespace delete can still fail.
+- A clean SIGTERM exit status is 143, not 0.
 
 ## What changed, by commit
 
