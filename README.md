@@ -42,7 +42,7 @@ Compare PageIndex with dense and hybrid RAG, inspect source citations, and run a
 
 ## [TLA+ Verification Guide](tla-guide/)
 
-Learn how TLA+ finds design bugs: a live state graph of a bank withdrawal race, then backend, frontend, job queue and self-improving agent examples, each with the real TLC counterexample trace and a TLAPS proof for the agent loop. Built on the Sodium design system.
+Learn how TLA+ finds design bugs: a live state graph of a bank withdrawal race, a line-by-line guide to reading the syntax, then backend, frontend, job queue and self-improving agent examples, each with the real TLC counterexample trace and a TLAPS proof for the agent loop. Built on the Sodium design system.
 
 ![The withdrawal state graph with the shortest bug trace highlighted](docs/screenshots/tla-guide-home.png)
 

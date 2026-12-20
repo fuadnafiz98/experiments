@@ -13,6 +13,7 @@ import {ToolCallRow, ToolCallStack} from '@/components/sodium/ai/tool-call-row';
 import {StateGraph} from '@/app/state-graph';
 import {fencingTrace, guardTraces, idemTrace, searchTrace, withdrawTrace, type Guard, type TraceStep} from '@/app/traces';
 import * as code from '@/app/snippets';
+import {fileParts, habits, symbols, walkthrough} from '@/app/reading';
 import withdrawSpec from '../../specs/Withdraw.tla?raw';
 import searchSpec from '../../specs/Search.tla?raw';
 import jobQueueSpec from '../../specs/JobQueue.tla?raw';
@@ -125,6 +126,43 @@ export function Guide() {
             </Frame>
           </Pair>
           <Prose>Why don't tests catch these bugs? A test runs whichever order the computer happens to pick, and that is nearly always the same order. A timing bug that appears in one order out of a million can pass every automated test run for years. TLC checks every order. That stays fast because a spec leaves out everything except the decisions that matter.</Prose>
+        </Section>
+
+        <Section id="syntax" title="How to read TLA+ syntax">
+          <Prose>TLA+ looks like maths, which makes it hard to read at first. But most specs use only about twenty symbols. Once you know how to say each one out loud, a spec reads like a careful list of rules. Start with five habits, then read the bank example, which the page comes back to further down, one line at a time.</Prose>
+          <DataList className="max-w-3xl">
+            {habits.map(([k, v]) => (
+              <DataListItem key={k}><DataListLabel>{k}</DataListLabel><DataListValue prose><Justified as="span" text={v}/></DataListValue></DataListItem>
+            ))}
+          </DataList>
+          <h3 className="type-heading-sm">The parts of a spec file, from top to bottom</h3>
+          <DataList className="max-w-3xl">
+            {fileParts.map(([k, v]) => (
+              <DataListItem key={k}><DataListLabel>{k}</DataListLabel><DataListValue prose><Justified as="span" text={v}/></DataListValue></DataListItem>
+            ))}
+          </DataList>
+          <Frame aria-label="Withdraw.tla read line by line">
+            <FrameHeader><FrameTitle>Withdraw.tla, read line by line</FrameTitle></FrameHeader>
+            <FrameBody padding="none">
+              <ol>
+                {walkthrough.map(([line, meaning]) => (
+                  <li key={line} className="rule-row flex flex-col gap-2 px-inset py-3">
+                    <code className="type-code whitespace-pre-wrap break-words text-text-1">{line}</code>
+                    <Justified as="span" text={meaning} className="type-body-sm max-w-measure text-text-2"/>
+                  </li>
+                ))}
+              </ol>
+            </FrameBody>
+          </Frame>
+          <Table title="Symbols and how to say them" count={symbols.length}>
+            <TableHeader><TableRow><TableHead>Symbol</TableHead><TableHead>Say it as</TableHead><TableHead>Example from the specs</TableHead></TableRow></TableHeader>
+            <TableBody>
+              {symbols.map(([sym, say, ex]) => (
+                <TableRow key={sym}><TableCell mono>{sym}</TableCell><TableCell className="min-w-xs whitespace-normal">{say}</TableCell><TableCell mono>{ex}</TableCell></TableRow>
+              ))}
+            </TableBody>
+          </Table>
+          <Prose>One tip for the rest of the page: when you see an action, first find the lines with a tick. They tell you what changes. The lines without a tick are the conditions that must hold before the step can happen.</Prose>
         </Section>
 
         <Section id="gap" title="TLA+ checks your design, not your code">

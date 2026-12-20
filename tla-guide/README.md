@@ -2,7 +2,7 @@
 
 An explainer of TLA+ formal verification. A live state graph of a bank withdrawal race opens the page, followed by
 easy, medium and hard examples (backend, frontend, job queue) and a self-improving agent promotion loop. Each example
-shows the real TLC counterexample trace, and the agent loop has a TLAPS proof.
+shows the real TLC counterexample trace, and the agent loop has a TLAPS proof. A reading guide walks through the bank spec line by line and lists every symbol the specs use.
 
 Built on the [Sodium design system](https://design.how/systems/sodium), retuned to cyan with
 [OpenMono](https://github.com/anomalyco/openmono) (SIL OFL 1.1) for all text, and Nucleo Sharp icons from the free

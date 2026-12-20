@@ -45,6 +45,11 @@
 @font-face { font-family: "Commit Mono"; src: url("./fonts/CommitMono-Regular.woff2") format("woff2"), url("https://design.how/fonts/sodium/CommitMono-Regular.woff2") format("woff2"), url("/fonts/sodium/CommitMono-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
 @font-face { font-family: "Inter Display"; src: url("./fonts/InterDisplay-Regular.woff2") format("woff2"), url("https://design.how/fonts/sodium/InterDisplay-Regular.woff2") format("woff2"), url("/fonts/sodium/InterDisplay-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
 
+/* Project: OpenMono draws pairs like == and => as single symbols; learners need the characters they type. Set on
+   every element, because the font shorthand in the type-* utilities resets font features. The doubled class
+   outranks the unlayered .sodium .type-code rule in styles.css, which sets the font shorthand too. */
+.sodium.sodium, .sodium.sodium * { font-feature-settings: "calt" 0; }
+
 [data-system="sodium"], .sodium {
   /* == Surfaces == */
   --page: #ffffff; /* the page: white, so the rules and the one yellow slab carry the screen | app background, docs preview */
