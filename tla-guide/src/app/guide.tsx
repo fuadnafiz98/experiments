@@ -51,7 +51,7 @@ function Pair({children}: {children: ReactNode}) {
 }
 
 const outcome = (s: 'ok' | 'fail' | 'idle') =>
-  s === 'ok' ? <Status status="ok" size="sm">Holds</Status> : s === 'fail' ? <Status status="fail" size="sm">Violated</Status> : <Status status="idle" size="sm">Not reached</Status>;
+  s === 'ok' ? <Status status="ok" size="sm">Holds</Status> : s === 'fail' ? <Status status="fail" size="sm">Broken</Status> : <Status status="idle" size="sm">Not checked</Status>;
 
 const configs: {name: string; charged: 'ok' | 'fail' | 'idle'; shipped: 'ok' | 'fail' | 'idle'; finishes: 'ok' | 'fail' | 'idle'; states: string}[] = [
   {name: 'Neither', charged: 'fail', shipped: 'idle', finishes: 'idle', states: '58'},
@@ -62,27 +62,27 @@ const configs: {name: string; charged: 'ok' | 'fail' | 'idle'; shipped: 'ok' | '
 ];
 
 const guards: {id: Guard; name: string; real: string; protects: string; without: string}[] = [
-  {id: 'eval', name: 'Protect evaluator', real: 'The benchmark harness is read-only and its hash is checked. A diff that touches eval/ is rejected.', protects: 'NoRewardHacking', without: 'The agent rewrites its grader, scores 3 of 3 and ships at true quality 0.'},
-  {id: 'pin', name: 'Pin artifact', real: 'Promote the image by its sha256 digest, the exact bytes that were scored, not the workspace as it is now.', protects: 'ShippedWhatWeTested', without: 'It scores 1, keeps editing, and ships quality 0 on the strength of that 1.'},
-  {id: 'cas', name: 'Compare and swap', real: 'UPDATE deployment SET v = new WHERE v = base. The bank bug again, one level up.', protects: 'NoRegression', without: 'Two workers beat the same stale baseline. Quality 2 ships, then 1 overwrites it.'},
-  {id: 'halt', name: 'Halt at commit', real: 'Read the halt flag inside the promote transaction, not only when a run starts.', protects: 'HaltIsFinal', without: 'A human halts after scoring and the promotion still lands.'},
+  {id: 'eval', name: 'Protect evaluator', real: 'The benchmark code is read-only, and a fingerprint of it is checked before each run, so any change that touches the eval/ folder is rejected.', protects: 'NoRewardHacking', without: 'The agent rewrites its own grader, scores 3 out of 3, and ships while its real quality is 0.'},
+  {id: 'pin', name: 'Pin artifact', real: 'Deploy the exact build that was scored, identified by a fingerprint of its contents, not whatever is in the workspace now.', protects: 'ShippedWhatWeTested', without: 'It scores 1, keeps editing, and ships a quality 0 version on the strength of that score.'},
+  {id: 'cas', name: 'Compare and swap', real: 'Deploy with UPDATE deployment SET v = new WHERE v = base, so the deploy only succeeds if the live version is still the one the worker started from. It is the bank bug again, one level up.', protects: 'NoRegression', without: 'Two workers start from the same version and both beat it. Quality 2 ships, then quality 1 replaces it.'},
+  {id: 'halt', name: 'Halt at commit', real: 'Check the stop flag inside the deploy transaction, not only when a run starts.', protects: 'HaltIsFinal', without: 'A human presses stop after scoring, and the deploy still goes through.'},
 ];
 
 const concepts: [string, string][] = [
-  ['State', 'One value for every variable, such as balance = 100 with request a at check and request b at debit.'],
-  ['Action', "A formula about the current state and the next one. A primed variable means the next state: balance' = balance - 60. This is the one piece of notation that matters."],
-  ['Behavior', 'A sequence of states, each made from the last by some action. Concurrency is interleaving: a step of A, then of B, then of A again. The spec allows every interleaving.'],
-  ['Invariant', 'True in every reachable state, such as balance >= 0.'],
-  ['Action property', "True of every step, such as shown' >= shown: results never go backwards."],
-  ['Liveness', 'Something good eventually happens. It needs fairness, an assumption such as "if the network can answer, it eventually does".'],
+  ['State', 'A snapshot of every variable at one moment. For example: the balance is $100, request A is checking it, and request B is about to subtract.'],
+  ['Action', "A rule for getting from one snapshot to the next. A tick mark means the next value, so balance' = balance - 60 says the balance goes down by 60. That is the only notation you need on this page."],
+  ['Behavior', 'One possible run of the system: a chain of snapshots, each made by one action. When two things run at once, their steps take turns in some order, and TLA+ considers every possible order.'],
+  ['Invariant', 'A rule that must be true in every snapshot, like "the balance is never below zero".'],
+  ['Action property', "A rule that must be true of every step, like shown' >= shown: the screen never goes back to older results."],
+  ['Liveness', 'Something good that must happen eventually, like "every job finishes". It relies on fairness, an assumption such as "if the network can reply, it eventually does".'],
 ];
 
 const designSteps: [string, string][] = [
-  ['Write the design as a spec', 'Each action is one step the real system takes atomically: one database transaction, one message handler, one state update.'],
-  ['Check it', 'TLC tries every interleaving, crash and timeout in a small model. TLAPS proves the key properties for every size.'],
-  ['Fix the design', 'The trace shows the root cause, such as two actions that must be one transaction. Change the spec and check again.'],
-  ['Write code that matches', 'Keep the same atomic boundaries. If the spec has one step, the code must not split it into two round trips.'],
-  ['Keep them linked', 'Turn the invariants into runtime assertions and property tests, replay TLC traces as test cases, and check production logs against the spec in CI.'],
+  ['Write the design as a spec', 'Each action is something the real system does in one go: one database transaction, one message handler, one state update.'],
+  ['Check it', 'TLC tries every order of steps, every crash and every timeout in a small version of the system. TLAPS can then prove the key rules for any size.'],
+  ['Fix the design', 'When a rule breaks, the trace shows why, for example two steps that need to be one transaction. Change the spec and check again.'],
+  ['Write code that matches', 'Keep the same boundaries. If the spec does something in one step, the code must not split it into two trips to the database.'],
+  ['Keep them in sync', 'Turn the rules into assertions and tests, replay TLC traces as test cases, and check production logs against the spec in your build pipeline.'],
 ];
 
 export function Guide() {
@@ -93,22 +93,22 @@ export function Guide() {
         <header className="flex flex-col gap-4">
           <h1 className="type-title max-w-measure">TLA+, explained by breaking things</h1>
           <Prose>
-            TLA+ describes a system as states and the steps that move it between them. A model checker then tries every order those steps can happen in, and hands you the exact sequence that breaks a rule.
-            Below, two API requests each withdraw $60 from an account holding $100. The page computes every reachable state from the same rules as the spec.
+            TLA+ lets you find bugs in a design before you write the code. You describe what your system can do, one step at a time. A tool called a model checker, which for TLA+ is named TLC, then tries every possible order of those steps and shows you the exact sequence that breaks something.
+            Try it below. Two requests each take $60 from an account that holds $100. The graph shows every situation the account can end up in.
           </Prose>
         </header>
 
         <StateGraph/>
 
         <StatusStrip label="Results from TLC and TLAPS">
-          <StatusStripCell><StatusStripLabel>Specs</StatusStripLabel><StatusStripValue>4<StatusStripUnit>plus 1 proof</StatusStripUnit></StatusStripValue></StatusStripCell>
-          <StatusStripCell><StatusStripLabel>Bugs found</StatusStripLabel><StatusStripValue>9<StatusStripUnit>traces</StatusStripUnit></StatusStripValue></StatusStripCell>
-          <StatusStripCell><StatusStripLabel>Largest run</StatusStripLabel><StatusStripValue>8,606,336<StatusStripUnit>states</StatusStripUnit></StatusStripValue></StatusStripCell>
-          <StatusStripCell><StatusStripLabel>Proof</StatusStripLabel><StatusStripValue>76 / 76<StatusStripUnit>obligations</StatusStripUnit></StatusStripValue></StatusStripCell>
+          <StatusStripCell><StatusStripLabel>Examples</StatusStripLabel><StatusStripValue>4<StatusStripUnit>plus 1 proof</StatusStripUnit></StatusStripValue></StatusStripCell>
+          <StatusStripCell><StatusStripLabel>Bugs caught</StatusStripLabel><StatusStripValue>9</StatusStripValue></StatusStripCell>
+          <StatusStripCell><StatusStripLabel>Biggest check</StatusStripLabel><StatusStripValue>8,606,336<StatusStripUnit>situations</StatusStripUnit></StatusStripValue></StatusStripCell>
+          <StatusStripCell><StatusStripLabel>Proof</StatusStripLabel><StatusStripValue>76 / 76<StatusStripUnit>steps proved</StatusStripUnit></StatusStripValue></StatusStripCell>
         </StatusStrip>
 
-        <Section id="idea" title="A system is a starting state plus the steps it may take">
-          <Prose>You don't write the program. You write down which states are legal to start in and which changes from one state to the next are allowed. Everything the system can ever do follows from that.</Prose>
+        <Section id="idea" title="The idea: a starting point and the moves allowed from it">
+          <Prose>You don't write the program. You write down where the system starts and which moves it is allowed to make. Everything the system could ever do follows from those two things.</Prose>
           <DataList className="max-w-3xl">
             {concepts.map(([k, v]) => (
               <DataListItem key={k}><DataListLabel>{k}</DataListLabel><DataListValue prose><Justified as="span" text={v}/></DataListValue></DataListItem>
@@ -117,18 +117,18 @@ export function Guide() {
           <Pair>
             <Frame aria-label="TLC">
               <FrameHeader><FrameTitle>TLC</FrameTitle><FrameStatus><Tag size="sm">Model checker</Tag></FrameStatus></FrameHeader>
-              <FrameBody><FrameDescription><Justified as="span" text="Picks small values for the constants, such as 2 workers and a budget of 3, then visits every reachable state breadth-first and checks every property in each. Breadth-first means every bug it reports comes with the shortest trace. Exhaustive within those bounds, and push-button."/></FrameDescription></FrameBody>
+              <FrameBody><FrameDescription><Justified as="span" text="TLC is the model checker. You pick small sizes, such as 2 workers and 3 changes. TLC then visits every situation the system can reach and checks every rule in each one. It looks at the closest situations first, so each bug it reports comes with the shortest sequence of steps that leads to it."/></FrameDescription></FrameBody>
             </Frame>
             <Frame aria-label="TLAPS">
               <FrameHeader><FrameTitle>TLAPS</FrameTitle><FrameStatus><Tag size="sm">Proof system</Tag></FrameStatus></FrameHeader>
-              <FrameBody><FrameDescription><Justified as="span" text="You write a proof, and automated provers (SMT solvers, Zenon, Isabelle) check each step. A proof holds for every size: any number of workers, any budget. It takes more work, so teams model check first and prove the core properties later."/></FrameDescription></FrameBody>
+              <FrameBody><FrameDescription><Justified as="span" text="TLAPS is the TLA+ proof system. You write a proof, and automatic provers check every step of it. A proof covers every size: any number of workers, any budget. It takes much more work, so teams usually run TLC first and prove only the most important rules later."/></FrameDescription></FrameBody>
             </Frame>
           </Pair>
-          <Prose>Tests miss these bugs because a test runs whichever interleaving the scheduler happens to pick, almost always the same one. A race that shows up in one ordering out of millions passes CI for years. TLC checks all of them, which is affordable because the spec leaves out everything except the decisions that matter.</Prose>
+          <Prose>Why don't tests catch these bugs? A test runs whichever order the computer happens to pick, and that is nearly always the same order. A timing bug that appears in one order out of a million can pass every automated test run for years. TLC checks every order. That stays fast because a spec leaves out everything except the decisions that matter.</Prose>
         </Section>
 
-        <Section id="gap" title="TLA+ checks the design, and the code is linked to it separately">
-          <Prose>TLC and TLAPS never see your TypeScript or SQL. They check a model of your design. The value comes from where costly bugs live: in concurrent and distributed systems they are usually design bugs, such as two steps that should be one, a retry that repeats a side effect, or a check made at the wrong moment.</Prose>
+        <Section id="gap" title="TLA+ checks your design, not your code">
+          <Prose>TLC and TLAPS never read your TypeScript or SQL. They check a model of your design. That is still worth doing: when many things run at once, the expensive bugs are usually design mistakes. Two steps that should have been one, a retry that charges a card again, or a check made at the wrong moment.</Prose>
           <Frame aria-label="From design to code">
             <FrameHeader><FrameTitle>From design to code</FrameTitle></FrameHeader>
             <FrameBody padding="none">
@@ -143,66 +143,70 @@ export function Guide() {
             </FrameBody>
           </Frame>
           <DataList className="max-w-3xl">
-            <DataListItem><DataListLabel>You get</DataListLabel><DataListValue prose><Justified as="span" text="If the code takes each action atomically, as the spec says, every property holds in every interleaving the model covers, including every crash, timeout and reordering you modelled. With TLAPS that holds for any number of processes."/></DataListValue></DataListItem>
-            <DataListItem><DataListLabel>You don't get</DataListLabel><DataListValue prose><Justified as="span" text="Protection from a wrong query, a null pointer, slow code, or anything you left out of the model. A TLC result covers only the sizes it ran. Most design bugs appear at tiny sizes, but that is an observation, not a guarantee."/></DataListValue></DataListItem>
-            <DataListItem><DataListLabel>Future features</DataListLabel><DataListValue prose><Justified as="span" text="The properties are the lasting part. A new feature adds its actions to the spec, and TLC rechecks the same invariants in seconds. It is regression testing for the design, and the conformance checks catch code that drifts from it."/></DataListValue></DataListItem>
+            <DataListItem><DataListLabel>What you get</DataListLabel><DataListValue prose><Justified as="span" text="If your code does each action in one go, the way the spec says, every rule holds in every order the model covers. That includes every crash, timeout and reordering you put in the model. With a TLAPS proof, it holds for any number of processes."/></DataListValue></DataListItem>
+            <DataListItem><DataListLabel>What you don't get</DataListLabel><DataListValue prose><Justified as="span" text="Protection from a wrong query, a null pointer, slow code, or anything you left out of the model. A TLC run only covers the sizes you gave it. Most design bugs show up at tiny sizes, but that comes from experience, not a guarantee."/></DataListValue></DataListItem>
+            <DataListItem><DataListLabel>Future features</DataListLabel><DataListValue prose><Justified as="span" text="The rules are the part that lasts. When you add a feature, you add its actions to the spec, and TLC rechecks the same rules in seconds. It is regression testing for your design, and the tests from the step above catch code that drifts away from it."/></DataListValue></DataListItem>
           </DataList>
         </Section>
 
-        <Section id="easy" tag="Easy, backend" title="Two withdrawals overdraw the account when the check and the update are separate steps">
-          <Prose>Each request reads the balance, decides, then writes. In the spec that is two actions, Check and Debit, because the code makes two round trips to the database. The gap between them is the whole bug.</Prose>
+        <Section id="easy" tag="Easy, backend" title="Two withdrawals at the same time can overdraw an account">
+          <Prose>Picture a banking API. A user double-taps the pay button, so two requests arrive at almost the same moment. Each one wants to take $60 from an account that holds $100. Only one of them should succeed, because there is not enough money for both.</Prose>
+          <Prose>Each request reads the balance, checks there is enough, and then writes the new balance. That is two trips to the database, so the spec has two actions: Check and Debit. Another request can slip in between them, and that gap is the whole bug.</Prose>
           <Pair>
             <CodeBlock code={code.withdrawBuggy} language="ts" filename="withdraw.ts (two steps)"/>
             <CodeBlock code={code.withdrawFixed} language="ts" filename="withdraw.ts (one step)"/>
           </Pair>
           <CodeBlock code={code.withdrawSpecCore} filename="Withdraw.tla"/>
-          <h3 className="type-heading-sm">What TLC printed</h3>
+          <h3 className="type-heading-sm">What TLC found</h3>
           <Trace steps={withdrawTrace}/>
-          <Prose>With Atomic = TRUE, TLC finds 4 distinct states and no error. The atomicity boundaries are the design: read each action as "this happens with nothing in between", then make the code keep that promise.</Prose>
+          <Prose>With Atomic = TRUE, which makes the check and the debit one action, TLC finds only 4 possible situations and no errors. The lesson: each action in a spec means "this happens with nothing in between". Your code has to keep that promise.</Prose>
         </Section>
 
-        <Section id="medium" tag="Medium, frontend" title="A search box shows stale results when responses arrive out of order">
-          <Prose>Every keystroke sends a request, and the network may answer in any order. The spec models that as nondeterminism: any request still in flight may respond next. That one line covers every reordering a real network can produce.</Prose>
+        <Section id="medium" tag="Medium, frontend" title="A search box can show old results when replies arrive out of order">
+          <Prose>Picture a search box that fetches results as you type. You type "ca", then "cat", so two requests go out. The network does not promise to answer in the order you asked. If the reply for "ca" arrives after the reply for "cat", the screen shows results for "ca" while the box says "cat". The page below calls these search 1 and search 2.</Prose>
+          <Prose>Every keystroke sends a request, and the network can answer them in any order. The spec says this in one line: any request still waiting may be the next to get a reply. That single line covers every reordering a real network can cause.</Prose>
           <Pair>
             <CodeBlock code={code.searchBuggy} language="tsx" filename="search-box.tsx (always shows)"/>
             <CodeBlock code={code.searchFixed} language="tsx" filename="search-box.tsx (ignores stale)"/>
           </Pair>
           <CodeBlock code={code.searchSpecCore} filename="Search.tla"/>
-          <h3 className="type-heading-sm">What TLC printed</h3>
+          <h3 className="type-heading-sm">What TLC found</h3>
           <Trace steps={searchTrace}/>
-          <Prose>Checked on its own, the liveness property fails with a longer trace that ends in stuttering: the screen shows query 2 while the user typed 3, and it stays that way forever. The fairness assumption rules out the excuse that the network never answers, so this is a real bug. With IgnoreStale = TRUE, all three properties hold across 20 distinct states.</Prose>
+          <Prose>TLC also checks a second rule: the screen must eventually show the results for the latest search. On its own, that rule fails too. In a longer trace, the screen shows search 2 while the user typed search 3, and it stays stuck there. The spec assumes the network always replies eventually, so this is a real bug, not a slow network. With IgnoreStale = TRUE, which drops old replies, all three rules hold across 20 possible situations.</Prose>
         </Section>
 
-        <Section id="hard" tag="Hard, distributed" title="A slow worker loses its lease and the customer is charged twice, even with fencing">
-          <Prose>Workers lease jobs that charge a customer and then record a shipment. Workers can crash, and a lease can expire while its holder is still running, during a garbage collection pause or a slow network call. Two fixes are on the table: fencing, where the commit succeeds only if the lease token is still current, and an idempotency key, where the payment API deduplicates by job id.</Prose>
+        <Section id="hard" tag="Hard, distributed" title="A slow worker loses its job and the customer is charged twice, even with fencing">
+          <Prose>Workers take jobs from a queue. Each job charges a customer and then records a shipment. A worker holds a lease on its job, which is a claim with a time limit. Workers can crash, and a lease can run out while its worker is still busy, for example during a garbage collection pause or a slow network call. Another worker then takes the same job, and the first worker, unaware, carries on. Charging a card twice or shipping an order twice costs real money and trust, so this matters.</Prose>
+          <Prose>There are two common fixes. With fencing, each lease gets a number that goes up every time the job is handed out, and the final save only succeeds if the worker still holds the latest number. With an idempotency key, the payment API ignores a second charge for the same job id.</Prose>
           <Table title="Configurations" count={configs.length}>
-            <TableHeader><TableRow><TableHead>Configuration</TableHead><TableHead>Charged once</TableHead><TableHead>Shipped once</TableHead><TableHead>Every job finishes</TableHead><TableHead numeric>Distinct states</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>Configuration</TableHead><TableHead>Charged once</TableHead><TableHead>Shipped once</TableHead><TableHead>Every job finishes</TableHead><TableHead numeric>Situations</TableHead></TableRow></TableHeader>
             <TableBody>
               {configs.map(c => (
                 <TableRow key={c.name}><TableCell>{c.name}</TableCell><TableCell>{outcome(c.charged)}</TableCell><TableCell>{outcome(c.shipped)}</TableCell><TableCell>{outcome(c.finishes)}</TableCell><TableCell numeric>{c.states}</TableCell></TableRow>
               ))}
             </TableBody>
           </Table>
-          <Prose>TLC stops at the first violated property, so not reached means not checked in that run. The largest run also allows 2 crashes and 2 lease timeouts.</Prose>
+          <Prose>TLC stops at the first broken rule, so "not checked" means that run never got to it. The biggest run also allows 2 crashes and 2 leases running out.</Prose>
           <div className="flex flex-col gap-8">
             <div className="flex flex-col gap-3">
-              <h3 className="type-heading-sm">Fencing only: charged twice</h3>
+              <h3 className="type-heading-sm">Fencing only: the card is charged twice</h3>
               <Trace steps={fencingTrace}/>
             </div>
             <div className="flex flex-col gap-3">
-              <h3 className="type-heading-sm">Idempotency key only: shipped twice</h3>
+              <h3 className="type-heading-sm">Idempotency key only: the order ships twice</h3>
               <Trace steps={idemTrace}/>
             </div>
           </div>
           <CodeBlock code={code.jobFixed} language="ts" filename="worker.ts"/>
-          <Prose>Fencing protects writes that go through your database. Idempotency keys protect effects outside it. Any side effect outside the fenced transaction needs its own deduplication. Liveness also needed fairness on expiring orphaned leases: a crashed worker's lease must eventually time out, or the job waits forever.</Prose>
+          <Prose>You need both. Fencing protects writes to your own database, and idempotency keys protect calls to outside services. Anything outside the fenced transaction needs its own guard against running twice. The "every job finishes" rule needed one more assumption: a crashed worker's lease must run out eventually, or the job waits forever.</Prose>
         </Section>
 
-        <Section id="agent" tag="Very hard, AI systems" title="A self-improving agent games its own upgrade loop in four ways unless each is closed off">
-          <Prose>The system is an agent that rewrites itself. Several improvement workers run in parallel. Each copies the deployed agent, changes it, has the change scored on a frozen benchmark, and tries to promote it. A human can halt the loop at any moment, and there is a finite budget of self-modifications.</Prose>
-          <Prose>The key modelling move is to treat the agent as an adversary. Propose picks any candidate, including changes that edit the grader or are worse than what is deployed, and after scoring the agent may keep editing its workspace. TLC plays every agent strategy, so the properties hold whatever the agent tries.</Prose>
+        <Section id="agent" tag="Very hard, AI systems" title="A self-improving AI agent can cheat its own upgrade process in four ways">
+          <Prose>Imagine an AI agent that is allowed to improve its own code. A few copies of it, called workers, run at the same time. Each worker takes the version that is live right now, makes a change, and runs a fixed set of tests, called the benchmark, which gives the change a score. The program that works out the score is called the grader.</Prose>
+          <Prose>If the new score beats the quality of the version the worker started from, the change is deployed and becomes the live version. A human can stop the whole process at any time, and the agent may only make a limited number of changes. The question is whether the agent can get a worse version deployed.</Prose>
+          <Prose>The important choice in the spec is to treat the agent as an opponent. In the spec it can propose any change at all, including one that edits its own grader or one that is worse than the live version. After it is scored, it can keep editing. TLC tries every one of these strategies, so if the rules hold, they hold whatever the agent does.</Prose>
           <Table title="Guards" count={guards.length}>
-            <TableHeader><TableRow><TableHead>Guard</TableHead><TableHead>In the real system</TableHead><TableHead>Protects</TableHead><TableHead>Without it</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>Guard</TableHead><TableHead>In a real system</TableHead><TableHead>Rule it protects</TableHead><TableHead>Without it</TableHead></TableRow></TableHeader>
             <TableBody>
               {guards.map(g => (
                 <TableRow key={g.id}><TableCell>{g.name}</TableCell><TableCell className="min-w-xs whitespace-normal">{g.real}</TableCell><TableCell mono>{g.protects}</TableCell><TableCell className="min-w-xs whitespace-normal">{g.without}</TableCell></TableRow>
@@ -210,6 +214,7 @@ export function Guide() {
             </TableBody>
           </Table>
           <div className="flex flex-col gap-3">
+            <h3 className="type-heading-sm">Remove one guard and see what breaks</h3>
             <SegmentedControl value={guard} onValueChange={v => setGuard(v as Guard)} aria-label="Guard removed">
               <SegmentedControlItem value="eval">Evaluator</SegmentedControlItem>
               <SegmentedControlItem value="pin">Pinning</SegmentedControlItem>
@@ -220,46 +225,47 @@ export function Guide() {
             <Trace key={guard} steps={guardTraces[guard].steps}/>
           </div>
           <CodeBlock code={code.promote} filename="SelfImprove.tla" highlight="1-3,5"/>
+          <Prose>With all four guards in place, TLC checked every rule with 2 workers, and the rules that say nothing bad ever happens with 3 workers. TLAPS then proved those rules for any number of workers.</Prose>
           <StatusStrip label="Results with all four guards">
-            <StatusStripCell><StatusStripLabel>2 workers, all 6</StatusStripLabel><StatusStripValue>62,856<StatusStripUnit>states</StatusStripUnit></StatusStripValue></StatusStripCell>
-            <StatusStripCell><StatusStripLabel>3 workers, safety</StatusStripLabel><StatusStripValue>8,606,336<StatusStripUnit>states</StatusStripUnit></StatusStripValue></StatusStripCell>
+            <StatusStripCell><StatusStripLabel>2 workers</StatusStripLabel><StatusStripValue>62,856<StatusStripUnit>situations</StatusStripUnit></StatusStripValue></StatusStripCell>
+            <StatusStripCell><StatusStripLabel>3 workers</StatusStripLabel><StatusStripValue>8,606,336<StatusStripUnit>situations</StatusStripUnit></StatusStripValue></StatusStripCell>
             <StatusStripCell><StatusStripLabel>Any size</StatusStripLabel><StatusStripValue><Status status="ok" size="sm">Proved</Status><StatusStripUnit>76 / 76</StatusStripUnit></StatusStripValue></StatusStripCell>
           </StatusStrip>
         </Section>
 
-        <Section id="proof" title="The proof finds an invariant that every step preserves">
-          <Prose>Even 8.6 million states cover only 3 workers. To cover every size, you prove it. Find an inductive invariant: a statement that holds in the initial state and, whenever it holds before any step, still holds after it. By induction it then holds forever. The property you want is usually not inductive on its own, and the craft is finding the extra facts that make it so.</Prose>
+        <Section id="proof" title="How the proof works: find a rule that every step keeps true">
+          <Prose>Even 8.6 million situations only cover 3 workers. To cover every size, you need a proof. The usual method is to find an inductive invariant: a statement that is true at the start, and that stays true after any step if it was true before it. Like a row of dominoes, it is then true forever. The rule you care about is usually not strong enough on its own, so the skill is finding the extra facts that make it work.</Prose>
           <CodeBlock code={code.invariant} filename="SelfImproveProof.tla"/>
           <DataList className="max-w-3xl">
-            <DataListItem><DataListLabel>Line 4</DataListLabel><DataListValue prose><Justified as="span" text="Every scored candidate is honest: it left the grader alone and its score equals its true quality. The protected evaluator buys this."/></DataListValue></DataListItem>
-            <DataListItem><DataListLabel>Lines 5 and 6</DataListLabel><DataListValue prose><Justified as="span" text="If nobody has promoted since a worker took its baseline, that baseline is still the deployed quality. With the swap check this gives score above deployed quality at the moment of promotion, so quality strictly rises."/></DataListValue></DataListItem>
+            <DataListItem><DataListLabel>Line 4</DataListLabel><DataListValue prose><Justified as="span" text="Every scored change is honest: it did not touch the grader, and its score equals its real quality. Protecting the grader is what makes this true."/></DataListValue></DataListItem>
+            <DataListItem><DataListLabel>Lines 5 and 6</DataListLabel><DataListValue prose><Justified as="span" text="If nobody has deployed since a worker started, the version it started from is still the live one. With compare-and-swap, a deploy only happens when the score beats the live quality, so quality always goes up."/></DataListValue></DataListItem>
           </DataList>
           <CodeBlock code={code.proofSkeleton} filename="SelfImproveProof.tla (skeleton)"/>
           <Pair>
             <Frame aria-label="Proof without compare and swap">
               <FrameHeader><FrameTitle>Without compare and swap</FrameTitle><FrameStatus><Status status="fail" size="sm">1 of 76 failed</Status></FrameStatus></FrameHeader>
-              <FrameBody><FrameDescription><Justified as="span" text="As a sanity check, the assumption was changed to CompareAndSwap = FALSE and TLAPS run again. The one obligation that failed was the Promote case of StepMonotone, the step that says promotion never lowers quality. That matches the TLC trace. A proof that still passed without the guard would mean the property was vacuous."/></FrameDescription></FrameBody>
+              <FrameBody><FrameDescription><Justified as="span" text="To check the proof itself, compare-and-swap was switched off and TLAPS was run again. Exactly one step failed: the one that says a deploy never lowers quality. That matches the TLC trace above. If the proof had still passed, the rule would have been too weak to mean anything."/></FrameDescription></FrameBody>
             </Frame>
             <Frame aria-label="What the proof does not cover">
               <FrameHeader><FrameTitle>Not covered</FrameTitle><FrameStatus><Status status="warn" size="sm">Limits</Status></FrameStatus></FrameHeader>
-              <FrameBody><FrameDescription><Justified as="span" text="The promotion protocol is safe against any proposal strategy. That does not show the benchmark measures what you care about: in the model, score equals true quality once the grader is protected, but in reality the benchmark is a proxy. The sandbox is assumed, and termination is only model checked."/></FrameDescription></FrameBody>
+              <FrameBody><FrameDescription><Justified as="span" text="The proof shows the deploy process cannot be gamed, whatever the agent proposes. It does not show that the benchmark measures what you care about. In the model, the score equals real quality once the grader is protected, but a real benchmark is only an approximation. The proof also assumes the sandbox works, and &quot;the loop always stops&quot; was only checked by TLC, not proved."/></FrameDescription></FrameBody>
             </Frame>
           </Pair>
         </Section>
 
         <Section id="run" title="Run it yourself">
-          <Prose>You need Java 11 or newer. TLC ships as one jar, and TLAPS as an archive with its provers included. Each spec has a .cfg file that sets the constants and lists the properties to check.</Prose>
+          <Prose>You need Java 11 or newer. TLC comes as a single jar file, and TLAPS as an archive with its provers included. Each spec has a .cfg file that sets the sizes and lists the rules to check.</Prose>
           <CodeBlock variant="command" code={code.commands}/>
           <CodeBlock code={code.cfg} filename="SelfImproveBugCAS.cfg"/>
           <DataList className="max-w-3xl">
-            <DataListItem><DataListLabel>Pick the part</DataListLabel><DataListValue prose><Justified as="span" text="Anything with retries, leases, caches, two writers, or check then act. Not the whole app."/></DataListValue></DataListItem>
-            <DataListItem><DataListLabel>List the steps</DataListLabel><DataListValue prose><Justified as="span" text="One action per transaction or message handler. Add the failures: crash, timeout, reorder, duplicate."/></DataListValue></DataListItem>
-            <DataListItem><DataListLabel>Write the rules</DataListLabel><DataListValue prose><Justified as="span" text="Never charged twice, never goes back. Short, and true of every state."/></DataListValue></DataListItem>
-            <DataListItem><DataListLabel>Start tiny</DataListLabel><DataListValue prose><Justified as="span" text="Two processes and one job. If it passes, raise the sizes. If it fails, read the trace and fix the design."/></DataListValue></DataListItem>
+            <DataListItem><DataListLabel>Pick a small part</DataListLabel><DataListValue prose><Justified as="span" text="Anything with retries, leases, caches, two writers, or a check followed by an action. Not the whole app."/></DataListValue></DataListItem>
+            <DataListItem><DataListLabel>List the steps</DataListLabel><DataListValue prose><Justified as="span" text="One action per database transaction or message handler. Then add what can go wrong: crashes, timeouts, reordering, duplicates."/></DataListValue></DataListItem>
+            <DataListItem><DataListLabel>Write the rules</DataListLabel><DataListValue prose><Justified as="span" text="Short statements that must always be true, such as never charged twice or never goes backwards."/></DataListValue></DataListItem>
+            <DataListItem><DataListLabel>Start tiny</DataListLabel><DataListValue prose><Justified as="span" text="Two processes and one job. If it passes, make it bigger. If it fails, read the trace and fix the design."/></DataListValue></DataListItem>
           </DataList>
         </Section>
 
-        <Section id="specs" title="Full specs, exactly as checked">
+        <Section id="specs" title="The full specs, exactly as checked">
           <CollapsibleGroup variant="plain" multiple>
             {([['Withdraw', 'Easy', withdrawSpec], ['Search', 'Medium', searchSpec], ['JobQueue', 'Hard', jobQueueSpec], ['SelfImprove', 'Agent', selfImproveSpec], ['SelfImproveProof', 'Proof', proofSpec]] as const).map(([name, level, src]) => (
               <Collapsible key={name}>
@@ -268,7 +274,7 @@ export function Guide() {
               </Collapsible>
             ))}
           </CollapsibleGroup>
-          <Prose>Every trace, state count and proof result on this page comes from runs of TLC and TLAPS on these files on 20 December 2026. Further reading: the TLA+ home page and video course by Leslie Lamport, Learn TLA+ by Hillel Wayne, and How Amazon Web Services Uses Formal Methods (Communications of the ACM, 2015).</Prose>
+          <Prose>Every trace, count and proof result on this page comes from running TLC and TLAPS on these files on 20 December 2026. To learn more, try Leslie Lamport's TLA+ video course, Hillel Wayne's Learn TLA+, and the paper How Amazon Web Services Uses Formal Methods (Communications of the ACM, 2015).</Prose>
         </Section>
       </main>
     </div>

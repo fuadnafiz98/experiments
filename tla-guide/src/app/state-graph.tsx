@@ -112,7 +112,7 @@ export function StateGraph() {
       <FrameHeader>
         <FrameTitle>Withdraw.tla</FrameTitle>
         <FrameStatus>
-          {model.bad ? <Status status="fail" size="sm">Invariant violated</Status> : <Status status="ok" size="sm">Invariants hold</Status>}
+          {model.bad ? <Status status="fail" size="sm">Rule broken</Status> : <Status status="ok" size="sm">Rules hold</Status>}
         </FrameStatus>
       </FrameHeader>
       <FrameBody>
@@ -122,7 +122,7 @@ export function StateGraph() {
         </SegmentedControl>
       </FrameBody>
       <FrameBody padding="none" className="overflow-x-auto">
-        <svg ref={svgRef} role="img" aria-label={`${model.nodes.size} reachable states`} viewBox={`0 0 ${width} ${height}`} height={height} className="block w-full min-w-(--container-2xl)">
+        <svg ref={svgRef} role="img" aria-label={`${model.nodes.size} possible situations`} viewBox={`0 0 ${width} ${height}`} height={height} className="block w-full min-w-(--container-2xl)">
           {model.edges.map(([a, b]) => {
             const [x1, y1] = pos[a];
             const [x2, y2] = pos[b];
@@ -151,13 +151,13 @@ export function StateGraph() {
         <Justified
           className="type-body-sm text-text-2"
           text={steps.length ? steps.join(' then ') : model.bad
-            ? 'Each column is one step further from the start. Two requests interleave, so one state ends at -$20.'
-            : 'The check and the debit happen in one step, so nothing can run between them.'}
+            ? 'Each column is one step further along. The two requests take turns, and in one order the balance ends at -$20.'
+            : 'Checking and subtracting happen in one step, so nothing can sneak in between.'}
         />
       </FrameBody>
       <FrameFooter>
-        <FrameMeta>{`${model.nodes.size} reachable states`}</FrameMeta>
-        <Button size="sm" onClick={play} disabled={!model.bad}>Play shortest trace</Button>
+        <FrameMeta>{`${model.nodes.size} possible situations`}</FrameMeta>
+        <Button size="sm" onClick={play} disabled={!model.bad}>Show the bug</Button>
       </FrameFooter>
     </Frame>
   );
