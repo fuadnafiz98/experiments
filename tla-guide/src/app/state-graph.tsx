@@ -1,3 +1,4 @@
+import {Justified} from './justified';
 import {useEffect, useMemo, useRef, useState} from 'react';
 import {Button} from '@/components/sodium/ui/button';
 import {Frame, FrameBody, FrameFooter, FrameHeader, FrameMeta, FrameStatus, FrameTitle} from '@/components/sodium/ui/frame';
@@ -147,11 +148,12 @@ export function StateGraph() {
         </svg>
       </FrameBody>
       <FrameBody>
-        <p className="type-body-sm text-text-2">
-          {steps.length ? steps.join(' then ') : model.bad
+        <Justified
+          className="type-body-sm text-text-2"
+          text={steps.length ? steps.join(' then ') : model.bad
             ? 'Each column is one step further from the start. Two requests interleave, so one state ends at -$20.'
             : 'The check and the debit happen in one step, so nothing can run between them.'}
-        </p>
+        />
       </FrameBody>
       <FrameFooter>
         <FrameMeta>{`${model.nodes.size} reachable states`}</FrameMeta>

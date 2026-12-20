@@ -17,6 +17,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cn": "^0.5.2",
+    "fast-justify": "^0.0.7",
     "lucide-react": "^1.94.0",
     "nucleo-sharp-essential": "^1.0.1",
     "react": "^19.3.1",

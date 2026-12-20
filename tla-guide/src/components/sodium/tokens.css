@@ -1,6 +1,6 @@
 /* Sodium tokens. The one file to retune.
-   Retuned for this project: cyan (#69d3eb, text #36696f, wash #e2f8fe) in place of sodium yellow, and DM Mono as the
-   mono face. Comments below still describe the stock yellow values.
+   Retuned for this project: cyan (#69d3eb, text #36696f, wash #e2f8fe) in place of sodium yellow, and OpenMono (SIL OFL 1.1, fonts/OpenMono-OFL.txt) for every role, sans and mono alike, in place of
+   Inter Display and Commit Mono. Comments below still describe the stock yellow values.
 
    Sodium is compact and ruled, for infrastructure and data tools: pipelines, jobs, logs, compute and warehouses.
    Its interface speaks in mono capitals, its headlines and prose in a quiet display sans, and one sodium yellow
@@ -41,7 +41,7 @@
    subset files from design.how, where they sit beside their licence; a copy you host yourself goes first in each src
    list. Without them the stacks fall back to the platform monospace and UI sans. */
 
-@font-face { font-family: "DM Mono"; src: url("./fonts/DMMono-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "OpenMono"; src: url("./fonts/OpenMono-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
 @font-face { font-family: "Commit Mono"; src: url("./fonts/CommitMono-Regular.woff2") format("woff2"), url("https://design.how/fonts/sodium/CommitMono-Regular.woff2") format("woff2"), url("/fonts/sodium/CommitMono-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
 @font-face { font-family: "Inter Display"; src: url("./fonts/InterDisplay-Regular.woff2") format("woff2"), url("https://design.how/fonts/sodium/InterDisplay-Regular.woff2") format("woff2"), url("/fonts/sodium/InterDisplay-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
 
@@ -148,9 +148,9 @@
   --shadow-none: none; /* the only shadow Sodium has: nothing casts one, overlays included; the buttons' 1px halo is a ring, not a shadow | every element */
 
   /* == Type == */
-  --font-sans: "Inter Display", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; /* headlines, prose and big numbers | title, heading, body, figure */
-  --font-mono: "DM Mono", "Commit Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace; /* the interface voice and code: labels, buttons, tabs, tags, axes, table heads, IDs | label roles, code roles */
-  --mono-scale: 0.85; /* mono inside a sentence of sans, at this share of the size around it: Commit Mono is 22% wider than Inter Display a to z | mono, code in prose */
+  --font-sans: "OpenMono", ui-monospace, "SF Mono", Menlo, Consolas, monospace; /* headlines, prose and big numbers | title, heading, body, figure */
+  --font-mono: "OpenMono", ui-monospace, "SF Mono", Menlo, Consolas, monospace; /* the interface voice and code: labels, buttons, tabs, tags, axes, table heads, IDs | label roles, code roles */
+  --mono-scale: 1; /* mono inside a sentence of sans, at this share of the size around it: Commit Mono is 22% wider than Inter Display a to z | mono, code in prose */
   --weight-normal: 400; /* every word in both faces; hierarchy is size, case and colour | all text */
   --type-display: 400 56px/1.02 var(--font-sans); /* a hero headline, on a cover or an introduction | display */
   --type-title: 400 32px/1.1 var(--font-sans); /* the page title | page title */

@@ -4,8 +4,10 @@ An explainer of TLA+ formal verification. A live state graph of a bank withdrawa
 easy, medium and hard examples (backend, frontend, job queue) and a self-improving agent promotion loop. Each example
 shows the real TLC counterexample trace, and the agent loop has a TLAPS proof.
 
-Built on the [Sodium design system](https://design.how/systems/sodium), retuned to cyan with DM Mono, and Nucleo Sharp
-icons from the free `nucleo-sharp-essential` set.
+Built on the [Sodium design system](https://design.how/systems/sodium), retuned to cyan with
+[OpenMono](https://github.com/anomalyco/openmono) (SIL OFL 1.1) for all text, and Nucleo Sharp icons from the free
+`nucleo-sharp-essential` set. Paragraphs are justified with [fast-justify](https://github.com/aidenybai/fast-justify)
+(Knuth-Plass line breaking with English hyphenation).
 
 ## Run the page
 

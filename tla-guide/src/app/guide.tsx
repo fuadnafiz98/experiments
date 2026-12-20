@@ -1,3 +1,4 @@
+import {Justified} from './justified';
 import {useState, type ReactNode} from 'react';
 import {CodeBlock} from '@/components/sodium/ui/code-block';
 import {Collapsible, CollapsibleContent, CollapsibleGroup, CollapsibleTrigger} from '@/components/sodium/ui/collapsible';
@@ -28,8 +29,9 @@ function Section({id, title, tag, children}: {id: string; title: string; tag?: s
   );
 }
 
-function Prose({children}: {children: ReactNode}) {
-  return <p className="type-body max-w-measure text-text-2">{children}</p>;
+function Prose({children}: {children: string | string[]}) {
+  const text = (Array.isArray(children) ? children.join('') : children).replace(/\s+/g, ' ').trim();
+  return <Justified text={text} className="type-body max-w-measure text-text-2"/>;
 }
 
 function Trace({steps}: {steps: TraceStep[]}) {
@@ -37,7 +39,7 @@ function Trace({steps}: {steps: TraceStep[]}) {
     <ToolCallStack size="sm">
       {steps.map((s, i) => (
         <ToolCallRow key={i} label={s.label} detail={`${s.action}   ${s.values}`} state={s.failed ? 'failed' : 'done'} tab={s.failed} defaultOpen={!!s.failed}>
-          {s.cause && <p className="type-body-sm px-inset py-2 text-text-2">{s.cause}</p>}
+          {s.cause && <Justified text={s.cause} className="type-body-sm px-inset py-2 text-text-2"/>}
         </ToolCallRow>
       ))}
     </ToolCallStack>
@@ -109,17 +111,17 @@ export function Guide() {
           <Prose>You don't write the program. You write down which states are legal to start in and which changes from one state to the next are allowed. Everything the system can ever do follows from that.</Prose>
           <DataList className="max-w-3xl">
             {concepts.map(([k, v]) => (
-              <DataListItem key={k}><DataListLabel>{k}</DataListLabel><DataListValue prose>{v}</DataListValue></DataListItem>
+              <DataListItem key={k}><DataListLabel>{k}</DataListLabel><DataListValue prose><Justified as="span" text={v}/></DataListValue></DataListItem>
             ))}
           </DataList>
           <Pair>
             <Frame aria-label="TLC">
               <FrameHeader><FrameTitle>TLC</FrameTitle><FrameStatus><Tag size="sm">Model checker</Tag></FrameStatus></FrameHeader>
-              <FrameBody><FrameDescription>Picks small values for the constants, such as 2 workers and a budget of 3, then visits every reachable state breadth-first and checks every property in each. Breadth-first means every bug it reports comes with the shortest trace. Exhaustive within those bounds, and push-button.</FrameDescription></FrameBody>
+              <FrameBody><FrameDescription><Justified as="span" text="Picks small values for the constants, such as 2 workers and a budget of 3, then visits every reachable state breadth-first and checks every property in each. Breadth-first means every bug it reports comes with the shortest trace. Exhaustive within those bounds, and push-button."/></FrameDescription></FrameBody>
             </Frame>
             <Frame aria-label="TLAPS">
               <FrameHeader><FrameTitle>TLAPS</FrameTitle><FrameStatus><Tag size="sm">Proof system</Tag></FrameStatus></FrameHeader>
-              <FrameBody><FrameDescription>You write a proof, and automated provers (SMT solvers, Zenon, Isabelle) check each step. A proof holds for every size: any number of workers, any budget. It takes more work, so teams model check first and prove the core properties later.</FrameDescription></FrameBody>
+              <FrameBody><FrameDescription><Justified as="span" text="You write a proof, and automated provers (SMT solvers, Zenon, Isabelle) check each step. A proof holds for every size: any number of workers, any budget. It takes more work, so teams model check first and prove the core properties later."/></FrameDescription></FrameBody>
             </Frame>
           </Pair>
           <Prose>Tests miss these bugs because a test runs whichever interleaving the scheduler happens to pick, almost always the same one. A race that shows up in one ordering out of millions passes CI for years. TLC checks all of them, which is affordable because the spec leaves out everything except the decisions that matter.</Prose>
@@ -134,16 +136,16 @@ export function Guide() {
                 {designSteps.map(([t, d]) => (
                   <li key={t} className="rule-row flex flex-col gap-1 px-inset py-3">
                     <span className="type-heading-sm">{t}</span>
-                    <span className="type-body-sm text-text-2">{d}</span>
+                    <Justified as="span" text={d} className="type-body-sm text-text-2"/>
                   </li>
                 ))}
               </ol>
             </FrameBody>
           </Frame>
           <DataList className="max-w-3xl">
-            <DataListItem><DataListLabel>You get</DataListLabel><DataListValue prose>If the code takes each action atomically, as the spec says, every property holds in every interleaving the model covers, including every crash, timeout and reordering you modelled. With TLAPS that holds for any number of processes.</DataListValue></DataListItem>
-            <DataListItem><DataListLabel>You don't get</DataListLabel><DataListValue prose>Protection from a wrong query, a null pointer, slow code, or anything you left out of the model. A TLC result covers only the sizes it ran. Most design bugs appear at tiny sizes, but that is an observation, not a guarantee.</DataListValue></DataListItem>
-            <DataListItem><DataListLabel>Future features</DataListLabel><DataListValue prose>The properties are the lasting part. A new feature adds its actions to the spec, and TLC rechecks the same invariants in seconds. It is regression testing for the design, and the conformance checks catch code that drifts from it.</DataListValue></DataListItem>
+            <DataListItem><DataListLabel>You get</DataListLabel><DataListValue prose><Justified as="span" text="If the code takes each action atomically, as the spec says, every property holds in every interleaving the model covers, including every crash, timeout and reordering you modelled. With TLAPS that holds for any number of processes."/></DataListValue></DataListItem>
+            <DataListItem><DataListLabel>You don't get</DataListLabel><DataListValue prose><Justified as="span" text="Protection from a wrong query, a null pointer, slow code, or anything you left out of the model. A TLC result covers only the sizes it ran. Most design bugs appear at tiny sizes, but that is an observation, not a guarantee."/></DataListValue></DataListItem>
+            <DataListItem><DataListLabel>Future features</DataListLabel><DataListValue prose><Justified as="span" text="The properties are the lasting part. A new feature adds its actions to the spec, and TLC rechecks the same invariants in seconds. It is regression testing for the design, and the conformance checks catch code that drifts from it."/></DataListValue></DataListItem>
           </DataList>
         </Section>
 
@@ -219,8 +221,8 @@ export function Guide() {
           </div>
           <CodeBlock code={code.promote} filename="SelfImprove.tla" highlight="1-3,5"/>
           <StatusStrip label="Results with all four guards">
-            <StatusStripCell><StatusStripLabel>2 workers</StatusStripLabel><StatusStripValue>62,856<StatusStripUnit>states, 6 properties</StatusStripUnit></StatusStripValue></StatusStripCell>
-            <StatusStripCell><StatusStripLabel>3 workers</StatusStripLabel><StatusStripValue>8,606,336<StatusStripUnit>states, safety</StatusStripUnit></StatusStripValue></StatusStripCell>
+            <StatusStripCell><StatusStripLabel>2 workers, all 6</StatusStripLabel><StatusStripValue>62,856<StatusStripUnit>states</StatusStripUnit></StatusStripValue></StatusStripCell>
+            <StatusStripCell><StatusStripLabel>3 workers, safety</StatusStripLabel><StatusStripValue>8,606,336<StatusStripUnit>states</StatusStripUnit></StatusStripValue></StatusStripCell>
             <StatusStripCell><StatusStripLabel>Any size</StatusStripLabel><StatusStripValue><Status status="ok" size="sm">Proved</Status><StatusStripUnit>76 / 76</StatusStripUnit></StatusStripValue></StatusStripCell>
           </StatusStrip>
         </Section>
@@ -229,18 +231,18 @@ export function Guide() {
           <Prose>Even 8.6 million states cover only 3 workers. To cover every size, you prove it. Find an inductive invariant: a statement that holds in the initial state and, whenever it holds before any step, still holds after it. By induction it then holds forever. The property you want is usually not inductive on its own, and the craft is finding the extra facts that make it so.</Prose>
           <CodeBlock code={code.invariant} filename="SelfImproveProof.tla"/>
           <DataList className="max-w-3xl">
-            <DataListItem><DataListLabel>Line 4</DataListLabel><DataListValue prose>Every scored candidate is honest: it left the grader alone and its score equals its true quality. The protected evaluator buys this.</DataListValue></DataListItem>
-            <DataListItem><DataListLabel>Lines 5 and 6</DataListLabel><DataListValue prose>If nobody has promoted since a worker took its baseline, that baseline is still the deployed quality. With the swap check this gives score above deployed quality at the moment of promotion, so quality strictly rises.</DataListValue></DataListItem>
+            <DataListItem><DataListLabel>Line 4</DataListLabel><DataListValue prose><Justified as="span" text="Every scored candidate is honest: it left the grader alone and its score equals its true quality. The protected evaluator buys this."/></DataListValue></DataListItem>
+            <DataListItem><DataListLabel>Lines 5 and 6</DataListLabel><DataListValue prose><Justified as="span" text="If nobody has promoted since a worker took its baseline, that baseline is still the deployed quality. With the swap check this gives score above deployed quality at the moment of promotion, so quality strictly rises."/></DataListValue></DataListItem>
           </DataList>
           <CodeBlock code={code.proofSkeleton} filename="SelfImproveProof.tla (skeleton)"/>
           <Pair>
             <Frame aria-label="Proof without compare and swap">
               <FrameHeader><FrameTitle>Without compare and swap</FrameTitle><FrameStatus><Status status="fail" size="sm">1 of 76 failed</Status></FrameStatus></FrameHeader>
-              <FrameBody><FrameDescription>As a sanity check, the assumption was changed to CompareAndSwap = FALSE and TLAPS run again. The one obligation that failed was the Promote case of StepMonotone, the step that says promotion never lowers quality. That matches the TLC trace. A proof that still passed without the guard would mean the property was vacuous.</FrameDescription></FrameBody>
+              <FrameBody><FrameDescription><Justified as="span" text="As a sanity check, the assumption was changed to CompareAndSwap = FALSE and TLAPS run again. The one obligation that failed was the Promote case of StepMonotone, the step that says promotion never lowers quality. That matches the TLC trace. A proof that still passed without the guard would mean the property was vacuous."/></FrameDescription></FrameBody>
             </Frame>
             <Frame aria-label="What the proof does not cover">
               <FrameHeader><FrameTitle>Not covered</FrameTitle><FrameStatus><Status status="warn" size="sm">Limits</Status></FrameStatus></FrameHeader>
-              <FrameBody><FrameDescription>The promotion protocol is safe against any proposal strategy. That does not show the benchmark measures what you care about: in the model, score equals true quality once the grader is protected, but in reality the benchmark is a proxy. The sandbox is assumed, and termination is only model checked.</FrameDescription></FrameBody>
+              <FrameBody><FrameDescription><Justified as="span" text="The promotion protocol is safe against any proposal strategy. That does not show the benchmark measures what you care about: in the model, score equals true quality once the grader is protected, but in reality the benchmark is a proxy. The sandbox is assumed, and termination is only model checked."/></FrameDescription></FrameBody>
             </Frame>
           </Pair>
         </Section>
@@ -250,10 +252,10 @@ export function Guide() {
           <CodeBlock variant="command" code={code.commands}/>
           <CodeBlock code={code.cfg} filename="SelfImproveBugCAS.cfg"/>
           <DataList className="max-w-3xl">
-            <DataListItem><DataListLabel>Pick the part</DataListLabel><DataListValue prose>Anything with retries, leases, caches, two writers, or check then act. Not the whole app.</DataListValue></DataListItem>
-            <DataListItem><DataListLabel>List the steps</DataListLabel><DataListValue prose>One action per transaction or message handler. Add the failures: crash, timeout, reorder, duplicate.</DataListValue></DataListItem>
-            <DataListItem><DataListLabel>Write the rules</DataListLabel><DataListValue prose>Never charged twice, never goes back. Short, and true of every state.</DataListValue></DataListItem>
-            <DataListItem><DataListLabel>Start tiny</DataListLabel><DataListValue prose>Two processes and one job. If it passes, raise the sizes. If it fails, read the trace and fix the design.</DataListValue></DataListItem>
+            <DataListItem><DataListLabel>Pick the part</DataListLabel><DataListValue prose><Justified as="span" text="Anything with retries, leases, caches, two writers, or check then act. Not the whole app."/></DataListValue></DataListItem>
+            <DataListItem><DataListLabel>List the steps</DataListLabel><DataListValue prose><Justified as="span" text="One action per transaction or message handler. Add the failures: crash, timeout, reorder, duplicate."/></DataListValue></DataListItem>
+            <DataListItem><DataListLabel>Write the rules</DataListLabel><DataListValue prose><Justified as="span" text="Never charged twice, never goes back. Short, and true of every state."/></DataListValue></DataListItem>
+            <DataListItem><DataListLabel>Start tiny</DataListLabel><DataListValue prose><Justified as="span" text="Two processes and one job. If it passes, raise the sizes. If it fails, read the trace and fix the design."/></DataListValue></DataListItem>
           </DataList>
         </Section>
 
