@@ -846,7 +846,8 @@ def test_bm25_fallback_preserves_query_semantics(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("id_kind", ["uint", "string"])
-def test_common_bm25_terms_stream_exact_pages_across_batches(tmp_path, monkeypatch, id_kind):
+@pytest.mark.parametrize("budget", [5, 5000], ids=["stream", "heap"])
+def test_common_bm25_terms_exact_pages(tmp_path, monkeypatch, id_kind, budget):
     store = Store(tmp_path / "text.db")
     make_id = int if id_kind == "uint" else str
     rows = [{"id": make_id(key), "text": "coral reef"} for key in range(1250)]
@@ -858,10 +859,10 @@ def test_common_bm25_terms_stream_exact_pages_across_batches(tmp_path, monkeypat
     rows[996].pop("text")
     schema = {"id": id_kind, "text": {"type": "string", "full_text_search": True}}
     write(store, "docs", {"schema": schema, "upsert_rows": list(reversed(rows))})
-    monkeypatch.setattr(index.settings, "posting_budget", 5)
+    monkeypatch.setattr(index.settings, "posting_budget", budget)
 
     def unexpected_scan(source):
-        pytest.fail("common BM25 queries should stream postings without querying all payloads")
+        pytest.fail("common BM25 queries should avoid scanning all payloads")
 
     monkeypatch.setattr(IndexedSource, "all", unexpected_scan)
     queries = [

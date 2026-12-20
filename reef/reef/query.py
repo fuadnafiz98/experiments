@@ -17,7 +17,7 @@ from .filters import compile_filter
 from .highlight import highlight
 from .ranking import rank
 from .schema import is_vector_type, type_of
-from .source import ListSource
+from .source import IndexedSource, ListSource
 
 MAX_LIMIT = 10_000
 QUERY_FIELDS = {
@@ -469,6 +469,17 @@ def _query(rows, body, schema, metric):
     if "max_staleness_seconds" in consistency:
         _integer(consistency["max_staleness_seconds"], "consistency.max_staleness_seconds", 1, 3600)
     core = {name: value for name, value in body.items() if name not in COMMON_FIELDS}
+    # Only a standalone row count can skip decoding without affecting the
+    # shared row cache and accounting used by later parts of a multi-query.
+    if (
+        core.keys() == {"aggregate_by"}
+        and isinstance(source, IndexedSource)
+        and source.indexed
+        and source.codec.cipher is None
+    ):
+        spec = _aggregate_spec(core["aggregate_by"], schema)
+        if all(get is None for _, get, _, _ in spec.values()):
+            return {"aggregations": dict.fromkeys(spec, source.count_all())}
     if "queries" not in core:
         return _single(source, core, schema, metric, encoding)
     if set(core) - {"queries", "rerank_by", "limit", "top_k", "offset"}:

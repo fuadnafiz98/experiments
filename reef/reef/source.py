@@ -9,6 +9,14 @@ from .deadline import checked
 from .layout import Codec, read_layout
 
 
+def payload_totals(db, name):
+    """Count documents and stored bytes without transferring payloads into Python."""
+    return db.execute(
+        "SELECT count(*),coalesce(sum(length(body)),0) FROM docs JOIN payloads USING(pid) WHERE name=?",
+        (name,),
+    ).fetchone()
+
+
 class ListSource:
     """Every decoded row of a namespace snapshot."""
 
@@ -54,6 +62,11 @@ class IndexedSource:
         self.examined = self.size = self.vectors = 0
         self.fetched = {}
         self.scanned = None
+
+    def count_all(self):
+        """Account for the same rows and bytes as a full unencrypted scan."""
+        self.examined, self.size = payload_totals(self.db, self.name)
+        return self.examined
 
     def fetch(self, keys):
         """Documents by stored key, with point lookups."""

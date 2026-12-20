@@ -31,7 +31,7 @@ from .maintenance import RUNNING, Startup, reclaim, reclaim_pages, storage_stats
 from .models import ModelRateLimited, ModelUnavailable
 from .models import search as run_search
 from .schema import public_schema
-from .source import IndexedSource, ListSource
+from .source import IndexedSource, ListSource, payload_totals
 from .store import Backpressure, Missing, Store, check_name, encode, is_full
 
 logger = logging.getLogger("reef")
@@ -124,10 +124,7 @@ def index_status(db, info, size):
 
 
 def metadata(db, info, v1=False, cache=None):
-    count, size = db.execute(
-        "SELECT count(*),coalesce(sum(length(body)),0) FROM docs JOIN payloads USING(pid) WHERE name=?",
-        (info["name"],),
-    ).fetchone()
+    count, size = payload_totals(db, info["name"])
     result = {
         "schema": public_schema(info["schema"], info["metric"], metadata=True),
         "created_at": info["created"],

@@ -1,6 +1,7 @@
 """Vector, full-text, and attribute scoring for the public query API."""
 
 import base64
+import heapq
 import math
 import re
 from collections import Counter
@@ -76,7 +77,15 @@ class BM25Corpus:
     fields: dict[str, BM25Field]
 
 
-def _bm25(rows, corpus, field, query, schema, options=None):
+def bm25_page(ids, corpus, expr, schema, needed):
+    """Select the top unfiltered posting IDs with the same tie order as rank()."""
+    field, _, query, *options = expr
+    scores = _bm25(ids, corpus, field, query, schema, *options, ids_only=True)
+    hits = ((-_number(score), key) for key, score in zip(ids, scores, strict=True) if score != 0)
+    return [str(key) for _, key in heapq.nsmallest(needed, hits)]
+
+
+def _bm25(rows, corpus, field, query, schema, options=None, *, ids_only=False):
     config, query_terms, prefix, k1, b, k3 = _bm25_query(field, query, schema, options)
     indexed = isinstance(corpus, BM25Corpus)
     if indexed:
@@ -98,16 +107,16 @@ def _bm25(rows, corpus, field, query, schema, options=None):
     }
     scores = []
     for row in checked(rows):
-        key = row["id"]
+        key = row if ids_only else row["id"]
         words = documents.get(key)
         if words is None:
             words = Counter() if indexed else Counter(tokenize(row.get(field), config))
         length = stats.lengths.get(key, 0) if indexed else words.total()
         normalizer = k1 * (1 - b + b * length / mean_length)
         exact_score = sum(
-            weight * words[term] * (k1 + 1) / (words[term] + normalizer)
+            weight * frequency * (k1 + 1) / (frequency + normalizer)
             for term, weight in term_weight.items()
-            if words[term]
+            if (frequency := words.get(term))
         )
         prefix_score = (
             1.0 if prefix is not None and any(term.startswith(prefix) for term in words) else 0.0

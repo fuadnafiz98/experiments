@@ -8,7 +8,7 @@ from operator import itemgetter
 from .attributes import candidate_cap, fields_to_backfill, filter_keys, scalar_equality_keys
 from .deadline import checked
 from .filters import candidate_safe
-from .ranking import BM25Corpus, BM25Field, _bm25_query, rank
+from .ranking import BM25Corpus, BM25Field, _bm25_query, bm25_page, rank
 from .schema import type_of
 from .text import tokenize
 
@@ -206,7 +206,7 @@ def _load(source, terms, schema, budget, filtered):
             field_stats.frequencies[term] = frequency
             for key, tf, length in checked(rows):
                 key = int(key) if numeric else key
-                field_stats.documents.setdefault(key, Counter())[term] = tf
+                field_stats.documents.setdefault(key, {})[term] = tf
                 field_stats.lengths[key] = length
                 ids.add(key)
     return ids, BM25Corpus(source.count, stats)
@@ -337,5 +337,7 @@ def _select_keys(source, part, schema, metric, budget, attribute_cap):
         return _stream(source, expr, stream_terms, schema, metric, needed)
     if filtered is not None:
         return sorted(map(str, ids)), corpus
+    if stream_terms is not None:
+        return bm25_page(ids, corpus, expr, schema, needed), corpus
     ranked = rank([{"id": key} for key in ids], expr, schema, metric, corpus=corpus)
     return [str(row["id"]) for row, _ in ranked[:needed]], corpus
