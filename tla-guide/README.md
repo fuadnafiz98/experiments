@@ -1,0 +1,28 @@
+# TLA+ verification guide
+
+An explainer of TLA+ formal verification. A live state graph of a bank withdrawal race opens the page, followed by
+easy, medium and hard examples (backend, frontend, job queue) and a self-improving agent promotion loop. Each example
+shows the real TLC counterexample trace, and the agent loop has a TLAPS proof.
+
+Built on the [Sodium design system](https://design.how/systems/sodium), retuned to cyan with DM Mono, and Nucleo Sharp
+icons from the free `nucleo-sharp-essential` set.
+
+## Run the page
+
+```bash
+npm install
+npm run dev
+npx eslint -c sodium.eslint.config.mjs .   # Sodium's lint
+```
+
+## Check the specs
+
+The specs in `specs/` are the files the page quotes. Each `.cfg` sets the constants and the properties to check.
+
+```bash
+curl -LO https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+cd specs
+java -cp ../tla2tools.jar tlc2.TLC -workers auto -config SelfImproveBugCAS.cfg SelfImprove.tla
+```
+
+The proof needs TLAPS 1.6 (`tlapm --threads 4 SelfImproveProof.tla`).
