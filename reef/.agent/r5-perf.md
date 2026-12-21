@@ -294,3 +294,68 @@ mixed    p(50)  median diff  -1.57 ms (-17.6%), perm p=0.000; base IQR-ish sprea
 mixed    p(95)  median diff -25.43 ms (-69.9%), perm p=0.000; base IQR-ish spread (max-min) 6.45, cand 4.10; adjacent-invocation diffs cand>base in 0/8, median -25.67
 mixed    p(99)  median diff -38.71 ms (-68.7%), perm p=0.000; base IQR-ish spread (max-min) 46.11, cand 19.03; adjacent-invocation diffs cand>base in 0/8, median -44.96
 ```
+
+## Item 4: interpretation
+
+Summary table (14 clean BASE runs / 20 CANDIDATE runs; ms; min / median / max):
+
+| Workload | stat | BASE min/med/max | CAND min/med/max | median change |
+|---|---|---|---|---|
+| count | p50 | 30.50 / 31.71 / 33.62 | 4.97 / 5.72 / 6.56 | -81.9% |
+| count | p95 | 36.73 / 42.46 / 59.78 | 6.79 / 8.67 / 10.95 | -79.6% |
+| count | p99 | 49.36 / 78.57 / 143.66 | 9.47 / 13.57 / 33.00 | -82.7% |
+| ann | p50 | 6.67 / 7.58 / 8.30 | 7.13 / 8.27 / 9.60 | +9.2% |
+| ann | p95 | 9.40 / 13.90 / 30.11 | 8.74 / 11.76 / 14.68 | -15.4% |
+| ann | p99 | 28.59 / 41.39 / 79.90 | 10.24 / 16.08 / 48.52 | -61.2% |
+| bm25 | p50 | 8.80 / 9.56 / 10.51 | 7.36 / 8.32 / 9.44 | -13.0% |
+| bm25 | p95 | 12.91 / 22.86 / 39.92 | 9.58 / 12.96 / 16.39 | -43.3% |
+| bm25 | p99 | 34.33 / 48.53 / 66.08 | 14.72 / 37.06 / 55.48 | -23.6% |
+| metadata | p50 | 4.09 / 4.79 / 5.36 | 4.16 / 4.97 / 5.60 | +3.7% |
+| metadata | p95 | 6.06 / 7.17 / 9.13 | 5.24 / 7.64 / 8.65 | +6.5% |
+| metadata | p99 | 7.30 / 10.13 / 14.42 | 7.21 / 8.90 / 15.13 | -12.1% |
+| mixed | p50 | 8.31 / 8.91 / 9.71 | 6.58 / 7.34 / 8.26 | -17.6% |
+| mixed | p95 | 33.15 / 36.40 / 39.60 | 8.67 / 10.97 / 12.77 | -69.9% |
+| mixed | p99 | 39.53 / 56.32 / 85.64 | 10.44 / 17.60 / 29.47 | -68.7% |
+
+All clean runs: errors 0, dropped 0; samples per run 162-163 per op and 648-649 mixed (k6 count).
+Absolute numbers on this VM are ~10-50% higher than PERF.md's for BASE (e.g. BASE count p50 31.7 vs 30.2-30.8; BM25 p99 48.5 vs 34.6).
+
+Claims:
+- count p99 ~-67% (PERF.md slower-run method): REPRODUCES and is larger here. Slower-run p99 change over the 60 BASE-invocation x CAND-invocation pairings: median -82.5% (range -90.7% .. -35.1%); never worse.
+- BM25 p99 ~-31%: DIRECTION REPRODUCES, MAGNITUDE IS WEAKER AND NOT RELIABLE. Median of medians -23.6%; slower-run method median -17.3% (range -58.9% .. +41.8%); in 396 of 17290 all-pairs combinations the CI gate fails on bm25 (CANDIDATE both runs slower than slower BASE). CAND bm25 p99 spread (14.7-55.5) is wider than BASE's. p50 (-13%) and p95 (-43%) improvements are consistent (0/8 adjacent pairs worse).
+- mixed p99 ~-56%: REPRODUCES (median -68.7%; slower-run method median -69.0%, range -85.2% .. -27.5%).
+- PERF.md "even the slower final result beat the faster reference" for count/BM25/mixed: holds for count and mixed in my data (CAND max p99 33.00 < BASE min 49.36; CAND max mixed 29.47 < BASE min 39.53); does NOT hold for BM25 (CAND max 55.48 > BASE min 34.33).
+- ANN: p50 rose +0.70 ms (+9.2%), consistently (7/8 adjacent invocation pairs, permutation p=0.006 treating runs as independent). This is less than BASE's own p50 range (1.63 ms) but systematic, so it is a small repeatable p50 regression. Tails improved strongly (p99 -61%, 0/8 adjacent pairs worse), unlike PERF.md which saw no reliable tail change; plausibly because BASE ANN tails are dominated by queueing behind slow counts. CI gate failed on ann in 28/17290 combinations.
+- metadata: p50 +0.18 ms (+3.7%), p95 +6.5%, p99 -12%; none distinguishable from run-to-run spread (perm p 0.20-0.34, adjacent pairs 6/8, 4/8, 3/8). No repeatable regression. BUT metadata is the op that trips the CI gate most (1430/17290 all-pairs; 9/60 within-invocation), because its p99 is small (7-15 ms) and the gate has no tolerance.
+
+Two-run CI gate flip rate (rule: fail op if min(cand two p99) > max(ref two p99)):
+- Within-invocation pairs (exactly what CI does: run-0/run-1 of one invocation), 6 complete BASE invocations x 10 CAND invocations = 60: 10 fail (9 metadata, 1 bm25), 50 pass -> 16.7% false-fail rate on a change that is clearly an improvement overall.
+- All pairs of clean runs (C(14,2)=91 BASE pairs x C(20,2)=190 CAND pairs = 17290): 1606 fail (9.3%); per op count 0, ann 28, bm25 396, metadata 1430, mixed 0.
+- A/A (same revision on both sides, disjoint runs): BASE vs BASE 1944/6006 (32%) fail, CAND vs CAND 14210/29070 (49%) fail. Analytically, for exchangeable runs the gate fails each op with probability exactly 1/6 (the two largest of four values both fall on the candidate side), so with five ops an unchanged revision fails roughly a third to a half of the time. The gate is a weak/noisy regression detector at this sample size.
+- In addition, any BASE run that collapses (4/18 here) fails the job outright (run.py raises; compare.py ValueError).
+- CI as specified (first invocation of each, base-1 vs cand-1): `python -m benchmarks.read_perf.compare out/base-1 out/cand-1` -> exit 0, all ops pass.
+
+## Item 5: scale check, 50,000 docs, one text field
+Script: /tmp/claude-0/s/917863154995/scratchpad/r5-perf/scale.py (run from each checkout's reef/ with PYTHONPATH=<that reef/>). Seeds namespace "big" via reef.store.Store.submit in 10 batches of 5,000: text = "common " + ("mid " for i%50<18) + 10 words drawn from w0..w999 (seed 5). Starts `uvicorn reef.api:create_app --factory --host 127.0.0.1 --port <p>`, 5 warm-up + 30 sequential timed requests per query over one keep-alive http.client connection; records client wall time and the response's server_total_ms. Order BASE, CAND, BASE, CAND (out/scale4-*.json, log out/scale4.log). Responses identical across revisions (count 50000, billable_logical_bytes_queried 3905620, exhaustive_search_count 50000; identical BM25 id lists).
+
+| query | BASE client p50/p95 (2 runs) | CAND client p50/p95 (2 runs) | BASE server_total_ms p50/p95 | CAND server_total_ms p50/p95 |
+|---|---|---|---|---|
+| Count (unfiltered) | 145.7/161.7, 145.6/164.5 | 11.9/17.4, 12.1/18.6 | 138.5/152.1, 138.5/155.0 | 9/13.6, 10/16.1 |
+| BM25 "w17 w523" top_k 10 (~1,000 postings) | 7.5/10.4, 6.7/10.5 | 5.2/5.4, 5.0/6.3 | 5/8, 5/7 | 4/4, 4/4 |
+| extra: BM25 "mid" (18,000 postings, inside 20k budget) | 92.4/113.8, 92.4/107.7 | 43.3/81.1, 40.1/73.2 | 89.5/109.2, 89.5/105.6 | 39.5/78.7, 37/70.6 |
+| extra: BM25 "common w17" (~50,500 postings, over budget) | 214.4/239.8, 207.4/234.3 | 214.5/237.0, 216.0/244.3 | 211.5/237.0, 205/231 | 211/234, 213.5/240.1 |
+
+Earlier scale3 run without the "mid" term (out/scale3.log) agrees: Count 152/140 -> 11.0/10.1 ms p50; simple BM25 ~6 -> ~5-6 ms; common ~190-212 both.
+Reading: the count gain grows with size (~12x at 50k vs ~5.5x at 1.4k p50). Simple selective BM25 was already cheap; small gain. Heavy in-budget BM25 ~2.2x faster at p50 but CAND p95 is ~2x its p50 (bimodal). Over-budget BM25 (a term in every doc) takes the unchanged streaming path: ~210 ms in both, no gain - at real sizes, common-term queries fall outside the optimised path.
+
+Measurement artefact found on the way (not a Reef defect introduced by this change, and not client-visible in the shipped Dockerfile which uses --port): when uvicorn is started with `--fd <socket>` (as run.py does), keep-alive Python clients (httpx and http.client) saw a constant ~+44 ms per request (e.g. 2 ms server time, 46-48 ms client time); the same server started with --port gave 2.7-3.3 ms. Repro: /tmp/claude-0/s/917863154995/scratchpad/r5-perf/fdtest.py <db> fd|port (output: "fd httpx keepalive ms [8.0, 46.0, 47.9, ...]" vs "port ... [7.7, 3.3, 5.3, 3.2, ...]"). Consistent with Nagle/delayed-ACK (TCP_NODELAY apparently not applied to connections accepted on an --fd socket); cause not verified. k6 (Go) numbers in the main benchmark were not affected (p50 3-8 ms). My first two scale attempts (out/scale.log, out/scale2.log) used --fd and are superseded; their server_total_ms values agree with the final run.
+
+## Defects / issues found (none are correctness defects in CANDIDATE)
+1. BASE (reference) collapses intermittently at the benchmark's 24 arrivals/s: 4 of 18 BASE runs (4/10 invocations) had p99 ~2 s, 52-146 HTTP 429 and 74-239 dropped arrivals; CANDIDATE 0/20. Client-visible on BASE as 429s/2 s latencies under this load. Root cause not established (not the checkpoint loop for 2 of 4). Impact on the PR job: reference run fails -> job fails regardless of candidate. Repro: /tmp/claude-0/s/917863154995/scratchpad/r5-perf/series.sh (needs several invocations; logs out/base-{2,4,9,10}.log).
+2. CI two-run gate is noisy: 10/60 CI-like comparisons of this (strongly improving) change would fail, mostly on metadata p99 (no tolerance on a 7-15 ms tail); A/A false-fail ~1/6 per op by construction. Not client-visible.
+3. PERF.md BM25 claim (-31%, "slower final beat faster reference") only partially reproduces: median p99 -24%, slower-run method median -17% with pairings from -59% to +42%; CAND worst p99 55.5 > BASE best 34.3.
+4. ANN p50 small repeatable rise (+0.7 ms / +9%); metadata no repeatable change. ANN tails improve.
+5. Harness: run.py --fd startup makes Python keep-alive clients see +44 ms (affects only ad-hoc Python probing of the benchmark server). run.py also emits a DeprecationWarning ('?1' named-parameter binding with a sequence; an error from Python 3.14) at run.py:54.
+6. run.py --runs is limited to {1,2}; more runs need separate invocations (separate servers), which I used.
+
+Not done: no --trace run (not required); I did not investigate the BASE collapse root cause beyond timing correlation.
