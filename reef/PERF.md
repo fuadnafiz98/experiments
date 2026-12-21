@@ -1,95 +1,127 @@
 # Reef read latency
 
-Reference commit `80231e2` on `reef-self-hosted`. The experiment uses one local production-mode Uvicorn process. The workload is synthetic. No production trace, absolute p99 target or architectural changes were supplied.
+Base: commit `80231e2` on `reef-self-hosted`. Candidate: the `reef-read-performance` change (`c3fd98b`) with the
+fixes from its independent review ([`docs/INDEPENDENT-REVIEW-5.md`](docs/INDEPENDENT-REVIEW-5.md)). One local
+Uvicorn process serves a synthetic, read-only workload. Every number below comes from a file in
+[`benchmarks/read_perf/results/`](benchmarks/read_perf/results/), whose README gives the commands, host and
+software. No production trace, throughput target or production latency claim is involved.
 
-## Results
+Measured stack: 4 vCPU Intel Xeon @ 2.30GHz VM, 16 GB RAM, Python 3.12.3, NumPy 2.3.5, SQLite 3.45.1,
+FastAPI 0.141.1, Uvicorn 0.52.1, k6 v1.3.0.
 
-The slowest mixed p99 fell from **55.00 to 24.36 ms** at 24 arrivals/s. Comparing the slower run on each revision, count improved 67%, BM25 improved 31% and the mix improved 56%. Each improvement exceeded both 5% and the baseline run gap. Even the slower final result beat the faster reference for these three workloads. Neither ANN nor metadata showed a reliable tail improvement. Their first-run p99 rose within their baseline spreads, and both medians rose slightly. No throughput or production latency claim follows from these runs.
+## What changed
 
-All times are in milliseconds. Each cell shows run 1 / run 2. Each run had zero mismatched responses across all four operations and zero dropped arrivals.
+* A standalone unfiltered row Count on an indexed, unencrypted, unpinned namespace runs one SQLite statement that
+  counts the rows and sums their stored sizes, instead of fetching and decoding every document. Rows examined and
+  billed bytes are unchanged. Filtered, field-specific, mixed-aggregate, multi-query, encrypted and pinned counts
+  keep the original path.
+* Simple unfiltered BM25 within the posting budget (20,000 postings by default) scores IDs directly and keeps only
+  the requested page in a heap, ordered by descending score and ascending typed ID. Composite or filtered rankings
+  and searches over the budget keep the previous paths.
+* The Count statement cannot be interrupted, so the query deadline is checked before it starts and after it returns
+  (an expired deadline still returns HTTP 503).
 
-| Read | Base p50 | Final p50 | Base p95 | Final p95 | Base p99 | Final p99 | Base p99 gap |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Count | 30.15 / 30.77 | 3.75 / 3.97 | 43.58 / 49.84 | 5.16 / 6.40 | 69.34 / 75.61 | 19.85 / 25.15 | 6.27 |
-| ANN | 4.89 / 4.95 | 5.42 / 5.61 | 9.33 / 14.59 | 9.34 / 9.83 | 26.67 / 41.08 | 36.68 / 23.96 | 14.41 |
-| BM25 | 7.92 / 8.32 | 6.26 / 6.68 | 24.85 / 16.47 | 9.77 / 11.68 | 34.63 / 34.54 | 23.82 / 22.24 | 0.09 |
-| Metadata | 3.08 / 3.23 | 3.29 / 3.24 | 4.21 / 5.02 | 4.65 / 4.23 | 4.99 / 8.16 | 7.53 / 5.64 | 3.17 |
-| Mixed | 7.08 / 7.46 | 4.90 / 5.03 | 33.13 / 34.70 | 8.74 / 9.46 | 55.00 / 54.38 | 24.36 / 21.09 | 0.62 |
+## k6 read benchmark
 
-### What changed
+Six valid runs per revision, alternating revisions over three rounds; no run had errors or dropped arrivals, and
+both revisions matched all 207 locked responses. Each cell is the median of the six runs' percentiles, with the
+lowest and highest run in brackets, in milliseconds. About 162 requests per operation per run, so a run's p99 is
+its second or third slowest request.
 
-* Standalone unfiltered row counts on indexed, unencrypted namespaces now use the same SQLite count and byte sum as metadata. This still visits the matching storage records. It avoids transferring and decoding each JSON document. The prediction of 5–10 ms was optimistic for p99, though both p95s landed in that range. Filtered, field-specific, encrypted and multi-query counts retain their original paths.
-* For simple unfiltered BM25 within the posting budget, Reef scores IDs directly and keeps the best offset plus limit entries with a heap. The ordering uses descending score and ascending typed ID. The in-memory postings use dictionaries with a single frequency lookup per term. The final combination landed inside the 15–25 ms prediction. The gain cannot be attributed to dictionaries alone. Composite rankings retain the general sorter and over-budget searches retain the streaming path.
+Source: [`results/r6-80231e2-vs-review/`](benchmarks/read_perf/results/r6-80231e2-vs-review/) (`base/run-*.json`,
+`candidate/run-*.json`).
 
-## Decisions before optimization
+| Read | Base p50 | Candidate p50 | Base p95 | Candidate p95 | Base p99 | Candidate p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Count | 30.60 (28.60–33.92) | 5.75 (4.88–6.18) | 41.56 (34.71–49.36) | 8.68 (7.14–8.92) | 70.53 (38.39–86.49) | 9.93 (7.75–11.40) |
+| ANN | 6.87 (5.93–8.08) | 7.86 (7.14–8.58) | 11.95 (8.68–17.07) | 11.07 (10.33–11.78) | 35.18 (26.21–51.93) | 12.88 (12.07–14.22) |
+| BM25 | 9.13 (8.09–10.53) | 8.11 (7.27–8.59) | 30.36 (11.08–37.91) | 11.53 (10.29–12.25) | 38.45 (28.48–51.87) | 29.82 (27.23–40.82) |
+| Metadata | 4.20 (3.54–5.11) | 4.60 (3.90–4.99) | 6.49 (5.22–8.55) | 6.58 (6.08–7.99) | 7.76 (6.34–14.17) | 8.18 (7.17–10.55) |
+| Mixed | 8.23 (7.51–9.61) | 7.01 (6.17–7.56) | 34.19 (30.87–39.18) | 10.33 (9.17–11.22) | 53.07 (35.02–65.30) | 13.04 (11.68–13.87) |
 
-Counts had the slowest p99 in both baseline runs (69.34 and 75.61 ms). The median exceeded 30 ms. Fetching and parsing every document to return a row count is the first suspect. If the trace confirms it, predict 5–10 ms p99 by counting and measuring BLOB sizes in SQLite on the same snapshot. Preserve the number of examined documents and billed bytes. Limit the change to single unfiltered row counts.
+Reading:
 
-The following estimates are alternatives for the original count workload. They are hypotheses, overlap and require approval. Measurements below use none of them.
+* Count improved at every percentile and the run ranges do not overlap. The mix's p95 and p99 follow, because
+  the other reads no longer queue behind 30–80 ms counts.
+* BM25 improved consistently at p50 and p95. Its p99 gain is modest and noisy: −22% on the medians, with
+  overlapping run ranges.
+* ANN code is unchanged. Its p99 fell (ranges do not overlap), which fits less queueing behind counts. Its p50
+  rose by about 1 ms (+14%); the review also saw a rise, but a later sequential five-run repeat shows +2.1%
+  ([`r6-reproduction/reproduction.log`](benchmarks/read_perf/results/r6-reproduction/reproduction.log)), so the
+  size and cause of the rise are not established.
+* Metadata shows no reliable change: p50 +9.5% and p99 +5.5% on the medians here, inside each other's run ranges,
+  and −7.1% and −10.2% in the repeat.
 
-| Priority | Structural option | Estimated count p99 | Constraint |
-| --- | --- | --- | --- |
-| 1 | Maintain exact logical byte totals alongside row counts in each write transaction | 3–7 ms | Requires schema migration, backfill and checks on clone, rollback and delete |
-| 2 | Shared response cache or edge cache | 2–6 ms on hits | Requires authenticated keys, invalidation and a staleness policy. Misses still pay the full cost |
-| 3 | Spare capacity or runtime upgrade | 45–70 ms | Benchmark Python and native dependencies together. A second process cannot serve the same Reef file |
-| 4 | Read replicas or background rollups | 40–75 ms for a cold read | Requires snapshot consistency or a freshness contract. Replication exceeds the single-host goal |
-| 5 | Regional placement, HTTP/2 or HTTP/3 and resumed TLS 1.3 | 69–76 ms locally | Loopback already excludes WAN and TLS setup. Remote savings depend on RTT |
-| 6 | Load shedding or hedged requests | 69–76 ms at the measured rate | Rejections would change the contract. These queries have no remote dependency to hedge |
+## Count and BM25 at 50,000 documents
 
-## Trace and second prediction
+One namespace of 50,000 documents with one full-text field, 30 sequential timed requests per query on one
+keep-alive connection, two runs per revision. Client wall time p50 / p95 in milliseconds, run 1 and run 2.
 
-An instrumented repeat wrapped the planner, document scan and metadata calls inside the server. For each workload the table uses the observed request nearest its ASGI p99. The remaining time includes middleware, connection acquisition, admission, scheduling and response serialization. The network is outside the ASGI timer. These timings explain where time elapsed, including time waiting for the GIL.
+Source: [`results/r6-scale-50000/`](benchmarks/read_perf/results/r6-scale-50000/) (`base-*.json`,
+`candidate-*.json`).
 
-| Read | Total ms | Dominant phase ms | Other search ms | Remaining ms |
-| --- | ---: | ---: | ---: | ---: |
-| Count | 67.48 | 59.83 scanning and decoding | 0.08 | 7.57 |
-| ANN | 19.54 | 14.22 loading and scoring vector candidates | 0.25 | 5.07 |
-| BM25 | 34.18 | 30.84 collecting and ranking postings | 0.26 | 3.08 |
-| Metadata | 4.28 | 2.15 metadata and payload totals | — | 2.13 |
+| Query | Base | Candidate |
+| --- | --- | --- |
+| Unfiltered Count | 147.34 / 163.54, 139.80 / 164.78 | 9.41 / 11.29, 11.83 / 17.22 |
+| BM25, two rare terms | 7.03 / 8.70, 7.15 / 9.77 | 4.36 / 5.96, 5.62 / 10.28 |
+| BM25, one term in 18,000 documents (inside the budget) | 97.29 / 116.28, 88.78 / 109.47 | 38.43 / 65.02, 38.86 / 68.00 |
+| BM25, a term in every document (over the budget) | 201.57 / 250.44, 221.37 / 240.59 | 181.99 / 209.46, 191.31 / 205.73 |
 
-The first count-only trial left BM25 as the slowest read. Predict a BM25 p99 of 15–25 ms by replacing thousands of temporary Counter objects per query with small dictionaries for precomputed frequencies. Preserve term order and Python's sum implementation for identical floating-point scores.
+The Count gain grows with size. A query over the posting budget takes the unchanged streaming path; its
+difference here is within the base's own run-to-run spread.
 
-### Trials
+## CI gate
 
-The count-only trial put BM25 p99 at 43.19 and 39.24 ms. Using dictionaries for term frequencies alone yielded 41.42 and 31.96 ms, too variable to accept. The next trial also streams SQLite postings after a bounded frequency check to avoid materializing a list of SQLite Row objects. Predict BM25 p99 below 25 ms.
+The `read-performance` job runs the candidate's harness against the pull request's base and the candidate,
+`READ_RUNS=5` valid runs each on one server per revision. `run.py` lists a run with dropped arrivals or errors as
+invalid, measures once more, and exits 3 if it still has fewer valid runs than requested. The base runs with
+`--lock report`, so a pull request that intentionally changes a locked response lists the differences instead of
+failing; the candidate's lock is strict. If the base stays invalid or cannot run the harness, the job warns and
+runs only the candidate checks.
 
-The separate SQL frequency pass missed the target at 39.54 and 41.61 ms. Removed that pass. Next prediction is 15–25 ms p99 for bounded ranking batches that retain the global term statistics and merge the top page by score and typed ID. The goal is to reduce the number of short-lived row and score objects alive at once.
+`compare.py` takes, per operation and per p50, p95 and p99, the median over valid runs of each run's percentile.
+A check fails only when the candidate exceeds the base by both a relative margin and an absolute floor: p50 30% and
+1 ms, p95 60% and 2 ms, p99 200% and 5 ms. The p99 check therefore catches only a tail that roughly triples. The
+margins, and their simulated false-failure and detection rates, are documented in `compare.py` and reproducible with
+`benchmarks/read_perf/gate_sim.py`.
 
-Ranking batches gave 39.65 and 22.17 ms. Discarded both the dictionary and batching changes. Next trial uses positional tuples on the vector and posting cursors to avoid allocating a SQLite Row wrapper per match. Predict 25–30 ms p99 on BM25 and ANN.
-
-Tuple cursors reached 7.23 and 6.85 ms on ANN but regressed BM25 to 47.06 and 50.90 ms and metadata to 12.33 and 13.43 ms. Reverted. Predict 15–25 ms BM25 p99 by keeping just the requested page in a heap and scoring posting IDs directly, avoiding temporary row dictionaries and a complete sort.
+On the runs above: base against candidate passes (exit 0;
+[`compare-base-vs-candidate.txt`](benchmarks/read_perf/results/r6-80231e2-vs-review/compare-base-vs-candidate.txt)).
+Each revision against itself, runs 0, 2, 4 against 1, 3, 5, also passes (exit 0;
+[`compare-base-even-vs-odd.txt`](benchmarks/read_perf/results/r6-80231e2-vs-review/compare-base-even-vs-odd.txt),
+[`compare-candidate-even-vs-odd.txt`](benchmarks/read_perf/results/r6-80231e2-vs-review/compare-candidate-even-vs-odd.txt)).
 
 ## Reproduction
 
-Run from `reef/` with Python 3.12, requirements-dev.txt and k6 v1.3.0 on PATH. The PR job uses the candidate's harness for both revisions. If the base lacks Reef it runs the candidate checks only. The lock includes exact floating-point output, so investigate CPU and dependency differences before diagnosing a mismatch. For local comparison, replace `80231e2` with the desired reference.
+Run from `reef/` with Python 3.12, `requirements-dev.txt` and k6 v1.3.0 on `PATH`. The lock includes exact
+floating-point output, so investigate CPU and dependency differences before diagnosing a mismatch. Replace
+`80231e2` with the desired reference.
 
 ```bash
 export OPENBLAS_NUM_THREADS=1 GOMAXPROCS=2
 work=$(mktemp -d)
-mkdir "$work/base" "$work/base/benchmarks"
+mkdir -p "$work/base/benchmarks"
 git archive 80231e2 reef | tar -xf - -C "$work/base"
 cp -R benchmarks/read_perf "$work/base/benchmarks/"
-(cd "$work/base" && python -m benchmarks.read_perf.run --runs 2 --out "$work/reference")
-python -m benchmarks.read_perf.run --runs 2 --out "$work/proposed"
+(cd "$work/base" && python -m benchmarks.read_perf.run --lock report --runs 5 --out "$work/reference")
+python -m benchmarks.read_perf.run --runs 5 --out "$work/proposed"
 python -m benchmarks.read_perf.compare "$work/reference" "$work/proposed"
 python -m benchmarks.read_perf.run --trace --out "$work/trace"
 ```
 
-The runner creates a private SQLite database and binds Uvicorn to an ephemeral loopback socket. It seeds 12 catalogs of 1,400 documents with 64-dimensional vectors, short titles and regions. Synthetic clocks are fixed at setup. Traffic contains only reads. Counts, cosine ANN and BM25 use POST /v2/namespaces/{name}/query. Metadata uses GET /v2/namespaces/{name}/metadata.
+`--trace` serves one run through `benchmarks/read_perf/trace.py` and writes `trace.jsonl` with each request's
+server time in the search, document scan, vector, postings and metadata phases. The output of this block is in
+[`results/r6-reproduction/`](benchmarks/read_perf/results/r6-reproduction/).
 
-The 192 locked cases cover each catalog and operation as admin, a read-only user, an anonymous client and an admin with bad input. Metadata uses a missing namespace for its negative case. Each case checks status, Content-Type, Retry-After and a SHA-256 digest of the response body. Only server_total_ms and query_execution_ms are zeroed. Billing, scores, order, cache state, timestamps, row counts and validation messages are included. The runner verifies the lock before load and k6 checks every response under load.
+The runner creates a private SQLite database and binds Uvicorn to an ephemeral loopback socket. It seeds 12 catalogs
+of 1,400 documents with 64-dimensional vectors, short titles and regions, plus one namespace with deleted and patched
+rows that only the contract cases read. Clocks are fixed at setup. Counts, cosine ANN and BM25 use
+`POST /v2/namespaces/{name}/query`; metadata uses `GET /v2/namespaces/{name}/metadata`. k6 sends 24 fixed arrivals
+per second for 36 seconds with 16 preallocated virtual users and keep-alive; every fourth cycle replays contract
+cases (including the reader, anonymous and bad-input requests), and percentiles use the other cycles.
 
-An initial 64 arrivals/s pilot saturated the 16 virtual users and dropped work. The reported runs use 24 fixed arrivals/s for 36 seconds, 16 preallocated VUs and HTTP keep-alive. Every fourth cycle replays contract cases, including expected errors. Percentiles use the other three cycles of valid requests, roughly 162 per operation per run. Error totals cover all requests. A mismatch or dropped arrival fails the run. The two-run gate fails when both candidate p99 values exceed the slower baseline p99 for any operation or the mix. The baseline spread is the absolute gap between those two p99 values. Small samples and runner scheduling can move these tails.
-
-## Reference material
-
-The local stack used CPython 3.12.14, SQLite 3.53.1, FastAPI 0.141.1, Uvicorn 0.52.1 and k6 1.3.0.
-
-* SQLite can obtain BLOB lengths without decoding the contents. [SQLite length](https://www.sqlite.org/lang_corefunc.html#length) and [query planning](https://www.sqlite.org/optoverview.html)
-* Python's SQLite cursor iteration and JSON decoder account for materialization on the scan path. [sqlite3](https://docs.python.org/3.12/library/sqlite3.html) and [json](https://docs.python.org/3.12/library/json.html)
-* Synchronous dependencies run in a thread pool. Uvicorn's independent concurrency limit can issue 503. [FastAPI](https://github.com/fastapi/fastapi/blob/0.141.1/docs/en/docs/async.md) and [Uvicorn](https://github.com/Kludex/uvicorn/blob/0.52.1/docs/settings.md)
-* Fixed arrivals expose queueing as latency increases. [k6 constant arrival rate](https://grafana.com/docs/k6/latest/using-k6/scenarios/executors/constant-arrival-rate/)
-
-## API design options requiring a separate contract
-
-Consider an opt-in compact response that omits billing and diagnostic fields, cursor-based pagination for deep result pages and streaming for large exports. Existing multi-query and projection options already cover batching and field selection. No API design changes were applied.
+The 207 locked cases cover each catalog and operation as admin, read-only user, anonymous client and admin with bad
+input, plus contract-only shapes (filtered and multi-query counts, BM25 pages and offsets, composite and filtered
+rankings, and the edited namespace). Each case checks status, Content-Type, Retry-After and a SHA-256 digest of the
+body with only `server_total_ms` and `query_execution_ms` zeroed. The runner checks all 207 before load; k6 checks
+every response it sends under load against the 192 per-catalog cases.

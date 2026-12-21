@@ -33,8 +33,12 @@ def payload(resp):
 
 
 def is_count(req):
-    return isinstance(req, dict) and set(req) - {"consistency", "vector_encoding"} == {"aggregate_by"} and isinstance(
-        req["aggregate_by"], dict) and all(isinstance(v, list) and len(v) == 1 for v in req["aggregate_by"].values())
+    return (
+        isinstance(req, dict)
+        and set(req) - {"consistency", "vector_encoding"} == {"aggregate_by"}
+        and isinstance(req["aggregate_by"], dict)
+        and all(isinstance(v, list) and len(v) == 1 for v in req["aggregate_by"].values())
+    )
 
 
 def acct(resp):
@@ -42,8 +46,12 @@ def acct(resp):
     if not isinstance(b, dict) or "billing" not in b:
         return None
     p = b["performance"]
-    return (b["billing"]["billable_logical_bytes_queried"], b["billing"]["billable_logical_bytes_returned"],
-            p["exhaustive_search_count"], p["approx_namespace_size"])
+    return (
+        b["billing"]["billable_logical_bytes_queried"],
+        b["billing"]["billable_logical_bytes_returned"],
+        p["exhaustive_search_count"],
+        p["approx_namespace_size"],
+    )
 
 
 base = json.load(open(sys.argv[1]))["results"]
@@ -56,7 +64,13 @@ for b, c in zip(base, cand):
     if "resp" in b:
         if mask(b["resp"]) != mask(c["resp"]):
             x += 1
-            print("X-WRITE/META", c["id"], json.dumps(mask(b["resp"]))[:400], "||", json.dumps(mask(c["resp"]))[:400])
+            print(
+                "X-WRITE/META",
+                c["id"],
+                json.dumps(mask(b["resp"]))[:400],
+                "||",
+                json.dumps(mask(c["resp"]))[:400],
+            )
         continue
     stats["queries"] += 1
     stats["count_fast"] += c["idx1_hits"].get("count_all", 0) > 0
@@ -72,10 +86,23 @@ for b, c in zip(base, cand):
         for v in [k for k in variants if k != "idx0"]:
             if payload(run[v]) != payload(run["idx0"]):
                 i += 1
-                print("I", label, v, "vs idx0", c["id"], json.dumps(c["req"], ensure_ascii=False)[:200], "hits", c[v + "_hits"])
+                print(
+                    "I",
+                    label,
+                    v,
+                    "vs idx0",
+                    c["id"],
+                    json.dumps(c["req"], ensure_ascii=False)[:200],
+                    "hits",
+                    c[v + "_hits"],
+                )
                 print("   idx:", json.dumps(payload(run[v]), ensure_ascii=False)[:600])
                 print("   ex :", json.dumps(payload(run["idx0"]), ensure_ascii=False)[:600])
-            elif is_count(c["req"]) and run[v]["status"] == 200 and (acct(run[v]) or ())[0::2] != (acct(run["idx0"]) or ())[0::2]:
+            elif (
+                is_count(c["req"])
+                and run[v]["status"] == 200
+                and (acct(run[v]) or ())[0::2] != (acct(run["idx0"]) or ())[0::2]
+            ):
                 i += 1
                 print("I-ACCT", label, v, c["id"], acct(run[v]), acct(run["idx0"]))
 print("SUMMARY cross-mismatch", x, "internal-mismatch", i, stats)

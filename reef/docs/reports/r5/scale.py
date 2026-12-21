@@ -38,7 +38,12 @@ def seed(path):
     rng = random.Random(5)
     for start in range(0, N, min(5000, N)):
         rows = [
-            {"id": i, "text": "common " + ("mid " if i % 50 < 18 else "") + " ".join(rng.choice(WORDS) for _ in range(10))}
+            {
+                "id": i,
+                "text": "common "
+                + ("mid " if i % 50 < 18 else "")
+                + " ".join(rng.choice(WORDS) for _ in range(10)),
+            }
             for i in range(start, min(start + 5000, N))
         ]
         body = {"upsert_rows": rows}
@@ -73,8 +78,18 @@ def main():
         port = sock.getsockname()[1]
         sock.listen()
     # --port instead of --fd: with --fd, keep-alive Python clients saw a constant ~44 ms extra per request
-    cmd = [sys.executable, "-m", "uvicorn", "reef.api:create_app", "--factory",
-           "--host", "127.0.0.1", "--port", str(port), "--no-access-log"]
+    cmd = [
+        sys.executable,
+        "-m",
+        "uvicorn",
+        "reef.api:create_app",
+        "--factory",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        str(port),
+        "--no-access-log",
+    ]
     log = (work / "server.log").open("w")
     proc = subprocess.Popen(cmd, env=env, stderr=log)
     out = {"label": label}
@@ -95,10 +110,13 @@ def main():
                 for _ in range(5):  # warm-up
                     r = c.post(url, json=q, headers=headers)
                     assert r.status_code == 200, r.text[:300]
-                norm = re.sub(r'("(?:server_total_ms|query_execution_ms)":)[0-9.eE+-]+', r"\g<1>0", r.text)
+                norm = re.sub(
+                    r'("(?:server_total_ms|query_execution_ms)":)[0-9.eE+-]+', r"\g<1>0", r.text
+                )
                 # timed loop: http.client sends headers+body in one send() (avoids the
                 # Nagle/delayed-ACK ~40 ms stall seen with httpx in the first attempt)
                 import http.client
+
                 hc = http.client.HTTPConnection("127.0.0.1", port)
                 payload = json.dumps(q).encode()
                 hdrs = {**headers, "Content-Type": "application/json"}
@@ -120,8 +138,9 @@ def main():
                     "max": round(max(lat), 2),
                     "n": len(lat),
                     "digest": hashlib.sha256(norm.encode()).hexdigest()[:16],
-                    "sample": json.loads(r.text) if name == "count" else
-                              [row.get("id") for row in json.loads(r.text).get("rows", [])],
+                    "sample": json.loads(r.text)
+                    if name == "count"
+                    else [row.get("id") for row in json.loads(r.text).get("rows", [])],
                 }
                 print(f"[{label}] {name}: {out[name]}", flush=True)
     finally:

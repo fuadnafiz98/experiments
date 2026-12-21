@@ -5,7 +5,7 @@ from functools import cached_property
 
 from . import ann, attributes, index, text_index
 from .config import index_settings
-from .deadline import checked
+from .deadline import check, checked
 from .layout import Codec, read_layout
 
 
@@ -64,8 +64,13 @@ class IndexedSource:
         self.scanned = None
 
     def count_all(self):
-        """Account for the same rows and bytes as a full unencrypted scan."""
+        """Account for the same rows and bytes as a full unencrypted scan.
+
+        One SQL statement, so the query deadline is checked before it starts and after it returns.
+        """
+        check()
         self.examined, self.size = payload_totals(self.db, self.name)
+        check()
         return self.examined
 
     def fetch(self, keys):

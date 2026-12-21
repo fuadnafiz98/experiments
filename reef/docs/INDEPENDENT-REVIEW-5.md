@@ -77,3 +77,22 @@ None blocks merging the code.
 - Add a two-namespace count test and an encrypted-namespace count test; add a BM25 page test with ties.
 - Note the Count deadline behaviour in the README, or check the deadline before running the statement.
 - Commit the benchmark outputs that `PERF.md` quotes, or mark its tables as illustrative.
+
+## Fixes made after the review
+
+The commit after this report addresses the findings on this branch. Reports: `.agent` notes were folded into
+[`reports/r6/`](reports/r6/).
+
+| Finding | Outcome |
+|---|---|
+| 1 CI gate | Replaced: five runs per revision, median of each run's p50, p95 and p99, failing only above a relative margin and an absolute floor. Simulated false-failure rate for identical code about 1% per job (22% if the base is as erratic as the old base runs were). It reliably catches an operation that is 1.5x slower across its percentiles (92-95%); a shift in p99 alone is caught only near 3x, because p99 of 162 samples varies up to 4.7x between identical runs. |
+| 2 Count and the deadline | Mostly not a defect: a statement that ends after the deadline already returned 503. Fixed the real gap (the statement still ran when the deadline had already passed) and documented that one SQL statement is not interrupted. |
+| 3 ANN median | Not reproduced in-process (median difference +0.05 ms over 12 alternating runs, identical call counts). The HTTP-level shift is not from ANN code; its cause is unproven. Nothing changed. |
+| 4 Test gaps | Closed: every mutation named in the review now fails a test. The encrypted-namespace guard is unreachable over HTTP, so its test calls the query function directly. |
+| 5 PERF.md | Rewritten from committed outputs in `benchmarks/read_perf/results/`. |
+| 6 CI job | Base failures fall back to candidate-only checks; base response differences are listed, not fatal; Python 3.14 deprecation fixed. |
+| 7 Base collapses | Not investigated further. Invalid runs are now reported, retried once, and never crash the comparison. |
+| 8 Invalid query scans first | Fixed for unfiltered queries with a bad limit (invalid requests that scanned: 83 of 113 before, 22 after; error bodies byte-identical on 226 responses). Other validation orderings were left alone to keep the same error winning. The 44 ms harness artefact was a missing TCP_NODELAY on the inherited socket; fixed in the harness. |
+
+Checks on the fixed tree: `scripts/verify.sh` exit 0 (1,007 tests, 12 subtests, Lean 7,203 / 2,187 / 1,248,
+121/121 fixtures, model, retry and TypeScript checks) and all 207 locked responses pass.

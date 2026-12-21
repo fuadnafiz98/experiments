@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 from reef.api import create_app
 from reef.query import query
 from reef.ranking import rank
+from reef.store import Store
 
 
 def test_query_sort_rejects_arrays_and_ninth_key():
@@ -125,3 +126,29 @@ def test_require_knn_filters_is_opt_in_for_public_queries(tmp_path, monkeypatch,
         assert client.post(base + "/query", json={"queries": [filtered, filtered]}).is_success
         assert client.post(legacy + "/query", json=spec | {"filters": {"id": [["Eq", 1]]}}).is_success
         assert client.post(legacy + "/_debug/recall", json=spec).is_success
+
+
+def test_invalid_limit_is_rejected_before_documents_are_read(client, monkeypatch):
+    url = "/v2/namespaces/docs"
+    rows = [{"id": i, "t": "coral", "v": [1.0, i, 0.0]} for i in range(50)]
+    schema = {"t": {"type": "string", "full_text_search": True}, "v": {"type": "[3]f32", "ann": True}}
+    body = {"schema": schema, "distance_metric": "cosine_distance", "upsert_rows": rows}
+    assert client.post(url, json=body).is_success
+    scans = []
+    scan = Store.scan
+
+    def counted(*args):
+        scans.append(args[2])
+        return scan(*args)
+
+    monkeypatch.setattr(Store, "scan", counted)
+    message = "limit must be an integer from 1 to 10000"
+    for rank_by in (["id", "asc"], ["t", "BM25", "coral"], ["v", "ANN", [1, 0, 0]]):
+        response = client.post(url + "/query", json={"rank_by": rank_by, "top_k": -1})
+        assert (response.status_code, response.json()["error"]) == (400, message)
+    response = client.post(url + "/query", json={"aggregate_by": {"n": ["Count"]}, "limit": 0})
+    assert (response.status_code, response.json()["error"]) == (400, message)
+    assert scans == []
+    # A filter is still validated first, so its error wins over the limit's.
+    response = client.post(url + "/query", json={"rank_by": ["id", "asc"], "top_k": -1, "filters": "x"})
+    assert (response.status_code, response.json()["error"]) == (400, "Invalid filter expression")

@@ -360,6 +360,10 @@ def _single(source, body, schema, metric, encoding):
         raise ValueError("rank_by must be an array")
     if ranked:
         _check_ranked_attributes(body["rank_by"], schema)
+    if body.get("filters") is None:
+        # Without filters nothing before the limit check depends on documents, so a bad
+        # limit is rejected before they are read; filter errors still win when filters exist.
+        _parse_limit(body, schema, required=ranked)
     rows, corpus = source.select(body, schema, metric)
     candidates = rows
     if body.get("filters") is not None:
