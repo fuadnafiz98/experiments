@@ -52,3 +52,25 @@ Result: `SUMMARY cross-mismatch 0 internal-mismatch 0 {'queries': 85, 'count_fas
 - compute_attributes Highlight, compute BM25 with a missing term, RRF with a no-match subquery, filtered BM25 with missing term: 200 and equal results (scan/filtered path, not bm25_page).
 - Posting budget boundary ("coral" 30 postings, "reef" 100): budget 29 -> _stream, 30/31/default -> bm25_page; two-term (130 postings) budget 2/99/100/129 -> _stream, 130/131/default -> bm25_page; with offset 25 too. All variants equal to REEF_INDEX=0 and BASE.
 - Negative BM25 scores: not constructible (IDF = log1p((N-df+0.5)/(df+0.5)) > 0 when df <= N; k1>0, 0<=b<=1 enforced). Zero scores are dropped by both rank() (score != 0) and bm25_page (score != 0): same rule.
+
+## Run 4: randomized differential (part C)
+Generator: driver.py randomized(); 6 namespaces (id kinds uint, string, uuid, inferred-int, inferred-string, uint), 200-3000 docs each with text drawn from 3-25 pooled strings (heavy duplicates -> ties), FTS config randomly default / stemming / remove_stopwords, uint-ish attribute w (inferred int); ~6% of steps are writes (deletes, patch_rows of text, upserts dropping w) interleaved with queries. Query mix: ~35% Count shapes (1-3 Count labels, +consistency eventual, +filters, +Sum, +Count of field, invalid ["Count",1,2]); ~65% BM25 (random or pooled text, 10% last_as_prefix, limits 1..2000, offsets 1..5000, Sum of two BM25, filtered, include_attributes).
+- Seed 20261221, 3200 queries: commands
+  cd /home/user/wt/perf/reef && python $S/driver.py /home/user/wt/perf/reef $S/rand-cand-20261221.json random 20261221 3200   (4m10s)
+  cd /home/user/experiments/reef && python $S/driver.py /home/user/experiments/reef $S/rand-base-20261221.json random 20261221 3200
+  python $S/compare.py $S/rand-base-20261221.json $S/rand-cand-20261221.json > $S/rand-compare-20261221.txt
+  Result: `SUMMARY cross-mismatch 0 internal-mismatch 0 {'queries': 3200, 'count_fast': 729, 'bm25_page': 1854}`. Statuses 3156x200, 44x400 (the invalid spec, identical). 0 failed writes. 2220 BM25 queries, 1633 non-empty, 719 bm25_page pages whose last two rows share a score (page cut through a tie).
+- Seed 7, 1500 queries (same commands, rand-*-7.json, rand-compare-7.txt): `SUMMARY cross-mismatch 0 internal-mismatch 0 {'queries': 1500, 'count_fast': 367, 'bm25_page': 835}`.
+Each query was also run with posting_budget=3 (stream path) and REEF_INDEX=0, all equal.
+
+## Other checks
+- `cd /home/user/wt/perf/reef && python -m pytest -q -p no:cacheprovider tests/test_count_read.py tests/test_index.py tests/test_ranking.py tests/test_query.py` -> 57 passed, 12 subtests passed (test_ranking.py/test_query.py contain no top-level test functions).
+- dict-vs-Counter audit (grep `.documents`, `words[`, `.total()`, `corpus` in CANDIDATE reef/): BM25Field.documents is read only in ranking._bm25 (words.get / iteration / stats.lengths.get) and written in text_index._load (dict) and _stream (Counter). `.total()` on a documents value only in the non-indexed branch (Counters built locally). highlight.py and compute_attributes never receive an indexed corpus (text_index.select returns None for compute_attributes -> scan corpus of rows). No KeyError path found; exercised via missing-term queries, compute BM25 missing term, Highlight, RRF, filtered missing term: all 200 and equal.
+- Admission/query_slot: unchanged by the commit (same body -> same weight); not separately exercised.
+- Not run: scripts/verify.sh, scripts.compat (owned by another agent), Lean/Blowfish SDK suite (not needed for this differential task), real HTTP server (TestClient only).
+- Git state of both checkouts verified unchanged (status clean, CANDIDATE HEAD c3fd98b).
+
+## Classification
+- Defects in CANDIDATE: none found.
+- Pre-existing BASE defects surfaced: none in the covered shapes.
+- Intended difference: with a small REEF_QUERY_TIMEOUT_SECONDS (0.02 s, 40000 docs) a plain Count now returns 200 where BASE and REEF_INDEX=0 return 503 timeout (client-visible, a consequence of the speedup; count_all's single SQL statement is not interruptible by the deadline, only checked when the deadline context exits).
