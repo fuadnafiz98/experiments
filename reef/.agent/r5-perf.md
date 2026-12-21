@@ -1,0 +1,24 @@
+# r5-perf: independent reproduction of PERF.md read-latency comparison
+
+BASE 80231e2 (exported via git archive to scratch), CANDIDATE c3fd98b (/home/user/wt/perf/reef). Both checkouts read-only.
+Scratch: /tmp/claude-0/s/917863154995/scratchpad/r5-perf
+
+## Item 6: environment (recorded first)
+- nproc 4; CPU "Intel(R) Xeon(R) Processor @ 2.30GHz" (firecracker VM); memory 16087 MiB, no swap.
+- Python 3.12.3 (venv /home/user/experiments/reef/.venv); numpy 2.3.5; sqlite3 library 3.45.1; FastAPI 0.141.1; Uvicorn 0.52.1; httpx 0.28.1.
+- PERF.md used CPython 3.12.14 and SQLite 3.53.1 -> this machine differs (3.12.3 / 3.45.1).
+- k6: /home/user/tools/k6/k6 present, `k6 version` = v1.3.0 (commit 5870e99ae8, go1.25.1). The given sha256 is for the release tarball; the tarball is not on disk, so I could not verify it against that hash (binary sha256 ff13de59...b3b2).
+- requirements-dev.txt identical in BASE and CANDIDATE; nothing installed.
+- Note: /home/user/tools/checkpoint.sh (git snapshot + push) runs periodically on this machine; it is a possible noise source I did not control.
+- Env for all runs: OPENBLAS_NUM_THREADS=1 GOMAXPROCS=2 (as in PERF.md Reproduction).
+
+## Harness notes (from reading benchmarks/read_perf)
+- run.py accepts only --runs 1 or 2 (argparse choices). One invocation = fresh seeded DB + fresh uvicorn + lock check of 192 cases + N k6 runs on the same server.
+- "errors" in summary = count of k6 iterations whose status/Content-Type/Retry-After/body digest differed from the lock (i.e. response mismatches); expected 4xx probes are not counted as errors. There is no separate HTTP-error counter, so error count == mismatch count.
+- compare.py fails an op only if min(candidate p99 of 2 runs) > max(reference p99 of 2 runs).
+
+## Items 1-3: k6 series (in progress)
+- Command: /tmp/claude-0/s/917863154995/scratchpad/r5-perf/series.sh -> for i in 1..5, for r in base cand: bench.sh r r-i, i.e. `cd <checkout reef/> && python -m benchmarks.read_perf.run --runs 2 --out <scratch>/out/<r>-<i>` with PATH including k6, OPENBLAS_NUM_THREADS=1, GOMAXPROCS=2. Order B C B C ... (each invocation = 2 k6 runs on one fresh server), so 10 runs per revision.
+- run.py restricts --runs to 1 or 2, so >2 runs need multiple invocations; I used --runs 2 so each invocation is exactly the CI unit.
+- base-1: lock "192 contract cases passed" on this machine despite Python 3.12.3/SQLite 3.45.1 (PERF.md used 3.12.14/3.53.1). 87 s per invocation. cand-1: 86 s, lock passed.
+- base-1 runs: count p99 78.39/111.73, mixed p99 55.16/85.64; cand-1: count p99 33.00/11.26, mixed 18.15/13.26 (full table below once complete).
