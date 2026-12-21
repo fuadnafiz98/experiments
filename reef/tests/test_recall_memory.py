@@ -2,12 +2,16 @@
 
 import copy
 import json
+import random
+import sqlite3
+import tracemalloc
+from contextlib import closing
 
 import numpy as np
 import pytest
 from conftest import write
 
-from reef import ann, deadline, recall
+from reef import ann, deadline, ivf, recall
 from reef.deadline import QueryTimeout, query_deadline
 from reef.models import search
 from reef.query import query as run_query
@@ -222,7 +226,7 @@ def test_exact_scan_stops_at_an_expired_deadline(tmp_path, monkeypatch, small):
         with store.transaction() as db:
             info = store.info(db, "ns")
             body = {"rank_by": ["v", mode, queries[0]], "top_k": 10}
-            with query_deadline(1e-9), pytest.raises(QueryTimeout):
+            with pytest.raises(QueryTimeout), query_deadline(1e-9):
                 ann.select(IndexedSource(store, db, info), body, info["schema"], info["metric"])
         assert scored == [], (mode, probes)
 
@@ -244,12 +248,75 @@ def test_filtered_walk_stops_between_fetch_batches(tmp_path, monkeypatch):
     body = {"rank_by": ["v", "kNN", queries[0]], "top_k": 100, "filters": ["cat", "Eq", 3]}
     with store.transaction() as db:
         info = store.info(db, "ns")
-        with query_deadline(60), pytest.raises(QueryTimeout):
+        with pytest.raises(QueryTimeout), query_deadline(60):
             ann.select(IndexedSource(store, db, info), body, info["schema"], info["metric"])
     assert len(fetches) == 1
 
 
 # Item 5: /_debug/recall on an indexed namespace reads the sidecar, not every document.
+
+
+def populate_sample_sidecar(db, rows):
+    db.executescript(ivf.DDL)
+    db.executemany(
+        "INSERT INTO vectors VALUES ('ns', 'vector', ?, ?)",
+        ((str(row), np.array([row], dtype="<f4").tobytes()) for row in rows),
+    )
+    db.executemany("INSERT INTO ivf VALUES ('ns', 'vector', 0, 0, ?)", ((str(row),) for row in rows))
+    db.execute("INSERT INTO ivf_state VALUES ('ns', 'vector', ?)", (len(rows),))
+
+
+def test_indexed_recall_sampling_preserves_seeded_order_and_duplicates(monkeypatch):
+    num, seed = 12, 123
+    rng = random.Random(seed)
+    monkeypatch.setattr(recall.random, "choices", rng.choices)
+    with closing(sqlite3.connect(":memory:")) as db:
+        populate_sample_sidecar(db, [2, 20, 1, 10])
+        db.execute("UPDATE ivf SET gen=1, cluster=3 WHERE key='10'")
+        db.execute("INSERT INTO ivf VALUES ('other', 'vector', 0, 0, '3')")
+        db.execute("INSERT INTO ivf VALUES ('ns', 'other', 0, 0, '4')")
+        old_order = [
+            int(key)
+            for (key,) in db.execute(
+                "SELECT key FROM ivf INDEXED BY ivf_keys WHERE name='ns' AND col='vector'"
+            )
+        ]
+        expected = [[float(row)] for row in random.Random(seed).choices(old_order, k=num)]
+        assert recall._sidecar_sample(db, "empty", num) == []
+        assert recall._sidecar_sample(db, "ns", num) == expected
+
+
+def test_indexed_recall_sampling_memory_does_not_scale_with_rows(monkeypatch):
+    monkeypatch.setattr(recall.random, "choices", random.Random(123).choices)
+    with closing(sqlite3.connect(":memory:")) as db:
+        populate_sample_sidecar(db, range(50_000))
+        tracemalloc.start()
+        try:
+            samples = recall._sidecar_sample(db, "ns", 25)
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+    assert len(samples) == 25
+    assert peak < 256 * 1024
+
+
+def test_indexed_recall_sampling_checks_the_deadline_while_streaming(monkeypatch):
+    times = iter((0.0, 0.0, 0.0, 2.0))
+    monkeypatch.setattr(deadline, "monotonic", lambda: next(times, 2.0))
+    monkeypatch.setattr(recall.random, "choices", lambda population, k: [population[-1]] * k)
+    with closing(sqlite3.connect(":memory:")) as db:
+        populate_sample_sidecar(db, range(1000))
+        with pytest.raises(QueryTimeout), query_deadline(1):
+            recall._sidecar_sample(db, "ns", 25)
+
+
+def test_indexed_recall_sampling_rejects_an_inconsistent_count(monkeypatch):
+    monkeypatch.setattr(recall.random, "choices", lambda population, k: [population[-1]] * k)
+    with closing(sqlite3.connect(":memory:")) as db:
+        populate_sample_sidecar(db, [1])
+        db.execute("UPDATE ivf_state SET count=2")
+        with pytest.raises(ValueError, match="indexed vector count"):
+            recall._sidecar_sample(db, "ns", 1)
 
 
 def scans_during_recall(store, monkeypatch, body):

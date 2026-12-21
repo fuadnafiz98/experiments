@@ -79,7 +79,7 @@ def test_v2_legacy_and_async_recall_share_query_admission(tmp_path, monkeypatch)
         legacy = "/v1/namespaces/busy/query"
         recall = "/v1/namespaces/busy/_debug/recall"
         query = "/v2/namespaces/busy/query"
-        assert client.post(query, json={"queries": [spec] * 9}).is_success
+        assert client.post(query, json={"queries": [spec] * 9}).status_code == 400
         with ThreadPoolExecutor(max_workers=8) as pool:
             requests = [pool.submit(client.post, query, json=spec | {"top_k": 2}) for _ in range(8)]
             try:

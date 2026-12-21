@@ -1,8 +1,10 @@
 # Reef demo video
 
+**Historical recording from 484a94d.** The video predates the new ANN defaults, background startup, metrics, disk maintenance and the admission corrections. Use the [current operations guide](../README.md) for deployments.
+
 `reef-demo.mp4` (1280x720) shows what Reef is, how it is used through the official
 turbopuffer Python SDK, how it is operated and how it is tested. Every command and output
-in it is captured live from this checkout; nothing is typed in by hand.
+in it is captured live from the recorded revision; nothing is typed in by hand.
 
 Regenerate from `reef/` with the virtual environment active:
 

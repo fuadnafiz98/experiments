@@ -6,6 +6,8 @@ from itertools import batched, groupby, islice
 from operator import itemgetter
 
 from .attributes import candidate_cap, fields_to_backfill, filter_keys, scalar_equality_keys
+from .deadline import checked
+from .filters import candidate_safe
 from .ranking import BM25Corpus, BM25Field, _bm25_query, rank
 from .schema import type_of
 from .text import tokenize
@@ -18,6 +20,8 @@ KEY_BATCH = 500
 MIN_STREAM_BATCH = 1024
 # A single-field query with more distinct terms is not streamed.
 MAX_STREAM_TERMS = 256
+# Bound work before falling back to an equality stream or a full scan.
+MAX_FILTER_POSTINGS = 4096
 TABLES = {
     "postings": "field,term,key,tf,len",
     "text_lengths": "field,key,len",
@@ -167,7 +171,7 @@ def _lookup(source, field, term, budget, filtered):
         raise _Fallback
     frequency = _frequency(db, *args)
     rows = []
-    for keys in batched(filtered, KEY_BATCH):
+    for keys in checked(batched(filtered, KEY_BATCH), interval=1):
         rows.extend(_postings_by_key(db, *args, keys))
     return rows, frequency, budget
 
@@ -197,10 +201,10 @@ def _load(source, terms, schema, budget, filtered):
     numeric = type_of(schema.get("id")) == "uint"
     for field, queries in terms.items():
         stats[field] = field_stats = BM25Field(_total(source.db, source.name, field), Counter(), {}, {})
-        for term in queries:
+        for term in checked(queries, interval=1):
             rows, frequency, budget = _lookup(source, field, term, budget, filtered)
             field_stats.frequencies[term] = frequency
-            for key, tf, length in rows:
+            for key, tf, length in checked(rows):
                 key = int(key) if numeric else key
                 field_stats.documents.setdefault(key, Counter())[term] = tf
                 field_stats.lengths[key] = length
@@ -225,7 +229,7 @@ def _documents(db, name, field, terms):
 
 
 def _filtered_documents(db, name, field, terms, filtered):
-    for keys in batched(filtered, KEY_BATCH):
+    for keys in checked(batched(filtered, KEY_BATCH), interval=1):
         documents = {}
         lengths = {}
         for term in terms:
@@ -258,7 +262,7 @@ def _stream(source, expr, terms, schema, metric, needed, filtered=None):
         key, score, _, _ = hit
         return -score, key
 
-    for batch in batched(documents, max(MIN_STREAM_BATCH, needed)):
+    for batch in checked(batched(documents, max(MIN_STREAM_BATCH, needed)), interval=1):
         stats.documents = {key: words for key, words, _ in batch}
         stats.lengths = {key: length for key, _, length in batch}
         rows = [{"id": key} for key, _, _ in batch]
@@ -282,51 +286,56 @@ def select(source, part, schema, metric, budget, attribute_cap):
         "group_by",
     }:
         return None
-    from .query import _parse_limit
-
-    expr = part.get("rank_by")
     try:
-        field_terms = {}
-        for field, _, query, *options in _leaves(expr):
-            _, terms, prefix, *_ = _bm25_query(field, query, schema, *options)
-            if prefix is not None:
-                raise _Fallback
-            field_terms.setdefault(field, set()).update(terms)
-        limit, offset, per = _parse_limit(part, schema, required=True)
-        if per is not None or sum(map(len, field_terms.values())) > budget:
-            raise _Fallback
-        stream_terms = None
-        if len(expr) in (3, 4) and expr[1] == "BM25" and len(field_terms[expr[0]]) <= MAX_STREAM_TERMS:
-            stream_terms = field_terms[expr[0]]
-        filtered = stream_filter = None
-        if (filters := part.get("filters")) is not None:
-            cap = candidate_cap(attribute_cap, source.count)
-            filtered = filter_keys(source, filters, schema, cap)
-            if filtered is None:
-                if stream_terms is None:
-                    raise _Fallback
-                stream_filter = scalar_equality_keys(source, filters, schema)
-                if stream_filter is None:
-                    raise _Fallback
-        if stream_filter is not None:
-            keys, corpus = _stream(
-                source, expr, stream_terms, schema, metric, limit + offset, stream_filter
-            )
-        else:
-            try:
-                ids, corpus = _load(source, field_terms, schema, budget, filtered)
-            except _PostingBudgetExceeded:
-                if stream_terms is None:
-                    raise
-                keys, corpus = _stream(source, expr, stream_terms, schema, metric, limit + offset)
-            else:
-                if filtered is None:
-                    ranked = rank([{"id": key} for key in ids], expr, schema, metric, corpus=corpus)
-                    keys = [str(row["id"]) for row, _ in ranked[: limit + offset]]
-                else:
-                    keys = sorted(str(key) for key in ids)
+        keys, corpus = _select_keys(source, part, schema, metric, budget, attribute_cap)
     except (_Fallback, ValueError):
         # The exhaustive path preserves the engine's validation order.
         return None
-    rows = source.fetch(keys)
-    return list(rows.values()), corpus
+    return list(source.fetch(keys).values()), corpus
+
+
+def _select_keys(source, part, schema, metric, budget, attribute_cap):
+    from .query import _parse_limit
+
+    expr = part.get("rank_by")
+    field_terms = {}
+    for field, _, query, *options in _leaves(expr):
+        _, terms, prefix, *_ = _bm25_query(field, query, schema, *options)
+        if prefix is not None:
+            raise _Fallback
+        field_terms.setdefault(field, set()).update(terms)
+    limit, offset, per = _parse_limit(part, schema, required=True)
+    if per is not None or sum(map(len, field_terms.values())) > budget:
+        raise _Fallback
+    needed = limit + offset
+    stream_terms = None
+    if len(expr) in (3, 4) and expr[1] == "BM25" and len(field_terms[expr[0]]) <= MAX_STREAM_TERMS:
+        stream_terms = field_terms[expr[0]]
+
+    filtered = None
+    if (filters := part.get("filters")) is not None:
+        count = source.count
+        filtered = filter_keys(source, filters, schema, candidate_cap(attribute_cap, count))
+        if filtered is None:
+            if stream_terms is not None:
+                stream_filter = scalar_equality_keys(source, filters, schema)
+                if stream_filter is not None:
+                    return _stream(source, expr, stream_terms, schema, metric, needed, stream_filter)
+            if not candidate_safe(filters, schema):
+                raise _Fallback
+            # For rare terms, fetch only scored candidates. The query engine
+            # applies the complete filter before ranking and taking the page.
+            posting_limit = min(budget, candidate_cap(MAX_FILTER_POSTINGS, count))
+            ids, corpus = _load(source, field_terms, schema, posting_limit, None)
+            return sorted(map(str, ids)), corpus
+
+    try:
+        ids, corpus = _load(source, field_terms, schema, budget, filtered)
+    except _PostingBudgetExceeded:
+        if stream_terms is None:
+            raise
+        return _stream(source, expr, stream_terms, schema, metric, needed)
+    if filtered is not None:
+        return sorted(map(str, ids)), corpus
+    ranked = rank([{"id": key} for key in ids], expr, schema, metric, corpus=corpus)
+    return [str(row["id"]) for row, _ in ranked[:needed]], corpus

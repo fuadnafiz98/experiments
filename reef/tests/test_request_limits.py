@@ -137,6 +137,34 @@ def test_healthz_answers_when_request_thread_pool_is_exhausted(tmp_path, monkeyp
             assert query.result(WAIT).status_code == 200
 
 
+def test_query_workers_leave_room_for_writes_and_overflow(tmp_path, monkeypatch):
+    monkeypatch.setenv("REEF_MAX_CONCURRENT_QUERIES", "1")
+    monkeypatch.setenv("REEF_MAX_QUEUED_QUERIES", "0")
+    with make_client(tmp_path) as client:
+        write(client, "busy", [{"id": 1, "vector": [1, 1]}])
+        release, entered = block_searches(monkeypatch)
+
+        def shrink_pool():
+            anyio.to_thread.current_default_thread_limiter().total_tokens = 1
+
+        client.portal.call(shrink_pool)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            query = pool.submit(client.post, "/v2/namespaces/busy/query", json=QUERY)
+            try:
+                assert entered.acquire(timeout=WAIT)
+                assert (
+                    pool.submit(client.post, "/v2/namespaces/busy/query", json=QUERY)
+                    .result(timeout=1)
+                    .status_code
+                    == 429
+                )
+                pool.submit(write, client, "writer", [{"id": 2, "vector": [2, 2]}]).result(timeout=1)
+            finally:
+                release.set()
+            assert query.result(WAIT).status_code == 200
+        assert client.app.state.query_limit.stats() == {"tickets": 0, "executing": 0}
+
+
 def test_healthz_reports_write_lock_and_caches(tmp_path):
     with make_client(tmp_path) as client:
         probe = client.app.state.health_probe

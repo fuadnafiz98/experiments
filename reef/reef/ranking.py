@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 
 import numpy as np
 
-from .deadline import checked
+from .deadline import check, checked
 from .schema import type_of
 from .text import tokenize as tokenize
 from .text import tokenize_query
@@ -201,7 +201,7 @@ def _dense(rows, field, query, metric, schema):
     query = dense_query(query, vector_type, dim)
     if metric not in {"cosine_distance", "euclidean_squared", "dot_product"}:
         raise ValueError(f"unknown distance metric: {metric}")
-    present = [row for row in rows if row.get(field) is not None]
+    present = [row for row in checked(rows) if row.get(field) is not None]
     if not present:
         return []
     if any(
@@ -209,7 +209,9 @@ def _dense(rows, field, query, metric, schema):
     ):
         raise ValueError("query vector dimension does not match stored vectors")
     matrix = np.asarray([row[field] for row in present], dtype=np.float64)
+    check()
     distances = dense_distances(matrix, query, metric)
+    check()
     if not np.isfinite(distances).all():
         raise ValueError("non-finite vector distance")
     return sorted(zip(present, distances.tolist()), key=lambda pair: (pair[1], pair[0]["id"]))
@@ -252,13 +254,12 @@ def _score(rows, expr, schema, corpus, *, depth=0, guarded=False):
     if op in {"Sum", "Max"} and len(expr) == 2:
         if not isinstance(expr[1], (list, tuple)) or not expr[1]:
             raise ValueError(f"{op} requires a non-empty list of score expressions")
-        # Max protects signed attributes (reference 5.2); its result is clamped at zero so
-        # scores stay non-negative, as Saturate's implicit max(x, 0) does.
-        clamp = op == "Max"
-        clauses = [child(clause, safe=guarded or clamp) for clause in expr[1]]
-        if op == "Sum":
-            return [sum(values) for values in zip(*clauses)]
-        return [max(0, *values) for values in zip(*clauses)]
+        protects_signed = op == "Max" and any(
+            type(term) in (int, float) and term >= 0 for term in expr[1]
+        )
+        clauses = [child(clause, safe=guarded or protects_signed) for clause in expr[1]]
+        combine = sum if op == "Sum" else max
+        return [combine(values) for values in zip(*clauses)]
     if op == "Product" and len(expr) == 3:
         weight, operand = expr[1:] if type(expr[1]) in (int, float) else expr[:0:-1]
         weight = _number(weight)

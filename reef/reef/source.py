@@ -5,6 +5,7 @@ from functools import cached_property
 
 from . import ann, attributes, index, text_index
 from .config import index_settings
+from .deadline import checked
 from .layout import Codec, read_layout
 
 
@@ -58,7 +59,7 @@ class IndexedSource:
         """Documents by stored key, with point lookups."""
         if self.scanned is not None:
             return {key: self.by_key[key] for key in keys if key in self.by_key}
-        for key in keys:
+        for key in checked(keys):
             if key not in self.fetched:
                 found = self.db.execute(
                     "SELECT body FROM docs JOIN payloads USING(pid) WHERE name=? AND key=?",

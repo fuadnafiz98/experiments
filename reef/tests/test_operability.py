@@ -176,6 +176,40 @@ def test_metrics_count_rejected_queries(tmp_path, monkeypatch):
         assert metric(client.get("/metrics").text, "reef_queries_rejected_total") == 1
 
 
+def test_indexed_recall_deadline_counts_sync_and_background_timeouts(tmp_path, monkeypatch):
+    from reef import deadline, metrics, recall
+
+    monkeypatch.setattr(metrics, "REGISTRY", metrics.Registry())
+    monkeypatch.setenv("REEF_QUERY_TIMEOUT_SECONDS", "1")
+    now = [0.0]
+    monkeypatch.setattr(deadline, "monotonic", lambda: now[0])
+    original = recall._sidecar_sample
+
+    def expire_during_sample(*args):
+        vectors = original(*args)
+        now[0] += 2
+        return vectors
+
+    monkeypatch.setattr(recall, "_sidecar_sample", expire_during_sample)
+    with TestClient(api.create_app(tmp_path / "m.db", KEY), headers=HEADERS) as client:
+        assert client.app.state.startup.wait(WAIT)
+        response = client.post(
+            "/v2/namespaces/ns",
+            json={"upsert_rows": [{"id": 1, "vector": [1, 0]}], "distance_metric": "cosine_distance"},
+        )
+        assert response.status_code == 200, response.text
+        route = "/v1/namespaces/ns/_debug/recall"
+        assert client.post(route, json={"num": 1}).status_code == 503
+        pending = client.post(route, json={"num": 1}, headers={"Prefer": "respond-async"})
+        assert pending.status_code == 202
+        operation = client.get(pending.headers["Location"]).json()
+        assert operation["result"]["error"]["status_code"] == 503
+        text = client.get("/metrics").text
+        assert metric(text, "reef_queries_timed_out_total") == 2
+        assert metric(text, "reef_queries_admitted_total") == 2
+        assert metric(text, "reef_queries_executing") == 0
+
+
 def test_metrics_require_admin_metrics_or_global_read(tmp_path, monkeypatch):
     grants = tmp_path / "grants.json"
     grants.write_text(

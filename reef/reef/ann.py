@@ -9,7 +9,7 @@ import numpy as np
 
 from .config import env_int
 from .config import index_settings as settings
-from .deadline import check
+from .deadline import check, checked
 from .filters import candidate_safe, compile_filter
 from .index_meta import DENSE, columns
 from .ivf import _matrix, stored_count
@@ -126,6 +126,7 @@ class Candidates:
         for gen, k, data in db.execute(
             "SELECT gen,k,data FROM centroids WHERE name=? AND col=? ORDER BY gen", (name, col)
         ).fetchall():
+            check()
             centroids = np.frombuffer(data, dtype="<f4").reshape(k, dims).astype(np.float64)
             order = np.argsort(dense_distances(centroids, query, metric), kind="stable").tolist()
             count = probes(k)
@@ -139,13 +140,16 @@ class Candidates:
             check()
             self.loaded += len(rows)
             matrix = _matrix([row[1] for row in rows], self.dims).astype(np.float64)
+            check()
             distances = dense_distances(matrix, self.query, self.metric)
+            check()
             if not np.isfinite(distances).all():
                 raise Fallback
             yield [row[0] for row in rows], distances
 
     def _load(self, sql, args):
         """Keys and distances of the rows `sql` selects, in its order, pruned to `keep` per batch."""
+        check()
         keys, parts = [], []
         for batch_keys, batch_distances in self._scored(self.db.execute(sql, args)):
             keys += batch_keys
@@ -190,7 +194,7 @@ def nearest(keys, distances, count):
         return keys, distances
     cutoff = np.partition(distances, count - 1)[count - 1]
     kept = distances <= _margin(cutoff)
-    return [key for key, keep in zip(keys, kept) if keep], distances[kept]
+    return [key for key, keep in checked(zip(keys, kept)) if keep], distances[kept]
 
 
 def plan(part, schema, metric):
@@ -267,9 +271,11 @@ def _walk(source, candidates, keys, distances, needed, test):
     chunk = max(FETCH_CHUNK_PER_NEEDED * needed, MIN_FETCH_CHUNK)
     fetched = 0
     while True:
+        check()
         order = np.argsort(distances, kind="stable")
         position = 0
         while position < len(order):
+            check()
             if len(passing) >= needed:
                 bound = sorted(distance for distance, _ in passing)[needed - 1]
                 if distances[order[position]] > _margin(bound):

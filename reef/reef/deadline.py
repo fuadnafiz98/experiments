@@ -7,9 +7,9 @@ running outside a deadline (writes, maintenance) pays only a context-variable lo
 
 import itertools
 import os
-import time
 from contextlib import contextmanager
 from contextvars import ContextVar
+from time import monotonic
 
 TIMEOUT_VARIABLE = "REEF_QUERY_TIMEOUT_SECONDS"
 DEFAULT_TIMEOUT_SECONDS = 30.0
@@ -42,12 +42,13 @@ def query_deadline(seconds=None):
     """Run the enclosed query under a deadline; a nested deadline never extends an outer one."""
     seconds = configured_timeout() if seconds is None else seconds
     outer = _deadline.get()
-    deadline = time.monotonic() + seconds if seconds else None
+    deadline = monotonic() + seconds if seconds else None
     if outer is not None and (deadline is None or outer < deadline):
         deadline = outer
     token = _deadline.set(deadline)
     try:
         yield
+        check()
     finally:
         _deadline.reset(token)
 
@@ -60,7 +61,7 @@ def active():
 def check():
     """Raise QueryTimeout if the current context's deadline has passed."""
     deadline = _deadline.get()
-    if deadline is not None and time.monotonic() > deadline:
+    if deadline is not None and monotonic() > deadline:
         raise QueryTimeout(f"Query exceeded the {TIMEOUT_VARIABLE} limit; narrow the filters or ranking")
 
 

@@ -1,0 +1,3 @@
+{"type":"launched","inputSha256":"b5f439d497f053228299901403eb02f7b18be2400c97f1fc1f8377e2a158b410"}
+{"type":"started","key":"v2:7def62a1fcac571e24c3b414ee657e346c5f177a2302a56a7547cd8c9766ee3d","agentId":"a6aeedf3aebbf03d1","label":"verify","phase":"Verify and equivalence"}
+{"type":"started","key":"v2:183ffe7c0c46f2c1699f738e0b90be1594954ed318e9b346b4f164232b46bfa0","agentId":"aa15be1d67aa8aab8","label":"equivalence","phase":"Verify and equivalence"}

@@ -1,12 +1,10 @@
 # Reef
 
-[Engineering handoff and next steps](HANDOFF.md)
-
-Reef is a self-hosted search service that accepts turbopuffer HTTP requests. It works with the official Python SDK and stores documents, vectors and metadata on your own machine. No hosted account is needed.
+Reef is a self-hosted search service that accepts turbopuffer HTTP requests. It works with the official Python and TypeScript SDKs and stores documents, vectors and metadata on your own machine. No hosted account is needed.
 
 | Choose | How it searches | Where it stores data |
 | --- | --- | --- |
-| **Reef** (this directory) | IVF approximate vector search, exact kNN, BM25 and hybrid ranking. Scan fallbacks can load the namespace into memory. | Local SQLite database with WAL |
+| **Reef** (this directory) | Exact kNN, ANN with automatic exact scans for smaller columns, BM25 and hybrid ranking. Scan fallbacks can load the namespace into memory. | Local SQLite database with WAL |
 | **[Indexed deployment](indexed/)** | Standalone [Blowfish](https://github.com/Endgame-Labs/blowfish) with approximate vector and text indexes | Local volume or S3-compatible bucket |
 
 Start with Reef if a namespace and its query working data fit comfortably in RAM. For a large collection, benchmark the indexed deployment on representative data. The engines use different storage formats and both default to port 8787. Choose one at a time. Export and reingest to move between them.
@@ -50,21 +48,30 @@ curl --fail-with-body "$url/query" -H "$auth" --json '{
 
 The first result in `results[0].rows` should be **Coral reefs after dark**. A lower vector distance is better. BM25 and reciprocal rank fusion (RRF) put higher scores first.
 
-### Official client
+### Official Python SDK
 
-Use a local key and URL. Unset the hosted region to avoid conflicts with custom endpoints.
+With Reef listening on port 8787 and `REEF_API_KEY` exported, run the SDK example from `reef/`. It creates a temporary namespace, runs vector, text and hybrid searches, then deletes the namespace.
 
 ```sh
-unset TURBOPUFFER_REGION
-export TURBOPUFFER_BASE_URL=http://127.0.0.1:8787
-export TURBOPUFFER_API_KEY="$REEF_API_KEY"
 python3.12 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements-dev.txt
 python examples/search.py
 ```
 
-The [example](examples/search.py) creates and removes a unique demo namespace. It connects to `http://127.0.0.1:8787` with `REEF_API_KEY` and ignores the `TURBOPUFFER_*` variables. Existing SDK code can use the environment above and call `Turbopuffer()`.
+For your own application, pass the local URL and key to the SDK constructor.
+
+```python
+import os
+
+from turbopuffer import Turbopuffer
+
+client = Turbopuffer(
+    api_key=os.environ["REEF_API_KEY"],
+    base_url="http://127.0.0.1:8787",
+)
+namespace = client.namespace("field-notes")
+```
 
 ![Official Python SDK output for vector, text and hybrid search](../docs/screenshots/reef.png)
 
@@ -86,11 +93,11 @@ Reef is one Python process serving one SQLite database on one host. Everything b
 | Resource | Measured | Guidance |
 | --- | --- | --- |
 | Disk | 148 MB for 10,000 documents, 1.5 GB for 100,000, including the WAL | About 15 KB per document at 384 dimensions with short text. Keep free space for one more full copy (backups stage or write a copy) and for the index rebuild after an upgrade. |
-| Memory | About 70 MB idle; peak 200 MB at 10k; 310 MB after ingest at 100k (exact kNN no longer raises it) | Each exact scan (kNN, and ANN by default) reads the vector column in batches of 8,192 rows, about 75 MB of working memory per query at 384 dimensions whatever the namespace size, plus about 100 bytes per row for filtered queries; up to `REEF_MAX_CONCURRENT_QUERIES` queries run at once. Budget base + that many scans, plus decoded rows of pinned namespaces. |
-| CPU | Queries execute mostly on one core | Sequential throughput is the whole-server ceiling: at 100k about 6 ANN, 3 BM25 and under 2 hybrid queries per second; at 10k about 30, 24 and 10. More clients raise latency, not throughput. Two cores leave room for SQLite, the health probe and the OS. |
-| Ingest | About 1,000 documents/s inside the request (batches of 1,000) | Index maintenance runs inside the write that triggers it, so some writes take much longer than the median. |
+| Memory | About 70 MB idle; peak 200 MB at 10k; 310 MB after ingest at 100k (exact kNN no longer raises it) | Each exact scan (kNN, and ANN by default) reads the vector column in batches of 8,192 rows, about 75 MB for the distance batches at 384 dimensions. Filters can add about 100 bytes per row. All candidates tied near the cutoff may be retained, so memory can still grow with the column size. Up to `REEF_MAX_CONCURRENT_QUERIES` queries run at once. Budget base + that many scans, plus decoded rows of pinned namespaces. |
+| CPU | Python-heavy query loops mostly use one core | Measure throughput under a representative read/write mix. A second core leaves room for storage, native calls and health probes. The database lock requires a single serving process. |
+| Ingest | About 1,000 documents/s inside the request (batches of 1,000) | Training runs after commit and can still delay the triggering response. |
 
-ANN is exact for vector columns of at most `REEF_ANN_EXACT_BELOW` vectors (default 100,000): the query scans the float32 sidecar in bounded batches (about 0.4 s and 75 MB at 100k x 384). Above that, ANN probes the nearest IVF clusters, which is faster but approximate: recall depends on how clustered the data is (1.00 recall@10 on the clustered benchmark corpus, 0.31 on independent Gaussian vectors at 100k). If a probe set would load more than a quarter of the column, the exact scan is used because it is cheaper. `REEF_ANN_PROBES` forces probing with a fixed cluster count (or `all`), and `kNN` is always exact. Measure with the SDK's `recall()` on your own data.
+ANN is exact for vector columns of at most `REEF_ANN_EXACT_BELOW` vectors (default 100,000): the query scans the float32 sidecar in bounded batches (about 0.4 s and 75 MB at 100k x 384). Above that, ANN probes the nearest IVF clusters, which is faster but approximate: recall depends on how clustered the data is (1.00 recall@10 on the clustered benchmark corpus, 0.31 on independent Gaussian vectors at 100k with the former probing default). If a probe set would load more than a quarter of the column, the exact scan is used because it is cheaper. `REEF_ANN_PROBES` forces probing with a fixed cluster count (or `all`), and `kNN` is always exact. Measure with the SDK's `recall()` on your own data.
 
 ### Settings
 
@@ -106,7 +113,7 @@ Every `REEF_*` variable the server and tools read. "Startup" means a malformed v
 | `REEF_KEYS_FILE` | unset | JSON keyring of base64 AES-256 keys for encrypted namespaces | startup |
 | `REEF_REGION` | unset | Region name that `copy_from_namespace.source_region` must match | |
 | `REEF_INDEX` | `1` | `0` disables the derived vector, attribute and text indexes (scans only) | |
-| `REEF_ANN_PROBES` | unset (exact scan) | IVF clusters probed per generation: an integer or `all`; when set, ANN always probes | silent |
+| `REEF_ANN_PROBES` | unset (automatic) | IVF clusters probed per generation: an integer or `all`; when set, ANN always probes | silent |
 | `REEF_ANN_EXACT_BELOW` | `100000` | ANN queries on a vector column of at most this many vectors use the exact scan; `0` disables; ignored while `REEF_ANN_PROBES` is set | per request |
 | `REEF_INDEX_DRAIN_PAUSE_MS` | `20` | Longest pause between index migration chunks so other writers get the lock; `0` disables | startup |
 | `REEF_ATTRIBUTE_POSTING_MAX_BYTES` | `256` | Longest encoded filterable value that gets a filter posting; changing it rebuilds indexes at startup | startup |
@@ -142,31 +149,53 @@ The image also sets `OPENBLAS_NUM_THREADS=1`; keep it when running directly, bec
 
 1. Take a backup (below) and keep it off the host, together with any `REEF_KEYS_FILE` keyring.
 2. Stop the server, install the new version and start it again. Only one process may open the database (see below), so never run old and new side by side on one file.
-3. The first start after an index format change rebuilds the derived indexes of every unencrypted namespace before the port opens. The current format is 4 (since 851e6fd: values over `REEF_ATTRIBUTE_POSTING_MAX_BYTES` lose their postings), so an upgrade from an older build rebuilds once. The rebuild is silent, holds the write lock per namespace, and needs extra disk for the larger database and WAL. Its duration at your size was not measured; allow minutes per 100,000 documents and raise any orchestrator health-check start period accordingly.
+3. Format 4 excludes postings for long attribute values. On upgrade, pending operations recover and affected indexes rebuild in the background. Queries can fall back to scans. Allow space for the database and WAL. Backfill holds a write transaction per namespace. Wait for `x-reef-startup: done` and check the server logs for errors before verifying indexes.
 4. Afterwards run `python -m reef.index check --db "$REEF_DB"`. It opens the file read-only and can run beside the server.
 5. To roll back, stop the server and restore the pre-upgrade backup into a fresh directory. Do not point an older build at a database the newer build has written.
 
 ### Backup and restore
 
+The backup command uses SQLite's online backup API and checks the resulting database for integrity. Keep the snapshot and any encryption keys off the host.
+
+For a direct Python install, run the command with the server's `REEF_DB` path. The default is `data/reef.sqlite3`. Use a new destination name. The command stages the copy next to the destination and renames it after verification.
+
 ```sh
 umask 077
 mkdir -p backups
-python -m reef.backup --output "backups/reef-$(date -u +%Y%m%dT%H%M%SZ).sqlite3"
+snapshot="backups/reef-$(date -u +%Y%m%dT%H%M%SZ).sqlite3"
+python -m reef.backup --output "$snapshot"
 ```
 
-`reef.backup` uses SQLite's online backup API while the server runs, checks integrity, and with `--output` writes `PATH.partial` and renames it only on success, so a failed run leaves no plausible-looking file. It reads `REEF_DB`. In Compose, stream it out of the container as shown in [Backup and recovery](#backup-and-recovery). To restore, stop the server, then replace the database and remove its WAL and shared-memory files so they cannot be replayed onto the restored copy:
+For Compose, stream the backup to the host. The container needs space for a staged copy on the database volume. Keep the resulting file only if the command succeeds.
 
 ```sh
-cp backups/reef-YYYYMMDDTHHMMSSZ.sqlite3 "$REEF_DB.restore"
-rm -f "$REEF_DB-wal" "$REEF_DB-shm"
-mv "$REEF_DB.restore" "$REEF_DB"
+umask 077
+mkdir -p backups
+snapshot="backups/reef-$(date -u +%Y%m%dT%H%M%SZ).sqlite3"
+docker compose exec -T search python -m reef.backup > "$snapshot"
 ```
 
-Deleting data does not shrink the database file; there is no vacuum or compaction command. A full disk makes writes return 503 (logged as storage errors) until space is freed.
+To test recovery, start a separate local process with a copy of the snapshot and query a known namespace. Use the same keyring for encrypted namespaces.
+
+```sh
+restore_dir="$(mktemp -d)"
+cp "$snapshot" "$restore_dir/reef.sqlite3"
+REEF_DB="$restore_dir/reef.sqlite3" python -m uvicorn reef.api:create_app --factory --host 127.0.0.1 --port 8788
+```
+
+For a production restore, stop the server and point it at the verified snapshot in a fresh data directory or volume. Give the service user write access to that directory. Restart and check a known namespace before sending traffic.
+
+### Disk space and maintenance
+
+Check `python -m reef.maintenance stats --db "$REEF_DB"` for free disk space, reusable pages and WAL size. New databases use incremental vacuum. Deleting a namespace triggers background reclamation in steps of `REEF_RECLAIM_PAGES`. Deleting individual rows can leave space available for reuse inside the file.
+
+For an old database, back up first and stop the server. With enough room beside the database for a compact copy, run `python -m reef.maintenance vacuum --db "$REEF_DB"`. This checks the copy, enables incremental vacuum and replaces the database. Restart and verify the indexes. Stop other database clients too. Vacuum refuses to proceed if the server holds its lock, a reader prevents a complete WAL checkpoint, or SQLite sidecar files remain after closing the source. It stages the copy in a private directory on the same volume and leaves existing files named `<database>.vacuum` alone.
+
+A detected SQLite full-disk error returns HTTP 507. Even a delete can need space for its transaction. Monitor `x-reef-disk-free-bytes` and keep headroom for writes and checkpoints. If the volume fills, stop new writes and expand it or free unrelated space first. Never remove the live database, WAL or shared-memory file to make room.
 
 ### Health check
 
-`GET /healthz` (also `GET /`) needs no key. It runs on the event loop with its own probe thread, so a saturated request pool does not delay it, and caches the probe result for one second.
+`GET /healthz` needs no key. The same probe at `GET /` requires authentication and read access. It runs on the event loop with its own probe thread, so a saturated request pool does not delay it, and caches the probe result for one second.
 
 * `200 {"status":"ok"}` with header `x-reef-writable: true`: a read succeeded and the write lock was free within 0.2 s.
 * `200 {"status":"ok"}` with `x-reef-writable: false`: reads work, but a write transaction holds the lock (a long write, a schema reindex, an index rebuild) or the database cannot be written. The status stays 200 so a long write does not restart the container; alert on the header if you need write availability.
@@ -176,17 +205,23 @@ Deleting data does not shrink the database file; there is no vacuum or compactio
 
 The server takes an exclusive advisory lock on `<database>.lock` before touching the schema; a second server process on the same file (including `uvicorn --workers 2`) fails at startup with "Another Reef process is using ...". The lock needs a local filesystem with `flock` support; it may not work on NFS. `reef.backup` and `reef.index check` do not take the lock and may run beside the server. `reef.index rebuild` also does not, but it holds the write lock per namespace, so run it in a quiet period.
 
+### Monitoring and graceful shutdown
+
+Scrape `GET /metrics` with an admin key or an empty-prefix grant with `metrics` or `read` permission. A dedicated metrics grant limits access to document data. Track query rejections, timeouts, storage-full events and startup state. Access logs include timestamps and durations.
+
+Compose allows the server to drain requests, stop background work and attempt a final WAL checkpoint. Uvicorn can re-raise SIGTERM after shutdown, which a shell reports as 143. For a directly supervised service, systemd accepts SIGTERM for ordinary service types. If a wrapper converts that signal to an exit code, configure `SuccessExitStatus=143` only if appropriate for that wrapper. Confirm the application shutdown and checkpoint messages before treating an incident as a clean stop. A signal alone cannot establish that writes drained.
+
 ### Limits
 
-* Queries: 16 slots per unpinned namespace (kNN costs two, a multi-query at most 16), at most 8 executing and 16 waiting in the process (`REEF_MAX_CONCURRENT_QUERIES`, `REEF_MAX_QUEUED_QUERIES`), then HTTP 429; a waiting query gives up after 0.8 s. Each query has a cooperative 30 s limit (`REEF_QUERY_TIMEOUT_SECONDS`) and then gets HTTP 503; a single numpy or SQLite call is not interrupted, and a client disconnect does not cancel a query. Writes have no time limit.
+* Queries: 16 slots per unpinned namespace (kNN costs two, a multi-query over 16 slots returns HTTP 400), at most 8 executing and 16 waiting in the process (`REEF_MAX_CONCURRENT_QUERIES`, `REEF_MAX_QUEUED_QUERIES`), then HTTP 429; a waiting query gives up after 0.8 s. After admission, each query has a cooperative 30 s limit (`REEF_QUERY_TIMEOUT_SECONDS`) and returns HTTP 503 when it expires. Individual SQLite, NumPy and model calls can run until they return. A client disconnect does not cancel a query. Writes have no time limit.
 * Bodies: 512 MB decoded for writes, 4 MiB decoded and 100,000 JSON arrays and objects for everything else.
 * `top_k`/`limit` at most 10,000, at most 16 subqueries, BM25 queries at most 8,192 characters; recall `num * top_k` at most 10,000.
-* Startup work (index rebuild, resuming pending copies and recalls) runs before the port opens.
+* Startup recovery and backfill run after the port opens. The health header `x-reef-startup` changes from `running` to `done` when the task ends, including after a logged failure.
 * Compose: `compose.yaml` sets `mem_limit: 4g`, `cpus: 2.0` and `pids_limit: 512`, and the image runs uvicorn with `--limit-concurrency 64` (more open connections get an immediate 503). Raise the memory limit for namespaces of more than about 100,000 384-dimension vectors or for concurrent exact kNN (see Sizing).
 
 ### Not provided
 
-TLS (terminate it at a reverse proxy), replication or failover, multi-node or multi-process serving, automatic backup scheduling, a metrics endpoint, access logs with timestamps and durations (uvicorn's access log only), request rate limiting by client, and disk space reclamation. Storage is plaintext unless you use encrypted namespaces or an encrypted disk. The database file is created with the process umask (0644 by default); set `umask 077` or restrict the data directory.
+TLS (terminate it at a reverse proxy), replication or failover, multi-node or multi-process serving, automatic backup scheduling and per-client rate limits. Storage is plaintext unless you use encrypted namespaces or an encrypted disk. The database file is created with the process umask (0644 by default); set `umask 077` or restrict the data directory.
 
 ## API coverage
 
@@ -210,7 +245,7 @@ Use the [write](https://turbopuffer.com/docs/write), [query](https://turbopuffer
 
 ### Query and write contracts
 
-Each application process allows 16 query slots per unpinned namespace. Exact kNN uses two slots. Other searches use one. Multi-query requests reserve all slots together, capped at the namespace's 16, so a multi-query of 9 to 16 kNN subqueries waits for the whole budget. A request that cannot acquire enough slots within 800 ms gets HTTP 429. A process-wide cap (`REEF_MAX_CONCURRENT_QUERIES`, `REEF_MAX_QUEUED_QUERIES`) applies on top; see [Limits](#limits).
+Each application process allows 16 query slots per unpinned namespace. Exact kNN uses two slots. Other searches use one. Multi-query requests reserve all slots together. A request that needs more than 16 slots returns HTTP 400. A request that cannot acquire enough slots within 800 ms gets HTTP 429. A process-wide cap (`REEF_MAX_CONCURRENT_QUERIES`, `REEF_MAX_QUEUED_QUERIES`) applies on top; see [Limits](#limits).
 
 `aggregate_by` supports sorted `Distinct`, `CountDistinct` and the older non-null `["Count", "field"]`. Numeric expressions support `Add`, `Sub`, `Mul`, `Div`, `Least`, `Greatest` and `Cast`. Use `DateTrunc` and `DatePart` for UTC grouping. Subtracting timestamps yields milliseconds. Each expression accepts at most 16 nodes. For example, to group by start hour and measure elapsed time, declare both fields as `datetime` and send
 
@@ -240,15 +275,15 @@ The planner limits candidate sets to 1,024 keys and roughly one quarter of the n
 
 ### Full-text index
 
-Reef stores term frequencies, document lengths and field totals transactionally for fields with `full_text_search`. Simple BM25 and combinations of BM25 leaves using Sum, Max and nonnegative Product weights can read postings directly. A selective attribute filter can reduce the documents fetched while scores still use term frequencies and average lengths across the whole namespace. Reef applies the complete filter before taking the requested page.
+Reef stores term frequencies, document lengths and field totals transactionally for fields with `full_text_search`. Simple BM25 and combinations of BM25 leaves using Sum, Max and nonnegative Product weights can read postings directly. A selective attribute filter can reduce the documents fetched while scores still use term frequencies and average lengths across the whole namespace. For other filters, rare terms can narrow the candidates through a bounded postings lookup. Reef applies the complete filter before taking the requested page.
 
 Simple BM25 can stream common terms beyond the posting budget, including broad scalar equality filters. Prefix search, computed attributes such as highlights, per-group limits and unsupported ranking expressions can fall back to a scan. See [the 100k measurements](benchmarks/results/single-instance.md). Pinned namespaces query decoded snapshots. Encrypted namespaces keep document contents out of the index tables. The current text index stores no token positions, so phrase matching still uses the analyzer.
 
-See the [10k query and ingestion measurements](benchmarks/results/s4-10k-384.md) for the read and write tradeoff. Index format 3 added text tables and format 4 (current) drops postings for long filterable values. The first restart after an upgrade rebuilds older derived indexes from document payloads before serving requests. Back up the database, retain any external keys and allow space for the larger database and its write-ahead log. For a rollback, restore a pre-upgrade backup into a separate volume. Avoid sharing a database between different writer versions.
+See the [10k query and ingestion measurements](benchmarks/results/s4-10k-384.md) for the read and write tradeoff. Index format 3 added text tables and format 4 (current) drops postings for long filterable values. Older derived indexes rebuild from document payloads in the background. Queries can use scans while backfill runs. Follow the [upgrade procedure](#upgrades).
 
 ### Index operation
 
-Unpinned, unencrypted namespaces can use the persistent vector index. Set `REEF_ANN_PROBES=all` for exhaustive probes or use kNN when exact distance ranking is required. `REEF_INDEX=0` selects scans and writes in that mode can remove derived indexes. Startup rebuilds missing or outdated indexes when indexing is enabled. Allow time and disk space for backfill before sending traffic.
+Unpinned, unencrypted namespaces can use the persistent vector index. ANN scans exactly by default through 100,000 vectors per column. For larger columns, use kNN when exact ranking is required. `REEF_ANN_PROBES` overrides automatic ANN selection. `REEF_INDEX=0` selects scans and writes in that mode can remove derived indexes. Startup rebuilds missing or outdated indexes when indexing is enabled. Allow time and disk space for backfill before sending traffic.
 
 Use `python -m reef.index check --db PATH` on an existing database. To regenerate derived data after taking a backup, use `python -m reef.index rebuild --db PATH --namespace NAME`. Use the same key configuration as the service. Document bodies are authoritative. Training runs after commit and can increase the originating request's latency. `check` opens the file read-only and never migrates it. `rebuild` holds the write lock for each namespace it rebuilds, so run it in a quiet period.
 
@@ -289,7 +324,7 @@ print(response.rows)
 
 The example requires the local SDK environment above. The generated column defaults to `embed_text`. To supply a vector directly, include it under that name in an upsert. Replace the whole row to change embedded text. Up to 256 automatic embeddings per attribute are allowed per write by default.
 
-For a separate model service, set the following environment variables before starting Reef. Only use trusted endpoints. Requests for the configured model send text to that endpoint, including when a later write condition skips the document. Provider calls during a write hold the SQLite write lock. Provider failures abort the batch.
+For a separate model service, set the following environment variables before starting Reef. Only use trusted endpoints. Requests for the configured model send text to that endpoint, including when a later write condition skips the document. Automatic write embeddings run before Reef takes the SQLite write lock. A concurrent change to the embedding schema can trigger another provider call. Provider failures abort the batch.
 
 | Task | Required settings | Optional authorization |
 | --- | --- | --- |
@@ -320,11 +355,11 @@ With `REEF_EMBED_URL` set, `REEF_EMBED_MODELS` can register named models as a JS
 * Set `REEF_READ_KEY` to a separate bearer token for read access across all namespaces. Keep the admin key private. Both keys are service-wide.
 * Set `REEF_WRITE_BYTES_PER_SECOND` to a positive integer to enable per-namespace backpressure. Once a one-second window reaches the limit, further ordinary writes get HTTP 429 with retry headers. The first request can exceed the limit. The setting is off by default. It controls request volume, independent of indexing.
 * `REEF_MAX_CONCURRENT_QUERIES` (default 8) caps queries executing at once across all namespaces, and `REEF_MAX_QUEUED_QUERIES` (default 16) caps queries waiting for a slot; beyond that, or after the 0.8 s admission wait, queries get HTTP 429. Pinned namespaces and heavy legacy reads share this cap. `/healthz` answers from a storage probe cached for one second and reports a short write-lock check in the `x-reef-writable` header.
-* `REEF_QUERY_TIMEOUT_SECONDS` (default 30, `0` disables) bounds the work of one query: filter scans, ranking, aggregation, highlighting and pattern matching stop cooperatively and the request gets HTTP 503.
+* `REEF_QUERY_TIMEOUT_SECONDS` (default 30, `0` disables) starts after admission and covers reading snapshots, index candidate selection, every shard of a search, ranking, aggregation and highlighting. Active work checks the deadline cooperatively and returns HTTP 503 on expiry.
 * Decoded request bodies are limited to `REEF_MAX_WRITE_BODY_BYTES` (default 512,000,000) on namespace writes and `REEF_MAX_QUERY_BODY_BYTES` (default 4 MiB) on every other route, where `REEF_MAX_QUERY_JSON_CONTAINERS` (default 100,000) also caps JSON arrays and objects before parsing.
 * `/_debug/recall` accepts only `num`, `top_k`, `filters`, `rank_by` and `include_ground_truth`, with `num * top_k` up to `REEF_RECALL_MAX_ROWS` (default 10,000) and results up to `REEF_RECALL_MAX_RESULT_BYTES` (default 4 MiB); `REEF_MAX_PENDING_RECALLS` (default 4) caps queued asynchronous recalls per namespace.
 * On creation, use `"sharding":{"num_shards":4}` for stable local hash partitions. Unpinned dense vector searches with simple numeric limits can scan one shard at a time and merge the nearest candidates. Other queries use the full snapshot. Copies can change shard count. All partitions share a host and database.
-* Asynchronous copies enqueue local work in SQLite. Poll the returned Location for the result. Unfinished work resumes on server startup. A copy sees the source at execution time. Allow copies to finish before changing or deleting the source.
+* Asynchronous copies enqueue local work in SQLite. Poll the returned Location for the result. Unfinished work resumes on server startup. A copy sees writes made to the original source before execution. If its source or destination namespace lifetime changes, the operation reports a 409 result. A namespace deletion also removes operations addressed to that name.
 
 ### Optional encrypted payloads
 
@@ -336,35 +371,17 @@ docker compose -f compose.yaml -f compose.keys.yaml up --build --wait
 
 On the first write, include `"encryption":{"mode":"customer-managed","key_name":"catalog-v1"}` using an existing key name. AES-256-GCM protects document bodies, including vectors. IDs, namespace names, schema, sizes and operational metadata remain visible. Keys are read at startup. Copy into a fresh namespace with a new key name to rotate. Keep the old key for branches and backups. An explicit copy with `"encryption":{"mode":"default"}` writes plaintext. No cloud KMS calls occur.
 
-## Backup and recovery
-
-The backup command uses SQLite's online backup API and checks the snapshot for integrity. Allow enough space for another database copy on the source volume. Keep the resulting file off the host.
-
-```sh
-umask 077
-snapshot="reef-$(date -u +%Y%m%dT%H%M%SZ).sqlite3"
-docker compose exec -T search python -m reef.backup > "$snapshot"
-```
-
-Check the command's exit status before using the file. On a direct Python install use `python -m reef.backup` with the server's `REEF_DB` path, or `python -m reef.backup --output PATH` to write the file atomically without staging a copy beside the database. Interrupted backups leave `.reef-backup-*` staging directories that the next backup removes. To verify recovery without touching the live database, start a separate local process on a copy of the snapshot and query a known namespace.
-
-```sh
-restore_dir="$(mktemp -d)"
-cp "$snapshot" "$restore_dir/reef.sqlite3"
-REEF_DB="$restore_dir/reef.sqlite3" python -m uvicorn reef.api:create_app --factory --host 127.0.0.1 --port 8788
-```
-
 ## Verification and references
 
 See [verification and reproducible tests](VERIFICATION.md) for the TigerBeetle-inspired simulation, crash recovery, HTTP fuzzing, Lean proofs and official SDK comparisons. With Python 3.12 development requirements, Ruff 0.17.7 and Lean 4.8.0 installed, run `scripts/verify.sh` from this directory. The script fetches a pinned external test checkout unless you supply one. See [SDK scripts](scripts/README.md) for Node requirements.
 
-The separate Blowfish engine passed native smoke checks for authentication, writes, ANN, BM25 and restart persistence. The Docker build previously exceeded local disk capacity. Test that deployment independently before relying on it.
-
 Reef is an independent implementation based on the public API. [Blowfish](https://github.com/Endgame-Labs/blowfish) supplies the indexed alternative and external tests. [pgpuffer](https://github.com/GitbookIO/pgpuffer) is a useful reference for PostgreSQL and pgvector deployments.
 
-## Compatibility audit
+## API compatibility and scoped access
 
 The [API overview](https://turbopuffer.com/docs/api-overview), [schema](https://turbopuffer.com/docs/schema), [backups](https://turbopuffer.com/docs/backups) and [recall](https://turbopuffer.com/docs/recall) inform the wire format, independent copies and asynchronous jobs. The [CMU talk](https://turbopuffer.com/blog/video-andy-pavlo-cmu), [Notion talk](https://turbopuffer.com/blog/video-data-council-notion), [native filtering post](https://turbopuffer.com/blog/native-filtering) and [continuous recall post](https://turbopuffer.com/blog/continuous-recall) describe production architecture. Reef uses SQLite snapshots and on-demand recall measurements. It lacks continuous production sampling and object-store indexing. Local CJK dictionaries approximate the hosted analyzers.
+
+See the [compatibility matrix](COMPATIBILITY.md) for verified, partial and missing API behavior.
 
 Base64 vector output defaults to little-endian float32. The external Blowfish comparison sets `REEF_LEGACY_I8=1` for its older signed-byte output convention. The unit suite tests default float32 output.
 
@@ -376,4 +393,4 @@ For scoped access, point `REEF_ACCESS_FILE` at a private JSON file outside the r
 
 For a copy between local scopes, pass `copy_from_namespace` as an object with `source_namespace` and `source_api_key`. The latter must be a locally configured token with read permission on the source. The destination still requires the caller's write permission. Supply secrets only over a trusted connection and keep request bodies out of logs. Reef removes the source key before it stores pending operations. Branches always use the caller's own source access. The optional `source_region` must match an explicitly configured `REEF_REGION`. All copies stay in the same SQLite database.
 
-Asynchronous copy and recall requests accept `Prefer: respond-async`. Poll the Location header for stage progress and results. Completed results expire from the API after an hour and are cleaned up on subsequent submissions. Copies allocate independent payloads in the same database. Keep off-host backups.
+Asynchronous copy and recall requests accept `Prefer: respond-async`. Poll the Location header for stage progress and results. On upgrade, unfinished jobs queued before namespace lifetime tracking finish with a 409 result and can be resubmitted. Completed results expire from the API after an hour and are cleaned up on subsequent submissions. Copies allocate independent payloads in the same database. Keep off-host backups.

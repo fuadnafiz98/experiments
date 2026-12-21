@@ -25,6 +25,7 @@ services:
       REEF_MAX_QUEUED_QUERIES:
       REEF_QUERY_TIMEOUT_SECONDS:
       REEF_ANN_PROBES:
+      REEF_ANN_EXACT_BELOW:
       # Free pages returned per incremental vacuum step after a namespace or index delete (default 2048).
       REEF_RECLAIM_PAGES:
     volumes:
@@ -38,13 +39,12 @@ services:
         max-size: 10m
         max-file: "3"
     # Conservative resource limits for one instance; size them with README "Running Reef in production".
-    # Memory: 100k x 384 documents peaked at about 0.9 GB with one exact kNN query, and each concurrent
-    # exact kNN adds about 0.65 GB at that size (up to REEF_MAX_CONCURRENT_QUERIES at once). An OOM kill
-    # restarts the container (restart: unless-stopped); committed data survives in the volume.
+    # Exact distance batches use about 75 MB per active scan at 384 dimensions.
+    # Large tie sets, filters, decoded documents and pinned snapshots can add more.
     mem_limit: 4g
     # Queries execute mostly on one core; the second leaves room for SQLite, the health probe and the OS.
     cpus: 2.0
-    # Threads count against this: about 40 request threads plus 1-8 reader threads per pinned namespace.
+    # Allow for 40 default AnyIO tokens, 24 query tokens by default, and 1-8 reader threads per pinned namespace.
     pids_limit: 512
     read_only: true
     tmpfs:

@@ -8,6 +8,7 @@ server starts listening. The command line reclaims space and prints storage stat
 """
 
 import argparse
+import fcntl
 import logging
 import os
 import shutil
@@ -17,10 +18,11 @@ import threading
 import time
 from contextlib import closing
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from . import index, operations
 from .config import db_path, env_int
-from .store import AUTO_VACUUM_INCREMENTAL, DatabaseInUse, claim_database
+from .store import AUTO_VACUUM_INCREMENTAL
 
 logger = logging.getLogger(__name__)
 
@@ -164,10 +166,6 @@ def print_stats(path, out):
         print(f"  {name}: {count} documents", file=out)
 
 
-class _LockOwner:
-    """Holds the `<db>.lock` claim for as long as it is referenced."""
-
-
 class VacuumRefused(RuntimeError):
     """The database cannot be vacuumed now (server running or not enough free disk)."""
 
@@ -183,36 +181,41 @@ def vacuum(path):
     path = Path(path).resolve()
     if not path.is_file():
         raise FileNotFoundError(f"Database file does not exist: {path}")
-    owner = _LockOwner()
-    try:
-        claim_database(owner, path)
-    except DatabaseInUse as exc:
-        raise VacuumRefused(f"{exc}; stop the server before running vacuum") from None
-    compact = path.with_name(path.name + ".vacuum")
-    compact.unlink(missing_ok=True)
-    try:
-        before = storage_stats(path)
-        needed = before["database_bytes"] - before["freelist_bytes"] + before["wal_bytes"]
-        if before["disk_free_bytes"] < needed:
-            raise VacuumRefused(f"vacuum needs about {needed} free bytes beside {path}")
-        with closing(sqlite3.connect(path)) as db:
-            db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-            db.execute("PRAGMA auto_vacuum=INCREMENTAL")
-            db.execute("VACUUM INTO ?", (str(compact),))
-        with closing(sqlite3.connect(compact)) as db:
-            if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
-                raise RuntimeError("Integrity check of the vacuumed copy failed")
-            db.execute("PRAGMA journal_mode=WAL")
-        os.chmod(compact, path.stat().st_mode & 0o777)
-        with open(compact, "rb+") as stream:
-            os.fsync(stream.fileno())
-        for suffix in ("-wal", "-shm"):
-            Path(f"{path}{suffix}").unlink(missing_ok=True)
-        os.replace(compact, path)
-        return before["database_bytes"], path.stat().st_size
-    finally:
-        compact.unlink(missing_ok=True)
-        del owner
+    # Store instances share a process-local claim. Maintenance must exclude
+    # even a server hosted by the calling Python process.
+    with open(f"{path}.lock", "a+") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise VacuumRefused("stop the server before running vacuum") from None
+        with TemporaryDirectory(dir=path.parent, prefix=".reef-vacuum-") as directory:
+            return _compact(path, Path(directory) / "copy.db")
+
+
+def _compact(path, compact):
+    """Build and verify a private copy under the offline lock before replacing the original."""
+    before = storage_stats(path)
+    needed = before["database_bytes"] - before["freelist_bytes"] + before["wal_bytes"]
+    if before["disk_free_bytes"] < needed:
+        raise VacuumRefused(f"vacuum needs about {needed} free bytes beside {path}")
+    with closing(sqlite3.connect(path, timeout=0)) as db:
+        busy, _, _ = db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        if busy:
+            raise VacuumRefused("close active database readers and writers before running vacuum")
+        db.execute("PRAGMA auto_vacuum=INCREMENTAL")
+        db.execute("VACUUM INTO ?", (str(compact),))
+    with closing(sqlite3.connect(compact)) as db:
+        if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+            raise RuntimeError("Integrity check of the vacuumed copy failed")
+        db.execute("PRAGMA journal_mode=WAL")
+    os.chmod(compact, path.stat().st_mode & 0o777)
+    with open(compact, "rb+") as stream:
+        os.fsync(stream.fileno())
+    # SQLite owns the source sidecars. Do not detach a live WAL from its database.
+    if any(Path(f"{path}{suffix}").exists() for suffix in ("-wal", "-shm")):
+        raise VacuumRefused("close remaining SQLite connections before running vacuum")
+    os.replace(compact, path)
+    return before["database_bytes"], path.stat().st_size
 
 
 def main(argv=None):
