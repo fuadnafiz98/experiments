@@ -85,6 +85,38 @@ def bm25_page(ids, corpus, expr, schema, needed):
     return [str(key) for _, key in heapq.nsmallest(needed, hits)]
 
 
+def bm25_term_scores(frequencies, lengths, corpus, expr, schema):
+    """Scores of one exact-term BM25 leaf over indexed documents, equal to ``_bm25``.
+
+    ``frequencies`` and ``lengths`` are float64 arrays with one entry per document, holding
+    the term frequency of the leaf's only distinct term (at least 1) and the document length.
+    Every operation is the same IEEE operation, in the same order, that ``_bm25`` applies to
+    one document, so each score is bit-identical. Non-finite scores raise ValueError like
+    ``rank``. A leaf with a prefix or more than one distinct term is not accepted.
+    """
+    field, _, query, *options = expr
+    _, query_terms, prefix, k1, b, k3 = _bm25_query(field, query, schema, *options)
+    if prefix is not None or len(query_terms) != 1:
+        raise ValueError("bm25_term_scores requires exactly one exact term")
+    stats = corpus.fields[field]
+    population = corpus.population
+    if not population:
+        return np.zeros(len(lengths))
+    mean_length = stats.total / population or 1.0
+    ((term, qtf),) = query_terms.items()
+    frequency = stats.frequencies[term]
+    weight = math.log1p((population - frequency + 0.5) / (frequency + 0.5)) * (
+        qtf * (k3 + 1) / (qtf + k3)
+    )
+    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+        normalizer = k1 * (1 - b + b * lengths / mean_length)
+        # `_bm25` adds this to an integer 0 and then the 0.0 prefix score; both are exact.
+        scores = weight * frequencies * (k1 + 1) / (frequencies + normalizer)
+    if not np.isfinite(scores).all():
+        raise ValueError("expected finite number")
+    return scores
+
+
 def _bm25(rows, corpus, field, query, schema, options=None, *, ids_only=False):
     config, query_terms, prefix, k1, b, k3 = _bm25_query(field, query, schema, options)
     indexed = isinstance(corpus, BM25Corpus)

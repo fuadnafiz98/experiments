@@ -125,3 +125,54 @@ input, plus contract-only shapes (filtered and multi-query counts, BM25 pages an
 rankings, and the edited namespace). Each case checks status, Content-Type, Retry-After and a SHA-256 digest of the
 body with only `server_total_ms` and `query_execution_ms` zeroed. The runner checks all 207 before load; k6 checks
 every response it sends under load against the 192 per-catalog cases.
+
+## Round r7: single-term BM25 stream and f32 vector writes
+
+Base: commit `c55ad2d`. Candidate: the working tree after r7, which vectorises the scoring of an unfiltered
+one-term BM25 query whose postings exceed the posting budget (`text_index._single_term_winners`) and rounds f32
+vectors through NumPy in one step when every coordinate is a plain float (`schema._f32_fast`). Same host and
+software as above. Commands, rounds and file layout: [`results/README.md`](benchmarks/read_perf/results/README.md).
+
+k6 read benchmark, five valid runs per revision, alternating; median of the runs' percentiles in milliseconds. Both
+revisions matched all 207 locked responses in every run and `compare.py` passes (exit 0). Source:
+[`results/r7-c55ad2d-vs-tree/`](benchmarks/read_perf/results/r7-c55ad2d-vs-tree/) (`base/run-*.json`,
+`candidate/run-*.json`, `compare-base-vs-candidate.txt`).
+
+| Read | Base p50 | Candidate p50 | Base p95 | Candidate p95 | Base p99 | Candidate p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Count | 5.92 | 5.90 | 8.73 | 8.66 | 10.07 | 11.64 |
+| ANN | 8.02 | 8.10 | 11.89 | 11.65 | 13.77 | 14.42 |
+| BM25 | 8.26 | 8.03 | 12.46 | 13.09 | 33.70 | 35.11 |
+| Metadata | 4.76 | 4.77 | 7.50 | 7.44 | 8.82 | 9.20 |
+| Mixed | 7.20 | 7.25 | 11.19 | 10.71 | 14.43 | 16.96 |
+
+One namespace of 50,000 documents (Zipf text over 5,000 terms, 384-dimension f32 vectors), three rounds per
+revision, 30 timed requests per shape after 5 warm-ups, uncompressed responses; median over rounds of each round's
+client p50 / p95 in milliseconds. Every round of both revisions returned the same body for each shape. Source:
+[`results/r7-c55ad2d-vs-tree/summary.txt`](benchmarks/read_perf/results/r7-c55ad2d-vs-tree/summary.txt)
+(`shapes/*.json`, produced by `benchmarks/read_perf/shapes.py`).
+
+| Query | Base | Candidate |
+| --- | --- | --- |
+| BM25, one term in 45,210 documents (over the budget), limit 10 | 164.0 / 188.1 | 66.1 / 106.9 |
+| Same, offset 90 | 178.6 / 197.1 | 77.7 / 114.3 |
+| Same, limit 1,000 | 284.0 / 357.3 | 172.5 / 212.2 |
+| BM25, that term plus a rare term (unchanged path) | 176.2 / 211.9 | 190.1 / 252.6 |
+| BM25, one term in 5,007 documents (inside the budget, unchanged) | 13.7 / 33.0 | 15.9 / 34.3 |
+| BM25 with a selective / broad filter (unchanged) | 18.2 / 24.4, 59.5 / 90.2 | 14.7 / 16.4, 45.6 / 75.8 |
+| ANN, limit 10 (unchanged) | 310.8 / 348.7 | 282.2 / 335.5 |
+| ID lookup (unchanged) | 3.1 / 5.4 | 2.6 / 3.6 |
+
+Ingest of 20,000 such documents over HTTP in batches of 1,000, three rounds: base 1,352, 1,251 and 1,319 rows/s,
+candidate 1,488, 1,509 and 1,504 rows/s (median +14%). Source: `results/r7-c55ad2d-vs-tree/ingest/*.json` and
+`summary.txt`.
+
+What did not improve: the k6 workload is unchanged within noise, as expected, because its 1,400-document catalogs
+never exceed the posting budget and it does not write; its larger p99 differences (Count +15.5%, Mixed +17.5%) are
+each one or two requests per run. At 50,000 documents only the one-term BM25 query over the budget got faster; the
+two-term query over the budget still uses the per-document stream (about 180–200 ms), and the scan-shaped reads
+(filtered or grouped Count, order by attribute) still decode every document's vector and take seconds. The worse
+medians for the two-term and mid-term queries in the main table reversed in a rerun with the same alternation
+([`shapes-recheck/`](benchmarks/read_perf/results/r7-c55ad2d-vs-tree/shapes-recheck/)), and the filter, ANN and ID
+lookup rows run unchanged code, so their differences are run-to-run spread, not gains. A limit-1,000 page still
+takes about 170 ms; where that time goes was not profiled.

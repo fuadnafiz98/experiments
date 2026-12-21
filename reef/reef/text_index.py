@@ -5,10 +5,12 @@ from heapq import merge
 from itertools import batched, groupby, islice
 from operator import itemgetter
 
+import numpy as np
+
 from .attributes import candidate_cap, fields_to_backfill, filter_keys, scalar_equality_keys
-from .deadline import checked
+from .deadline import check, checked
 from .filters import candidate_safe
-from .ranking import BM25Corpus, BM25Field, _bm25_query, bm25_page, rank
+from .ranking import BM25Corpus, BM25Field, _bm25_query, bm25_page, bm25_term_scores, rank
 from .schema import type_of
 from .text import tokenize
 
@@ -18,6 +20,8 @@ MAX_EXPRESSION_DEPTH = 64
 KEY_BATCH = 500
 # Documents ranked per streaming step (at least the rows the page needs).
 MIN_STREAM_BATCH = 1024
+# Postings scored per vectorised step when a single term is streamed.
+VECTOR_BATCH = 8192
 # A single-field query with more distinct terms is not streamed.
 MAX_STREAM_TERMS = 256
 # Bound work before falling back to an equality stream or a full scan.
@@ -239,6 +243,50 @@ def _filtered_documents(db, name, field, terms, filtered):
         yield from ((key, words, lengths[key]) for key, words in documents.items())
 
 
+def _page_candidates(scores, needed):
+    """Indices of the nonzero scores that can be among the `needed` best of their batch.
+
+    Everything scoring below the batch's needed-th best nonzero score has `needed` entries of the
+    same batch strictly ahead of it, so it can never reach the page. Ties with that score are kept
+    because their order depends on the ID.
+    """
+    nonzero = np.flatnonzero(scores != 0)
+    if len(nonzero) > needed:
+        values = scores[nonzero]
+        threshold = np.partition(values, len(values) - needed)[len(values) - needed]
+        nonzero = nonzero[values >= threshold]
+    return nonzero
+
+
+def _single_term_winners(db, name, expr, term, corpus, schema, numeric, needed):
+    """The first `needed` (key, score, tf, length) of one term's postings in rank() order.
+
+    rank() orders nonzero scores by descending score, then typed ID. Scores are computed in
+    vectorised batches by bm25_term_scores, which equals _bm25 bit for bit, and only the
+    candidates of each batch (see _page_candidates) are compared in Python.
+    """
+    cursor = db.execute(
+        "SELECT key,tf,len FROM postings WHERE name=? AND field=? AND term=?", (name, expr[0], term)
+    )
+    best = []
+    while batch := cursor.fetchmany(VECTOR_BATCH):
+        check()
+        keys, frequencies, lengths = zip(*batch)
+        scores = bm25_term_scores(
+            np.array(frequencies, dtype=np.float64),
+            np.array(lengths, dtype=np.float64),
+            corpus,
+            expr,
+            schema,
+        )
+        best.extend(
+            (-float(scores[i]), int(keys[i]) if numeric else keys[i], frequencies[i], lengths[i])
+            for i in _page_candidates(scores, needed)
+        )
+        best = sorted(best)[:needed]
+    return [(key, -negative, tf, length) for negative, key, tf, length in best]
+
+
 def _stream(source, expr, terms, schema, metric, needed, filtered=None):
     field = expr[0]
     db, name = source.db, source.name
@@ -250,6 +298,12 @@ def _stream(source, expr, terms, schema, metric, needed, filtered=None):
     )
     corpus = BM25Corpus(source.count, {field: stats})
     numeric = type_of(schema.get("id")) == "uint"
+    if filtered is None and len(terms) == 1:
+        (term,) = terms
+        winners = _single_term_winners(db, name, expr, term, corpus, schema, numeric, needed)
+        stats.documents = {key: Counter({term: tf}) for key, _, tf, _ in winners}
+        stats.lengths = {key: length for key, _, _, length in winners}
+        return [str(key) for key, _, _, _ in winners], corpus
     if filtered is None:
         # An ordered cursor per term avoids sorting all postings into a temporary table.
         docs = _documents(db, name, field, terms)

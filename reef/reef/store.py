@@ -659,6 +659,45 @@ class Store:
         # Storage-level contention, like a busy database: 503 tells clients to retry.
         raise sqlite3.OperationalError("Namespace embedding schema kept changing during the write")
 
+    @staticmethod
+    def _without_dropped(rows, dropped):
+        """Strip attributes removed from the schema from stored rows; return {id: row} of the rows changed."""
+        changed = {}
+        for key, row in rows.items():
+            if row.keys() & dropped:
+                for field in dropped:
+                    row.pop(field, None)
+                changed[key] = row
+        return changed
+
+    def _check_tightened_strings(self, db, name, old, schema, upserts, deletes):
+        """Validate kept documents against string attributes that this write makes filterable again."""
+        tightened = [
+            field
+            for field in old.keys() & schema.keys()
+            if type_of(schema[field]) in {"string", "[]string"}
+            and schema[field].get("filterable") is True
+            and isinstance(old[field], dict)
+            and old[field].get("filterable") is False
+        ]
+        if tightened:
+            replaced = {row["id"] for row in upserts} | set(deletes)
+            for row in self.documents(db, name):
+                if row["id"] not in replaced:
+                    validate_filterable_strings(row, tightened)
+
+    @staticmethod
+    def _save_namespace(db, name, schema, metric, data_changed):
+        """Create or update the namespace row; last_write_at moves only when documents changed."""
+        stamp = now()
+        db.execute(
+            """INSERT INTO namespaces(name,schema_json,metric,created,updated,last_write_at)
+            VALUES(?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET
+                schema_json=excluded.schema_json,metric=excluded.metric,updated=excluded.updated,
+                last_write_at=coalesce(excluded.last_write_at,namespaces.last_write_at)""",
+            (name, json.dumps(schema), metric, stamp, stamp, stamp if data_changed else None),
+        )
+
     def write(self, db, name, body, *, prepared=None):
         """Apply one write request inside the caller's write transaction; return the write response."""
         if not isinstance(body, dict):
@@ -690,13 +729,7 @@ class Store:
             k.startswith(("patch_", "delete")) or k == "upsert_condition" for k in body
         )
         rows = Rows(db, name, Codec(read_layout(db, name), self.keys)) if info and needs_rows else {}
-        changed = {}
-        if dropped:
-            for key, row in rows.items():
-                if row.keys() & dropped:
-                    for field in dropped:
-                        row.pop(field, None)
-                    changed[key] = row
+        changed = self._without_dropped(rows, dropped) if dropped else {}
         upserts, deletes, result = apply(
             rows, body, schema, metric, embedded=prepared.stats if prepared else None
         )
@@ -713,30 +746,10 @@ class Store:
         ):
             raise ValueError("Vector writes require distance_metric")
 
-        tightened = [
-            field
-            for field in old.keys() & schema.keys()
-            if type_of(schema[field]) in {"string", "[]string"}
-            and schema[field].get("filterable") is True
-            and isinstance(old[field], dict)
-            and old[field].get("filterable") is False
-        ]
-        if tightened:
-            replaced = {row["id"] for row in upserts} | set(deletes)
-            for row in self.documents(db, name):
-                if row["id"] not in replaced:
-                    validate_filterable_strings(row, tightened)
-
+        self._check_tightened_strings(db, name, old, schema, upserts, deletes)
         data_changed = bool(upserts or deletes)
         if not info or data_changed or schema != old or metric != previous:
-            stamp = now()
-            db.execute(
-                """INSERT INTO namespaces(name,schema_json,metric,created,updated,last_write_at)
-                VALUES(?,?,?,?,?,?) ON CONFLICT(name) DO UPDATE SET
-                    schema_json=excluded.schema_json,metric=excluded.metric,updated=excluded.updated,
-                    last_write_at=coalesce(excluded.last_write_at,namespaces.last_write_at)""",
-                (name, json.dumps(schema), metric, stamp, stamp, stamp if data_changed else None),
-            )
+            self._save_namespace(db, name, schema, metric, data_changed)
         layout = read_layout(db, name) if info else create_layout(db, name, body, self.keys)
         codec = Codec(layout, self.keys)
         changed.update((r["id"], r) for r in upserts)

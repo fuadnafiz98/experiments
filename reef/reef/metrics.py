@@ -21,6 +21,8 @@ DURATION_BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.
 UNMATCHED_ROUTE = "<unmatched>"
 # Status label of a request whose client went away before the response was sent.
 DISCONNECTED = "disconnected"
+# Status Starlette sends for an exception that no handler turned into a response.
+UNHANDLED_ERROR_STATUS = 500
 
 HELP = {
     "reef_http_requests_total": "HTTP requests by route template, method and status class",
@@ -184,11 +186,19 @@ class AccessMiddleware:
         state = _Exchange(receive, send)
         if not _has_body(scope):
             state.watch()
+        failed = False
         try:
             await self.app(scope, state.receive, state.send)
+        except Exception:
+            failed = True
+            raise
         finally:
             state.stop()
             status = None if state.disconnected else state.status
+            if status is None and failed and not state.disconnected:
+                # Starlette's ServerErrorMiddleware, outside this one, answers an unhandled
+                # exception with 500; without this it would be counted as a disconnect.
+                status = UNHANDLED_ERROR_STATUS
             size = state.size if state.complete and not state.disconnected else None
             record_request(scope, status, self.clock() - started, size)
 

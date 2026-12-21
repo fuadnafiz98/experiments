@@ -9,6 +9,8 @@ from copy import deepcopy
 from datetime import UTC, datetime
 from uuid import UUID
 
+import numpy as np
+
 _SCALARS = {"string", "int", "uint", "float", "uuid", "datetime", "bool", "bytes"}
 _TYPES = _SCALARS | {"[]" + kind for kind in _SCALARS - {"bytes"}}
 _ID_TYPES = {"string", "uint", "uuid"}
@@ -400,10 +402,30 @@ def _precision(value, dtype):
         raise ValueError(f"Vector coordinate exceeds {dtype} range") from exc
 
 
+def _f32_fast(values):
+    """Round a list of plain floats through float32 at once, or None to use the per-coordinate path.
+
+    Only taken when every coordinate is exactly a float and every rounded value is finite, so
+    no coordinate can fail; IEEE round-to-nearest in numpy matches struct.pack("<f"). Anything
+    else (ints, bools, NaN, values beyond the float32 range) falls back to _precision, which
+    keeps the first failing coordinate's error message.
+    """
+    if not all(type(point) is float for point in values):
+        return None
+    # Overflow to inf and NaN payloads are handled by the fallback, so numpy need not warn.
+    with np.errstate(over="ignore", invalid="ignore"):
+        rounded = np.array(values, dtype=np.float64).astype(np.float32)
+    if not np.isfinite(rounded).all():
+        return None
+    return rounded.tolist()
+
+
 def _dense_vector(value, dims, dtype):
     values = _vector_values(value)
     if len(values) != dims:
         raise ValueError(f"Expected vector with {dims} dimensions")
+    if dtype == "f32" and (fast := _f32_fast(values)) is not None:
+        return fast
     return [_precision(point, dtype) for point in values]
 
 

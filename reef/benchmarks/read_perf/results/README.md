@@ -66,3 +66,35 @@ candidate runs on one server each.
 - `trace/run-0.json` and `trace/trace.jsonl`: the `--trace` run; each line is the operation and its server phase
   times in ms.
 - `reproduction.log`: the output, including the compare table (exit 0) and "207 contract cases passed" three times.
+
+## `r7-c55ad2d-vs-tree/`: round r7
+
+- **Base:** commit `c55ad2d`, exported with `git archive c55ad2d reef`, with the candidate's `benchmarks/read_perf`
+  (including the new `shapes.py`) copied beside it.
+- **Candidate:** the `reef-read-performance-review` working tree after the r7 changes (single-term BM25 stream,
+  f32 vector rounding, the 500-status access-log fix and a `Store.write` refactor), introduced by the same commit as these results.
+- Same host and software as above, 2026-12-21 22:02 to 22:27 UTC, nothing else running.
+
+Everything except `shapes-recheck/` comes from one invocation of [`run.sh`](r7-c55ad2d-vs-tree/run.sh), run from
+`reef/` with k6 on `PATH`:
+
+```bash
+python -m benchmarks.read_perf.shapes seed "$work/big.db"          # with the candidate, once
+benchmarks/read_perf/results/r7-c55ad2d-vs-tree/run.sh "$base" "$work" "$work/big.db"
+python -m benchmarks.read_perf.shapes summary benchmarks/read_perf/results/r7-c55ad2d-vs-tree > summary.txt
+```
+
+- `base/run-N.json`, `candidate/run-N.json`: k6 summaries, one valid run per invocation, round `N` in the order
+  base-candidate for even and candidate-base for odd rounds; base with `--lock report`, candidate strict. All 10
+  runs were valid on the first attempt and every invocation printed "207 contract cases passed".
+- `compare-base-vs-candidate.txt`: `python -m benchmarks.read_perf.compare` of the two directories, then the exit.
+- `shapes/{base,candidate}-N.json`: `shapes.py measure` over the same seeded 50,000-document database (written
+  once by the candidate; the r7 write change keeps stored rows byte-identical), Uvicorn on port 19581, three rounds
+  alternating as above.
+- `ingest/{base,candidate}-N.json`: `shapes.py ingest`, 20,000 documents in batches of 1,000 into an empty
+  database per round, port 19582.
+- `summary.txt`: medians over rounds and whether every round returned the same body.
+- `runs.log`: the output of `run.sh`.
+- `shapes-recheck/`: the same alternation once more for only `b_bm25_common_and_rare` and `bm25_mid_term`
+  (`--only`, port 19583), run because those unchanged paths looked slower in `shapes/`; `recheck.log` is its
+  output, prefixed with revision and round.

@@ -1,0 +1,64 @@
+"""Access log and request metrics for requests that end in an unhandled exception."""
+
+import asyncio
+
+import pytest
+from fastapi.testclient import TestClient
+
+from reef import api, metrics
+from reef.metrics import AccessMiddleware
+
+HEADERS = {"Authorization": "Bearer test-key"}
+
+
+def access_lines(caplog):
+    """Access-log messages captured so far."""
+    return [r.getMessage() for r in caplog.records if r.name == "reef.access"]
+
+
+def server_errors(route):
+    """Count of 5xx requests recorded for `route`."""
+    text = metrics.REGISTRY.render([])
+    prefix = f'reef_http_requests_total{{method="POST",route="{route}",status="5xx"}} '
+    return sum(int(float(line[len(prefix) :])) for line in text.splitlines() if line.startswith(prefix))
+
+
+def test_unhandled_exception_is_logged_and_counted_as_500(tmp_path, monkeypatch, caplog):
+    route = "/v2/namespaces/{name}/query"
+
+    def boom(*args):
+        raise RuntimeError("unexpected engine failure")
+
+    app = api.create_app(tmp_path / "test.db", "test-key")
+    with TestClient(app, headers=HEADERS, raise_server_exceptions=False) as client:
+        assert client.post(
+            "/v2/namespaces/m",
+            json={"upsert_rows": [{"id": 1, "v": [1.0, 0.0]}], "distance_metric": "cosine_distance"},
+        ).is_success
+        monkeypatch.setattr(api, "run_search", boom)
+        before = server_errors(route)
+        with caplog.at_level("INFO", logger="reef.access"):
+            response = client.post("/v2/namespaces/m/query", json={"rank_by": ["id", "asc"], "top_k": 1})
+        assert response.status_code == 500
+        [line] = [line for line in access_lines(caplog) if "/query" in line]
+        assert line.split()[2] == "500"
+        assert server_errors(route) == before + 1
+        assert app.state.query_limit.stats() == {"tickets": 0, "executing": 0}
+
+
+def test_exception_after_the_response_started_keeps_the_sent_status(caplog):
+    async def app(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        raise RuntimeError("failed while streaming")
+
+    async def receive():
+        await asyncio.Event().wait()
+
+    async def send(message):
+        pass
+
+    scope = {"type": "http", "method": "GET", "path": "/x", "headers": []}
+    with caplog.at_level("INFO", logger="reef.access"), pytest.raises(RuntimeError):
+        asyncio.run(AccessMiddleware(app)(scope, receive, send))
+    [line] = access_lines(caplog)
+    assert line.split()[2] == "200" and line.endswith(" -")
