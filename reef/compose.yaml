@@ -1,0 +1,57 @@
+name: reef
+services:
+  search:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8787:8787"
+    environment:
+      REEF_API_KEY: "${REEF_API_KEY:?Set REEF_API_KEY to a long random secret}"
+      REEF_READ_KEY:
+      REEF_WRITE_BYTES_PER_SECOND:
+      REEF_EMBED_URL:
+      REEF_EMBED_MODEL:
+      REEF_EMBED_MODELS:
+      REEF_LEGACY_I8:
+      REEF_REGION:
+      REEF_REQUIRE_KNN_FILTERS:
+      REEF_EMBED_DIMS:
+      REEF_EMBED_TOKEN:
+      REEF_RERANK_URL:
+      REEF_RERANK_MODEL:
+      REEF_RERANK_TOKEN:
+      # Query admission and time limits; unset means the defaults (8 executing, 16 waiting, 30 s).
+      REEF_MAX_CONCURRENT_QUERIES:
+      REEF_MAX_QUEUED_QUERIES:
+      REEF_QUERY_TIMEOUT_SECONDS:
+      REEF_ANN_PROBES:
+      REEF_ANN_EXACT_BELOW:
+      # Free pages returned per incremental vacuum step after a namespace or index delete (default 2048).
+      REEF_RECLAIM_PAGES:
+    volumes:
+      - data:/data
+    # SIGTERM first; uvicorn finishes in-flight requests (up to --timeout-graceful-shutdown 20 s),
+    # stops startup work and checkpoints the WAL before this grace period ends in SIGKILL.
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    # Conservative resource limits for one instance; size them with README "Running Reef in production".
+    # Exact distance batches use about 75 MB per active scan at 384 dimensions.
+    # Large tie sets, filters, decoded documents and pinned snapshots can add more.
+    mem_limit: 4g
+    # Queries execute mostly on one core; the second leaves room for SQLite, the health probe and the OS.
+    cpus: 2.0
+    # Allow for 40 default AnyIO tokens, 24 query tokens by default, and 1-8 reader threads per pinned namespace.
+    pids_limit: 512
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  data:

@@ -1,0 +1,42 @@
+"""Fixtures and helpers shared by several test files.
+
+Helpers are plain functions; test files import them with `from conftest import ...`.
+"""
+
+import copy
+
+import pytest
+from fastapi.testclient import TestClient
+
+from reef import index
+from reef.api import create_app
+
+API_KEY = "k"
+
+
+@pytest.fixture
+def client(tmp_path):
+    """An in-process API client on a fresh database, authenticated with the admin key."""
+    app = create_app(tmp_path / "test.db", API_KEY)
+    with TestClient(app, headers={"Authorization": f"Bearer {API_KEY}"}) as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def small(monkeypatch):
+    """Index settings small enough to train and migrate IVF on a few dozen rows."""
+    monkeypatch.setattr(index.settings, "train_min", 32)
+    monkeypatch.setattr(index.settings, "migrate", 16)
+    return index.settings
+
+
+def write(store, name, body):
+    """Apply one write request to a Store in its own write transaction; return the response."""
+    with store.transaction(write=True) as db:
+        return store.write(db, name, copy.deepcopy(body))
+
+
+def verified(store, name):
+    """Index inconsistencies of a namespace (an empty list when the index is consistent)."""
+    with store.transaction() as db:
+        return index.verify(store, db, name)

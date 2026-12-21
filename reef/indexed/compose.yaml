@@ -1,0 +1,18 @@
+name: reef-indexed
+services:
+  search:
+    image: reef-indexed:blowfish-v0.1.188
+    build:
+      context: https://github.com/Endgame-Labs/blowfish.git#937ca88c61a84ae0d119417823fb36e24d83bf42
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8787:8000"
+    environment:
+      BLOWFISH_ADMIN_KEY: "${REEF_API_KEY:?Set REEF_API_KEY to a long random admin secret}"
+      BLOWFISH_REQUIRE_AUTH: "true"
+      BLOWFISH_STORAGE_URL: "${REEF_INDEXED_STORAGE_URL:-file:///data}"
+    volumes:
+      - data:/data
+
+volumes:
+  data:

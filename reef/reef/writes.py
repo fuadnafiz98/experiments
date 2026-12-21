@@ -1,0 +1,270 @@
+"""Plan a write against a snapshot. Persistence applies the plan atomically."""
+
+from copy import deepcopy
+from itertools import chain
+
+from .filters import compile_filter
+from .models import auto_embed
+from .schema import (
+    _DENSE,
+    _vector_values,
+    is_vector_type,
+    normalize_id,
+    type_of,
+    validate_row,
+    value_size,
+)
+
+FILTER_LIMITS = {"delete_by_filter": 5_000_000, "patch_by_filter": 50_000}
+BOOLEAN_FIELDS = (
+    "return_affected_ids",
+    "patch_by_filter_allow_partial",
+    "delete_by_filter_allow_partial",
+    "disable_backpressure",
+)
+CONDITIONS = ("upsert_condition", "patch_condition", "delete_condition")
+UPSERT_FIELDS = {"upsert_rows", "upsert_columns"}
+PATCH_FIELDS = {"patch_rows", "patch_columns"}
+FILTER_FIELDS = {"patch_by_filter", "delete_by_filter"}
+
+
+def logical_size(row, schema, *, discounted=False):
+    size = discount = 0
+    for name, value in row.items():
+        entry = schema.get(name)
+        kind = type_of(entry)
+        count = value_size(value, kind)
+        size += count
+        if (
+            discounted
+            and isinstance(entry, dict)
+            and entry.get("filterable") is False
+            and not is_vector_type(kind)
+        ):
+            discount += count
+    return size - discount // 2
+
+
+def _documents(body, action, schema):
+    row_key = f"{action}_rows"
+    column_key = f"{action}_columns"
+    rows = body.get(row_key, [])
+    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+        raise ValueError(f"{row_key} must be an array of objects")
+    if column_key not in body:
+        return rows
+    columns = body[column_key]
+    if not isinstance(columns, dict) or not isinstance(columns.get("id"), list):
+        raise ValueError(f"{column_key} requires an id array")
+    size = len(columns["id"])
+    if action == "upsert" and isinstance(columns.get("vector"), str):
+        kind = type_of(schema.get("vector"))
+        declared = _DENSE.fullmatch(kind) if kind is not None else None
+        if kind is not None and (not declared or declared["multi"]):
+            raise ValueError("A base64 vector column requires a dense single-vector attribute")
+        values = _vector_values(columns["vector"])
+        if not size or not values or len(values) % size:
+            raise ValueError("Base64 vector column must contain one equal-length vector per ID")
+        dims = len(values) // size
+        if not 1 <= dims <= 10752 or declared is not None and dims != int(declared["dims"]):
+            raise ValueError("Base64 vector column dimension does not match schema")
+        columns = {
+            **columns,
+            "vector": [values[start : start + dims] for start in range(0, len(values), dims)],
+        }
+    if any(not isinstance(values, list) or len(values) != size for values in columns.values()):
+        raise ValueError(f"all {column_key} arrays must have the same length")
+    return chain(rows, (dict(zip(columns, values)) for values in zip(*columns.values())))
+
+
+def _validate_patch(patch, schema):
+    for name in patch:
+        entry = schema.get(name)
+        if name == "vector" or (type_of(entry) != "{}f16" and is_vector_type(type_of(entry))):
+            raise ValueError(f"cannot patch vector attribute {name!r}")
+        if isinstance(entry, dict) and entry.get("embed") is not None:
+            raise ValueError(f"cannot patch embedding source {name!r}")
+
+
+def apply(rows, body, schema, metric, *, embedded=None):
+    """Return final upserts, physical deletes, and write response for one request.
+
+    embedded carries stats of vectors computed before the write lock; then rows that still
+    need one raise Stale rather than calling the provider under the lock.
+    """
+    for name in BOOLEAN_FIELDS:
+        if name in body and not isinstance(body[name], bool):
+            raise ValueError(f"{name} must be a boolean")
+    if body.get("disable_backpressure") and (
+        not body.keys() & (UPSERT_FIELDS | {"deletes"})
+        or body.keys() & (PATCH_FIELDS | FILTER_FIELDS | set(CONDITIONS))
+    ):
+        raise ValueError("disable_backpressure requires unconditional upserts or deletes by ID")
+    working_schema = deepcopy(schema)
+    upsert_docs = _documents(body, "upsert", working_schema)
+    patch_docs = _documents(body, "patch", working_schema)
+    deletes = body.get("deletes", [])
+    if not isinstance(deletes, list):
+        raise ValueError("deletes must be an array")
+
+    # The overlay allows operations to see earlier writes without copying rows
+    # or changing the input snapshot. None represents a staged deletion.
+    overlay = {}
+    affected = {"upserted": {}, "patched": {}, "deleted": {}}
+    read_ids = set()
+    seen = set()
+    response = {"status": "OK", "message": "documents committed successfully"}
+
+    def claim(row_id):
+        if row_id in seen:
+            raise ValueError(f"duplicate document ID in write request: {row_id}")
+        seen.add(row_id)
+        return row_id
+
+    def get(row_id):
+        return overlay.get(row_id, rows.get(row_id))
+
+    def stage(row_id, row, action, patch=None):
+        overlay[row_id] = row
+        if patch is not None:
+            affected[action].setdefault(row_id, {}).update(patch)
+        else:
+            affected[action][row_id] = row
+
+    def filter_ids(operation, expr):
+        if not isinstance(expr, list):
+            raise ValueError(f"{operation} requires a filter expression")
+        limit = FILTER_LIMITS[operation]
+        predicate = compile_filter(expr, working_schema, allow_ref_new=False)
+        selected = []
+        if body.get(f"{operation}_allow_partial"):
+            response.setdefault("rows_remaining", False)
+        for row_id in rows:
+            row = get(row_id)
+            if row is not None and predicate(row):
+                if len(selected) == limit:
+                    if not body.get(f"{operation}_allow_partial"):
+                        raise ValueError(f"{operation} can modify at most {limit} documents")
+                    response["rows_remaining"] = True
+                    break
+                selected.append(row_id)
+        read_ids.update(selected)
+        return selected
+
+    def condition_allows(op, current, new):
+        if op not in conditions:
+            return True
+        read_ids.add(current["id"])
+        return conditions[op](current, new=new)
+
+    conditions = {}
+    for name in CONDITIONS:
+        expr = body.get(name)
+        if expr is not None:
+            if not isinstance(expr, list):
+                raise ValueError(f"{name} requires a filter expression")
+            conditions[name.removesuffix("_condition")] = compile_filter(expr, working_schema)
+
+    if "delete_by_filter" in body:
+        for row_id in filter_ids("delete_by_filter", body["delete_by_filter"]):
+            stage(row_id, None, "deleted")
+
+    if "patch_by_filter" in body:
+        operation = body["patch_by_filter"]
+        if not isinstance(operation, dict) or set(operation) != {"filters", "patch"}:
+            raise ValueError("patch_by_filter requires filters and patch")
+        patch = operation["patch"]
+        if not isinstance(patch, dict) or "id" in patch:
+            raise ValueError("patch_by_filter.patch must be an object without an id")
+        _validate_patch(patch, working_schema)
+        for row_id in filter_ids("patch_by_filter", operation["filters"]):
+            updated = validate_row({**get(row_id), **patch}, working_schema, metric)
+            stage(row_id, updated, "patched", {key: updated[key] for key in patch})
+
+    stats = {} if embedded is None else dict(embedded)
+    upsert_docs = auto_embed(upsert_docs, working_schema, stats, prepared=embedded is not None)
+    if stats:
+        response["performance"] = stats
+    for document in upsert_docs:
+        row_schema = working_schema.copy() if "upsert" in conditions else working_schema
+        row = validate_row(document.copy(), row_schema, metric)
+        for name, entry in row_schema.items():
+            if isinstance(entry, dict) and entry.get("ann"):
+                if row.get(name) is None:
+                    raise ValueError(f"Upserts require indexed vector attribute {name!r}")
+        row_id = claim(row["id"])
+        current = get(row_id)
+        if current is None or condition_allows("upsert", current, row):
+            working_schema.update(row_schema)
+            stage(row_id, row, "upserted")
+
+    # A later row can establish the implicit vector column for the entire batch.
+    vector = working_schema.get("vector")
+    if (
+        isinstance(vector, dict)
+        and vector.get("ann")
+        and any(row.get("vector") is None for row in affected["upserted"].values())
+    ):
+        raise ValueError("Upserts require indexed vector attribute 'vector'")
+
+    for document in patch_docs:
+        row_id = claim(normalize_id(document.get("id"), working_schema))
+        patch = {key: value for key, value in document.items() if key != "id"}
+        _validate_patch(patch, working_schema)
+        current = get(row_id)
+        if current is None or row_id in affected["deleted"]:
+            continue
+        read_ids.add(row_id)
+        row_schema = working_schema.copy() if "patch" in conditions else working_schema
+        row = validate_row({**current, **patch}, row_schema, metric)
+        values = {key: row[key] for key in patch}
+        new_values = {"id": row_id, **values}
+        if condition_allows("patch", current, new_values):
+            working_schema.update(row_schema)
+            stage(row_id, row, "patched", values)
+
+    for value in deletes:
+        row_id = claim(normalize_id(value, working_schema))
+        current = get(row_id)
+        if current is not None and condition_allows("delete", current, {}):
+            stage(row_id, None, "deleted")
+
+    used = {
+        "upserted": UPSERT_FIELDS,
+        "patched": PATCH_FIELDS | {"patch_by_filter"},
+        "deleted": {"deletes", "delete_by_filter"},
+    }
+    response["rows_affected"] = sum(map(len, affected.values()))
+    for action, ids in affected.items():
+        if used[action].intersection(body):
+            response[f"rows_{action}"] = len(ids)
+        if ids and body.get("return_affected_ids"):
+            response[f"{action}_ids"] = list(ids)
+
+    response["billing"] = {
+        "billable_logical_bytes_written": sum(
+            logical_size(values, working_schema, discounted=True)
+            for action in ("upserted", "patched")
+            for values in affected[action].values()
+        )
+        + sum(value_size(row_id, type_of(working_schema.get("id"))) for row_id in affected["deleted"])
+    }
+    if conditions or body.keys() & (PATCH_FIELDS | FILTER_FIELDS):
+        # Lazy rows bill what was read: every row after a scan, else the point lookups.
+        loaded = getattr(rows, "loaded", rows.values)()
+        response["billing"]["query"] = {
+            "billable_logical_bytes_queried": sum(logical_size(row, schema) for row in loaded),
+            "billable_logical_bytes_returned": sum(
+                logical_size(row, schema) for row in map(rows.get, read_ids) if row is not None
+            ),
+        }
+
+    schema.update(working_schema)
+    # Null and empty-array values cannot establish a type or reserve a stored attribute.
+    final_upserts = [
+        {name: value for name, value in row.items() if name in working_schema}
+        for row in overlay.values()
+        if row is not None
+    ]
+    physical_deletes = [row_id for row_id, row in overlay.items() if row is None and row_id in rows]
+    return final_upserts, physical_deletes, response

@@ -1,0 +1,19 @@
+valid runs: baseline 3, candidate 3
+note: margins were sized for 5 valid runs per side
+operation stat   base ms  cand ms  change  limit
+count     p(50)     5.60     6.14   +9.7%  +30% and +1 ms
+count     p(95)     8.61     8.75   +1.7%  +60% and +2 ms
+count     p(99)     9.92     9.94   +0.3%  +200% and +5 ms
+ann       p(50)     7.62     8.48  +11.3%  +30% and +1 ms
+ann       p(95)    10.48    11.75  +12.2%  +60% and +2 ms
+ann       p(99)    12.74    13.55   +6.4%  +200% and +5 ms
+bm25      p(50)     7.99     8.23   +2.9%  +30% and +1 ms
+bm25      p(95)    10.97    11.73   +6.9%  +60% and +2 ms
+bm25      p(99)    30.37    29.26   -3.6%  +200% and +5 ms
+metadata  p(50)     4.43     4.92  +11.1%  +30% and +1 ms
+metadata  p(95)     6.14     7.53  +22.5%  +60% and +2 ms
+metadata  p(99)     7.83     8.41   +7.4%  +200% and +5 ms
+mixed     p(50)     6.72     7.39  +10.0%  +30% and +1 ms
+mixed     p(95)     9.95    10.72   +7.7%  +60% and +2 ms
+mixed     p(99)    12.44    13.55   +8.9%  +200% and +5 ms
+exit 0

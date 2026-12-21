@@ -1,0 +1,504 @@
+"""Query projection, aggregation, pagination, and multi-query execution."""
+
+import base64
+import math
+import os
+import struct
+from collections import Counter, defaultdict
+from itertools import product
+from statistics import mean
+from sys import float_info
+
+import numpy as np
+
+from .aggregate_expr import INTEGER_RANGES, NUMERIC, compile_expression
+from .deadline import checked, query_deadline
+from .filters import compile_filter
+from .highlight import highlight
+from .ranking import rank
+from .schema import is_vector_type, type_of
+from .source import IndexedSource, ListSource
+
+MAX_LIMIT = 10_000
+QUERY_FIELDS = {
+    "rank_by",
+    "filters",
+    "include_attributes",
+    "exclude_attributes",
+    "compute_attributes",
+    "distance_metric",
+    "aggregate_by",
+    "group_by",
+    "limit",
+    "top_k",
+    "offset",
+}
+COMMON_FIELDS = {"consistency", "vector_encoding"}
+
+
+def _integer(value, name, minimum, maximum):
+    if type(value) is not int or not minimum <= value <= maximum:
+        raise ValueError(f"{name} must be an integer from {minimum} to {maximum}")
+    return value
+
+
+def _attribute_list(value, name, *, allow_empty=False):
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise ValueError(f"{name} must be an array of attribute names")
+    if not allow_empty and not value:
+        raise ValueError(f"{name} requires at least one attribute")
+    return value
+
+
+def _known_attributes(names, schema):
+    unknown = set(names) - schema.keys() - {"id"}
+    if unknown:
+        raise ValueError(f"Unknown attribute {min(unknown)!r}")
+
+
+VECTOR_OPERATORS = ("ANN", "kNN", "VectorDist")
+
+
+def _check_ranked_attributes(rank_by, schema):
+    """Reject ordering by, or vector search on, an attribute the namespace does not have."""
+    if not isinstance(rank_by, list) or not rank_by:
+        return
+    first = rank_by[0]
+    if isinstance(first, list):
+        names = [
+            pair[0] for pair in rank_by if isinstance(pair, list) and pair and isinstance(pair[0], str)
+        ]
+    elif isinstance(first, str) and (
+        len(rank_by) == 2
+        and rank_by[1] in ("asc", "desc")
+        or len(rank_by) == 3
+        and rank_by[1] in VECTOR_OPERATORS
+    ):
+        names = [first]
+    else:
+        return
+    _known_attributes(names, schema)
+
+
+def _parse_limit(body, schema, *, required):
+    if "limit" in body and "top_k" in body:
+        raise ValueError("Specify only one of limit and top_k")
+    limit = body.get("limit", body.get("top_k"))
+    offset = _integer(body.get("offset", 0), "offset", 0, MAX_LIMIT - 2)
+    maximum = MAX_LIMIT - offset - bool(offset)
+    if not body.keys() & {"limit", "top_k"}:
+        if required:
+            raise ValueError("limit or top_k is required")
+        return maximum, offset, None
+    per = None
+    if isinstance(limit, dict):
+        if "top_k" in body or set(limit) - {"total", "per"}:
+            raise ValueError("Unknown limit option")
+        if "per" in limit:
+            per = limit["per"]
+            if not isinstance(per, dict) or set(per) != {"attributes", "limit"}:
+                raise ValueError("limit.per requires attributes and limit")
+        limit = limit.get("total")
+    limit = _integer(limit, "limit", 1, maximum)
+    if per is not None:
+        attributes = _attribute_list(per["attributes"], "limit.per.attributes")
+        _known_attributes(attributes, schema)
+        per = (attributes, _integer(per["limit"], "limit.per.limit", 1, MAX_LIMIT))
+    return limit, offset, per
+
+
+def _freeze(value):
+    """Make array and object attribute values usable as grouping keys."""
+    if isinstance(value, list):
+        return tuple(_freeze(item) for item in value)
+    if isinstance(value, dict):
+        return tuple((key, _freeze(item)) for key, item in sorted(value.items()))
+    return value
+
+
+def _page(ranked, limit, offset, per):
+    if per is None:
+        return ranked[offset : offset + limit]
+    names, maximum = per
+    counts = Counter()
+    kept = []
+    for row, score in ranked:
+        key = tuple(_freeze(row.get(name)) for name in names)
+        if counts[key] < maximum:
+            counts[key] += 1
+            kept.append((row, score))
+            if len(kept) >= offset + limit:
+                break
+    return kept[offset : offset + limit]
+
+
+def _aggregate_spec(aggregate, schema):
+    if not isinstance(aggregate, dict) or not 1 <= len(aggregate) <= 8:
+        raise ValueError("aggregate_by must contain one to eight aggregations")
+    arity = {
+        "Sum": 2,
+        "Avg": 2,
+        "Min": 2,
+        "Max": 2,
+        "Distinct": 2,
+        "CountDistinct": 2,
+        "ApproxPercentile": 3,
+    }
+    spec = {}
+    for label, expr in aggregate.items():
+        if (
+            not isinstance(expr, list)
+            or not expr
+            or not isinstance(expr[0], str)
+            or (len(expr) not in (1, 2) if expr[0] == "Count" else len(expr) != arity.get(expr[0], 0))
+        ):
+            raise ValueError("Invalid aggregate expression")
+        op = expr[0]
+        if len(expr) == 1:
+            spec[label] = op, None, None, None
+            continue
+        kind, get = compile_expression(expr[1], schema)
+        if op in {"Sum", "Avg", "ApproxPercentile"} and kind not in NUMERIC and kind is not None:
+            raise ValueError(f"{op} requires a numeric scalar attribute")
+        if op in {"Min", "Max", "Distinct", "CountDistinct"} and isinstance(kind, str):
+            if kind.startswith("[]") or is_vector_type(kind) or kind == "bytes":
+                raise ValueError(f"{op} requires a non-bytes scalar attribute")
+        quantile = expr[2] if len(expr) == 3 else None
+        if op == "ApproxPercentile" and (type(quantile) not in (int, float) or not 0 <= quantile <= 1):
+            raise ValueError("ApproxPercentile quantile must be a number from 0 to 1")
+        spec[label] = op, get, quantile, kind
+    return spec
+
+
+def _fits(value, kind):
+    """Return whether an integer lies inside the 64-bit range of an int or uint kind."""
+    low, high = INTEGER_RANGES[kind]
+    return low <= value <= high
+
+
+def _aggregates(rows, spec):
+    result = {}
+    for label, (operator, get, quantile, kind) in spec.items():
+        if get is None:
+            result[label] = len(rows)
+            continue
+        values = [value for row in checked(rows) if (value := get(row)) is not None]
+        if operator in {"Sum", "Avg", "ApproxPercentile"} and any(
+            type(value) not in (int, float) for value in values
+        ):
+            raise ValueError(f"{operator} requires a numeric scalar attribute")
+        if operator == "Count":
+            result[label] = len(values)
+        elif operator == "CountDistinct":
+            result[label] = len(set(values))
+        elif operator == "Distinct":
+            result[label] = sorted(set(values))
+        elif operator == "Sum":
+            total = sum(values)
+            if isinstance(total, float) and not math.isfinite(total):
+                raise ValueError("Sum exceeds the representable float range")
+            if kind in INTEGER_RANGES and not _fits(total, kind):
+                raise ValueError(f"Sum exceeds the 64-bit {kind} range")
+            result[label] = total
+        elif not values:
+            continue
+        elif operator == "Avg":
+            result[label] = float(mean(values))
+        elif operator == "Min":
+            result[label] = min(values)
+        elif operator == "Max":
+            result[label] = max(values)
+        elif operator == "ApproxPercentile":
+            # Use the exact empirical quantile since the rows are available locally.
+            position = max(0, math.ceil(len(values) * quantile) - 1)
+            result[label] = float(sorted(values)[position])
+    return result
+
+
+def _group_fields(groups, schema):
+    if not isinstance(groups, list) or not groups:
+        raise ValueError("group_by must be a non-empty array")
+    fields = []
+    for group in groups:
+        if isinstance(group, str):
+            kind, get = compile_expression(group, schema)
+            fields.append((group, kind, False, get))
+        elif isinstance(group, dict) and len(group) == 1:
+            alias, expr = next(iter(group.items()))
+            expand = isinstance(expr, list) and bool(expr) and expr[0] == "ForEachUnique"
+            if expand:
+                if len(expr) != 2 or not isinstance(expr[1], str):
+                    raise ValueError("Invalid group_by expression")
+                kind, get = compile_expression(expr[1], schema)
+                if kind is None or not kind.startswith("[]"):
+                    raise ValueError("ForEachUnique requires an array attribute")
+                kind = kind.removeprefix("[]")
+            else:
+                kind, get = compile_expression(expr, schema)
+            fields.append((alias, kind, expand, get))
+        else:
+            raise ValueError("Invalid group_by expression")
+    if len({alias for alias, _, _, _ in fields}) != len(fields):
+        raise ValueError("Group field names must be unique")
+    return fields
+
+
+MAX_GROUP_COMBINATIONS = 10_000
+MAX_GROUP_MEMBERSHIPS = 10_000_000
+
+
+def _group_aggregates(rows, spec, groups, offset, limit, encoding):
+    grouped = defaultdict(list)
+    originals = {}
+    budget = MAX_GROUP_MEMBERSHIPS
+    for row in checked(rows):
+        dimensions = []
+        for _, _, expand, get in groups:
+            value = get(row)
+            if expand:
+                if value is not None and not isinstance(value, list):
+                    raise ValueError("ForEachUnique requires an array attribute")
+                dimensions.append(
+                    [None] if value is None else {_freeze(item): item for item in value}.values()
+                )
+            else:
+                dimensions.append([value])
+        count = math.prod(len(dimension) for dimension in dimensions)
+        budget -= max(count - 1, 0)
+        if count > MAX_GROUP_COMBINATIONS or budget < 0:
+            raise ValueError("group_by expands to too many groups")
+        for combination in product(*dimensions):
+            key = tuple(_freeze(value) for value in combination)
+            originals[key] = combination
+            grouped[key].append(row)
+    keys = sorted(grouped, key=lambda group: tuple((value is not None, value) for value in group))
+    group_types = [(alias, kind) for alias, kind, _, _ in groups]
+    return [
+        {
+            alias: _wire_value(value, kind, encoding)
+            for (alias, kind), value in zip(group_types, originals[key], strict=True)
+        }
+        | _aggregates(grouped[key], spec)
+        for key in keys[offset : offset + limit]
+    ]
+
+
+def _project_attributes(body, schema):
+    if "include_attributes" in body and "exclude_attributes" in body:
+        raise ValueError("include_attributes and exclude_attributes are mutually exclusive")
+    if "exclude_attributes" in body:
+        exclude = set(
+            _attribute_list(body["exclude_attributes"], "exclude_attributes", allow_empty=True)
+        )
+        return lambda attribute: attribute not in exclude
+    include = body.get("include_attributes", False)
+    if isinstance(include, bool):
+        return lambda attribute: include
+    names = set(_attribute_list(include, "include_attributes", allow_empty=True))
+    _known_attributes(names, schema)
+    return lambda attribute: attribute in names
+
+
+def _encode_vector(value):
+    return base64.b64encode(struct.pack(f"<{len(value)}f", *value)).decode("ascii")
+
+
+def _wire_value(value, kind, encoding):
+    if value is None:
+        return None
+    if kind == "{}f16":
+        # The API serializes half-precision weights as shortest round-trip f32 decimals.
+        return {key: float(str(np.float32(weight))) for key, weight in value.items()}
+    if encoding == "base64" and is_vector_type(kind):
+        if kind.endswith("i8") and os.getenv("REEF_LEGACY_I8") == "1":
+            return base64.b64encode(struct.pack(f"<{len(value)}b", *value)).decode("ascii")
+        if kind.startswith("[]"):
+            return [_encode_vector(component) for component in value]
+        return _encode_vector(value)
+    return value
+
+
+def _computed_attributes(body, candidates, schema, metric, corpus):
+    compute = body.get("compute_attributes", {})
+    if not isinstance(compute, dict) or len(compute) > 256:
+        raise ValueError("compute_attributes must be an object with up to 256 fields")
+    scores = {}
+    for name, expr in compute.items():
+        if name in {"id", "$dist"}:
+            raise ValueError(f"Reserved computed attribute {name!r}")
+        if not isinstance(expr, list) or len(expr) < 2:
+            raise ValueError("Invalid computed attribute expression")
+        if expr[1] == "VectorDist":
+            _check_ranked_attributes(expr, schema)
+        if expr[0] == "Highlight":
+            scores[name] = highlight(candidates, expr, body["rank_by"], schema, metric)
+        else:
+            score_expr = [expr[0], "ANN", *expr[2:]] if expr[1] == "VectorDist" else expr
+            scores[name] = dict.fromkeys(
+                (row["id"] for row in candidates), None if expr[1] == "VectorDist" else 0.0
+            )
+            scores[name].update(
+                (row["id"], score)
+                for row, score in rank(candidates, score_expr, schema, metric, corpus=corpus)
+                if score is not None
+            )
+    return scores
+
+
+def _single(source, body, schema, metric, encoding):
+    if not isinstance(body, dict):
+        raise ValueError("Each query must be an object")
+    if set(body) - QUERY_FIELDS:
+        raise ValueError(f"Unsupported query option {min(set(body) - QUERY_FIELDS)!r}")
+    metric = body.get("distance_metric", metric)
+    if metric not in (None, "cosine_distance", "euclidean_squared"):
+        raise ValueError("Invalid distance_metric")
+    ranked = "rank_by" in body
+    if ranked == ("aggregate_by" in body):
+        raise ValueError("Specify exactly one of rank_by and aggregate_by")
+    if ranked and body["rank_by"] is None:
+        raise ValueError("rank_by must be an array")
+    if ranked:
+        _check_ranked_attributes(body["rank_by"], schema)
+    if body.get("filters") is None:
+        # Without filters nothing before the limit check depends on documents, so a bad
+        # limit is rejected before they are read; filter errors still win when filters exist.
+        _parse_limit(body, schema, required=ranked)
+    rows, corpus = source.select(body, schema, metric)
+    candidates = rows
+    if body.get("filters") is not None:
+        predicate = compile_filter(body["filters"], schema, allow_ref_new=False)
+        candidates = [row for row in rows if predicate(row)]
+    limit, offset, per = _parse_limit(body, schema, required=ranked)
+    if not ranked:
+        if per or set(body) & {"include_attributes", "exclude_attributes", "compute_attributes"}:
+            raise ValueError("Aggregations do not accept projections or limit.per")
+        spec = _aggregate_spec(body["aggregate_by"], schema)
+        if "group_by" not in body:
+            if "offset" in body:
+                raise ValueError("Aggregation offset requires group_by")
+            return {"aggregations": _aggregates(candidates, spec)}
+        groups = _group_fields(body["group_by"], schema)
+        if set(spec) & {alias for alias, _, _, _ in groups}:
+            raise ValueError("Group fields and aggregation names must be distinct")
+        return {
+            "aggregation_groups": _group_aggregates(candidates, spec, groups, offset, limit, encoding)
+        }
+    if "group_by" in body:
+        raise ValueError("group_by requires aggregate_by")
+    select = _project_attributes(body, schema)
+    output = []
+    page = _page(rank(candidates, body["rank_by"], schema, metric, corpus=corpus), limit, offset, per)
+    computed = _computed_attributes(body, [row for row, _ in page], schema, metric, corpus)
+    for row, score in page:
+        result = {"id": row["id"]}
+        result.update(
+            (name, _wire_value(value, type_of(schema.get(name)), encoding))
+            for name, value in row.items()
+            if name != "id" and value is not None and select(name)
+        )
+        if score is not None:
+            result["$dist"] = score
+        result.update(
+            (name, values[row["id"]]) for name, values in computed.items() if row["id"] in values
+        )
+        output.append(result)
+    return {"rows": output}
+
+
+def _fuse(source, results, specification, body, schema):
+    if not isinstance(specification, list) or not (
+        specification == ["RRF"]
+        or len(specification) == 2
+        and specification[0] == "RRF"
+        and isinstance(specification[1], dict)
+    ):
+        raise ValueError("rerank_by supports reciprocal rank fusion via ['RRF']")
+    if len(results) < 2 or any("rows" not in result for result in results):
+        raise ValueError("RRF requires at least two ranked subqueries")
+    options = specification[1] if len(specification) == 2 else {}
+    if set(options) - {"rank_constant", "weights"}:
+        raise ValueError("Unknown RRF option")
+    constant = options.get("rank_constant", 60)
+    if type(constant) is not int or constant < 1:
+        raise ValueError("RRF rank_constant must be a positive integer")
+    weights = options.get("weights", [1] * len(results))
+    if (
+        not isinstance(weights, list)
+        or len(weights) != len(results)
+        or any(
+            type(weight) not in (int, float) or not 0 < weight <= float_info.max for weight in weights
+        )
+    ):
+        raise ValueError("RRF weights require one positive number per subquery")
+    scores = defaultdict(float)
+    documents = {}
+    for result, weight in zip(results, weights):
+        numerator, denominator = weight.as_integer_ratio()
+        for position, row in enumerate(result["rows"], 1):
+            scores[row["id"]] += numerator / (denominator * (constant + position))
+            documents.setdefault(row["id"], {}).update(row)
+    if not all(map(math.isfinite, scores.values())):
+        raise ValueError("RRF score exceeds the representable float range")
+    limit, offset, per = _parse_limit(body, schema, required="offset" in body)
+    ordered = sorted(scores, key=lambda key: (-scores[key], type(key).__name__, key))
+    originals = source.lookup(ordered)
+    page = _page([(originals[key], scores[key]) for key in ordered], limit, offset, per)
+    return {"results": [{"rows": [documents[row["id"]] | {"$dist": score} for row, score in page]}]}
+
+
+def query(rows, body, schema, metric):
+    """Evaluate one query or multiple subqueries over a single row snapshot.
+
+    Runs under the REEF_QUERY_TIMEOUT_SECONDS deadline (or the caller's, if earlier).
+    """
+    with query_deadline():
+        return _query(rows, body, schema, metric)
+
+
+def _query(rows, body, schema, metric):
+    """Validate and run a query request; see ``query``."""
+    source = ListSource(rows) if isinstance(rows, list) else rows
+    if not isinstance(body, dict):
+        raise ValueError("Query request must be an object")
+    encoding = body.get("vector_encoding", "float")
+    if encoding not in ("float", "base64"):
+        raise ValueError("vector_encoding must be float or base64")
+    consistency = body.get("consistency", {"level": "strong"})
+    if not isinstance(consistency, dict) or consistency.get("level") not in ("strong", "eventual"):
+        raise ValueError("consistency.level must be strong or eventual")
+    options = {"level", "max_staleness_seconds"} if consistency["level"] == "eventual" else {"level"}
+    if consistency.keys() - options:
+        raise ValueError("Invalid consistency option")
+    if "max_staleness_seconds" in consistency:
+        _integer(consistency["max_staleness_seconds"], "consistency.max_staleness_seconds", 1, 3600)
+    core = {name: value for name, value in body.items() if name not in COMMON_FIELDS}
+    # Only a standalone row count can skip decoding without affecting the
+    # shared row cache and accounting used by later parts of a multi-query.
+    if (
+        core.keys() == {"aggregate_by"}
+        and isinstance(source, IndexedSource)
+        and source.indexed
+        and source.codec.cipher is None
+    ):
+        spec = _aggregate_spec(core["aggregate_by"], schema)
+        if all(get is None for _, get, _, _ in spec.values()):
+            return {"aggregations": dict.fromkeys(spec, source.count_all())}
+    if "queries" not in core:
+        return _single(source, core, schema, metric, encoding)
+    if set(core) - {"queries", "rerank_by", "limit", "top_k", "offset"}:
+        raise ValueError("Multi-query options belong inside each subquery")
+    queries = core["queries"]
+    if not isinstance(queries, list) or not 1 <= len(queries) <= 16:
+        raise ValueError("queries must contain one to sixteen subqueries")
+    results = [_single(source, item, schema, metric, encoding) for item in queries]
+    if "rerank_by" in core:
+        return _fuse(source, results, core["rerank_by"], core, schema)
+    if set(core) & {"limit", "top_k", "offset"}:
+        raise ValueError("An outer multi-query limit requires rerank_by")
+    return {"results": results}
+
+
+def _attribute_type(name, schema):
+    spec = schema.get(name, {})
+    return spec.get("type") if isinstance(spec, dict) else spec

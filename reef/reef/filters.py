@@ -1,0 +1,444 @@
+"""Compile the public filter expression format into row predicates."""
+
+import math
+import operator
+import re
+from datetime import UTC, datetime
+from functools import lru_cache
+
+from . import deadline
+from .schema import _scalar, is_vector_type, type_of
+
+_COMPARISONS = {"Lt": operator.lt, "Lte": operator.le, "Gt": operator.gt, "Gte": operator.ge}
+_NEGATIONS = {"NotEq", "NotIn", "NotContains", "NotContainsAny", "NotGlob", "NotIGlob"}
+_TEXT = {"ContainsAllTokens", "ContainsAnyToken", "ContainsTokenSequence"}
+_ARRAY_VALUES = {"In", "ContainsAny"}
+_ELEMENT_OPERATORS = {"Contains", "ContainsAny", *("Any" + op for op in _COMPARISONS)}
+
+
+class UnknownOperator(ValueError):
+    pass
+
+
+def matches(row, expr, schema=None, new=None):
+    """Match one row. For repeated evaluation use compile_filter."""
+    return compile_filter(expr, schema, allow_ref_new=new is not None)(row, new)
+
+
+def candidate_safe(expr, schema):
+    """Whether a validated query filter can skip rows without hiding a comparison error."""
+    if len(expr) == 2:
+        if expr[0] == "Not":
+            return candidate_safe(expr[1], schema)
+        return all(candidate_safe(child, schema) for child in expr[1])
+    name, op, value = expr[:3]
+    kind = type_of(schema.get(name)) or ""
+    # Array comparisons reach a null element only when the earlier elements tie.
+    return not (
+        op in _COMPARISONS
+        and kind.startswith("[]")
+        and isinstance(value, (list, tuple))
+        and None in value
+    )
+
+
+def compile_filter(expr, schema=None, *, allow_ref_new=True):
+    """Return a callable accepting a row and optional conditional write values.
+
+    Under a query deadline the callable checks it periodically, so a scan stops on time.
+    """
+    return deadline.guard(_compile_filter(expr, schema, allow_ref_new=allow_ref_new))
+
+
+def _compile_filter(expr, schema, *, allow_ref_new, _depth=0):
+    """Compile one filter node; ``_depth`` bounds nesting."""
+    if expr is None and _depth == 0:
+        return lambda row, new=None: True
+    if _depth >= 64 or not isinstance(expr, (list, tuple)) or not expr:
+        raise ValueError("Invalid filter expression")
+    name = expr[0]
+    if not isinstance(name, str) or not name:
+        raise ValueError("Expected a filter operator or attribute name")
+    if len(expr) == 2:
+        if name == "Not":
+            child = _compile_filter(expr[1], schema, allow_ref_new=allow_ref_new, _depth=_depth + 1)
+            return lambda row, new=None: not child(row, new)
+        if name not in {"And", "Or"} or not isinstance(expr[1], (list, tuple)):
+            raise ValueError("Invalid logical filter")
+        children = [
+            _compile_filter(child, schema, allow_ref_new=allow_ref_new, _depth=_depth + 1)
+            for child in expr[1]
+        ]
+        combine = all if name == "And" else any
+        return lambda row, new=None: combine(child(row, new) for child in children)
+    if len(expr) not in {3, 4} or not isinstance(expr[1], str):
+        raise ValueError("Expected [attribute, operator, value, options?]")
+
+    raw_op, expected = expr[1:3]
+    negate = raw_op in _NEGATIONS
+    op = raw_op[3:] if negate else raw_op
+    options = expr[3] if len(expr) == 4 else {}
+    if not isinstance(options, dict) or (len(expr) == 4 and op not in _TEXT | {"Fuzzy"}):
+        raise ValueError("Invalid filter options")
+    field = (schema or {}).get(name, {})
+    if isinstance(field, str):
+        field = {"type": field}
+    typ = field.get("type")
+    if op in _TEXT:
+        if schema is not None and field.get("full_text_search") in (False, None):
+            raise ValueError(f"{name} requires full_text_search")
+    elif op == "Regex":
+        if typ not in {None, "string"}:
+            raise ValueError("Regex requires a string attribute")
+        if schema is not None and not field.get("regex"):
+            raise ValueError(f"{name} requires regex")
+    elif op in {"Fuzzy", "Glob", "IGlob"}:
+        if typ not in {None, "string", "[]string"}:
+            raise ValueError(f"{op} requires a string or []string attribute")
+        if op == "Fuzzy" and schema is not None and not field.get("fuzzy"):
+            raise ValueError(f"{name} requires fuzzy")
+        if op != "Fuzzy" and not field.get("glob") and not field.get("filterable", True):
+            raise ValueError(f"{name} requires glob")
+    elif field.get("filterable") is False or typ == "bytes" or is_vector_type(typ):
+        raise ValueError(f"{name} is not filterable")
+
+    if isinstance(expected, dict):
+        if set(expected) != {"$ref_new"} or not isinstance(expected["$ref_new"], str):
+            raise ValueError("Invalid filter value")
+        if not allow_ref_new:
+            raise ValueError("$ref_new is only valid in a write condition")
+        reference = expected["$ref_new"]
+        _prepare(op, None, field, options, dynamic=True)
+
+        def evaluate(row, new=None):
+            if new is None:
+                raise ValueError("$ref_new is only valid in a write condition")
+            return _prepare(op, new.get(reference), field, options)(row.get(name)) != negate
+
+        return evaluate
+
+    test = _prepare(op, expected, field, options)
+    return lambda row, new=None: test(row.get(name)) != negate
+
+
+def _equal(left, right):
+    if isinstance(left, bool) or isinstance(right, bool):
+        return type(left) is type(right) and left == right
+    if isinstance(left, (list, tuple)) and isinstance(right, (list, tuple)):
+        return len(left) == len(right) and all(_equal(a, b) for a, b in zip(left, right))
+    return left == right
+
+
+def _array(value):
+    return value if isinstance(value, (list, tuple)) else ()
+
+
+def _datetime(value):
+    if value is None:
+        return None
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        dt = datetime.fromisoformat(value)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=UTC)
+        delta = dt - datetime(1970, 1, 1, tzinfo=UTC)
+        return (delta.days * 86400 + delta.seconds) * 1000 + delta.microseconds // 1000
+    raise ValueError("Invalid datetime filter value")
+
+
+def _prepare(op, expected, field, options, dynamic=False):
+    if not dynamic:
+        _validate_literal(expected)
+    if op in _ARRAY_VALUES and not dynamic and not isinstance(expected, (list, tuple)):
+        raise ValueError(f"{op} requires an array value")
+    typ = field.get("type")
+    kind = typ.removeprefix("[]") if isinstance(typ, str) else None
+    array_field = typ is not None and typ != kind
+    if kind is not None and not array_field and op in _ELEMENT_OPERATORS:
+        raise ValueError(f"{op} requires an array attribute")
+
+    def convert(value, *, operand=False):
+        if kind is None or value is None:
+            return value
+        if kind == "datetime":
+            return _datetime(value)
+        return _scalar(value, kind, False) if operand or kind == "uuid" else value
+
+    def convert_whole(value, *, operand=False):
+        if array_field and value is not None:
+            if not isinstance(value, (list, tuple)):
+                raise ValueError(f"Expected {typ} array")
+            return [convert(item, operand=operand) for item in value]
+        return convert(value, operand=operand)
+
+    if op == "Eq":
+        value = convert_whole(expected, operand=True)
+        return lambda actual: _equal(convert_whole(actual), value)
+    if op == "Contains":
+        value = convert(expected, operand=True)
+        return lambda actual: any(_equal(convert(item), value) for item in _array(actual))
+    if op in _ARRAY_VALUES:
+        values = [convert(value, operand=True) for value in _array(expected)]
+
+        def contains(value):
+            actual = convert(value)
+            return any(_equal(actual, expected) for expected in values)
+
+        def intersects(actual):
+            return any(contains(item) for item in _array(actual))
+
+        if op == "ContainsAny" or array_field:
+            return intersects
+        if kind is not None:
+            return contains
+        return lambda actual: (
+            intersects(actual) if isinstance(actual, (list, tuple)) else contains(actual)
+        )
+    cmp = op.removeprefix("Any")
+    if cmp in _COMPARISONS:
+        normalize = convert_whole if op == cmp else convert
+        right = normalize(expected, operand=True)
+
+        def compare(value):
+            if value is None or right is None:
+                # Missing values sort before every non-null value.
+                return _COMPARISONS[cmp](value is not None, right is not None)
+            left = normalize(value)
+            if isinstance(left, bool) != isinstance(right, bool):
+                raise ValueError(f"Incompatible values for {op}")
+            try:
+                return _COMPARISONS[cmp](left, right)
+            except TypeError as exc:
+                raise ValueError(f"Incompatible values for {op}") from exc
+
+        if op == cmp:
+            return compare
+        return lambda actual: any(compare(value) for value in _array(actual))
+
+    if op not in _TEXT | {"Glob", "IGlob", "Regex", "Fuzzy"}:
+        raise UnknownOperator(f"Unknown operator: {op}")
+    if op in _TEXT:
+        return _token_test(op, expected, field.get("full_text_search"), options, dynamic=dynamic)
+    if dynamic:
+        if op == "Fuzzy":
+            _fuzzy_test("", options)
+        return None
+    if not isinstance(expected, str):
+        raise ValueError(f"{op} requires a string")
+    # Pattern matches can be slow per value, so they check the query deadline each time.
+    if op in {"Glob", "IGlob"}:
+        pattern = _glob_regex(expected.lower() if op == "IGlob" else expected)
+
+        def glob(actual):
+            deadline.check()
+            return any(
+                pattern.fullmatch(value.lower() if op == "IGlob" else value) is not None
+                for value in _strings(actual)
+            )
+
+        return glob
+    if op == "Regex":
+        pattern = _regex(expected)
+
+        def regex(actual):
+            deadline.check()
+            return isinstance(actual, str) and pattern.search(actual) is not None
+
+        return regex
+    fuzzy = _fuzzy_test(expected, options)
+
+    def fuzzy_checked(actual):
+        deadline.check()
+        return fuzzy(actual)
+
+    return fuzzy_checked
+
+
+def _strings(actual):
+    if isinstance(actual, str):
+        return (actual,)
+    return (value for value in _array(actual) if isinstance(value, str))
+
+
+def _validate_literal(value, depth=0):
+    if isinstance(value, (list, tuple)) and depth < 8:
+        for item in value:
+            _validate_literal(item, depth + 1)
+    elif value is None or isinstance(value, (str, bool, int)):
+        return
+    elif isinstance(value, float) and math.isfinite(value):
+        return
+    else:
+        raise ValueError("Invalid filter literal")
+
+
+@lru_cache(maxsize=256)
+def _glob_regex(pattern, *, case_insensitive=False):
+    """Translate glob syntax to an RE2 expression with bounded compilation."""
+    if len(pattern) > 1024:
+        raise ValueError("Glob pattern exceeds complexity limit")
+    result = ["(?is)" if case_insensitive else "(?s)"]
+    group = False
+    i = 0
+    while i < len(pattern):
+        char = pattern[i]
+        if char == "\\":
+            i += 1
+            if i == len(pattern):
+                raise ValueError("Unterminated glob escape")
+            result.append(re.escape(pattern[i]))
+        elif char == "[":
+            start = i + 1
+            negated = start < len(pattern) and pattern[start] in "!^"
+            start += negated
+            end = pattern.find("]", start + 1)
+            if end < 0:
+                raise ValueError("Unterminated glob character class")
+            contents = pattern[start:end].replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
+            if contents.startswith("^"):
+                contents = "\\" + contents
+            result.append("[" + ("^" if negated else "") + contents + "]")
+            i = end
+        elif char == "{":
+            if group:
+                raise ValueError("Nested glob alternation")
+            group = True
+            result.append("(?:")
+        elif char == "}":
+            if not group:
+                raise ValueError("Unexpected glob alternation close")
+            group = False
+            result.append(")")
+        elif char == "," and group:
+            result.append("|")
+        elif char == "*" and pattern[i : i + 3] == "**/" and (i == 0 or pattern[i - 1] == "/"):
+            result.append("(?:.*/)?")
+            i += 2
+        elif char == "*":
+            result.append(".*")
+        elif char == "?":
+            result.append(".")
+        else:
+            result.append(re.escape(char))
+        i += 1
+    if group:
+        raise ValueError("Unterminated glob alternation")
+    return _regex("".join(result))
+
+
+@lru_cache(maxsize=256)
+def _regex(pattern):
+    try:
+        import re2
+    except ImportError as exc:
+        raise ValueError("Regex requires google-re2") from exc
+    options = re2.Options()
+    options.log_errors = False
+    try:
+        return re2.compile(pattern, options=options)
+    except re2.error as exc:
+        raise ValueError("Invalid regular expression") from exc
+
+
+def _token_test(op, expected, config, options, *, dynamic=False):
+    from .ranking import tokenize
+
+    prefix = options.get("last_as_prefix", False)
+    if not isinstance(prefix, bool) or set(options) - {"last_as_prefix"}:
+        raise ValueError("Invalid token filter options")
+    if prefix and op == "ContainsTokenSequence":
+        raise ValueError("ContainsTokenSequence does not support last_as_prefix")
+    if dynamic:
+        return None
+    if not isinstance(expected, (str, list)):
+        raise ValueError("Expected a string or token array")
+    query = tokenize(expected, config)
+    if not query:
+        return lambda actual: False
+
+    if op == "ContainsTokenSequence":
+        size = len(query)
+        pretokenized = isinstance(config, dict) and config.get("tokenizer") == "pre_tokenized_array"
+
+        def contains_sequence(actual):
+            parts = (actual,) if pretokenized else _strings(actual)
+            for part in parts:
+                tokens = tokenize(part, config)
+                if any(tokens[start : start + size] == query for start in range(len(tokens) - size + 1)):
+                    return True
+            return False
+
+        return contains_sequence
+
+    prefix_token = query.pop() if prefix else None
+    required = set(query)
+
+    def test(actual):
+        tokens = set(tokenize(actual, config))
+        prefix_match = prefix_token is not None and any(
+            token.startswith(prefix_token) for token in tokens
+        )
+        if op == "ContainsAnyToken":
+            return prefix_match or not required.isdisjoint(tokens)
+        return required <= tokens and (prefix_token is None or prefix_match)
+
+    return test
+
+
+def _fuzzy_test(expected, options):
+    thresholds = options.get("max_edit_distance")
+    sensitive = options.get("case_sensitive", True)
+    if (
+        not isinstance(thresholds, list)
+        or not thresholds
+        or not isinstance(sensitive, bool)
+        or set(options) - {"case_sensitive", "max_edit_distance"}
+    ):
+        raise ValueError("Fuzzy requires max_edit_distance thresholds")
+    distance, last_threshold = None, 0
+    for threshold in thresholds:
+        if not isinstance(threshold, dict) or set(threshold) != {"min_query_chars", "distance"}:
+            raise ValueError("Invalid Fuzzy threshold")
+        minimum = threshold.get("min_query_chars")
+        edits = threshold.get("distance")
+        if type(minimum) is not int or type(edits) is not int or not 0 <= edits <= 2:
+            raise ValueError("Invalid Fuzzy threshold")
+        if minimum < 3 * (edits + 1) or minimum <= last_threshold:
+            raise ValueError("Invalid Fuzzy threshold order or minimum")
+        last_threshold = minimum
+        if len(expected) >= minimum:
+            distance = edits
+    if distance is None:
+        return lambda actual: False
+    fold = str if sensitive else str.casefold
+    query = fold(expected)
+    return lambda actual: any(_fuzzy_substring(query, fold(text), distance) for text in _strings(actual))
+
+
+def _fuzzy_substring(query, text, distance):
+    if distance == 0:
+        return query in text
+
+    # Myers bit-vector Levenshtein distance, with free leading text so
+    # every position is a potential substring start.
+    masks = {}
+    for idx, char in enumerate(query):
+        masks[char] = masks.get(char, 0) | 1 << idx
+    high_bit = 1 << (len(query) - 1)
+    mask = (1 << len(query)) - 1
+    positive, negative, score = mask, 0, len(query)
+    for char in text:
+        equality = masks.get(char, 0)
+        vertical = equality | negative
+        horizontal = (((equality & positive) + positive) ^ positive) | equality
+        add = negative | ~(horizontal | positive)
+        subtract = positive & horizontal
+        score += bool(add & high_bit) - bool(subtract & high_bit)
+        if score <= distance:
+            return True
+        add <<= 1
+        subtract <<= 1
+        positive = (subtract | ~(vertical | add)) & mask
+        negative = add & vertical & mask
+    return False

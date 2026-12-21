@@ -1,0 +1,252 @@
+"""A tiny in-process metrics registry served in the Prometheus text format, and the access log.
+
+Counters and histograms live in one process-wide `REGISTRY`; gauges that describe current
+state (query slots, database files, startup) are computed by callbacks when /metrics is
+scraped. No dependency beyond the standard library.
+"""
+
+import asyncio
+import logging
+import math
+import time
+from bisect import bisect_left
+from collections import defaultdict
+from threading import Lock
+
+access_logger = logging.getLogger("reef.access")
+
+# Upper bounds, in seconds, of the request duration histogram buckets (plus +Inf).
+DURATION_BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0)
+# Route label for requests that matched no route (unknown paths are never logged verbatim).
+UNMATCHED_ROUTE = "<unmatched>"
+# Status label of a request whose client went away before the response was sent.
+DISCONNECTED = "disconnected"
+# Status Starlette sends for an exception that no handler turned into a response.
+UNHANDLED_ERROR_STATUS = 500
+
+HELP = {
+    "reef_http_requests_total": "HTTP requests by route template, method and status class",
+    "reef_http_request_duration_seconds": "HTTP request duration by route template",
+    "reef_queries_admitted_total": "Queries that got an executing slot",
+    "reef_queries_rejected_total": "Queries rejected with HTTP 429 by admission",
+    "reef_queries_timed_out_total": "Queries stopped by the query deadline (HTTP 503)",
+    "reef_storage_full_total": "Requests that failed because the database or disk is full",
+    "reef_index_rebuilds_total": "Namespace index rebuilds by startup backfill",
+    "reef_index_maintenance_runs_total": "Post-commit vector index maintenance runs (drain and training)",
+}
+# Counters without labels, reported as 0 before their first increment.
+UNLABELED_COUNTERS = tuple(
+    name for name in HELP if name.endswith("_total") and not name.startswith("reef_http_")
+)
+
+
+def _labels(pairs):
+    """Prometheus label set text for (name, value) pairs, or '' when there are none."""
+    if not pairs:
+        return ""
+    escaped = (
+        (k, str(v).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")) for k, v in pairs
+    )
+    return "{" + ",".join(f'{k}="{v}"' for k, v in escaped) + "}"
+
+
+def _number(value):
+    """A sample value in Prometheus text form."""
+    if isinstance(value, float) and math.isinf(value):
+        return "+Inf"
+    return repr(value) if isinstance(value, float) else str(value)
+
+
+class Registry:
+    """Thread-safe counters and fixed-bucket histograms keyed by metric name and labels."""
+
+    def __init__(self):
+        self._lock = Lock()
+        self._counters = defaultdict(int)
+        # (name, labels) -> [bucket counts..., total count, sum]
+        self._histograms = {}
+
+    def inc(self, name, amount=1, **labels):
+        """Add `amount` to a counter."""
+        key = name, tuple(sorted(labels.items()))
+        with self._lock:
+            self._counters[key] += amount
+
+    def observe(self, name, value, **labels):
+        """Record one histogram observation in DURATION_BUCKETS."""
+        key = name, tuple(sorted(labels.items()))
+        with self._lock:
+            state = self._histograms.setdefault(key, [0] * (len(DURATION_BUCKETS) + 1) + [0.0])
+            state[bisect_left(DURATION_BUCKETS, value)] += 1
+            state[-1] += value
+
+    def counter(self, name, **labels):
+        """Current value of a counter (0 when never incremented)."""
+        with self._lock:
+            return self._counters.get((name, tuple(sorted(labels.items()))), 0)
+
+    def render(self, gauges=()):
+        """Every metric, then `gauges` as (name, help, value), in the Prometheus text format 0.0.4."""
+        with self._lock:
+            counters = sorted(self._counters.items())
+            histograms = sorted((k, list(v)) for k, v in self._histograms.items())
+        lines = []
+        seen = set()
+
+        def header(name, kind, text):
+            if name not in seen:
+                seen.add(name)
+                lines.append(f"# HELP {name} {text}")
+                lines.append(f"# TYPE {name} {kind}")
+
+        present = {name for (name, _), _ in counters}
+        counters += [((name, ()), 0) for name in UNLABELED_COUNTERS if name not in present]
+        for (name, labels), value in sorted(counters):
+            header(name, "counter", HELP.get(name, name))
+            lines.append(f"{name}{_labels(labels)} {value}")
+        for (name, labels), state in histograms:
+            header(name, "histogram", HELP.get(name, name))
+            cumulative = 0
+            for bound, count in zip((*DURATION_BUCKETS, math.inf), state[:-1], strict=True):
+                cumulative += count
+                le = _labels((*labels, ("le", _number(float(bound)))))
+                lines.append(f"{name}_bucket{le} {cumulative}")
+            lines.append(f"{name}_count{_labels(labels)} {cumulative}")
+            lines.append(f"{name}_sum{_labels(labels)} {_number(float(state[-1]))}")
+        for name, text, value in gauges:
+            header(name, "gauge", text)
+            lines.append(f"{name} {_number(value)}")
+        return "\n".join(lines) + "\n"
+
+
+REGISTRY = Registry()
+
+
+def inc(name, amount=1, **labels):
+    """Add to a counter of the process-wide registry."""
+    REGISTRY.inc(name, amount, **labels)
+
+
+def status_class(status):
+    """'2xx'-style class of an HTTP status, or DISCONNECTED when no response was sent."""
+    return DISCONNECTED if status is None else f"{status // 100}xx"
+
+
+def record_request(scope, status, seconds, size):
+    """Count one finished request and write its access-log line (no bodies, queries or headers)."""
+    route, method = route_template(scope), scope.get("method", "-")
+    REGISTRY.inc("reef_http_requests_total", route=route, method=method, status=status_class(status))
+    REGISTRY.observe("reef_http_request_duration_seconds", seconds, route=route)
+    shown = DISCONNECTED if status is None else status
+    access_logger.info(
+        "%s %s %s %.1fms %s",
+        method,
+        logged_path(scope),
+        shown,
+        seconds * 1000,
+        "-" if size is None else size,
+    )
+
+
+def route_template(scope):
+    """The matched route template, such as /v2/namespaces/{name}/query; low-cardinality metric label."""
+    return getattr(scope.get("route"), "path", None) or UNMATCHED_ROUTE
+
+
+def logged_path(scope):
+    """The route template with only the namespace name filled in, never other path data."""
+    path = route_template(scope)
+    name = scope.get("path_params", {}).get("name")
+    return path.replace("{name}", name) if isinstance(name, str) else path
+
+
+def _has_body(scope):
+    """Whether the request announces a body (Content-Length above 0 or chunked encoding)."""
+    headers = dict(scope.get("headers", ()))
+    length = headers.get(b"content-length", b"0").strip()
+    return b"transfer-encoding" in headers or length not in (b"", b"0")
+
+
+class AccessMiddleware:
+    """ASGI middleware that records request metrics and one access-log line per HTTP request.
+
+    Once the request body has been read, a watcher waits for `http.disconnect`; one that
+    arrives before the response is complete is logged with status DISCONNECTED.
+    """
+
+    def __init__(self, app, clock=time.monotonic):
+        self.app = app
+        self.clock = clock
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        started = self.clock()
+        state = _Exchange(receive, send)
+        if not _has_body(scope):
+            state.watch()
+        failed = False
+        try:
+            await self.app(scope, state.receive, state.send)
+        except Exception:
+            failed = True
+            raise
+        finally:
+            state.stop()
+            status = None if state.disconnected else state.status
+            if status is None and failed and not state.disconnected:
+                # Starlette's ServerErrorMiddleware, outside this one, answers an unhandled
+                # exception with 500; without this it would be counted as a disconnect.
+                status = UNHANDLED_ERROR_STATUS
+            size = state.size if state.complete and not state.disconnected else None
+            record_request(scope, status, self.clock() - started, size)
+
+
+class _Exchange:
+    """One request's ASGI channels, observing the response and an early client disconnect."""
+
+    def __init__(self, receive, send):
+        self._receive, self._send = receive, send
+        self._stash = []
+        self._watcher = None
+        self.status = None
+        self.size = 0
+        self.complete = False
+        self.disconnected = False
+
+    async def receive(self):
+        """The app's receive: messages the watcher already read come first."""
+        message = self._stash.pop(0) if self._stash else await self._receive()
+        if message["type"] == "http.disconnect":
+            self.disconnected = not self.complete
+        elif not message.get("more_body", False):
+            self.watch()
+        return message
+
+    async def send(self, message):
+        """The app's send, recording status, body bytes and completion."""
+        if message["type"] == "http.response.start":
+            self.status = message["status"]
+        elif message["type"] == "http.response.body":
+            self.size += len(message.get("body", b""))
+            self.complete = not message.get("more_body", False)
+        await self._send(message)
+
+    def watch(self):
+        """Start waiting for the client to disconnect (once, after the request body is read)."""
+        if self._watcher is None:
+            self._watcher = asyncio.ensure_future(self._watch())
+
+    async def _watch(self):
+        while True:
+            message = await self._receive()
+            if message["type"] == "http.disconnect":
+                self.disconnected = not self.complete
+                return
+            self._stash.append(message)
+
+    def stop(self):
+        """Stop the watcher once the app has returned."""
+        if self._watcher is not None:
+            self._watcher.cancel()

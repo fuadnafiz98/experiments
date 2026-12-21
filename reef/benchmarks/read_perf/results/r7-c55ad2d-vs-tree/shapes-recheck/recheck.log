@@ -1,0 +1,12 @@
+base 0 bm25_mid_term {'p50': 16.27, 'p95': 33.03, 'mean': 18.64, 'n': 30, 'digest': '3ee79aad90c9e7d3'}
+base 0 b_bm25_common_and_rare {'p50': 193.88, 'p95': 232.94, 'mean': 193.8, 'n': 30, 'digest': 'a341b64f5d3f2a83'}
+candidate 0 bm25_mid_term {'p50': 14.08, 'p95': 36.41, 'mean': 16.82, 'n': 30, 'digest': '3ee79aad90c9e7d3'}
+candidate 0 b_bm25_common_and_rare {'p50': 182.94, 'p95': 193.87, 'mean': 178.07, 'n': 30, 'digest': 'a341b64f5d3f2a83'}
+candidate 1 bm25_mid_term {'p50': 14.97, 'p95': 34.8, 'mean': 17.4, 'n': 30, 'digest': '3ee79aad90c9e7d3'}
+candidate 1 b_bm25_common_and_rare {'p50': 180.83, 'p95': 203.08, 'mean': 177.84, 'n': 30, 'digest': 'a341b64f5d3f2a83'}
+base 1 bm25_mid_term {'p50': 14.89, 'p95': 32.89, 'mean': 17.27, 'n': 30, 'digest': '3ee79aad90c9e7d3'}
+base 1 b_bm25_common_and_rare {'p50': 198.72, 'p95': 257.18, 'mean': 203.19, 'n': 30, 'digest': 'a341b64f5d3f2a83'}
+base 2 bm25_mid_term {'p50': 17.0, 'p95': 50.42, 'mean': 21.45, 'n': 30, 'digest': '3ee79aad90c9e7d3'}
+base 2 b_bm25_common_and_rare {'p50': 195.39, 'p95': 223.82, 'mean': 192.59, 'n': 30, 'digest': 'a341b64f5d3f2a83'}
+candidate 2 bm25_mid_term {'p50': 14.42, 'p95': 33.55, 'mean': 16.84, 'n': 30, 'digest': '3ee79aad90c9e7d3'}
+candidate 2 b_bm25_common_and_rare {'p50': 189.29, 'p95': 246.09, 'mean': 192.87, 'n': 30, 'digest': 'a341b64f5d3f2a83'}

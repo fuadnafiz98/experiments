@@ -1,0 +1,16 @@
+.venv/
+.pytest_cache/
+.ruff_cache/
+__pycache__/
+data/
+.env
+*.sqlite3*
+*.egg-info/
+dist/
+build/
+*keys.json
+*.db
+*.db-*
+*.olean
+.lake/
+.agent/
