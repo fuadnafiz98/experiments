@@ -1,0 +1,8 @@
+{
+  "rows_per_s": 1568.08,
+  "single_p50_ms": 5.44,
+  "single_p95_ms": 6.93,
+  "overwrite_rows_per_s": 1769.96,
+  "db_bytes": 134950912,
+  "used_bytes": 134897664
+}

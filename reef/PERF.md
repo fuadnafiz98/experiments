@@ -261,3 +261,40 @@ The k6 workload is unchanged within noise, as expected from its 1,400-document c
 two requests per run. ANN alone, ID lookup and BM25 inside the posting budget run
 unchanged code, so their differences in `summary.txt` (ANN 289 to 230 ms p50) are run-to-run spread, which also puts the
 hybrid row's gain in doubt beyond what its BM25 part saves (about 137 ms).
+
+## Round r9: ordered attribute index, counts from the index, deep pages
+
+Base: commit `6eee885`. Candidate: the commit that adds this section. Same host and method as round r8; commands and
+raw output: [`results/r9-6eee885-vs-tree/README.md`](benchmarks/read_perf/results/r9-6eee885-vs-tree/README.md).
+Client p50 in milliseconds at 50,000 documents with 384-dimension vectors; every round of both revisions returned the
+same body.
+
+| Shape | Base | Candidate |
+|---|---:|---:|
+| Count, range filter | 317 | 5.1 |
+| Count, equality on 20% | 158 | 8.3 |
+| Count, Or of ranges | 356 | 10.8 |
+| Grouped count, all documents | 351 | 5.8 |
+| Sum over all documents | 323 | 113 |
+| Grouped sum | 401 | 214 |
+| Order by attribute, 10 rows | 364 | 4.6 |
+| Order by attribute, offset 1,000 | 383 | 19.7 |
+| Order by attribute, offset 9,000 | 384 | 119 |
+| Order by, 1,000 rows with vectors | 631 | 255 |
+| BM25 two terms, offset 5,000 | 581 | 123 |
+| BM25 two terms, 1,000 rows | 170 | 101 |
+| Count with a Not filter | 311 | 109 |
+
+Unchanged within noise: ANN, hybrid, short BM25 pages, 1,000-row pages and id lookups. Sorts the index cannot follow
+(Not filters, `limit.per`, text attributes) still read every document; a recheck over four alternations put them
+within the spread between rounds (327 to 403 ms).
+
+Costs: the database of the ingest run grew from 132.0 MB to 134.9 MB (+2.2%). Ingest of 10,000 documents with five
+numeric attributes ran at 1,673 to 1,808 rows/s on the base and 1,568 to 1,769 on the candidate over five alternating
+runs, which overlap. Existing databases are upgraded once at first start, about 5 s per 50,000 documents while idle,
+holding the write lock for one namespace at a time.
+
+Equivalence, as checked before the commit: about 38,000 randomized queries against the base and against
+`REEF_INDEX=0`. The run found one defect, a filter that fails on some documents answered from the index, which was
+fixed and has a test. The remaining differences are confined to a namespace whose values were written past the API with
+the wrong type: there a range can skip the malformed document that the scan rejects.

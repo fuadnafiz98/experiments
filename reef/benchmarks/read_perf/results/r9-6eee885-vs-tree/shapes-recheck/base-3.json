@@ -1,0 +1,34 @@
+{
+  "count_eq": {
+    "p50": 169.93,
+    "p95": 178.06,
+    "mean": 170.75,
+    "n": 30,
+    "digest": "9f9d754be12c6567",
+    "wire_bytes": 349
+  },
+  "order_not": {
+    "p50": 397.9,
+    "p95": 424.69,
+    "mean": 392.14,
+    "n": 30,
+    "digest": "c5b8635fc2faeda9",
+    "wire_bytes": 460
+  },
+  "order_per": {
+    "p50": 326.98,
+    "p95": 339.44,
+    "mean": 327.87,
+    "n": 30,
+    "digest": "efe0256b3d90b036",
+    "wire_bytes": 459
+  },
+  "order_text": {
+    "p50": 328.13,
+    "p95": 351.54,
+    "mean": 331.96,
+    "n": 30,
+    "digest": "2aa94165875fc3f2",
+    "wire_bytes": 448
+  }
+}
