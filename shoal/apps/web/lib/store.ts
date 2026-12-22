@@ -1,0 +1,155 @@
+/** Reads and writes of the app database, returned as contract types. */
+import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import type { Channel, MemoryRecord, Message, Person, SharedDocument, Thread } from "./contract";
+import type { Directory, MarkedMessage } from "./extract";
+import { documentChunks, type StoredThread } from "./namespaces";
+
+const all = <T>(db: DatabaseSync, sql: string, ...values: SQLInputValue[]) => db.prepare(sql).all(...values) as T[];
+const one = <T>(db: DatabaseSync, sql: string, ...values: SQLInputValue[]) => db.prepare(sql).get(...values) as T | undefined;
+
+const messageColumns = "id, channel_id AS channelId, author_id AS authorId, ts, text, thread_id AS threadId, is_root AS isRoot, reply_count AS replyCount, kind, topic, document_id AS documentId";
+const threadColumns = "id, channel_id AS channelId, started_ts AS startedTs, last_ts AS lastTs, message_count AS messageCount, participants, summary, status";
+const memoryColumns = "id, kind, statement, status, channel_id AS channelId, thread_id AS threadId, owner_id AS ownerId, ts, topic, source_message_id AS sourceMessageId";
+const documentColumns = "id, channel_id AS channelId, author_id AS authorId, ts, title, body";
+
+type MessageRecord = Omit<MarkedMessage, "isRoot"> & { isRoot: number };
+const toMarked = (row: MessageRecord): MarkedMessage => ({ ...row, isRoot: Boolean(row.isRoot) });
+export const toMessage = ({ topic: _topic, ...message }: MarkedMessage): Message => message;
+
+export function people(db: DatabaseSync): Person[] {
+  return all<Person>(db, "SELECT id, name, handle, title, team FROM people ORDER BY is_admin DESC, name").map(row => ({ ...row }));
+}
+
+export const person = (db: DatabaseSync, id: string) => one<Person>(db, "SELECT id, name, handle, title, team FROM people WHERE id = ?", id);
+
+/** The person named in a request, or the first admin when none is named. */
+export function viewer(db: DatabaseSync, id: string | null | undefined): Person | undefined {
+  return id ? person(db, id) : people(db)[0];
+}
+
+const readable = "(c.kind = 'public' OR EXISTS (SELECT 1 FROM memberships m WHERE m.channel_id = c.id AND m.person_id = ?))";
+
+/** The single definition of what a person may read: public channels plus their private channels and direct messages. */
+export function readableChannelIds(db: DatabaseSync, personId: string): string[] {
+  return all<{ id: string }>(db, `SELECT c.id FROM channels c WHERE ${readable} ORDER BY c.rowid`, personId).map(row => row.id);
+}
+
+export const canRead = (db: DatabaseSync, personId: string, channelId: string) =>
+  one(db, `SELECT 1 FROM channels c WHERE c.id = ? AND ${readable}`, channelId, personId) !== undefined;
+
+export function channels(db: DatabaseSync, personId: string): Channel[] {
+  return all<Channel>(db, `SELECT c.id, c.name, c.kind, c.topic,
+      (SELECT COUNT(*) FROM memberships m WHERE m.channel_id = c.id) AS memberCount,
+      (SELECT COUNT(*) FROM messages x WHERE x.channel_id = c.id) AS messageCount,
+      COALESCE((SELECT MAX(ts) FROM messages x WHERE x.channel_id = c.id), '') AS lastTs
+    FROM channels c WHERE ${readable} ORDER BY c.kind = 'dm', c.name`, personId);
+}
+
+export function channelNames(db: DatabaseSync): Map<string, string> {
+  return new Map(all<{ id: string; name: string }>(db, "SELECT id, name FROM channels").map(row => [row.id, row.name]));
+}
+
+export function directory(db: DatabaseSync): Directory {
+  return {
+    idByHandle: new Map(all<{ handle: string; id: string }>(db, "SELECT handle, id FROM people").map(row => [row.handle, row.id])),
+    publicChannelIds: new Set(all<{ id: string }>(db, "SELECT id FROM channels WHERE kind = 'public'").map(row => row.id)),
+  };
+}
+
+/** Top-level messages of a channel, oldest first. Replies live in their thread. */
+export function channelMessages(db: DatabaseSync, channelId: string, before: string | null, limit: number): { messages: Message[]; hasMore: boolean } {
+  const cursor = before ? message(db, before) : undefined;
+  const rows = all<MessageRecord>(db, `SELECT ${messageColumns} FROM messages
+    WHERE channel_id = ? AND (thread_id IS NULL OR is_root = 1) AND (? IS NULL OR (ts, id) < (?, ?))
+    ORDER BY ts DESC, id DESC LIMIT ?`, channelId, cursor?.ts ?? null, cursor?.ts ?? null, cursor?.id ?? null, limit + 1);
+  return { messages: rows.slice(0, limit).reverse().map(toMarked).map(toMessage), hasMore: rows.length > limit };
+}
+
+/** The page of top-level messages with the given one in the middle. A reply stands for the root of its thread. */
+export function channelMessagesAround(db: DatabaseSync, channelId: string, id: string, limit: number): { messages: Message[]; hasMore: boolean; hasNewer: boolean } {
+  const target = message(db, id);
+  const center = target?.threadId ? message(db, target.threadId) : target;
+  if (!center || center.channelId !== channelId) return { ...channelMessages(db, channelId, null, limit), hasNewer: false };
+  const older = channelMessages(db, channelId, center.id, Math.floor(limit / 2));
+  const size = limit - older.messages.length;
+  const newer = all<MessageRecord>(db, `SELECT ${messageColumns} FROM messages
+    WHERE channel_id = ? AND (thread_id IS NULL OR is_root = 1) AND (ts, id) >= (?, ?) ORDER BY ts, id LIMIT ?`, channelId, center.ts, center.id, size + 1);
+  return { messages: [...older.messages, ...newer.slice(0, size).map(toMarked).map(toMessage)], hasMore: older.hasMore, hasNewer: newer.length > size };
+}
+
+export function message(db: DatabaseSync, id: string): MarkedMessage | undefined {
+  const row = one<MessageRecord>(db, `SELECT ${messageColumns} FROM messages WHERE id = ?`, id);
+  return row && toMarked(row);
+}
+
+export function messagesByIds(db: DatabaseSync, ids: string[]): Map<string, MarkedMessage> {
+  const rows = all<MessageRecord>(db, `SELECT ${messageColumns} FROM messages WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids));
+  return new Map(rows.map(row => [row.id, toMarked(row)]));
+}
+
+export const threadMessages = (db: DatabaseSync, threadId: string): MarkedMessage[] =>
+  all<MessageRecord>(db, `SELECT ${messageColumns} FROM messages WHERE thread_id = ? ORDER BY is_root DESC, ts, id`, threadId).map(toMarked);
+
+export const topicMessages = (db: DatabaseSync, topic: string): MarkedMessage[] =>
+  all<MessageRecord>(db, `SELECT ${messageColumns} FROM messages WHERE topic = ? ORDER BY ts, id`, topic).map(toMarked);
+
+export function thread(db: DatabaseSync, id: string): Thread | undefined {
+  const [root, ...replies] = threadMessages(db, id).map(toMessage);
+  const stored = one<{ summary: string; status: Thread["status"] }>(db, "SELECT summary, status FROM threads WHERE id = ?", id);
+  return root && stored ? { id, channelId: root.channelId, root, replies, ...stored } : undefined;
+}
+
+export const sharedDocument = (db: DatabaseSync, id: string) => one<SharedDocument>(db, `SELECT ${documentColumns} FROM documents WHERE id = ?`, id);
+
+export function documentChunk(db: DatabaseSync, id: string, chunk: number): { document: SharedDocument; text: string } | undefined {
+  const document = sharedDocument(db, id);
+  const text = document && documentChunks(document.body)[chunk];
+  return text ? { document, text } : undefined;
+}
+
+export function threadsByIds(db: DatabaseSync, ids: string[]): Map<string, Omit<StoredThread, "participants" | "rootAuthorId">> {
+  return new Map(all<Omit<StoredThread, "participants" | "rootAuthorId">>(db, `SELECT ${threadColumns} FROM threads WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids)).map(row => [row.id, row]));
+}
+
+export function insertMessage(db: DatabaseSync, m: MarkedMessage): void {
+  db.prepare("INSERT INTO messages (id, channel_id, author_id, ts, text, thread_id, is_root, reply_count, kind, topic, document_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(m.id, m.channelId, m.authorId, m.ts, m.text, m.threadId, Number(m.isRoot), m.replyCount, m.kind, m.topic, m.documentId);
+}
+
+export function markMessage(db: DatabaseSync, id: string, kind: Message["kind"], topic: string | null): void {
+  db.prepare("UPDATE messages SET kind = ?, topic = ? WHERE id = ?").run(kind, topic, id);
+}
+
+export function countReply(db: DatabaseSync, rootId: string): void {
+  db.prepare("UPDATE messages SET thread_id = id, is_root = 1, reply_count = (SELECT COUNT(*) FROM messages r WHERE r.thread_id = ? AND r.id <> ?) WHERE id = ?").run(rootId, rootId, rootId);
+}
+
+export function saveThread(db: DatabaseSync, t: Omit<StoredThread, "rootAuthorId">): void {
+  db.prepare(`INSERT INTO threads (id, channel_id, started_ts, last_ts, message_count, participants, summary, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (id) DO UPDATE SET last_ts = excluded.last_ts, message_count = excluded.message_count, participants = excluded.participants, summary = excluded.summary, status = excluded.status`)
+    .run(t.id, t.channelId, t.startedTs, t.lastTs, t.messageCount, JSON.stringify(t.participants), t.summary, t.status);
+}
+
+export function saveMemory(db: DatabaseSync, r: MemoryRecord): void {
+  db.prepare(`INSERT OR REPLACE INTO memory (id, kind, statement, status, channel_id, thread_id, owner_id, ts, topic, source_message_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(r.id, r.kind, r.statement, r.status, r.channelId, r.threadId, r.ownerId, r.ts, r.topic, r.sourceMessageId);
+}
+
+export function memoryByIds(db: DatabaseSync, ids: string[]): Map<string, MemoryRecord> {
+  return new Map(all<MemoryRecord>(db, `SELECT ${memoryColumns} FROM memory WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids)).map(row => [row.id, { ...row }]));
+}
+
+/** Pages through a table in insertion order for bulk indexing. */
+export const pages = {
+  years: (db: DatabaseSync) => all<{ year: string }>(db, "SELECT DISTINCT substr(ts, 1, 4) AS year FROM messages ORDER BY year").map(row => row.year),
+  messages: (db: DatabaseSync, year: string, after: number, limit: number) =>
+    all<MessageRecord & { position: number }>(db, `SELECT rowid AS position, ${messageColumns} FROM messages WHERE rowid > ? AND ts >= ? AND ts < ? ORDER BY rowid LIMIT ?`, after, year, String(Number(year) + 1), limit)
+      .map(({ position, ...row }) => ({ position, item: toMarked(row) })),
+  threads: (db: DatabaseSync, after: number, limit: number) =>
+    all<Omit<StoredThread, "participants"> & { participants: string; position: number }>(db, `SELECT rowid AS position, ${threadColumns}, (SELECT author_id FROM messages WHERE messages.id = threads.id) AS rootAuthorId FROM threads WHERE rowid > ? ORDER BY rowid LIMIT ?`, after, limit)
+      .map(({ position, participants, ...row }) => ({ position, item: { ...row, participants: JSON.parse(participants) as string[] } })),
+  memory: (db: DatabaseSync, after: number, limit: number) =>
+    all<MemoryRecord & { position: number }>(db, `SELECT rowid AS position, ${memoryColumns} FROM memory WHERE rowid > ? ORDER BY rowid LIMIT ?`, after, limit).map(({ position, ...item }) => ({ position, item })),
+  documents: (db: DatabaseSync, after: number, limit: number) =>
+    all<SharedDocument & { position: number }>(db, `SELECT rowid AS position, ${documentColumns} FROM documents WHERE rowid > ? ORDER BY rowid LIMIT ?`, after, limit).map(({ position, ...item }) => ({ position, item })),
+};

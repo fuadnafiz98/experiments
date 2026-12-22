@@ -1,0 +1,250 @@
+/** The agent's tools. Both the scripted planner and the model call them, always as one viewer. */
+import type { DatabaseSync } from "node:sqlite";
+import { z } from "zod";
+import type { Id, MemoryRecord, ReefCall, SearchHit, SearchScope, ToolStep } from "../contract";
+import { memoryKinds } from "../extract";
+import { documentChunks, singleNamespace } from "../namespaces";
+import { type CountGroup, countMessages, search, type SearchFilters } from "../search";
+import { scopedQuery, type Viewer } from "../scoped";
+import * as store from "../store";
+import type { Evidence } from "./evidence";
+import { orderByRelevance } from "./plan";
+
+export interface AgentContext {
+  db: DatabaseSync;
+  viewer: Viewer;
+  evidence: Evidence;
+  steps: ToolStep[];
+  onStep?: (step: ToolStep) => void;
+}
+
+/** An input the caller can correct. Its message goes back to the model. */
+export class ToolInputError extends Error {}
+
+interface Outcome<Result> { summary: string; result: Result; reef: ReefCall[] }
+interface Tool<Input extends z.ZodType, Result> {
+  description: string;
+  input: Input;
+  run: (context: AgentContext, input: z.output<Input>) => Promise<Outcome<Result>> | Outcome<Result>;
+}
+const defineTool = <Input extends z.ZodType, Result>(tool: Tool<Input, Result>) => tool;
+
+export interface FoundItem { citation: number; id: Id; title?: string; channel: string; author: string | null; date: string; text: string; threadId: Id | null; kind: string | null }
+export interface FoundRecord { citation: number; kind: MemoryRecord["kind"]; status: MemoryRecord["status"]; statement: string; topic: string; owner: string | null; channel: string; date: string; threadId: Id | null }
+
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "must be a date like 2025-03-31").refine(value => !Number.isNaN(Date.parse(value)), "is not a real date");
+const query = z.string().trim().min(1).max(500);
+const filterInputs = {
+  channel: z.string().max(80).optional().describe("Channel name without #"),
+  author: z.string().max(80).optional().describe("Full name or handle of a person"),
+  from: day.optional().describe("First day, inclusive"),
+  to: day.optional().describe("Last day, inclusive"),
+};
+const limit = z.number().int().min(1).max(20).default(8);
+const sort = z.enum(["relevance", "newest", "oldest"]).default("relevance");
+
+/** Channels the viewer cannot read are reported exactly like channels that do not exist. */
+function resolveFilters({ db, viewer }: AgentContext, input: { channel?: string; author?: string; from?: string; to?: string }): SearchFilters {
+  const filters: SearchFilters = { from: input.from, to: input.to };
+  if (input.channel) {
+    const name = input.channel.replace(/^#/, "").toLowerCase();
+    const names = store.channelNames(db);
+    const id = viewer.channelIds.find(channelId => names.get(channelId)?.toLowerCase() === name);
+    if (!id) throw new ToolInputError(`There is no channel named "${name}" that this person can read.`);
+    filters.channelIds = [id];
+  }
+  if (input.author) {
+    const wanted = input.author.replace(/^@/, "").toLowerCase();
+    const person = store.people(db).find(item => item.name.toLowerCase() === wanted || item.handle === wanted);
+    if (!person) throw new ToolInputError(`There is no person named "${input.author}".`);
+    filters.authorIds = [person.id];
+  }
+  return filters;
+}
+
+const plain = (text: string) => text.replaceAll(/<\/?mark>/g, "");
+const clip = (text: string, length: number) => text.length > length ? `${text.slice(0, length - 1)}…` : text;
+
+function describe({ db }: AgentContext) {
+  const channels = store.channelNames(db);
+  const people = new Map(store.people(db).map(person => [person.id, person]));
+  const byHandle = new Map([...people.values()].map(person => [person.handle, person.name]));
+  return {
+    channel: (id: Id) => channels.get(id) ?? id,
+    person: (id: Id | null) => (id && people.get(id)?.name) || null,
+    /** Replaces @handles with names. */
+    mentions: (text: string) => text.replace(/@([\w-]+(?:\.[\w-]+)*)/g, (match, handle: string) => byHandle.get(handle) ?? match),
+  };
+}
+
+async function find(context: AgentContext, scope: Exclude<SearchScope, "memory">, input: { query: string; sort: "relevance" | "newest" | "oldest"; limit: number; channel?: string; author?: string; from?: string; to?: string }): Promise<Outcome<FoundItem[]>> {
+  const response = await search(context.db, context.viewer, { ...resolveFilters(context, input), query: input.query, scope, mode: "hybrid", sort: input.sort, limit: input.limit }, { facets: false });
+  const names = describe(context);
+  const result = response.hits.map((hit): FoundItem => {
+    const text = names.mentions(fullText(context, hit, input.query));
+    const label = scope === "documents" ? `Document "${hit.title}"` : `${names.person(hit.authorId) ?? "Someone"} in ${names.channel(hit.channelId)}`;
+    return {
+      citation: context.evidence.add({ scope, id: hit.id, channelId: hit.channelId, threadId: hit.threadId, ts: hit.ts, label, quote: clip(plain(hit.snippet), 240) }),
+      id: hit.id, ...(scope === "documents" ? { title: hit.title } : {}), channel: names.channel(hit.channelId), author: names.person(hit.authorId), date: hit.ts.slice(0, 10), text, threadId: hit.threadId, kind: hit.kind,
+    };
+  });
+  return { summary: input.query ? `${result.length} ${scope} for "${clip(input.query, 60)}"` : `${result.length} newest ${scope}`, result, reef: response.reef };
+}
+
+/** Messages in full, threads as their summary, documents as the passage that matched. */
+function fullText({ db }: AgentContext, hit: SearchHit, query: string): string {
+  if (hit.scope === "messages") return store.message(db, hit.id)?.text ?? "";
+  if (hit.scope === "threads") return store.threadsByIds(db, [hit.id]).get(hit.id)?.summary ?? "";
+  const passages = documentChunks(store.sharedDocument(db, hit.id)?.body ?? "");
+  // The title sits in the first passage only and would always favor it.
+  return orderByRelevance(query, passages, passage => passage.replace(/^# .*/, ""))[0] ?? "";
+}
+
+function toFoundRecord(context: AgentContext, record: MemoryRecord): FoundRecord {
+  const names = describe(context);
+  const statement = names.mentions(record.statement);
+  const channel = names.channel(record.channelId);
+  return {
+    // The record is derived, so the citation points at the message it came from.
+    citation: context.evidence.add({ scope: "messages", id: record.sourceMessageId, channelId: record.channelId, threadId: record.threadId, ts: record.ts, label: `${record.kind[0].toUpperCase()}${record.kind.slice(1)} in ${channel}`, quote: clip(statement, 240) }),
+    kind: record.kind, status: record.status, statement, topic: record.topic, owner: names.person(record.ownerId), channel, date: record.ts.slice(0, 10), threadId: record.threadId,
+  };
+}
+
+/** Every readable record of the given topics, newest first. */
+async function recordsOfTopics({ db, viewer }: AgentContext, topics: string[], calls: ReefCall[]): Promise<MemoryRecord[]> {
+  const [found] = await scopedQuery(calls, viewer, singleNamespace.memory, [{ rank_by: ["ts", "desc"], limit: 50, filters: ["topic", "In", topics], include_attributes: false }]);
+  const ids = (found.rows ?? []).map(row => String(row.id));
+  const records = store.memoryByIds(db, ids);
+  return ids.flatMap(id => records.get(id) ?? []).filter(record => viewer.channelIds.includes(record.channelId));
+}
+
+function requireReadable({ viewer }: AgentContext, channelId: Id | undefined, what: string): void {
+  if (!channelId || !viewer.channelIds.includes(channelId)) throw new ToolInputError(`There is no ${what} with this id that this person can read.`);
+}
+
+const searchInput = z.object({ query: z.string().trim().max(500).default("").describe("Leave out to list the newest"), ...filterInputs, sort, limit });
+
+export const tools = {
+  search_messages: defineTool({
+    description: "Search single chat messages by meaning and words. Good for details that never became a decision.",
+    input: searchInput,
+    run: (context, input) => find(context, "messages", input),
+  }),
+  search_threads: defineTool({
+    description: "Search conversations by their summary. Good for what was discussed, and with sort newest for recent activity.",
+    input: searchInput,
+    run: (context, input) => find(context, "threads", input),
+  }),
+  search_documents: defineTool({
+    description: "Search shared documents such as specifications, guides, reports, postmortems and meeting notes. Returns the matching passage.",
+    input: searchInput,
+    run: (context, input) => find(context, "documents", input),
+  }),
+  search_memory: defineTool({
+    description: "Search the company memory of decisions, problems, solutions, open questions and ideas. Use it first for what was decided, who owns something, dates, and how a problem was solved. A superseded decision comes with the one that replaced it.",
+    input: z.object({
+      query: z.string().trim().max(500).default("").describe("Leave out to list the newest"), kinds: z.array(z.enum(memoryKinds)).max(5).optional(),
+      statuses: z.array(z.enum(["open", "resolved", "superseded"])).max(3).optional().describe("Open questions and problems have no recorded answer yet"), channel: filterInputs.channel, from: filterInputs.from, to: filterInputs.to,
+      relatedOnly: z.boolean().default(false).describe("Also load every record that shares a topic with the best match, and return only those"), limit,
+    }),
+    async run(context, input): Promise<Outcome<FoundRecord[]>> {
+      const { hits, reef } = await search(context.db, context.viewer, { ...resolveFilters(context, input), query: input.query, scope: "memory", mode: "hybrid", sort: input.query ? "relevance" : "newest", kinds: input.kinds, statuses: input.statuses, limit: input.limit }, { facets: false });
+      const found = store.memoryByIds(context.db, hits.map(hit => hit.id));
+      let records = hits.flatMap(hit => found.get(hit.id) ?? []);
+      if (input.relatedOnly && records.length) {
+        records = await recordsOfTopics(context, [records[0].topic], reef);
+      } else {
+        const outdated = records.filter(record => record.status === "superseded" && !records.some(other => other.topic === record.topic && other.status === "resolved"));
+        if (outdated.length && !input.statuses) records.push(...(await recordsOfTopics(context, outdated.map(record => record.topic), reef)).filter(record => record.kind === "decision" && record.status === "resolved"));
+      }
+      return { summary: input.query ? `${records.length} records for "${clip(input.query, 60)}"` : `${records.length} newest records`, result: records.map(record => toFoundRecord(context, record)), reef };
+    },
+  }),
+  get_thread: defineTool({
+    description: "Read a whole thread by its id.",
+    input: z.object({ threadId: z.string().min(1).max(64) }),
+    run(context, { threadId }) {
+      const thread = store.thread(context.db, threadId);
+      requireReadable(context, thread?.channelId, "thread");
+      const names = describe(context);
+      const messages = [thread!.root, ...thread!.replies].slice(0, 60).map(message => ({
+        citation: context.evidence.add({ scope: "messages", id: message.id, channelId: message.channelId, threadId, ts: message.ts, label: `${names.person(message.authorId)} in ${names.channel(message.channelId)}`, quote: clip(names.mentions(message.text), 240) }),
+        author: names.person(message.authorId), date: message.ts.slice(0, 10), text: names.mentions(message.text), kind: message.kind,
+      }));
+      return { summary: `${messages.length} messages in ${names.channel(thread!.channelId)}`, result: { threadId, channel: names.channel(thread!.channelId), summary: thread!.summary, status: thread!.status, messages }, reef: [] };
+    },
+  }),
+  get_document: defineTool({
+    description: "Read a shared document by its id.",
+    input: z.object({ documentId: z.string().min(1).max(64) }),
+    run(context, { documentId }) {
+      const document = store.sharedDocument(context.db, documentId);
+      requireReadable(context, document?.channelId, "document");
+      const { id, title, body, channelId, ts } = document!;
+      const citation = context.evidence.add({ scope: "documents", id, channelId, threadId: null, ts, label: `Document "${title}"`, quote: clip(body.replace(/^#.*\n+/, ""), 240) });
+      return { summary: `"${title}"`, result: { citation, title, channel: describe(context).channel(channelId), date: ts.slice(0, 10), body: clip(body, 14_000) }, reef: [] };
+    },
+  }),
+  count_messages: defineTool({
+    description: "Count messages, grouped by channel, author, month, year or kind. Exact when no query is given. Set kinds to count decisions, problems, solutions, questions or ideas.",
+    input: z.object({ groupBy: z.enum(["channel", "author", "month", "year", "kind"]), query: query.optional(), kinds: z.array(z.enum(["message", ...memoryKinds])).max(6).optional(), ...filterInputs }),
+    async run(context, { groupBy, query: text, kinds, ...input }) {
+      const { counts, reef } = await countMessages(context.db, context.viewer, groupBy, { ...resolveFilters(context, input), kinds }, text);
+      const result = { total: counts.reduce((sum, item) => sum + item.count, 0), groups: labelled(context, groupBy, counts).slice(0, 40) };
+      return { summary: `${result.total} messages by ${groupBy}`, result, reef };
+    },
+  }),
+  who_knows: defineTool({
+    description: "Find who writes most about a topic, with one recent example message per person.",
+    input: z.object({ topic: query }),
+    async run(context, { topic }) {
+      const { counts, reef } = await countMessages(context.db, context.viewer, "author", {}, topic);
+      const leaders = counts.slice(0, 5);
+      const examples: Outcome<FoundItem[]>[] = [];
+      for (const leader of leaders.slice(0, 3)) examples.push(await find(context, "messages", { query: topic, sort: "newest", limit: 1, author: describe(context).person(leader.value)! }));
+      const names = new Map(store.people(context.db).map(person => [person.id, person]));
+      const result = leaders.map((leader, index) => ({ name: names.get(leader.value)?.name ?? leader.value, title: names.get(leader.value)?.title ?? "", messages: leader.count, example: examples[index]?.result[0] ?? null }));
+      return { summary: `${counts.length} people wrote about "${clip(topic, 60)}"`, result, reef: [...reef, ...examples.flatMap(example => example.reef)] };
+    },
+  }),
+  timeline: defineTool({
+    description: "List the decisions, problems and solutions about a topic, oldest first.",
+    input: z.object({ topic: query }),
+    async run(context, { topic }): Promise<Outcome<FoundRecord[]>> {
+      const { hits, reef } = await search(context.db, context.viewer, { query: topic, scope: "memory", mode: "hybrid", sort: "oldest", kinds: ["decision", "problem", "solution"], limit: 20 }, { facets: false });
+      const found = store.memoryByIds(context.db, hits.map(hit => hit.id));
+      const result = hits.flatMap(hit => found.get(hit.id) ?? []).map(record => toFoundRecord(context, record));
+      return { summary: `${result.length} events about "${clip(topic, 60)}"`, result, reef };
+    },
+  }),
+};
+
+export type ToolName = keyof typeof tools;
+type ToolInput<Name extends ToolName> = z.input<(typeof tools)[Name]["input"]>;
+type ToolResult<Name extends ToolName> = Awaited<ReturnType<(typeof tools)[Name]["run"]>>["result"];
+
+function labelled(context: AgentContext, groupBy: CountGroup, counts: { value: string; count: number }[]) {
+  const names = describe(context);
+  const label = (value: string) => groupBy === "channel" ? names.channel(value) : groupBy === "author" ? names.person(value) ?? value : value;
+  return counts.map(({ value, count }) => ({ [groupBy]: label(value), count }));
+}
+
+/** Validates the input, runs the tool and records the step. */
+export async function runTool<Name extends ToolName>(context: AgentContext, name: Name, input: ToolInput<Name>): Promise<ToolResult<Name>> {
+  const started = performance.now();
+  const tool = tools[name] as unknown as Tool<z.ZodType, ToolResult<Name>>;
+  const record = (summary: string, reef: ReefCall[]) => {
+    const step: ToolStep = { tool: name, input, summary, reef, ms: Math.round(performance.now() - started) };
+    context.steps.push(step);
+    context.onStep?.(step);
+  };
+  try {
+    const outcome = await tool.run(context, tool.input.parse(input));
+    record(outcome.summary, outcome.reef);
+    return outcome.result;
+  } catch (error) {
+    record(error instanceof ToolInputError ? error.message : "The tool failed", []);
+    throw error;
+  }
+}

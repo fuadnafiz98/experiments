@@ -1,0 +1,11 @@
+node_modules/
+.next/
+*.tsbuildinfo
+next-env.d.ts
+.env*
+!.env.example
+data/
+*.db
+*.db-shm
+*.db-wal
+.agent/

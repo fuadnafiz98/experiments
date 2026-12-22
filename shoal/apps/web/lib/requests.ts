@@ -1,0 +1,41 @@
+/** Schemas for request bodies and query strings. */
+import { z } from "zod";
+import type { AgentRequest, SearchRequest } from "./contract";
+import { memoryKinds } from "./extract";
+
+export const idSchema = z.string().regex(/^[A-Za-z0-9-]{1,64}$/, "is not a valid id");
+const dateSchema = z.string().max(40).refine(value => /^\d{4}-\d{2}/.test(value) && !Number.isNaN(Date.parse(value)), "is not an ISO date");
+const idList = z.array(idSchema).max(200);
+
+export const searchSchema: z.ZodType<SearchRequest & { viewerId: string }> = z.object({
+  viewerId: idSchema,
+  query: z.string().max(1_000),
+  scope: z.enum(["messages", "threads", "memory", "documents"]),
+  mode: z.enum(["hybrid", "text", "semantic"]),
+  channelIds: idList.optional(),
+  authorIds: idList.optional(),
+  from: dateSchema.optional(),
+  to: dateSchema.optional(),
+  kinds: z.array(z.string().max(20)).max(10).optional(),
+  sort: z.enum(["relevance", "newest", "oldest"]),
+  limit: z.number().int().min(1).max(100).optional(),
+  offset: z.number().int().min(0).max(800).optional(),
+});
+
+export const postMessageSchema = z.object({ authorId: idSchema, text: z.string().trim().min(1).max(8_000), threadId: idSchema.optional() });
+
+export const agentSchema: z.ZodType<AgentRequest> = z.object({
+  viewerId: idSchema,
+  question: z.string().trim().min(1).max(2_000),
+  history: z.array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().max(16_000) })).max(40).optional(),
+});
+
+export const messagePageSchema = z.object({ before: idSchema.optional(), around: idSchema.optional(), limit: z.coerce.number().int().min(1).max(200).default(50) });
+
+export const memoryQuerySchema = z.object({
+  kind: z.enum(memoryKinds).optional(), status: z.enum(["open", "resolved", "superseded"]).optional(), channelId: idSchema.optional(),
+  ownerId: idSchema.optional(), from: dateSchema.optional(), to: dateSchema.optional(), q: z.string().max(1_000).optional(),
+});
+
+/** Query string values as an object without empty entries. */
+export const queryOf = (request: Request) => Object.fromEntries([...new URL(request.url).searchParams].filter(([, value]) => value !== ""));

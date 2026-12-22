@@ -6,6 +6,14 @@ Self-host vector, full-text and hybrid search with a turbopuffer-compatible HTTP
 
 ![Reef returns ranked results for vector, text and hybrid search](docs/screenshots/reef.png)
 
+## [Shoal](shoal/)
+
+A team chat with search, a record of past decisions and an agent that answers with sources, all served by Reef through the turbopuffer SDK. It comes with a generated company and runs without an API key, or with OpenRouter models.
+
+![Shoal search with filters, highlighted results and the requests sent to Reef](docs/screenshots/shoal-search.png)
+
+![The Shoal agent answering a question with its steps and sources](docs/screenshots/shoal-agent.png)
+
 ## [Dither Garden](dither-orchid/)
 
 Play with a blooming orchid, a fluttering butterfly and a drifting jellyfish. Adjust the dither and playback speed, save a frame or [watch the film](dither-orchid/public/garden.mp4).
