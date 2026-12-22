@@ -12,8 +12,22 @@ Research into running Docker on macOS and Windows with disk use close to the siz
   - `vm_less_approaches.md`: syscall translation, userspace kernels, emulators, thin hypervisors.
   - `from_scratch_microvm_design.md`: hypervisor APIs, prior art, Docker compatibility surface, effort estimates.
 
+- [Mac test plan](Mac%20test%20plan.md): the experiments that need a real Mac, in order, with pass criteria and what each installs. Not run yet.
+- [Second-round notes](research_notes/Docker%20footprint%20verification%20round/): verification of the open risks.
+  - `all_disk_consumers_inventory.md`: every Docker disk consumer beyond images and how to shrink it.
+  - `macos_layer_attach_verification.md`: how layer files can reach a running VM on macOS.
+  - `windows_route_verification.md`: routes on Windows, with reuse of the WSL2 VM recommended.
+  - `single_copy_storage_vs_push_save.md`: what breaks in `docker push` and `docker save` when a layer is stored once.
+  - `memory_and_file_sharing_trade.md`: RAM cost, memory return, bind mounts and volumes.
+  - `erofs_over_virtiofs_experiment.md`: the layer-mount experiment run under QEMU.
+- [Measurements](measurements/): scripts and results from Linux. `results/summary.md` has storage bytes for twelve real images; `erofs-over-virtiofs/` has the layer-mount experiment.
+
 ## Status
 
-Research only. No number here was measured on a Mac or Windows machine; all figures are published claims, user reports, or labelled estimates.
+Research and Linux-side measurements. Nothing has been run on a Mac or Windows machine.
 
-Next step from the report: build a measurement harness and take baselines on one Mac and one Windows PC, then prototype the storage layer on Linux (stock dockerd with the containerd EROFS snapshotter).
+- Measured on Linux, twelve images: Docker's default image store costs 1.40 times the uncompressed image size; one plain EROFS file per layer costs 0.98 times; LZ4 0.52 times; zstd 0.42 times.
+- Measured under QEMU: a Linux 6.17 guest mounts layer files straight from a shared host folder, stacks up to 500 of them, sees layers created after boot, and returns deleted space to the host.
+- Not finished: the storage measurement run was stopped early, so it has no written note and `results/` may be incomplete. The second-round report has not been written; the notes above are the record.
+
+Next step: run the Mac test plan on a real Mac, starting with stage 1 (read-only) and stage 2 (layer mounting on Apple's framework).

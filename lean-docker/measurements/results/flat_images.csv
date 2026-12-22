@@ -146,3 +146,12 @@ tensorflow,erofs_plain,"",1808003072,1808007168,3.270480883
 tensorflow,erofs_noinline,"-E^inline_data",1879580672,1879584768,1.119632483
 tensorflow,erofs_chunk4k,"--chunksize=4096",1824239616,1824243712,4.616313992
 tensorflow,erofs_lz4hc,"-zlz4hc",837369856,837369856,7.896628877
+tensorflow,erofs_zstd3,"-zzstd,level=3",674172928,674172928,19.677584145
+tensorflow,erofs_zstd3_64k,"-zzstd,level=3 -C65536",577323008,577323008,20.785335405
+tensorflow,erofs_zstd3_frag_dedupe,"-zzstd,level=3 -Efragments,dedupe",603435008,603443200,170.117596854
+tensorflow,erofs_zstd19_1m_48bit,"-zzstd,level=19 -C1048576 -E48bit",485982208,485994496,130.558569490
+tensorflow,erofs_lzma6,"-zlzma,level=6",583938048,583946240,80.696069199
+tensorflow,squashfs_zstd15_128k,"-comp zstd (defaults: level 15; 128K blocks)",456167424,456171520,57.533436495
+tensorflow,squashfs_zstd19_1m,"-comp zstd -Xcompression-level 19 -b 1M",403599360,403603456,154.385013035
+tensorflow,ext4_min_journal,"mke2fs -t ext4  -m 0 -d <rootfs>; resize2fs -M",3231494144,1972871168,6.159512200
+tensorflow,ext4_min_nojournal,"mke2fs -t ext4 -O ^has_journal -m 0 -d <rootfs>; resize2fs -M",3164516352,1905762304,6.244177811

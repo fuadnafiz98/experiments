@@ -1,0 +1,4 @@
+variant,options,apparent_bytes,allocated_bytes,build_seconds
+plain,"",6520537088,6520619008,5.165093144
+chunk4k,"--chunksize=4096",5071659008,5071663104,24.779477305
+chunk64k,"--chunksize=65536",5205479424,5205483520,16.535148662
