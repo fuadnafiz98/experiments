@@ -4,7 +4,9 @@ import time
 
 from fastapi import Depends, Response
 
+from .layout import Codec, read_layout
 from .query import query
+from .readers import reject_invalid
 
 BASE = "/v1/namespaces/{name}"
 # Admission slots charged to legacy routes that decode the whole namespace.
@@ -69,6 +71,31 @@ def translate(body):
     return body
 
 
+def search_options(body):
+    """(v2 query, include_vectors, include_attributes) of a legacy search request."""
+    body = {key: value for key, value in body.items() if value is not None}
+    attrs = body.get("include_attributes", False)
+    include = body.get("include_vectors", False)
+    if type(include) is not bool or not (
+        type(attrs) is bool or (isinstance(attrs, list) and all(isinstance(a, str) for a in attrs))
+    ):
+        raise ValueError("Invalid legacy projection")
+    rank_by = body.get("rank_by")
+    if rank_by is None:
+        rank_by = ["vector", "ANN", body["vector"]] if "vector" in body else ["id", "asc"]
+    spec = {
+        "rank_by": rank_by,
+        "top_k": body.get("top_k", 10),
+        "filters": filters(body.get("filters")),
+        "include_attributes": True,
+        "vector_encoding": body.get("vector_encoding_format", "float"),
+    }
+    for field in ("distance_metric", "consistency"):
+        if field in body:
+            spec[field] = body[field]
+    return spec, include, attrs
+
+
 def register(app, store, payload, run_query):
     @app.post(BASE)
     def write(name: str, body=Depends(payload)):
@@ -84,27 +111,12 @@ def register(app, store, payload, run_query):
         return await run_query(search_admitted, name, body, body)
 
     def search_admitted(name, body):
-        info, rows = store.snapshot(name)
-        body = {key: value for key, value in body.items() if value is not None}
-        attrs = body.get("include_attributes", False)
-        include = body.get("include_vectors", False)
-        if type(include) is not bool or not (
-            type(attrs) is bool or (isinstance(attrs, list) and all(isinstance(a, str) for a in attrs))
-        ):
-            raise ValueError("Invalid legacy projection")
-        rank_by = body.get("rank_by")
-        if rank_by is None:
-            rank_by = ["vector", "ANN", body["vector"]] if "vector" in body else ["id", "asc"]
-        spec = {
-            "rank_by": rank_by,
-            "top_k": body.get("top_k", 10),
-            "filters": filters(body.get("filters")),
-            "include_attributes": True,
-            "vector_encoding": body.get("vector_encoding_format", "float"),
-        }
-        for field in ("distance_metric", "consistency"):
-            if field in body:
-                spec[field] = body[field]
+        with store.transaction() as db:
+            info = store.info(db, name)
+            Codec(read_layout(db, name), store.keys)  # An unavailable key is reported first.
+            spec, include, attrs = search_options(body)
+            reject_invalid(store, db, info, spec, query)
+            rows = list(store.documents(db, name))
         hits = query(rows, spec, info["schema"], info["metric"])["rows"]
         output = []
         for row in hits:

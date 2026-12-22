@@ -176,3 +176,88 @@ medians for the two-term and mid-term queries in the main table reversed in a re
 ([`shapes-recheck/`](benchmarks/read_perf/results/r7-c55ad2d-vs-tree/shapes-recheck/)), and the filter, ANN and ID
 lookup rows run unchanged code, so their differences are run-to-run spread, not gains. A limit-1,000 page still
 takes about 170 ms; where that time goes was not profiled.
+
+## Round r8: scan-shaped reads, multi-term BM25, gzip and early rejection
+
+Base: commit `cc982be`. Candidate: the commit that adds this section. Same host and software as above. Commands, sample
+counts and file layout: [`results/r8-master-vs-tree/README.md`](benchmarks/read_perf/results/r8-master-vs-tree/README.md).
+
+One namespace of 50,000 documents (384-dimension f32 vectors) on a real Uvicorn server, three alternating rounds per
+revision, client p50 / p95 in milliseconds, median over rounds. Every round of both revisions returned the same body,
+billing included, for each shape. The candidate has 30 requests per round; the base scans take about 5 seconds each, so
+rows marked * have only 15 to 17 base requests in all (33 for the gzip page). Source:
+[`summary.txt`](benchmarks/read_perf/results/r8-master-vs-tree/summary.txt) (`shapes/*.json`; the last row from
+`shapes-no-index/*.json`).
+
+| Query | Base | Candidate |
+| --- | --- | --- |
+| Count, `cat` Eq (20% of documents) * | 4,931.5 / 4,961.4 | 162.8 / 179.1 |
+| Count, `price` range (about half) * | 4,894.6 / 5,304.6 | 321.9 / 332.2 |
+| Count, both with And * | 5,065.8 / 5,272.5 | 169.2 / 183.1 |
+| Count grouped by `cat` * | 5,328.6 / 5,469.3 | 358.1 / 378.1 |
+| Count grouped by `tag`, `cat` Eq * | 4,846.7 / 5,357.4 | 162.0 / 174.2 |
+| Order by `price` asc, limit 10 * | 5,119.1 / 5,227.2 | 352.7 / 412.5 |
+| Order by `price` desc, limit 10 * | 5,290.6 / 5,595.2 | 374.5 / 441.6 |
+| Order by `price` asc, `cat` Eq * | 5,063.7 / 5,333.5 | 174.5 / 213.4 |
+| Order by `price` desc, `cat` Eq * | 5,336.3 / 5,806.7 | 190.3 / 225.5 |
+| BM25, one common term | 62.3 / 95.1 | 41.3 / 51.5 |
+| BM25, rare and common term | 185.1 / 203.6 | 48.0 / 51.6 |
+| BM25, two common terms | 243.8 / 282.4 | 90.1 / 104.2 |
+| BM25, five common terms | 358.4 / 400.1 | 165.8 / 207.1 |
+| BM25, one common term, `cat` Eq | 47.7 / 78.8 | 28.4 / 30.3 |
+| Hybrid ANN and two-term BM25, RRF | 465.9 / 503.7 | 302.7 / 340.4 |
+| ANN page of 1,000 rows with vectors, identity | 688.4 / 760.9 | 534.1 / 593.5 |
+| Same, gzip * | 2,333.8 / 2,476.0 | 567.9 / 624.2 |
+| ANN page of 1,000 rows without vectors, identity | 400.3 / 443.2 | 387.2 / 423.0 |
+| Same, gzip | 419.4 / 461.5 | 391.2 / 428.1 |
+| Invalid limit, `REEF_INDEX=0` * | 5,360.1 / 5,418.5 | 2.6 / 3.3 |
+
+The gzip gain costs bytes. On the wire, the 1,000 rows with vectors grew from 2.30 MB to 3.28 MB (+43%; 7.77 MB
+uncompressed) and those without from 54.9 kB to 65.9 kB (+20%). For the page with vectors, level 1 takes 73 ms and level
+9 took 1,682 ms, so level 1 is the slower choice end to end only below about 5 Mbit/s. Level 4 takes 133 ms for 2.69 MB
+and would beat level 1 below about 80 Mbit/s. How much each level saves depends on the vectors: these have four decimals
+before f32 rounding. Source:
+[`gzip-levels.txt`](benchmarks/read_perf/results/r8-master-vs-tree/gzip-levels.txt).
+
+k6 read benchmark, five valid runs per revision, alternating; median of the runs' percentiles in milliseconds. Both
+revisions matched all 207 locked responses in every run and `compare.py` passes (exit 0). Source:
+[`compare-base-vs-candidate.txt`](benchmarks/read_perf/results/r8-master-vs-tree/compare-base-vs-candidate.txt).
+
+| Read | Base p50 | Candidate p50 | Base p95 | Candidate p95 | Base p99 | Candidate p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Count | 6.74 | 6.62 | 10.51 | 10.81 | 12.97 | 11.99 |
+| ANN | 8.88 | 8.84 | 14.24 | 15.42 | 27.51 | 21.81 |
+| BM25 | 8.49 | 8.74 | 14.92 | 13.76 | 27.48 | 42.89 |
+| Metadata | 5.53 | 5.39 | 9.28 | 8.29 | 11.01 | 11.24 |
+| Mixed | 7.73 | 7.73 | 13.23 | 12.27 | 19.59 | 19.87 |
+
+When each path is taken; otherwise the query runs as before:
+
+- **Scan without vectors** (`IndexedSource._scan_partial`): the query would scan, `REEF_INDEX` is not 0, the namespace is
+  not pinned, and at least one flat dense vector is named nowhere in the query part outside its projections.
+- **Filter candidates instead of a scan** (`IndexedSource._matching`): the namespace is indexed, the filter resolves to
+  at most min(20,000, a quarter of the documents) posted keys, no skipped document could make it raise, and the part uses
+  neither BM25 ranking nor `compute_attributes`.
+- **BM25 union** (`text_index._union_winners`): one unwrapped BM25 leaf without a prefix, at most 256 distinct terms and
+  500,000 postings, that already qualified for streaming: unfiltered with several terms over the posting budget, or
+  filtered by one scalar Eq too broad for the candidate cap.
+- **Early rejection** (`readers.reject_invalid`): the documents would be loaded whole (`REEF_INDEX=0`, a cold pin, a
+  sharded or legacy search), the query embeds no text, and its error depends only on the request and schema.
+
+Equivalence: 27,143 adversarial requests (100,143 answers across index settings) had no difference from the base in the
+raw response text and none between index settings in the rows. 6,000 randomized queries in five configurations had one
+difference from the base and none between configurations. That one is a behaviour change: an invalid query no longer
+loads a cold pinned namespace, so the next valid query reports `cache_hit_ratio` 0 and "cold" where it used to report 1
+and "hot". Source: [`equivalence.txt`](benchmarks/read_perf/results/r8-master-vs-tree/equivalence.txt).
+
+What still scans or did not improve: range filters, unfiltered groups and unfiltered order-by still read every document
+and parse everything but the vectors, so they take 320 to 375 ms here and grow with the namespace. So do filters matching more
+than a quarter of the documents. Pinned namespaces on their first read and `REEF_INDEX=0` still decode whole documents,
+as do scans of documents whose vectors are multi-vectors or sparse, or are named by the query. A 1,000-row page without
+vectors is unchanged within noise, and most of the page with vectors is now ANN, decoding and encoding rather than gzip.
+The k6 workload is unchanged within noise, as expected from its 1,400-document catalogs. Its BM25 p99 looked worse (27 to
+43 ms), but five more alternating runs per revision gave 45 to 40 ms
+([`k6-recheck/`](benchmarks/read_perf/results/r8-master-vs-tree/k6-recheck/compare-base-vs-candidate.txt)); it is one or
+two requests per run. ANN alone, ID lookup and BM25 inside the posting budget run
+unchanged code, so their differences in `summary.txt` (ANN 289 to 230 ms p50) are run-to-run spread, which also puts the
+hybrid row's gain in doubt beyond what its BM25 part saves (about 137 ms).

@@ -7,10 +7,11 @@ from threading import Lock
 from typing import NamedTuple
 
 from .deadline import check, checked
-from .layout import read_layout
+from .layout import Codec, read_layout
 from .models import search
 from .query import _parse_limit, query
 from .schema import embedding_aliases
+from .source import RowsNeeded, UnloadedSource, mentioned
 
 MAX_PINNED_NAMESPACES = 256
 
@@ -31,6 +32,24 @@ def configure(db, name, pin):
         if db.execute("SELECT count(*) FROM pins").fetchone()[0] >= MAX_PINNED_NAMESPACES:
             raise ValueError(f"At most {MAX_PINNED_NAMESPACES} namespaces can be pinned")
     db.execute("INSERT OR REPLACE INTO pins(name,workers) VALUES(?,?)", (name, count))
+
+
+def reject_invalid(store, db, info, body, run=search):
+    """Raise the error of a query that is invalid whatever the documents, before loading them.
+
+    Runs the query up to its first use of a document. That is a prefix of the evaluation that
+    follows the load, depending only on the body and schema, so it raises exactly what the
+    evaluation would and nothing for a query that gets further. An unavailable namespace key
+    still wins, as it does when loading. Queries that embed text are left to the evaluation: their
+    model call comes before the documents and must happen once.
+    """
+    Codec(read_layout(db, info["name"]), store.keys)
+    if "Embed" in mentioned(body):
+        return
+    try:
+        run(UnloadedSource(), body, info["schema"], info["metric"])
+    except RowsNeeded:
+        pass
 
 
 def scan(store, db, name):
@@ -74,6 +93,7 @@ def partitioned(store, db, info, body):
     part = dict(body)
     part.pop("top_k", None)
     part.update(offset=0, limit=limit + offset)
+    reject_invalid(store, db, info, part, query)
     best = []
     size = total = 0
     for index in checked(range(count), interval=1):
@@ -171,10 +191,14 @@ class Readers:
         if pin is None:
             if name in self.pools:
                 self.release(name)
+            reject_invalid(self.store, db, info, body)
             rows, size = scan(self.store, db, name)
             return rows, size, False, None
         generation, workers = pin
         key = name, generation
+        cached = self.pools.get(name)
+        if cached is None or cached.generation != generation:
+            reject_invalid(self.store, db, info, body)
         with self.lock:
             current = self.pools.get(name)
             if current is not None and current.generation == generation:

@@ -5,9 +5,11 @@ import math
 import os
 import struct
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from itertools import product
 from statistics import mean
 from sys import float_info
+from typing import NamedTuple
 
 import numpy as np
 
@@ -345,6 +347,37 @@ def _computed_attributes(body, candidates, schema, metric, corpus):
     return scores
 
 
+class Plan(NamedTuple):
+    """The page and output of one query part: a projection, or aggregations and optional groups."""
+
+    limit: int
+    offset: int
+    per: tuple | None
+    select: Callable | None = None
+    spec: dict | None = None
+    groups: list | None = None
+
+
+def _plan(body, schema, ranked):
+    """Validate the options of a query part that shape its output; reads no documents."""
+    limit, offset, per = _parse_limit(body, schema, required=ranked)
+    if ranked:
+        if "group_by" in body:
+            raise ValueError("group_by requires aggregate_by")
+        return Plan(limit, offset, per, select=_project_attributes(body, schema))
+    if per or set(body) & {"include_attributes", "exclude_attributes", "compute_attributes"}:
+        raise ValueError("Aggregations do not accept projections or limit.per")
+    spec = _aggregate_spec(body["aggregate_by"], schema)
+    if "group_by" not in body:
+        if "offset" in body:
+            raise ValueError("Aggregation offset requires group_by")
+        return Plan(limit, offset, per, spec=spec)
+    groups = _group_fields(body["group_by"], schema)
+    if set(spec) & {alias for alias, _, _, _ in groups}:
+        raise ValueError("Group fields and aggregation names must be distinct")
+    return Plan(limit, offset, per, spec=spec, groups=groups)
+
+
 def _single(source, body, schema, metric, encoding):
     if not isinstance(body, dict):
         raise ValueError("Each query must be an object")
@@ -360,37 +393,31 @@ def _single(source, body, schema, metric, encoding):
         raise ValueError("rank_by must be an array")
     if ranked:
         _check_ranked_attributes(body["rank_by"], schema)
+    # Errors come in this order: the filter's own, one a document causes in the filter, then the
+    # plan's. Without a filter nothing in between depends on documents, so the plan comes first and
+    # an invalid query fails before they are read.
+    predicate = plan = None
     if body.get("filters") is None:
-        # Without filters nothing before the limit check depends on documents, so a bad
-        # limit is rejected before they are read; filter errors still win when filters exist.
-        _parse_limit(body, schema, required=ranked)
-    rows, corpus = source.select(body, schema, metric)
-    candidates = rows
-    if body.get("filters") is not None:
+        plan = _plan(body, schema, ranked)
+    else:
         predicate = compile_filter(body["filters"], schema, allow_ref_new=False)
-        candidates = [row for row in rows if predicate(row)]
-    limit, offset, per = _parse_limit(body, schema, required=ranked)
-    if not ranked:
-        if per or set(body) & {"include_attributes", "exclude_attributes", "compute_attributes"}:
-            raise ValueError("Aggregations do not accept projections or limit.per")
-        spec = _aggregate_spec(body["aggregate_by"], schema)
-        if "group_by" not in body:
-            if "offset" in body:
-                raise ValueError("Aggregation offset requires group_by")
+    rows, corpus = source.select(body, schema, metric)
+    candidates = rows if predicate is None else [row for row in rows if predicate(row)]
+    limit, offset, per, select, spec, groups = plan or _plan(body, schema, ranked)
+    if spec is not None:
+        if groups is None:
             return {"aggregations": _aggregates(candidates, spec)}
-        groups = _group_fields(body["group_by"], schema)
-        if set(spec) & {alias for alias, _, _, _ in groups}:
-            raise ValueError("Group fields and aggregation names must be distinct")
         return {
             "aggregation_groups": _group_aggregates(candidates, spec, groups, offset, limit, encoding)
         }
-    if "group_by" in body:
-        raise ValueError("group_by requires aggregate_by")
-    select = _project_attributes(body, schema)
     output = []
     page = _page(rank(candidates, body["rank_by"], schema, metric, corpus=corpus), limit, offset, per)
     computed = _computed_attributes(body, [row for row, _ in page], schema, metric, corpus)
-    for row, score in page:
+    rows = [row for row, _ in page]
+    if isinstance(source, IndexedSource):
+        # Its rows may lack vectors that only the projection reads.
+        rows = source.complete(rows, select)
+    for row, (_, score) in zip(rows, page, strict=True):
         result = {"id": row["id"]}
         result.update(
             (name, _wire_value(value, type_of(schema.get(name)), encoding))

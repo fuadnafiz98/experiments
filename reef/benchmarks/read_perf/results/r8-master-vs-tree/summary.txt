@@ -1,0 +1,29 @@
+shape | base p50 | cand p50 | base p95 | cand p95 | same body | requests | wire bytes
+a_bm25_common | 62.3 | 41.3 | 95.1 | 51.5 | True | 30 vs 30 | 722 vs 722
+a_bm25_common_offset | 69.7 | 53.1 | 101.2 | 63.0 | True | 30 vs 30 | 735 vs 735
+a_bm25_common_limit_1000 | 164.6 | 150.9 | 203.5 | 163.7 | True | 30 vs 30 | 40277 vs 40277
+bm25_mid_term | 14.2 | 13.7 | 33.2 | 18.5 | True | 30 vs 30 | 713 vs 713
+b_bm25_common_and_rare | 185.1 | 48.0 | 203.6 | 51.6 | True | 30 vs 30 | 713 vs 711
+c_bm25_selective_filter | 15.1 | 14.5 | 18.1 | 16.6 | True | 30 vs 30 | 730 vs 730
+c_bm25_broad_filter | 47.7 | 28.4 | 78.8 | 30.3 | True | 30 vs 30 | 726 vs 726
+g_ann | 288.7 | 230.4 | 313.6 | 342.1 | True | 30 vs 30 | 722 vs 722
+h_id_lookup | 2.7 | 2.5 | 3.2 | 2.9 | True | 30 vs 30 | 346 vs 346
+count_eq | 4931.5 | 162.8 | 4961.4 | 179.1 | True | 6/5 vs 30 | 351 vs 349
+count_range | 4894.6 | 321.9 | 5304.6 | 332.2 | True | 5/6 vs 30 | 351 vs 349
+count_and | 5065.8 | 169.2 | 5272.5 | 183.1 | True | 5 vs 30 | 350 vs 348
+group_all | 5328.6 | 358.1 | 5469.3 | 378.1 | True | 5 vs 30 | 475 vs 473
+group_eq | 4846.7 | 162.0 | 5357.4 | 174.2 | True | 5/6 vs 30 | 2827 vs 2825
+order_asc | 5119.1 | 352.7 | 5227.2 | 412.5 | True | 5 vs 30 | 461 vs 459
+order_desc | 5290.6 | 374.5 | 5595.2 | 441.6 | True | 5 vs 30 | 462 vs 460
+order_asc_eq | 5063.7 | 174.5 | 5333.5 | 213.4 | True | 6/5 vs 30 | 460 vs 458
+order_desc_eq | 5336.3 | 190.3 | 5806.7 | 225.5 | True | 6/5 vs 30 | 462 vs 460
+bm25_two_common | 243.8 | 90.1 | 282.4 | 104.2 | True | 30 vs 30 | 720 vs 718
+bm25_five_terms | 358.4 | 165.8 | 400.1 | 207.1 | True | 30 vs 30 | 717 vs 717
+hybrid_rrf | 465.9 | 302.7 | 503.7 | 340.4 | True | 30 vs 30 | 733 vs 733
+page_1000_vectors | 688.4 | 534.1 | 760.9 | 593.5 | True | 30 vs 30 | 7768128 vs 7768128
+page_1000_plain | 400.3 | 387.2 | 443.2 | 423.0 | True | 30 vs 30 | 176433 vs 176433
+invalid_limit | 2.5 | 2.5 | 3.0 | 4.0 | True | 30 vs 30 | 69 vs 69
+page_1000_vectors_gzip | 2333.8 | 567.9 | 2476.0 | 624.2 | True | 11 vs 30 | 2297026/2297023/2297025 vs 3281505/3281508/3281506
+page_1000_plain_gzip | 419.4 | 391.2 | 461.5 | 428.1 | True | 30 vs 30 | 54909/54911 vs 65920/65919
+invalid_limit, REEF_INDEX=0 base p50 5360.09 p95 5418.47 n [5, 5, 5] digest {'23449e5cd2202fe6'}
+invalid_limit, REEF_INDEX=0 candidate p50 2.63 p95 3.28 n [30, 30, 30] digest {'23449e5cd2202fe6'}

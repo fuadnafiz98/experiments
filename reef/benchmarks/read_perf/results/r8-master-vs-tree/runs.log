@@ -1,0 +1,235 @@
+== k6: 5 rounds, one valid run per revision per round, started 2026-12-22T10:35:07Z
+-- round 0 base
+207 contract cases passed
+{"count":{"count":163,"p(50)":5.598782,"p(95)":8.627542,"p(99)":9.536061479999999,"errors":0},"ann":{"p(50)":8.2081135,"p(95)":12.73077315,"p(99)":14.753740869999993,"count":162,"errors":0},"bm25":{"p(50)":8.333518,"p(95)":13.238345349999992,"p(99)":23.85122807999977,"count":162,"errors":0},"metadata":{"p(50)":4.674201500000001,"p(95)":7.820384499999994,"p(99)":10.104599179999987,"count":162,"errors":0},"mixed":{"p(50)":7.182181,"p(95)":11.6275844,"p(99)":15.03188408,"count":649,"errors":0},"dropped":0}
+run 0: valid
+-- round 0 candidate
+207 contract cases passed
+{"count":{"p(50)":6.621149,"p(95)":10.808181799999996,"p(99)":11.99066407,"count":162,"errors":0},"ann":{"p(50)":8.836739999999999,"p(95)":16.41368789999999,"p(99)":35.31843881999997,"count":162,"errors":0},"bm25":{"p(95)":13.755570099999998,"p(99)":25.81355478999977,"count":162,"p(50)":8.7347885,"errors":0},"metadata":{"p(50)":5.391757,"p(95)":8.285035899999997,"p(99)":10.482159149999985,"count":162,"errors":0},"mixed":{"p(50)":7.647717,"p(95)":12.2654959,"p(99)":19.869482169999966,"count":648,"errors":0},"dropped":0}
+run 0: valid
+-- round 1 candidate
+207 contract cases passed
+{"count":{"p(99)":9.244177479999998,"count":162,"p(50)":6.003807,"p(95)":8.658114,"errors":0},"ann":{"p(50)":8.1856195,"p(95)":12.053522899999995,"p(99)":14.781291729999966,"count":162,"errors":0},"bm25":{"p(50)":8.3929195,"p(95)":12.7117835,"p(99)":42.88964406999994,"count":162,"errors":0},"metadata":{"p(50)":5.0155135,"p(95)":7.504904149999999,"p(99)":10.052874109999982,"count":162,"errors":0},"mixed":{"p(50)":7.5042735,"p(95)":11.083718199999998,"p(99)":14.746283649999999,"count":648,"errors":0},"dropped":0}
+run 0: valid
+-- round 1 base
+207 contract cases passed
+{"count":{"count":163,"p(50)":7.287908,"p(95)":10.5094803,"p(99)":12.973414779999988,"errors":0},"ann":{"p(50)":9.798661,"p(95)":14.24000785,"p(99)":15.948776329999987,"count":162,"errors":0},"bm25":{"p(50)":9.225173999999999,"p(95)":15.343533649999998,"p(99)":45.858574619999956,"count":162,"errors":0},"metadata":{"p(50)":5.834557500000001,"p(95)":9.440975149999995,"p(99)":11.005697959999994,"count":162,"errors":0},"mixed":{"p(50)":8.319073,"p(95)":13.6837526,"p(99)":19.594386799999942,"count":649,"errors":0},"dropped":0}
+run 0: valid
+-- round 2 base
+207 contract cases passed
+{"count":{"p(95)":9.91594755,"p(99)":11.434856259999995,"count":162,"p(50)":6.590972,"errors":0},"ann":{"p(50)":8.8812985,"p(95)":14.37722505,"p(99)":41.13955371999987,"count":162,"errors":0},"bm25":{"p(50)":8.4610375,"p(95)":12.49220539999999,"p(99)":15.981616419999991,"count":162,"errors":0},"metadata":{"p(99)":10.755867429999986,"count":162,"p(50)":5.5263845,"p(95)":8.827085149999997,"errors":0},"mixed":{"p(99)":16.08356133999998,"count":648,"p(50)":7.599893,"p(95)":11.745166899999997,"errors":0},"dropped":0}
+run 0: valid
+-- round 2 candidate
+207 contract cases passed
+{"count":{"p(50)":6.903067,"p(95)":11.619538100000002,"p(99)":13.081259619999997,"count":163,"errors":0},"ann":{"p(50)":9.150191,"p(95)":15.419469099999999,"p(99)":21.813513349999997,"count":162,"errors":0},"bm25":{"p(50)":9.287190500000001,"p(95)":17.071459249999997,"p(99)":47.49397453999984,"count":162,"errors":0},"metadata":{"p(95)":9.576915000000001,"p(99)":16.164154139999905,"count":162,"p(50)":5.852074,"errors":0},"mixed":{"p(50)":8.036374,"p(95)":14.0713146,"p(99)":21.30925423999998,"count":649,"errors":0},"dropped":0}
+run 0: valid
+-- round 3 candidate
+207 contract cases passed
+{"count":{"p(50)":7.115609,"p(95)":12.9810288,"p(99)":15.4332706,"count":163,"errors":0},"ann":{"p(50)":9.905097,"p(95)":16.103021749999993,"p(99)":21.048252299999984,"count":162,"errors":0},"bm25":{"p(50)":10.0241335,"p(95)":17.57553849999999,"p(99)":55.23291043999989,"count":162,"errors":0},"metadata":{"p(50)":6.13127,"p(95)":10.884118499999992,"p(99)":17.14196796999995,"count":162,"errors":0},"mixed":{"p(50)":8.349343,"p(95)":15.571020400000004,"p(99)":23.273432599999985,"count":649,"errors":0},"dropped":0}
+run 0: valid
+-- round 3 base
+207 contract cases passed
+{"count":{"p(99)":17.925229609999988,"count":162,"p(50)":6.735099,"p(95)":11.961904899999986,"errors":0},"ann":{"p(50)":8.8567115,"p(95)":13.246268799999994,"p(99)":27.5120680399998,"count":162,"errors":0},"bm25":{"p(50)":8.485496000000001,"p(95)":14.920932049999996,"p(99)":27.478185589999875,"count":162,"errors":0},"metadata":{"p(50)":5.327318,"p(95)":9.415903749999995,"p(99)":12.874464889999995,"count":162,"errors":0},"mixed":{"p(50)":7.7269965,"p(95)":13.232613849999996,"p(99)":22.301284979999974,"count":648,"errors":0},"dropped":0}
+run 0: valid
+-- round 4 base
+207 contract cases passed
+{"count":{"p(95)":12.423999400000001,"p(99)":16.706017639999992,"count":163,"p(50)":7.07727,"errors":0},"ann":{"p(50)":9.542029,"p(95)":16.530542599999993,"p(99)":36.89547462999981,"count":162,"errors":0},"bm25":{"p(50)":10.096891,"p(95)":20.956533099999962,"p(99)":33.41838177999974,"count":162,"errors":0},"metadata":{"p(50)":5.971356500000001,"p(95)":9.28076305,"p(99)":16.94488882999994,"count":162,"errors":0},"mixed":{"p(50)":8.248495,"p(95)":15.533764000000003,"p(99)":27.290018359999973,"count":649,"errors":0},"dropped":0}
+run 0: valid
+-- round 4 candidate
+207 contract cases passed
+{"count":{"count":162,"p(50)":6.1380894999999995,"p(95)":9.150707449999997,"p(99)":10.718779649999982,"errors":0},"ann":{"p(99)":24.53357653999965,"count":162,"p(50)":8.4410425,"p(95)":12.537329799999998,"errors":0},"bm25":{"p(50)":8.7397815,"p(95)":13.721223550000001,"p(99)":32.69309408999964,"count":162,"errors":0},"metadata":{"p(99)":11.243820539999987,"count":162,"p(50)":5.1456665,"p(95)":7.8066121499999985,"errors":0},"mixed":{"p(99)":15.656950819999976,"count":648,"p(50)":7.7318975000000005,"p(95)":11.784162349999999,"errors":0},"dropped":0}
+run 0: valid
+valid runs: baseline 5, candidate 5
+operation stat   base ms  cand ms  change  limit
+count     p(50)     6.74     6.62   -1.7%  +30% and +1 ms
+count     p(95)    10.51    10.81   +2.8%  +60% and +2 ms
+count     p(99)    12.97    11.99   -7.6%  +200% and +5 ms
+ann       p(50)     8.88     8.84   -0.5%  +30% and +1 ms
+ann       p(95)    14.24    15.42   +8.3%  +60% and +2 ms
+ann       p(99)    27.51    21.81  -20.7%  +200% and +5 ms
+bm25      p(50)     8.49     8.74   +3.0%  +30% and +1 ms
+bm25      p(95)    14.92    13.76   -7.8%  +60% and +2 ms
+bm25      p(99)    27.48    42.89  +56.1%  +200% and +5 ms
+metadata  p(50)     5.53     5.39   -2.4%  +30% and +1 ms
+metadata  p(95)     9.28     8.29  -10.7%  +60% and +2 ms
+metadata  p(99)    11.01    11.24   +2.2%  +200% and +5 ms
+mixed     p(50)     7.73     7.73   +0.1%  +30% and +1 ms
+mixed     p(95)    13.23    12.27   -7.3%  +60% and +2 ms
+mixed     p(99)    19.59    19.87   +1.4%  +200% and +5 ms
+exit 0
+== shapes at 50,000 documents: 3 rounds, up to 30 timed requests or 25 s per shape, started 2026-12-22T10:41:55Z
+-- round 0 base
+a_bm25_common {'p50': 62.82, 'p95': 95.82, 'mean': 66.82, 'n': 30, 'digest': '92ff557e96841401', 'wire_bytes': 722}
+a_bm25_common_offset {'p50': 67.55, 'p95': 95.13, 'mean': 70.44, 'n': 30, 'digest': '7745765e452069aa', 'wire_bytes': 735}
+a_bm25_common_limit_1000 {'p50': 157.25, 'p95': 194.66, 'mean': 162.7, 'n': 30, 'digest': '6a76b61d62790022', 'wire_bytes': 40277}
+bm25_mid_term {'p50': 14.24, 'p95': 33.23, 'mean': 16.92, 'n': 30, 'digest': '3ee79aad90c9e7d3', 'wire_bytes': 713}
+b_bm25_common_and_rare {'p50': 185.11, 'p95': 203.57, 'mean': 179.27, 'n': 30, 'digest': 'a341b64f5d3f2a83', 'wire_bytes': 713}
+c_bm25_selective_filter {'p50': 15.13, 'p95': 18.1, 'mean': 15.71, 'n': 30, 'digest': '52fa17c3ab3671e3', 'wire_bytes': 730}
+c_bm25_broad_filter {'p50': 47.66, 'p95': 85.1, 'mean': 54.65, 'n': 30, 'digest': 'cdefa9a5c584586b', 'wire_bytes': 726}
+g_ann {'p50': 288.7, 'p95': 313.59, 'mean': 289.96, 'n': 30, 'digest': '7ba1f2663c4f23f7', 'wire_bytes': 722}
+h_id_lookup {'p50': 2.71, 'p95': 3.17, 'mean': 2.76, 'n': 30, 'digest': 'c6793dea5dd3631a', 'wire_bytes': 346}
+count_eq {'p50': 4931.53, 'p95': 4961.41, 'mean': 4892.44, 'n': 6, 'digest': '9f9d754be12c6567', 'wire_bytes': 351}
+count_range {'p50': 5007.43, 'p95': 5304.59, 'mean': 5038.69, 'n': 5, 'digest': 'c90a78a15dea9cf9', 'wire_bytes': 351}
+count_and {'p50': 5122.65, 'p95': 5576.36, 'mean': 5203.05, 'n': 5, 'digest': '7e63e25c4868567e', 'wire_bytes': 350}
+group_all {'p50': 5299.47, 'p95': 5469.3, 'mean': 5238.71, 'n': 5, 'digest': 'c469d455a76f7780', 'wire_bytes': 475}
+group_eq {'p50': 5024.44, 'p95': 5749.77, 'mean': 5201.29, 'n': 5, 'digest': '0744f2eb75e9ac45', 'wire_bytes': 2827}
+order_asc {'p50': 5160.54, 'p95': 5227.19, 'mean': 5163.53, 'n': 5, 'digest': '99e85faecb3ce3e3', 'wire_bytes': 461}
+order_desc {'p50': 5143.44, 'p95': 5394.14, 'mean': 5155.51, 'n': 5, 'digest': 'abe962044cd3900f', 'wire_bytes': 462}
+order_asc_eq {'p50': 4942.12, 'p95': 5099.52, 'mean': 4952.48, 'n': 6, 'digest': 'd977175772cae9ed', 'wire_bytes': 460}
+order_desc_eq {'p50': 4897.83, 'p95': 5005.45, 'mean': 4910.58, 'n': 6, 'digest': 'fdfcbe6e8befce92', 'wire_bytes': 462}
+bm25_two_common {'p50': 239.87, 'p95': 262.64, 'mean': 235.54, 'n': 30, 'digest': '3c7f5ed57fd4912c', 'wire_bytes': 720}
+bm25_five_terms {'p50': 327.45, 'p95': 371.73, 'mean': 328.79, 'n': 30, 'digest': 'db8c493a1107ffd8', 'wire_bytes': 717}
+hybrid_rrf {'p50': 444.05, 'p95': 470.62, 'mean': 443.44, 'n': 30, 'digest': 'c08cef9c4f546d1f', 'wire_bytes': 733}
+page_1000_vectors {'p50': 688.41, 'p95': 760.92, 'mean': 700.67, 'n': 30, 'digest': 'a269b635cb43ee94', 'wire_bytes': 7768128}
+page_1000_plain {'p50': 341.97, 'p95': 368.65, 'mean': 345.19, 'n': 30, 'digest': 'f9c2fef5ebd48f46', 'wire_bytes': 176433}
+invalid_limit {'p50': 2.13, 'p95': 3.11, 'mean': 2.31, 'n': 30, 'digest': '23449e5cd2202fe6', 'wire_bytes': 69}
+page_1000_vectors_gzip {'p50': 2333.76, 'p95': 2475.99, 'mean': 2340.26, 'n': 11, 'digest': 'a269b635cb43ee94', 'wire_bytes': 2297026}
+page_1000_plain_gzip {'p50': 388.1, 'p95': 461.49, 'mean': 399.42, 'n': 30, 'digest': 'f9c2fef5ebd48f46', 'wire_bytes': 54909}
+-- round 0 base, REEF_INDEX=0
+invalid_limit {'p50': 5095.93, 'p95': 5321.17, 'mean': 5115.35, 'n': 5, 'digest': '23449e5cd2202fe6', 'wire_bytes': 69}
+-- round 0 candidate
+a_bm25_common {'p50': 41.33, 'p95': 51.52, 'mean': 42.95, 'n': 30, 'digest': '92ff557e96841401', 'wire_bytes': 722}
+a_bm25_common_offset {'p50': 51.59, 'p95': 77.96, 'mean': 55.44, 'n': 30, 'digest': '7745765e452069aa', 'wire_bytes': 735}
+a_bm25_common_limit_1000 {'p50': 146.17, 'p95': 157.12, 'mean': 148.08, 'n': 30, 'digest': '6a76b61d62790022', 'wire_bytes': 40277}
+bm25_mid_term {'p50': 13.46, 'p95': 18.47, 'mean': 14.95, 'n': 30, 'digest': '3ee79aad90c9e7d3', 'wire_bytes': 713}
+b_bm25_common_and_rare {'p50': 44.05, 'p95': 47.08, 'mean': 45.25, 'n': 30, 'digest': 'a341b64f5d3f2a83', 'wire_bytes': 711}
+c_bm25_selective_filter {'p50': 12.99, 'p95': 13.45, 'mean': 13.03, 'n': 30, 'digest': '52fa17c3ab3671e3', 'wire_bytes': 730}
+c_bm25_broad_filter {'p50': 26.05, 'p95': 27.23, 'mean': 26.26, 'n': 30, 'digest': 'cdefa9a5c584586b', 'wire_bytes': 726}
+g_ann {'p50': 199.47, 'p95': 219.0, 'mean': 202.41, 'n': 30, 'digest': '7ba1f2663c4f23f7', 'wire_bytes': 722}
+h_id_lookup {'p50': 2.43, 'p95': 2.62, 'mean': 2.44, 'n': 30, 'digest': 'c6793dea5dd3631a', 'wire_bytes': 346}
+count_eq {'p50': 146.62, 'p95': 154.32, 'mean': 148.14, 'n': 30, 'digest': '9f9d754be12c6567', 'wire_bytes': 349}
+count_range {'p50': 311.26, 'p95': 332.23, 'mean': 313.2, 'n': 30, 'digest': 'c90a78a15dea9cf9', 'wire_bytes': 349}
+count_and {'p50': 154.31, 'p95': 157.41, 'mean': 155.33, 'n': 30, 'digest': '7e63e25c4868567e', 'wire_bytes': 348}
+group_all {'p50': 342.26, 'p95': 345.75, 'mean': 341.78, 'n': 30, 'digest': 'c469d455a76f7780', 'wire_bytes': 473}
+group_eq {'p50': 157.64, 'p95': 161.91, 'mean': 158.79, 'n': 30, 'digest': '0744f2eb75e9ac45', 'wire_bytes': 2825}
+order_asc {'p50': 351.28, 'p95': 364.52, 'mean': 352.39, 'n': 30, 'digest': '99e85faecb3ce3e3', 'wire_bytes': 459}
+order_desc {'p50': 368.45, 'p95': 418.39, 'mean': 371.98, 'n': 30, 'digest': 'abe962044cd3900f', 'wire_bytes': 460}
+order_asc_eq {'p50': 197.5, 'p95': 227.2, 'mean': 199.72, 'n': 30, 'digest': 'd977175772cae9ed', 'wire_bytes': 458}
+order_desc_eq {'p50': 190.28, 'p95': 225.5, 'mean': 196.49, 'n': 30, 'digest': 'fdfcbe6e8befce92', 'wire_bytes': 460}
+bm25_two_common {'p50': 90.14, 'p95': 104.24, 'mean': 91.57, 'n': 30, 'digest': '3c7f5ed57fd4912c', 'wire_bytes': 718}
+bm25_five_terms {'p50': 165.83, 'p95': 207.11, 'mean': 171.67, 'n': 30, 'digest': 'db8c493a1107ffd8', 'wire_bytes': 717}
+hybrid_rrf {'p50': 302.66, 'p95': 332.28, 'mean': 307.11, 'n': 30, 'digest': 'c08cef9c4f546d1f', 'wire_bytes': 733}
+page_1000_vectors {'p50': 529.1, 'p95': 579.06, 'mean': 534.2, 'n': 30, 'digest': 'a269b635cb43ee94', 'wire_bytes': 7768128}
+page_1000_plain {'p50': 402.04, 'p95': 457.87, 'mean': 405.68, 'n': 30, 'digest': 'f9c2fef5ebd48f46', 'wire_bytes': 176433}
+invalid_limit {'p50': 2.46, 'p95': 3.18, 'mean': 2.53, 'n': 30, 'digest': '23449e5cd2202fe6', 'wire_bytes': 69}
+page_1000_vectors_gzip {'p50': 566.98, 'p95': 599.3, 'mean': 570.51, 'n': 30, 'digest': 'a269b635cb43ee94', 'wire_bytes': 3281505}
+page_1000_plain_gzip {'p50': 354.24, 'p95': 386.03, 'mean': 357.32, 'n': 30, 'digest': 'f9c2fef5ebd48f46', 'wire_bytes': 65920}
+-- round 0 candidate, REEF_INDEX=0
+invalid_limit {'p50': 2.4, 'p95': 3.7, 'mean': 2.7, 'n': 30, 'digest': '23449e5cd2202fe6', 'wire_bytes': 69}
+-- round 1 candidate
+a_bm25_common {'p50': 39.77, 'p95': 41.99, 'mean': 40.16, 'n': 30, 'digest': '92ff557e96841401', 'wire_bytes': 722}
+a_bm25_common_offset {'p50': 53.85, 'p95': 58.03, 'mean': 54.97, 'n': 30, 'digest': '7745765e452069aa', 'wire_bytes': 735}
+a_bm25_common_limit_1000 {'p50': 150.87, 'p95': 163.66, 'mean': 153.44, 'n': 30, 'digest': '6a76b61d62790022', 'wire_bytes': 40277}
+bm25_mid_term {'p50': 13.73, 'p95': 15.63, 'mean': 14.93, 'n': 30, 'digest': '3ee79aad90c9e7d3', 'wire_bytes': 713}
+b_bm25_common_and_rare {'p50': 48.02, 'p95': 51.64, 'mean': 49.49, 'n': 30, 'digest': 'a341b64f5d3f2a83', 'wire_bytes': 711}
+c_bm25_selective_filter {'p50': 14.51, 'p95': 16.59, 'mean': 14.82, 'n': 30, 'digest': '52fa17c3ab3671e3', 'wire_bytes': 730}
+c_bm25_broad_filter {'p50': 28.44, 'p95': 30.31, 'mean': 28.68, 'n': 30, 'digest': 'cdefa9a5c584586b', 'wire_bytes': 726}
+g_ann {'p50': 230.4, 'p95': 342.06, 'mean': 245.01, 'n': 30, 'digest': '7ba1f2663c4f23f7', 'wire_bytes': 722}
+h_id_lookup {'p50': 2.61, 'p95': 2.88, 'mean': 2.64, 'n': 30, 'digest': 'c6793dea5dd3631a', 'wire_bytes': 346}
+count_eq {'p50': 162.83, 'p95': 179.07, 'mean': 163.97, 'n': 30, 'digest': '9f9d754be12c6567', 'wire_bytes': 349}
+count_range {'p50': 321.87, 'p95': 331.65, 'mean': 322.37, 'n': 30, 'digest': 'c90a78a15dea9cf9', 'wire_bytes': 349}
+count_and {'p50': 169.19, 'p95': 183.14, 'mean': 171.22, 'n': 30, 'digest': '7e63e25c4868567e', 'wire_bytes': 348}
+group_all {'p50': 358.1, 'p95': 378.09, 'mean': 357.44, 'n': 30, 'digest': 'c469d455a76f7780', 'wire_bytes': 473}
+group_eq {'p50': 161.97, 'p95': 174.16, 'mean': 163.79, 'n': 30, 'digest': '0744f2eb75e9ac45', 'wire_bytes': 2825}
+order_asc {'p50': 352.66, 'p95': 412.49, 'mean': 361.46, 'n': 30, 'digest': '99e85faecb3ce3e3', 'wire_bytes': 459}
+order_desc {'p50': 374.53, 'p95': 441.65, 'mean': 383.79, 'n': 30, 'digest': 'abe962044cd3900f', 'wire_bytes': 460}
+order_asc_eq {'p50': 172.66, 'p95': 213.43, 'mean': 176.07, 'n': 30, 'digest': 'd977175772cae9ed', 'wire_bytes': 458}
+order_desc_eq {'p50': 197.69, 'p95': 231.16, 'mean': 202.23, 'n': 30, 'digest': 'fdfcbe6e8befce92', 'wire_bytes': 460}
+bm25_two_common {'p50': 90.64, 'p95': 111.31, 'mean': 93.89, 'n': 30, 'digest': '3c7f5ed57fd4912c', 'wire_bytes': 718}
+bm25_five_terms {'p50': 177.54, 'p95': 217.06, 'mean': 180.34, 'n': 30, 'digest': 'db8c493a1107ffd8', 'wire_bytes': 717}
+hybrid_rrf {'p50': 333.12, 'p95': 373.71, 'mean': 334.14, 'n': 30, 'digest': 'c08cef9c4f546d1f', 'wire_bytes': 733}
+page_1000_vectors {'p50': 534.11, 'p95': 609.69, 'mean': 545.53, 'n': 30, 'digest': 'a269b635cb43ee94', 'wire_bytes': 7768128}
+page_1000_plain {'p50': 387.18, 'p95': 420.49, 'mean': 382.97, 'n': 30, 'digest': 'f9c2fef5ebd48f46', 'wire_bytes': 176433}
+invalid_limit {'p50': 2.54, 'p95': 3.98, 'mean': 2.68, 'n': 30, 'digest': '23449e5cd2202fe6', 'wire_bytes': 69}
+page_1000_vectors_gzip {'p50': 567.94, 'p95': 624.25, 'mean': 575.42, 'n': 30, 'digest': 'a269b635cb43ee94', 'wire_bytes': 3281508}
+page_1000_plain_gzip {'p50': 391.18, 'p95': 428.08, 'mean': 394.05, 'n': 30, 'digest': 'f9c2fef5ebd48f46', 'wire_bytes': 65919}
+-- round 1 candidate, REEF_INDEX=0
+invalid_limit {'p50': 2.63, 'p95': 3.21, 'mean': 2.7, 'n': 30, 'digest': '23449e5cd2202fe6', 'wire_bytes': 69}
+-- round 1 base
+a_bm25_common {'p50': 62.28, 'p95': 95.09, 'mean': 66.76, 'n': 30, 'digest': '92ff557e96841401', 'wire_bytes': 722}
+a_bm25_common_offset {'p50': 69.66, 'p95': 103.29, 'mean': 73.39, 'n': 30, 'digest': '7745765e452069aa', 'wire_bytes': 735}
+a_bm25_common_limit_1000 {'p50': 164.59, 'p95': 203.51, 'mean': 169.3, 'n': 30, 'digest': '6a76b61d62790022', 'wire_bytes': 40277}
+bm25_mid_term {'p50': 13.66, 'p95': 30.16, 'mean': 15.72, 'n': 30, 'digest': '3ee79aad90c9e7d3', 'wire_bytes': 713}
+b_bm25_common_and_rare {'p50': 175.55, 'p95': 187.78, 'mean': 170.57, 'n': 30, 'digest': 'a341b64f5d3f2a83', 'wire_bytes': 713}
+c_bm25_selective_filter {'p50': 14.11, 'p95': 16.33, 'mean': 14.35, 'n': 30, 'digest': '52fa17c3ab3671e3', 'wire_bytes': 730}
+c_bm25_broad_filter {'p50': 47.48, 'p95': 73.63, 'mean': 51.44, 'n': 30, 'digest': 'cdefa9a5c584586b', 'wire_bytes': 726}
+g_ann {'p50': 238.53, 'p95': 276.87, 'mean': 240.5, 'n': 30, 'digest': '7ba1f2663c4f23f7', 'wire_bytes': 722}
+h_id_lookup {'p50': 2.51, 'p95': 4.84, 'mean': 2.94, 'n': 30, 'digest': 'c6793dea5dd3631a', 'wire_bytes': 346}
+count_eq {'p50': 4748.48, 'p95': 4956.47, 'mean': 4739.65, 'n': 6, 'digest': '9f9d754be12c6567', 'wire_bytes': 351}
+count_range {'p50': 4722.59, 'p95': 4760.01, 'mean': 4725.96, 'n': 6, 'digest': 'c90a78a15dea9cf9', 'wire_bytes': 351}
+count_and {'p50': 5051.65, 'p95': 5215.53, 'mean': 5042.9, 'n': 5, 'digest': '7e63e25c4868567e', 'wire_bytes': 350}
+group_all {'p50': 5328.61, 'p95': 5414.7, 'mean': 5243.11, 'n': 5, 'digest': 'c469d455a76f7780', 'wire_bytes': 475}
+group_eq {'p50': 4846.74, 'p95': 5048.91, 'mean': 4872.94, 'n': 6, 'digest': '0744f2eb75e9ac45', 'wire_bytes': 2827}
+order_asc {'p50': 5098.84, 'p95': 5166.04, 'mean': 5062.1, 'n': 5, 'digest': '99e85faecb3ce3e3', 'wire_bytes': 461}
+order_desc {'p50': 5290.64, 'p95': 5595.23, 'mean': 5288.01, 'n': 5, 'digest': 'abe962044cd3900f', 'wire_bytes': 462}
+order_asc_eq {'p50': 5063.71, 'p95': 5333.46, 'mean': 5106.73, 'n': 5, 'digest': 'd977175772cae9ed', 'wire_bytes': 460}
+order_desc_eq {'p50': 5531.47, 'p95': 5806.69, 'mean': 5594.25, 'n': 5, 'digest': 'fdfcbe6e8befce92', 'wire_bytes': 462}
+bm25_two_common {'p50': 254.35, 'p95': 286.44, 'mean': 254.55, 'n': 30, 'digest': '3c7f5ed57fd4912c', 'wire_bytes': 720}
+bm25_five_terms {'p50': 358.42, 'p95': 400.05, 'mean': 360.31, 'n': 30, 'digest': 'db8c493a1107ffd8', 'wire_bytes': 717}
+hybrid_rrf {'p50': 465.86, 'p95': 503.67, 'mean': 468.87, 'n': 30, 'digest': 'c08cef9c4f546d1f', 'wire_bytes': 733}
+page_1000_vectors {'p50': 670.59, 'p95': 717.58, 'mean': 672.07, 'n': 30, 'digest': 'a269b635cb43ee94', 'wire_bytes': 7768128}
+page_1000_plain {'p50': 410.66, 'p95': 443.2, 'mean': 413.68, 'n': 30, 'digest': 'f9c2fef5ebd48f46', 'wire_bytes': 176433}
+invalid_limit {'p50': 2.48, 'p95': 2.99, 'mean': 2.59, 'n': 30, 'digest': '23449e5cd2202fe6', 'wire_bytes': 69}
+page_1000_vectors_gzip {'p50': 2268.09, 'p95': 2422.12, 'mean': 2285.6, 'n': 11, 'digest': 'a269b635cb43ee94', 'wire_bytes': 2297023}
+page_1000_plain_gzip {'p50': 421.86, 'p95': 455.51, 'mean': 423.69, 'n': 30, 'digest': 'f9c2fef5ebd48f46', 'wire_bytes': 54911}
+-- round 1 base, REEF_INDEX=0
+invalid_limit {'p50': 5475.15, 'p95': 5656.9, 'mean': 5418.64, 'n': 5, 'digest': '23449e5cd2202fe6', 'wire_bytes': 69}
+-- round 2 base
+a_bm25_common {'p50': 61.76, 'p95': 92.37, 'mean': 64.95, 'n': 30, 'digest': '92ff557e96841401', 'wire_bytes': 722}
+a_bm25_common_offset {'p50': 74.5, 'p95': 101.2, 'mean': 77.76, 'n': 30, 'digest': '7745765e452069aa', 'wire_bytes': 735}
+a_bm25_common_limit_1000 {'p50': 185.77, 'p95': 247.28, 'mean': 193.77, 'n': 30, 'digest': '6a76b61d62790022', 'wire_bytes': 40277}
+bm25_mid_term {'p50': 16.18, 'p95': 40.57, 'mean': 19.54, 'n': 30, 'digest': '3ee79aad90c9e7d3', 'wire_bytes': 713}
+b_bm25_common_and_rare {'p50': 203.04, 'p95': 258.38, 'mean': 206.47, 'n': 30, 'digest': 'a341b64f5d3f2a83', 'wire_bytes': 713}
+c_bm25_selective_filter {'p50': 15.14, 'p95': 22.01, 'mean': 16.23, 'n': 30, 'digest': '52fa17c3ab3671e3', 'wire_bytes': 730}
+c_bm25_broad_filter {'p50': 48.93, 'p95': 78.8, 'mean': 54.18, 'n': 30, 'digest': 'cdefa9a5c584586b', 'wire_bytes': 726}
+g_ann {'p50': 289.81, 'p95': 343.72, 'mean': 296.14, 'n': 30, 'digest': '7ba1f2663c4f23f7', 'wire_bytes': 722}
+h_id_lookup {'p50': 2.86, 'p95': 3.24, 'mean': 2.91, 'n': 30, 'digest': 'c6793dea5dd3631a', 'wire_bytes': 346}
+count_eq {'p50': 5250.89, 'p95': 5577.67, 'mean': 5256.23, 'n': 5, 'digest': '9f9d754be12c6567', 'wire_bytes': 351}
+count_range {'p50': 4894.6, 'p95': 5310.42, 'mean': 4935.68, 'n': 6, 'digest': 'c90a78a15dea9cf9', 'wire_bytes': 351}
+count_and {'p50': 5065.78, 'p95': 5272.51, 'mean': 5095.15, 'n': 5, 'digest': '7e63e25c4868567e', 'wire_bytes': 350}
+group_all {'p50': 5573.04, 'p95': 5925.06, 'mean': 5375.23, 'n': 5, 'digest': 'c469d455a76f7780', 'wire_bytes': 475}
+group_eq {'p50': 4836.42, 'p95': 5357.43, 'mean': 4950.74, 'n': 6, 'digest': '0744f2eb75e9ac45', 'wire_bytes': 2827}
+order_asc {'p50': 5119.15, 'p95': 5411.4, 'mean': 5165.6, 'n': 5, 'digest': '99e85faecb3ce3e3', 'wire_bytes': 461}
+order_desc {'p50': 5982.8, 'p95': 6566.52, 'mean': 5870.08, 'n': 5, 'digest': 'abe962044cd3900f', 'wire_bytes': 462}
+order_asc_eq {'p50': 5107.09, 'p95': 5992.68, 'mean': 5367.3, 'n': 5, 'digest': 'd977175772cae9ed', 'wire_bytes': 460}
+order_desc_eq {'p50': 5336.33, 'p95': 5934.33, 'mean': 5444.82, 'n': 5, 'digest': 'fdfcbe6e8befce92', 'wire_bytes': 462}
+bm25_two_common {'p50': 243.85, 'p95': 282.35, 'mean': 246.8, 'n': 30, 'digest': '3c7f5ed57fd4912c', 'wire_bytes': 720}
+bm25_five_terms {'p50': 380.08, 'p95': 444.22, 'mean': 381.09, 'n': 30, 'digest': 'db8c493a1107ffd8', 'wire_bytes': 717}
+hybrid_rrf {'p50': 493.78, 'p95': 586.04, 'mean': 501.61, 'n': 30, 'digest': 'c08cef9c4f546d1f', 'wire_bytes': 733}
+page_1000_vectors {'p50': 711.08, 'p95': 841.39, 'mean': 733.34, 'n': 30, 'digest': 'a269b635cb43ee94', 'wire_bytes': 7768128}
+page_1000_plain {'p50': 400.3, 'p95': 447.09, 'mean': 408.54, 'n': 30, 'digest': 'f9c2fef5ebd48f46', 'wire_bytes': 176433}
+invalid_limit {'p50': 2.59, 'p95': 3.05, 'mean': 2.65, 'n': 30, 'digest': '23449e5cd2202fe6', 'wire_bytes': 69}
+page_1000_vectors_gzip {'p50': 2395.25, 'p95': 2602.33, 'mean': 2419.61, 'n': 11, 'digest': 'a269b635cb43ee94', 'wire_bytes': 2297025}
+page_1000_plain_gzip {'p50': 419.38, 'p95': 465.73, 'mean': 426.47, 'n': 30, 'digest': 'f9c2fef5ebd48f46', 'wire_bytes': 54909}
+-- round 2 base, REEF_INDEX=0
+invalid_limit {'p50': 5360.09, 'p95': 5418.47, 'mean': 5207.26, 'n': 5, 'digest': '23449e5cd2202fe6', 'wire_bytes': 69}
+-- round 2 candidate
+a_bm25_common {'p50': 41.83, 'p95': 53.56, 'mean': 43.48, 'n': 30, 'digest': '92ff557e96841401', 'wire_bytes': 722}
+a_bm25_common_offset {'p50': 53.06, 'p95': 62.96, 'mean': 54.55, 'n': 30, 'digest': '7745765e452069aa', 'wire_bytes': 735}
+a_bm25_common_limit_1000 {'p50': 153.21, 'p95': 176.56, 'mean': 158.83, 'n': 30, 'digest': '6a76b61d62790022', 'wire_bytes': 40277}
+bm25_mid_term {'p50': 13.77, 'p95': 23.23, 'mean': 15.9, 'n': 30, 'digest': '3ee79aad90c9e7d3', 'wire_bytes': 713}
+b_bm25_common_and_rare {'p50': 52.08, 'p95': 66.65, 'mean': 54.45, 'n': 30, 'digest': 'a341b64f5d3f2a83', 'wire_bytes': 711}
+c_bm25_selective_filter {'p50': 17.26, 'p95': 21.26, 'mean': 17.69, 'n': 30, 'digest': '52fa17c3ab3671e3', 'wire_bytes': 730}
+c_bm25_broad_filter {'p50': 32.32, 'p95': 40.62, 'mean': 33.88, 'n': 30, 'digest': 'cdefa9a5c584586b', 'wire_bytes': 726}
+g_ann {'p50': 290.02, 'p95': 438.93, 'mean': 298.12, 'n': 30, 'digest': '7ba1f2663c4f23f7', 'wire_bytes': 722}
+h_id_lookup {'p50': 2.48, 'p95': 2.86, 'mean': 2.51, 'n': 30, 'digest': 'c6793dea5dd3631a', 'wire_bytes': 346}
+count_eq {'p50': 171.09, 'p95': 199.13, 'mean': 171.57, 'n': 30, 'digest': '9f9d754be12c6567', 'wire_bytes': 349}
+count_range {'p50': 380.09, 'p95': 482.93, 'mean': 391.74, 'n': 30, 'digest': 'c90a78a15dea9cf9', 'wire_bytes': 349}
+count_and {'p50': 199.55, 'p95': 281.62, 'mean': 210.6, 'n': 30, 'digest': '7e63e25c4868567e', 'wire_bytes': 348}
+group_all {'p50': 422.14, 'p95': 480.72, 'mean': 426.67, 'n': 30, 'digest': 'c469d455a76f7780', 'wire_bytes': 473}
+group_eq {'p50': 191.5, 'p95': 222.29, 'mean': 195.63, 'n': 30, 'digest': '0744f2eb75e9ac45', 'wire_bytes': 2825}
+order_asc {'p50': 417.51, 'p95': 473.89, 'mean': 423.33, 'n': 30, 'digest': '99e85faecb3ce3e3', 'wire_bytes': 459}
+order_desc {'p50': 452.33, 'p95': 549.57, 'mean': 460.66, 'n': 30, 'digest': 'abe962044cd3900f', 'wire_bytes': 460}
+order_asc_eq {'p50': 174.53, 'p95': 204.53, 'mean': 180.24, 'n': 30, 'digest': 'd977175772cae9ed', 'wire_bytes': 458}
+order_desc_eq {'p50': 180.79, 'p95': 209.21, 'mean': 184.72, 'n': 30, 'digest': 'fdfcbe6e8befce92', 'wire_bytes': 460}
+bm25_two_common {'p50': 82.84, 'p95': 90.82, 'mean': 84.71, 'n': 30, 'digest': '3c7f5ed57fd4912c', 'wire_bytes': 718}
+bm25_five_terms {'p50': 159.36, 'p95': 168.12, 'mean': 161.34, 'n': 30, 'digest': 'db8c493a1107ffd8', 'wire_bytes': 717}
+hybrid_rrf {'p50': 301.74, 'p95': 340.45, 'mean': 309.31, 'n': 30, 'digest': 'c08cef9c4f546d1f', 'wire_bytes': 733}
+page_1000_vectors {'p50': 540.81, 'p95': 593.53, 'mean': 548.08, 'n': 30, 'digest': 'a269b635cb43ee94', 'wire_bytes': 7768128}
+page_1000_plain {'p50': 381.91, 'p95': 422.99, 'mean': 386.2, 'n': 30, 'digest': 'f9c2fef5ebd48f46', 'wire_bytes': 176433}
+invalid_limit {'p50': 2.6, 'p95': 5.26, 'mean': 2.93, 'n': 30, 'digest': '23449e5cd2202fe6', 'wire_bytes': 69}
+page_1000_vectors_gzip {'p50': 658.57, 'p95': 770.41, 'mean': 663.05, 'n': 30, 'digest': 'a269b635cb43ee94', 'wire_bytes': 3281506}
+page_1000_plain_gzip {'p50': 428.21, 'p95': 502.51, 'mean': 429.85, 'n': 30, 'digest': 'f9c2fef5ebd48f46', 'wire_bytes': 65920}
+-- round 2 candidate, REEF_INDEX=0
+invalid_limit {'p50': 2.9, 'p95': 3.28, 'mean': 2.97, 'n': 30, 'digest': '23449e5cd2202fe6', 'wire_bytes': 69}
+== done 2026-12-22T11:21:19Z
