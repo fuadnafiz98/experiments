@@ -1,0 +1,29 @@
+virtiofsd(lp): --cache=never --xattr --sandbox=chroot 
+MemTotal:         466644 kB
+2
+RESULT run=1 mode=file walk(l1: 2682 files, 78 MiB): 11.25 s, Cached +88 MiB
+RESULT run=1 mode=file seq(dd bs=1M, 700 MiB): 6.12 s, Cached +392 MiB
+RESULT run=1 mode=file rand4k: rr /p/big/big n=3000 secs=2.188 iops=1371 sum=334366
+RESULT run=1 mode=file read 64 MiB file (cache growth check): 0.56 s, Cached +64 MiB
+RESULT run=1 mode=file-dio walk(l1: 2682 files, 78 MiB): 5.37 s, Cached +88 MiB
+RESULT run=1 mode=file-dio seq(dd bs=1M, 700 MiB): 6.39 s, Cached +394 MiB
+RESULT run=1 mode=file-dio rand4k: rr /p/big/big n=3000 secs=2.089 iops=1436 sum=334366
+RESULT run=1 mode=file-dio read 64 MiB file (cache growth check): 0.61 s, Cached +64 MiB
+RESULT run=1 mode=loop walk(l1: 2682 files, 78 MiB): 7.06 s, Cached +84 MiB
+RESULT run=1 mode=loop seq(dd bs=1M, 700 MiB): 3.94 s, Cached +333 MiB
+RESULT run=1 mode=loop rand4k: rr /p/big/big n=3000 secs=3.177 iops=944 sum=334366
+RESULT run=1 mode=loop read 64 MiB file (cache growth check): 0.55 s, Cached +64 MiB
+RESULT run=1 mode=loop-dio walk(l1: 2682 files, 78 MiB): 6.38 s, Cached +84 MiB
+RESULT run=1 mode=loop-dio seq(dd bs=1M, 700 MiB): 3.82 s, Cached +344 MiB
+RESULT run=1 mode=loop-dio rand4k: rr /p/big/big n=3000 secs=3.061 iops=980 sum=334366
+RESULT run=1 mode=loop-dio read 64 MiB file (cache growth check): 0.54 s, Cached +64 MiB
+RESULT run=1 mode=blk walk(l1: 2682 files, 78 MiB): 4.92 s, Cached +84 MiB
+RESULT run=1 mode=blk seq(dd bs=1M, 700 MiB): 57.58 s, Cached +366 MiB
+RESULT run=1 mode=blk rand4k: rr /p/big/big n=3000 secs=1.441 iops=2082 sum=334366
+RESULT run=1 mode=blk read 64 MiB file (cache growth check): 0.19 s, Cached +-0 MiB
+[  264.723274] watchdog: BUG: soft lockup - CPU#1 stuck for 26s! [dd:609]
+RESULT run=1 mode=plain walk(l1: 2682 files, 78 MiB): 32.61 s, Cached +0 MiB
+RESULT run=1 mode=plain seq(dd bs=1M, 700 MiB): 1.33 s, Cached +0 MiB
+RESULT run=1 mode=plain rand4k: rr /lp/layers/big.erofs n=3000 secs=0.796 iops=3770 sum=333381
+RESULT run=1 mode=plain read 64 MiB file (cache growth check): 0.60 s, Cached +0 MiB
+RESULT run=1 mode=plain read 76 MiB l5.erofs as plain file (cache growth check): 0.43 s, Cached +0 MiB

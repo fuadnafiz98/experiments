@@ -14,7 +14,6 @@ for b in /usr/bin/docker /usr/libexec/docker/cli-plugins/docker-buildx /usr/libe
   [ -x "$b" ] && { cp -L "$b" "$W/cli/"; row cli "$(basename $b)" "$b" ""; }
 done
 row engine "TOTAL raw (7 binaries)" "$W/engine" "dockerd embeds BuildKit; no separate buildkitd on this machine"
-row engine "TOTAL raw without ctr" <(cat "$W/engine/"{dockerd,containerd,containerd-shim-runc-v2,runc,docker-proxy,docker-init}) "sum of file sizes" 2>/dev/null
 row cli "TOTAL raw" "$W/cli" ""
 bundle() { # group dir
   local g=$1 d=$2

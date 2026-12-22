@@ -1,0 +1,58 @@
+virtiofsd(lp): --cache=auto --xattr --sandbox=chroot 
+MemTotal:         466644 kB
+2
+RESULT run=1 mode=file walk(l1: 2682 files, 78 MiB): 4.78 s, Cached +160 MiB
+RESULT run=1 mode=file seq(dd bs=1M, 700 MiB): 11.10 s, Cached +385 MiB
+RESULT run=1 mode=file rand4k: rr /p/big/big n=3000 secs=2.456 iops=1221 sum=334366
+RESULT run=1 mode=file read 64 MiB file (cache growth check): 1.07 s, Cached +128 MiB
+[    3.418155] RAS: Correctable Errors collector initialized.
+RESULT run=1 mode=file-dio walk(l1: 2682 files, 78 MiB): 4.88 s, Cached +88 MiB
+RESULT run=1 mode=file-dio seq(dd bs=1M, 700 MiB): 5.12 s, Cached +394 MiB
+RESULT run=1 mode=file-dio rand4k: rr /p/big/big n=3000 secs=1.653 iops=1815 sum=334366
+RESULT run=1 mode=file-dio read 64 MiB file (cache growth check): 0.53 s, Cached +64 MiB
+RESULT run=1 mode=loop walk(l1: 2682 files, 78 MiB): 6.84 s, Cached +160 MiB
+RESULT run=1 mode=loop seq(dd bs=1M, 700 MiB): 8.58 s, Cached +386 MiB
+RESULT run=1 mode=loop rand4k: rr /p/big/big n=3000 secs=4.123 iops=728 sum=334366
+RESULT run=1 mode=loop read 64 MiB file (cache growth check): 1.18 s, Cached +128 MiB
+RESULT run=1 mode=loop-dio walk(l1: 2682 files, 78 MiB): 8.14 s, Cached +84 MiB
+RESULT run=1 mode=loop-dio seq(dd bs=1M, 700 MiB): 4.21 s, Cached +369 MiB
+RESULT run=1 mode=loop-dio rand4k: rr /p/big/big n=3000 secs=2.870 iops=1045 sum=334366
+RESULT run=1 mode=loop-dio read 64 MiB file (cache growth check): 0.51 s, Cached +64 MiB
+RESULT run=1 mode=blk walk(l1: 2682 files, 78 MiB): 4.61 s, Cached +84 MiB
+RESULT run=1 mode=blk seq(dd bs=1M, 700 MiB): 54.26 s, Cached +367 MiB
+RESULT run=1 mode=blk rand4k: rr /p/big/big n=3000 secs=1.864 iops=1609 sum=334366
+RESULT run=1 mode=blk read 64 MiB file (cache growth check): 0.16 s, Cached +0 MiB
+[  124.722756] watchdog: BUG: soft lockup - CPU#0 stuck for 26s! [dd:330]
+RESULT run=1 mode=plain walk(l1: 2682 files, 78 MiB): 14.13 s, Cached +82 MiB
+RESULT run=1 mode=plain seq(dd bs=1M, 700 MiB): 6.26 s, Cached +392 MiB
+RESULT run=1 mode=plain rand4k: rr /lp/layers/big.erofs n=3000 secs=1.533 iops=1956 sum=333381
+RESULT run=1 mode=plain read 64 MiB file (cache growth check): 0.11 s, Cached +0 MiB
+RESULT run=1 mode=plain read 76 MiB l5.erofs as plain file (cache growth check): 0.77 s, Cached +74 MiB
+RESULT run=2 mode=file walk(l1: 2682 files, 78 MiB): 4.82 s, Cached +160 MiB
+RESULT run=2 mode=file seq(dd bs=1M, 700 MiB): 10.42 s, Cached +383 MiB
+RESULT run=2 mode=file rand4k: rr /p/big/big n=3000 secs=1.938 iops=1548 sum=334366
+RESULT run=2 mode=file read 64 MiB file (cache growth check): 1.00 s, Cached +128 MiB
+RESULT run=2 mode=file-dio walk(l1: 2682 files, 78 MiB): 5.14 s, Cached +88 MiB
+RESULT run=2 mode=file-dio seq(dd bs=1M, 700 MiB): 5.24 s, Cached +395 MiB
+RESULT run=2 mode=file-dio rand4k: rr /p/big/big n=3000 secs=1.903 iops=1576 sum=334366
+RESULT run=2 mode=file-dio read 64 MiB file (cache growth check): 0.59 s, Cached +64 MiB
+RESULT run=2 mode=loop walk(l1: 2682 files, 78 MiB): 6.49 s, Cached +160 MiB
+RESULT run=2 mode=loop seq(dd bs=1M, 700 MiB): 8.90 s, Cached +393 MiB
+RESULT run=2 mode=loop rand4k: rr /p/big/big n=3000 secs=3.430 iops=875 sum=334366
+RESULT run=2 mode=loop read 64 MiB file (cache growth check): 0.91 s, Cached +128 MiB
+RESULT run=2 mode=loop-dio walk(l1: 2682 files, 78 MiB): 6.19 s, Cached +84 MiB
+RESULT run=2 mode=loop-dio seq(dd bs=1M, 700 MiB): 4.16 s, Cached +347 MiB
+RESULT run=2 mode=loop-dio rand4k: rr /p/big/big n=3000 secs=3.615 iops=830 sum=334366
+RESULT run=2 mode=loop-dio read 64 MiB file (cache growth check): 0.73 s, Cached +64 MiB
+RESULT run=2 mode=blk walk(l1: 2682 files, 78 MiB): 4.86 s, Cached +84 MiB
+RESULT run=2 mode=blk seq(dd bs=1M, 700 MiB): 90.48 s, Cached +388 MiB
+RESULT run=2 mode=blk rand4k: rr /p/big/big n=3000 secs=0.986 iops=3043 sum=334366
+RESULT run=2 mode=blk read 64 MiB file (cache growth check): 0.09 s, Cached +0 MiB
+[  316.823957] watchdog: BUG: soft lockup - CPU#1 stuck for 26s! [dd:618]
+[  316.824603] Tainted: [L]=SOFTLOCKUP
+[  344.825029] watchdog: BUG: soft lockup - CPU#1 stuck for 52s! [dd:618]
+RESULT run=2 mode=plain walk(l1: 2682 files, 78 MiB): 13.65 s, Cached +82 MiB
+RESULT run=2 mode=plain seq(dd bs=1M, 700 MiB): 6.16 s, Cached +138 MiB
+RESULT run=2 mode=plain rand4k: rr /lp/layers/big.erofs n=3000 secs=1.367 iops=2194 sum=333381
+RESULT run=2 mode=plain read 64 MiB file (cache growth check): 0.11 s, Cached +0 MiB
+RESULT run=2 mode=plain read 76 MiB l5.erofs as plain file (cache growth check): 0.70 s, Cached +74 MiB

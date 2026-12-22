@@ -1,0 +1,148 @@
+image,format,options,apparent_bytes,allocated_bytes,build_seconds
+alpine,erofs_plain,"",7856128,7856128,.041187670
+alpine,erofs_noinline,"-E^inline_data",8122368,8122368,.010047869
+alpine,erofs_chunk4k,"--chunksize=4096",8089600,8089600,.039617052
+alpine,erofs_lz4hc,"-zlz4hc",4866048,4866048,.097708468
+alpine,erofs_zstd3,"-zzstd,level=3",4018176,4018176,.232501888
+alpine,erofs_zstd3_64k,"-zzstd,level=3 -C65536",3817472,3817472,.387844392
+alpine,erofs_zstd3_frag_dedupe,"-zzstd,level=3 -Efragments,dedupe",3936256,3936256,.539446827
+alpine,erofs_zstd19_1m_48bit,"-zzstd,level=19 -C1048576 -E48bit",3248128,3248128,1.301770516
+alpine,erofs_lzma6,"-zlzma,level=6",3534848,3534848,1.084984107
+alpine,squashfs_zstd15_128k,"-comp zstd (defaults: level 15; 128K blocks)",3248128,3248128,.453732344
+alpine,squashfs_zstd19_1m,"-comp zstd -Xcompression-level 19 -b 1M",3112960,3112960,.923931737
+alpine,ext4_min_journal,"mke2fs -t ext4  -m 0 -d <rootfs>; resize2fs -M",43745280,25563136,.093804212
+alpine,ext4_min_nojournal,"mke2fs -t ext4 -O ^has_journal -m 0 -d <rootfs>; resize2fs -M",27000832,8781824,.041685853
+debian-slim,erofs_plain,"",75329536,75329536,.269362393
+debian-slim,erofs_noinline,"-E^inline_data",83816448,83816448,.113529451
+debian-slim,erofs_chunk4k,"--chunksize=4096",80793600,80793600,.221093548
+debian-slim,erofs_lz4hc,"-zlz4hc",44945408,44945408,.461760560
+debian-slim,erofs_zstd3,"-zzstd,level=3",36851712,36851712,1.274794646
+debian-slim,erofs_zstd3_64k,"-zzstd,level=3 -C65536",35373056,35373056,1.190756348
+debian-slim,erofs_zstd3_frag_dedupe,"-zzstd,level=3 -Efragments,dedupe",31707136,31707136,4.523498081
+debian-slim,erofs_zstd19_1m_48bit,"-zzstd,level=19 -C1048576 -E48bit",30732288,30732288,5.236288166
+debian-slim,erofs_lzma6,"-zlzma,level=6",32489472,32489472,4.413119246
+debian-slim,squashfs_zstd15_128k,"-comp zstd (defaults: level 15; 128K blocks)",25403392,25403392,2.630377244
+debian-slim,squashfs_zstd19_1m,"-comp zstd -Xcompression-level 19 -b 1M",21508096,21508096,7.334149662
+debian-slim,ext4_min_journal,"mke2fs -t ext4  -m 0 -d <rootfs>; resize2fs -M",129310720,103309312,.287479591
+debian-slim,ext4_min_nojournal,"mke2fs -t ext4 -O ^has_journal -m 0 -d <rootfs>; resize2fs -M",112570368,86528000,.246548258
+ubuntu,erofs_plain,"",78925824,78925824,.238644904
+ubuntu,erofs_noinline,"-E^inline_data",85254144,85254144,.101447615
+ubuntu,erofs_chunk4k,"--chunksize=4096",83374080,83374080,.207979486
+ubuntu,erofs_lz4hc,"-zlz4hc",45641728,45641728,.412063121
+ubuntu,erofs_zstd3,"-zzstd,level=3",37462016,37462016,1.272595771
+ubuntu,erofs_zstd3_64k,"-zzstd,level=3 -C65536",35852288,35852288,1.084280283
+ubuntu,erofs_zstd3_frag_dedupe,"-zzstd,level=3 -Efragments,dedupe",33509376,33509376,4.930801290
+ubuntu,erofs_zstd19_1m_48bit,"-zzstd,level=19 -C1048576 -E48bit",31215616,31215616,5.474347829
+ubuntu,erofs_lzma6,"-zlzma,level=6",33071104,33071104,4.305451384
+ubuntu,squashfs_zstd15_128k,"-comp zstd (defaults: level 15; 128K blocks)",27107328,27107328,3.450391364
+ubuntu,squashfs_zstd19_1m,"-comp zstd -Xcompression-level 19 -b 1M",23932928,23932928,7.417940738
+ubuntu,ext4_min_journal,"mke2fs -t ext4  -m 0 -d <rootfs>; resize2fs -M",132141056,105459712,.230377281
+ubuntu,ext4_min_nojournal,"mke2fs -t ext4 -O ^has_journal -m 0 -d <rootfs>; resize2fs -M",115396608,88678400,.236638533
+nginx,erofs_plain,"",191451136,191451136,.552452189
+nginx,erofs_noinline,"-E^inline_data",202518528,202518528,.142970333
+nginx,erofs_chunk4k,"--chunksize=4096",199147520,199147520,.433841168
+nginx,erofs_lz4hc,"-zlz4hc",105349120,105349120,.852811361
+nginx,erofs_zstd3,"-zzstd,level=3",85561344,85561344,2.855757940
+nginx,erofs_zstd3_64k,"-zzstd,level=3 -C65536",80879616,80879616,3.709749579
+nginx,erofs_zstd3_frag_dedupe,"-zzstd,level=3 -Efragments,dedupe",79167488,79167488,12.543070058
+nginx,erofs_zstd19_1m_48bit,"-zzstd,level=19 -C1048576 -E48bit",68145152,68145152,15.777273281
+nginx,erofs_lzma6,"-zlzma,level=6",73596928,73596928,9.548411850
+nginx,squashfs_zstd15_128k,"-comp zstd (defaults: level 15; 128K blocks)",64282624,64282624,6.110270107
+nginx,squashfs_zstd19_1m,"-comp zstd -Xcompression-level 19 -b 1M",57470976,57470976,16.110386182
+nginx,ext4_min_journal,"mke2fs -t ext4  -m 0 -d <rootfs>; resize2fs -M",236040192,223522816,.495694830
+nginx,ext4_min_nojournal,"mke2fs -t ext4 -O ^has_journal -m 0 -d <rootfs>; resize2fs -M",219295744,206741504,.441667550
+postgres,erofs_plain,"",465899520,465899520,1.370518945
+postgres,erofs_noinline,"-E^inline_data",485867520,485867520,.325057930
+postgres,erofs_chunk4k,"--chunksize=4096",469929984,469929984,.981198098
+postgres,erofs_lz4hc,"-zlz4hc",248496128,248496128,1.947453315
+postgres,erofs_zstd3,"-zzstd,level=3",197763072,197763072,5.899936564
+postgres,erofs_zstd3_64k,"-zzstd,level=3 -C65536",184197120,184197120,8.403864950
+postgres,erofs_zstd3_frag_dedupe,"-zzstd,level=3 -Efragments,dedupe",181846016,181850112,38.248175129
+postgres,erofs_zstd19_1m_48bit,"-zzstd,level=19 -C1048576 -E48bit",153903104,153907200,41.489216670
+postgres,erofs_lzma6,"-zlzma,level=6",170250240,170250240,27.182203223
+postgres,squashfs_zstd15_128k,"-comp zstd (defaults: level 15; 128K blocks)",144936960,144936960,17.932129033
+postgres,squashfs_zstd19_1m,"-comp zstd -Xcompression-level 19 -b 1M",129204224,129204224,42.818605302
+postgres,ext4_min_journal,"mke2fs -t ext4  -m 0 -d <rootfs>; resize2fs -M",817537024,524537856,1.285292484
+postgres,ext4_min_nojournal,"mke2fs -t ext4 -O ^has_journal -m 0 -d <rootfs>; resize2fs -M",650100736,490971136,1.227425614
+python-slim,erofs_plain,"",116543488,116543488,.214969072
+python-slim,erofs_noinline,"-E^inline_data",127594496,127594496,.136132884
+python-slim,erofs_chunk4k,"--chunksize=4096",123965440,123965440,.273333897
+python-slim,erofs_lz4hc,"-zlz4hc",66887680,66887680,.613807638
+python-slim,erofs_zstd3,"-zzstd,level=3",54743040,54743040,1.775551524
+python-slim,erofs_zstd3_64k,"-zzstd,level=3 -C65536",52416512,52416512,1.686502479
+python-slim,erofs_zstd3_frag_dedupe,"-zzstd,level=3 -Efragments,dedupe",47783936,47783936,7.250913193
+python-slim,erofs_zstd19_1m_48bit,"-zzstd,level=19 -C1048576 -E48bit",45678592,45678592,10.363427833
+python-slim,erofs_lzma6,"-zlzma,level=6",48779264,48779264,7.798458437
+python-slim,squashfs_zstd15_128k,"-comp zstd (defaults: level 15; 128K blocks)",38412288,38412288,4.307335293
+python-slim,squashfs_zstd19_1m,"-comp zstd -Xcompression-level 19 -b 1M",33570816,33570816,11.228575463
+python-slim,ext4_min_journal,"mke2fs -t ext4  -m 0 -d <rootfs>; resize2fs -M",186888192,147857408,.377171175
+python-slim,ext4_min_nojournal,"mke2fs -t ext4 -O ^has_journal -m 0 -d <rootfs>; resize2fs -M",170143744,131076096,.379141365
+python,erofs_plain,"",1107501056,1107501056,3.498974703
+python,erofs_noinline,"-E^inline_data",1170026496,1170026496,.740578129
+python,erofs_chunk4k,"--chunksize=4096",1107255296,1107259392,2.687582053
+python,erofs_lz4hc,"-zlz4hc",600289280,600289280,6.953378095
+python,erofs_zstd3,"-zzstd,level=3",488988672,488988672,14.399416366
+python,erofs_zstd3_64k,"-zzstd,level=3 -C65536",459161600,459161600,17.117571029
+python,erofs_zstd3_frag_dedupe,"-zzstd,level=3 -Efragments,dedupe",407715840,407719936,79.557194953
+python,erofs_zstd19_1m_48bit,"-zzstd,level=19 -C1048576 -E48bit",392278016,392282112,74.730198064
+python,erofs_lzma6,"-zlzma,level=6",429449216,429453312,55.693198625
+python,squashfs_zstd15_128k,"-comp zstd (defaults: level 15; 128K blocks)",350240768,350240768,38.774851855
+python,squashfs_zstd19_1m,"-comp zstd -Xcompression-level 19 -b 1M",318087168,318087168,102.207452028
+python,ext4_min_journal,"mke2fs -t ext4  -m 0 -d <rootfs>; resize2fs -M",1838473216,1256161280,2.799457623
+python,ext4_min_nojournal,"mke2fs -t ext4 -O ^has_journal -m 0 -d <rootfs>; resize2fs -M",1771499520,1189052416,2.960613836
+node-slim,erofs_plain,"",224120832,224120832,.520130924
+node-slim,erofs_noinline,"-E^inline_data",238931968,238931968,.182638905
+node-slim,erofs_chunk4k,"--chunksize=4096",232235008,232235008,.529151991
+node-slim,erofs_lz4hc,"-zlz4hc",123797504,123797504,1.172859052
+node-slim,erofs_zstd3,"-zzstd,level=3",99811328,99811328,3.166037315
+node-slim,erofs_zstd3_64k,"-zzstd,level=3 -C65536",90890240,90890240,4.318515872
+node-slim,erofs_zstd3_frag_dedupe,"-zzstd,level=3 -Efragments,dedupe",90718208,90718208,14.043959479
+node-slim,erofs_zstd19_1m_48bit,"-zzstd,level=19 -C1048576 -E48bit",75837440,75837440,18.903592007
+node-slim,erofs_lzma6,"-zlzma,level=6",86929408,86929408,11.653083844
+node-slim,squashfs_zstd15_128k,"-comp zstd (defaults: level 15; 128K blocks)",70516736,70516736,7.503959854
+node-slim,squashfs_zstd19_1m,"-comp zstd -Xcompression-level 19 -b 1M",61550592,61550592,18.607422732
+node-slim,ext4_min_journal,"mke2fs -t ext4  -m 0 -d <rootfs>; resize2fs -M",282136576,260509696,.923677187
+node-slim,ext4_min_nojournal,"mke2fs -t ext4 -O ^has_journal -m 0 -d <rootfs>; resize2fs -M",257236992,243728384,.900234635
+node,erofs_plain,"",1130352640,1130352640,5.146350017
+node,erofs_noinline,"-E^inline_data",1195180032,1195180032,.755189531
+node,erofs_chunk4k,"--chunksize=4096",1080856576,1080860672,2.689728391
+node,erofs_lz4hc,"-zlz4hc",603656192,603656192,5.947325182
+node,erofs_zstd3,"-zzstd,level=3",493481984,493481984,11.187128895
+node,erofs_zstd3_64k,"-zzstd,level=3 -C65536",460668928,460668928,12.174624622
+node,erofs_zstd3_frag_dedupe,"-zzstd,level=3 -Efragments,dedupe",397164544,397168640,73.686661086
+node,erofs_zstd19_1m_48bit,"-zzstd,level=19 -C1048576 -E48bit",393347072,393359360,73.822468910
+node,erofs_lzma6,"-zlzma,level=6",433528832,433532928,52.360283145
+node,squashfs_zstd15_128k,"-comp zstd (defaults: level 15; 128K blocks)",338882560,338882560,32.773286898
+node,squashfs_zstd19_1m,"-comp zstd -Xcompression-level 19 -b 1M",307150848,307150848,79.135762919
+node,ext4_min_journal,"mke2fs -t ext4  -m 0 -d <rootfs>; resize2fs -M",1866629120,1283461120,2.993837864
+node,ext4_min_nojournal,"mke2fs -t ext4 -O ^has_journal -m 0 -d <rootfs>; resize2fs -M",1799651328,1216352256,3.049812956
+golang,erofs_plain,"",837734400,837734400,3.901102037
+golang,erofs_noinline,"-E^inline_data",911036416,911036416,.606967379
+golang,erofs_chunk4k,"--chunksize=4096",866480128,866484224,2.131433821
+golang,erofs_lz4hc,"-zlz4hc",457150464,457150464,4.410183520
+golang,erofs_zstd3,"-zzstd,level=3",371650560,371650560,8.948548654
+golang,erofs_zstd3_64k,"-zzstd,level=3 -C65536",349327360,349327360,10.695953351
+golang,erofs_zstd3_frag_dedupe,"-zzstd,level=3 -Efragments,dedupe",313561088,313565184,55.454194349
+golang,erofs_zstd19_1m_48bit,"-zzstd,level=19 -C1048576 -E48bit",301998080,302010368,65.068424602
+golang,erofs_lzma6,"-zlzma,level=6",330108928,330113024,49.749006053
+golang,squashfs_zstd15_128k,"-comp zstd (defaults: level 15; 128K blocks)",260071424,260071424,33.240744393
+golang,squashfs_zstd19_1m,"-comp zstd -Xcompression-level 19 -b 1M",237334528,237334528,71.793577089
+golang,ext4_min_journal,"mke2fs -t ext4  -m 0 -d <rootfs>; resize2fs -M",1273114624,963710976,2.296206153
+golang,ext4_min_nojournal,"mke2fs -t ext4 -O ^has_journal -m 0 -d <rootfs>; resize2fs -M",1239625728,930156544,2.324334656
+temurin-jdk,erofs_plain,"",476942336,476942336,.710939868
+temurin-jdk,erofs_noinline,"-E^inline_data",494292992,494292992,.242662715
+temurin-jdk,erofs_chunk4k,"--chunksize=4096",489713664,489713664,1.084351780
+temurin-jdk,erofs_lz4hc,"-zlz4hc",292245504,292245504,2.127870608
+temurin-jdk,erofs_zstd3,"-zzstd,level=3",248135680,248135680,4.802538090
+temurin-jdk,erofs_zstd3_64k,"-zzstd,level=3 -C65536",231862272,231862272,6.193096745
+temurin-jdk,erofs_zstd3_frag_dedupe,"-zzstd,level=3 -Efragments,dedupe",238813184,238813184,30.596735887
+temurin-jdk,erofs_zstd19_1m_48bit,"-zzstd,level=19 -C1048576 -E48bit",205316096,205316096,31.135564599
+temurin-jdk,erofs_lzma6,"-zlzma,level=6",224526336,224526336,24.498713346
+temurin-jdk,squashfs_zstd15_128k,"-comp zstd (defaults: level 15; 128K blocks)",205185024,205185024,13.923809844
+temurin-jdk,squashfs_zstd19_1m,"-comp zstd -Xcompression-level 19 -b 1M",191045632,191045632,38.030474928
+temurin-jdk,ext4_min_journal,"mke2fs -t ext4  -m 0 -d <rootfs>; resize2fs -M",827908096,534011904,1.573639987
+temurin-jdk,ext4_min_nojournal,"mke2fs -t ext4 -O ^has_journal -m 0 -d <rootfs>; resize2fs -M",660471808,500445184,1.456698423
+tensorflow,erofs_plain,"",1808003072,1808007168,3.270480883
+tensorflow,erofs_noinline,"-E^inline_data",1879580672,1879584768,1.119632483
+tensorflow,erofs_chunk4k,"--chunksize=4096",1824239616,1824243712,4.616313992
+tensorflow,erofs_lz4hc,"-zlz4hc",837369856,837369856,7.896628877

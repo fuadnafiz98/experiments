@@ -1,0 +1,60 @@
+virtiofsd(lp): --cache=auto --xattr --sandbox=chroot 
+## 7a. 30 mount/read/umount cycles, alternating file / file-dio / loop, page cache dropped each time
+     30 7e5b4f94e16975ea
+leftover erofs mounts: 0 loops: 0
+## 7b. one layer file mounted twice at once (file-backed + file-backed, file-backed + loop)
+mount(2) /lp/layers/l2.erofs on /m/a type erofs data=: ok
+mount(2) /lp/layers/l2.erofs on /m/b type erofs data=: ok
+mount(2) /dev/loop0 on /m/c type erofs data=: ok
+      3 3200e9fdb11d62a7
+## 7c[file]. host replaces the layer by rename while mounted (new inode under the same name)
+mount(2) /lp/rw/mut.erofs on /m/mut type erofs data=: ok
+3200e9fdb11d62a7
+3200e9fdb11d62a7
+^ same digest as before = old inode still served
+mount(2) /lp/rw/mut.erofs on /m/mut2 type erofs data=: ok
+2to3 2to3-3.12 idle3 <- second mount of the same NAME shows the new image
+## 7d[file]. host overwrites the mounted file in place with other data (same size)
+mount(2) /lp/rw/mut.erofs on /m/mut type erofs data=: ok
+3200e9fdb11d62a7
+3200e9fdb11d62a7
+warm-cache read errors: 0
+e3b0c44298fc1c14
+cold read: find errors 1, cat errors 0; first: find: '.': Structure needs cleaning  
+[  534.415579] erofs (device erofs): invalid de[0].nameoff 21561 @ nid 36
+umount ok
+## 7e[file]. host truncates the mounted file to 0
+mount(2) /lp/rw/mut.erofs on /m/mut type erofs data=: ok
+3
+e3b0c44298fc1c14
+cold read after truncate: find errors 1, cat errors 0; first: find: '.': Structure needs cleaning  
+[  536.754235] erofs (device erofs): invalid de[0].nameoff 0 @ nid 36
+umount ok
+guest still alive: 6.17.0-42-generic
+## 7c[loop]. host replaces the layer by rename while mounted (new inode under the same name)
+mount(2) /dev/loop0 on /m/mut type erofs data=: ok
+3200e9fdb11d62a7
+3200e9fdb11d62a7
+^ same digest as before = old inode still served
+mount(2) /lp/rw/mut.erofs on /m/mut2 type erofs data=: ok
+2to3 2to3-3.12 idle3 <- second mount of the same NAME shows the new image
+## 7d[loop]. host overwrites the mounted file in place with other data (same size)
+mount(2) /dev/loop0 on /m/mut type erofs data=: ok
+3200e9fdb11d62a7
+3200e9fdb11d62a7
+warm-cache read errors: 0
+e3b0c44298fc1c14
+cold read: find errors 1, cat errors 0; first: find: '.': Structure needs cleaning  
+[  546.589982] erofs (device loop0): invalid de[0].nameoff 48049 @ nid 36
+umount ok
+## 7e[loop]. host truncates the mounted file to 0
+mount(2) /dev/loop0 on /m/mut type erofs data=: ok
+3
+e3b0c44298fc1c14
+cold read after truncate: find errors 1, cat errors 0; first: find: '.': Input/output error  
+[  547.631048] loop0: detected capacity change from 0 to 7336
+[  548.540828] I/O error, dev loop0, sector 0 op 0x0:(READ) flags 0x0 phys_seg 1 prio class 2
+[  548.541269] Buffer I/O error on dev loop0, logical block 0, async page read
+[  548.541639] erofs (device loop0): failed to readdir of logical block 0 of nid 36
+umount ok
+guest still alive: 6.17.0-42-generic

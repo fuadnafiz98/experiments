@@ -1,0 +1,136 @@
+mount(2) /lp/layers/l1.erofs on /m/l1 type erofs data=: ok
+mount(2) /lp/layers/l2.erofs on /m/l2 type erofs data=: ok
+mount(2) /lp/layers/l3.erofs on /m/l3 type erofs data=: ok
+mount(2) /lp/layers/l4.erofs on /m/l4 type erofs data=: ok
+mount(2) /lp/layers/l5.erofs on /m/l5 type erofs data=: ok
+=== (a) upper on tmpfs
+mount(2) overlay on /m/merged type overlay data=lowerdir=/m/l5:/m/l4:/m/l3:/m/l2:/m/l1,upperdir=/up/tmpfs/upper,workdir=/up/tmpfs/work,redirect_dir=on: ok
+overlay /m/merged overlay rw,relatime,lowerdir=/m/l5:/m/l4:/m/l3:/m/l2:/m/l1,upperdir=/up/tmpfs/upper,workdir=/up/tmpfs/work,redirect_dir=on,uuid=on,nouserxattr 0 0
+--- workload on tmpfs
+PASS create 200 files in new dir 
+PASS append to lower file (copy-up) 
+PASS modify 1 byte of 64 MiB lower file (full copy-up) 
+PASS delete lower file (whiteout) 
+PASS rename lower directory (needs redirect_dir) 
+PASS rename lower file 
+PASS chown lower file 
+PASS chmod (setuid) lower file 
+PASS hard link to lower file 
+PASS rm -r lower dir then mkdir same name (opaque dir) 
+PASS symlink 
+PASS mknod fifo 
+PASS setxattr user.* on lower file 
+PASS lower whiteout honoured (etc/motd hidden by layer 5) 
+PASS lower whiteout honoured (usr/share/doc hidden by layer 5) 
+PASS lower opaque dir honoured (var/cache) 
+PASS lower xattr visible (user.test) 
+PASS lower capability xattr visible 0100000200040000000000000000000000000000
+PASS lower uid/gid/mode (1000, 200000, '0o104755')
+PASS lower hard link pair shares inode 2
+PASS fsync 
+PASS import stdlib modules from lower layers 3.12.16
+PASS delete created files 104
+--- upper artefacts (tmpfs)
+whiteout /up/tmpfs/upper/etc/hostname rdev=0,0
+whiteout /up/tmpfs/upper/usr/share/zoneinfo rdev=0,0
+whiteout /up/tmpfs/upper/usr/bin/perl rdev=0,0
+trusted.overlay.impure="y"
+trusted.overlay.opaque="y"
+# file: up/tmpfs/upper/usr/share/bash-completion
+trusted.overlay.opaque="y"
+trusted.overlay.origin=0sAPshAIHlnQPVuy1PhY8BWe9/sC34AAAAAO68CgAAAAAA
+trusted.overlay.redirect="zoneinfo"
+upper size: 66M
+umount merged ok
+[  111.107421] erofs (device erofs): mounted with root inode @ nid 36.
+[  111.190861] erofs (device erofs): mounted with root inode @ nid 36.
+[  111.264082] erofs (device erofs): mounted with root inode @ nid 36.
+[  111.356391] erofs (device erofs): mounted with root inode @ nid 36.
+[  111.524291] erofs (device erofs): mounted with root inode @ nid 36.
+[  111.898555] overlayfs: "xino" feature enabled using 4 upper inode bits.
+[  115.496349] workqueue: virtio_fs_requests_done_work [virtiofs] hogged CPU for >10000us 4 times, consider switching to WQ_UNBOUND
+[  118.576284] evm: overlay not supported
+=== (b) upper on ext4 in a sparse file on the virtiofs share, loop + discard
+mkfs ok
+/dev/loop0 /up/ext4 ext4 rw,relatime,discard 0 0
+4294966784
+mount(2) overlay on /m/merged type overlay data=lowerdir=/m/l5:/m/l4:/m/l3:/m/l2:/m/l1,upperdir=/up/ext4/upper,workdir=/up/ext4/work,redirect_dir=on: ok
+overlay /m/merged overlay rw,relatime,lowerdir=/m/l5:/m/l4:/m/l3:/m/l2:/m/l1,upperdir=/up/ext4/upper,workdir=/up/ext4/work,redirect_dir=on,uuid=on,nouserxattr 0 0
+--- workload on ext4-on-share
+PASS create 200 files in new dir 
+PASS append to lower file (copy-up) 
+PASS modify 1 byte of 64 MiB lower file (full copy-up) 
+PASS delete lower file (whiteout) 
+PASS rename lower directory (needs redirect_dir) 
+PASS rename lower file 
+PASS chown lower file 
+PASS chmod (setuid) lower file 
+PASS hard link to lower file 
+PASS rm -r lower dir then mkdir same name (opaque dir) 
+PASS symlink 
+PASS mknod fifo 
+PASS setxattr user.* on lower file 
+PASS lower whiteout honoured (etc/motd hidden by layer 5) 
+PASS lower whiteout honoured (usr/share/doc hidden by layer 5) 
+PASS lower opaque dir honoured (var/cache) 
+PASS lower xattr visible (user.test) 
+PASS lower capability xattr visible 0100000200040000000000000000000000000000
+PASS lower uid/gid/mode (1000, 200000, '0o104755')
+PASS lower hard link pair shares inode 2
+PASS fsync 
+PASS import stdlib modules from lower layers 3.12.16
+PASS delete created files 104
+--- upper artefacts (ext4-on-share)
+whiteout /up/ext4/upper/usr/bin/perl rdev=0,0
+whiteout /up/ext4/upper/usr/share/zoneinfo rdev=0,0
+whiteout /up/ext4/upper/etc/hostname rdev=0,0
+trusted.overlay.origin=0sAPshAIHlnQPVuy1PhY8BWe9/sC34AAAAAO68CgAAAAAA
+trusted.overlay.redirect="zoneinfo"
+# file: up/ext4/upper/usr/share/bash-completion
+trusted.overlay.opaque="y"
+trusted.overlay.impure="y"
+trusted.overlay.opaque="y"
+upper size: 66M
+umount merged ok
+[  123.277171] loop0: detected capacity change from 0 to 8388608
+[  123.460050] EXT4-fs (loop0): mounted filesystem cd0a4a3e-70bb-4ef5-851b-64f0c794a498 r/w with ordered data mode. Quota mode: none.
+[  123.679660] overlayfs: "xino" feature enabled using 4 upper inode bits.
+134680 -rw-r--r-- 1 root root 4294967296 Dec 22  2026 /lp/rw/c1.img
+=== (c) upper directly on the virtiofs share
+mount(2) overlay on /m/merged type overlay data=lowerdir=/m/l5:/m/l4:/m/l3:/m/l2:/m/l1,upperdir=/lp/rw/direct/upper,workdir=/lp/rw/direct/work,redirect_dir=on: errno=22 Invalid argument
+[  132.783075] EXT4-fs (loop0): unmounting filesystem cd0a4a3e-70bb-4ef5-851b-64f0c794a498.
+[  133.153519] overlayfs: upper fs does not support tmpfile.
+[  133.160419] overlayfs: failed to set xattr on upper
+[  133.160494] overlayfs: ...falling back to redirect_dir=nofollow.
+[  133.160539] overlayfs: ...falling back to uuid=null.
+[  133.160558] overlayfs: ...falling back to xino=off.
+[  133.160585] overlayfs: try mounting with 'userxattr' option
+[  133.160617] overlayfs: upper fs missing required features.
+=== (c2) same, with userxattr and without redirect_dir
+mount(2) overlay on /m/merged type overlay data=lowerdir=/m/l5:/m/l4:/m/l3:/m/l2:/m/l1,upperdir=/lp/rw/direct2/upper,workdir=/lp/rw/direct2/work,userxattr: ok
+PASS create 200 files in new dir 
+FAIL append to lower file (copy-up) PermissionError(1, 'Operation not permitted')
+PASS modify 1 byte of 64 MiB lower file (full copy-up) 
+PASS delete lower file (whiteout) 
+FAIL rename lower directory (needs redirect_dir) OSError(18, 'Invalid cross-device link')
+FAIL rename lower file PermissionError(1, 'Operation not permitted')
+FAIL chown lower file PermissionError(1, 'Operation not permitted')
+FAIL chmod (setuid) lower file PermissionError(1, 'Operation not permitted')
+PASS hard link to lower file 
+FAIL rm -r lower dir then mkdir same name (opaque dir) PermissionError(1, 'Operation not permitted')
+PASS symlink 
+PASS mknod fifo 
+FAIL setxattr user.* on lower file PermissionError(1, 'Operation not permitted')
+PASS lower whiteout honoured (etc/motd hidden by layer 5) 
+PASS lower whiteout honoured (usr/share/doc hidden by layer 5) 
+PASS lower opaque dir honoured (var/cache) ['apt', 'debconf', 'ldconfig', 'only-in-l5', 'adduser']
+PASS lower xattr visible (user.test) 
+PASS lower capability xattr visible 0100000200040000000000000000000000000000
+PASS lower uid/gid/mode (1000, 200000, '0o104755')
+PASS lower hard link pair shares inode 2
+PASS fsync 
+PASS import stdlib modules from lower layers 3.12.16
+PASS delete created files 104
+[  133.306030] overlayfs: upper fs does not support tmpfile.
+[  133.312568] overlayfs: "xino" feature enabled using 4 upper inode bits.
+lowers detached

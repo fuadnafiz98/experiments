@@ -9,7 +9,7 @@ gcc -O2 -static -o "$R/bin/rr" "$HERE/rr.c"; gcc -O2 -static -o "$R/bin/mnt" "$H
 # GNU tools override busybox applets where option coverage matters
 TOOLS="bash awk mount umount losetup fstrim blockdev findmnt mke2fs find stat sha256sum getfattr setfattr getcap dd du df truncate fallocate xargs tar cat ls chown chmod ln mv cp rm mkdir sync chroot blkdiscard lsblk free filefrag fsck.ext4 nsenter unshare"
 for t in $TOOLS; do
-  p=$(command -v "$t"); rm -f "$R/bin/$t"; cp -L "$p" "$R/bin/$t"
+  p=$(PATH=/usr/sbin:/usr/bin:/sbin:/bin command -v "$t"); rm -f "$R/bin/$t"; cp -L "$p" "$R/bin/$t"
   ldd "$p" 2>/dev/null | grep -o '/[^ ]*' | while read -r l; do mkdir -p "$R$(dirname "$l")"; cp -L --update=none "$l" "$R$l"; done || true
 done
 ln -sf mke2fs "$R/bin/mkfs.ext4"; cp /etc/mke2fs.conf "$R/etc/"

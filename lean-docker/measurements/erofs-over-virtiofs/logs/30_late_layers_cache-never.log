@@ -1,0 +1,41 @@
+virtiofsd(lp): --cache=never --xattr --sandbox=chroot 
+guest uptime: 5.77 s
+## 5a. new layer written in place by the host, guest mounts it at once
+ls: cannot access '/lp/layers/late1.erofs': No such file or directory
+ls: cannot access '/lp/layers/late2.erofs': No such file or directory
+[gx] rc=2
+mount(2) /lp/layers/late1.erofs on /m/late1 type erofs data=: ok
+late layer 1
+fbeaff24f748622d057c148774a9b39d90962552f59f5ca536be45a294f2602e  /m/late1/late/blob
+5a content sha256 matches host: PASS
+## 5b. new layer built under a temporary name, then renamed into place (atomic publish)
+mount(2) /lp/layers/late2.erofs on /m/late2 type erofs data=: ok
+late layer 2
+mount(2) /dev/loop0 on /m/late2l type erofs data=: ok
+late layer 2
+## 5c. overlay using a boot-time layer plus the two late layers
+mount(2) /lp/layers/l1.erofs on /m/l1 type erofs data=: ok
+mount(2) overlay on /m/mg type overlay data=lowerdir=/m/late2:/m/late1:/m/l1: ok
+late layer 2
+bin boot dev etc home late lib lib64 media mnt opt proc root run sbin srv sys tmp usr var 
+## 5d. host deletes a layer after the guest unmounted it
+mount(2) /lp/layers/del1.erofs on /m/d1 type erofs data=: ok
+mount(2) /lp/layers/del2.erofs on /m/d2 type erofs data=: ok
+dbe608b18f9086a8820a920d234f5d291dadc0830bdae0010eceda81a98e5429  -
+dbe608b18f9086a8820a920d234f5d291dadc0830bdae0010eceda81a98e5429  -
+guest unmounted d1 (d2 stays mounted)
+virtiofsd open fds on del1: 0, on del2: 2
+host: del1 allocated 556752896 bytes; fs used before rm: 36082307072
+host: after rm del1 (unmounted in guest): fs used 35525554176, delta -556752896 bytes; virtiofsd fds on del1: 0
+## 5e. host deletes a layer that is STILL mounted in the guest
+host: after rm del2 (still mounted): fs used 35525554176, delta 0 bytes; virtiofsd fds on deleted del2: 2
+ba9079c54f2a0a64a943cac4761042069a655990728e42782b94c8dc29a14fa1  /m/d2/big
+ls: cannot access '/lp/layers/del2.erofs': No such file or directory
+unmounted d2
+reference sha256 of big: ba9079c54f2a0a64a943cac4761042069a655990728e42782b94c8dc29a14fa1
+host: after guest unmounted d2: fs used 34981175296, delta -544378880 bytes; virtiofsd fds on del2: 0
+[    4.345306] virtiofs virtio0: virtio_fs_setup_dax: No cache capability
+[    4.351085] virtiofs virtio1: discovered new tag: ctl
+[    4.352648] virtiofs virtio1: virtio_fs_setup_dax: No cache capability
+[    7.116625] erofs (device erofs): initialized per-cpu workers successfully.
+[    8.807387] overlayfs: "xino" feature enabled using 3 upper inode bits.

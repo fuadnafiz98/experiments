@@ -1,0 +1,27 @@
+virtiofsd(lp): --cache=auto --xattr --sandbox=chroot 
+reference sha256: ba9079c54f2a0a64a943cac4761042069a655990728e42782b94c8dc29a14fa1
+MemTotal:         208984 kB
+[file big] before: MemFree:149244 MemAvailable:146664 Buffers:0 Cached:23896 Active(file):0 Inactive(file):0 Mapped:5120 Shmem:23896 kB
+ba9079c54f2a0a64a943cac4761042069a655990728e42782b94c8dc29a14fa1  /m/big/big
+TIME sha256sum file big 24.12 s rc=0
+[file big] after:  MemFree:10600 MemAvailable:152184 Buffers:0 Cached:169540 Active(file):0 Inactive(file):145644 Mapped:5120 Shmem:23896 kB
+[file-dio big] before: MemFree:157140 MemAvailable:154620 Buffers:0 Cached:23896 Active(file):0 Inactive(file):0 Mapped:4972 Shmem:23896 kB
+ba9079c54f2a0a64a943cac4761042069a655990728e42782b94c8dc29a14fa1  /m/big/big
+TIME sha256sum file-dio big 13.79 s rc=0
+[file-dio big] after:  MemFree:8324 MemAvailable:153008 Buffers:0 Cached:173400 Active(file):0 Inactive(file):149504 Mapped:4992 Shmem:23896 kB
+[loop big] before: MemFree:156400 MemAvailable:153880 Buffers:0 Cached:23896 Active(file):0 Inactive(file):0 Mapped:4940 Shmem:23896 kB
+ba9079c54f2a0a64a943cac4761042069a655990728e42782b94c8dc29a14fa1  /m/big/big
+TIME sha256sum loop big 14.26 s rc=0
+[loop big] after:  MemFree:9432 MemAvailable:152328 Buffers:0 Cached:170840 Active(file):0 Inactive(file):146944 Mapped:4960 Shmem:23896 kB
+[loop-dio big] before: MemFree:157420 MemAvailable:154904 Buffers:0 Cached:23896 Active(file):0 Inactive(file):0 Mapped:4912 Shmem:23896 kB
+ba9079c54f2a0a64a943cac4761042069a655990728e42782b94c8dc29a14fa1  /m/big/big
+TIME sha256sum loop-dio big 12.42 s rc=0
+[loop-dio big] after:  MemFree:8716 MemAvailable:152380 Buffers:0 Cached:172376 Active(file):0 Inactive(file):148480 Mapped:4932 Shmem:23896 kB
+[file big.zstd] before: MemFree:156912 MemAvailable:154364 Buffers:0 Cached:23896 Active(file):0 Inactive(file):0 Mapped:4824 Shmem:23896 kB
+ba9079c54f2a0a64a943cac4761042069a655990728e42782b94c8dc29a14fa1  /m/big/big
+TIME sha256sum file big.zstd 26.40 s rc=0
+[file big.zstd] after:  MemFree:14660 MemAvailable:150640 Buffers:0 Cached:158660 Active(file):0 Inactive(file):134764 Mapped:4828 Shmem:23896 kB
+[file-dio big.zstd] before: MemFree:157188 MemAvailable:154704 Buffers:0 Cached:23896 Active(file):0 Inactive(file):0 Mapped:4824 Shmem:23896 kB
+ba9079c54f2a0a64a943cac4761042069a655990728e42782b94c8dc29a14fa1  /m/big/big
+TIME sha256sum file-dio big.zstd 17.77 s rc=0
+[file-dio big.zstd] after:  MemFree:14664 MemAvailable:150336 Buffers:0 Cached:157708 Active(file):0 Inactive(file):133812 Mapped:4828 Shmem:23896 kB

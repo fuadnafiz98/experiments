@@ -1,0 +1,12 @@
+python,1.59GB
+node,1.61GB
+python,175MB
+node,322MB
+postgres,660MB
+debian,112MB
+ubuntu,115MB
+eclipse-temurin,720MB
+alpine,11.7MB
+golang,1.22GB
+nginx,277MB
+tensorflow/tensorflow,2.5GB
