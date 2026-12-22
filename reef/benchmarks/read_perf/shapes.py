@@ -99,6 +99,46 @@ SHAPES |= {
     },
     "invalid_limit": {"rank_by": ["price", "asc"], "limit": -1},
 }
+# Shapes added in r9: ranges, sorts, groups and sums an ordered index can answer, deep pages, and
+# (from count_not) neighbours of those paths that still read documents.
+SHAPES |= {
+    "count_range_1": {**COUNT, "filters": ["price", "Lt", 1000]},
+    "count_range_99": {**COUNT, "filters": ["price", "Gte", 1000]},
+    "count_or": {**COUNT, "filters": ["Or", [["price", "Lt", 10000], ["price", "Gt", 90000]]]},
+    "sum_range_1": {"aggregate_by": {"s": ["Sum", "price"]}, "filters": ["price", "Lt", 1000]},
+    "sum_all": {"aggregate_by": {"s": ["Sum", "price"], "m": ["Max", "price"]}},
+    "group_tag": {**COUNT, "group_by": ["tag"]},
+    "group_range": {**COUNT, "group_by": ["cat"], "filters": ["price", "Lt", 50000]},
+    "group_sum": {"aggregate_by": {"s": ["Sum", "price"]}, "group_by": ["cat"]},
+    "group_two": {**COUNT, "group_by": ["cat", "tag"]},
+    "order_offset_1000": {"rank_by": ["price", "asc"], "limit": 10, "offset": 1000},
+    "order_offset_9000": {"rank_by": ["price", "asc"], "limit": 10, "offset": 9000},
+    "order_range": {"rank_by": ["price", "asc"], "limit": 10, "filters": ["price", "Gte", 50000]},
+    "order_id_desc": {"rank_by": ["id", "desc"], "limit": 10},
+    "order_limit_1000_vectors": {
+        "rank_by": ["price", "asc"],
+        "limit": 1000,
+        "include_attributes": True,
+    },
+    "bm25_two_offset_5000": {"rank_by": ["text", "BM25", "t0 t1"], "limit": 10, "offset": 5000},
+    "bm25_one_offset_5000": {"rank_by": ["text", "BM25", "t0"], "limit": 10, "offset": 5000},
+    "bm25_two_limit_1000": {"rank_by": ["text", "BM25", "t0 t1"], "limit": 1000},
+    "bm25_two_offset_5000_eq": {
+        "rank_by": ["text", "BM25", "t0 t1"],
+        "limit": 10,
+        "offset": 5000,
+        "filters": CAT,
+    },
+    "count_not": {**COUNT, "filters": ["Not", CAT]},
+    "sum_not": {"aggregate_by": {"s": ["Sum", "price"]}, "filters": ["Not", CAT]},
+    "order_not": {"rank_by": ["price", "asc"], "limit": 10, "filters": ["Not", CAT]},
+    "order_rare": {"rank_by": ["price", "asc"], "limit": 1000, "filters": ["tag", "Eq", "tag7"]},
+    "order_per": {
+        "rank_by": ["price", "asc"],
+        "limit": {"total": 10, "per": {"attributes": ["cat"], "limit": 2}},
+    },
+    "order_text": {"rank_by": ["tag", "asc"], "limit": 10},
+}
 SHAPES |= {f"{name}_gzip": SHAPES[name] for name in ("page_1000_vectors", "page_1000_plain")}
 GZIP = {"page_1000_vectors_gzip", "page_1000_plain_gzip"}
 REJECTED = {"invalid_limit"}

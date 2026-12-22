@@ -1,8 +1,8 @@
 """Derived index lifecycle: install, trust, update, rebuild, clone, backfill, drop and verify.
 
-Three derived structures are kept per namespace: attribute postings (attributes.py), BM25
-postings (text_index.py) and the float32 vector sidecar with its IVF index (ivf.py); ann.py
-plans vector queries over them. Payload bodies stay the source of truth: everything here can
+Four derived structures are kept per namespace: attribute postings (attributes.py), the ordered
+numeric index (ordered.py), BM25 postings (text_index.py) and the float32 vector sidecar with its
+IVF index (ivf.py); ann.py plans vector queries over them. Payload bodies stay the source of truth: everything here can
 be dropped, rebuilt and verified.
 """
 
@@ -14,10 +14,21 @@ from dataclasses import dataclass, field
 from itertools import batched
 from typing import NamedTuple
 
-from . import attributes, index_meta, ivf, metrics, text_index
+from . import attributes, index_meta, ivf, metrics, ordered, text_index
 from .ann import Fallback, select
 from .config import index_settings as settings
-from .index_meta import FORMAT, IndexMeta, columns, enabled, read_meta, signature, valid
+from .index_meta import (
+    FORMAT,
+    UPGRADABLE_FORMAT,
+    IndexMeta,
+    columns,
+    enabled,
+    measured_totals,
+    read_meta,
+    signature,
+    track_size,
+    valid,
+)
 from .ivf import maintain
 from .layout import read_layout
 
@@ -36,13 +47,22 @@ __all__ = [
     "valid",
 ]
 
-DDL = index_meta.DDL + ivf.DDL + attributes.DDL + index_meta.TRIGGERS + text_index.DDL
+DDL = (
+    index_meta.DDL
+    + ivf.DDL
+    + attributes.DDL
+    + ordered.DDL
+    + index_meta.TRIGGERS
+    + index_meta.SIZES_DDL
+    + text_index.DDL
+)
 # Documents decoded and indexed per step of a rebuild.
 REBUILD_BATCH_ROWS = 1000
 TABLES = {
     **index_meta.TABLES,
     **ivf.TABLES,
     **attributes.TABLES,
+    **ordered.TABLES,
     **text_index.TABLES,
 }
 
@@ -108,6 +128,7 @@ def update(store, db, name, write):
         db.execute("INSERT INTO index_meta VALUES(?,?,0,?,0,randomblob(16))", (name, FORMAT, current))
         # A new namespace: its documents are all in this write, so the change count matches.
         meta = IndexMeta(FORMAT, docs=0, signature=current, changes=accounted)
+        track_size(db, name)
     elif meta is None:
         return
     elif meta.version != FORMAT or meta.signature != signature(*write.before):
@@ -126,6 +147,7 @@ def update(store, db, name, write):
     )
     old_schema = write.before[0] if write.before else {}
     attributes.update(store, db, name, old_schema, schema, write.deleted, changed)
+    ordered.update(store, db, name, old_schema, schema, write.deleted, changed)
     text_index.update(store, db, name, old_schema, schema, write.deleted, changed)
     if ivf.update(db, name, columns(schema, metric), write.deleted, changed):
         request_maintenance(db, name)
@@ -143,16 +165,36 @@ def rebuild(store, db, name):
     )
     found = columns(info["schema"], info["metric"])
     indexed = attributes.fields(info["schema"])
+    ordered_fields = ordered.fields(info["schema"])
     text_fields = text_index.fields(info["schema"])
     docs = 0
     for rows in batched(store.documents(db, name), REBUILD_BATCH_ROWS):
         docs += len(rows)
         attributes.insert(db, name, indexed, rows)
+        ordered.insert(db, name, ordered_fields, rows)
         text_index.insert(db, name, text_fields, rows)
         ivf.insert(db, name, found, rows)
     db.execute("UPDATE index_meta SET docs=? WHERE name=?", (docs, name))
+    track_size(db, name)
     if found:
         request_maintenance(db, name)
+
+
+def upgrade(store, db, name):
+    """Bring a valid UPGRADABLE_FORMAT index to FORMAT by adding only what that format lacks.
+
+    A rebuild would also recreate the text index and retrain the vectors, all while holding the
+    write lock. Runs in the caller's transaction, so a crash leaves the old format, which queries
+    do not use and the next start upgrades again.
+    """
+    # An older build that dropped or rebuilt a newer index does not know this table.
+    db.execute("DELETE FROM ordered WHERE name=?", (name,))
+    indexed = ordered.fields(store.info(db, name)["schema"])
+    for rows in batched(store.documents(db, name), REBUILD_BATCH_ROWS):
+        ordered.insert(db, name, indexed, rows)
+    track_size(db, name)
+    db.execute("UPDATE index_meta SET version=? WHERE name=?", (FORMAT, name))
+    request_maintenance(db, name)
 
 
 def clone(store, db, source, name):
@@ -168,6 +210,8 @@ def clone(store, db, source, name):
             (name, source),
         )
     db.execute("UPDATE index_meta SET identity=randomblob(16) WHERE name=?", (name,))
+    # A copy encodes its documents again, so their size is measured rather than assumed equal.
+    track_size(db, name)
     request_maintenance(db, name)
 
 
@@ -199,7 +243,10 @@ def backfill(store, stop=None):
 
 
 def _backfill_one(store, name, position, total):
-    """Rebuild one namespace's index if it is not valid, else queue its maintenance; True if rebuilt."""
+    """Rebuild or upgrade one namespace's index if it is not valid, else queue its maintenance.
+
+    Returns whether the index was not valid.
+    """
     started = time.monotonic()
     with store.transaction(write=True) as db:
         info = store.info(db, name, optional=True)
@@ -208,8 +255,12 @@ def _backfill_one(store, name, position, total):
         if valid(db, info):
             request_maintenance(db, name)
             return False
-        logger.info("index backfill %d of %d: rebuilding namespace %s", position, total, name)
-        rebuild(store, db, name)
+        if valid(db, info, UPGRADABLE_FORMAT):
+            logger.info("index backfill %d of %d: upgrading namespace %s", position, total, name)
+            upgrade(store, db, name)
+        else:
+            logger.info("index backfill %d of %d: rebuilding namespace %s", position, total, name)
+            rebuild(store, db, name)
     metrics.inc("reef_index_rebuilds_total")
     logger.info(
         "index backfill %d of %d: namespace %s done in %.1f s",
@@ -227,10 +278,12 @@ class _Expected:
 
     found: dict
     attribute_fields: dict
+    ordered_fields: dict
     text_fields: dict
     docs: int = 0
     vectors: dict = field(default_factory=dict)
     attrs: set = field(default_factory=set)
+    ordered: set = field(default_factory=set)
     postings: set = field(default_factory=set)
     lengths: set = field(default_factory=set)
     totals: Counter = field(default_factory=Counter)
@@ -239,6 +292,7 @@ class _Expected:
         """Account for one stored document."""
         self.docs += 1
         self.attrs.update(attributes.entries(row, self.attribute_fields))
+        self.ordered.update(ordered.entries(row, self.ordered_fields))
         for name, key, words, length in text_index.entries(row, self.text_fields):
             self.postings.update((name, term, key, tf, length) for term, tf in words.items())
             self.lengths.add((name, key, length))
@@ -279,6 +333,25 @@ def verify_attributes(db, name, expected):
         *_differences(name, "attribute postings missing", expected.attrs - actual),
         *_differences(name, "unexpected attribute postings", actual - expected.attrs),
     ]
+
+
+def verify_ordered(db, name, expected):
+    """Problems with the ordered attribute index compared with the documents."""
+    rows = db.execute("SELECT field,value,key FROM ordered WHERE name=?", (name,))
+    actual = {tuple(row) for row in rows}
+    return [
+        *_differences(name, "ordered entries missing", expected.ordered - actual),
+        *_differences(name, "unexpected ordered entries", actual - expected.ordered),
+    ]
+
+
+def verify_sizes(db, name, expected):
+    """Problems with the tracked document count and bytes compared with the stored documents."""
+    row = db.execute("SELECT docs,bytes FROM namespace_sizes WHERE name=?", (name,)).fetchone()
+    tracked, measured = row and tuple(row), tuple(measured_totals(db, name))
+    if tracked == measured:
+        return []
+    return [f"{name}: namespace_sizes is {tracked}, documents and bytes are {measured}"]
 
 
 def verify_text(db, name, expected):
@@ -355,7 +428,12 @@ def verify(store, db, name):
             if count
         ]
     schema, metric = info["schema"], info["metric"]
-    expected = _Expected(columns(schema, metric), attributes.fields(schema), text_index.fields(schema))
+    expected = _Expected(
+        columns(schema, metric),
+        attributes.fields(schema),
+        ordered.fields(schema),
+        text_index.fields(schema),
+    )
     for row in store.documents(db, name):
         expected.add(row)
     problems = []
@@ -364,7 +442,14 @@ def verify(store, db, name):
         problems.append(
             f"{name}: index_meta.docs is {meta.docs}, namespace has {expected.docs} documents"
         )
-    for check in (verify_vectors, verify_attributes, verify_text, verify_clusters):
+    for check in (
+        verify_vectors,
+        verify_attributes,
+        verify_ordered,
+        verify_sizes,
+        verify_text,
+        verify_clusters,
+    ):
         problems += check(db, name, expected)
     return problems
 
