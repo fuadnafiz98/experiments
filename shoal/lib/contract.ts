@@ -1,0 +1,73 @@
+/** Types that cross the API boundary. API routes return these shapes and the UI imports them. */
+
+export type Id = string;
+
+export interface Person { id: Id; name: string; handle: string; title: string; team: string }
+export interface Channel {
+  id: Id; name: string; kind: "public" | "private" | "dm"; topic: string;
+  memberCount: number; messageCount: number; lastTs: string;
+}
+export interface Message {
+  id: Id; channelId: Id; authorId: Id; ts: string; text: string;
+  threadId: Id | null; isRoot: boolean; replyCount: number;
+  kind: "message" | "decision" | "problem" | "solution" | "question" | "idea";
+  documentId: Id | null;
+}
+export interface Thread { id: Id; channelId: Id; root: Message; replies: Message[]; summary: string; status: "open" | "resolved" }
+export interface SharedDocument { id: Id; channelId: Id; authorId: Id; ts: string; title: string; body: string }
+export interface MemoryRecord {
+  id: Id; kind: "decision" | "problem" | "solution" | "question" | "idea";
+  statement: string; status: "open" | "resolved" | "superseded";
+  channelId: Id; threadId: Id | null; ownerId: Id | null; ts: string; topic: string; sourceMessageId: Id;
+}
+
+/** One request Shoal made to Reef, shown in the UI next to results. */
+export interface ReefCall {
+  namespace: string;
+  operation: "query" | "multi_query" | "write" | "metadata";
+  description: string; // e.g. "hybrid: BM25(text) + ANN(embed_text), filters channel_id In [12], ts >= 2024-01-01"
+  rows: number;
+  clientMs: number; // measured by Shoal around the SDK call
+  serverMs: number | null; // Reef's performance.server_total_ms when present
+  exhaustiveSearchCount: number | null;
+}
+
+export type SearchScope = "messages" | "threads" | "memory" | "documents";
+export interface SearchRequest {
+  query: string;
+  scope: SearchScope;
+  mode: "hybrid" | "text" | "semantic";
+  channelIds?: Id[]; authorIds?: Id[];
+  from?: string; to?: string; // ISO dates
+  kinds?: string[]; sort: "relevance" | "newest" | "oldest";
+  limit?: number; offset?: number;
+}
+export interface SearchHit {
+  scope: SearchScope; id: Id; score: number;
+  title: string; snippet: string; // snippet may contain <mark> around matched terms
+  channelId: Id; authorId: Id | null; ts: string; threadId: Id | null;
+  kind: string | null;
+}
+export interface Facet { field: "channel" | "author" | "year" | "kind"; values: { value: string; label: string; count: number }[] }
+export interface SearchResponse { hits: SearchHit[]; total: number | null; facets: Facet[]; reef: ReefCall[]; tookMs: number }
+
+export interface Citation { n: number; scope: SearchScope; id: Id; channelId: Id; threadId: Id | null; ts: string; label: string; quote: string }
+export interface ToolStep { tool: string; input: unknown; summary: string; reef: ReefCall[]; ms: number }
+export interface AgentAnswer { answer: string; citations: Citation[]; steps: ToolStep[]; mode: "demo" | "live"; model: string | null; tookMs: number }
+export interface AgentRequest { question: string; viewerId: Id; history?: { role: "user" | "assistant"; text: string }[] }
+
+export interface NamespaceStatus { namespace: string; documents: number; bytes: number; indexStatus: string; lastWriteMs: number | null }
+export interface IndexStatus { reefUrl: string; reachable: boolean; mode: "demo" | "live"; embedModel: string; namespaces: NamespaceStatus[]; recent: ReefCall[] }
+
+/**
+ * Routes (all JSON; `viewer` is a person id, default the first admin):
+ * GET  /api/me?viewer=                      -> { viewer: Person; people: Person[]; channels: Channel[] }
+ * GET  /api/channels/:id/messages?before=&limit= -> { messages: Message[]; hasMore: boolean }
+ * GET  /api/threads/:id                     -> Thread
+ * POST /api/channels/:id/messages  { authorId, text, threadId? } -> { message: Message; reef: ReefCall[] }
+ * GET  /api/documents/:id                   -> SharedDocument
+ * POST /api/search   SearchRequest & { viewerId }   -> SearchResponse
+ * GET  /api/memory?kind=&status=&channelId=&q=&viewer= -> { records: MemoryRecord[]; facets: Facet[]; reef: ReefCall[] }
+ * POST /api/agent    AgentRequest           -> AgentAnswer   (streaming variant: /api/agent/stream, AI SDK UI message stream)
+ * GET  /api/index/status                    -> IndexStatus
+ */
