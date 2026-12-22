@@ -35,6 +35,8 @@ def rows_of(client, monkeypatch, body, *, indexed, budget=None, single=True, bat
         if not single:
             # Force the per-document stream that served every streamed query before.
             patch.setattr(text_index, "_stream", _legacy_stream(text_index._stream))
+            # Two terms would otherwise be ranked by the vectorised union.
+            patch.setattr(text_index, "MAX_UNION_POSTINGS", 0)
         response = client.post("/v2/namespaces/docs/query", json=body)
     assert response.status_code == 200, response.text
     if indexed and single:

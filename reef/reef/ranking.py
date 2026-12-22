@@ -85,6 +85,83 @@ def bm25_page(ids, corpus, expr, schema, needed):
     return [str(key) for _, key in heapq.nsmallest(needed, hits)]
 
 
+def _bm25_weights(query_terms, frequencies, population, k3):
+    """IDF times query-term saturation of each distinct query term, in query order.
+
+    A document frequency never exceeds the population, so the argument of log1p is positive and
+    every weight is greater than zero, also for a term that every document contains.
+    """
+    return {
+        term: math.log1p((population - frequencies[term] + 0.5) / (frequencies[term] + 0.5))
+        * (qtf * (k3 + 1) / (qtf + k3))
+        for term, qtf in query_terms.items()
+    }
+
+
+def _bm25_contributions(weight, frequencies, lengths, mean_length, k1, b):
+    """One term's share of ``_bm25``'s score for float64 arrays of tf (at least 1) and length."""
+    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+        normalizer = k1 * (1 - b + b * lengths / mean_length)
+        return weight * frequencies * (k1 + 1) / (frequencies + normalizer)
+
+
+def _require_finite(scores):
+    if not np.isfinite(scores).all():
+        raise ValueError("expected finite number")
+    return scores
+
+
+class BM25Union:
+    """Scores of an exact-term BM25 leaf over many documents, bit-identical to ``_bm25``.
+
+    Each document has a slot. ``add`` must be called for each document's terms in the order of
+    ``terms``, the order in which ``_bm25`` sums them; a term the document lacks is left out.
+
+    Why the result is exact: every contribution is computed by the same IEEE operations in the same
+    order as in ``_bm25``. ``_bm25`` adds them with the builtin ``sum``, which since Python 3.12
+    does not round after each float addition but carries the lost low-order part in a second
+    variable (Neumaier's algorithm) and adds it at the end. ``add`` performs that algorithm's step
+    per slot. ``sum`` starts from integer 0 and its first step returns the first contribution
+    unchanged with no compensation, which is also what the step yields from (0.0, 0.0).
+    Contributions are never negative (see _bm25_weights), so no signed zero can appear, and adding
+    the prefix score 0.0 is exact.
+    """
+
+    def __init__(self, corpus, expr, schema, slots):
+        """Prepare ``slots`` empty documents; a leaf with a prefix is not accepted."""
+        field, _, query, *options = expr
+        _, query_terms, prefix, self._k1, self._b, k3 = _bm25_query(field, query, schema, *options)
+        if prefix is not None:
+            raise ValueError("BM25Union requires exact terms")
+        stats = corpus.fields[field]
+        self._mean_length = stats.total / corpus.population or 1.0
+        self._weights = _bm25_weights(query_terms, stats.frequencies, corpus.population, k3)
+        self.terms = list(query_terms)
+        self._sums = np.zeros(slots)
+        self._lost = np.zeros(slots)
+
+    def add(self, term, slots, frequencies, lengths):
+        """Add one term's contribution to distinct ``slots``, from float64 arrays aligned with them."""
+        added = _bm25_contributions(
+            self._weights[term], frequencies, lengths, self._mean_length, self._k1, self._b
+        )
+        sums = self._sums[slots]
+        with np.errstate(over="ignore", invalid="ignore"):
+            totals = sums + added
+            self._lost[slots] += np.where(
+                np.abs(sums) >= np.abs(added), (sums - totals) + added, (added - totals) + sums
+            )
+        self._sums[slots] = totals
+
+    def scores(self, used):
+        """Scores of the first ``used`` slots; non-finite ones raise ValueError like ``rank``.
+
+        An infinite or NaN partial sum stays non-finite, so checking the end result is enough.
+        """
+        with np.errstate(over="ignore", invalid="ignore"):
+            return _require_finite(self._sums[:used] + self._lost[:used])
+
+
 def bm25_term_scores(frequencies, lengths, corpus, expr, schema):
     """Scores of one exact-term BM25 leaf over indexed documents, equal to ``_bm25``.
 
@@ -103,18 +180,9 @@ def bm25_term_scores(frequencies, lengths, corpus, expr, schema):
     if not population:
         return np.zeros(len(lengths))
     mean_length = stats.total / population or 1.0
-    ((term, qtf),) = query_terms.items()
-    frequency = stats.frequencies[term]
-    weight = math.log1p((population - frequency + 0.5) / (frequency + 0.5)) * (
-        qtf * (k3 + 1) / (qtf + k3)
-    )
-    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
-        normalizer = k1 * (1 - b + b * lengths / mean_length)
-        # `_bm25` adds this to an integer 0 and then the 0.0 prefix score; both are exact.
-        scores = weight * frequencies * (k1 + 1) / (frequencies + normalizer)
-    if not np.isfinite(scores).all():
-        raise ValueError("expected finite number")
-    return scores
+    ((_, weight),) = _bm25_weights(query_terms, stats.frequencies, population, k3).items()
+    # `_bm25` adds this to an integer 0 and then the 0.0 prefix score; both are exact.
+    return _require_finite(_bm25_contributions(weight, frequencies, lengths, mean_length, k1, b))
 
 
 def _bm25(rows, corpus, field, query, schema, options=None, *, ids_only=False):
@@ -132,11 +200,7 @@ def _bm25(rows, corpus, field, query, schema, options=None, *, ids_only=False):
     if not population or (not query_terms and prefix is None):
         return [0.0] * len(rows)
     mean_length = total / population or 1.0
-    term_weight = {
-        term: math.log1p((population - doc_freq[term] + 0.5) / (doc_freq[term] + 0.5))
-        * (qtf * (k3 + 1) / (qtf + k3))
-        for term, qtf in query_terms.items()
-    }
+    term_weight = _bm25_weights(query_terms, doc_freq, population, k3)
     scores = []
     for row in checked(rows):
         key = row if ids_only else row["id"]

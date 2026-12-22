@@ -2,7 +2,7 @@
 
 from collections import Counter
 from heapq import merge
-from itertools import batched, groupby, islice
+from itertools import batched, count, groupby, islice
 from operator import itemgetter
 
 import numpy as np
@@ -10,7 +10,7 @@ import numpy as np
 from .attributes import candidate_cap, fields_to_backfill, filter_keys, scalar_equality_keys
 from .deadline import check, checked
 from .filters import candidate_safe
-from .ranking import BM25Corpus, BM25Field, _bm25_query, bm25_page, bm25_term_scores, rank
+from .ranking import BM25Corpus, BM25Field, BM25Union, _bm25_query, bm25_page, bm25_term_scores, rank
 from .schema import type_of
 from .text import tokenize
 
@@ -20,8 +20,13 @@ MAX_EXPRESSION_DEPTH = 64
 KEY_BATCH = 500
 # Documents ranked per streaming step (at least the rows the page needs).
 MIN_STREAM_BATCH = 1024
-# Postings scored per vectorised step when a single term is streamed.
-VECTOR_BATCH = 8192
+# Postings read and scored per vectorised step of a streamed query. Fewer row tuples than the 700
+# allocations that start a garbage collection: at 8,192, collections took a fifth of the query time.
+VECTOR_BATCH = 512
+# Postings of one streamed query that may be ranked in memory; above it, documents are merged one by
+# one. Measured peak: up to 220 bytes per posting (distinct 36-character IDs: string, dictionary entry,
+# slot, array elements), so about 110 MB per query and under 1 GB for the default 8 concurrent ones.
+MAX_UNION_POSTINGS = 500_000
 # A single-field query with more distinct terms is not streamed.
 MAX_STREAM_TERMS = 256
 # Bound work before falling back to an equality stream or a full scan.
@@ -130,10 +135,6 @@ class _Fallback(Exception):
     pass
 
 
-class _PostingBudgetExceeded(_Fallback):
-    pass
-
-
 def _leaves(expr, depth=0):
     if (
         depth >= MAX_EXPRESSION_DEPTH
@@ -168,7 +169,7 @@ def _lookup(source, field, term, budget, filtered):
             (*args, budget + 1),
         ).fetchall()
         if len(rows) > budget:
-            raise _PostingBudgetExceeded
+            raise _Fallback
         return rows, len(rows), budget - len(rows)
     budget -= len(filtered)
     if budget < 0:
@@ -178,6 +179,18 @@ def _lookup(source, field, term, budget, filtered):
     for keys in checked(batched(filtered, KEY_BATCH), interval=1):
         rows.extend(_postings_by_key(db, *args, keys))
     return rows, frequency, budget
+
+
+def _over_budget(db, name, field, terms, budget):
+    """Whether the terms have more than ``budget`` postings together, reading at most one more."""
+    for term in checked(terms, interval=1):
+        budget -= db.execute(
+            "SELECT count(*) FROM (SELECT 1 FROM postings WHERE name=? AND field=? AND term=? LIMIT ?)",
+            (name, field, term, budget + 1),
+        ).fetchone()[0]
+        if budget < 0:
+            return True
+    return False
 
 
 def _postings_by_key(db, name, field, term, keys):
@@ -287,23 +300,79 @@ def _single_term_winners(db, name, expr, term, corpus, schema, numeric, needed):
     return [(key, -negative, tf, length) for negative, key, tf, length in best]
 
 
-def _stream(source, expr, terms, schema, metric, needed, filtered=None):
+def _posting_batches(db, name, field, terms, filtered):
+    """(term, posting rows) batches that present each document's terms in the order of ``terms``."""
+    if filtered is None:
+        for term in terms:
+            cursor = db.execute(
+                "SELECT key,tf,len FROM postings WHERE name=? AND field=? AND term=?",
+                (name, field, term),
+            )
+            while batch := cursor.fetchmany(VECTOR_BATCH):
+                yield term, batch
+        return
+    for keys in batched(filtered, KEY_BATCH):
+        for term in terms:
+            if batch := _postings_by_key(db, name, field, term, keys).fetchall():
+                yield term, batch
+
+
+def _union_winners(db, name, expr, corpus, schema, numeric, needed, filtered):
+    """The first ``needed`` (key, score, words, length) of a leaf's documents in rank() order.
+
+    Every posting of every term (restricted to the ``filtered`` keys, if given) is added to its
+    document's score, so each matching document is scored exactly once and completely. BM25Union
+    makes the scores equal _bm25 bit for bit, and _page_candidates drops only documents that have
+    ``needed`` strictly better ones. The rest are sorted as rank() does: descending score, then
+    typed ID. The caller bounds the postings by MAX_UNION_POSTINGS.
+    """
     field = expr[0]
-    db, name = source.db, source.name
-    stats = BM25Field(
-        _total(db, name, field),
-        Counter({term: _frequency(db, name, field, term) for term in terms}),
-        {},
-        {},
-    )
-    corpus = BM25Corpus(source.count, {field: stats})
-    numeric = type_of(schema.get("id")) == "uint"
-    if filtered is None and len(terms) == 1:
-        (term,) = terms
-        winners = _single_term_winners(db, name, expr, term, corpus, schema, numeric, needed)
-        stats.documents = {key: Counter({term: tf}) for key, _, tf, _ in winners}
-        stats.lengths = {key: length for key, _, _, length in winners}
-        return [str(key) for key, _, _, _ in winners], corpus
+    postings = corpus.fields[field].frequencies.total()
+    if not postings:
+        return []
+    union = BM25Union(corpus, expr, schema, postings)
+    lengths = np.zeros(postings, dtype=np.int64)
+    # A document's slot is the position of its first posting, so slots of repeat postings stay
+    # unused. They keep score zero, which _page_candidates skips as rank() does.
+    slot_of = {}
+    keys = []
+    parts = []
+    for term, batch in _posting_batches(db, name, field, union.terms, filtered):
+        check()
+        batch_keys, batch_frequencies, batch_lengths = zip(*batch)
+        slots = np.fromiter(
+            map(slot_of.setdefault, batch_keys, count(len(keys))), dtype=np.int64, count=len(batch)
+        )
+        keys.extend(batch_keys)
+        frequencies = np.array(batch_frequencies, dtype=np.int64)
+        lengths[slots] = batch_lengths
+        union.add(term, slots, frequencies.astype(np.float64), lengths[slots].astype(np.float64))
+        parts.append((term, slots, frequencies))
+    check()
+    scores = union.scores(len(keys))
+    best = sorted(
+        (-float(scores[slot]), int(keys[slot]) if numeric else keys[slot], int(slot))
+        for slot in _page_candidates(scores, needed)
+    )[:needed]
+    words = _words_by_slot(parts, [slot for _, _, slot in best], len(keys))
+    return [(key, -negative, words[slot], int(lengths[slot])) for negative, key, slot in best]
+
+
+def _words_by_slot(parts, wanted, used):
+    """The Counter of query-term frequencies of each ``wanted`` slot, from the added batches."""
+    words = {slot: Counter() for slot in wanted}
+    is_wanted = np.zeros(used, dtype=bool)
+    is_wanted[wanted] = True
+    for term, slots, frequencies in parts:
+        hits = np.flatnonzero(is_wanted[slots])
+        for slot, frequency in zip(slots[hits].tolist(), frequencies[hits].tolist(), strict=True):
+            words[slot][term] = frequency
+    return words
+
+
+def _merged_winners(db, name, expr, terms, stats, corpus, schema, metric, numeric, needed, filtered):
+    """Like _union_winners, but document by document in bounded memory, for any posting count."""
+    field = expr[0]
     if filtered is None:
         # An ordered cursor per term avoids sorting all postings into a temporary table.
         docs = _documents(db, name, field, terms)
@@ -327,6 +396,39 @@ def _stream(source, expr, terms, schema, metric, needed, filtered=None):
             for key in (row["id"],)
         )
         winners = list(islice(merge(winners, hits, key=order), needed))
+    return winners
+
+
+def _stream(source, expr, terms, schema, metric, needed, filtered=None):
+    """(stored keys, BM25Corpus) of the ``needed`` best documents of one exact-term BM25 leaf.
+
+    The corpus holds the term frequencies and lengths of just those documents, which is all that
+    ranking the fetched page reads. ``filtered`` restricts the documents to an iterable of keys.
+    """
+    field = expr[0]
+    db, name = source.db, source.name
+    stats = BM25Field(
+        _total(db, name, field),
+        Counter({term: _frequency(db, name, field, term) for term in terms}),
+        {},
+        {},
+    )
+    corpus = BM25Corpus(source.count, {field: stats})
+    numeric = type_of(schema.get("id")) == "uint"
+    if filtered is None and len(terms) == 1:
+        (term,) = terms
+        winners = [
+            (key, score, Counter({term: tf}), length)
+            for key, score, tf, length in _single_term_winners(
+                db, name, expr, term, corpus, schema, numeric, needed
+            )
+        ]
+    elif stats.frequencies.total() <= MAX_UNION_POSTINGS:
+        winners = _union_winners(db, name, expr, corpus, schema, numeric, needed, filtered)
+    else:
+        winners = _merged_winners(
+            db, name, expr, terms, stats, corpus, schema, metric, numeric, needed, filtered
+        )
     stats.documents = {key: words for key, _, words, _ in winners}
     stats.lengths = {key: length for key, _, _, length in winners}
     return [str(key) for key, _, _, _ in winners], corpus
@@ -383,12 +485,13 @@ def _select_keys(source, part, schema, metric, budget, attribute_cap):
             ids, corpus = _load(source, field_terms, schema, posting_limit, None)
             return sorted(map(str, ids)), corpus
 
-    try:
-        ids, corpus = _load(source, field_terms, schema, budget, filtered)
-    except _PostingBudgetExceeded:
-        if stream_terms is None:
-            raise
+    if (
+        filtered is None
+        and stream_terms is not None
+        and _over_budget(source.db, source.name, expr[0], stream_terms, budget)
+    ):
         return _stream(source, expr, stream_terms, schema, metric, needed)
+    ids, corpus = _load(source, field_terms, schema, budget, filtered)
     if filtered is not None:
         return sorted(map(str, ids)), corpus
     if stream_terms is not None:

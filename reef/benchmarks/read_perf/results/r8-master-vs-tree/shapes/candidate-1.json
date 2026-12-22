@@ -1,0 +1,210 @@
+{
+  "a_bm25_common": {
+    "p50": 39.77,
+    "p95": 41.99,
+    "mean": 40.16,
+    "n": 30,
+    "digest": "92ff557e96841401",
+    "wire_bytes": 722
+  },
+  "a_bm25_common_offset": {
+    "p50": 53.85,
+    "p95": 58.03,
+    "mean": 54.97,
+    "n": 30,
+    "digest": "7745765e452069aa",
+    "wire_bytes": 735
+  },
+  "a_bm25_common_limit_1000": {
+    "p50": 150.87,
+    "p95": 163.66,
+    "mean": 153.44,
+    "n": 30,
+    "digest": "6a76b61d62790022",
+    "wire_bytes": 40277
+  },
+  "bm25_mid_term": {
+    "p50": 13.73,
+    "p95": 15.63,
+    "mean": 14.93,
+    "n": 30,
+    "digest": "3ee79aad90c9e7d3",
+    "wire_bytes": 713
+  },
+  "b_bm25_common_and_rare": {
+    "p50": 48.02,
+    "p95": 51.64,
+    "mean": 49.49,
+    "n": 30,
+    "digest": "a341b64f5d3f2a83",
+    "wire_bytes": 711
+  },
+  "c_bm25_selective_filter": {
+    "p50": 14.51,
+    "p95": 16.59,
+    "mean": 14.82,
+    "n": 30,
+    "digest": "52fa17c3ab3671e3",
+    "wire_bytes": 730
+  },
+  "c_bm25_broad_filter": {
+    "p50": 28.44,
+    "p95": 30.31,
+    "mean": 28.68,
+    "n": 30,
+    "digest": "cdefa9a5c584586b",
+    "wire_bytes": 726
+  },
+  "g_ann": {
+    "p50": 230.4,
+    "p95": 342.06,
+    "mean": 245.01,
+    "n": 30,
+    "digest": "7ba1f2663c4f23f7",
+    "wire_bytes": 722
+  },
+  "h_id_lookup": {
+    "p50": 2.61,
+    "p95": 2.88,
+    "mean": 2.64,
+    "n": 30,
+    "digest": "c6793dea5dd3631a",
+    "wire_bytes": 346
+  },
+  "count_eq": {
+    "p50": 162.83,
+    "p95": 179.07,
+    "mean": 163.97,
+    "n": 30,
+    "digest": "9f9d754be12c6567",
+    "wire_bytes": 349
+  },
+  "count_range": {
+    "p50": 321.87,
+    "p95": 331.65,
+    "mean": 322.37,
+    "n": 30,
+    "digest": "c90a78a15dea9cf9",
+    "wire_bytes": 349
+  },
+  "count_and": {
+    "p50": 169.19,
+    "p95": 183.14,
+    "mean": 171.22,
+    "n": 30,
+    "digest": "7e63e25c4868567e",
+    "wire_bytes": 348
+  },
+  "group_all": {
+    "p50": 358.1,
+    "p95": 378.09,
+    "mean": 357.44,
+    "n": 30,
+    "digest": "c469d455a76f7780",
+    "wire_bytes": 473
+  },
+  "group_eq": {
+    "p50": 161.97,
+    "p95": 174.16,
+    "mean": 163.79,
+    "n": 30,
+    "digest": "0744f2eb75e9ac45",
+    "wire_bytes": 2825
+  },
+  "order_asc": {
+    "p50": 352.66,
+    "p95": 412.49,
+    "mean": 361.46,
+    "n": 30,
+    "digest": "99e85faecb3ce3e3",
+    "wire_bytes": 459
+  },
+  "order_desc": {
+    "p50": 374.53,
+    "p95": 441.65,
+    "mean": 383.79,
+    "n": 30,
+    "digest": "abe962044cd3900f",
+    "wire_bytes": 460
+  },
+  "order_asc_eq": {
+    "p50": 172.66,
+    "p95": 213.43,
+    "mean": 176.07,
+    "n": 30,
+    "digest": "d977175772cae9ed",
+    "wire_bytes": 458
+  },
+  "order_desc_eq": {
+    "p50": 197.69,
+    "p95": 231.16,
+    "mean": 202.23,
+    "n": 30,
+    "digest": "fdfcbe6e8befce92",
+    "wire_bytes": 460
+  },
+  "bm25_two_common": {
+    "p50": 90.64,
+    "p95": 111.31,
+    "mean": 93.89,
+    "n": 30,
+    "digest": "3c7f5ed57fd4912c",
+    "wire_bytes": 718
+  },
+  "bm25_five_terms": {
+    "p50": 177.54,
+    "p95": 217.06,
+    "mean": 180.34,
+    "n": 30,
+    "digest": "db8c493a1107ffd8",
+    "wire_bytes": 717
+  },
+  "hybrid_rrf": {
+    "p50": 333.12,
+    "p95": 373.71,
+    "mean": 334.14,
+    "n": 30,
+    "digest": "c08cef9c4f546d1f",
+    "wire_bytes": 733
+  },
+  "page_1000_vectors": {
+    "p50": 534.11,
+    "p95": 609.69,
+    "mean": 545.53,
+    "n": 30,
+    "digest": "a269b635cb43ee94",
+    "wire_bytes": 7768128
+  },
+  "page_1000_plain": {
+    "p50": 387.18,
+    "p95": 420.49,
+    "mean": 382.97,
+    "n": 30,
+    "digest": "f9c2fef5ebd48f46",
+    "wire_bytes": 176433
+  },
+  "invalid_limit": {
+    "p50": 2.54,
+    "p95": 3.98,
+    "mean": 2.68,
+    "n": 30,
+    "digest": "23449e5cd2202fe6",
+    "wire_bytes": 69
+  },
+  "page_1000_vectors_gzip": {
+    "p50": 567.94,
+    "p95": 624.25,
+    "mean": 575.42,
+    "n": 30,
+    "digest": "a269b635cb43ee94",
+    "wire_bytes": 3281508
+  },
+  "page_1000_plain_gzip": {
+    "p50": 391.18,
+    "p95": 428.08,
+    "mean": 394.05,
+    "n": 30,
+    "digest": "f9c2fef5ebd48f46",
+    "wire_bytes": 65919
+  }
+}

@@ -44,6 +44,13 @@ DEFAULT_MAX_WRITE_BODY = 512_000_000
 DEFAULT_MAX_QUERY_BODY = 4 * 1024**2
 DEFAULT_MAX_QUERY_CONTAINERS = 100_000
 
+# zlib level of response bodies for clients that accept gzip. Level 1 trades bytes for time: on 1,000
+# rows with 384-dimension vectors it took 73 ms where level 9 (the default) took 755 to 1,682 ms, for a
+# body 8% to 43% larger depending on how compressible the vector digits are. Level 4 took about 135 ms
+# and sits in between; it only wins on links slower than roughly 20 to 80 Mbit/s. Measurements:
+# benchmarks/read_perf/results/r8-master-vs-tree/gzip-levels.txt.
+GZIP_LEVEL = 1
+
 
 def error(message, status=400):
     return JSONResponse({"status": "error", "error": str(message)}, status_code=status)
@@ -304,7 +311,7 @@ def create_app(path=None, key=None):
     app.state.grants = grants
     app.state.region = os.environ.get("REEF_REGION")
     app.state.require_knn_filters = os.environ.get("REEF_REQUIRE_KNN_FILTERS") == "1"
-    app.add_middleware(GZipMiddleware, minimum_size=1024)
+    app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=GZIP_LEVEL)
 
     @app.middleware("http")
     async def authorize(request, call_next):
@@ -576,11 +583,13 @@ def create_app(path=None, key=None):
         with store.transaction() as db:
             info = store.info(db, name)
             ready = time.monotonic()
-            indexed = db.execute(
-                "SELECT 1 FROM pins WHERE name=?", (name,)
-            ).fetchone() is None and index.indexed(db, info)
+            pinned = db.execute("SELECT 1 FROM pins WHERE name=?", (name,)).fetchone() is not None
+            indexed = not pinned and index.indexed(db, info)
             split = None if indexed else readers.partitioned(store, db, info, body)
-            if indexed:
+            # Unindexed namespaces (encrypted, or not indexed yet) also read documents on demand;
+            # REEF_INDEX=0 keeps loading every document whole, as the reference for the rest.
+            on_demand = indexed or (split is None and not pinned and index.enabled())
+            if on_demand:
                 if name in cache.pools:
                     cache.release(name)
                 source = IndexedSource(store, db, info)
@@ -588,7 +597,7 @@ def create_app(path=None, key=None):
                 total, examined, size, hit = source.count, source.examined, source.size, False
             elif split is None:
                 rows, size, hit, future = cache.submit(db, info, body)
-        if indexed:
+        if on_demand:
             pass  # Searched above, inside the read transaction the source reads from lazily.
         elif split is None and future:
             result, model_stats = future.result()
@@ -602,11 +611,12 @@ def create_app(path=None, key=None):
             examined = total
             model_stats = {}
             hit = False
-        result["billing"] = {
+        answer = encode(result)
+        billing = {
             "billable_logical_bytes_queried": size,
-            "billable_logical_bytes_returned": len(encode(result)),
+            "billable_logical_bytes_returned": len(answer),
         }
-        result["performance"] = {
+        performance = {
             "server_total_ms": elapsed(start),
             "query_execution_ms": elapsed(ready),
             **model_stats,
@@ -616,7 +626,9 @@ def create_app(path=None, key=None):
             "cache_temperature": "hot" if hit else "cold",
             "exhaustive_search_count": examined,
         }
-        return Response(encode(result), media_type="application/json")
+        # The answer is never empty, so its text can be extended instead of encoding the rows twice.
+        accounts = encode({"billing": billing, "performance": performance})
+        return Response(answer[:-1] + b"," + accounts[1:], media_type="application/json")
 
     @app.post(V2 + "/explain_query")
     def explain(name: str, body=Depends(payload)):

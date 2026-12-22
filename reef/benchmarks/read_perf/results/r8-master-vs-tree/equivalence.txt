@@ -1,0 +1,56 @@
+# Attack requests (raw response text compared, timers and write times masked): scan, text, invalid
+## scan
+cross 0 internal 0 {
+ "writes": 37,
+ "write status 200": 27,
+ "write status 400": 10,
+ "requests": 10988,
+ "answers": 44144,
+ "status 200": 30780,
+ "status 400": 13364,
+ "took _scan_partial": 20280,
+ "took bm25_page": 30,
+ "took _union_winners": 532,
+ "took _matching": 2053,
+ "took all": 60
+}
+## text
+cross 0 internal 0 {
+ "writes": 73,
+ "write status 200": 73,
+ "requests": 3748,
+ "answers": 18996,
+ "status 200": 18912,
+ "took bm25_page": 3376,
+ "took _single_term_winners": 721,
+ "took _union_winners": 3600,
+ "took _merged_winners": 1575,
+ "took all": 5808,
+ "status 400": 84
+}
+## invalid
+cross 0 internal 0 {
+ "writes": 114,
+ "write status 200": 92,
+ "write status 400": 22,
+ "requests": 12407,
+ "answers": 37003,
+ "status 400": 36323,
+ "status 200": 576,
+ "took _scan_partial": 2282,
+ "took bm25_page": 4,
+ "took _union_winners": 2,
+ "took all": 8,
+ "status 404": 104
+}
+# Randomized driver, 3,000 queries per seed, five configurations each
+## seed 81
+X idx1 E.1417 {"filters": ["tags", "Eq", ["x", null]], "limit": 1, "rank_by": ["t", "BM25", "sea of"]}
+   base: {"body": {"billing": {"billable_logical_bytes_queried": 51437, "billable_logical_bytes_returned": 11}, "performance": {"approx_namespace_size": 110, "cache_hit_ratio": 1.0, "cache_temperature": "hot", "exhaustive_search_count": 110}, "rows": []}, "status": 200}
+   cand: {"body": {"billing": {"billable_logical_bytes_queried": 51437, "billable_logical_bytes_returned": 11}, "performance": {"approx_namespace_size": 110, "cache_hit_ratio": 0.0, "cache_temperature": "cold", "exhaustive_search_count": 110}, "rows": []}, "status": 200}
+SUMMARY cross-mismatch 1 internal-mismatch 0 {'queries': 3000, 'count_fast': 56, 'bm25_page': 389, 'idx1_b3_hits:_scan_partial': 1683, 'idx1_c5_b3_hits:_union_winners': 426, 'idx1_c5_b3_hits:stream': 495, 'idx1_c5_hits:_union_winners': 295, 'idx1_c5_hits:stream': 295, 'idx1_c5_b3_hits:_matching': 411, 'idx1_c5_b3_hits:count_all': 461, 'idx1_c5_hits:_matching': 412, 'idx1_c5_hits:count_all': 463, 'idx1_c5_b3_hits:_scan_partial': 1521, 'idx1_c5_hits:_scan_partial': 1246, 'idx1_hits:_scan_partial': 1243, 'idx1_b3_hits:_union_winners': 214, 'idx1_b3_hits:stream': 283, 'idx1_c5_hits:bm25_page': 389, 'idx1_hits:bm25_page': 389, 'idx1_b3_hits:_single_term_winners': 84, 'idx1_c5_b3_hits:_single_term_winners': 84, 'idx1_b3_hits:count_all': 56, 'idx1_hits:count_all': 56, 'idx1_b3_hits:all': 55, 'idx1_c5_b3_hits:all': 55, 'idx1_c5_hits:all': 54, 'idx1_hits:all': 54, 'idx1_hits:_union_winners': 14, 
+## seed 82
+SUMMARY cross-mismatch 0 internal-mismatch 0 {'queries': 3000, 'count_fast': 66, 'bm25_page': 421, 'idx1_b3_hits:count_all': 66, 'idx1_c5_b3_hits:count_all': 480, 'idx1_c5_hits:count_all': 484, 'idx1_hits:count_all': 66, 'idx1_b3_hits:_single_term_winners': 91, 'idx1_b3_hits:stream': 302, 'idx1_c5_b3_hits:_single_term_winners': 91, 'idx1_c5_b3_hits:stream': 456, 'idx1_c5_hits:bm25_page': 421, 'idx1_hits:bm25_page': 421, 'idx1_b3_hits:_scan_partial': 1648, 'idx1_c5_b3_hits:_scan_partial': 1536, 'idx1_c5_hits:_union_winners': 252, 'idx1_c5_hits:stream': 252, 'idx1_hits:_union_winners': 13, 'idx1_hits:stream': 13, 'idx1_c5_hits:_scan_partial': 1262, 'idx1_hits:_scan_partial': 1258, 'idx1_b3_hits:all': 45, 'idx1_c5_b3_hits:all': 45, 'idx1_c5_hits:all': 44, 'idx1_hits:all': 44, 'idx1_c5_b3_hits:_matching': 417, 'idx1_c5_b3_hits:_union_winners': 384, 'idx1_c5_hits:_matching': 421, 'idx1_b3_hit
+# Fixed modes of docs/reports/r5/equiv_driver.py
+SUMMARY cross-mismatch 0 internal-mismatch 0 {'queries': 815, 'count_fast': 22, 'bm25_page': 620, 'idx1_b3_hits:count_all': 22, 'idx1_hits:count_all': 22, 'idx1_b3_hits:all': 136, 'idx1_hits:all': 111, 'idx1_b3_hits:_single_term_winners': 221, 'idx1_b3_hits:stream': 507, 'idx1_hits:bm25_page': 620, 'idx1_b3_hits:_union_winners': 286, 'idx1_b3_hits:bm25_page': 113}
+SUMMARY cross-mismatch 0 internal-mismatch 0 {'queries': 85, 'count_fast': 0, 'bm25_page': 64, 'idx1_b3_hits:_single_term_winners': 37, 'idx1_b3_hits:stream': 62, 'idx1_hits:bm25_page': 64, 'idx1_b3_hits:_union_winners': 26, 'idx1_b3_hits:all': 20, 'idx1_hits:all': 14, 'idx1_hits:_union_winners': 1, 'idx1_hits:stream': 1, 'idx1_b29_hits:_single_term_winners': 1, 'idx1_b29_hits:stream': 1, 'idx1_b30_hits:bm25_page': 1, 'idx1_b31_hits:bm25_page': 1, 'idx1_b100_hits:_union_winners': 1, 'idx1_b100_hits:stream': 1, 'idx1_b129_hits:_union_winners': 2, 'idx1_b129_hits:stream': 2, 'idx1_b130_hits:bm25_page': 2, 'idx1_b131_hits:bm25_page': 1, 'idx1_b2_hits:_union_winners': 1, 'idx1_b2_hits:stream': 1, 'idx1_b99_hits:_union_winners': 1, 'idx1_b99_hits:stream': 1}

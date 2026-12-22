@@ -11,14 +11,17 @@ Run from a checkout's ``reef/`` directory so that checkout's ``reef`` package is
 categories, 500 tags, a 384-dimension f32 vector). ``measure`` starts Uvicorn on ``--port`` over
 that database, sends warm-up requests and then sequential timed requests per shape on one
 keep-alive connection, and writes client p50/p95 per shape plus a digest of the response body
-without its ``performance`` block. ``ingest`` posts 20,000 such documents in batches of 1,000
-to an empty database and reports rows per second. Uncompressed responses are requested, so
-gzip time is not part of the numbers. ``summary`` prints, from ``shapes/{base,candidate}-N.json``
+without its ``performance`` block. A shape stops early once its timed requests took
+``--max-seconds`` (never before 5 of them), so ``n`` can be below ``--requests``. ``ingest`` posts 20,000 such documents in batches of 1,000
+to an empty database and reports rows per second. Uncompressed responses are requested, except
+by the shapes in ``GZIP``; ``wire_bytes`` is the body size as sent, and decompressing is not timed.
+``--no-index`` serves with ``REEF_INDEX=0``. ``summary`` prints, from ``shapes/{base,candidate}-N.json``
 and ``ingest/{base,candidate}-N.json`` of a results directory, the median over rounds of each
 shape's p50 and p95 and of the ingest rate, and whether every round returned the same body.
 """
 
 import argparse
+import gzip
 import hashlib
 import http.client
 import json
@@ -61,6 +64,47 @@ SHAPES = {
     "g_ann": {"rank_by": ["vec", "ANN", QUERY_VECTOR], "limit": 10},
     "h_id_lookup": {"filters": ["id", "In", [1, 2, 3]], "rank_by": ["id", "asc"], "limit": 10},
 }
+COUNT = {"aggregate_by": {"n": ["Count"]}}
+CAT = ["cat", "Eq", "red"]  # 20% of the documents
+# Shapes added in r8: reads that scanned the namespace, multi-term BM25, large pages, a rejection.
+SHAPES |= {
+    "count_eq": {**COUNT, "filters": CAT},
+    "count_range": {**COUNT, "filters": ["price", "Lt", 50000]},
+    "count_and": {**COUNT, "filters": ["And", [CAT, ["price", "Lt", 50000]]]},
+    "group_all": {**COUNT, "group_by": ["cat"]},
+    "group_eq": {**COUNT, "group_by": ["tag"], "filters": CAT},
+    "order_asc": {"rank_by": ["price", "asc"], "limit": 10},
+    "order_desc": {"rank_by": ["price", "desc"], "limit": 10},
+    "order_asc_eq": {"rank_by": ["price", "asc"], "limit": 10, "filters": CAT},
+    "order_desc_eq": {"rank_by": ["price", "desc"], "limit": 10, "filters": CAT},
+    "bm25_two_common": {"rank_by": ["text", "BM25", "t0 t1"], "limit": 10},
+    "bm25_five_terms": {"rank_by": ["text", "BM25", "t0 t1 t2 t3 t4"], "limit": 10},
+    "hybrid_rrf": {
+        "queries": [
+            {"rank_by": ["vec", "ANN", QUERY_VECTOR], "limit": 10},
+            {"rank_by": ["text", "BM25", "t0 t3000"], "limit": 10},
+        ],
+        "rerank_by": ["RRF"],
+        "limit": 10,
+    },
+    "page_1000_vectors": {
+        "rank_by": ["vec", "ANN", QUERY_VECTOR],
+        "limit": 1000,
+        "include_attributes": True,
+    },
+    "page_1000_plain": {
+        "rank_by": ["vec", "ANN", QUERY_VECTOR],
+        "limit": 1000,
+        "exclude_attributes": ["vec"],
+    },
+    "invalid_limit": {"rank_by": ["price", "asc"], "limit": -1},
+}
+SHAPES |= {f"{name}_gzip": SHAPES[name] for name in ("page_1000_vectors", "page_1000_plain")}
+GZIP = {"page_1000_vectors_gzip", "page_1000_plain_gzip"}
+REJECTED = {"invalid_limit"}
+# Fewest timed requests of a shape that runs into --max-seconds; its warm-up is cut to 2 requests.
+MIN_REQUESTS = 5
+MIN_WARMUP = 2
 
 
 def documents(start, stop, rng):
@@ -108,10 +152,12 @@ def percentile(values, fraction):
 class Server:
     """A Uvicorn process serving ``db`` on ``port``, stopped on exit."""
 
-    def __init__(self, db, port, log):
+    def __init__(self, db, port, log, no_index=False):
         self.port = port
         env = {key: value for key, value in os.environ.items() if not key.startswith("REEF_")}
         env.update(REEF_DB=str(db), REEF_API_KEY=ADMIN)
+        if no_index:
+            env["REEF_INDEX"] = "0"
         command = [sys.executable, "-m", "uvicorn", "reef.api:create_app", "--factory"]
         command += ["--host", "127.0.0.1", "--port", str(port), "--no-access-log"]
         self.process = subprocess.Popen(command, env=env, stderr=log)
@@ -132,11 +178,11 @@ class Server:
         self.process.terminate()
         self.process.wait(timeout=60)
 
-    def request(self, method, path, body=None, connection=None):
-        """(status, headers, text) of one request, on ``connection`` when given."""
+    def request(self, method, path, body=None, connection=None, encoding="identity"):
+        """(status, headers, body bytes as sent) of one request, on ``connection`` when given."""
         own = connection is None
         connection = connection or http.client.HTTPConnection("127.0.0.1", self.port, timeout=600)
-        headers = {"Authorization": f"Bearer {ADMIN}", "Accept-Encoding": "identity"}
+        headers = {"Authorization": f"Bearer {ADMIN}", "Accept-Encoding": encoding}
         payload = None
         if body is not None:
             payload = json.dumps(body).encode()
@@ -144,10 +190,10 @@ class Server:
         # http.client sends headers and body in one send(), avoiding a Nagle/delayed-ACK stall.
         connection.request(method, path, body=payload, headers=headers)
         response = connection.getresponse()
-        text = response.read().decode()
+        data = response.read()
         if own:
             connection.close()
-        return response.status, dict(response.getheaders()), text
+        return response.status, dict(response.getheaders()), data
 
 
 def digest(text):
@@ -158,7 +204,20 @@ def digest(text):
     return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()[:16]
 
 
-def measure(server, requests, warmup, only):
+def timed(send, count, max_seconds, minimum):
+    """Latencies in ms of up to ``count`` calls, stopping after ``max_seconds`` and ``minimum`` calls."""
+    latencies = []
+    began = time.perf_counter()
+    while len(latencies) < count:
+        if len(latencies) >= minimum and time.perf_counter() - began >= max_seconds:
+            break
+        started = time.perf_counter()
+        send()
+        latencies.append((time.perf_counter() - started) * 1000)
+    return latencies
+
+
+def measure(server, requests, warmup, only, max_seconds):
     """Client latency summary per shape."""
     result = {}
     path = f"/v2/namespaces/{NAMESPACE}/query"
@@ -166,23 +225,25 @@ def measure(server, requests, warmup, only):
     for name, body in SHAPES.items():
         if only and name not in only:
             continue
-        for _ in range(warmup):
-            status, _, text = server.request("POST", path, body, connection)
-            if status != 200:
-                raise RuntimeError(f"{name}: {status} {text[:300]}")
-        latencies = []
-        for _ in range(requests):
-            started = time.perf_counter()
-            status, _, text = server.request("POST", path, body, connection)
-            latencies.append((time.perf_counter() - started) * 1000)
-            if status != 200:
-                raise RuntimeError(f"{name}: {status} {text[:300]}")
+        encoding = "gzip" if name in GZIP else "identity"
+        wanted = 400 if name in REJECTED else 200
+
+        def send(name=name, body=body, encoding=encoding, wanted=wanted):
+            status, headers, data = server.request("POST", path, body, connection, encoding)
+            if status != wanted or headers.get("content-encoding", "identity") != encoding:
+                raise RuntimeError(f"{name}: {status} {headers} {data[:300]}")
+            return data
+
+        timed(send, warmup, max_seconds / 5, min(warmup, MIN_WARMUP))
+        latencies = timed(send, requests, max_seconds, min(requests, MIN_REQUESTS))
+        data = send()
         result[name] = {
             "p50": round(percentile(latencies, 0.5), 2),
             "p95": round(percentile(latencies, 0.95), 2),
             "mean": round(statistics.mean(latencies), 2),
             "n": len(latencies),
-            "digest": digest(text),
+            "digest": digest(gzip.decompress(data) if name in GZIP else data),
+            "wire_bytes": len(data),
         }
         print(name, result[name], flush=True)
     connection.close()
@@ -221,16 +282,26 @@ def _rounds(directory, revision):
 def summary(results):
     """Lines comparing base and candidate medians over rounds."""
     base, candidate = _rounds(results / "shapes", "base"), _rounds(results / "shapes", "candidate")
-    lines = ["shape | base p50 | cand p50 | base p95 | cand p95 | same body"]
+    lines = ["shape | base p50 | cand p50 | base p95 | cand p95 | same body | requests | wire bytes"]
     for name in base[0]:
         cells = []
         for stat in ("p50", "p95"):
             for runs in (base, candidate):
                 cells.append(f"{statistics.median(run[name][stat] for run in runs):.1f}")
         digests = {run[name]["digest"] for run in base + candidate}
-        lines.append(" | ".join([name, cells[0], cells[1], cells[2], cells[3], str(len(digests) == 1)]))
+        cells.append(str(len(digests) == 1))
+        for field in ("n", "wire_bytes"):  # Absent or constant in results from before r8.
+            cells.append(
+                " vs ".join(
+                    "/".join(str(value) for value in dict.fromkeys(run[name].get(field) for run in runs))
+                    for runs in (base, candidate)
+                )
+            )
+        lines.append(" | ".join([name, *cells]))
     for revision in ("base", "candidate"):
         rates = [run["rows_per_second"] for run in _rounds(results / "ingest", revision)]
+        if not rates:
+            continue
         lines.append(f"ingest {revision}: median {statistics.median(rates):.1f} rows/s of {rates}")
     return lines
 
@@ -249,6 +320,8 @@ def main():
     parser.add_argument("--requests", type=int, default=30)
     parser.add_argument("--warmup", type=int, default=5)
     parser.add_argument("--docs", type=int, default=20000)
+    parser.add_argument("--max-seconds", type=float, default=600, help="cap per shape (measure)")
+    parser.add_argument("--no-index", action="store_true", help="serve with REEF_INDEX=0 (measure)")
     parser.add_argument("--only", default="", help="comma-separated shape names")
     args = parser.parse_args()
     if args.command == "seed":
@@ -262,9 +335,9 @@ def main():
     log_path = args.out.with_suffix(".server.log")
     with log_path.open("w") as log:
         if args.command == "measure":
-            with Server(args.path, args.port, log) as server:
+            with Server(args.path, args.port, log, args.no_index) as server:
                 only = set(filter(None, args.only.split(",")))
-                result = measure(server, args.requests, args.warmup, only)
+                result = measure(server, args.requests, args.warmup, only, args.max_seconds)
         else:
             args.path.mkdir(parents=True, exist_ok=True)
             with Server(args.path / "ingest.db", args.port, log) as server:

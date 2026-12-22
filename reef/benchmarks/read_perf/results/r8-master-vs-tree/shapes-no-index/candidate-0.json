@@ -1,0 +1,10 @@
+{
+  "invalid_limit": {
+    "p50": 2.4,
+    "p95": 3.7,
+    "mean": 2.7,
+    "n": 30,
+    "digest": "23449e5cd2202fe6",
+    "wire_bytes": 69
+  }
+}
