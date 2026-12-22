@@ -1,0 +1,21 @@
+fs,variant,nominal,mkfs_options,after_mkfs_alloc,after_mount_idle20s_alloc,after_write100M_alloc,after_delete_fstrim_alloc,after_umount_alloc,fs_reported_used_empty_bytes
+ext4,default,1G,"mkfs.ext4 -q -F",34230272,34230272,139091968,34168832,34168832,24576
+ext4,default_noinit,1G,"mkfs.ext4 -q -F",34230272,34230272,139091968,34168832,34168832,24576
+ext4,lazy_nodiscard,1G,"mkfs.ext4 -q -F -E lazy_itable_init=1,lazy_journal_init=1,nodiscard",679936,692224,105603072,712704,712704,24576
+ext4,nojournal,1G,"mkfs.ext4 -q -F -O ^has_journal",671744,671744,105533440,610304,610304,24576
+ext4,nojournal_lazy_nodiscard_noinit,1G,"mkfs.ext4 -q -F -O ^has_journal -E lazy_itable_init=1,nodiscard",671744,671744,105533440,610304,610304,24576
+ext4,nojournal_fewinodes_noinit,1G,"mkfs.ext4 -q -F -O ^has_journal,^resize_inode -m 0 -i 1048576 -E lazy_itable_init=1,nodiscard",147456,147456,105009152,86016,86016,20480
+xfs,default,1G,"mkfs.xfs -q -f",67461120,67461120,172285952,172142592,172142592,53174272
+btrfs,default,1G,"mkfs.btrfs -q -f",4792320,4792320,110206976,1351680,1351680,6062080
+btrfs,single_metadata,1G,"mkfs.btrfs -q -f -m single",4415488,4415488,109568000,1204224,1204224,5914624
+f2fs,default,1G,"mkfs.f2fs -q -f",6352896,MOUNT_FAILED: mount: /tmp/claude-0/s/373064268658/scratchpad/measure/fsov/mnt: unknown filesystem type 'f2fs'.        dmesg(1) may have more information after failed mount system call. ,,,,
+ext4,default,64G,"mkfs.ext4 -q -F",541798400,541798400,646660096,541736960,541736960,24576
+ext4,default_noinit,64G,"mkfs.ext4 -q -F",541798400,541798400,646660096,541736960,541736960,24576
+ext4,lazy_nodiscard,64G,"mkfs.ext4 -q -F -E lazy_itable_init=1,lazy_journal_init=1,nodiscard",4931584,4984832,109895680,5005312,5005312,24576
+ext4,nojournal,64G,"mkfs.ext4 -q -F -O ^has_journal",4911104,4911104,109772800,4849664,4849664,24576
+ext4,nojournal_lazy_nodiscard_noinit,64G,"mkfs.ext4 -q -F -O ^has_journal -E lazy_itable_init=1,nodiscard",4911104,4911104,109772800,4849664,4849664,24576
+ext4,nojournal_fewinodes_noinit,64G,"mkfs.ext4 -q -F -O ^has_journal,^resize_inode -m 0 -i 1048576 -E lazy_itable_init=1,nodiscard",712704,712704,105574400,651264,651264,20480
+xfs,default,64G,"mkfs.xfs -q -f",67461120,67461120,172285952,67284992,67284992,1348423680
+btrfs,default,64G,"mkfs.btrfs -q -f",4792320,4792320,110206976,1351680,1351680,6062080
+btrfs,single_metadata,64G,"mkfs.btrfs -q -f -m single",4415488,4415488,109518848,1204224,1204224,5914624
+f2fs,default,64G,"mkfs.f2fs -q -f",125894656,MOUNT_FAILED: mount: /tmp/claude-0/s/373064268658/scratchpad/measure/fsov/mnt: unknown filesystem type 'f2fs'.        dmesg(1) may have more information after failed mount system call. ,,,,

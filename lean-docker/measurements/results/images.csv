@@ -1,0 +1,13 @@
+image,reference,manifest_digest,n_layers,compressed_layer_bytes,config_bytes,manifest_bytes
+alpine,docker.io/library/alpine:3.21,sha256:2d8a11041a92082ba21e364dec73559ce44f1de69b60fa68315f6d3774e59117,1,3625402,612,1023
+debian-slim,docker.io/library/debian:bookworm-slim,sha256:89752e4ca018819124905ecbc6990f385c0e2aab3b7cf7ccb104d7ad3fc5ab5b,1,28253783,453,1021
+ubuntu,docker.io/library/ubuntu:24.04,sha256:2cdbdced2e493da98397988c0b9d4da21e8d4e4294a9bda51ee17d2df95e246a,1,29795825,2052,424
+nginx,docker.io/library/nginx:1.27,sha256:fafd5f55296511cd0f1c991efa0cb85f323449bf643f3b6d760c6542f020d6e5,7,72385735,8584,2292
+postgres,docker.io/library/postgres:17,sha256:6114b760ee2297b648beb51c25a7beb32c5096e4a7c20d9f74191a58f6206934,13,167427354,10171,3440
+python-slim,docker.io/library/python:3.12-slim,sha256:c0f2c86bffc717a7b42cb53ff6022ff5f51f25f355ef496fca4b06b316e78fcd,4,43305682,5664,1746
+python,docker.io/library/python:3.12,sha256:389e902ef17f72e4f0675962b09a07e584f26fab3d15f927926cade9dfcfa6c4,7,412516969,6542,2319
+node-slim,docker.io/library/node:22-slim,sha256:3f85f6ebae3420802287ac84c5d8f12390b5b594d1348c23940151ea59a2e3e6,5,79973632,6771,1929
+node,docker.io/library/node:22,sha256:43ec2f95b8038531965a53e6f0ac513eaf732ca2e94684e3f68f8720884201a7,8,408767360,6716,2493
+golang,docker.io/library/golang:1.23,sha256:e87b2a5f6df2dff71ea330d55d54f4979eb380ae58a7e3aabc9d53121243e689,7,303363593,2805,2323
+temurin-jdk,docker.io/library/eclipse-temurin:21-jdk,sha256:66219c4020fdaa5f12fcd3e5c20c9e377fe9b581dec383cfb1436d89f572935c,6,224685353,9131,2137
+tensorflow,docker.io/tensorflow/tensorflow:2.17.0,sha256:6415c8db600f26ea75f27b987cd4b868e0f0a1efd1fc16d51d1325826e3d21ae,12,560877139,4532,2125
