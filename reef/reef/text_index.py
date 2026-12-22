@@ -434,8 +434,40 @@ def _stream(source, expr, terms, schema, metric, needed, filtered=None):
     return [str(key) for key, _, _, _ in winners], corpus
 
 
+def _stubs(source, keys, schema):
+    """A row with only its ID for each of the `keys` that has a document, billed as if it was read.
+
+    Ranking such rows gives the same page as ranking the documents: a rank expression accepted by
+    _leaves combines BM25 leaves only, and those read a row's ID and the corpus. The query engine
+    completes the rows of the page (IndexedSource.complete), so documents that only an offset skips
+    are never parsed. SQLite takes the length of a blob from its record header, so their bodies are
+    not read from disk either. Encrypted namespaces are never indexed, so the stored length is the
+    length of the document.
+    """
+    sizes = {}
+    for batch in checked(batched(keys, KEY_BATCH), interval=1):
+        placeholders = ",".join("?" for _ in batch)
+        sizes.update(
+            source.db.execute(
+                f"""SELECT key,length(body) FROM docs JOIN payloads USING(pid)
+                WHERE name=? AND key IN ({placeholders})""",
+                (source.name, *batch),
+            )
+        )
+    for key, size in sizes.items():
+        source.bill(key, size)
+    numeric = type_of(schema.get("id")) == "uint"
+    return [{"id": int(key) if numeric else key} for key in keys if key in sizes]
+
+
 def select(source, part, schema, metric, budget, attribute_cap):
-    """(rows, BM25Corpus) holding every row that can reach the page, or None when the query needs the scan."""
+    """(rows, BM25Corpus) holding every row that can reach the page, or None when the query needs the scan.
+
+    The rows may lack attributes that evaluating the part cannot read; see _stubs and
+    unread_vectors.
+    """
+    from .source import unread_vectors
+
     if part.keys() & {
         "compute_attributes",
         "aggregate_by",
@@ -447,7 +479,10 @@ def select(source, part, schema, metric, budget, attribute_cap):
     except (_Fallback, ValueError):
         # The exhaustive path preserves the engine's validation order.
         return None
-    return list(source.fetch(keys).values()), corpus
+    if part.get("filters") is None:
+        return _stubs(source, keys, schema), corpus
+    # The engine applies the filter to these rows, so they need the attributes it names.
+    return list(source.fetch(keys, unread_vectors(part, schema)).values()), corpus
 
 
 def _select_keys(source, part, schema, metric, budget, attribute_cap):

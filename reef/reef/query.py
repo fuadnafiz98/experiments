@@ -15,7 +15,7 @@ import numpy as np
 
 from .aggregate_expr import INTEGER_RANGES, NUMERIC, compile_expression
 from .deadline import checked, query_deadline
-from .filters import compile_filter
+from .filters import candidate_safe, compile_filter
 from .highlight import highlight
 from .ranking import rank
 from .schema import is_vector_type, type_of
@@ -378,6 +378,31 @@ def _plan(body, schema, ranked):
     return Plan(limit, offset, per, spec=spec, groups=groups)
 
 
+def _index_counts(source, body, schema, plan, encoding):
+    """The answer to a pure row count, or one per value of an attribute, if the index holds it."""
+    if any(get is not None for _, get, _, _ in plan.spec.values()):
+        return None
+    if plan.groups is None:
+        matches = source.count_matches(body, schema)
+        return None if matches is None else {"aggregations": dict.fromkeys(plan.spec, matches)}
+    if len(plan.groups) != 1 or body.get("filters") is not None:
+        return None
+    (group,) = body["group_by"]
+    field = group if isinstance(group, str) else next(iter(group.values()))
+    counts = source.count_values(field, schema) if isinstance(field, str) else None
+    if counts is None:
+        return None
+    ((alias, kind, _, _),) = plan.groups
+    # The order and page of _group_aggregates.
+    values = sorted(counts, key=lambda value: (value is not None, value))
+    return {
+        "aggregation_groups": [
+            {alias: _wire_value(value, kind, encoding)} | dict.fromkeys(plan.spec, counts[value])
+            for value in values[plan.offset : plan.offset + plan.limit]
+        ]
+    }
+
+
 def _single(source, body, schema, metric, encoding):
     if not isinstance(body, dict):
         raise ValueError("Each query must be an object")
@@ -394,13 +419,17 @@ def _single(source, body, schema, metric, encoding):
     if ranked:
         _check_ranked_attributes(body["rank_by"], schema)
     # Errors come in this order: the filter's own, one a document causes in the filter, then the
-    # plan's. Without a filter nothing in between depends on documents, so the plan comes first and
-    # an invalid query fails before they are read.
+    # plan's. Without a filter, or with one that no document can make fail, nothing in between
+    # depends on documents, so the plan comes first and an invalid query fails before they are read.
     predicate = plan = None
-    if body.get("filters") is None:
+    filters = body.get("filters")
+    if filters is not None:
+        predicate = compile_filter(filters, schema, allow_ref_new=False)
+    if filters is None or candidate_safe(filters, schema):
         plan = _plan(body, schema, ranked)
-    else:
-        predicate = compile_filter(body["filters"], schema, allow_ref_new=False)
+    if plan is not None and plan.spec is not None and isinstance(source, IndexedSource):
+        if (counted := _index_counts(source, body, schema, plan, encoding)) is not None:
+            return counted
     rows, corpus = source.select(body, schema, metric)
     candidates = rows if predicate is None else [row for row in rows if predicate(row)]
     limit, offset, per, select, spec, groups = plan or _plan(body, schema, ranked)
@@ -500,17 +529,6 @@ def _query(rows, body, schema, metric):
     if "max_staleness_seconds" in consistency:
         _integer(consistency["max_staleness_seconds"], "consistency.max_staleness_seconds", 1, 3600)
     core = {name: value for name, value in body.items() if name not in COMMON_FIELDS}
-    # Only a standalone row count can skip decoding without affecting the
-    # shared row cache and accounting used by later parts of a multi-query.
-    if (
-        core.keys() == {"aggregate_by"}
-        and isinstance(source, IndexedSource)
-        and source.indexed
-        and source.codec.cipher is None
-    ):
-        spec = _aggregate_spec(core["aggregate_by"], schema)
-        if all(get is None for _, get, _, _ in spec.values()):
-            return {"aggregations": dict.fromkeys(spec, source.count_all())}
     if "queries" not in core:
         return _single(source, core, schema, metric, encoding)
     if set(core) - {"queries", "rerank_by", "limit", "top_k", "offset"}:

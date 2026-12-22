@@ -1,6 +1,7 @@
 """Persistent attribute postings and conservative filter candidate selection."""
 
 import json
+from itertools import chain
 
 from .config import env_int
 from .deadline import checked
@@ -21,8 +22,13 @@ CREATE INDEX IF NOT EXISTS attrs_keys ON attrs(name, key);
 
 # Longer values (chunk text, long URLs) are not posted: a filter on one falls back to the scan.
 MAX_POSTING_BYTES = env_int("REEF_ATTRIBUTE_POSTING_MAX_BYTES", 256, minimum=1)
+# Bytes of the longest encoded value other than a string: a UUID in quotes.
+LONGEST_FIXED_VALUE = 38
 # Candidate sets larger than 1/CANDIDATE_FRACTION of the namespace are cheaper to scan.
 CANDIDATE_FRACTION = 4
+# Most keys one leaf of a filter may contribute when only keys are needed, not documents. Reading a
+# key takes about 0.4 us and 60 bytes, a hundredth of what scanning its document takes.
+MATCHING_KEY_BUDGET = 500_000
 
 
 def candidate_cap(attribute_cap, count):
@@ -49,6 +55,11 @@ def _value(value):
 def postable(encoded):
     """Whether an encoded value is short enough to have postings (same rule on write and lookup)."""
     return len(encoded.encode()) <= MAX_POSTING_BYTES
+
+
+def may_be_unposted(kind):
+    """Whether a non-null scalar of this type can lack a posting, rather than only a null."""
+    return kind == "string" or MAX_POSTING_BYTES < LONGEST_FIXED_VALUE
 
 
 def entries(row, indexed):
@@ -116,17 +127,24 @@ def _uses_corpus(expr):
 
 
 class _Planner:
-    def __init__(self, source, indexed, cap):
+    """Finds the keys a filter can match: a superset, or with `exact` precisely the matches.
+
+    `ranges` is an ordered.Reader that also answers range comparisons, or None to leave them open.
+    """
+
+    def __init__(self, source, indexed, cap, ranges=None, exact=False):
         self.db = source.db
         self.name = source.name
         self.indexed = indexed
         self.cap = cap
+        self.ranges = ranges
+        self.exact = exact
 
     def combine(self, groups, union):
         result = set() if union else None
         for keys in checked(groups):
             if keys is None:
-                if union:
+                if union or self.exact:
                     return None
             elif union:
                 result.update(keys)
@@ -146,12 +164,25 @@ class _Planner:
         keys = {row[0] for row in checked(rows)}
         return keys if len(keys) <= self.cap else None
 
+    def conjunction(self, children):
+        """Keys matching every child; the ranges of one attribute are read as one interval."""
+        spans, others = self.ranges.spans(children) if self.ranges else ((), children)
+        groups = chain(
+            (self.ranges.keys(span, self.cap) for span in spans),
+            (self.keys(child) for child in others),
+        )
+        return self.combine(groups, union=False)
+
     def keys(self, expr):
         if len(expr) == 2:
             op, children = expr
-            if op in ("And", "Or"):
-                return self.combine((self.keys(child) for child in children), union=op == "Or")
+            if op == "And":
+                return self.conjunction(children)
+            if op == "Or":
+                return self.combine((self.keys(child) for child in children), union=True)
             return None
+        if self.ranges and (span := self.ranges.single(expr)):
+            return self.ranges.keys(span, self.cap)
         field, op, expected = expr[:3]
         kind = self.indexed.get(field)
         if kind is None or op not in ("Eq", "In", "Contains", "ContainsAny"):
@@ -159,7 +190,8 @@ class _Planner:
         array = kind.startswith("[]")
         kind = kind.removeprefix("[]")
         if op == "Eq" and array:
-            if not expected:
+            # The postings hold the elements but not their order or number.
+            if not expected or self.exact:
                 return None
             values = expected
         else:
@@ -178,20 +210,38 @@ class _Planner:
         )
 
 
-def candidates(source, part, schema, cap):
-    """Return bounded candidate keys, or None when a query needs the regular row source."""
+def candidates(source, part, schema, cap, ranges=None):
+    """Return bounded candidate keys, or None when a query needs the regular row source.
+
+    `ranges` is passed only where candidates replace a scan: elsewhere the number of candidates is
+    billed, so range comparisons must stay out of it.
+    """
     expr = part.get("filters")
     if expr is None or "compute_attributes" in part or _uses_corpus(part.get("rank_by")):
         return None
-    return filter_keys(source, expr, schema, cap)
+    return filter_keys(source, expr, schema, cap, ranges)
 
 
-def filter_keys(source, expr, schema, cap):
+def filter_keys(source, expr, schema, cap, ranges=None):
     """Exact candidate keys for a filter, or None when it cannot be answered from postings within `cap`."""
     compile_filter(expr, schema, allow_ref_new=False)
     if not candidate_safe(expr, schema):
         return None
-    return _Planner(source, fields(schema), cap).keys(expr)
+    return _Planner(source, fields(schema), cap, ranges).keys(expr)
+
+
+def matching_keys(source, expr, schema, ranges):
+    """The keys of precisely the documents a filter matches, or None when the index cannot tell.
+
+    Every leaf has to be a range, or an Eq, In, Contains or ContainsAny whose operands have
+    postings: those answer exactly (see scalar_equality_keys), and so do their unions and
+    intersections. A filter that a document can make fail is refused: an intersection stops at an
+    empty part, which would hide the failure the scan reports.
+    """
+    compile_filter(expr, schema, allow_ref_new=False)
+    if not candidate_safe(expr, schema):
+        return None
+    return _Planner(source, fields(schema), MATCHING_KEY_BUDGET, ranges, exact=True).keys(expr)
 
 
 def scalar_equality_keys(source, expr, schema):
@@ -211,3 +261,34 @@ def scalar_equality_keys(source, expr, schema):
         (source.name, field, encoded),
     )
     return (row[0] for row in checked(rows))
+
+
+def value_counts(source, field):
+    """{value: number of postings} of a scalar field, whose documents have one posting or none."""
+    rows = source.db.execute(
+        "SELECT value,count(*) FROM attrs WHERE name=? AND field=? GROUP BY value", (source.name, field)
+    )
+    return {json.loads(value): count for value, count in checked(rows)}
+
+
+def unposted_keys(source, field):
+    """Keys of the documents without a posting for `field`."""
+    rows = source.db.execute(
+        """SELECT key FROM docs WHERE name=? AND NOT EXISTS (SELECT 1 FROM attrs
+        WHERE attrs.name=docs.name AND attrs.key=docs.key AND field=?)""",
+        (source.name, field),
+    )
+    return [row[0] for row in checked(rows)]
+
+
+def values(source, field):
+    """(key, value) of every posting of a scalar field."""
+    rows = source.db.execute(
+        "SELECT value,key FROM attrs WHERE name=? AND field=?", (source.name, field)
+    )
+    encoded = value = None
+    for text, key in rows:
+        # Equal values follow each other, so each is decoded once.
+        if text != encoded:
+            encoded, value = text, json.loads(text)
+        yield key, value

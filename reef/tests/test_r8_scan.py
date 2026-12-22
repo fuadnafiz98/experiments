@@ -165,6 +165,9 @@ def paths(monkeypatch):
     """Names of the read paths taken, with caps that let postings replace most filtered scans."""
     monkeypatch.setattr(index_settings, "attribute_cap", 5)
     monkeypatch.setattr(source_module.attributes, "CANDIDATE_FRACTION", 1)
+    # Sorts and aggregations answered without reading documents have their own tests (test_r9_*).
+    for name in ("_first_ordered", "_aggregate_rows", "count_matches", "count_values"):
+        monkeypatch.setattr(IndexedSource, name, lambda *args: None)
     taken = []
     for name in ("_matching", "_scan_partial", "all"):
         original = getattr(IndexedSource, name)
