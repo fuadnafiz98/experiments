@@ -35,6 +35,7 @@ export function describeError(error: unknown): { status: number; message: string
     if (error.status === 404) return { status: 503, message: "The search index is missing. Run npm run index." };
     if (error.status === 429) return { status: 503, message: "Reef is busy. Try again in a moment." };
     if (error.status === 503) return { status: 504, message: "The search took too long. Try fewer or rarer words." };
+    if (error.status === 502 && error.message.includes("Model request failed")) return { status: 502, message: "The embedding model does not answer. Search for the exact words instead, or try again later." };
     return { status: 502, message: `Reef could not run the request (status ${error.status}).` };
   }
   return { status: 500, message: "Something went wrong on the server." };

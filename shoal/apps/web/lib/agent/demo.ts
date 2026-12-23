@@ -2,22 +2,29 @@
 import type { AgentRequest } from "../contract";
 import type { MemoryKind } from "../extract";
 import * as store from "../store";
-import { bestSentence, coverage, orderByRelevance, type Plan, planQuestion, refersBack, splitQuestions } from "./plan";
-import { type AgentContext, type FoundRecord, runTool, ToolInputError } from "./tools";
+import { measuresMeaning } from "../search";
+import { asksForEarlier, bestSentence, coverage, orderByRelevance, peopleIn, type Plan, planQuestion, refersBack, splitQuestions, wholeQuestion, yearsIn } from "./plan";
+import { type AgentContext, clip, type FoundRecord, runTool, type Subject, ToolInputError } from "./tools";
 
 /** Below this share of matching words a result is treated as unrelated to the question. */
 const relatedCoverage = 0.3;
 /** Below this share the answer says that it may be about something else. */
 const confidentCoverage = 0.5;
+/** From this share on the words of the question settle it. Below, a neural model looks for the meaning. */
+const certainCoverage = 0.75;
 const memoryCandidates = 20;
+/** Subjects whose distances differ by less than this are equally likely to be meant. */
+const sameDistance = 0.03;
+const mostReadings = 3;
+/** Up to this much beyond the limit for "close", a thing is worth a mention as the nearest there is. */
+const nearlyClose = 0.08;
 
 const notFound = "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.";
 
-export async function demoAnswer(context: AgentContext, { question, history = [] }: AgentRequest): Promise<string> {
+export async function demoAnswer(context: AgentContext, request: AgentRequest): Promise<string> {
   const answers: string[] = [];
-  const earlier = history.findLast(turn => turn.role === "user")?.text;
   // A follow-up such as "And why was it changed?" gets its subject from the question before it.
-  const questions = earlier && refersBack(question) ? [`${earlier} ${question}`] : splitQuestions(question);
+  const questions = request.history?.length && refersBack(request.question) ? [wholeQuestion(request)] : splitQuestions(request.question);
   for (const one of questions) answers.push(await answerOne(context, one));
   return answers.join("\n\n");
 }
@@ -61,7 +68,8 @@ const strategies: Record<Plan["intent"], (context: AgentContext, plan: Plan) => 
     const records = await runTool(context, "search_memory", { query: plan.query, ...filtersOf(plan), limit: memoryCandidates });
     const best = closest(plan, records);
     const recordScore = best?.score ?? 0;
-    if (best && recordScore >= 0.75) return describeRecord(context, records, best.record);
+    if (best && recordScore >= certainCoverage) return describeRecord(context, records, best.record);
+    if (measuresMeaning()) return byMeaning(context, plan);
 
     const documents = await runTool(context, "search_documents", { query: plan.query, ...filtersOf(plan), limit: 5 });
     const quotes = documents.map(item => ({ item, title: item.title!, quote: bestSentence(plan.query, item.text) }));
@@ -81,6 +89,7 @@ const strategies: Record<Plan["intent"], (context: AgentContext, plan: Plan) => 
   async owner(context, plan) {
     const records = await runTool(context, "search_memory", { query: `${plan.query} owner`, ...filtersOf(plan), limit: memoryCandidates });
     const best = closest(plan, records);
+    if (measuresMeaning() && (best?.score ?? 0) < certainCoverage) return byMeaning(context, plan);
     if (!best || best.score < relatedCoverage) return notFound;
     const current = latest(records, best.record);
     // Only announcements about a person name an owner. Other decisions belong to whoever wrote them down.
@@ -91,6 +100,7 @@ const strategies: Record<Plan["intent"], (context: AgentContext, plan: Plan) => 
   async problem(context, plan) {
     const matches = await runTool(context, "search_memory", { query: plan.query, ...filtersOf(plan), limit: memoryCandidates });
     const best = closest(plan, matches);
+    if (measuresMeaning() && (best?.score ?? 0) < certainCoverage) return byMeaning(context, plan);
     if (!best || best.score < relatedCoverage) return strategies.lookup(context, plan);
     return hedged(best.score, await describeRecord(context, matches, best.record));
   },
@@ -141,6 +151,71 @@ const strategies: Record<Plan["intent"], (context: AgentContext, plan: Plan) => 
     return lines.join("\n");
   },
 };
+
+/**
+ * For questions whose words lead nowhere. Vectors tell what is closest, rules say how sure that is, what the person got wrong, and
+ * which things they may mean when several are equally close.
+ */
+async function byMeaning(context: AgentContext, plan: Plan): Promise<string> {
+  const near = (filters: Partial<Plan>) => runTool(context, "search_by_meaning", { query: plan.question.slice(0, 500), channel: plan.channel, ...filters });
+  let subjects = await near({ from: plan.from, to: plan.to });
+  if (plan.from || plan.to) {
+    // People often remember the wrong year. Something much closer outside the period is what they mean.
+    const anywhere = await near({});
+    if ((anywhere[0]?.far ?? Infinity) < (subjects[0]?.far ?? Infinity) - sameDistance) subjects = anywhere;
+  }
+  // Small talk is near every casual question, so a message alone never counts as an answer.
+  const written = subjects.filter(subject => !subject.message);
+  const close = written.filter(subject => subject.closeness === "close");
+  if (!close.length) {
+    const nearest = [...written.filter(subject => subject.far <= nearlyClose), ...subjects.filter(subject => subject.message && subject.closeness === "close")].slice(0, mostReadings);
+    return nearest.length ? ["I found nothing close enough to be sure. The nearest I have:", ...nearest.map(subject => `- ${describeSubject(context, plan, subject, true)}`)].join("\n") : notFound;
+  }
+  const readings = close.filter(subject => subject.far - close[0].far <= sameDistance).slice(0, mostReadings);
+  if (readings.length > 1) {
+    return ["This could be about several things:", ...readings.map(subject => `- ${describeSubject(context, plan, subject, true)}`), "Which one do you mean?"].join("\n");
+  }
+  return describeSubject(context, plan, close[0], false);
+}
+
+function describeSubject(context: AgentContext, plan: Plan, { topic, records = [], conversation = [], document, message }: Subject, short: boolean): string {
+  if (document) return `"${document.title}" says: ${clip(document.text.replace(/^#.*$/gm, "").replace(/\s+/g, " ").trim(), short ? 160 : 400)} [${document.citation}]`;
+  if (message) return `${message.author} wrote in ${message.channel} on ${message.date}: ${sentence(message.text)} [${message.citation}]`;
+  const lines = short ? [] : [`I take this to be about ${topic!.replace(/ owner$/, "")}.`];
+  const problem = records.find(record => record.kind === "problem");
+  if (problem) {
+    const cause = conversation.find(({ text }) => /\bcaused?\b|\bbecause\b/i.test(text));
+    const solution = records.find(record => record.kind === "solution");
+    lines.push(`Problem, ${problem.channel}, ${problem.date}: ${sentence(problem.statement)} [${problem.citation}]`);
+    if (cause) lines.push(`${sentence(cause.text)} [${cause.citation}]`);
+    lines.push(solution ? `Fix, ${solution.channel}, ${solution.date}: ${sentence(solution.statement)} [${solution.citation}]` : "I found no recorded fix.");
+    return lines.join(short ? " " : "\n");
+  }
+  const current = records.find(record => record.status !== "superseded") ?? records[0];
+  const replaced = records.find(record => record.status === "superseded" && record !== current);
+  if (!current) return notFound;
+  const told = (record: FoundRecord) => `${sentence(record.statement)} [${record.citation}] ${recordedBy(record)}`;
+  if (replaced && asksForEarlier(plan.question)) return [...lines, `Before the change: ${told(replaced)}`, `Now: ${told(current)}`].join(short ? " " : "\n");
+  if (!short) lines.push(...corrections(context, plan, current, replaced));
+  lines.push(told(current));
+  if (replaced) lines.push(`It replaced an earlier one: ${told(replaced)}`);
+  return lines.join(short ? " " : "\n");
+}
+
+/** Records name either the person they are about or whoever wrote them. */
+const recordedBy = (record: FoundRecord) =>
+  record.owner && !record.statement.includes(record.owner) ? `Recorded by ${record.owner} in ${record.channel} on ${record.date}.` : `Recorded in ${record.channel} on ${record.date}.`;
+
+/** What the question takes for granted and the records do not say. */
+function corrections({ db }: AgentContext, { question }: Plan, current: FoundRecord, replaced: FoundRecord | undefined): string[] {
+  const names = (record: FoundRecord | undefined, person: string) => record !== undefined && (record.owner === person || record.statement.includes(person));
+  const wrongPeople = peopleIn(question, store.people(db)).filter(person => !names(current, person));
+  const wrongYears = yearsIn(question).filter(year => !current.date.startsWith(year));
+  return [
+    ...wrongPeople.map(person => names(replaced, person) ? `${person} is no longer the one.` : `I found nothing that connects ${person} with it.`),
+    ...(wrongYears.length ? [`This was not in ${wrongYears.join(" or ")}, but on ${current.date}.`] : []),
+  ];
+}
 
 async function describeRecord(context: AgentContext, records: FoundRecord[], record: FoundRecord): Promise<string> {
   if (record.kind === "problem" || record.kind === "solution") return describeProblem(context, record);

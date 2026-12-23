@@ -1,5 +1,5 @@
 import type {
-  AgentAnswer, AgentRequest, Channel, Facet, Id, IndexStatus, MemoryRecord, Message, Person, ReefCall, SearchRequest,
+  AgentAnswer, AgentRequest, Channel, Facet, Id, IndexStatus, MemoryRecord, Message, Person, ReefCall, SearchHelp, SearchRequest,
   SearchResponse, SharedDocument, Thread,
 } from "./contract";
 
@@ -51,6 +51,10 @@ export async function getDocument(id: Id, viewerId: Id, signal?: AbortSignal): P
 
 export async function search(body: SearchRequest & { viewerId: Id }, signal?: AbortSignal): Promise<SearchResponse> {
   return usesFixtures ? (await fixtures()).search(body) : request("/api/search", {}, post(body, signal));
+}
+
+export async function searchHelp(body: SearchRequest & { viewerId: Id; rewrite?: boolean }, signal?: AbortSignal): Promise<SearchHelp> {
+  return usesFixtures ? (await fixtures()).searchHelp() : request("/api/search/help", {}, post(body, signal));
 }
 
 export async function getMemory({ viewerId, ...query }: MemoryQuery, signal?: AbortSignal): Promise<MemoryResponse> {

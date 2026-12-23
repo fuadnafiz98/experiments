@@ -9,6 +9,7 @@ import { ChannelMark, channelLabel } from "../channel-name";
 import { channelHref, formatDate, formatMs, sourceHref } from "../format";
 import { PersonAvatar } from "../person-avatar";
 import { Highlighted } from "../rich-text";
+import { useAskAgent } from "./ask-agent";
 import { useDebounced, useResource } from "../use-resource";
 import { useWorkspace } from "../workspace-provider";
 
@@ -23,6 +24,7 @@ export function SearchPalette({ open, onOpenChange }: { open: boolean; onOpenCha
 function Palette({ close }: { close: () => void }) {
   const router = useRouter();
   const { session, person, channel } = useWorkspace();
+  const ask = useAskAgent();
   const [text, setText] = useState("");
   const query = useDebounced(text.trim(), 150);
   const viewerId = session?.viewer.id;
@@ -45,6 +47,9 @@ function Palette({ close }: { close: () => void }) {
           <CommandGroup>
             <CommandItem value="all" onSelect={() => open(`/search?q=${encodeURIComponent(typed)}`)}>
               <ArrowRightIcon /><span className="min-w-0 truncate">See all results for “{typed}”</span>
+            </CommandItem>
+            <CommandItem value="ask" onSelect={() => { close(); ask(typed); }}>
+              <ArrowRightIcon /><span className="min-w-0 truncate">Ask the agent “{typed}”</span>
             </CommandItem>
           </CommandGroup>
         )}
@@ -73,7 +78,7 @@ function Palette({ close }: { close: () => void }) {
           </CommandGroup>
         )}
         <p role="status" className="px-3 py-2 text-xs text-muted-foreground empty:hidden">
-          {error ? `Search failed. ${error}` : query && loading ? "Searching…" : query && data && !data.hits.length ? "No messages match." : null}
+          {error ? `Search failed. ${error}` : query && loading ? "Searching…" : query && data && !data.hits.length ? "No messages match." : query && data?.fit === "weak" ? "Nothing close found. These messages are only the nearest." : null}
         </p>
       </CommandList>
     </Command>

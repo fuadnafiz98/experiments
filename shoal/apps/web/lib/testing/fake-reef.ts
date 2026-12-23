@@ -43,5 +43,7 @@ export async function startFakeReef({ rows }: Options) {
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   process.env.REEF_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   process.env.REEF_API_KEY = "test-key";
+  // Whoever runs the tests may have a neural model configured for the real one.
+  delete process.env.REEF_EMBED_MODEL;
   return { queries, writes, stop: () => { server.closeAllConnections(); server.close(); } };
 }

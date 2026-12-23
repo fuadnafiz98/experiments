@@ -10,7 +10,7 @@ import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@workspace/ui/com
 import { Tabs, TabsList, TabsTrigger } from "@workspace/ui/components/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@workspace/ui/components/toggle-group";
 import { search } from "../../lib/api";
-import type { SearchHit } from "../../lib/contract";
+import type { SearchHit, SearchResponse } from "../../lib/contract";
 import { formatMs, plural } from "../format";
 import { PageHeader } from "../page-header";
 import { ReefCallList } from "../reef-calls";
@@ -18,7 +18,9 @@ import { EmptyState, ErrorState, LoadingRows } from "../states";
 import { errorText, useDebounced, useResource } from "../use-resource";
 import { useWorkspace } from "../workspace-provider";
 import { FilterRail } from "./filter-rail";
+import { AskAgentButton } from "./ask-agent";
 import { ResultItem } from "./result-item";
+import { SearchHelp, useSearchHelp } from "./search-help";
 import { activeFilterCount, modes, noFilters, scopes, sorts, useFilters, type Filters } from "./use-filters";
 
 const PAGE = 20;
@@ -36,10 +38,13 @@ export function SearchView() {
   // While the next answer loads, the last one stays in place so nothing jumps.
   const response = data ?? (loading ? previous : undefined);
   const chosen = activeFilterCount(filters);
+  // Words that match well need no help, unless filters may hide what is meant.
+  const unsure = data !== undefined && filters.query !== "" && data.fit !== null && (data.fit !== "words" || chosen > 0);
+  const help = useSearchHelp(viewerId && unsure ? { ...request, viewerId, facets: false } : null);
   const resultsKey = JSON.stringify({ viewerId, ...request });
 
   const filterRail = <FilterRail facets={response?.facets} filters={filters} update={update} />;
-  const reefCalls = response ? <ReefCallList calls={response.reef} /> : <LoadingRows rows={3} label="Loading requests" />;
+  const reefCalls = response ? <ReefCallList calls={[...response.reef, ...(unsure ? help.help?.reef ?? [] : [])]} /> : <LoadingRows rows={3} label="Loading requests" />;
 
   return (
     <>
@@ -64,11 +69,15 @@ export function SearchView() {
                 </NativeSelect>
               </div>
             </div>
-            <p role="status" className="h-4 truncate text-xs text-muted-foreground tabular-nums">
-              {loading ? "Searching…" : response ? `${response.total === null ? `Best ${response.hits.length} results` : plural(response.total, "result")}${response.correctedQuery ? ` for “${response.correctedQuery}”` : ""} in ${formatMs(response.tookMs)}` : ""}
-            </p>
+            <div className="flex min-h-8 items-center justify-between gap-2">
+              <p role="status" className="min-w-0 truncate text-xs text-muted-foreground tabular-nums">
+                {loading ? "Searching…" : response ? describeResults(response) : ""}
+              </p>
+              {filters.query && <AskAgentButton question={filters.query} />}
+            </div>
           </div>
           <div tabIndex={0} role="region" aria-label="Result list" className="flex min-h-0 flex-1 flex-col overflow-y-auto outline-none">
+            {unsure && <SearchHelp {...help} onSearch={(query) => update({ query, ...noFilters })} />}
             {sessionError ? <ErrorState title="Shoal did not load" message={sessionError} onRetry={reloadSession} />
                 : error ? <ErrorState title="Search failed" message={error} onRetry={reload} />
                   : !response ? <div className="p-4"><LoadingRows rows={6} label="Loading results" avatar /></div>
@@ -87,6 +96,12 @@ export function SearchView() {
       </div>
     </>
   );
+}
+
+function describeResults({ hits, total, fit, correctedQuery, tookMs }: SearchResponse): string {
+  const count = total === null ? `Best ${hits.length} results` : plural(total, "result");
+  if (fit === "weak" && hits.length) return `Nothing close found. The nearest ${hits.length} in ${formatMs(tookMs)}`;
+  return `${count}${correctedQuery ? ` for “${correctedQuery}”` : ""} in ${formatMs(tookMs)}`;
 }
 
 function QueryInput({ query, onChange }: { query: string; onChange: (query: string) => void }) {

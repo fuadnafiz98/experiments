@@ -2,7 +2,7 @@
 import type { Timing } from "./driver";
 import { type Chapter, chapters } from "./scenarios";
 
-export interface Outcome { id: string; chapter: Chapter; title: string; ask: string; viewer: string; outcome: string; expectsNothing: boolean; correct: boolean; problems: string[]; timings: Timing[] }
+export interface Outcome { id: string; chapter: string; title: string; ask: string; viewer: string; outcome: string; expectsNothing: boolean; correct: boolean; problems: string[]; timings: Timing[] }
 export interface Run { startedAt: string; mode: "demo" | "live"; embedModel: string; messages: number; outcomes: Outcome[] }
 
 /** The file name of a run, so that runs in another mode or scale stay next to it. */
@@ -16,15 +16,16 @@ export function percentile(values: number[], share: number): number {
   return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * share) - 1)] ?? 0;
 }
 
-const table = (head: string[], rows: string[][]) => [head, head.map(() => "---"), ...rows].map(row => `| ${row.join(" | ")} |`).join("\n");
-const cell = (text: string) => text.replaceAll("|", "\\|").replaceAll("\n", " ");
-const isAnswer = (timing: Timing) => timing.action.startsWith("Ask:");
+export const table = (head: string[], rows: string[][]) => [head, head.map(() => "---"), ...rows].map(row => `| ${row.join(" | ")} |`).join("\n");
+export const cell = (text: string) => text.replaceAll("|", "\\|").replaceAll("\n", " ");
+const isAnswer = (timing: Timing) => timing.agent !== undefined;
 const both = (values: number[]) => `${ms(percentile(values, 0.5))} / ${ms(percentile(values, 0.95))}`;
 const timingsOf = (outcomes: Outcome[]) => outcomes.flatMap(item => item.timings);
 
 const kinds: [string, (timing: Timing) => boolean][] = [
   ["Agent answers", isAnswer],
-  ["Searches, filters and lists", timing => !isAnswer(timing) && timing.reef.length > 0 && !timing.action.startsWith("Post")],
+  ["Searches, filters and lists", timing => !isAnswer(timing) && !timing.help && timing.reef.length > 0 && !timing.action.startsWith("Post")],
+  ["Help for unsure searches", timing => timing.help !== undefined],
   ["Posting a message", timing => timing.action.startsWith("Post")],
 ];
 
@@ -44,7 +45,7 @@ export function scores(outcomes: Outcome[]): string[][] {
     const waits = timingsOf(items).map(timing => timing.doneMs);
     return [name, `${items.filter(item => item.correct).length} of ${items.length}`, ms(percentile(waits, 0.5)), ms(percentile(waits, 0.95))];
   };
-  const used = chapters.filter(chapter => outcomes.some(item => item.chapter === chapter));
+  const used = [...new Set(outcomes.map(item => item.chapter))];
   return [["Chapter", "Correct", "Wait p50", "Wait p95"], ...used.map(chapter => row(chapter, outcomes.filter(item => item.chapter === chapter))), row("All", outcomes)];
 }
 

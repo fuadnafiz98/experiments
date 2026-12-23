@@ -8,7 +8,7 @@ const dateSchema = z.string().max(40).refine(value => /^\d{4}-\d{2}/.test(value)
 const searchText = z.string().max(1_000, "A search can have at most 1,000 characters. Shorten the text and try again.");
 const idList = z.array(idSchema).max(200);
 
-export const searchSchema: z.ZodType<SearchRequest & { viewerId: string }> = z.object({
+const searchFields = {
   viewerId: idSchema,
   query: searchText,
   scope: z.enum(["messages", "threads", "memory", "documents"]),
@@ -22,7 +22,10 @@ export const searchSchema: z.ZodType<SearchRequest & { viewerId: string }> = z.o
   limit: z.number().int().min(1).max(100).optional(),
   offset: z.number().int().min(0).max(800).optional(),
   facets: z.boolean().optional(),
-});
+};
+export const searchSchema: z.ZodType<SearchRequest & { viewerId: string }> = z.object(searchFields);
+/** `rewrite` lets a chat model put the query into other words. */
+export const searchHelpSchema: z.ZodType<SearchRequest & { viewerId: string; rewrite?: boolean }> = z.object({ ...searchFields, query: searchText.trim().min(1), rewrite: z.boolean().optional() });
 
 export const postMessageSchema = z.object({ authorId: idSchema, text: z.string().trim().min(1).max(8_000), threadId: idSchema.optional() });
 

@@ -1,5 +1,5 @@
 /** Demo mode's reading of a question: rules that pick an intent and filters. */
-import type { MemoryRecord } from "../contract";
+import type { AgentRequest, MemoryRecord } from "../contract";
 import { type MemoryKind, memoryKinds } from "../extract";
 import { queryWords, stem } from "../highlight";
 import type { CountGroup } from "../search";
@@ -8,6 +8,8 @@ export type Intent = "count" | "list" | "experts" | "timeline" | "recent" | "pro
 
 export interface Plan {
   intent: Intent;
+  /** The question as it was asked. */
+  question: string;
   /** The question without filter phrases, used as the search text. */
   query: string;
   channel?: string;
@@ -43,6 +45,25 @@ export function splitQuestions(text: string): string[] {
 /** Whether a question speaks about something named before it. */
 export const refersBack = (question: string): boolean => /\b(it|its|that|they|them|this|those|these)\b/i.test(question);
 
+/** A follow-up together with the last question that names its own subject. "No, the earlier one" means nothing without it. */
+export function wholeQuestion({ question, history = [] }: Pick<AgentRequest, "question" | "history">): string {
+  if (!history.length || (!refersBack(question) && queryWords(question).length > 3)) return question;
+  const subject = history.findLast(turn => turn.role === "user" && !refersBack(turn.text)) ?? history.findLast(turn => turn.role === "user");
+  return subject ? `${subject.text} ${question}` : question;
+}
+
+/** "The earlier one", "before the change": asks for what was replaced. */
+export const asksForEarlier = (question: string): boolean => /\b(earlier|previous(ly)?|former(ly)?|before (that|we|it|the)|used to|old(er)? (one|version|rule|way))\b/i.test(question);
+
+export const yearsIn = (question: string): string[] => [...new Set(question.match(/\b20\d{2}\b/g) ?? [])];
+
+/** People named in a text by their full or first name. First names that several people share stand for nobody. */
+export function peopleIn(text: string, people: { name: string }[]): string[] {
+  const words = new Set(text.toLowerCase().match(/[\p{L}]+/gu) ?? []);
+  const first = ({ name }: { name: string }) => name.split(" ")[0].toLowerCase();
+  return people.filter(person => text.toLowerCase().includes(person.name.toLowerCase()) || (words.has(first(person)) && people.filter(other => first(other) === first(person)).length === 1)).map(person => person.name);
+}
+
 const countGroups: [CountGroup, RegExp][] = [
   ["month", /\b(per|by|each|which) month\b|\bbusiest month\b/i],
   ["year", /\b(per|by|each|which) year\b/i],
@@ -52,7 +73,7 @@ const countGroups: [CountGroup, RegExp][] = [
 
 export function planQuestion(question: string, people: { name: string }[], channels: string[]): Plan {
   let text = question.trim().replace(/^in ([^:]{1,60}):\s*/i, (_, channel: string) => `#${channel.replace(/^#/, "")} `);
-  const plan: Plan = { intent: patterns.find(([, pattern]) => pattern.test(text))?.[0] ?? "lookup", query: "", groupBy: "channel" };
+  const plan: Plan = { intent: patterns.find(([, pattern]) => pattern.test(text))?.[0] ?? "lookup", question, query: "", groupBy: "channel" };
   const take = (pattern: RegExp, use: (match: RegExpMatchArray) => void) => {
     const match = text.match(pattern);
     if (!match) return;

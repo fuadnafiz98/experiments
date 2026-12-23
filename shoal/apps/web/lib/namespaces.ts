@@ -64,20 +64,23 @@ export const memoryRow = (r: MemoryRecord): Row => ({
   month: month(r.ts), topic: r.topic, source_message_id: r.sourceMessageId,
 });
 
-const chunkLength = 1_400;
+/**
+ * Of twelve documents described in other words, passages of 600 characters put eleven among the first five, passages of 1,400
+ * characters nine. A long passage says many things, and its vector says none of them clearly.
+ */
+const chunkLength = 600;
 
-/** Splits a document on paragraphs into chunks of about 1,400 characters. */
+/** Splits a document on paragraphs into chunks of about 600 characters. A heading stays with the paragraph below it. */
 export function documentChunks(body: string): string[] {
   const chunks: string[] = [];
-  let current = "";
+  let current: string[] = [];
   for (const paragraph of body.split(/\n{2,}/)) {
-    if (current && current.length + paragraph.length > chunkLength) {
-      chunks.push(current);
-      current = "";
-    }
-    current = current ? `${current}\n\n${paragraph}` : paragraph;
+    const full = current.join("\n\n").length + paragraph.length > chunkLength;
+    const text = current.findLastIndex(part => !part.startsWith("#")) + 1;
+    if (full && text) chunks.push(current.splice(0, text).join("\n\n"));
+    current.push(paragraph);
   }
-  if (current) chunks.push(current);
+  if (current.length) chunks.push(current.join("\n\n"));
   return chunks;
 }
 

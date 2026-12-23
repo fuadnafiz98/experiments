@@ -1,5 +1,5 @@
 /** Works Shoal's interface the way a person does and times what that person waits for. */
-import type { AgentAnswer, IndexStatus, ReefCall, SearchResponse, SearchScope } from "../apps/web/lib/contract";
+import type { AgentAnswer, IndexStatus, ReefCall, SearchHelp, SearchResponse, SearchScope } from "../apps/web/lib/contract";
 import type { Overlay } from "./overlay";
 
 /** Playwright is installed globally and has no types here. */
@@ -10,8 +10,10 @@ type Locator = any;
 /** One wait: from the last key or click until the first and the last piece of the answer were on screen. */
 export interface Timing {
   action: string; firstMs: number; doneMs: number; reefMs: number; reef: ReefCall[];
+  /** Only for help on the search page: which model wrote which searches. */
+  help?: { model: string | null; modelMs: number; searches: string[] };
   /** Only for answers of the agent. The model is null when the scripted agent answered. */
-  agent?: { model: string | null; modelMs: number; modelCalls: number; failedCalls: number };
+  agent?: { model: string | null; modelMs: number; modelCalls: number; failedCalls: number; inputTokens?: number; outputTokens?: number; /** It says itself that it is not sure. */ unsure?: boolean };
 }
 
 export interface Hit { id: string; href: string; text: string }
@@ -21,6 +23,8 @@ export interface Answer { text: string; answer: AgentAnswer; onScreen: string }
 export interface SearchOptions {
   scope?: SearchScope; mode?: "Hybrid" | "Text" | "Semantic"; sort?: "Most relevant" | "Newest first" | "Oldest first";
   channels?: string[]; authors?: string[]; kinds?: string[]; year?: string; from?: string; to?: string;
+  /** Sets the filters before typing, like somebody who is sure about them. */
+  filtersFirst?: boolean;
 }
 
 const scopeTabs: Record<SearchScope, string> = { messages: "Messages", threads: "Threads", memory: "Memory", documents: "Documents" };
@@ -89,13 +93,21 @@ export class Shoal {
 
   private async type(locator: Locator, text: string): Promise<void> {
     // Long texts are pasted, as a person would.
-    if (this.overlay && text.length < 160) {
+    if (this.overlay && text.length < 200) {
       await locator.fill("");
-      await locator.pressSequentially(text, { delay: 28 });
-    } else await locator.fill(text);
+      for (let end = 1; end <= text.length; end++) {
+        await locator.pressSequentially(text[end - 1]);
+        await this.overlay.typed(text.slice(0, end));
+        await this.page.waitForTimeout(24);
+      }
+    } else {
+      await locator.fill(text);
+      await this.overlay?.typed(text);
+    }
   }
 
   async viewAs(name: string): Promise<void> {
+    if (await this.by("dialog").count()) await this.closeQuickSearch();
     if (await this.by("button", { name: `Viewing as ${name}` }).count()) return;
     await this.click(this.by("button", { name: /Viewing as/ }));
     await this.click(this.by("menuitemradio", { name: new RegExp(name) }));
@@ -130,7 +142,7 @@ export class Shoal {
     this.overlay?.run();
     const wait = (condition: string) => this.frame.waitForFunction(`(() => {
       const { actedAt, drawnAt, requests } = window.shoalDemo;
-      const mine = requests.filter(request => request.path.includes(${JSON.stringify(path)}) && request.startedAt >= actedAt && request.body.includes(${JSON.stringify(sent)}));
+      const mine = requests.filter(request => request.path.split('?')[0].endsWith(${JSON.stringify(path)}) && request.startedAt >= actedAt && request.body.includes(${JSON.stringify(sent)}));
       const answered = mine.length > 0 && mine.every(request => request.endedAt !== null);
       const settledAt = Math.max(drawnAt, ...mine.map(request => request.endedAt ?? Infinity));
       const settled = performance.now() - settledAt > 120;
@@ -178,13 +190,16 @@ export class Shoal {
     return { hits: await this.hits(), status, total: total ? Number(total.replace(/\D/g, "")) : null, failed, response };
   }
 
-  hits(): Promise<Hit[]> {
-    return this.by("region", { name: "Result list" }).getByRole("link").evaluateAll((links: HTMLAnchorElement[]) => links.map(link => {
+  /** The results themselves, without what the page adds as help. */
+  hits = (): Promise<Hit[]> => this.linksIn(this.by("region", { name: "Result list" }), 'section[aria-label="Search help"] a');
+
+  private linksIn(region: Locator, except = ""): Promise<Hit[]> {
+    return region.getByRole("link").evaluateAll((links: HTMLAnchorElement[], except: string) => links.filter(link => !except || !link.matches(except)).map(link => {
       const url = new URL(link.href);
       const [, , place] = url.pathname.split("/");
       const id = url.searchParams.get("m") ?? url.searchParams.get("document") ?? url.searchParams.get("record") ?? place ?? "";
       return { id, href: url.pathname + url.search, text: link.innerText };
-    }));
+    }), except);
   }
 
   /** Opens an empty search, sets the options one by one as a person would, and types the query last. */
@@ -195,17 +210,58 @@ export class Shoal {
     const { scope = "messages", mode, sort } = options;
     if (scope !== "messages") results = await this.searched(`Switch to ${scopeTabs[scope]}`, () => this.click(this.by("tab", { name: scopeTabs[scope] })));
     if (mode && mode !== "Hybrid") results = await this.searched(`Match by ${mode.toLowerCase()}`, () => this.click(this.by("button", { name: mode, exact: true })));
-    if (query) results = await this.searched(`Search for "${query.length > 70 ? `${query.slice(0, 69)}…` : query}"`, () => this.type(this.by("searchbox"), typed), JSON.stringify(typed).slice(1, -1));
-    // Choices follow the query, because the list of channels and people shows what the query found.
-    if (options.year) results = await this.choose("Year", options.year);
-    for (const name of options.channels ?? []) results = await this.choose("Channel", name);
-    for (const name of options.authors ?? []) results = await this.choose("Author", name);
-    for (const name of options.kinds ?? []) results = await this.choose(scope === "threads" ? "Status" : "Kind", name);
+    const filter = async () => {
+      if (options.year) results = await this.choose("Year", options.year);
+      for (const name of options.channels ?? []) results = await this.choose("Channel", name);
+      for (const name of options.authors ?? []) results = await this.choose("Author", name);
+      for (const name of options.kinds ?? []) results = await this.choose(scope === "threads" ? "Status" : "Kind", name);
+    };
+    if (options.filtersFirst) await filter();
+    if (query) results = await this.retype(typed);
+    // Choices usually follow the query, because the list of channels and people shows what the query found.
+    if (!options.filtersFirst) await filter();
     const day = (name: string) => this.by("complementary", { name: "Filters" }).locator("label").filter({ hasText: new RegExp(`^${name}$`) }).locator("input");
     if (options.from) results = await this.searched(`From ${options.from}`, () => day("From").fill(options.from));
     if (options.to) results = await this.searched(`To ${options.to}`, () => day("To").fill(options.to));
     if (sort && sort !== "Most relevant") results = await this.searched(sort, () => this.by("combobox", { name: "Sort results" }).selectOption({ label: sort }));
     return results;
+  }
+
+  /** Replaces the text in the search box and leaves everything else as it is. */
+  retype(text: string): Promise<Results> {
+    return this.searched(`Search for "${text.length > 70 ? `${text.slice(0, 69)}…` : text}"`, () => this.type(this.by("searchbox"), text), JSON.stringify(text).slice(1, -1));
+  }
+
+  /** What the page adds to the results by itself, once it has arrived. Empty when the page adds nothing. */
+  async help(): Promise<{ hits: Hit[]; text: string }> {
+    const region = this.by("region", { name: "Search help" });
+    if (!await region.count()) return { hits: [], text: "" };
+    // The wait began with the last search. Help is on screen after its first part, and complete when nothing is loading.
+    const started = performance.now();
+    const before = this.timings.at(-1)?.doneMs ?? 0;
+    const state = (condition: string) => this.frame.waitForFunction(`(() => { const help = document.querySelector('section[aria-label="Search help"]'); return !help || ${condition}; })()`, null, { polling: "raf", timeout: 60_000 }).then(() => performance.now() - started);
+    const [firstMs, doneMs] = await Promise.all([state("!help.querySelector('[data-slot=skeleton]')"), state("help.getAttribute('aria-busy') === 'false'")]);
+    const parts = await Promise.all(this.answers.filter(answer => answer.path === "/api/search/help").map(answer => answer.body));
+    const last = parts.map(part => { try { return JSON.parse(part) as SearchHelp; } catch { return null; } }).findLast(part => part?.reef);
+    this.timings.push({ action: "Search help", firstMs: before + firstMs, doneMs: before + doneMs, reefMs: reefTime(last?.reef ?? []), reef: last?.reef ?? [], help: { model: last?.model ?? null, modelMs: last?.modelMs ?? 0, searches: last?.searches.map(({ query }) => query) ?? [] } });
+    this.overlay?.stop(this.timings.at(-1)!);
+    if (!await region.count()) return { hits: [], text: "" };
+    return { hits: await this.linksIn(region), text: await region.innerText() };
+  }
+
+  /** Follows the page's offer to ask the agent the same thing. Null when there is no such offer. */
+  async handOver(): Promise<Answer | null> {
+    const offer = this.by("button", { name: "Ask the agent" });
+    if (!await offer.count()) return null;
+    return this.answered("Hand the search to the agent", () => this.click(offer), 0, 0);
+  }
+
+  /** What the page says about its results, without the results themselves. */
+  async resultsText(): Promise<string> {
+    const dialog = this.by("dialog");
+    if (await dialog.count()) return dialog.locator("p[role=status]").textContent();
+    const empty = this.locator('[aria-label="Result list"] [data-slot=empty]');
+    return [await this.by("region", { name: "Results" }).getByRole("status").first().innerText(), ...await empty.allInnerTexts(), (await this.help()).text].join("\n");
   }
 
   /** The search page without a query or filters. Loading it is not timed as part of the scenario. */
@@ -244,7 +300,7 @@ export class Shoal {
     for (let page = 0; page < times; page++) {
       const before = (await this.hits()).length;
       const timing = await this.timed(`Show more results, page ${page + 2}`, "/api/search", () => this.click(this.by("button", { name: "Show more results" })),
-        { shown: `document.querySelectorAll('[aria-label="Result list"] a').length > ${before} || document.querySelector('[aria-label="Result list"] [role=alert]') !== null` });
+        { shown: `document.querySelectorAll('[aria-label="Result list"] a:not([aria-label="Search help"] a)').length > ${before} || document.querySelector('[aria-label="Result list"] [role=alert]') !== null` });
       this.finish(timing, (JSON.parse(await this.lastAnswer("/api/search")) as SearchResponse).reef);
     }
     return this.hits();
@@ -305,6 +361,13 @@ export class Shoal {
     return { items: await this.by("dialog").getByRole("option").allInnerTexts(), response };
   }
 
+  closeQuickSearch = (): Promise<void> => this.page.keyboard.press("Escape").then(() => this.by("dialog").waitFor({ state: "detached" }));
+
+  /** Goes from the quick search to the search page with the same text. */
+  async openAllResults(): Promise<Results> {
+    return this.searched("See all results", () => this.click(this.by("dialog").getByRole("option", { name: /^See all results/ })));
+  }
+
   // --- Memory ---
 
   /** Changes something on the memory page and returns the rows that are then listed. */
@@ -346,11 +409,16 @@ export class Shoal {
   async askHere(question: string): Promise<Answer> {
     const answered = await this.text(/^Answered in/).count();
     const turns = await this.locator('[aria-label="Conversation with the agent"] [data-slot=message]').count();
-    const turn = `[...document.querySelectorAll('[aria-label="Conversation with the agent"] [data-slot=message]')].slice(${turns + 1})`;
-    const timing = await this.timed(`Ask: ${question}`, "/api/agent/stream", async () => {
+    return this.answered(`Ask: ${question}`, async () => {
       await this.type(this.by("textbox", { name: "Ask the agent" }), question);
       await this.page.keyboard.press("Enter");
-    }, {
+    }, answered, turns);
+  }
+
+  /** Waits for the next answer of the agent when `answered` answers and `turns` messages are on screen already. */
+  private async answered(action: string, act: () => Promise<void>, answered: number, turns: number): Promise<Answer> {
+    const turn = `[...document.querySelectorAll('[aria-label="Conversation with the agent"] [data-slot=message]')].slice(${turns + 1})`;
+    const timing = await this.timed(action, "/api/agent/stream", act, {
       shown: `[...document.querySelectorAll('p')].filter(p => p.textContent.startsWith('Answered in')).length > ${answered} || document.querySelector('[role=alert]') !== null`,
       begun: `${turn}.some(element => element.textContent.trim().length > 0)`, timeout: 180_000,
     });
@@ -361,6 +429,8 @@ export class Shoal {
     timing.agent = {
       model: answer.mode === "live" ? answer.model : null, modelMs: answer.timing.modelMs,
       modelCalls: answer.modelCalls.length, failedCalls: answer.modelCalls.filter(call => call.error).length,
+      inputTokens: answer.modelCalls.reduce((sum, call) => sum + (call.inputTokens ?? 0), 0), outputTokens: answer.modelCalls.reduce((sum, call) => sum + (call.outputTokens ?? 0), 0),
+      unsure: /^I found nothing close enough to be sure/.test(answer.answer),
     };
     this.finish(timing, answer.steps.flatMap(step => step.reef));
     const onScreen: string = await this.by("region", { name: "Conversation with the agent" }).or(this.locator('[aria-label="Conversation with the agent"]')).first().innerText();

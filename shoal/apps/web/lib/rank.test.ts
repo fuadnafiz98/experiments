@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { closestWords, snippet } from "./highlight";
+import { closestWords, snippet, wordShare } from "./highlight";
 import { fuse, mergeByScore } from "./rank";
 
 const list = (...ids: string[]) => ids.map((id, index) => ({ id, score: 10 - index }));
@@ -14,6 +14,16 @@ test("fusion adds reciprocal ranks and prefers items found by both lists", () =>
 
 test("a weight lowers the influence of a list", () => {
   assert.deepEqual(fuse([list("a", "b"), list("b", "a")], [1, 0.3]).map(item => item.id), ["a", "b"]);
+});
+
+test("a weight can differ for each item", () => {
+  assert.deepEqual(fuse([list("a", "b"), list("c")], [id => (id === "a" ? 0.1 : 1), 1]).map(item => item.id), ["c", "b", "a"]);
+});
+
+test("a text covers a query as far as it contains its words in any form", () => {
+  assert.equal(wordShare("older phones ringing", "Only on older phone models"), 2 / 3);
+  assert.equal(wordShare("the relay mast", "Relay masts at the weir"), 1);
+  assert.equal(wordShare("what is it", "what is it"), 0);
 });
 
 test("fusion of one list keeps its order, ties break by id", () => {

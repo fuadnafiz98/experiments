@@ -73,6 +73,12 @@ async function searchFor(text) {
   await visible(searchStatus.filter({ hasText: /results? in/ }));
 }
 
+/** Only text matches have a total: a neural model always returns its nearest rows, related or not. */
+async function matchByText() {
+  await page.getByRole("button", { name: "Text", exact: true }).click();
+  await page.waitForURL((url) => url.searchParams.get("mode") === "text");
+}
+
 async function viewAs(person) {
   await page.getByRole("button", { name: /Viewing as/ }).click();
   await page.getByRole("menuitemradio", { name: new RegExp(person.name) }).click();
@@ -116,6 +122,8 @@ const steps = {
     await visible(page.getByText(/Posted and indexed in shoal-messages-\d{4}/));
     await visible(page.getByRole("article").getByText(publicWord));
     await searchFor(publicWord);
+    assert.ok((await results.getByRole("link").first().innerText()).includes(publicWord), "the posted message should come first");
+    await matchByText();
     await visible(searchStatus.filter({ hasText: /^1 result / }));
     await results.getByRole("link").click();
     await visible(page.locator("article[aria-current=true]").getByText(publicWord));
@@ -133,6 +141,8 @@ const steps = {
   },
   async "filters and counts narrow the results"() {
     await searchFor("gateway firmware");
+    await matchByText();
+    await visible(searchStatus.filter({ hasText: /^\d+ results? in/ }));
     const filters = page.getByRole("complementary", { name: "Filters" });
     const option = filters.getByRole("group", { name: "Channel" }).locator("label").first();
     const [channel, count] = (await option.innerText()).split("\n").map((part) => part.trim());
@@ -210,6 +220,10 @@ const steps = {
     await visible(results.getByText(privateWord));
     await viewAs(outsider);
     // The result list is open while the person changes, so nothing of the member's results may stay behind.
+    await gone(results.getByText(privateWord));
+    await visible(searchStatus.filter({ hasText: /results? in|nothing/i }));
+    assert.equal(await results.getByText(privateWord).count(), 0);
+    await matchByText();
     await visible(page.getByText("Nothing found"));
     assert.equal(await results.getByText(privateWord).count(), 0);
     for (const scope of ["messages", "threads", "memory", "documents"]) {

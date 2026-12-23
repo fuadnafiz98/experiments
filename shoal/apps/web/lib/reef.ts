@@ -16,7 +16,7 @@ export function reef(): Turbopuffer {
 
 export const recentCalls = (): ReefCall[] => [...recent];
 
-interface Outcome { performance?: { server_total_ms?: number; exhaustive_search_count?: number } }
+interface Outcome { performance?: { server_total_ms?: number; exhaustive_search_count?: number; embedding_ms?: number } }
 
 /** Runs one SDK call and appends its description and timing to `calls`. */
 export async function measured<T>(
@@ -34,6 +34,7 @@ export async function measured<T>(
     clientMs: Math.round((performance.now() - started) * 10) / 10,
     serverMs: timing?.server_total_ms ?? null,
     exhaustiveSearchCount: timing?.exhaustive_search_count ?? null,
+    ...(timing?.embedding_ms === undefined ? {} : { embeddingMs: timing.embedding_ms }),
   };
   calls.push(entry);
   recent.unshift(entry);

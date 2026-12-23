@@ -21,6 +21,7 @@ export function ReefCallList({ calls }: { calls: ReefCall[] }) {
             <Measure label="Client" value={formatMs(call.clientMs)} />
             <Measure label="Examined" value={call.exhaustiveSearchCount === null ? "—" : formatNumber(call.exhaustiveSearchCount)} />
             <Measure label="Server" value={formatMs(call.serverMs)} />
+            {call.embeddingMs !== undefined && <Measure label="Embed" value={formatMs(call.embeddingMs)} />}
           </dl>
         </li>
       ))}

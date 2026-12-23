@@ -8,7 +8,7 @@ Self-host vector, full-text and hybrid search with a turbopuffer-compatible HTTP
 
 ## [Shoal](shoal/)
 
-A team chat with search, a record of past decisions and an agent that answers with sources, all served by Reef through the turbopuffer SDK. It comes with a generated company and runs without an API key, or with OpenRouter models. [Watch the walkthrough](shoal/demo/shoal-walkthrough.mp4), or read [what it exposed in Reef](shoal/REEF-FINDINGS.md).
+A team chat with search, a record of past decisions and an agent that answers with sources, all served by Reef through the turbopuffer SDK. It comes with a generated company and runs without an API key, or with OpenRouter models. [Watch the walkthrough](shoal/demo/shoal-walkthrough.mp4), [watch people search for what they only half remember](shoal/demo/shoal-realistic.mp4) with a chat model, see the [results](shoal/demo/RESULTS-realistic.md), or read [what it exposed in Reef](shoal/REEF-FINDINGS.md).
 
 ![Shoal search with filters, highlighted results and the requests sent to Reef](docs/screenshots/shoal-search.png)
 

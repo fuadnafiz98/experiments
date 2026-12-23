@@ -2,9 +2,11 @@
 
 What Shoal needs from Reef and does not get, ordered by how much it matters to this application. Nothing in Reef was changed.
 
-**How it was measured.** Requests went through the official TypeScript SDK to one Reef process on a machine with four cores that also ran other work, with `local/hash-v1` embeddings. *Small* is 20,000 messages: 6,750 in `shoal-messages-2025`, 3,211 threads, 577 document passages. *Full* is 200,000 messages: 67,764 in that namespace, 31,251 threads, 3,039 passages. Times are medians of up to five runs as the client sees them. `In 34` is the permission filter that every request of this app carries: `["channel_id", "In", [34 readable channels]]`. A search should answer within 200 ms.
+**How it was measured.** Requests went through the official TypeScript SDK to one Reef process on a machine with four cores that also ran other work, with `local/hash-v1` embeddings, except where finding 1, 6, 8, 12, 19, 25, 27 or 29 names a neural model. *Small* is 20,000 messages: 6,750 in `shoal-messages-2025`, 3,211 threads, 577 document passages. *Full* is 200,000 messages: 67,764 in that namespace, 31,251 threads, 3,039 passages. Shoal has since split documents into passages of 600 instead of 1,400 characters, 1,324 at small scale; findings 8, 12, 27 and 29 say where that counts. Times are medians of up to five runs as the client sees them. `In 34` is the permission filter that every request of this app carries: `["channel_id", "In", [34 readable channels]]`. A search should answer within 200 ms.
 
 **How to repeat it.** `npm run findings` for 1 to 4, 6, 8 to 10, 12 and 14. `node --import tsx scripts/<file>` for the rest: `reef-probes.ts` (90 reading requests), `reef-probes-load.ts` (people searching together), `reef-probes-writes.ts` (works on a copy of a namespace), `reef-probes-errors.ts` and `reef-probes-correctness.ts`. Every finding is measured unless it says *read in code*. Two parts of Shoal were built meanwhile, the agent and the scenario suite, and both sets of findings are merged here. Where Shoal now avoids a problem, the finding says how, because the detour costs requests and code that a fix in Reef would remove.
+
+**What is new.** Since Shoal got neural vectors and help for unsure searches, findings 27 and 29 were added, and 1, 2, 6, 8, 22 and 25 have measurements marked *new*. Playing 54 journeys with a paid chat model added the parts marked *new, with a chat model* in 8, 12, 19 and 29. The numbers are names, not ranks: 27 and 29 stand where they belong by impact.
 
 **What is right.** Results were correct wherever they could be checked. 223 comparisons found no difference: counts, monthly groups, newest 50 and BM25 match sets against SQL over the app database, and BM25, offset, `limit.per` and vector results against a second Reef with `REEF_INDEX=0`. At full scale, 108 comparisons against SQL found none either. A written message is found by the next search (write 14 to 17 ms, search 7 to 9 ms). Reef answers 0.5 s after a start with the full database, and the first searches take 0.1 to 0.7 s.
 
@@ -38,6 +40,8 @@ Four people get less than a thirtieth of what one person gets, from requests tha
 
 Shoal searches the years one after the other because of this (`SHOAL_FAN_OUT=1`).
 
+**New: waiting for an embedding provider does not make it worth it either.** Help for unsure searches runs four searches of three scopes, 12 in all with 20 requests to Reef. With `openai/text-embedding-3-small`, new texts and five rounds each, they take 3.3 to 3.7 s one after the other, 4.4 to 6.0 s with the four texts side by side, and 4.9 to 6.1 s all at once.
+
 ### 2. BM25 with a permission filter reads the whole namespace
 
 `{"rank_by": ["text", "BM25", "<a sentence>"], "limit": 20, "filters": In 34}`
@@ -66,6 +70,8 @@ Shoal searches the years one after the other because of this (`SHOAL_FAN_OUT=1`)
 The scan starts between 7 and 150 matching passages of 577, so a small namespace is hit as well: 1.5 s against 0.05 s for documents at small scale.
 
 **What Shoal does now.** It searches several words this way and applies the other conditions itself. 48 searches with filters returned the same rows, totals and order as one Reef query with those filters, at both scales. The slowest waits of the scenario suite fell from 39.1 s to 3.8 s. The price is three requests for each year where one should do, and searches that were fast before are slower: the median hybrid message search over three years went from 93 to 215 ms at small scale and from 260 to 895 ms at full scale.
+
+**New:** counted on the wire, 180 searches of one person in 30 channels (60 each with words, meaning and both), 15 requests for help and 5 questions to the agent sent 5,592 BM25 queries to Reef, against 248 for vectors, because each text search is split by channel.
 
 - Expected: below 100 ms, because the filter keeps most rows.
 - What is behind it (*read in code*, `_select_keys` in `reef/text_index.py`): a filter that matches too many rows for a key list falls back to at most 4,096 postings, and above that to a scan. Only a single `Eq` condition streams the postings.
@@ -125,6 +131,8 @@ This is "newest first", "how many", every number beside a filter, and phrase sea
 
 The search over three years needs three of them. Namespaces below 100,000 vectors are compared one by one (`REEF_ANN_EXACT_BELOW`). With limit 100, the small index reads all 6,750 rows because many distances are equal.
 
+**New with a neural model:** the distances differ and those ties are gone. On the same 6,750 rows, embedding time included (17 ms, remembered by the relay): limit 10, 100 and 300 take 65, 66 and 87 ms without a filter, and 97, 126 and 210 ms with `In 34`. The permission filter, which keeps most rows, makes the search slower instead of faster.
+
 - Direction: lower the threshold for the approximate index or keep the vectors in memory between queries, and break ties without reading the documents.
 
 ### 7. Large edits stop every other write, in all namespaces
@@ -151,6 +159,10 @@ Searches go on, up to 1.2 s slower. Deleting a channel or applying a retention r
 
 `["text", "Fuzzy", …]` as a filter: 160 to 180 ms per year at small scale, 1.4 to 1.8 s at full scale. `IGlob` takes 90 to 200 ms at small scale. Direction: compare the word with the distinct terms, of which there are far fewer than texts. Shoal looks for a misspelled word only when nothing else matched, and only in the newest year.
 
+**New:** a spelling check needs one such query per word. Over 193 records and 1,324 document passages, sent as a multi-query per namespace, one word takes 206 ms, three words 0.54 s and four or more 0.73 s (medians of 2 to 7 requests). It is the slowest part of the help that needs no chat model, slower than its vector searches.
+
+**New, with a chat model:** over 11 calls on documents the check took 322 ms (p50) and 850 ms (p95), the slowest single request of the help there too.
+
 ### 9. Highlight reads every row
 
 BM25 with limit 20 takes 7 ms (full: 17 ms), with `{"snippet": ["Highlight", "text"]}` 1.1 s (full: 10.2 s). Asking only for 20 known ids with `["id", "In", ids]` does not help: 1.2 s and 11.9 s. Direction: rank first, highlight the rows of the page. Shoal marks the words itself.
@@ -166,6 +178,8 @@ With `In 34`: a boost for recent messages (`Sum` with `Decay`) 1.3 s, full 15.4 
 ### 12. Queries in one multi-query share no work
 
 Four counts with the same filter on different attributes: 4.2 s, full `503` after 30 s. One of them takes 1.0 s and 9.8 s. Hybrid search as BM25 and ANN in one request: 83 ms, full 17.2 s because of finding 2. Direction: evaluate equal filters once per request.
+
+**New, with a chat model: embeddings are shared, and that works well.** Three new texts against the document passages take 1,046 ms and three provider requests as three requests, and 421 ms and one provider request as one multi-query (medians of 8). With known vectors it is 221 and 153 ms. The help of Shoal does not use this yet.
 
 ### 13. Changing one text option rebuilds the text index inside the request
 
@@ -189,6 +203,24 @@ The first two are on screen as soon as the search page opens, once for each year
 
 5,120 messages in batches of 256: 348 rows per second at small scale and 169 at full scale while one client repeats a search, against about 1,000 without (index run). A batch took 0.6 s and 1.4 s. The search went from 14 to 66 ms (p95 114 ms) at small scale. See finding 1.
 
+### 27. An embedding provider that is slow, busy or behind a proxy (new)
+
+Measured against a stand-in for the provider that fails on purpose, and with `openai/text-embedding-3-small` on OpenRouter, which answers a single text in about 300 ms. While a write waits for the provider, searches and other writes stay fast, and a failed write leaves no partial rows.
+
+| Problem | Measured | Direction |
+| --- | --- | --- |
+| Proxy settings are ignored (`ProxyHandler({})` in `reef/models.py`). Shoal ships `npm run embedding-relay` for it | A request to OpenRouter fails in 0.03 s, other clients on the machine reach it | Honour the proxy variables |
+| One failed provider request discards the whole write | 256 rows in 8 requests, one answers 429 or 500: nothing is stored, and a retry embeds all 256 again. Whole index, every 8th request failing: 14 writes repeated, 111 s. With a relay that repeats parts of 64 and skips equal texts: 42 failures, none reached Reef, 72 s | Retry the failed part |
+| The reason is lost | The provider's "DEGRADED function cannot be invoked" arrives as `502 Model request failed`, also in the log. A wrong key looks the same | Pass on status and message |
+| The time limit is fixed at 15 s | A hanging provider takes 45 s for a search over three years | A setting |
+| The same query text is embedded for every request | One search over three years makes three provider requests, repeating it three more. With the real provider that is 913 of 1,444 ms (p50 of 60 hybrid searches). A relay that remembers the text brings it to 326 of 818 ms. A client that embeds the text once can pass the vector with the attribute `embed_text`: same rows and distances as with `["Embed", text]` (one query compared). It then has to know the model and the key, which embedding in Reef was meant to spare it | A small cache |
+| Equal texts are embedded one by one | 23,982 rows hold 9,993 different texts. Reef sent all of them, 430,508 tokens. Leaving out repeats (within the last 5,000 texts) took 345,847 tokens, and the index run 70 s instead of 89 s | Send each text once |
+| BM25 and ANN in one multi-query fail together | 429 or 502 for both, although BM25 needs no provider | An error per query |
+| A row written again with the same text is embedded again | 256 unchanged rows, 256 embeddings | Compare the text first |
+| Every provider request opens a new connection (*read in code*) | Not measured | Keep connections open |
+
+**What Shoal does now.** `npm run embedding-relay` stands between Reef and the provider. It uses the proxy, repeats failed parts within Reef's 15 s, remembers 5,000 vectors and logs the provider's message. With the real provider, none of the 102 writes of either index run failed, and one of about 3,000 later requests did and was repeated.
+
 ## Missing
 
 ### 16. The text of a message cannot be changed with a patch
@@ -207,9 +239,23 @@ The first two are on screen as soon as the search page opens, once for each year
 
 A year per namespace means one request per year. One word over three years takes 65 ms in sequence and 224 ms together at full scale. A sentence takes 32 s in sequence, and together it ends in `503` after 30 s. turbopuffer has no such request either, but there the requests can run together. A multi-query accepts 16 queries of one namespace; 17 answer `400 Query requires more than 16 slots`.
 
+**New, with a chat model:** the model puts an unsure text into several searches, and each goes to several namespaces. One help takes 19 requests (p50): 1.5 s in Reef and 1.1 s for embeddings, of 5.3 s in all. The model itself takes 0.8 s. A question that nobody can answer took up to 36 requests.
+
 ### 20. Results end at row 10,000
 
 `offset: 10000` answers `400 offset must be an integer from 0 to 9998`. Up to there, offsets cost little (293 ms at 9,900, full scale). Reading a whole channel needs a condition on `ts` instead.
+
+### 29. Nothing in Reef says which results are close enough (new)
+
+Shoal combines words and meaning, and with a neural model it has to decide when neither found anything. It does all of that itself, because Reef returns two lists:
+
+- **No fusion.** Reciprocal rank fusion, and a weight for how many words of the query a text contains, run in the app. For each hybrid search over three years Reef sends 100 neighbours and up to 10,000 text matches per year, of which the page shows 20. A server-side fusion could stop at the page. turbopuffer leaves this to the client too.
+- **No limit on the distance.** A vector search always returns `limit` rows. "swimming lessons for toddlers" gets 100 of them. There is no filter on `$dist`, so every search for help loads rows only to drop them. The limits that Shoal uses come from its own calibration (`npm run eval:closeness`): the nearest record lies at a cosine distance of 0.60 or more for 24 texts about things nobody wrote about, and below 0.58 for 90 % of 60 descriptions of real things.
+- **General passages are near everything.** For 175 questions and descriptions the nearest *wrong* document has a median distance of 0.54, and the right one 0.44 (24 cases), with a wide overlap. A score that takes into account how near a row is to all queries would need the vectors in the app.
+
+**New, with a chat model: a distance limit cannot tell a model when to go on searching.** For a question about a report on blind people using the app, six hits were within the limit, all unrelated, and the report was not among them. A question about the weather got one such hit, one about a secret device three. The model took the first list as the whole truth and gave up, so Shoal now makes it search again before it may say no. That costs a round trip when the first no was right.
+
+- Direction: a `max_distance` for vector queries, and optionally rank fusion within a multi-query.
 
 ## Awkward
 
@@ -226,6 +272,7 @@ A year per namespace means one request per year. One word over three years takes
 | Number for `channel_id` | `Expected string value` | Name the attribute |
 | `{"max_edit_distance": 1}` for `Fuzzy` | `Fuzzy requires max_edit_distance thresholds` | Show `[{"min_query_chars": 6, "distance": 1}]` |
 | `Fuzzy` with one edit from 4 letters | `Invalid Fuzzy threshold order or minimum` | Name the rule: `min_query_chars` must be at least three times `distance + 1` |
+| New: a ready vector for a text that Reef embeds itself, `["text", "ANN", [512 numbers]]` | `query vector dimension does not match stored vectors`, although it does | Say that the vectors belong to the attribute `embed_text`, which only the schema names |
 | Timeout | `Query exceeded the REEF_QUERY_TIMEOUT_SECONDS limit; narrow the filters or ranking` | Say that the query read every row, and why. Narrower filters do not help (finding 3) |
 
 Good ones: unknown query options, unknown operators and limits are named exactly.
@@ -240,26 +287,11 @@ Good ones: unknown query options, unknown operators and limits are named exactly
 
 ### 25. The database is four to twelve times the size of the data
 
-Small: 268 MB for 61 MB of logical size. Vectors take 112 MB, documents 99 MB, text and attribute indexes about 50 MB. The stored documents contain every vector a second time, as a JSON list of numbers, which is most of their size. With 1,024 dimensions the database grows to 673 MB. Full: 2.6 GB with 512 dimensions. Direction: keep vectors only in their own table. After 67,764 rows were copied, the file had grown by 0.7 GB; the space was given back later.
+Small: 268 MB for 61 MB of logical size. Vectors take 112 MB, documents 99 MB, text and attribute indexes about 50 MB. The stored documents contain every vector a second time, as a JSON list of numbers, which is most of their size. With 1,024 dimensions the database grows to 673 MB. **New:** with 512 dimensions of a neural model it is 416 MB, because its numbers have more digits as text than word counts: documents take 247 MB, the vectors themselves still 112 MB. Full: 2.6 GB with 512 dimensions. Direction: keep vectors only in their own table. After 67,764 rows were copied, the file had grown by 0.7 GB; the space was given back later.
 
 ### 26. Memory
 
 Reef used 390 to 440 MB at small scale under load and 830 to 1,050 MB at full scale, and 130 MB after a start and a few searches. Four people keep about three cores busy (finding 1).
-
-### 27. An embedding provider that is slow, busy or behind a proxy
-
-Measured while building the agent, against a stand-in for the provider that fails on purpose. While a write waits for the provider, searches and other writes stay fast, and a failed write leaves no partial rows.
-
-| Problem | Measured | Direction |
-| --- | --- | --- |
-| Proxy settings are ignored (`ProxyHandler({})` in `reef/models.py`). Shoal ships `npm run embedding-relay` for it | A request to OpenRouter fails in 0.03 s, other clients on the machine reach it | Honour the proxy variables |
-| One failed provider request discards the whole write | 256 rows in 8 requests, one answers 429 or 500: nothing is stored, and a retry embeds all 256 again | Retry the failed part |
-| The reason is lost | The provider's "DEGRADED function cannot be invoked" arrives as `502 Model request failed`, also in the log. A wrong key looks the same | Pass on status and message |
-| The time limit is fixed at 15 s | A hanging provider takes 45 s for a search over three years | A setting |
-| The same query text is embedded for every request | One search over three years makes three provider requests, repeating it three more | A small cache |
-| BM25 and ANN in one multi-query fail together | 429 or 502 for both, although BM25 needs no provider | An error per query |
-| A row written again with the same text is embedded again | 256 unchanged rows, 256 embeddings | Compare the text first |
-| Every provider request opens a new connection (*read in code*) | Not measured | Keep connections open |
 
 ### 28. The SDK
 

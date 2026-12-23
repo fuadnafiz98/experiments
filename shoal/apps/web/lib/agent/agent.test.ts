@@ -84,6 +84,26 @@ test("live mode stops after the step limit and withholds tools from the last ste
   assert.match(answer.answer, /Enough\.$/);
 });
 
+test("live mode asks a model again that gives up before it has searched itself, once", async () => {
+  // Vectors that measure meaning make the app search before it asks the model.
+  process.env.REEF_EMBED_MODEL = "openai/text-embedding-3-small";
+  try {
+    indexTopic("password policy");
+    const { mode, prompts } = scripted(step => step === 2 ? call("search_memory", { query: "password length" }) : say("I could not find that in the channels you can read."));
+    const deltas: string[] = [];
+    const answer = await runAgent(db, request("how long is the secret word to get in"), mode, { onText: delta => deltas.push(delta) });
+    assert.deepEqual(prompts.map(prompt => prompt.toolChoice?.type), ["auto", "required", "auto"]);
+    assert.deepEqual(answer.steps.map(step => step.tool), ["search_by_meaning", "search_memory"]);
+    assert.equal(answer.modelCalls.length, 3);
+    assert.equal(deltas.join(""), "I could not find that in the channels you can read.");
+    const direct = scripted(() => say("It is 16 characters, as far as I can see in the results [1]."));
+    assert.match((await runAgent(db, request("how long is the secret word to get in"), direct.mode)).answer, /^It is 16 characters, as far as I can see in the results/);
+    assert.equal(direct.prompts.length, 1);
+  } finally {
+    delete process.env.REEF_EMBED_MODEL;
+  }
+});
+
 const only = ({ mode }: { mode: AgentMode }) => mode.mode === "live" ? mode.models[0] as MockLanguageModelV4 : assert.fail();
 const answering = () => only(scripted(step => step === 1 ? call("search_memory", { query: "password length" }) : say("It is 16 characters [1].")));
 

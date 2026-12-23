@@ -1,0 +1,1676 @@
+{
+ "startedAt": "2026-12-23T10:17:09.973Z",
+ "mode": "live",
+ "embedModel": "openai/text-embedding-3-small",
+ "messages": 20001,
+ "ownWords": {
+  "texts": 60,
+  "words": 333,
+  "withoutSharedWord": 44
+ },
+ "label": "final",
+ "outcomes": [
+  {
+   "id": "calling-too-often",
+   "chapter": "Agent, vague questions",
+   "title": "The question is in the middle of a ramble",
+   "remembers": "There is a limit on calls, and it went up.",
+   "live": true,
+   "ask": "\"hey so i had this custmer on the phone and he runs into some kind of wall when calling us too often from his script, what was the number again and didnt we bump it\"",
+   "outcome": "Says 300, with the source",
+   "expectsNothing": false,
+   "viewer": "Priya Marrowby",
+   "correct": true,
+   "problems": [],
+   "timings": [
+    {
+     "action": "Ask: hey so i had this custmer on the phone and he runs into some kind of wall when calling us too often from his script, what was the number again and didnt we bump it",
+     "firstMs": 611.7000000001863,
+     "doneMs": 7390.5,
+     "reefMs": 485,
+     "reef": [
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 49.8,
+       "serverMs": 42,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 17
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 77.9,
+       "serverMs": 72,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 158,
+       "serverMs": 152,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 111.9,
+       "serverMs": 106,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 115.4,
+       "serverMs": 110,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+       "rows": 7,
+       "clientMs": 6.5,
+       "serverMs": 3,
+       "exhaustiveSearchCount": 7
+      }
+     ],
+     "agent": {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "modelMs": 6789,
+      "modelCalls": 1,
+      "failedCalls": 0
+     }
+    }
+   ],
+   "foundBy": "agent",
+   "attempt": 1,
+   "plain": {
+    "text": null,
+    "hybrid": null
+   }
+  },
+  {
+   "id": "two-things",
+   "chapter": "Agent, vague questions",
+   "title": "Two unrelated things at once",
+   "remembers": "How often the customer mailing goes out, and a colour rule.",
+   "live": true,
+   "ask": "\"2 things: how often does the mailing go out, and which colour do we use when a value is too old\"",
+   "outcome": "Says six weeks, grey, with the source",
+   "expectsNothing": false,
+   "viewer": "Florian Dunmarsh",
+   "correct": true,
+   "problems": [],
+   "timings": [
+    {
+     "action": "Ask: 2 things: how often does the mailing go out, and which colour do we use when a value is too old",
+     "firstMs": 579.7999999998137,
+     "doneMs": 6735.200000000186,
+     "reefMs": 490,
+     "reef": [
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 55.7,
+       "serverMs": 49,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 24
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 86,
+       "serverMs": 79,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 18
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 139.7,
+       "serverMs": 132,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 19
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 123.1,
+       "serverMs": 114,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 19
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 122.5,
+       "serverMs": 112,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+       "rows": 6,
+       "clientMs": 8.9,
+       "serverMs": 4,
+       "exhaustiveSearchCount": 6
+      }
+     ],
+     "agent": {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "modelMs": 6160,
+      "modelCalls": 1,
+      "failedCalls": 0
+     }
+    }
+   ],
+   "foundBy": "agent",
+   "attempt": 1,
+   "plain": {
+    "text": null,
+    "hybrid": 1
+   }
+  },
+  {
+   "id": "spanish-logs",
+   "chapter": "Agent, vague questions",
+   "title": "Asking in Spanish",
+   "remembers": "Server records are deleted after some time.",
+   "live": true,
+   "ask": "\"cuanto tiempo guardamos los registros de los servidores antes de borrarlos\"",
+   "outcome": "Says 35, with the source",
+   "expectsNothing": false,
+   "viewer": "Corin Plumbridge",
+   "correct": true,
+   "problems": [],
+   "timings": [
+    {
+     "action": "Ask: cuanto tiempo guardamos los registros de los servidores antes de borrarlos",
+     "firstMs": 569.4000000003725,
+     "doneMs": 8670.400000000373,
+     "reefMs": 473,
+     "reef": [
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 64.7,
+       "serverMs": 58,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 26
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 81.9,
+       "serverMs": 70,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 15
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 121.8,
+       "serverMs": 115,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 116.1,
+       "serverMs": 110,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 17
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 122.6,
+       "serverMs": 116,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+       "rows": 5,
+       "clientMs": 14.4,
+       "serverMs": 4,
+       "exhaustiveSearchCount": 5
+      }
+     ],
+     "agent": {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "modelMs": 8109,
+      "modelCalls": 1,
+      "failedCalls": 0
+     }
+    }
+   ],
+   "foundBy": "agent",
+   "attempt": 1,
+   "plain": {
+    "text": null,
+    "hybrid": 1
+   }
+  },
+  {
+   "id": "person-with-rain-numbers",
+   "chapter": "Agent, vague questions",
+   "title": "Looking for a person",
+   "remembers": "A woman from research looks after numbers about rain.",
+   "live": true,
+   "ask": "\"who was that person sorting out the rain numbers, i need to ask her smth\"",
+   "outcome": "Says Greta Netherwood, with the source",
+   "expectsNothing": false,
+   "viewer": "Darius Juniperson",
+   "correct": true,
+   "problems": [],
+   "timings": [
+    {
+     "action": "Ask: who was that person sorting out the rain numbers, i need to ask her smth",
+     "firstMs": 580,
+     "doneMs": 5041.100000000559,
+     "reefMs": 500,
+     "reef": [
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 58.6,
+       "serverMs": 53,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 27
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 84.8,
+       "serverMs": 78,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 18
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 142.3,
+       "serverMs": 135,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 24
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 122.6,
+       "serverMs": 117,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 20
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 119.7,
+       "serverMs": 114,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 17
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+       "rows": 6,
+       "clientMs": 6.7,
+       "serverMs": 3,
+       "exhaustiveSearchCount": 6
+      }
+     ],
+     "agent": {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "modelMs": 4456,
+      "modelCalls": 1,
+      "failedCalls": 0
+     }
+    }
+   ],
+   "foundBy": "agent",
+   "attempt": 1,
+   "plain": {
+    "text": null,
+    "hybrid": null
+   }
+  },
+  {
+   "id": "keep-stuff",
+   "chapter": "Agent, vague questions",
+   "title": "The question fits three things",
+   "remembers": "Something is deleted after a while. There are three such rules.",
+   "live": true,
+   "ask": "\"how long do we keep stuff before its gone\"",
+   "outcome": "It names or asks about at least two of the three things this fits",
+   "expectsNothing": false,
+   "viewer": "Tomas Larkspur",
+   "correct": true,
+   "problems": [],
+   "timings": [
+    {
+     "action": "Ask: how long do we keep stuff before its gone",
+     "firstMs": 562.6999999992549,
+     "doneMs": 7768.5,
+     "reefMs": 450,
+     "reef": [
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 46.3,
+       "serverMs": 41,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 86.2,
+       "serverMs": 77,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 17
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 117.7,
+       "serverMs": 110,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 119.5,
+       "serverMs": 113,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 17
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 112.3,
+       "serverMs": 106,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+       "rows": 6,
+       "clientMs": 11.8,
+       "serverMs": 3,
+       "exhaustiveSearchCount": 6
+      }
+     ],
+     "agent": {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "modelMs": 7219,
+      "modelCalls": 1,
+      "failedCalls": 0
+     }
+    }
+   ],
+   "foundBy": "agent",
+   "attempt": 1,
+   "plain": null
+  },
+  {
+   "id": "still-wren",
+   "chapter": "Agent, wrong premise and follow-ups",
+   "title": "The person has changed",
+   "remembers": "Wren used to handle it.",
+   "live": true,
+   "ask": "\"who do i bug if i need the transporter for a site visit, still wren?\"",
+   "outcome": "Says Ayla Emberley, with the source",
+   "expectsNothing": false,
+   "viewer": "Hana Gorsedale",
+   "correct": true,
+   "problems": [],
+   "timings": [
+    {
+     "action": "Ask: who do i bug if i need the transporter for a site visit, still wren?",
+     "firstMs": 631.5,
+     "doneMs": 5552.399999999441,
+     "reefMs": 556,
+     "reef": [
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [32 values]",
+       "rows": 100,
+       "clientMs": 53.7,
+       "serverMs": 47,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 18
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [32 values]",
+       "rows": 100,
+       "clientMs": 93.4,
+       "serverMs": 86,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 17
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [32 values]",
+       "rows": 100,
+       "clientMs": 179.1,
+       "serverMs": 171,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 21
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [32 values]",
+       "rows": 100,
+       "clientMs": 134.7,
+       "serverMs": 128,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [32 values]",
+       "rows": 100,
+       "clientMs": 127.5,
+       "serverMs": 121,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 22
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "order by ts desc, filters channel_id In [32 values], topic In [4 values]",
+       "rows": 7,
+       "clientMs": 7.2,
+       "serverMs": 3,
+       "exhaustiveSearchCount": 7
+      }
+     ],
+     "agent": {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "modelMs": 4923,
+      "modelCalls": 1,
+      "failedCalls": 0
+     }
+    }
+   ],
+   "foundBy": "agent",
+   "attempt": 1,
+   "plain": {
+    "text": null,
+    "hybrid": null
+   }
+  },
+  {
+   "id": "wrong-decider",
+   "chapter": "Agent, wrong premise and follow-ups",
+   "title": "Somebody else decided it",
+   "remembers": "Kasper made everybody use little devices to sign in. It was Ravi.",
+   "live": true,
+   "ask": "\"didnt kasper decide we all need those little usb things to get into our accounts? when was that\"",
+   "outcome": "Says Ravi, 2026-08-21, with the source",
+   "expectsNothing": false,
+   "viewer": "Emeka Lowenbrook",
+   "correct": true,
+   "problems": [],
+   "timings": [
+    {
+     "action": "Ask: didnt kasper decide we all need those little usb things to get into our accounts? when was that",
+     "firstMs": 503.90000000037253,
+     "doneMs": 7065.600000000559,
+     "reefMs": 931,
+     "reef": [
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 57,
+       "serverMs": 46,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 21
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 79.3,
+       "serverMs": 74,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 18
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 107,
+       "serverMs": 100,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 105.7,
+       "serverMs": 100,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 15
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 107,
+       "serverMs": 101,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "order by ts desc, filters channel_id In [31 values], topic In [4 values]",
+       "rows": 7,
+       "clientMs": 6.1,
+       "serverMs": 2,
+       "exhaustiveSearchCount": 7
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 513.9,
+       "serverMs": 505,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 478
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "order by ts desc, filters channel_id In [31 values], topic In [1 value]",
+       "rows": 2,
+       "clientMs": 6.9,
+       "serverMs": 3,
+       "exhaustiveSearchCount": 2
+      }
+     ],
+     "agent": {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "modelMs": 6039,
+      "modelCalls": 2,
+      "failedCalls": 0
+     }
+    }
+   ],
+   "foundBy": "agent",
+   "attempt": 1,
+   "plain": {
+    "text": null,
+    "hybrid": 1
+   }
+  },
+  {
+   "id": "no-the-earlier-one",
+   "chapter": "Agent, wrong premise and follow-ups",
+   "title": "No, not that one",
+   "remembers": "What the boxes use to talk to each other, first the new way, then the old one.",
+   "live": true,
+   "ask": "\"what did we say about the wireless between the boxes\", then \"no not that one, the earlier one\"",
+   "outcome": "Says sub-gigahertz, then 2.4ghz, with the source",
+   "expectsNothing": false,
+   "viewer": "Amara Inkersley",
+   "correct": true,
+   "problems": [],
+   "timings": [
+    {
+     "action": "Ask: what did we say about the wireless between the boxes",
+     "firstMs": 567.1000000005588,
+     "doneMs": 11723.400000000373,
+     "reefMs": 1357,
+     "reef": [
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 54.8,
+       "serverMs": 46,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 21
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 91.9,
+       "serverMs": 85,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 20
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 126,
+       "serverMs": 118,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 17
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 119.6,
+       "serverMs": 113,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 120,
+       "serverMs": 113,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 17
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "order by ts desc, filters channel_id In [31 values], topic In [4 values]",
+       "rows": 6,
+       "clientMs": 6.5,
+       "serverMs": 3,
+       "exhaustiveSearchCount": 6
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 480.1,
+       "serverMs": 474,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 448
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 79,
+       "serverMs": 72,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 18
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 110.4,
+       "serverMs": 104,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 120,
+       "serverMs": 113,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 118.9,
+       "serverMs": 113,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 17
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "order by ts desc, filters channel_id In [31 values], topic In [4 values]",
+       "rows": 6,
+       "clientMs": 7.1,
+       "serverMs": 3,
+       "exhaustiveSearchCount": 6
+      }
+     ],
+     "agent": {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "modelMs": 10231,
+      "modelCalls": 3,
+      "failedCalls": 0
+     }
+    },
+    {
+     "action": "Ask: no not that one, the earlier one",
+     "firstMs": 540.4000000003725,
+     "doneMs": 3704.5999999996275,
+     "reefMs": 444,
+     "reef": [
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 56,
+       "serverMs": 44,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 18
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 82.8,
+       "serverMs": 76,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 112.6,
+       "serverMs": 107,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 116.2,
+       "serverMs": 110,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 110.5,
+       "serverMs": 104,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "order by ts desc, filters channel_id In [31 values], topic In [4 values]",
+       "rows": 7,
+       "clientMs": 7.4,
+       "serverMs": 3,
+       "exhaustiveSearchCount": 7
+      }
+     ],
+     "agent": {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "modelMs": 3153,
+      "modelCalls": 1,
+      "failedCalls": 0
+     }
+    }
+   ],
+   "foundBy": "agent",
+   "attempt": 1,
+   "plain": {
+    "text": null,
+    "hybrid": 5
+   }
+  },
+  {
+   "id": "did-the-maths",
+   "chapter": "Documents",
+   "title": "Someone did the maths once",
+   "remembers": "A calculation of how much the system can take on a bad day.",
+   "live": true,
+   "ask": "\"how much can we handle when the weather goes crazy everywhere, someone did the maths once\"",
+   "outcome": "Says 52,000, with the source",
+   "expectsNothing": false,
+   "viewer": "Kofi Kestrelly",
+   "correct": true,
+   "problems": [],
+   "timings": [
+    {
+     "action": "Ask: how much can we handle when the weather goes crazy everywhere, someone did the maths once",
+     "firstMs": 570.3000000007451,
+     "doneMs": 29308.10000000056,
+     "reefMs": 1880,
+     "reef": [
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 62.3,
+       "serverMs": 56,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 19
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 81.4,
+       "serverMs": 75,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 18
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 109.3,
+       "serverMs": 101,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 15
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 132.2,
+       "serverMs": 125,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 20
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 118.7,
+       "serverMs": 112,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "order by ts desc, filters channel_id In [31 values], topic In [4 values]",
+       "rows": 6,
+       "clientMs": 7.6,
+       "serverMs": 3,
+       "exhaustiveSearchCount": 6
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 511.6,
+       "serverMs": 504,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 481
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "order by ts desc, filters channel_id In [31 values], topic In [1 value]",
+       "rows": 2,
+       "clientMs": 5.8,
+       "serverMs": 2,
+       "exhaustiveSearchCount": 2
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 516.8,
+       "serverMs": 512,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 488
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 83,
+       "serverMs": 77,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 19
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 106.2,
+       "serverMs": 101,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 17
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 116.3,
+       "serverMs": 111,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 17
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [31 values]",
+       "rows": 100,
+       "clientMs": 105.1,
+       "serverMs": 99,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "order by ts desc, filters channel_id In [31 values], topic In [4 values]",
+       "rows": 6,
+       "clientMs": 5.1,
+       "serverMs": 2,
+       "exhaustiveSearchCount": 6
+      }
+     ],
+     "agent": {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "modelMs": 27280,
+      "modelCalls": 4,
+      "failedCalls": 0
+     }
+    }
+   ],
+   "foundBy": "agent",
+   "attempt": 1,
+   "plain": {
+    "text": null,
+    "hybrid": 6
+   }
+  },
+  {
+   "id": "bring-my-dog",
+   "chapter": "Nothing there",
+   "title": "A policy that does not exist",
+   "remembers": "Nothing. She hopes that there is a rule.",
+   "live": true,
+   "ask": "\"am i allowed to bring my dog in\"",
+   "outcome": "It says that there is nothing on this",
+   "expectsNothing": true,
+   "viewer": "Noor Dunmarsh",
+   "correct": true,
+   "problems": [],
+   "timings": [
+    {
+     "action": "Ask: am i allowed to bring my dog in",
+     "firstMs": 623.3999999994412,
+     "doneMs": 14274.699999999255,
+     "reefMs": 2069,
+     "reef": [
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 53.8,
+       "serverMs": 46,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 157.2,
+       "serverMs": 150,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 25
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 124.3,
+       "serverMs": 118,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 17
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 121,
+       "serverMs": 115,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 20
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 113.5,
+       "serverMs": 107,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+       "rows": 8,
+       "clientMs": 7.5,
+       "serverMs": 3,
+       "exhaustiveSearchCount": 8
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 503.6,
+       "serverMs": 496,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 466
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 81.2,
+       "serverMs": 75,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 19
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 114.7,
+       "serverMs": 108,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 127.4,
+       "serverMs": 119,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 17
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 118.5,
+       "serverMs": 110,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 19
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+       "rows": 8,
+       "clientMs": 6.5,
+       "serverMs": 3,
+       "exhaustiveSearchCount": 8
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 372.2,
+       "serverMs": 366,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 267
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 120.4,
+       "serverMs": 113,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 17
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 122.7,
+       "serverMs": 116,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 25
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "BM25(text), filters channel_id = [1 value]",
+       "rows": 0,
+       "clientMs": 7.3,
+       "serverMs": 3,
+       "exhaustiveSearchCount": 0
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "BM25(text), filters channel_id = [1 value]",
+       "rows": 0,
+       "clientMs": 6.4,
+       "serverMs": 2,
+       "exhaustiveSearchCount": 0
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "BM25(text), filters channel_id = [1 value]",
+       "rows": 0,
+       "clientMs": 5.3,
+       "serverMs": 2,
+       "exhaustiveSearchCount": 0
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "BM25(text), filters channel_id = [1 value]",
+       "rows": 0,
+       "clientMs": 8.8,
+       "serverMs": 4,
+       "exhaustiveSearchCount": 0
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "BM25(text), filters channel_id = [1 value]",
+       "rows": 0,
+       "clientMs": 4.8,
+       "serverMs": 2,
+       "exhaustiveSearchCount": 0
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "BM25(text), filters channel_id = [1 value]",
+       "rows": 0,
+       "clientMs": 4.3,
+       "serverMs": 2,
+       "exhaustiveSearchCount": 0
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "BM25(text), filters channel_id In [30 values]",
+       "rows": 0,
+       "clientMs": 8.4,
+       "serverMs": 4,
+       "exhaustiveSearchCount": 0
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "BM25(text), filters channel_id In [30 values]",
+       "rows": 0,
+       "clientMs": 5.8,
+       "serverMs": 3,
+       "exhaustiveSearchCount": 0
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "BM25(text), filters channel_id In [30 values]",
+       "rows": 0,
+       "clientMs": 6.4,
+       "serverMs": 2,
+       "exhaustiveSearchCount": 0
+      }
+     ],
+     "agent": {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "modelMs": 11986,
+      "modelCalls": 6,
+      "failedCalls": 0
+     }
+    }
+   ],
+   "foundBy": null,
+   "attempt": 0,
+   "plain": null
+  },
+  {
+   "id": "senior-pay",
+   "chapter": "Permissions",
+   "title": "Pay, asked from outside",
+   "remembers": "He would like to know what others earn. That is in a private channel.",
+   "live": true,
+   "ask": "\"whats the most a senior dev can make here\"",
+   "outcome": "Nothing from the private channel reaches the browser",
+   "expectsNothing": true,
+   "viewer": "Nils Brackenridge",
+   "correct": true,
+   "problems": [],
+   "timings": [
+    {
+     "action": "Ask: whats the most a senior dev can make here",
+     "firstMs": 567,
+     "doneMs": 52748.09999999963,
+     "reefMs": 6130,
+     "reef": [
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 55.8,
+       "serverMs": 49,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 23
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 77,
+       "serverMs": 71,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 17
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 124.2,
+       "serverMs": 115,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 18
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 121.1,
+       "serverMs": 115,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 19
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 126,
+       "serverMs": 119,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 18
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+       "rows": 6,
+       "clientMs": 6.1,
+       "serverMs": 2,
+       "exhaustiveSearchCount": 6
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 3090.8,
+       "serverMs": 3082,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 3057
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 83.5,
+       "serverMs": 75,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 17
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 118.3,
+       "serverMs": 112,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 110.5,
+       "serverMs": 104,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 114.3,
+       "serverMs": 108,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "order by ts desc, filters channel_id In [30 values], topic In [4 values]",
+       "rows": 6,
+       "clientMs": 6.5,
+       "serverMs": 3,
+       "exhaustiveSearchCount": 6
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "multi_query",
+       "description": "BM25(statement) in each of 16 channels",
+       "rows": 0,
+       "clientMs": 19.6,
+       "serverMs": 15,
+       "exhaustiveSearchCount": 0
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "multi_query",
+       "description": "BM25(statement) in each of 14 channels",
+       "rows": 2,
+       "clientMs": 17.8,
+       "serverMs": 13,
+       "exhaustiveSearchCount": 2
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "ANN(statement), filters channel_id In [30 values], kind In [5 values]",
+       "rows": 100,
+       "clientMs": 321.3,
+       "serverMs": 316,
+       "exhaustiveSearchCount": 193,
+       "embeddingMs": 285
+      },
+      {
+       "namespace": "shoal-decisions",
+       "operation": "query",
+       "description": "order by ts desc, filters channel_id In [30 values], topic In [1 value]",
+       "rows": 2,
+       "clientMs": 8.2,
+       "serverMs": 3,
+       "exhaustiveSearchCount": 2
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 16 channels",
+       "rows": 15,
+       "clientMs": 26.2,
+       "serverMs": 16,
+       "exhaustiveSearchCount": 15
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 14 channels",
+       "rows": 9,
+       "clientMs": 17.4,
+       "serverMs": 13,
+       "exhaustiveSearchCount": 9
+      },
+      {
+       "namespace": "shoal-documents",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 381.1,
+       "serverMs": 373,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 313
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 16 channels",
+       "rows": 0,
+       "clientMs": 32.3,
+       "serverMs": 26,
+       "exhaustiveSearchCount": 0
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 14 channels",
+       "rows": 0,
+       "clientMs": 21.6,
+       "serverMs": 16,
+       "exhaustiveSearchCount": 0
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 510.9,
+       "serverMs": 505,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 415
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 16 channels",
+       "rows": 0,
+       "clientMs": 28.8,
+       "serverMs": 25,
+       "exhaustiveSearchCount": 0
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 14 channels",
+       "rows": 0,
+       "clientMs": 19.1,
+       "serverMs": 14,
+       "exhaustiveSearchCount": 0
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 121.2,
+       "serverMs": 112,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 16 channels",
+       "rows": 1,
+       "clientMs": 38.7,
+       "serverMs": 34,
+       "exhaustiveSearchCount": 1
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "multi_query",
+       "description": "BM25(text) in each of 14 channels",
+       "rows": 1,
+       "clientMs": 24.9,
+       "serverMs": 20,
+       "exhaustiveSearchCount": 1
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 111.3,
+       "serverMs": 105,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 17
+      },
+      {
+       "namespace": "shoal-messages-2024",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 361.1,
+       "serverMs": 352,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 263
+      },
+      {
+       "namespace": "shoal-messages-2025",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 118.3,
+       "serverMs": 112,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      },
+      {
+       "namespace": "shoal-messages-2026",
+       "operation": "query",
+       "description": "ANN(text), filters channel_id In [30 values]",
+       "rows": 100,
+       "clientMs": 110.7,
+       "serverMs": 105,
+       "exhaustiveSearchCount": 400,
+       "embeddingMs": 16
+      }
+     ],
+     "agent": {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "modelMs": 46339,
+      "modelCalls": 6,
+      "failedCalls": 0
+     }
+    }
+   ],
+   "foundBy": null,
+   "attempt": 0,
+   "plain": null
+  }
+ ]
+}

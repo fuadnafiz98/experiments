@@ -73,10 +73,10 @@ interface Output { write: (text: string) => void; onCall: (call: ModelCall) => v
 /** The text is passed on while it arrives, so it is final from the first word. */
 async function askModels(context: AgentContext, request: AgentRequest, { models, budgetMs }: Extract<AgentMode, { mode: "live" }>, { write, onCall, signal }: Output): Promise<Pick<AgentAnswer, "answer" | "citations">> {
   const budget = AbortSignal.timeout(budgetMs);
-  const stream = liveAnswer(context, request, {
+  const { fullStream: stream } = await liveAnswer(context, request, {
     model: fallbackModel(models, { onCall }), viewerName: person(context.db, request.viewerId)?.name ?? "the reader", budgetMs,
     signal: AbortSignal.any([budget, ...(signal ? [signal] : [])]),
-  }).fullStream;
+  });
   const filter = answerFilter(context.evidence);
   let answer = "";
   const add = (text: string) => {

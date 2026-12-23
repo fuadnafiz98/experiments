@@ -16,12 +16,20 @@ const withoutAccents = (word: string) => word.normalize("NFD").replace(/\p{M}/gu
 /** Light suffix stripping, close enough to the index's English stemmer for marking words. */
 export const stem = (word: string) => word.length < 4 ? word : withoutAccents(word).replace(/(ies|ied)$/, "y").replace(/(ings?|ed|es|s|e|ly)$/, "").replace(/(.)\1$/, "$1");
 
-/** Replaces each word that no text contains by the one that differs in one letter or continues it. The most frequent wins. */
-export function closestWords(words: string[], texts: string[]): string[] {
+/** The share of the query's words that a text contains, in any form. */
+export function wordShare(query: string, text: string): number {
+  const wanted = new Set(queryWords(query).map(stem));
+  if (!wanted.size) return 0;
+  const present = new Set(queryWords(text).map(stem));
+  return [...wanted].filter(word => present.has(word)).length / wanted.size;
+}
+
+/** Replaces each word that no text contains by the one that differs in one letter or, if `complete`, continues it. The most frequent wins. */
+export function closestWords(words: string[], texts: string[], { complete } = { complete: true }): string[] {
   const counts = new Map<string, number>();
   for (const word of texts.flatMap(text => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])) counts.set(word, (counts.get(word) ?? 0) + 1);
   const known = [...counts].sort((a, b) => b[1] - a[1]).map(([word]) => word);
-  return words.map(word => counts.has(word) || word.length < 4 ? word : known.find(other => other.startsWith(word)) ?? known.find(other => other.length > 2 && differsInOneLetter(word, other)) ?? word);
+  return words.map(word => counts.has(word) || word.length < 4 ? word : (complete ? known.find(other => other.startsWith(word)) : undefined) ?? known.find(other => other.length > 2 && differsInOneLetter(word, other)) ?? word);
 }
 
 /** One letter was added, left out or replaced. */

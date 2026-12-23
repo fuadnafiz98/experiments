@@ -4,7 +4,7 @@
  */
 import type {
   AgentAnswer, AgentRequest, Channel, Citation, Facet, Id, IndexStatus, MemoryRecord, Message, Person, ReefCall,
-  SearchHit, SearchRequest, SearchResponse, SharedDocument, Thread,
+  SearchHit, SearchHelp, SearchRequest, SearchResponse, SharedDocument, Thread,
 } from "./contract";
 import type { MemoryQuery, MemoryResponse, MessagePage, MessageQuery, Session } from "./api";
 
@@ -138,19 +138,19 @@ function mark(text: string, query: string): string {
 
 const corpus: SearchHit[] = [
   ...[...messages, ...threads.flatMap((thread) => thread.replies)].map((item): SearchHit => ({
-    scope: "messages", id: item.id, score: 0, title: personName(item.authorId), snippet: item.text, channelId: item.channelId,
+    scope: "messages", id: item.id, score: 0, distance: null, title: personName(item.authorId), snippet: item.text, channelId: item.channelId,
     authorId: item.authorId, ts: item.ts, threadId: item.threadId, kind: item.kind,
   })),
   ...threads.map((thread): SearchHit => ({
-    scope: "threads", id: thread.id, score: 0, title: thread.root.text, snippet: thread.summary, channelId: thread.channelId,
+    scope: "threads", id: thread.id, score: 0, distance: null, title: thread.root.text, snippet: thread.summary, channelId: thread.channelId,
     authorId: thread.root.authorId, ts: thread.root.ts, threadId: thread.id, kind: null,
   })),
   ...memory.map((record): SearchHit => ({
-    scope: "memory", id: record.id, score: 0, title: record.topic, snippet: record.statement, channelId: record.channelId,
+    scope: "memory", id: record.id, score: 0, distance: null, title: record.topic, snippet: record.statement, channelId: record.channelId,
     authorId: record.ownerId, ts: record.ts, threadId: record.threadId, kind: record.kind,
   })),
   ...documents.map((document): SearchHit => ({
-    scope: "documents", id: document.id, score: 0, title: document.title, snippet: "Move background jobs from the polling worker to the Postgres-backed queue.",
+    scope: "documents", id: document.id, score: 0, distance: null, title: document.title, snippet: "Move background jobs from the polling worker to the Postgres-backed queue.",
     channelId: document.channelId, authorId: document.authorId, ts: document.ts, threadId: null, kind: null,
   })),
 ];
@@ -205,6 +205,10 @@ export const fixtureApi = {
     return document;
   },
 
+  async searchHelp(): Promise<SearchHelp> {
+    await respond();
+    return { hits: [], searches: [], withoutFilters: false, modelAvailable: false, model: null, modelMs: 0, reef: [], tookMs: 0 };
+  },
   async search(request: SearchRequest & { viewerId: Id }): Promise<SearchResponse> {
     const state = await respond();
     const allowed = new Set(readable(request.viewerId).map((channel) => channel.id));
@@ -226,7 +230,7 @@ export const fixtureApi = {
     }));
     return {
       hits: page, total: hits.length, reef, tookMs: 21.4,
-      correctedQuery: null,
+      correctedQuery: null, fit: null,
       facets: [
         facet("channel", matched.map((hit) => hit.channelId), channelName),
         facet("author", matched.flatMap((hit) => hit.authorId ?? []), personName),

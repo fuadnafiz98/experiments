@@ -60,6 +60,16 @@ function createTransport(viewerId: Id, channel: Channel | undefined): ChatTransp
 
 const conversations = new Map<string, Chat<AgentMessage>>();
 
+/** Asks in a new conversation about the whole workspace. */
+export function startConversation(viewerId: Id, question: string): void {
+  const chat = conversationFor(viewerId, undefined);
+  void chat.stop().then(() => {
+    chat.clearError();
+    chat.messages = [];
+    return chat.sendMessage({ text: question });
+  });
+}
+
 /** Conversations outlive the page, so opening a citation and coming back keeps the answer. Each person has their own. */
 export function conversationFor(viewerId: Id, channel: Channel | undefined): Chat<AgentMessage> {
   const key = `${viewerId}:${channel?.id ?? "workspace"}`;

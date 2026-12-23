@@ -16,6 +16,7 @@ import { isKind, kinds, statuses, type Kind, type Status } from "../kind-badge";
 import { PageHeader } from "../page-header";
 import { EmptyState, ErrorState, LoadingRows } from "../states";
 import { useDebounced, useResource } from "../use-resource";
+import { AskAgentButton } from "../search/ask-agent";
 import { useWorkspace } from "../workspace-provider";
 import { linkReplacements } from "./replacements";
 import { RecordTable } from "./record-table";
@@ -94,6 +95,7 @@ export function MemoryView() {
             to
             <Input type="date" aria-label="To date" className="sm:w-34" value={filters.to} min={filters.from || undefined} onChange={(event) => change({ to: event.target.value })} />
           </div>
+          {text.trim() && <AskAgentButton question={text.trim()} />}
         </div>
         <p role="status" className="h-4 truncate text-xs text-muted-foreground tabular-nums">
           {response ? `${summary(selected.length, response)}. Reef answered in ${formatMs(Math.max(0, ...response.reef.map((call) => call.clientMs)))} from ${[...new Set(response.reef.map((call) => call.namespace))].join(", ")}` : ""}

@@ -1,6 +1,6 @@
 /** Reads and writes of the app database, returned as contract types. */
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import type { Channel, MemoryRecord, Message, Person, SharedDocument, Thread } from "./contract";
+import type { Channel, MemoryRecord, Message, Person, SearchScope, SharedDocument, Thread } from "./contract";
 import type { Directory, MarkedMessage } from "./extract";
 import { documentChunks, type StoredThread } from "./namespaces";
 
@@ -48,6 +48,9 @@ export function channels(db: DatabaseSync, personId: string): Channel[] {
 export function channelNames(db: DatabaseSync): Map<string, string> {
   return new Map(all<{ id: string; name: string }>(db, "SELECT id, name FROM channels").map(row => [row.id, row.name]));
 }
+
+export const channelTopics = (db: DatabaseSync, ids: string[]): { name: string; topic: string }[] =>
+  all<{ name: string; topic: string }>(db, "SELECT name, topic FROM channels WHERE kind <> 'dm' AND id IN (SELECT value FROM json_each(?)) ORDER BY name", JSON.stringify(ids));
 
 export function directory(db: DatabaseSync): Directory {
   return {
@@ -137,6 +140,19 @@ export function saveMemory(db: DatabaseSync, r: MemoryRecord): void {
 
 export function memoryByIds(db: DatabaseSync, ids: string[]): Map<string, MemoryRecord> {
   return new Map(all<MemoryRecord>(db, `SELECT ${memoryColumns} FROM memory WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids)).map(row => [row.id, { ...row }]));
+}
+
+/** The texts that Reef has indexed under these ids. */
+export function indexedTexts(db: DatabaseSync, scope: SearchScope, ids: string[]): Map<string, string> {
+  if (scope === "messages") return new Map([...messagesByIds(db, ids)].map(([id, item]) => [id, item.text]));
+  if (scope === "threads") return new Map([...threadsByIds(db, ids)].map(([id, item]) => [id, item.summary]));
+  if (scope === "memory") return new Map([...memoryByIds(db, ids)].map(([id, item]) => [id, `${item.topic}: ${item.statement}`]));
+  const chunksOf = new Map([...new Set(ids.map(id => id.split("-")[0]))].map(id => [id, sharedDocument(db, id)] as const).map(([id, item]) => [id, item && { title: item.title, chunks: documentChunks(item.body) }]));
+  return new Map(ids.flatMap(id => {
+    const [documentId, chunk] = id.split("-");
+    const found = chunksOf.get(documentId);
+    return found ? [[id, `${found.title}\n\n${found.chunks[Number(chunk)] ?? ""}`] as const] : [];
+  }));
 }
 
 /** Pages through a table in insertion order for bulk indexing. */
