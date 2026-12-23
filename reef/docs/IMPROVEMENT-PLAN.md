@@ -951,3 +951,34 @@ Checked: with P16 added, no file is owned by both lanes in any round (Round 1 la
 7. Whether the 1.5 s target for `bm25_sentence_in34` through the `In` stream holds; it is inferred from the application's 0.95 s for the same work in 34 requests.
 8. Whether SQLite uses the intended index for every probe form (P21 checks each with `EXPLAIN QUERY PLAN` and turns a leaf into a residual otherwise).
 9. Whether 500,000 postings loaded into Python dictionaries for a formula (P31 item 4) fit the 1.5 s target; the loop is per posting.
+
+---
+
+## Additions from turbopuffer research
+
+Added 2026-12-23. No existing package text, number, lane or file list above is changed by this section. The full designs, the table of every technique with its verdict, the limits of a single instance and the open owner decisions are in [`SINGLE-INSTANCE-ROADMAP.md`](SINGLE-INSTANCE-ROADMAP.md); the parameter-by-parameter comparison with the current documentation is in [`FEATURE-GAPS.md`](FEATURE-GAPS.md). The new packages are numbered from P70 so they cannot collide with P01 to P68. Nothing here has been implemented or measured.
+
+Packages that join an existing round. Each comes last in its lane and touches only files that lane already owns in that round, or new files.
+
+| Package | Round, lane | What | Size |
+| --- | --- | --- | --- |
+| P70 | 1, B (after P15) | An acknowledged write is durable (`synchronous=FULL`, kill test); memory mapping and reused read connections as P01's measurement decides | S |
+| P71 | 1, A (after P13) | Reference parity: `order_by`, role table, `limit: 0`, `help_url`, v1 encryption form on `PATCH`; 408 and 413 behind a setting | S |
+| P72 | 3, A (after P31) | Warm hint answers 202 at once and warms in the background; `unindexed_rows`, `progress_percent` | S |
+| P73 | 4, B (after P42) | Continuous recall sampling with metrics and an alert floor; probe depth follows measured recall; shadow comparison of new paths | M |
+| P74 | 5, B (after P52) | Namespace export and import from one snapshot; incremental backups as a content-addressed chunk directory | M |
+
+New rounds, two lanes each with disjoint files. They start after the Round 5 merge; only P75's generators may be written earlier.
+
+| Round | Lane A | Lane B |
+| --- | --- | --- |
+| 7 | P75 benchmarks W1 to W8 with a model for each number (M); P76 per-query memory budget, quotas, backlog pressure, per-namespace metrics (M) | P77 document numbers, block store, tail and compactor (L); P78 memory tier for decoded arrays, pinning and warming on it (M) |
+| 8 | P79 attribute postings as number sets; filters, counts and large `In` lists by set algebra (L) | P80 vector blocks by cluster, binary codes, rescoring from error bounds (L) |
+| 9 | P81 posting blocks with maxima and block-max MAXSCORE (L) | P82 vector search that respects filters (M); P83 clusters that split and merge (M) |
+| 10 | P84 attribute columns for grouped counts, aggregates, filtered ordering (L); P85 boosted rankings on columns (M) | P86 group commit, only if P75 shows the flush dominates (M) |
+| 11 | P87 token positions for phrases (L); P88 trigram postings and prefix range for patterns (L) | P89 blocks become the index, row tables become the tail (M); P90 branches and copies share blocks (M) |
+| 12, on evidence | P91 index for encrypted namespaces; P92 sparse and late-interaction candidates on blocks; P93 layered namespaces and a second centroid level; P94 audit table, key reload, admin page | |
+
+Relation to Round 6: P67 is specified by P77 and P81; P63 is replaced by P85; P64 by P80 and P90; the trigram item of P68 by P88. P61, P62, P65, P66 and the rest of P68 stand as written.
+
+Proposed additions inside existing packages, for their implementers, each within the files the package already owns: P43 issues the model groups of one request concurrently (`reef/models.py:351-366`); P14 maps the documented hosted model names and answers a provider timeout with 504 and `Retry-After` A small conformance job per official client, in new files that use the harness P02 provides, can follow in any later round; P02 itself is not changed.
