@@ -982,3 +982,74 @@ New rounds, two lanes each with disjoint files. They start after the Round 5 mer
 Relation to Round 6: P67 is specified by P77 and P81; P63 is replaced by P85; P64 by P80 and P90; the trigram item of P68 by P88. P61, P62, P65, P66 and the rest of P68 stand as written.
 
 Proposed additions inside existing packages, for their implementers, each within the files the package already owns: P43 issues the model groups of one request concurrently (`reef/models.py:351-366`); P14 maps the documented hosted model names and answers a provider timeout with 504 and `Retry-After` A small conformance job per official client, in new files that use the harness P02 provides, can follow in any later round; P02 itself is not changed.
+
+## 8. Second review: corrections that bind Rounds 0 and 1
+
+A second independent reading of packages P01, P02, P11, P16, P12, P13, P14 and P15 against the code confirmed every cited cause and found the defects below. Where this section and a package text disagree, this section wins. Paths that begin with `apps/web` are in the Shoal application, not in Reef.
+
+1. **Plan P16: the bulk helper changes float values and fails on one stored value.**
+   - Evidence: `json_group_array` returned `0.30000000000000004` as `0.3`, `-0.0` as `0.0`, `1.7976931348623157e308` as `inf`, and raised "JSON cannot hold BLOB values" for `b""`.
+   - `ordered.value` has no type affinity and stores floats as they are (`reef/ordered.py:26-30`, `:62-76`); malformed values are stored as `UNSORTABLE = b""` (`:54`, `:90`).
+   - P16 lists `Reader.values` (`reef/ordered.py:230-234`) among the loops to convert. It feeds `_column` (`reef/source.py:453-456`), which supplies aggregate and group values.
+   - Request that changes: `group_by` or `Sum` on a float attribute holding `0.30000000000000004` or `-0.0`. A namespace with one unsortable entry would raise a `sqlite3.OperationalError` (answered 503 by today's handler, or possibly swallowed as a fallback).
+   - Fix: restrict `bulk` to TEXT columns (keys, `attrs.value`) and INTEGER columns (`tf`, `len`). Keep a row cursor for `ordered.value`, or carry REAL as `hex(ieee754)`. Add floats with 17 significant digits and an unsortable entry to P16's tests and the P02 generator.
+
+
+2. **Plan P14: "no response changes" is false for `performance.embedding_tokens`.**
+   - Evidence: the count is the provider's `usage.prompt_tokens` per batch, minus the prefix tokens times the batch length (`reef/models.py:195-198`, summed at `:205`, reported at `:223`). No per-text count exists to "store with the vector".
+   - Request that changes: an upsert of two rows with the same text on a remote model. Today the provider counts two inputs; after "each text once" it counts one. The same applies to any cache hit inside a batch of several texts.
+   - Fix: either declare the change (owner decision, add to P02's difference table), or define the reported figure as a local estimate for every text and say it is no longer the provider's number. Do not claim equality.
+
+
+4. **Plan P11: four design defects in cancellation.**
+   - Name clash: `deadline.guard(function, interval)` already exists (`reef/deadline.py:79`) and wraps every compiled filter (`reef/filters.py:50`). The plan's new `guard(db)` would break it. Rename it (for example `watch(db)`).
+   - `sqlite3_interrupt` does nothing when no statement is running. If the watchdog fires between two statements, the next statement (after P16, possibly one returning 500,000 keys) runs to the end. Fix: re-interrupt every few milliseconds until the connection is unregistered, and call `check()` immediately before every statement.
+   - The interrupt only reaches the query's own connection. Work handed to `cache.submit` and the reader pool (`reef/api.py:597-603`) and provider calls is not stopped. State this, or pass the event along.
+   - The acceptance test "unfiltered count over a large table with a 5 ms deadline: 503" runs no long statement: an unfiltered count is `self.count` (`reef/source.py:277-278`). It can pass today through the trailing `check()` (`reef/deadline.py:51`). Fix: use a statement that provably runs 2 s inside SQLite and assert the time to the 503.
+
+
+5. **Plan P11 item 4: first-come admission turns a 200 into a 429.**
+   - Evidence: the gate wait and the wait for an executing slot share one deadline (`reef/store.py:473`, `:481`).
+   - Request that changes: a one-slot query arrives while a 16-slot multi-query is at the head and the 8 executing slots are busy. Today it passes the gate at once and has 0.8 s for a slot. With the queue it reaches the head when the big request expires, with no time left, and gets "Server query concurrency limit reached".
+   - Shoal sends 16 queries per request on its per-channel text path (`apps/web/lib/scoped.ts:40`, `:47-55`), so each such search would block the namespace for others.
+   - "20 of 20" only holds if the eight clients' queries finish within 0.8 s, which they do not at full scale before P16.
+   - Fix: give the execute wait its own budget from the moment of gate admission; state the acceptance per query shape; consider letting requests that fit pass a head that cannot.
+
+
+10. **Plan P13: two messages break the package's own rules.**
+    - `x-reef-warnings: unknown-attribute=<name>` puts a client-chosen string into a header. A name with CR/LF or a character outside Latin-1 turns a 200 into a 500 or injects a header. Fix: percent-encode and cap the length.
+    - N1's new text `'text' is not a vector attribute` does not keep today's beginning. If raised "before the dimension check" without regard to rows, a request that answers 200 with no rows today becomes 400: `_dense` returns `[]` first (`reef/ranking.py:306-308`), and `_check_ranked_attributes` only checks existence (`reef/query.py:64-82`). Fix: append to the existing text, and raise only where it is raised today.
+    - "The locked responses contain none of these texts (searched)" cannot be done: the lock holds hashes (`benchmarks/read_perf/responses.json`: 111×200, 48×401, 36×400, 12×404). Run the comparison instead. The 36 are `invalid_limit`, which P13 rightly leaves alone.
+
+
+11. **Plan P12 and P02: the harness has no place for the designed accounting changes.**
+    - Items 1, 5 and 8 change `billable_logical_bytes_queried` and `exhaustive_search_count` between "new paths disabled" and "enabled". P02 exempts accounting only for the first (oracle) run.
+    - Item 7 (`wide-euclid`) moves requests from the vector path to the scan, changing accounting and possibly the last bits of `$dist`. It is not in the list of "the only requests whose accounting changes".
+    - Fix: a second table keyed by rule name, with exactly the two fields exempt; list item 7.
+    - Smaller: item 3 needs a guard for unhashable stored values.
+    - The `fuzzy_filter ≤ 0.7 s` target needs P01 to record the scan floor first, because the prefilter cannot go below the cost of reading every row.
+
+
+12. **Plan P14: the new 502 text is a client-visible change, and forwards provider text by default.**
+    - `502 Embedding provider answered 401: <300 characters>` no longer contains "Model request failed". Shoal matches on that phrase (`apps/web/lib/route.ts:38`) and would fall to the generic message.
+    - Provider bodies can echo account details or key fragments to any API client. Fix: keep "Model request failed" as the beginning, and default `REEF_MODEL_ERROR_DETAIL` to log-only.
+
+
+13. **Plan P15: one lane conflict and thin targets.**
+    - "`x-should-retry: false` on 507" cannot be done in lane B. The 507 is built in the `api.py` handler from SQLite's own exception (`reef/api.py:386-398`). Move it to P11.
+    - The queue-expiry headers need P11's helper; declare the dependency as P14 does.
+    - The isolation sentences are handed to P13, which may merge before P15. Gate them on P15.
+    - Lock targets of 3 s and 8 s leave almost no margin and rest on busy-machine figures. Restate them relative to P01's idle baseline.
+    - Specify that a body with two filter operations scans twice in phase 1 but bills rows once.
+
+
+19. **Plan P01/P02: citations hold; two additions.**
+    - P02's generator should include the values of finding 1 (17-digit floats, an unsortable entry) and a 16-query multi-query under admission.
+    - P01 should record the plain scan floor used by finding 11.
+
+
+20. **Plan: confirmed as cited.** Every file:line cited for P01, P02, P11, P16, P12, P13, P14 and P15 was opened and matches, within a line or two. The list is in the report.
+
+
+
+Round 1 also takes these from the research documents: package P70 (durable on acknowledge) after P15 in lane B, package P71 (`order_by`, roles, small response fields) after P13 in lane A, and the fix for the fuzzing defect D1 (close the document generator inside the transaction in `reef/text_index.py` when a statement fails during a text backfill) in P12.
