@@ -48,4 +48,4 @@ Compare PageIndex with dense and hybrid RAG, inspect source citations, and run a
 
 ## [Lean Docker](lean-docker/)
 
-Research into running Docker on macOS and Windows with disk use close to the size of the pulled images. See the [report](lean-docker/reports/Docker%20minimal%20disk%20footprint.md). No app yet, so no screenshots.
+Research and Linux-side measurements on running Docker on macOS and Windows with disk use close to the size of the pulled images. See the [latest report](lean-docker/reports/Docker%20footprint%20verification%20round.md) and the [Mac](lean-docker/Mac%20test%20plan.md) and [Windows](lean-docker/Windows%20test%20plan.md) test plans. No app yet, so no screenshots.
