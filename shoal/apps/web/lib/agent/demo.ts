@@ -1,7 +1,8 @@
 /** Demo mode: a scripted agent. It picks tools with rules and quotes what they return, it never invents text. */
+import type { AgentRequest } from "../contract";
 import type { MemoryKind } from "../extract";
 import * as store from "../store";
-import { bestSentence, coverage, orderByRelevance, type Plan, planQuestion } from "./plan";
+import { bestSentence, coverage, orderByRelevance, type Plan, planQuestion, refersBack, splitQuestions } from "./plan";
 import { type AgentContext, type FoundRecord, runTool, ToolInputError } from "./tools";
 
 /** Below this share of matching words a result is treated as unrelated to the question. */
@@ -12,7 +13,16 @@ const memoryCandidates = 20;
 
 const notFound = "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.";
 
-export async function demoAnswer(context: AgentContext, question: string): Promise<string> {
+export async function demoAnswer(context: AgentContext, { question, history = [] }: AgentRequest): Promise<string> {
+  const answers: string[] = [];
+  const earlier = history.findLast(turn => turn.role === "user")?.text;
+  // A follow-up such as "And why was it changed?" gets its subject from the question before it.
+  const questions = earlier && refersBack(question) ? [`${earlier} ${question}`] : splitQuestions(question);
+  for (const one of questions) answers.push(await answerOne(context, one));
+  return answers.join("\n\n");
+}
+
+async function answerOne(context: AgentContext, question: string): Promise<string> {
   const names = store.channelNames(context.db);
   const plan = planQuestion(question, store.people(context.db), context.viewer.channelIds.map(id => names.get(id)!));
   try {

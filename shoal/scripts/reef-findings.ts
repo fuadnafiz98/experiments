@@ -1,52 +1,62 @@
-/** Repeats the slow Reef requests from the README against the small index: npm run findings */
+/**
+ * Repeats the measured findings of REEF-FINDINGS.md that need no writes: npm run findings
+ * The numbers are the numbers of that file. scripts/reef-probes-writes.ts repeats 7, 13, 15 and 16, scripts/reef-probes-errors.ts 16 to 22.
+ */
 import type { Filter } from "@turbopuffer/turbopuffer/resources/custom";
-import { openDatabase } from "../apps/web/lib/db";
 import { reef } from "../apps/web/lib/reef";
 import type { Query } from "../apps/web/lib/scoped";
-import { people, readableChannelIds } from "../apps/web/lib/store";
-import { loadEnvironment } from "./environment";
+import { and, database, describeError, measure, messages, percentile, readable, viewerId } from "./reef-probes-shared";
 
-loadEnvironment();
-const db = openDatabase();
-const readable: Filter = ["channel_id", "In", readableChannelIds(db, people(db)[0].id)];
-db.close();
+const base = { limit: 20, include_attributes: false } as const;
+const bm25 = (text: string, filters?: Filter): Query => ({ ...base, rank_by: ["text", "BM25", text], filters });
+const count = (attribute: string, filters: Filter): Query => ({ aggregate_by: { count: ["Count"] }, group_by: [attribute], limit: 1_000, filters });
+const sentence = "The build server looks fine again when the signal is weak and nobody knows why the photo upload failed";
+const hasWord = and(readable, ["text", "ContainsAllTokens", "photos"]);
 
-const messages = "shoal-messages-2025";
-const question = "Who should I ask about the bootloader?";
-const hasWord: Filter = ["text", "ContainsAnyToken", "gateway"];
-const count = (attribute: string): Query => ({ aggregate_by: { count: ["Count"] }, group_by: [attribute], limit: 1_000, filters: hasWord });
+await measure("-", "warm-up", messages, bm25("gateway"));
 
-async function run(namespace: string, queries: Query[]): Promise<{ ms: number; examined: number }> {
+const newest: Query = { ...base, rank_by: ["ts", "desc"], filters: readable };
+for (const people of [1, 2, 4, 8]) {
+  const times: number[] = [];
   const started = performance.now();
-  const { performance: timing } = queries.length === 1 ? await reef().namespace(namespace).query(queries[0]) : await reef().namespace(namespace).multiQuery({ queries });
-  return { ms: performance.now() - started, examined: timing.exhaustive_search_count };
+  await Promise.all(Array.from({ length: people }, async () => {
+    while (performance.now() - started < 5_000) {
+      const asked = performance.now();
+      await reef().namespace(messages).query(newest).then(() => times.push(performance.now() - asked), error => console.log(describeError(error)));
+    }
+  }));
+  const perSecond = times.length / ((performance.now() - started) / 1_000);
+  console.log(`1  newest 20 messages, ${people} at a time: ${perSecond.toFixed(1)} answers per second, p50 ${percentile(times, 0.5).toFixed(0)} ms`);
 }
 
-async function report(name: string, namespace: string, ...queries: Query[]): Promise<void> {
-  const runs = [await run(namespace, queries), await run(namespace, queries), await run(namespace, queries)].sort((a, b) => a.ms - b.ms);
-  console.log(`${name.padEnd(58)} ${runs[1].ms.toFixed(0).padStart(6)} ms  ${runs[1].examined} rows examined`);
+await measure("2", "BM25 of a sentence, no filter", messages, bm25(sentence));
+await measure("2", "the same with the permission filter", messages, bm25(sentence, readable));
+await measure("3", "one person's messages", messages, bm25(sentence, ["author_id", "Eq", viewerId]));
+await measure("3", "the same condition inside And", messages, bm25(sentence, and(["author_id", "Eq", viewerId])));
+await measure("3", "the same inside And with one month", messages, bm25(sentence, and(["author_id", "Eq", viewerId], ["month", "Eq", "2025-04"])));
+await measure("4", "every match of a word by BM25", messages, { ...bm25("photos", readable), limit: 10_000 });
+await measure("4", "newest messages with the word", messages, { ...base, rank_by: ["ts", "desc"], filters: hasWord });
+await measure("4", "messages with the word per channel", messages, count("channel_id", hasWord));
+await measure("8", "BM25 with the last word as a prefix", messages, { ...base, rank_by: ["text", "BM25", "barome", { last_as_prefix: true }] });
+await measure("6", "vector search, limit 10", messages, { ...base, limit: 10, rank_by: ["text", "ANN", ["Embed", "password"]], filters: readable });
+await measure("6", "vector search, limit 100", messages, { ...base, limit: 100, rank_by: ["text", "ANN", ["Embed", "password"]], filters: readable });
+await measure("9", "BM25", messages, bm25("Saltmere", readable));
+await measure("9", "BM25 with Highlight", messages, { ...bm25("Saltmere", readable), compute_attributes: { snippet: ["Highlight", "text"] } });
+await measure("10", "BM25, one message per thread", messages, { ...bm25("photos", readable), limit: { total: 20, per: { attributes: ["thread_id"], limit: 1 } } });
+await measure("12", "four counts of a word in one multi-query", messages, ["channel_id", "author_id", "month", "kind"].map(attribute => count(attribute, hasWord)));
+await measure("14", "messages per person", messages, count("author_id", readable));
+/** What the search page counts beside its filters. */
+const facets = { queries: [{ ...count("channel_id", readable), group_by: ["channel_id", "kind"] }, { ...count("author_id", readable), group_by: ["author_id", "month"], limit: 10_000 }] };
+type Several = Parameters<ReturnType<ReturnType<typeof reef>["namespace"]>["multiQuery"]>[0];
+for (const left of [0, 1, 5]) {
+  for (let i = 0; i < left; i++) {
+    const page = new AbortController();
+    reef().namespace(messages).multiQuery(facets as Several, { signal: page.signal }).catch(() => undefined);
+    setTimeout(() => page.abort(), 50);
+  }
+  await new Promise(resolve => setTimeout(resolve, 100));
+  const asked = performance.now();
+  await reef().namespace(messages).query(bm25("photos", readable)).catch(error => console.log(describeError(error)));
+  console.log(`1  BM25 of a word after ${left} counts whose client disconnected: ${(performance.now() - asked).toFixed(0)} ms`);
 }
-
-await run(messages, [{ rank_by: ["text", "BM25", "gateway"], limit: 1 }]);
-await report("1  BM25, common word, no filter", messages, { rank_by: ["text", "BM25", question], limit: 10 });
-await report("1  the same with the permission filter", messages, { rank_by: ["text", "BM25", question], limit: 10, filters: readable });
-await report("3  vector search, limit 10", messages, { rank_by: ["text", "ANN", ["Embed", "password"]], limit: 10 });
-await report("3  vector search, limit 60", messages, { rank_by: ["text", "ANN", ["Embed", "password"]], limit: 60 });
-await report("4  every match by BM25", messages, { rank_by: ["text", "BM25", "gateway"], limit: 900, include_attributes: false });
-await report("4  grouped count with ContainsAnyToken", messages, count("channel_id"));
-await report("5  four of those in one multi-query", messages, ...["channel_id", "author_id", "month", "kind"].map(count));
-await report("6  BM25", messages, { rank_by: ["text", "BM25", "gateway"], limit: 20 });
-await report("6  BM25 with Highlight", messages, { rank_by: ["text", "BM25", "gateway"], limit: 20, compute_attributes: { snippet: ["Highlight", "text"] } });
-await report("7  BM25 over documents", "shoal-documents", { rank_by: ["text", "BM25", "connectors"], limit: 10, include_attributes: false });
-await report("7  the same, one passage per document", "shoal-documents", {
-  rank_by: ["text", "BM25", "connectors"], limit: { total: 10, per: { attributes: ["document_id"], limit: 1 } }, include_attributes: false,
-});
-
-const years = ["2024", "2025", "2026"].map(year => `shoal-messages-${year}`);
-const scan: Query[] = [{ rank_by: ["text", "BM25", question], limit: 10, filters: readable }];
-let started = performance.now();
-for (const namespace of years) await run(namespace, scan);
-const inSequence = performance.now() - started;
-started = performance.now();
-await Promise.all(years.map(namespace => run(namespace, scan)));
-console.log(`2  three scans: ${(inSequence / 1_000).toFixed(1)} s in sequence, ${((performance.now() - started) / 1_000).toFixed(1)} s together`);
+database.close();

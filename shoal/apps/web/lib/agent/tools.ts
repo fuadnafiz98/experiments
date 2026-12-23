@@ -78,7 +78,7 @@ function describe({ db }: AgentContext) {
 }
 
 async function find(context: AgentContext, scope: Exclude<SearchScope, "memory">, input: { query: string; sort: "relevance" | "newest" | "oldest"; limit: number; channel?: string; author?: string; from?: string; to?: string }): Promise<Outcome<FoundItem[]>> {
-  const response = await search(context.db, context.viewer, { ...resolveFilters(context, input), query: input.query, scope, mode: "hybrid", sort: input.sort, limit: input.limit }, { facets: false });
+  const response = await search(context.db, context.viewer, { ...resolveFilters(context, input), query: input.query, scope, mode: "hybrid", sort: input.sort, limit: input.limit }, { facets: false, correct: false });
   const names = describe(context);
   const result = response.hits.map((hit): FoundItem => {
     const text = names.mentions(fullText(context, hit, input.query));
@@ -127,7 +127,7 @@ const searchInput = z.object({ query: z.string().trim().max(500).default("").des
 
 export const tools = {
   search_messages: defineTool({
-    description: "Search single chat messages by meaning and words. Good for details that never became a decision.",
+    description: "Search single chat messages by meaning and words. Good for details, numbers and remarks that never became a decision. A hit is one message; its threadId leads to the rest of the conversation.",
     input: searchInput,
     run: (context, input) => find(context, "messages", input),
   }),
@@ -137,32 +137,34 @@ export const tools = {
     run: (context, input) => find(context, "threads", input),
   }),
   search_documents: defineTool({
-    description: "Search shared documents such as specifications, guides, reports, postmortems and meeting notes. Returns the matching passage.",
+    description: "Search shared documents such as specifications, guides, plans, studies, reports, postmortems and meeting notes. Returns only the best matching passage of each. Use get_document with the id to read the rest.",
     input: searchInput,
     run: (context, input) => find(context, "documents", input),
   }),
   search_memory: defineTool({
-    description: "Search the company memory of decisions, problems, solutions, open questions and ideas. Use it first for what was decided, who owns something, dates, and how a problem was solved. A superseded decision comes with the one that replaced it.",
+    description: "Search the company memory of decisions, problems, solutions, open questions and ideas. Use it first for what was decided, who owns something, dates, and how a problem was solved. A superseded decision comes with the one that replaced it, unless that was made after the period asked for. The owner is the person a record names, or its author if it names nobody.",
     input: z.object({
       query: z.string().trim().max(500).default("").describe("Leave out to list the newest"), kinds: z.array(z.enum(memoryKinds)).max(5).optional(),
       statuses: z.array(z.enum(["open", "resolved", "superseded"])).max(3).optional().describe("Open questions and problems have no recorded answer yet"), channel: filterInputs.channel, from: filterInputs.from, to: filterInputs.to,
       relatedOnly: z.boolean().default(false).describe("Also load every record that shares a topic with the best match, and return only those"), limit,
     }),
     async run(context, input): Promise<Outcome<FoundRecord[]>> {
-      const { hits, reef } = await search(context.db, context.viewer, { ...resolveFilters(context, input), query: input.query, scope: "memory", mode: "hybrid", sort: input.query ? "relevance" : "newest", kinds: input.kinds, statuses: input.statuses, limit: input.limit }, { facets: false });
+      const { hits, reef } = await search(context.db, context.viewer, { ...resolveFilters(context, input), query: input.query, scope: "memory", mode: "hybrid", sort: input.query ? "relevance" : "newest", kinds: input.kinds, statuses: input.statuses, limit: input.limit }, { facets: false, correct: false });
       const found = store.memoryByIds(context.db, hits.map(hit => hit.id));
+      // Records are added by topic, and those must lie in the period too.
+      const inPeriod = (record: MemoryRecord) => (!input.from || record.ts.slice(0, 10) >= input.from) && (!input.to || record.ts.slice(0, 10) <= input.to);
       let records = hits.flatMap(hit => found.get(hit.id) ?? []);
       if (input.relatedOnly && records.length) {
-        records = await recordsOfTopics(context, [records[0].topic], reef);
+        records = (await recordsOfTopics(context, [records[0].topic], reef)).filter(inPeriod);
       } else {
         const outdated = records.filter(record => record.status === "superseded" && !records.some(other => other.topic === record.topic && other.status === "resolved"));
-        if (outdated.length && !input.statuses) records.push(...(await recordsOfTopics(context, outdated.map(record => record.topic), reef)).filter(record => record.kind === "decision" && record.status === "resolved"));
+        if (outdated.length && !input.statuses) records.push(...(await recordsOfTopics(context, outdated.map(record => record.topic), reef)).filter(record => record.kind === "decision" && record.status === "resolved" && inPeriod(record)));
       }
       return { summary: input.query ? `${records.length} records for "${clip(input.query, 60)}"` : `${records.length} newest records`, result: records.map(record => toFoundRecord(context, record)), reef };
     },
   }),
   get_thread: defineTool({
-    description: "Read a whole thread by its id.",
+    description: "Read a whole thread by the threadId of a search result. Use it when a hit states only part of the answer, for example a fix without its cause or a decision without its reason.",
     input: z.object({ threadId: z.string().min(1).max(64) }),
     run(context, { threadId }) {
       const thread = store.thread(context.db, threadId);
@@ -176,7 +178,7 @@ export const tools = {
     },
   }),
   get_document: defineTool({
-    description: "Read a shared document by its id.",
+    description: "Read a whole shared document by the id of a search_documents result. Use it when the passage does not contain the answer.",
     input: z.object({ documentId: z.string().min(1).max(64) }),
     run(context, { documentId }) {
       const document = store.sharedDocument(context.db, documentId);
@@ -209,10 +211,10 @@ export const tools = {
     },
   }),
   timeline: defineTool({
-    description: "List the decisions, problems and solutions about a topic, oldest first.",
-    input: z.object({ topic: query }),
-    async run(context, { topic }): Promise<Outcome<FoundRecord[]>> {
-      const { hits, reef } = await search(context.db, context.viewer, { query: topic, scope: "memory", mode: "hybrid", sort: "oldest", kinds: ["decision", "problem", "solution"], limit: 20 }, { facets: false });
+    description: "List the decisions, problems and solutions about a topic, oldest first, up to 20. Use it when somebody asks for a history or how something changed.",
+    input: z.object({ topic: query, from: filterInputs.from, to: filterInputs.to }),
+    async run(context, { topic, from, to }): Promise<Outcome<FoundRecord[]>> {
+      const { hits, reef } = await search(context.db, context.viewer, { ...resolveFilters(context, { from, to }), query: topic, scope: "memory", mode: "hybrid", sort: "oldest", kinds: ["decision", "problem", "solution"], limit: 20 }, { facets: false, correct: false });
       const found = store.memoryByIds(context.db, hits.map(hit => hit.id));
       const result = hits.flatMap(hit => found.get(hit.id) ?? []).map(record => toFoundRecord(context, record));
       return { summary: `${result.length} events about "${clip(topic, 60)}"`, result, reef };

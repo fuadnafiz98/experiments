@@ -27,7 +27,7 @@ function Palette({ close }: { close: () => void }) {
   const query = useDebounced(text.trim(), 150);
   const viewerId = session?.viewer.id;
   const { data, previous, error, loading } = useResource(viewerId && query ? `${viewerId}:${query}` : null,
-    (signal) => search({ query, viewerId: viewerId!, scope: "messages", mode: "hybrid", sort: "relevance", limit: 6 }, signal), viewerId);
+    (signal) => search({ query, viewerId: viewerId!, scope: "messages", mode: "hybrid", sort: "relevance", limit: 6, facets: false }, signal), viewerId);
   const results = data ?? (loading ? previous : undefined);
   const typed = text.trim();
   const channels = (session?.channels ?? []).filter((item) => item.name.toLowerCase().includes(typed.replace(/^#/, "").toLowerCase())).slice(0, 5);
@@ -49,7 +49,7 @@ function Palette({ close }: { close: () => void }) {
           </CommandGroup>
         )}
         {query && results && results.hits.length > 0 && (
-          <CommandGroup heading={`Messages, found in ${formatMs(results.tookMs)}`}>
+          <CommandGroup heading={`Messages${results.correctedQuery ? ` for “${results.correctedQuery}”` : ""}, found in ${formatMs(results.tookMs)}`}>
             {results.hits.map((hit) => (
               <CommandItem key={hit.id} value={`hit-${hit.id}`} onSelect={() => open(sourceHref(hit))}>
                 <PersonAvatar person={person(hit.authorId)} size="sm" />

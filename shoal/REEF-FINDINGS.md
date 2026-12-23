@@ -1,0 +1,270 @@
+# Reef findings
+
+What Shoal needs from Reef and does not get, ordered by how much it matters to this application. Nothing in Reef was changed.
+
+**How it was measured.** Requests went through the official TypeScript SDK to one Reef process on a machine with four cores that also ran other work, with `local/hash-v1` embeddings. *Small* is 20,000 messages: 6,750 in `shoal-messages-2025`, 3,211 threads, 577 document passages. *Full* is 200,000 messages: 67,764 in that namespace, 31,251 threads, 3,039 passages. Times are medians of up to five runs as the client sees them. `In 34` is the permission filter that every request of this app carries: `["channel_id", "In", [34 readable channels]]`. A search should answer within 200 ms.
+
+**How to repeat it.** `npm run findings` for 1 to 4, 6, 8 to 10, 12 and 14. `node --import tsx scripts/<file>` for the rest: `reef-probes.ts` (90 reading requests), `reef-probes-load.ts` (people searching together), `reef-probes-writes.ts` (works on a copy of a namespace), `reef-probes-errors.ts` and `reef-probes-correctness.ts`. Every finding is measured unless it says *read in code*. Two parts of Shoal were built meanwhile, the agent and the scenario suite, and both sets of findings are merged here. Where Shoal now avoids a problem, the finding says how, because the detour costs requests and code that a fix in Reef would remove.
+
+**What is right.** Results were correct wherever they could be checked. 223 comparisons found no difference: counts, monthly groups, newest 50 and BM25 match sets against SQL over the app database, and BM25, offset, `limit.per` and vector results against a second Reef with `REEF_INDEX=0`. At full scale, 108 comparisons against SQL found none either. A written message is found by the next search (write 14 to 17 ms, search 7 to 9 ms). Reef answers 0.5 s after a start with the full database, and the first searches take 0.1 to 0.7 s.
+
+## Blocks the product
+
+### 1. Requests that overlap slow each other down far more than they should
+
+`{"rank_by": ["ts", "desc"], "limit": 20, "filters": In 34}`, repeated for five seconds:
+
+| Clients | Small, answers per second | Small, p50 | Full, answers per second | Full, p50 |
+| --- | --- | --- | --- | --- |
+| 1 | 101 | 10 ms | 21 | 46 ms |
+| 2 | 28 | 69 ms | 3.5 | 580 ms |
+| 4 | 2.9 | 1.4 s | 0.4 | 10.7 s |
+| 8 | 2.9 | 3.2 s | 0.3 | 29.8 s |
+
+Four people get less than a thirtieth of what one person gets, from requests that are cheap and use an index. BM25 of one word falls from 147 to 16 per second, without any filter from 225 to 81. With 16 people, Reef also answers `429 Server query concurrency limit reached`, and with 32 it refused about 2,000 requests in 15 seconds and answered 31.
+
+**One person is enough.** Reef finishes a request after its client has disconnected. Opening the search page starts counts for three years, and leaving it at once does not stop them. In the access log such requests end as `disconnected` after 30 s, although each takes 0.4 s alone.
+
+| At full scale | Alone | After 1 abandoned request | After 5 |
+| --- | --- | --- | --- |
+| BM25 of one word, sent to Reef (small: 14, 16 and 780 ms) | 58 ms | 364 ms | 6.0 s |
+| "Who knows about the turbidity head?" asked in the app, after abandoned searches | 0.9 s | 3.5 s | 43.7 s |
+
+**What Shoal does now.** It cancels its own request to Reef when a person leaves the page and no longer counts in a second request. The same question after five abandoned searches takes 3.8 s instead of 43.7 s. Reef still finishes the one query it was working on. With several searches at once Reef also answered `429 Namespace query concurrency limit reached`.
+
+- Expected: the total stays at least constant when clients are added, and work ends when nobody waits for it.
+- What is behind it: 40 requests cause 211 voluntary context switches with one client and 1.36 million with four, so the threads mostly hand a lock to each other. Setting Python's switch interval to 0.01 ms from outside made four clients three times faster (8.4 per second), which shows that the interpreter lock is part of it but not all.
+- Direction: read rows from SQLite in large batches instead of one at a time, run fewer queries at once than the current eight, or answer from several processes. Interrupt a query when its connection closes.
+
+Shoal searches the years one after the other because of this (`SHOAL_FAN_OUT=1`).
+
+### 2. BM25 with a permission filter reads the whole namespace
+
+`{"rank_by": ["text", "BM25", "<a sentence>"], "limit": 20, "filters": In 34}`
+
+| Query | Small | Full |
+| --- | --- | --- |
+| Sentence, no filter | 10 ms | 33 ms |
+| Sentence, `In 34` | 1.1 s | 10.5 s |
+| Two common words (`photos customer`), `In 34` | 23 ms | 10.8 s |
+| `Who should I ask`-type question words only, `In 34` | 23 ms | 14.4 s |
+| Documents, `Field safety handbook`, `In 34` | 1.7 s | 12.2 s |
+| The same without a filter | 8 ms | 10 ms |
+
+`NotIn`, `Not` and a date range beside the `In` behave the same. This was the reason for the longest waits in the interface.
+
+**One channel at a time is fast.** The same query with `["channel_id", "Eq", …]` for each of the 34 channels, sent as three multi-queries, returns the same rows and scores and costs a fraction:
+
+| Query, all matches | `In 34`, full | 34 times `Eq`, full |
+| --- | --- | --- |
+| Documents, a sentence | 8.4 s | 0.06 to 0.15 s |
+| Messages, `photos customer` | 10.7 s | 0.32 s |
+| Messages, four words | 10.5 s | 0.43 s |
+| Messages, a sentence | 10.4 s | 0.95 s |
+| Messages, one word | 0.09 s | 0.21 s |
+
+The scan starts between 7 and 150 matching passages of 577, so a small namespace is hit as well: 1.5 s against 0.05 s for documents at small scale.
+
+**What Shoal does now.** It searches several words this way and applies the other conditions itself. 48 searches with filters returned the same rows, totals and order as one Reef query with those filters, at both scales. The slowest waits of the scenario suite fell from 39.1 s to 3.8 s. The price is three requests for each year where one should do, and searches that were fast before are slower: the median hybrid message search over three years went from 93 to 215 ms at small scale and from 260 to 895 ms at full scale.
+
+- Expected: below 100 ms, because the filter keeps most rows.
+- What is behind it (*read in code*, `_select_keys` in `reef/text_index.py`): a filter that matches too many rows for a key list falls back to at most 4,096 postings, and above that to a scan. Only a single `Eq` condition streams the postings.
+- Direction: walk the postings in score order as without a filter, and test the filter for each candidate, or keep a set of matching keys and check membership.
+
+### 3. A second condition turns off the fast path for one condition
+
+At full scale, the same sentence:
+
+| Filter | Time |
+| --- | --- |
+| `["author_id", "Eq", "p1"]` | 40 ms |
+| `["And", [["author_id", "Eq", "p1"]]]` | 10.0 s |
+| `And` of `author_id Eq` and `month Eq` | 10.0 s |
+| `channel_id Eq` | 45 ms |
+| `And` of `In 34` and the same `channel_id Eq` | 12.0 s |
+| `And` of `In 34`, author, kind and three months | 11.2 s |
+
+A narrower filter should never be slower. `And` with a single condition means the same and takes 250 times as long.
+
+- Direction: unwrap `And` with one condition, and otherwise let the most selective condition supply the keys and test the others on them.
+
+### 4. Conditions on words always read every text
+
+| Request, `In 34` | Small | Full |
+| --- | --- | --- |
+| Newest 20 with `["text", "ContainsAllTokens", "photos"]` | 1.0 s | 9.9 s |
+| The same for a word that occurs twice (one hit at small scale) | 1.1 s | 10.3 s |
+| Newest 20 with the phrase `["text", "ContainsTokenSequence", "relay mast"]` | 1.1 s | 11.2 s |
+| Count with the word | 1.0 s | 16.9 s |
+| Count with the word per channel | 1.0 s | 9.8 s |
+| `CountDistinct` of `thread_id` with the word | 1.2 s | 10.9 s |
+| For comparison: every match by BM25, limit 10,000 | 10 ms | 72 ms |
+
+This is "newest first", "how many", every number beside a filter, and phrase search. The postings already know the answer, as the last line shows. The scan spends its time on splitting texts into words: a `Fuzzy` filter, which one would expect to cost more, took 0.9 s on 37,803 rows.
+
+- Direction: answer `ContainsAllTokens` and `ContainsAnyToken` from the postings, and use them to find candidates for `ContainsTokenSequence`.
+
+### 5. Results and their counts cannot come from one request
+
+`{"rank_by": …, "aggregate_by": …}` answers `400 Specify exactly one of rank_by and aggregate_by`. No answer says how many rows matched a BM25 query. A search page needs both, so it needs a second request or every match.
+
+**What Shoal does now.** It loads up to 10,000 matches with their channel, author, kind and month and counts them itself. That works because BM25 is fast without a scan: 2,969 matches with four attributes take 66 ms at full scale, against 60 ms for the ids alone. A search for "photos" thus carries 8,692 rows to show 20. Beyond 10,000 matches in a year there is no total (finding 20).
+
+- Expected: counts over the matches of a text query. turbopuffer has the same rule, so this would be an addition.
+- Direction: with finding 4 solved, a count with `ContainsAnyToken` beside the ranking query in one multi-query would be enough.
+
+### 6. Vector search takes most of a second at 67,000 messages
+
+| Request | Small | Full |
+| --- | --- | --- |
+| `["text", "ANN", ["Embed", "password"]]`, limit 10, no filter | 76 ms | 773 ms |
+| Limit 10, `In 34` | 66 to 92 ms | 500 to 770 ms |
+| Limit 100, `In 34` | 580 to 700 ms | 513 to 877 ms |
+| Limit 20, one channel | 38 ms | 970 ms |
+| Limit 20, `In 34`, one person, three months | 32 ms | 940 ms |
+
+The search over three years needs three of them. Namespaces below 100,000 vectors are compared one by one (`REEF_ANN_EXACT_BELOW`). With limit 100, the small index reads all 6,750 rows because many distances are equal.
+
+- Direction: lower the threshold for the approximate index or keep the vectors in memory between queries, and break ties without reading the documents.
+
+### 7. Large edits stop every other write, in all namespaces
+
+While one request edits or deletes many rows, a post to *another* namespace waits for it, and fails after 15 seconds:
+
+| Request on 67,764 rows (small: 6,750) | Small | Full | Slowest post meanwhile, full |
+| --- | --- | --- | --- |
+| `delete_by_filter` on one channel, 4,330 rows (694) | 1.5 s | 12.3 s | 12.3 s |
+| `patch_by_filter` on `channel_id`, 4,438 rows (737) | 2.8 s | 17.0 s | 15 s, then failed |
+| `delete_by_filter` before June, 30,771 rows (5,220) | 3.5 s | 25.0 s | 15 s, then failed |
+| Schema change to `ascii_folding: true` | 5.6 s | 44.6 s | 15 s, then failed |
+
+Searches go on, up to 1.2 s slower. Deleting a channel or applying a retention rule would stop the whole chat from storing messages.
+
+- Expected: posting stays below 100 ms.
+- Direction: split such edits into short transactions, and rebuild a text index beside the old one.
+
+## Slow
+
+### 8. Prefix and fuzzy search read every row
+
+`["text", "BM25", "barome", {"last_as_prefix": true}]`, no filter: 1.05 s small, 10.4 s full. Search while typing needs exactly this. Direction: a range scan over the terms in the postings.
+
+`["text", "Fuzzy", …]` as a filter: 160 to 180 ms per year at small scale, 1.4 to 1.8 s at full scale. `IGlob` takes 90 to 200 ms at small scale. Direction: compare the word with the distinct terms, of which there are far fewer than texts. Shoal looks for a misspelled word only when nothing else matched, and only in the newest year.
+
+### 9. Highlight reads every row
+
+BM25 with limit 20 takes 7 ms (full: 17 ms), with `{"snippet": ["Highlight", "text"]}` 1.1 s (full: 10.2 s). Asking only for 20 known ids with `["id", "In", ids]` does not help: 1.2 s and 11.9 s. Direction: rank first, highlight the rows of the page. Shoal marks the words itself.
+
+### 10. One result per thread or document reads every row
+
+`"limit": {"total": 20, "per": {"attributes": ["thread_id"], "limit": 1}}` with BM25: 1.1 s, full 10.4 s. Per document over 577 passages: 2.3 s, over 3,039: 13.5 s. Direction: walk the ranking and skip groups that are full. Shoal asks for more rows and removes repeats.
+
+### 11. Any formula around BM25 reads every row
+
+With `In 34`: a boost for recent messages (`Sum` with `Decay`) 1.3 s, full 15.4 s; a boost for decisions (`Product` of 3 and a condition) 1.2 s, full 15.0 s; a boost for the exact phrase 2.4 s, full 26.3 s; `Fuzzy` inside the ranking 1.1 s, full 7.8 s. Direction: compute the formula for the rows that BM25 finds, plus those that the other parts alone can lift onto the page.
+
+### 12. Queries in one multi-query share no work
+
+Four counts with the same filter on different attributes: 4.2 s, full `503` after 30 s. One of them takes 1.0 s and 9.8 s. Hybrid search as BM25 and ANN in one request: 83 ms, full 17.2 s because of finding 2. Direction: evaluate equal filters once per request.
+
+### 13. Changing one text option rebuilds the text index inside the request
+
+`ascii_folding: true` on 67,764 rows takes 38.5 to 44.6 s, 5.6 s on 6,750. Clients with a shorter timeout see a failure although it goes on. The index status always says `up-to-date` (*read in the compatibility notes*). `fuzzy`, `regex` and `glob` are switched on in 11 to 22 ms, and their first query takes 0.5 to 1.0 s at full scale. Direction: rebuild in the background and report it.
+
+### 14. Counting per attribute grows with the namespace
+
+| Request, `In 34` | Small | Full |
+| --- | --- | --- |
+| Messages per person | 48 ms | 406 ms |
+| Messages per person and month | 68 ms | 548 ms |
+| Messages per day with `DateTrunc` | 111 ms | 830 ms |
+| `CountDistinct` of `author_id` | 54 ms | 510 ms |
+| Threads per participant (array) | 54 ms | 722 ms |
+| Threads without one participant (`NotContains`), newest 20 | 57 ms | 614 ms |
+| Order by `reply_count`, then `ts` | 122 ms | 812 ms |
+
+The first two are on screen as soon as the search page opens, once for each year, 1.0 to 1.25 s together for one year. This is now among the slowest waits of the app at full scale. Direction: count from the attribute index.
+
+### 15. Writing in batches slows down while someone searches
+
+5,120 messages in batches of 256: 348 rows per second at small scale and 169 at full scale while one client repeats a search, against about 1,000 without (index run). A batch took 0.6 s and 1.4 s. The search went from 14 to 66 ms (p95 114 ms) at small scale. See finding 1.
+
+## Missing
+
+### 16. The text of a message cannot be changed with a patch
+
+`{"patch_rows": [{"id": "m1", "text": "…"}]}` answers `400 cannot patch embedding source 'text'`. Redacting a message needs its whole row again (8 to 14 ms, gone from search 4 to 7 ms later). Direction: embed the new text during the patch, or name the alternative in the message.
+
+### 17. No groups by month
+
+`["DateTrunc", "month", "ts"]` answers `400 Invalid date expression unit`. The SDK allows second, minute, hour and day only, so this is a limit of the interface. Shoal stores a `month` attribute. The message could list the units.
+
+### 18. No order for groups
+
+`order_by` is rejected, and `limit: 5` returns the first five groups by key, not the five largest. "Busiest channels" needs every group. The SDK has no option for it either.
+
+### 19. One request cannot search several namespaces
+
+A year per namespace means one request per year. One word over three years takes 65 ms in sequence and 224 ms together at full scale. A sentence takes 32 s in sequence, and together it ends in `503` after 30 s. turbopuffer has no such request either, but there the requests can run together. A multi-query accepts 16 queries of one namespace; 17 answer `400 Query requires more than 16 slots`.
+
+### 20. Results end at row 10,000
+
+`offset: 10000` answers `400 offset must be an integer from 0 to 9998`. Up to there, offsets cost little (293 ms at 9,900, full scale). Reading a whole channel needs a condition on `ts` instead.
+
+## Awkward
+
+### 21. A misspelled attribute in a filter is no error
+
+`["chanel_id", "Eq", "c1"]` returns 0 rows and status 200. The same mistake in `include_attributes` or `group_by` answers `400 Unknown attribute`. In a permission filter with `Not`, such a mistake would let rows through. Expected: 400 in every place, or a warning in the answer.
+
+### 22. Error messages that do not say what to do
+
+| Request | Answer | Better |
+| --- | --- | --- |
+| Date condition with `last week` | `Invalid isoformat string: 'last week'` | Name the attribute and the expected format |
+| `rank_by` on an unknown attribute | `body must have full_text_search enabled` | `Unknown attribute 'body'` |
+| Number for `channel_id` | `Expected string value` | Name the attribute |
+| `{"max_edit_distance": 1}` for `Fuzzy` | `Fuzzy requires max_edit_distance thresholds` | Show `[{"min_query_chars": 6, "distance": 1}]` |
+| `Fuzzy` with one edit from 4 letters | `Invalid Fuzzy threshold order or minimum` | Name the rule: `min_query_chars` must be at least three times `distance + 1` |
+| Timeout | `Query exceeded the REEF_QUERY_TIMEOUT_SECONDS limit; narrow the filters or ranking` | Say that the query read every row, and why. Narrower filters do not help (finding 3) |
+
+Good ones: unknown query options, unknown operators and limits are named exactly.
+
+### 23. Nothing tells a developer that a query will scan
+
+`exhaustive_search_count` is 67,764 for a newest-first query that takes 50 ms and for a BM25 query that takes 10 s. Direction: report the plan, for example `index` or `scan`, in `performance` or in `explain_query`.
+
+### 24. Overload gives no hint when to try again
+
+`429 Server query concurrency limit reached` came without a `Retry-After` header (*read in code and in the compatibility notes*). The SDK then retries by its own schedule, which adds load.
+
+### 25. The database is four to twelve times the size of the data
+
+Small: 268 MB for 61 MB of logical size. Vectors take 112 MB, documents 99 MB, text and attribute indexes about 50 MB. The stored documents contain every vector a second time, as a JSON list of numbers, which is most of their size. With 1,024 dimensions the database grows to 673 MB. Full: 2.6 GB with 512 dimensions. Direction: keep vectors only in their own table. After 67,764 rows were copied, the file had grown by 0.7 GB; the space was given back later.
+
+### 26. Memory
+
+Reef used 390 to 440 MB at small scale under load and 830 to 1,050 MB at full scale, and 130 MB after a start and a few searches. Four people keep about three cores busy (finding 1).
+
+### 27. An embedding provider that is slow, busy or behind a proxy
+
+Measured while building the agent, against a stand-in for the provider that fails on purpose. While a write waits for the provider, searches and other writes stay fast, and a failed write leaves no partial rows.
+
+| Problem | Measured | Direction |
+| --- | --- | --- |
+| Proxy settings are ignored (`ProxyHandler({})` in `reef/models.py`). Shoal ships `npm run embedding-relay` for it | A request to OpenRouter fails in 0.03 s, other clients on the machine reach it | Honour the proxy variables |
+| One failed provider request discards the whole write | 256 rows in 8 requests, one answers 429 or 500: nothing is stored, and a retry embeds all 256 again | Retry the failed part |
+| The reason is lost | The provider's "DEGRADED function cannot be invoked" arrives as `502 Model request failed`, also in the log. A wrong key looks the same | Pass on status and message |
+| The time limit is fixed at 15 s | A hanging provider takes 45 s for a search over three years | A setting |
+| The same query text is embedded for every request | One search over three years makes three provider requests, repeating it three more | A small cache |
+| BM25 and ANN in one multi-query fail together | 429 or 502 for both, although BM25 needs no provider | An error per query |
+| A row written again with the same text is embedded again | 256 unchanged rows, 256 embeddings | Compare the text first |
+| Every provider request opens a new connection (*read in code*) | Not measured | Keep connections open |
+
+### 28. The SDK
+
+The types cover everything the probes send except the month unit. `namespace.write` retries six times even with `maxRetries: 0` on the client (found while building the app), so a failing write takes long to surface.
+
+## The interface on top
+
+The scenario suite (`npm run demo`) shows what these findings mean for a person. Its results are in [demo/RESULTS.md](demo/RESULTS.md) for both scales, with the slowest waits and the requests behind them, and a [film](demo/shoal-walkthrough.mp4) shows the run. Before Shoal avoided findings 1, 2 and 5, one wait in twenty at full scale took longer than 8.7 s and the slowest took 39.1 s. Now it is 2.2 s, and the slowest are searches without words, which count every message of every year (finding 14).

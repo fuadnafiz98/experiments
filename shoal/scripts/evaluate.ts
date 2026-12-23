@@ -1,10 +1,13 @@
-/** Asks every ground-truth question and scores retrieval and answers: npm run eval -- [--label small] */
+/**
+ * Asks every ground-truth question and scores retrieval and answers: npm run eval -- [--label small]
+ * With chat models, on a sample: npm run eval -- --live [--sample 40] [--seed 1] [--pace 3] [--label live]
+ */
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
-import { configuredMode, runAgent } from "../apps/web/lib/agent";
-import type { AgentAnswer, ReefCall, SearchHit, SearchRequest, SearchScope } from "../apps/web/lib/contract";
+import { type AgentMode, runAgent } from "../apps/web/lib/agent";
+import type { ReefCall, SearchHit, SearchRequest, SearchScope } from "../apps/web/lib/contract";
 import { databasePath, openDatabase } from "../apps/web/lib/db";
 import { embeddingModel } from "../apps/web/lib/namespaces";
 import { viewerFor } from "../apps/web/lib/scoped";
@@ -12,7 +15,9 @@ import { search } from "../apps/web/lib/search";
 import { message } from "../apps/web/lib/store";
 import type { Category, GroundTruth } from "./company/generate";
 import { loadEnvironment } from "./environment";
+import { evaluateLive } from "./evaluate-live";
 import { report } from "./evaluation-report";
+import { containsForbidden, groundTruth, type Latency, memberOfSource, mentions, percentiles } from "./grading";
 
 const modes = ["hybrid", "text", "semantic"] as const;
 type Mode = SearchRequest["mode"];
@@ -24,31 +29,37 @@ export interface QuestionResult {
   memberCorrect: boolean | null;
   answer: string; tools: string[]; agentMs: number;
 }
-export interface Latency { count: number; p50: number; p95: number }
 export interface Storage { documents: number; indexSeconds: number | null; appBytes: number; reefBytes: number | null }
 export interface Evaluation {
-  label: string; date: string; messages: number; mode: string; model: string | null; embedding: string;
+  label: string; date: string; messages: number; embedding: string;
   latency: Record<string, Latency>; storage: Storage; questions: QuestionResult[];
 }
 
 loadEnvironment();
-const { values } = parseArgs({ options: { label: { type: "string", default: "small" } } });
+const { values } = parseArgs({ options: {
+  label: { type: "string" }, live: { type: "boolean", default: false },
+  sample: { type: "string", default: "40" }, seed: { type: "string", default: "1" }, pace: { type: "string", default: "3" },
+} });
 const db = openDatabase();
+if (values.live) {
+  await evaluateLive(db, { label: values.label ?? "live", sample: Number(values.sample), seed: Number(values.seed), paceMs: Number(values.pace) * 1_000 });
+  process.exit();
+}
+const label = values.label ?? "small";
 const calls: ReefCall[] = [];
-const questions = (db.prepare("SELECT id, category, question, viewer_id AS viewerId, expected, forbidden, sources FROM ground_truth ORDER BY rowid").all() as Record<string, string>[])
-  .map(row => ({ ...row, expected: JSON.parse(row.expected), forbidden: JSON.parse(row.forbidden), sources: JSON.parse(row.sources) }) as unknown as GroundTruth);
-if (!questions.length) throw new Error("The app database has no questions. Run npm run generate and npm run index first.");
+const questions = groundTruth(db);
 
 /** Kinds of Reef request, told apart by how Shoal describes them. */
-const requestTypes = { "Reef: BM25": /^BM25\(\w+\),/, "Reef: vector search": /^ANN/, "Reef: BM25 and vector search": /^BM25\(\w+\) \+ ANN/, "Reef: rows ordered by time": /^order by/, "Reef: grouped counts": /^count/ };
+const requestTypes = { "Reef: BM25": /^BM25\(\w+\)(,| in each)/, "Reef: vector search": /^ANN/, "Reef: BM25 and vector search": /^BM25\(\w+\) \+ ANN/, "Reef: rows ordered by time": /^order by/, "Reef: grouped counts": /^count/ };
 
-const mode = configuredMode();
+// Hundreds of questions would use up the daily limit of free models, so a full run is always scripted.
+const mode: AgentMode = { mode: "demo" };
 const results: QuestionResult[] = [];
 for (const truth of questions) results.push(await ask(db, truth));
 
 const evaluation: Evaluation = {
-  label: values.label, date: new Date().toISOString().slice(0, 10), messages: (db.prepare("SELECT COUNT(*) AS n FROM messages").get() as { n: number }).n,
-  mode: mode.mode, model: mode.mode === "live" ? mode.modelId : null, embedding: embeddingModel(),
+  label, date: new Date().toISOString().slice(0, 10), messages: (db.prepare("SELECT COUNT(*) AS n FROM messages").get() as { n: number }).n,
+  embedding: embeddingModel(),
   latency: {
     "All Reef requests": percentiles(calls.map(call => call.clientMs)),
     ...Object.fromEntries(Object.entries(requestTypes).map(([name, pattern]) => [name, percentiles(calls.filter(call => pattern.test(call.description)).map(call => call.clientMs))])),
@@ -60,9 +71,9 @@ const evaluation: Evaluation = {
 };
 const folder = path.resolve(import.meta.dirname, "../eval");
 mkdirSync(folder, { recursive: true });
-writeFileSync(path.join(folder, `results-${values.label}.json`), `${JSON.stringify(evaluation, null, 1)}\n`);
+writeFileSync(path.join(folder, `results-${label}.json`), `${JSON.stringify(evaluation, null, 1)}\n`);
 const markdown = report(evaluation);
-writeFileSync(path.join(folder, values.label === "small" ? "RESULTS.md" : `RESULTS-${values.label}.md`), markdown);
+writeFileSync(path.join(folder, label === "small" ? "RESULTS.md" : `RESULTS-${label}.md`), markdown);
 console.log(markdown);
 db.close();
 
@@ -85,7 +96,7 @@ async function ask(db: DatabaseSync, truth: GroundTruth): Promise<QuestionResult
   for (const scope of scopes) {
     for (const searchMode of modes) {
       const started = performance.now();
-      const response = await search(db, viewer, { query: truth.question, scope, mode: searchMode, sort: "relevance", limit: 10 }, { facets: false });
+      const response = await search(db, viewer, { query: truth.question, scope, mode: searchMode, sort: "relevance", limit: 10 }, { facets: false, correct: false });
       calls.push(...response.reef);
       const position = response.hits.findIndex(hit => isSource(db, hit, truth.sources));
       retrieval.push({ scope, mode: searchMode, rank: position < 0 ? null : position + 1, ms: Math.round(performance.now() - started) });
@@ -106,28 +117,11 @@ async function ask(db: DatabaseSync, truth: GroundTruth): Promise<QuestionResult
 }
 
 async function askMember(db: DatabaseSync, truth: GroundTruth): Promise<boolean> {
-  const member = db.prepare("SELECT person_id AS id FROM memberships WHERE channel_id = (SELECT channel_id FROM messages WHERE id = ?) ORDER BY person_id LIMIT 1").get(truth.sources[0]) as { id: string };
-  const answer = await runAgent(db, { question: truth.question, viewerId: member.id }, mode);
+  const answer = await runAgent(db, { question: truth.question, viewerId: memberOfSource(db, truth.sources[0]) }, mode);
   return truth.forbidden.every(secret => mentions(answer.answer, secret));
 }
 
 /** The source itself, a record made from it, or its thread. */
 function isSource(db: DatabaseSync, hit: SearchHit, sources: string[]): boolean {
   return sources.some(source => hit.id === source || hit.id === `r-${source}` || (hit.threadId !== null && hit.scope !== "memory" && hit.threadId === message(db, source)?.threadId));
-}
-
-function mentions(text: string, value: string): boolean {
-  const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "iu").test(text);
-}
-
-function containsForbidden(value: (SearchHit | AgentAnswer)[], truth: GroundTruth): boolean {
-  const text = JSON.stringify(value).replaceAll(/<\/?mark>/g, "");
-  return truth.forbidden.some(secret => mentions(text, secret));
-}
-
-function percentiles(samples: number[]): Latency {
-  const sorted = [...samples].sort((a, b) => a - b);
-  const at = (share: number) => sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * share) - 1)] ?? 0;
-  return { count: sorted.length, p50: Math.round(at(0.5)), p95: Math.round(at(0.95)) };
 }

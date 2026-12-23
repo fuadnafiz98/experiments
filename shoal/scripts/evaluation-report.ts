@@ -1,13 +1,12 @@
 import { categories } from "./company/generate";
 import type { Evaluation, QuestionResult, Retrieval } from "./evaluate";
+import { share, table } from "./grading";
 
 const searchModes = ["hybrid", "text", "semantic"] as const;
 
-const table = (head: string[], rows: string[][]) => [head, head.map(() => "---"), ...rows].map(row => `| ${row.join(" | ")} |`).join("\n");
-const share = (hits: number, total: number) => total ? `${hits}/${total} (${Math.round((hits / total) * 100)}%)` : "";
 const atRank = (items: Retrieval[], rank: number) => share(items.filter(item => item.rank !== null && item.rank <= rank).length, items.length);
 
-export function report({ date, messages, mode, model, embedding, latency, storage, questions }: Evaluation): string {
+export function report({ date, messages, embedding, latency, storage, questions }: Evaluation): string {
   const answerable = questions.filter(question => question.category !== "private fact");
   const retrievalOf = (items: QuestionResult[], scope: Retrieval["scope"], searchMode: Retrieval["mode"]) =>
     items.flatMap(item => item.retrieval.filter(entry => entry.scope === scope && entry.mode === searchMode));
@@ -37,7 +36,7 @@ export function report({ date, messages, mode, model, embedding, latency, storag
 
   return `# Evaluation results
 
-Run on ${date} with ${messages.toLocaleString("en-US")} messages. Agent: ${mode === "demo" ? "scripted planner (demo mode)" : model}. Embeddings: ${embedding}, ${embedding === "local/hash-v1" ? "which only counts words" : "a neural model"}.
+Run on ${date} with ${messages.toLocaleString("en-US")} messages. Agent: scripted planner (demo mode). Embeddings: ${embedding}, ${embedding === "local/hash-v1" ? "which only counts words" : "a neural model"}.
 The questions and their answers come from the generator, so these numbers describe this synthetic company and not chat in general.
 ${embedding === "local/hash-v1" ? "\"Semantic\" is therefore not a neural model here: it does not understand paraphrases and only reorders text matches. That changes once Reef embeds through OpenRouter." : ""}
 

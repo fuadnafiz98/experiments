@@ -1,8 +1,9 @@
 /** Shared request handling for API routes: input checks, the viewer, and errors as JSON. */
-import { APIConnectionError, APIError } from "@turbopuffer/turbopuffer";
+import { APIConnectionError, APIError, APIUserAbortError } from "@turbopuffer/turbopuffer";
 import { z } from "zod";
 import type { Id, Person } from "./contract";
 import { database } from "./db";
+import { ModelsUnavailableError } from "./fallback-model";
 import { reefUrl } from "./reef";
 import { canRead, viewer } from "./store";
 
@@ -16,6 +17,8 @@ export async function respond(work: () => unknown): Promise<Response> {
   try {
     return Response.json(await work());
   } catch (error) {
+    // The browser left before the answer was ready, so nobody reads this one.
+    if (error instanceof APIUserAbortError) return new Response(null, { status: 499 });
     const { status, message } = describeError(error);
     if (status >= 500) console.error(error);
     return Response.json({ error: message }, { status });
@@ -24,7 +27,8 @@ export async function respond(work: () => unknown): Promise<Response> {
 
 export function describeError(error: unknown): { status: number; message: string } {
   if (error instanceof RequestError) return { status: error.status, message: error.message };
-  if (error instanceof z.ZodError) return { status: 400, message: error.issues.map(issue => [issue.path.join("."), issue.message].filter(Boolean).join(": ")).join("; ") };
+  if (error instanceof ModelsUnavailableError) return { status: 503, message: error.message };
+  if (error instanceof z.ZodError) return { status: 400, message: error.issues.map(describeIssue).join("; ") };
   if (error instanceof APIConnectionError) return { status: 502, message: `Reef does not answer at ${reefUrl()}. Start it and try again.` };
   if (error instanceof APIError) {
     if (error.status === 401 || error.status === 403) return { status: 502, message: "Reef rejected the API key. Check REEF_API_KEY." };
@@ -35,6 +39,9 @@ export function describeError(error: unknown): { status: number; message: string
   }
   return { status: 500, message: "Something went wrong on the server." };
 }
+
+/** Full sentences stand alone, everything else needs the name of the field. */
+const describeIssue = ({ path, message }: { path: PropertyKey[]; message: string }) => message.endsWith(".") || !path.length ? message : `${path.join(".")}: ${message}`;
 
 export async function readBody<T>(request: Request, schema: z.ZodType<T>): Promise<T> {
   const text = await request.text();

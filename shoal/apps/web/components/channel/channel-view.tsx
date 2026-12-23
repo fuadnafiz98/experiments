@@ -68,7 +68,7 @@ function OpenChannel({ channelId }: { channelId: Id }) {
   const pane = threadId ? (
     <ThreadPane thread={openedThread} error={thread.error} onRetry={thread.reload} target={target} onOpenDocument={openDocument}
       onPosted={(message) => { add(message, threadId); thread.reload(); }} />
-  ) : documentId ? <DocumentPane documentId={documentId} />
+  ) : documentId ? <DocumentPane key={documentId} documentId={documentId} quote={params.get("quote")} />
     : asking && channel ? <AgentChat channel={channel} /> : null;
   const paneTitle = threadId ? "Thread" : documentId ? "Document" : "Ask about this channel";
 

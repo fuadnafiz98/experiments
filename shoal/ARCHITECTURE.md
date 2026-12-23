@@ -35,30 +35,37 @@ local lexical model; with OpenRouter configured it calls the embedding endpoint.
 `month` ("2025-03") exists because the API truncates dates to days at most, and facets count by year.
 Memory text starts with the record's topic and document chunks start with the title, so both can be found by name.
 
-Permissions: every search carries `channel_id In <channels the viewer may read>`. Reef never sees a query
+Permissions: every search carries `channel_id In <channels the viewer may read>`, or `Eq` for one of them. Reef never sees a query
 without it. Rows are loaded from the app database by id afterwards and checked against the same list again.
 
 ## How a search runs
 
 1. Each namespace ranks its rows with BM25 and ANN. Messages do this in every year the date filter touches,
    one after the other by default (`SHOAL_FAN_OUT`), because concurrent scans slow each other down in a single Reef process.
+   A text of several words is asked once per readable channel, 16 per request, because Reef then avoids reading the whole
+   namespace. Rows and scores are the same. When the browser leaves, the remaining requests are not sent.
 2. Scores of one method are comparable across years, so the years merge by score. The two methods then merge with
    reciprocal rank fusion.
-3. Facets are Reef aggregations over the ids of the matches, or over the filters alone when there is no text.
-4. Sorting by date asks Reef to order the matching ids by time. Only text matches with at least half of the best score
+3. Facets and the total are counted in the app from the matches, which carry the few attributes this needs. Reef cannot count the
+   matches of a text query in the same request. Without a text, facets are Reef aggregations over the filters. A field with a
+   chosen value is counted once more without that choice, so that another value can be added.
+4. Sorting by date orders the same matches by time. Of several words, only matches with at least half of the best score
    count then, because a list sorted by date hides weak matches less well than a ranked one.
+5. When nothing matches, a `Fuzzy` filter finds similar words in the newest year, and the search runs again with them. The
+   status line says which words were used.
 
 With Reef's local embedding model, ANN only ranks the BM25 matches and has a low weight in the fusion. That model counts
 words, so it finds nothing BM25 does not, and rows without a shared word would all tie at the largest distance. With a
-neural model both run over the whole namespace in one multi-query.
+neural model both run over the whole namespace.
 
 ## Modes
 
 - **Demo (no key):** Reef local embeddings; the agent is a scripted planner that picks tools from the question
   with rules, then composes an answer from tool results with citations. Extraction of decisions uses the
   structured markers the generator plants.
-- **Live (`OPENROUTER_API_KEY` set):** the agent is an AI SDK tool loop on an OpenRouter chat model
-  (`SHOAL_CHAT_MODEL`); messages posted in the app are classified and their threads summarized by the model; Reef embeds through OpenRouter's
+- **Live (`OPENROUTER_API_KEY` set):** the agent is an AI SDK tool loop on OpenRouter chat models
+  (`SHOAL_CHAT_MODELS`, tried in order by `fallback-model.ts`; a model that fails rests for a while). It must search first, has six steps
+  and a time limit, and gets no tools in the last step. Citation numbers are checked while the text streams; messages posted in the app are indexed with rules at once, then classified and their threads summarized by the model; Reef embeds through OpenRouter's
   OpenAI-compatible embeddings endpoint (`REEF_EMBED_URL`, `REEF_EMBED_MODEL`, `REEF_EMBED_TOKEN`). Shoal needs the same `REEF_EMBED_MODEL` and a rebuilt index.
 
 Both modes use the same tools and the same Reef queries, so everything but model quality is testable offline.

@@ -65,7 +65,7 @@ export function SearchView() {
               </div>
             </div>
             <p role="status" className="h-4 truncate text-xs text-muted-foreground tabular-nums">
-              {loading ? "Searching…" : response ? `${response.total === null ? `Best ${response.hits.length} results` : plural(response.total, "result")} in ${formatMs(response.tookMs)}` : ""}
+              {loading ? "Searching…" : response ? `${response.total === null ? `Best ${response.hits.length} results` : plural(response.total, "result")}${response.correctedQuery ? ` for “${response.correctedQuery}”` : ""} in ${formatMs(response.tookMs)}` : ""}
             </p>
           </div>
           <div tabIndex={0} role="region" aria-label="Result list" className="flex min-h-0 flex-1 flex-col overflow-y-auto outline-none">
@@ -77,7 +77,7 @@ export function SearchView() {
                         {chosen > 0 && <Button variant="outline" size="sm" onClick={() => update(noFilters)}>Clear filters</Button>}
                       </EmptyState>
                     ) : <Results key={resultsKey} first={response.hits} total={response.total}
-                          loadMore={(offset) => search({ ...request, viewerId: viewerId!, offset }).then(({ hits }) => hits)} />}
+                          loadMore={(offset) => search({ ...request, viewerId: viewerId!, offset, facets: false }).then(({ hits }) => hits)} />}
           </div>
         </section>
         <aside aria-label="How Reef answered" tabIndex={0} className="hidden w-72 shrink-0 flex-col gap-3 overflow-y-auto border-l p-4 outline-none xl:flex">

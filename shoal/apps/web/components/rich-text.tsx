@@ -38,7 +38,7 @@ export function RichText({ text, citation }: { text: string; citation?: RenderCi
 }
 
 type BlockKind = "text" | "heading" | "bullets" | "numbers" | "quote";
-interface TextBlock { kind: BlockKind; lines: string[] }
+interface TextBlock { kind: BlockKind; lines: string[]; start?: number }
 
 const PREFIX: Record<Exclude<BlockKind, "text">, RegExp> = { heading: /^#{1,6}\s+/, bullets: /^\s*[-*•]\s+/, numbers: /^\s*\d+[.)]\s+/, quote: /^>\s?/ };
 
@@ -57,21 +57,19 @@ function blocks(text: string): TextBlock[] {
     const kind = kindOf(line);
     const content = kind === "text" ? line : line.replace(PREFIX[kind], "");
     if (open && open.kind === kind && kind !== "heading") open.lines.push(content);
-    else { open = { kind, lines: [content] }; result.push(open); }
+    else { open = { kind, lines: [content], start: kind === "numbers" ? parseInt(line.trim(), 10) : undefined }; result.push(open); }
   }
   return result;
 }
 
-function Block({ block: { kind, lines }, citation }: { block: TextBlock; citation?: RenderCitation }) {
+function Block({ block: { kind, lines, start }, citation }: { block: TextBlock; citation?: RenderCitation }) {
   if (kind === "text") return <p className="whitespace-pre-wrap"><InlineText text={lines.join("\n")} citation={citation} /></p>;
   if (kind === "heading") return <h3 className="mt-2 font-semibold text-title first:mt-0"><InlineText text={lines[0] ?? ""} citation={citation} /></h3>;
   if (kind === "quote") return <blockquote className="border-l pl-3 whitespace-pre-wrap text-muted-foreground"><InlineText text={lines.join("\n")} citation={citation} /></blockquote>;
-  const List = kind === "bullets" ? "ul" : "ol";
-  return (
-    <List className={kind === "bullets" ? "flex list-disc flex-col gap-1 pl-5" : "flex list-decimal flex-col gap-1 pl-5"}>
-      {lines.map((line, index) => <li key={index}><InlineText text={line} citation={citation} /></li>)}
-    </List>
-  );
+  const items = lines.map((line, index) => <li key={index}><InlineText text={line} citation={citation} /></li>);
+  if (kind === "bullets") return <ul className="flex list-disc flex-col gap-1 pl-5">{items}</ul>;
+  // Text between two items splits a list, and the second part goes on counting.
+  return <ol start={start} className="flex list-decimal flex-col gap-1 pl-5">{items}</ol>;
 }
 
 /** Search snippets arrive with <mark> around matched terms. Everything else in them is plain text. */

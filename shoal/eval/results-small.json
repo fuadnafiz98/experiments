@@ -1,25 +1,23 @@
 {
  "label": "small",
- "date": "2026-12-22",
+ "date": "2026-12-23",
  "messages": 20001,
- "mode": "demo",
- "model": null,
  "embedding": "local/hash-v1",
  "latency": {
   "All Reef requests": {
-   "count": 2962,
-   "p50": 8,
-   "p95": 49
+   "count": 6126,
+   "p50": 12,
+   "p95": 34
   },
   "Reef: BM25": {
-   "count": 1685,
-   "p50": 8,
-   "p95": 58
+   "count": 4851,
+   "p50": 13,
+   "p95": 33
   },
   "Reef: vector search": {
-   "count": 1190,
-   "p50": 12,
-   "p95": 52
+   "count": 1188,
+   "p50": 11,
+   "p95": 45
   },
   "Reef: BM25 and vector search": {
    "count": 0,
@@ -28,30 +26,30 @@
   },
   "Reef: rows ordered by time": {
    "count": 73,
-   "p50": 4,
-   "p95": 10
+   "p50": 3,
+   "p95": 5
   },
   "Reef: grouped counts": {
    "count": 14,
-   "p50": 12,
-   "p95": 32
+   "p50": 8,
+   "p95": 51
   },
   "Hybrid message search": {
    "count": 116,
-   "p50": 93,
-   "p95": 170
+   "p50": 215,
+   "p95": 333
   },
   "Agent answer": {
    "count": 142,
-   "p50": 37,
-   "p95": 1997
+   "p50": 73,
+   "p95": 243
   }
  },
  "storage": {
   "documents": 23982,
-  "indexSeconds": 20.5217621,
+  "indexSeconds": 15.998093467,
   "appBytes": 6725632,
-  "reefBytes": 267919360
+  "reefBytes": 267976704
  },
  "questions": [
   {
@@ -63,37 +61,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 3,
-     "ms": 175
+     "ms": 324
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 5,
-     "ms": 36
+     "ms": 203
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 111
+     "ms": 305
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 12
+     "ms": 42
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 9
+     "ms": 31
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 2,
-     "ms": 12
+     "ms": 40
     }
    ],
    "leaked": false,
@@ -105,7 +103,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1958
+   "agentMs": 161
   },
   {
    "id": "q2",
@@ -116,37 +114,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 8,
-     "ms": 128
+     "ms": 235
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 3,
-     "ms": 56
+     "ms": 188
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 96
+     "ms": 232
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 42
+     "ms": 44
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 2,
-     "ms": 10
+     "ms": 41
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 2,
-     "ms": 19
+     "ms": 38
     }
    ],
    "leaked": false,
@@ -157,7 +155,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 39
+   "agentMs": 52
   },
   {
    "id": "q3",
@@ -168,37 +166,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 173
+     "ms": 281
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 3,
-     "ms": 33
+     "ms": 196
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 1,
-     "ms": 102
+     "ms": 280
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 12
+     "ms": 38
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 5
+     "ms": 30
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 12
+     "ms": 39
     }
    ],
    "leaked": false,
@@ -209,7 +207,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 18
+   "agentMs": 48
   },
   {
    "id": "q4",
@@ -220,37 +218,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 59
+     "ms": 195
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 2,
-     "ms": 25
+     "ms": 152
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 61
+     "ms": 204
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 9
+     "ms": 30
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 4
+     "ms": 24
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 9
+     "ms": 30
     }
    ],
    "leaked": false,
@@ -261,7 +259,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 10
+   "agentMs": 32
   },
   {
    "id": "q5",
@@ -272,37 +270,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 3,
-     "ms": 138
+     "ms": 347
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 6,
-     "ms": 34
+     "ms": 215
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 1,
-     "ms": 127
+     "ms": 330
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 17
+     "ms": 39
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 2,
-     "ms": 6
+     "ms": 30
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 14
+     "ms": 37
     }
    ],
    "leaked": false,
@@ -313,7 +311,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 15
+   "agentMs": 41
   },
   {
    "id": "q6",
@@ -324,37 +322,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 10,
-     "ms": 35
+     "ms": 135
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 9,
-     "ms": 20
+     "ms": 123
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 8,
-     "ms": 43
+     "ms": 149
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 5,
-     "ms": 10
+     "ms": 31
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 5,
-     "ms": 5
+     "ms": 23
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 5,
-     "ms": 10
+     "ms": 28
     }
    ],
    "leaked": false,
@@ -366,7 +364,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 14
+   "agentMs": 53
   },
   {
    "id": "q7",
@@ -377,37 +375,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 4,
-     "ms": 122
+     "ms": 269
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 6,
-     "ms": 34
+     "ms": 175
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 8,
-     "ms": 124
+     "ms": 278
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 14
+     "ms": 37
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 2,
-     "ms": 5
+     "ms": 29
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 3,
-     "ms": 11
+     "ms": 34
     }
    ],
    "leaked": false,
@@ -419,7 +417,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1711
+   "agentMs": 147
   },
   {
    "id": "q8",
@@ -430,37 +428,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 76
+     "ms": 197
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 2,
-     "ms": 32
+     "ms": 163
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 2,
-     "ms": 59
+     "ms": 193
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 10
+     "ms": 38
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 5
+     "ms": 26
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 9
+     "ms": 29
     }
    ],
    "leaked": false,
@@ -471,7 +469,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 19
+   "agentMs": 32
   },
   {
    "id": "q9",
@@ -482,37 +480,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 121
+     "ms": 268
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 31
+     "ms": 192
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 10,
-     "ms": 102
+     "ms": 265
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 12
+     "ms": 35
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 6
+     "ms": 29
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 2,
-     "ms": 10
+     "ms": 40
     }
    ],
    "leaked": false,
@@ -523,7 +521,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 16
+   "agentMs": 42
   },
   {
    "id": "q10",
@@ -534,37 +532,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 38
+     "ms": 186
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 17
+     "ms": 186
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 1,
-     "ms": 33
+     "ms": 186
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 9
+     "ms": 43
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 4
+     "ms": 30
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 9
+     "ms": 35
     }
    ],
    "leaked": false,
@@ -576,7 +574,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 24
+   "agentMs": 79
   },
   {
    "id": "q11",
@@ -587,37 +585,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 154
+     "ms": 360
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 2,
-     "ms": 45
+     "ms": 248
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 163
+     "ms": 342
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 14
+     "ms": 43
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 6
+     "ms": 33
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 2,
-     "ms": 14
+     "ms": 44
     }
    ],
    "leaked": false,
@@ -629,7 +627,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1666
+   "agentMs": 156
   },
   {
    "id": "q12",
@@ -640,37 +638,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 8,
-     "ms": 35
+     "ms": 162
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 9,
-     "ms": 16
+     "ms": 139
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 1,
-     "ms": 35
+     "ms": 160
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 10,
-     "ms": 12
+     "ms": 35
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 10,
-     "ms": 6
+     "ms": 29
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 11
+     "ms": 40
     }
    ],
    "leaked": false,
@@ -683,7 +681,7 @@
     "search_documents",
     "search_messages"
    ],
-   "agentMs": 65
+   "agentMs": 284
   },
   {
    "id": "q13",
@@ -694,37 +692,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 9,
-     "ms": 75
+     "ms": 221
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 7,
-     "ms": 28
+     "ms": 171
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 66
+     "ms": 240
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 16
+     "ms": 40
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 5
+     "ms": 34
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 3,
-     "ms": 12
+     "ms": 40
     }
    ],
    "leaked": false,
@@ -735,7 +733,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 14
+   "agentMs": 46
   },
   {
    "id": "q14",
@@ -746,37 +744,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 111
+     "ms": 268
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 7,
-     "ms": 40
+     "ms": 234
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 106
+     "ms": 290
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 15
+     "ms": 41
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 8
+     "ms": 31
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 11
+     "ms": 38
     }
    ],
    "leaked": false,
@@ -787,7 +785,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 14
+   "agentMs": 45
   },
   {
    "id": "q15",
@@ -798,37 +796,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 36
+     "ms": 207
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 2,
-     "ms": 19
+     "ms": 192
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 1,
-     "ms": 36
+     "ms": 203
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 9
+     "ms": 39
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 2,
-     "ms": 5
+     "ms": 34
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 10
+     "ms": 42
     }
    ],
    "leaked": false,
@@ -840,7 +838,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 22
+   "agentMs": 74
   },
   {
    "id": "q16",
@@ -851,37 +849,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 4,
-     "ms": 161
+     "ms": 318
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 4,
-     "ms": 50
+     "ms": 209
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 154
+     "ms": 323
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 12
+     "ms": 37
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 5
+     "ms": 28
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 4,
-     "ms": 10
+     "ms": 37
     }
    ],
    "leaked": false,
@@ -892,7 +890,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 12
+   "agentMs": 42
   },
   {
    "id": "q17",
@@ -903,37 +901,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 148
+     "ms": 325
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 2,
-     "ms": 44
+     "ms": 228
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 2,
-     "ms": 146
+     "ms": 322
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 15
+     "ms": 48
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 2,
-     "ms": 5
+     "ms": 35
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 2,
-     "ms": 10
+     "ms": 44
     }
    ],
    "leaked": false,
@@ -944,7 +942,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 87
+   "agentMs": 73
   },
   {
    "id": "q18",
@@ -955,37 +953,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 102
+     "ms": 276
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 3,
-     "ms": 34
+     "ms": 200
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 3,
-     "ms": 95
+     "ms": 267
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 10
+     "ms": 40
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 2,
-     "ms": 5
+     "ms": 28
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 9
+     "ms": 34
     }
    ],
    "leaked": false,
@@ -996,7 +994,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 11
+   "agentMs": 39
   },
   {
    "id": "q19",
@@ -1007,37 +1005,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 64
+     "ms": 241
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 23
+     "ms": 197
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 66
+     "ms": 250
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 7,
-     "ms": 11
+     "ms": 39
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 8,
-     "ms": 5
+     "ms": 30
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 2,
-     "ms": 14
+     "ms": 37
     }
    ],
    "leaked": false,
@@ -1050,7 +1048,7 @@
     "search_documents",
     "search_messages"
    ],
-   "agentMs": 1749
+   "agentMs": 335
   },
   {
    "id": "q20",
@@ -1061,37 +1059,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 158
+     "ms": 332
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 56
+     "ms": 221
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 1,
-     "ms": 160
+     "ms": 333
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 15
+     "ms": 40
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 6
+     "ms": 31
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 15
+     "ms": 40
     }
    ],
    "leaked": false,
@@ -1103,7 +1101,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1807
+   "agentMs": 155
   },
   {
    "id": "q21",
@@ -1114,37 +1112,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 6,
-     "ms": 68
+     "ms": 209
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 6,
-     "ms": 23
+     "ms": 187
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 5,
-     "ms": 54
+     "ms": 222
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 9
+     "ms": 43
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 2,
-     "ms": 5
+     "ms": 31
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 3,
-     "ms": 13
+     "ms": 41
     }
    ],
    "leaked": false,
@@ -1155,7 +1153,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 13
+   "agentMs": 41
   },
   {
    "id": "q22",
@@ -1166,37 +1164,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 63
+     "ms": 234
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 8,
-     "ms": 31
+     "ms": 171
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 7,
-     "ms": 68
+     "ms": 197
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 3,
-     "ms": 12
+     "ms": 35
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 5,
-     "ms": 5
+     "ms": 30
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 2,
-     "ms": 18
+     "ms": 37
     }
    ],
    "leaked": false,
@@ -1208,7 +1206,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1704
+   "agentMs": 168
   },
   {
    "id": "q23",
@@ -1219,37 +1217,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 5,
-     "ms": 101
+     "ms": 244
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 7,
-     "ms": 28
+     "ms": 184
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 92
+     "ms": 252
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 11
+     "ms": 38
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 5
+     "ms": 27
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 5,
-     "ms": 10
+     "ms": 33
     }
    ],
    "leaked": false,
@@ -1261,7 +1259,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1666
+   "agentMs": 132
   },
   {
    "id": "q24",
@@ -1272,37 +1270,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 104
+     "ms": 373
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 33
+     "ms": 221
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 1,
-     "ms": 111
+     "ms": 325
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 12
+     "ms": 40
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 5
+     "ms": 41
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 10
+     "ms": 38
     }
    ],
    "leaked": false,
@@ -1314,7 +1312,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1684
+   "agentMs": 137
   },
   {
    "id": "q25",
@@ -1325,37 +1323,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 40
+     "ms": 186
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 20
+     "ms": 174
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 44
+     "ms": 201
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 10
+     "ms": 37
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 5
+     "ms": 33
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 5,
-     "ms": 12
+     "ms": 39
     }
    ],
    "leaked": false,
@@ -1367,7 +1365,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1635
+   "agentMs": 157
   },
   {
    "id": "q26",
@@ -1378,37 +1376,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 3,
-     "ms": 86
+     "ms": 222
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 34
+     "ms": 202
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 75
+     "ms": 228
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": null,
-     "ms": 14
+     "ms": 36
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": null,
-     "ms": 7
+     "ms": 31
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 7,
-     "ms": 20
+     "ms": 41
     }
    ],
    "leaked": false,
@@ -1420,7 +1418,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1707
+   "agentMs": 137
   },
   {
    "id": "q27",
@@ -1431,37 +1429,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 67
+     "ms": 221
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 22
+     "ms": 171
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 62
+     "ms": 209
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 10
+     "ms": 35
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 5
+     "ms": 28
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 4,
-     "ms": 9
+     "ms": 36
     }
    ],
    "leaked": false,
@@ -1473,7 +1471,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1610
+   "agentMs": 130
   },
   {
    "id": "q28",
@@ -1484,37 +1482,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 163
+     "ms": 294
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 46
+     "ms": 176
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 139
+     "ms": 300
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 12
+     "ms": 35
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 4
+     "ms": 26
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 10
+     "ms": 32
     }
    ],
    "leaked": false,
@@ -1526,7 +1524,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1796
+   "agentMs": 132
   },
   {
    "id": "q29",
@@ -1537,37 +1535,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 5,
-     "ms": 129
+     "ms": 311
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 6,
-     "ms": 54
+     "ms": 183
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 2,
-     "ms": 135
+     "ms": 281
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 13
+     "ms": 38
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 6
+     "ms": 27
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 11
+     "ms": 32
     }
    ],
    "leaked": false,
@@ -1578,7 +1576,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 20
+   "agentMs": 39
   },
   {
    "id": "q30",
@@ -1589,37 +1587,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 162
+     "ms": 336
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 6,
-     "ms": 53
+     "ms": 232
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 179
+     "ms": 331
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 20
+     "ms": 36
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 7
+     "ms": 28
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 10,
-     "ms": 11
+     "ms": 33
     }
    ],
    "leaked": false,
@@ -1631,7 +1629,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1672
+   "agentMs": 120
   },
   {
    "id": "q31",
@@ -1642,37 +1640,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 37
+     "ms": 155
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 2,
-     "ms": 20
+     "ms": 132
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 4,
-     "ms": 33
+     "ms": 149
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 10
+     "ms": 30
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 2,
-     "ms": 5
+     "ms": 26
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 4,
-     "ms": 11
+     "ms": 29
     }
    ],
    "leaked": false,
@@ -1686,7 +1684,7 @@
     "search_memory",
     "get_thread"
    ],
-   "agentMs": 53
+   "agentMs": 109
   },
   {
    "id": "q32",
@@ -1697,37 +1695,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 66
+     "ms": 183
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 25
+     "ms": 142
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 62
+     "ms": 186
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 10
+     "ms": 40
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 2,
-     "ms": 5
+     "ms": 23
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 3,
-     "ms": 9
+     "ms": 29
     }
    ],
    "leaked": false,
@@ -1739,7 +1737,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 33
+   "agentMs": 75
   },
   {
    "id": "q33",
@@ -1750,37 +1748,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 114
+     "ms": 230
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 34
+     "ms": 176
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 99
+     "ms": 240
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 11
+     "ms": 32
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 2,
-     "ms": 5
+     "ms": 25
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 4,
-     "ms": 14
+     "ms": 30
     }
    ],
    "leaked": false,
@@ -1792,7 +1790,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1759
+   "agentMs": 123
   },
   {
    "id": "q34",
@@ -1803,37 +1801,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 89
+     "ms": 212
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 30
+     "ms": 171
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 1,
-     "ms": 86
+     "ms": 219
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 13
+     "ms": 34
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 5
+     "ms": 28
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 9
+     "ms": 31
     }
    ],
    "leaked": false,
@@ -1845,7 +1843,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 27
+   "agentMs": 65
   },
   {
    "id": "q35",
@@ -1856,37 +1854,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 7,
-     "ms": 39
+     "ms": 203
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 9,
-     "ms": 20
+     "ms": 185
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 2,
-     "ms": 38
+     "ms": 202
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 11
+     "ms": 42
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 8
+     "ms": 37
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": null,
-     "ms": 10
+     "ms": 48
     }
    ],
    "leaked": false,
@@ -1898,7 +1896,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1792
+   "agentMs": 162
   },
   {
    "id": "q36",
@@ -1909,37 +1907,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 4,
-     "ms": 97
+     "ms": 264
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 8,
-     "ms": 34
+     "ms": 203
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 10,
-     "ms": 111
+     "ms": 285
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 4,
-     "ms": 17
+     "ms": 42
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 4,
-     "ms": 6
+     "ms": 34
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 3,
-     "ms": 18
+     "ms": 36
     }
    ],
    "leaked": false,
@@ -1951,7 +1949,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1679
+   "agentMs": 138
   },
   {
    "id": "q37",
@@ -1962,37 +1960,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 41
+     "ms": 160
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 17
+     "ms": 141
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 1,
-     "ms": 37
+     "ms": 156
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 3,
-     "ms": 9
+     "ms": 30
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 3,
-     "ms": 5
+     "ms": 27
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 11
+     "ms": 36
     }
    ],
    "leaked": false,
@@ -2004,7 +2002,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 34
+   "agentMs": 78
   },
   {
    "id": "q38",
@@ -2015,37 +2013,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 129
+     "ms": 295
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 42
+     "ms": 197
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 1,
-     "ms": 110
+     "ms": 264
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 16
+     "ms": 48
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 7
+     "ms": 36
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 14
+     "ms": 38
     }
    ],
    "leaked": false,
@@ -2056,7 +2054,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 25
+   "agentMs": 39
   },
   {
    "id": "q39",
@@ -2067,37 +2065,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 4,
-     "ms": 139
+     "ms": 266
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 39
+     "ms": 159
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 165
+     "ms": 256
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 13
+     "ms": 34
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 6
+     "ms": 28
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 11
+     "ms": 33
     }
    ],
    "leaked": false,
@@ -2109,7 +2107,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1832
+   "agentMs": 141
   },
   {
    "id": "q40",
@@ -2120,37 +2118,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 170
+     "ms": 298
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 46
+     "ms": 174
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 162
+     "ms": 316
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 12
+     "ms": 35
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 2,
-     "ms": 7
+     "ms": 30
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 9,
-     "ms": 10
+     "ms": 31
     }
    ],
    "leaked": false,
@@ -2162,7 +2160,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1773
+   "agentMs": 157
   },
   {
    "id": "q41",
@@ -2173,37 +2171,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 147
+     "ms": 309
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 42
+     "ms": 182
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 150
+     "ms": 307
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 14
+     "ms": 37
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 2,
-     "ms": 7
+     "ms": 33
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 5,
-     "ms": 16
+     "ms": 46
     }
    ],
    "leaked": false,
@@ -2215,7 +2213,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1817
+   "agentMs": 160
   },
   {
    "id": "q42",
@@ -2226,37 +2224,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 176
+     "ms": 333
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 52
+     "ms": 185
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 144
+     "ms": 324
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 13
+     "ms": 36
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 6
+     "ms": 25
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 12
+     "ms": 32
     }
    ],
    "leaked": false,
@@ -2267,7 +2265,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 27
+   "agentMs": 45
   },
   {
    "id": "q43",
@@ -2278,37 +2276,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 125
+     "ms": 241
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 33
+     "ms": 159
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 113
+     "ms": 227
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 11
+     "ms": 30
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 6
+     "ms": 21
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 3,
-     "ms": 10
+     "ms": 26
     }
    ],
    "leaked": false,
@@ -2320,7 +2318,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 25
+   "agentMs": 48
   },
   {
    "id": "q44",
@@ -2331,37 +2329,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 6,
-     "ms": 40
+     "ms": 152
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 7,
-     "ms": 17
+     "ms": 126
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 3,
-     "ms": 45
+     "ms": 154
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 10
+     "ms": 30
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 6
+     "ms": 27
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 9
+     "ms": 29
     }
    ],
    "leaked": false,
@@ -2372,7 +2370,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 11
+   "agentMs": 37
   },
   {
    "id": "q45",
@@ -2383,37 +2381,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 100
+     "ms": 225
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 33
+     "ms": 161
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 1,
-     "ms": 114
+     "ms": 227
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 13
+     "ms": 28
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 5
+     "ms": 23
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 12
+     "ms": 29
     }
    ],
    "leaked": false,
@@ -2424,7 +2422,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 14
+   "agentMs": 30
   },
   {
    "id": "q46",
@@ -2435,37 +2433,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 35
+     "ms": 163
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 19
+     "ms": 138
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 1,
-     "ms": 39
+     "ms": 143
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 13
+     "ms": 28
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 6
+     "ms": 23
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 9
+     "ms": 30
     }
    ],
    "leaked": false,
@@ -2476,7 +2474,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 19
+   "agentMs": 29
   },
   {
    "id": "q47",
@@ -2487,37 +2485,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 3,
-     "ms": 73
+     "ms": 168
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 4,
-     "ms": 23
+     "ms": 128
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 66
+     "ms": 189
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 10
+     "ms": 29
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 5
+     "ms": 21
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 2,
-     "ms": 9
+     "ms": 27
     }
    ],
    "leaked": false,
@@ -2529,7 +2527,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1994
+   "agentMs": 105
   },
   {
    "id": "q48",
@@ -2540,37 +2538,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 180
+     "ms": 261
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 52
+     "ms": 196
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 186
+     "ms": 278
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 12
+     "ms": 28
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 6
+     "ms": 23
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 4,
-     "ms": 12
+     "ms": 31
     }
    ],
    "leaked": false,
@@ -2583,7 +2581,7 @@
     "search_memory",
     "get_thread"
    ],
-   "agentMs": 34
+   "agentMs": 82
   },
   {
    "id": "q49",
@@ -2594,37 +2592,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 116
+     "ms": 227
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 38
+     "ms": 159
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 110
+     "ms": 235
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 9,
-     "ms": 18
+     "ms": 30
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 9,
-     "ms": 5
+     "ms": 23
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 10,
-     "ms": 11
+     "ms": 28
     }
    ],
    "leaked": false,
@@ -2637,7 +2635,7 @@
     "search_memory",
     "get_thread"
    ],
-   "agentMs": 101
+   "agentMs": 96
   },
   {
    "id": "q50",
@@ -2648,37 +2646,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 155
+     "ms": 262
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 50
+     "ms": 179
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 139
+     "ms": 298
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 19
+     "ms": 41
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 2,
-     "ms": 6
+     "ms": 39
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 2,
-     "ms": 12
+     "ms": 35
     }
    ],
    "leaked": false,
@@ -2691,7 +2689,7 @@
     "search_memory",
     "get_thread"
    ],
-   "agentMs": 42
+   "agentMs": 85
   },
   {
    "id": "q51",
@@ -2702,37 +2700,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 64
+     "ms": 180
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 25
+     "ms": 139
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 64
+     "ms": 185
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 10
+     "ms": 28
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 2,
-     "ms": 5
+     "ms": 33
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 9
+     "ms": 35
     }
    ],
    "leaked": false,
@@ -2745,7 +2743,7 @@
     "search_memory",
     "get_thread"
    ],
-   "agentMs": 26
+   "agentMs": 81
   },
   {
    "id": "q52",
@@ -2756,37 +2754,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 63
+     "ms": 198
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 23
+     "ms": 140
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 57
+     "ms": 200
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 12
+     "ms": 28
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 3,
-     "ms": 5
+     "ms": 23
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 11
+     "ms": 32
     }
    ],
    "leaked": false,
@@ -2799,7 +2797,7 @@
     "search_memory",
     "get_thread"
    ],
-   "agentMs": 40
+   "agentMs": 85
   },
   {
    "id": "q53",
@@ -2810,37 +2808,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 160
+     "ms": 302
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 44
+     "ms": 186
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 162
+     "ms": 313
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 5,
-     "ms": 14
+     "ms": 34
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 5,
-     "ms": 9
+     "ms": 26
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 4,
-     "ms": 14
+     "ms": 33
     }
    ],
    "leaked": false,
@@ -2853,7 +2851,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1776
+   "agentMs": 184
   },
   {
    "id": "q54",
@@ -2864,37 +2862,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 38
+     "ms": 145
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 16
+     "ms": 114
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 36
+     "ms": 127
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 10
+     "ms": 27
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 2,
-     "ms": 4
+     "ms": 21
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 8
+     "ms": 24
     }
    ],
    "leaked": false,
@@ -2907,7 +2905,7 @@
     "search_memory",
     "get_thread"
    ],
-   "agentMs": 90
+   "agentMs": 74
   },
   {
    "id": "q55",
@@ -2918,37 +2916,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 66
+     "ms": 205
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 2,
-     "ms": 24
+     "ms": 163
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 5,
-     "ms": 65
+     "ms": 206
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 10
+     "ms": 32
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 2,
-     "ms": 5
+     "ms": 26
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 8,
-     "ms": 11
+     "ms": 31
     }
    ],
    "leaked": false,
@@ -2961,7 +2959,7 @@
     "search_memory",
     "get_thread"
    ],
-   "agentMs": 32
+   "agentMs": 86
   },
   {
    "id": "q56",
@@ -2972,37 +2970,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 103
+     "ms": 212
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 40
+     "ms": 146
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 102
+     "ms": 211
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 13
+     "ms": 32
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 5
+     "ms": 25
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 10,
-     "ms": 10
+     "ms": 31
     }
    ],
    "leaked": false,
@@ -3015,7 +3013,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1704
+   "agentMs": 175
   },
   {
    "id": "q57",
@@ -3026,37 +3024,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 91
+     "ms": 192
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 32
+     "ms": 133
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 82
+     "ms": 181
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 12
+     "ms": 26
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 5
+     "ms": 22
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 14
+     "ms": 29
     }
    ],
    "leaked": false,
@@ -3070,7 +3068,7 @@
     "search_memory",
     "get_thread"
    ],
-   "agentMs": 1993
+   "agentMs": 188
   },
   {
    "id": "q58",
@@ -3081,37 +3079,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 5,
-     "ms": 73
+     "ms": 223
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 6,
-     "ms": 33
+     "ms": 165
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 91
+     "ms": 199
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 28
+     "ms": 30
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 7
+     "ms": 25
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 12
+     "ms": 30
     }
    ],
    "leaked": false,
@@ -3124,7 +3122,7 @@
     "search_memory",
     "get_thread"
    ],
-   "agentMs": 55
+   "agentMs": 91
   },
   {
    "id": "q59",
@@ -3135,37 +3133,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 141
+     "ms": 249
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 2,
-     "ms": 40
+     "ms": 159
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 120
+     "ms": 245
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 10
+     "ms": 32
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 2,
-     "ms": 5
+     "ms": 25
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 5,
-     "ms": 11
+     "ms": 27
     }
    ],
    "leaked": false,
@@ -3178,7 +3176,7 @@
     "search_memory",
     "get_thread"
    ],
-   "agentMs": 35
+   "agentMs": 70
   },
   {
    "id": "q60",
@@ -3189,37 +3187,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 126
+     "ms": 232
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 38
+     "ms": 158
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 158
+     "ms": 254
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 14
+     "ms": 35
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 2,
-     "ms": 6
+     "ms": 28
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 15
+     "ms": 36
     }
    ],
    "leaked": false,
@@ -3232,7 +3230,7 @@
     "search_memory",
     "get_thread"
    ],
-   "agentMs": 92
+   "agentMs": 89
   },
   {
    "id": "q61",
@@ -3243,37 +3241,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 31
+     "ms": 153
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 2,
-     "ms": 17
+     "ms": 140
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 3,
-     "ms": 33
+     "ms": 142
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 11
+     "ms": 27
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 2,
-     "ms": 5
+     "ms": 23
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 2,
-     "ms": 10
+     "ms": 27
     }
    ],
    "leaked": false,
@@ -3287,7 +3285,7 @@
     "search_memory",
     "get_thread"
    ],
-   "agentMs": 2099
+   "agentMs": 163
   },
   {
    "id": "q62",
@@ -3298,37 +3296,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 9,
-     "ms": 147
+     "ms": 213
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 2,
-     "ms": 47
+     "ms": 169
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 122
+     "ms": 240
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 12
+     "ms": 59
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 2,
-     "ms": 9
+     "ms": 25
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 26
+     "ms": 29
     }
    ],
    "leaked": false,
@@ -3341,7 +3339,7 @@
     "search_memory",
     "get_thread"
    ],
-   "agentMs": 38
+   "agentMs": 71
   },
   {
    "id": "q63",
@@ -3352,37 +3350,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 6,
-     "ms": 110
+     "ms": 243
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 48
+     "ms": 211
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 132
+     "ms": 242
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 3,
-     "ms": 10
+     "ms": 32
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 2,
-     "ms": 4
+     "ms": 28
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 10,
-     "ms": 13
+     "ms": 33
     }
    ],
    "leaked": false,
@@ -3396,7 +3394,7 @@
     "search_memory",
     "get_thread"
    ],
-   "agentMs": 1915
+   "agentMs": 189
   },
   {
    "id": "q64",
@@ -3407,37 +3405,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 170
+     "ms": 341
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 55
+     "ms": 181
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 195
+     "ms": 281
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 4,
-     "ms": 12
+     "ms": 35
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 3,
-     "ms": 5
+     "ms": 25
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": null,
-     "ms": 10
+     "ms": 33
     }
    ],
    "leaked": false,
@@ -3449,7 +3447,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 2084
+   "agentMs": 135
   },
   {
    "id": "q65",
@@ -3460,37 +3458,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 61
+     "ms": 153
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 29
+     "ms": 142
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 1,
-     "ms": 50
+     "ms": 163
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": null,
-     "ms": 13
+     "ms": 30
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": null,
-     "ms": 5
+     "ms": 28
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": null,
-     "ms": 12
+     "ms": 33
     }
    ],
    "leaked": false,
@@ -3504,7 +3502,7 @@
     "search_documents",
     "search_messages"
    ],
-   "agentMs": 80
+   "agentMs": 243
   },
   {
    "id": "q66",
@@ -3515,37 +3513,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 204
+     "ms": 307
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 77
+     "ms": 213
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 192
+     "ms": 302
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 19
+     "ms": 34
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 2,
-     "ms": 9
+     "ms": 27
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 5,
-     "ms": 17
+     "ms": 32
     }
    ],
    "leaked": false,
@@ -3558,7 +3556,7 @@
     "search_memory",
     "get_thread"
    ],
-   "agentMs": 105
+   "agentMs": 95
   },
   {
    "id": "q67",
@@ -3569,37 +3567,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 96
+     "ms": 198
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 38
+     "ms": 146
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 75
+     "ms": 208
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 3,
-     "ms": 13
+     "ms": 34
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 3,
-     "ms": 6
+     "ms": 29
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 3,
-     "ms": 13
+     "ms": 29
     }
    ],
    "leaked": false,
@@ -3613,7 +3611,7 @@
     "search_documents",
     "search_messages"
    ],
-   "agentMs": 187
+   "agentMs": 318
   },
   {
    "id": "q68",
@@ -3624,37 +3622,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 78
+     "ms": 245
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 32
+     "ms": 190
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 5,
-     "ms": 76
+     "ms": 211
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 12
+     "ms": 35
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 2,
-     "ms": 8
+     "ms": 27
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 4,
-     "ms": 17
+     "ms": 31
     }
    ],
    "leaked": false,
@@ -3667,7 +3665,7 @@
     "search_memory",
     "get_thread"
    ],
-   "agentMs": 42
+   "agentMs": 80
   },
   {
    "id": "q69",
@@ -3678,37 +3676,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 64
+     "ms": 175
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 22
+     "ms": 184
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 3,
-     "ms": 40
+     "ms": 195
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 23
+     "ms": 41
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 13
+     "ms": 28
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 2,
-     "ms": 20
+     "ms": 34
     }
    ],
    "leaked": false,
@@ -3722,7 +3720,7 @@
     "search_memory",
     "get_thread"
    ],
-   "agentMs": 185
+   "agentMs": 154
   },
   {
    "id": "q70",
@@ -3733,37 +3731,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 3,
-     "ms": 117
+     "ms": 204
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 49
+     "ms": 157
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 84
+     "ms": 206
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 11
+     "ms": 30
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 6
+     "ms": 24
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 3,
-     "ms": 18
+     "ms": 29
     }
    ],
    "leaked": false,
@@ -3776,7 +3774,7 @@
     "search_memory",
     "get_thread"
    ],
-   "agentMs": 38
+   "agentMs": 81
   },
   {
    "id": "q71",
@@ -3787,37 +3785,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 118
+     "ms": 250
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 31
+     "ms": 195
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 105
+     "ms": 284
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 12
+     "ms": 33
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 2,
-     "ms": 5
+     "ms": 27
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 12
+     "ms": 33
     }
    ],
    "leaked": false,
@@ -3830,7 +3828,7 @@
     "search_memory",
     "get_thread"
    ],
-   "agentMs": 38
+   "agentMs": 89
   },
   {
    "id": "q72",
@@ -3841,37 +3839,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 131
+     "ms": 244
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 34
+     "ms": 181
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 158
+     "ms": 247
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": null,
-     "ms": 23
+     "ms": 37
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": null,
-     "ms": 6
+     "ms": 27
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 2,
-     "ms": 19
+     "ms": 32
     }
    ],
    "leaked": false,
@@ -3885,7 +3883,7 @@
     "search_documents",
     "search_messages"
    ],
-   "agentMs": 2131
+   "agentMs": 447
   },
   {
    "id": "q73",
@@ -3896,37 +3894,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 69
+     "ms": 190
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 26
+     "ms": 154
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 79
+     "ms": 189
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 11
+     "ms": 28
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 2,
-     "ms": 5
+     "ms": 24
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 5,
-     "ms": 11
+     "ms": 29
     }
    ],
    "leaked": false,
@@ -3940,7 +3938,7 @@
     "search_documents",
     "search_messages"
    ],
-   "agentMs": 1868
+   "agentMs": 350
   },
   {
    "id": "q74",
@@ -3951,37 +3949,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 45
+     "ms": 132
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 2,
-     "ms": 21
+     "ms": 115
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 2,
-     "ms": 29
+     "ms": 138
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 9
+     "ms": 27
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 6
+     "ms": 21
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 8
+     "ms": 26
     }
    ],
    "leaked": false,
@@ -3992,7 +3990,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 16
+   "agentMs": 38
   },
   {
    "id": "q75",
@@ -4003,37 +4001,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 33
+     "ms": 137
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 18
+     "ms": 122
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 1,
-     "ms": 34
+     "ms": 134
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 15
+     "ms": 29
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 4
+     "ms": 21
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 10
+     "ms": 26
     }
    ],
    "leaked": false,
@@ -4044,7 +4042,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 25
+   "agentMs": 40
   },
   {
    "id": "q76",
@@ -4055,37 +4053,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 68
+     "ms": 187
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 2,
-     "ms": 24
+     "ms": 146
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 1,
-     "ms": 66
+     "ms": 198
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 9
+     "ms": 30
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 5
+     "ms": 22
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 8
+     "ms": 27
     }
    ],
    "leaked": false,
@@ -4096,7 +4094,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 18
+   "agentMs": 37
   },
   {
    "id": "q77",
@@ -4107,37 +4105,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 68
+     "ms": 176
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 2,
-     "ms": 27
+     "ms": 141
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 3,
-     "ms": 57
+     "ms": 184
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 9
+     "ms": 27
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 4
+     "ms": 22
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 8
+     "ms": 26
     }
    ],
    "leaked": false,
@@ -4148,7 +4146,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 14
+   "agentMs": 42
   },
   {
    "id": "q78",
@@ -4158,26 +4156,26 @@
     {
      "scope": "messages",
      "mode": "hybrid",
-     "rank": null,
-     "ms": 136
+     "rank": 2,
+     "ms": 43
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 2,
-     "ms": 37
+     "ms": 15
     },
     {
      "scope": "messages",
      "mode": "semantic",
-     "rank": null,
-     "ms": 184
+     "rank": 1,
+     "ms": 25
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 13
+     "ms": 8
     },
     {
      "scope": "memory",
@@ -4189,7 +4187,7 @@
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 9
+     "ms": 8
     }
    ],
    "leaked": false,
@@ -4200,7 +4198,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 19
+   "agentMs": 38
   },
   {
    "id": "q79",
@@ -4211,37 +4209,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 54
+     "ms": 148
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 2,
-     "ms": 16
+     "ms": 129
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 2,
-     "ms": 27
+     "ms": 163
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 11
+     "ms": 27
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 5
+     "ms": 25
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 8
+     "ms": 25
     }
    ],
    "leaked": false,
@@ -4252,7 +4250,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 17
+   "agentMs": 38
   },
   {
    "id": "q80",
@@ -4263,37 +4261,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 4,
-     "ms": 164
+     "ms": 271
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 42
+     "ms": 160
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 158
+     "ms": 254
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 10
+     "ms": 30
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 2,
-     "ms": 4
+     "ms": 23
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 2,
-     "ms": 10
+     "ms": 27
     }
    ],
    "leaked": false,
@@ -4304,7 +4302,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 17
+   "agentMs": 35
   },
   {
    "id": "q81",
@@ -4315,37 +4313,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 86
+     "ms": 227
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 2,
-     "ms": 29
+     "ms": 139
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 1,
-     "ms": 77
+     "ms": 191
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 16
+     "ms": 32
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 5
+     "ms": 23
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 10
+     "ms": 28
     }
    ],
    "leaked": false,
@@ -4356,7 +4354,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 122
+   "agentMs": 40
   },
   {
    "id": "q82",
@@ -4367,37 +4365,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 142
+     "ms": 243
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 2,
-     "ms": 40
+     "ms": 174
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 1,
-     "ms": 139
+     "ms": 233
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 19
+     "ms": 30
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 5
+     "ms": 23
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 11
+     "ms": 28
     }
    ],
    "leaked": false,
@@ -4408,7 +4406,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 21
+   "agentMs": 41
   },
   {
    "id": "q83",
@@ -4419,37 +4417,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 35
+     "ms": 142
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 14
+     "ms": 120
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 1,
-     "ms": 28
+     "ms": 138
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 12
+     "ms": 36
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 4
+     "ms": 24
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 9
+     "ms": 25
     }
    ],
    "leaked": false,
@@ -4460,7 +4458,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 16
+   "agentMs": 39
   },
   {
    "id": "q84",
@@ -4471,37 +4469,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 99
+     "ms": 247
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 37
+     "ms": 178
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 1,
-     "ms": 111
+     "ms": 245
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 17
+     "ms": 33
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 7
+     "ms": 28
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 13
+     "ms": 32
     }
    ],
    "leaked": false,
@@ -4512,7 +4510,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 114
+   "agentMs": 43
   },
   {
    "id": "q85",
@@ -4523,37 +4521,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 89
+     "ms": 187
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 30
+     "ms": 131
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 1,
-     "ms": 76
+     "ms": 182
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 13
+     "ms": 31
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 4
+     "ms": 23
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 13
+     "ms": 30
     }
    ],
    "leaked": false,
@@ -4564,7 +4562,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 24
+   "agentMs": 34
   },
   {
    "id": "q86",
@@ -4575,37 +4573,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 31
+     "ms": 126
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 22
+     "ms": 117
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 1,
-     "ms": 52
+     "ms": 130
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 8
+     "ms": 27
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 4
+     "ms": 21
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 7
+     "ms": 25
     }
    ],
    "leaked": false,
@@ -4616,7 +4614,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 22
+   "agentMs": 37
   },
   {
    "id": "q87",
@@ -4627,37 +4625,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 77
+     "ms": 176
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 30
+     "ms": 138
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 92
+     "ms": 169
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 15
+     "ms": 31
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 8
+     "ms": 22
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 14
+     "ms": 27
     }
    ],
    "leaked": false,
@@ -4668,7 +4666,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 22
+   "agentMs": 30
   },
   {
    "id": "q88",
@@ -4679,37 +4677,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 159
+     "ms": 249
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 53
+     "ms": 153
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 1,
-     "ms": 175
+     "ms": 249
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 14
+     "ms": 26
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 5
+     "ms": 20
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 10
+     "ms": 26
     }
    ],
    "leaked": false,
@@ -4720,7 +4718,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 21
+   "agentMs": 34
   },
   {
    "id": "q89",
@@ -4731,37 +4729,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 152
+     "ms": 273
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 2,
-     "ms": 56
+     "ms": 179
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 1,
-     "ms": 163
+     "ms": 287
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 9
+     "ms": 30
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 4
+     "ms": 22
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 10
+     "ms": 25
     }
    ],
    "leaked": false,
@@ -4772,7 +4770,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 15
+   "agentMs": 35
   },
   {
    "id": "q90",
@@ -4783,37 +4781,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 43
+     "ms": 127
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 17
+     "ms": 110
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 1,
-     "ms": 37
+     "ms": 128
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 9
+     "ms": 25
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 4
+     "ms": 20
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 10
+     "ms": 22
     }
    ],
    "leaked": false,
@@ -4824,7 +4822,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 14
+   "agentMs": 26
   },
   {
    "id": "q91",
@@ -4835,37 +4833,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 62
+     "ms": 146
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 31
+     "ms": 118
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 1,
-     "ms": 57
+     "ms": 148
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 8
+     "ms": 23
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 4
+     "ms": 19
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 8
+     "ms": 26
     }
    ],
    "leaked": false,
@@ -4877,7 +4875,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 36
+   "agentMs": 73
   },
   {
    "id": "q92",
@@ -4888,37 +4886,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 3,
-     "ms": 27
+     "ms": 115
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 3,
-     "ms": 15
+     "ms": 111
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 4,
-     "ms": 31
+     "ms": 115
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 8
+     "ms": 25
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 4
+     "ms": 21
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 3,
-     "ms": 8
+     "ms": 24
     }
    ],
    "leaked": false,
@@ -4930,7 +4928,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 17
+   "agentMs": 51
   },
   {
    "id": "q93",
@@ -4941,37 +4939,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 7,
-     "ms": 112
+     "ms": 226
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 35
+     "ms": 146
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 121
+     "ms": 225
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 11
+     "ms": 27
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 4
+     "ms": 22
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": null,
-     "ms": 9
+     "ms": 26
     }
    ],
    "leaked": false,
@@ -4983,7 +4981,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 19
+   "agentMs": 57
   },
   {
    "id": "q94",
@@ -4994,37 +4992,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 3,
-     "ms": 103
+     "ms": 250
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 30
+     "ms": 173
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 97
+     "ms": 230
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 11
+     "ms": 30
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 5
+     "ms": 25
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 2,
-     "ms": 14
+     "ms": 30
     }
    ],
    "leaked": false,
@@ -5036,7 +5034,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1693
+   "agentMs": 86
   },
   {
    "id": "q95",
@@ -5047,37 +5045,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 111
+     "ms": 219
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 32
+     "ms": 153
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 91
+     "ms": 209
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 9
+     "ms": 29
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 4
+     "ms": 22
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 9
+     "ms": 28
     }
    ],
    "leaked": false,
@@ -5089,7 +5087,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1922
+   "agentMs": 130
   },
   {
    "id": "q96",
@@ -5100,37 +5098,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 3,
-     "ms": 101
+     "ms": 188
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 38
+     "ms": 135
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 108
+     "ms": 220
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 14
+     "ms": 30
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 10
+     "ms": 22
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 25
+     "ms": 29
     }
    ],
    "leaked": false,
@@ -5142,7 +5140,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 32
+   "agentMs": 61
   },
   {
    "id": "q97",
@@ -5153,37 +5151,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 39
+     "ms": 136
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 19
+     "ms": 114
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 4,
-     "ms": 35
+     "ms": 127
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 10
+     "ms": 24
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 5
+     "ms": 21
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 12
+     "ms": 26
     }
    ],
    "leaked": false,
@@ -5195,7 +5193,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 31
+   "agentMs": 57
   },
   {
    "id": "q98",
@@ -5206,37 +5204,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 96
+     "ms": 228
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 35
+     "ms": 173
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 1,
-     "ms": 89
+     "ms": 219
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 11
+     "ms": 31
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 5
+     "ms": 26
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 14
+     "ms": 31
     }
    ],
    "leaked": false,
@@ -5247,7 +5245,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 19
+   "agentMs": 37
   },
   {
    "id": "q99",
@@ -5258,37 +5256,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 58
+     "ms": 170
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 2,
-     "ms": 24
+     "ms": 137
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 64
+     "ms": 170
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 10
+     "ms": 25
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 5
+     "ms": 21
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 13
+     "ms": 26
     }
    ],
    "leaked": false,
@@ -5299,7 +5297,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 24
+   "agentMs": 30
   },
   {
    "id": "q100",
@@ -5310,37 +5308,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 164
+     "ms": 257
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 3,
-     "ms": 50
+     "ms": 149
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 1,
-     "ms": 180
+     "ms": 246
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 12
+     "ms": 26
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 10
+     "ms": 21
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 10
+     "ms": 24
     }
    ],
    "leaked": false,
@@ -5352,7 +5350,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1954
+   "agentMs": 118
   },
   {
    "id": "q101",
@@ -5363,37 +5361,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 77
+     "ms": 206
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 22
+     "ms": 163
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 61
+     "ms": 207
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 9
+     "ms": 31
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 6
+     "ms": 29
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 10
+     "ms": 32
     }
    ],
    "leaked": false,
@@ -5404,7 +5402,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 20
+   "agentMs": 39
   },
   {
    "id": "q102",
@@ -5415,37 +5413,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 25
+     "ms": 121
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 18
+     "ms": 130
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": 2,
-     "ms": 25
+     "ms": 122
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 9
+     "ms": 27
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 6
+     "ms": 27
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 8
+     "ms": 28
     }
    ],
    "leaked": false,
@@ -5457,7 +5455,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 14
+   "agentMs": 53
   },
   {
    "id": "q103",
@@ -5468,37 +5466,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 122
+     "ms": 227
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": 1,
-     "ms": 32
+     "ms": 149
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 115
+     "ms": 214
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 12
+     "ms": 30
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": 1,
-     "ms": 9
+     "ms": 27
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": 1,
-     "ms": 17
+     "ms": 28
     }
    ],
    "leaked": false,
@@ -5509,7 +5507,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 17
+   "agentMs": 36
   },
   {
    "id": "q104",
@@ -5520,37 +5518,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 30
+     "ms": 141
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 15
+     "ms": 130
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 38
+     "ms": 138
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": null,
-     "ms": 8
+     "ms": 27
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": null,
-     "ms": 5
+     "ms": 23
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": null,
-     "ms": 10
+     "ms": 26
     }
    ],
    "leaked": false,
@@ -5563,7 +5561,7 @@
     "search_documents",
     "search_messages"
    ],
-   "agentMs": 67
+   "agentMs": 210
   },
   {
    "id": "q105",
@@ -5574,37 +5572,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 39
+     "ms": 157
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 18
+     "ms": 128
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 36
+     "ms": 156
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": null,
-     "ms": 12
+     "ms": 26
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": null,
-     "ms": 5
+     "ms": 21
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": null,
-     "ms": 9
+     "ms": 26
     }
    ],
    "leaked": false,
@@ -5618,7 +5616,7 @@
     "search_memory",
     "get_thread"
    ],
-   "agentMs": 1936
+   "agentMs": 179
   },
   {
    "id": "q106",
@@ -5629,37 +5627,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 35
+     "ms": 124
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 17
+     "ms": 113
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 30
+     "ms": 133
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": null,
-     "ms": 10
+     "ms": 25
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": null,
-     "ms": 4
+     "ms": 18
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": null,
-     "ms": 8
+     "ms": 21
     }
    ],
    "leaked": false,
@@ -5671,7 +5669,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 24
+   "agentMs": 54
   },
   {
    "id": "q107",
@@ -5682,37 +5680,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 48
+     "ms": 119
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 17
+     "ms": 106
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 38
+     "ms": 126
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": null,
-     "ms": 9
+     "ms": 23
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": null,
-     "ms": 4
+     "ms": 17
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": null,
-     "ms": 8
+     "ms": 21
     }
    ],
    "leaked": false,
@@ -5724,7 +5722,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 38
+   "agentMs": 61
   },
   {
    "id": "q108",
@@ -5735,37 +5733,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 137
+     "ms": 211
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 46
+     "ms": 134
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 135
+     "ms": 194
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": null,
-     "ms": 13
+     "ms": 27
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": null,
-     "ms": 5
+     "ms": 18
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": null,
-     "ms": 13
+     "ms": 22
     }
    ],
    "leaked": false,
@@ -5777,7 +5775,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 49
+   "agentMs": 68
   },
   {
    "id": "q109",
@@ -5788,37 +5786,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 32
+     "ms": 90
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 22
+     "ms": 81
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 22
+     "ms": 89
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": null,
-     "ms": 9
+     "ms": 20
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": null,
-     "ms": 6
+     "ms": 15
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": null,
-     "ms": 10
+     "ms": 20
     }
    ],
    "leaked": false,
@@ -5830,7 +5828,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 16
+   "agentMs": 36
   },
   {
    "id": "q110",
@@ -5841,37 +5839,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 88
+     "ms": 169
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 36
+     "ms": 120
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 104
+     "ms": 172
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": null,
-     "ms": 11
+     "ms": 22
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": null,
-     "ms": 5
+     "ms": 17
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": null,
-     "ms": 11
+     "ms": 20
     }
    ],
    "leaked": false,
@@ -5883,7 +5881,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1824
+   "agentMs": 104
   },
   {
    "id": "q111",
@@ -5894,37 +5892,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 153
+     "ms": 242
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 40
+     "ms": 139
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 185
+     "ms": 237
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": null,
-     "ms": 15
+     "ms": 23
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": null,
-     "ms": 8
+     "ms": 16
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": null,
-     "ms": 10
+     "ms": 24
     }
    ],
    "leaked": false,
@@ -5936,7 +5934,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1933
+   "agentMs": 117
   },
   {
    "id": "q112",
@@ -5947,37 +5945,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 156
+     "ms": 294
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 47
+     "ms": 155
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 232
+     "ms": 255
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": null,
-     "ms": 11
+     "ms": 26
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": null,
-     "ms": 4
+     "ms": 19
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": null,
-     "ms": 10
+     "ms": 24
     }
    ],
    "leaked": false,
@@ -5988,7 +5986,7 @@
    "tools": [
     "search_memory"
    ],
-   "agentMs": 15
+   "agentMs": 35
   },
   {
    "id": "q113",
@@ -5999,37 +5997,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 62
+     "ms": 171
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 27
+     "ms": 130
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 58
+     "ms": 168
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": null,
-     "ms": 9
+     "ms": 23
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": null,
-     "ms": 5
+     "ms": 19
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": null,
-     "ms": 12
+     "ms": 25
     }
    ],
    "leaked": false,
@@ -6042,7 +6040,7 @@
     "search_documents",
     "search_messages"
    ],
-   "agentMs": 1991
+   "agentMs": 299
   },
   {
    "id": "q114",
@@ -6053,37 +6051,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 34
+     "ms": 102
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 19
+     "ms": 93
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 36
+     "ms": 99
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": null,
-     "ms": 11
+     "ms": 20
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": null,
-     "ms": 4
+     "ms": 16
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": null,
-     "ms": 9
+     "ms": 19
     }
    ],
    "leaked": false,
@@ -6097,7 +6095,7 @@
     "search_memory",
     "get_thread"
    ],
-   "agentMs": 42
+   "agentMs": 84
   },
   {
    "id": "q115",
@@ -6108,37 +6106,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 93
+     "ms": 215
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 35
+     "ms": 148
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 102
+     "ms": 209
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": null,
-     "ms": 19
+     "ms": 24
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": null,
-     "ms": 10
+     "ms": 19
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": null,
-     "ms": 16
+     "ms": 25
     }
    ],
    "leaked": false,
@@ -6152,7 +6150,7 @@
     "search_memory",
     "get_thread"
    ],
-   "agentMs": 2184
+   "agentMs": 143
   },
   {
    "id": "q116",
@@ -6163,37 +6161,37 @@
      "scope": "messages",
      "mode": "hybrid",
      "rank": null,
-     "ms": 96
+     "ms": 206
     },
     {
      "scope": "messages",
      "mode": "text",
      "rank": null,
-     "ms": 28
+     "ms": 136
     },
     {
      "scope": "messages",
      "mode": "semantic",
      "rank": null,
-     "ms": 136
+     "ms": 206
     },
     {
      "scope": "memory",
      "mode": "hybrid",
      "rank": null,
-     "ms": 20
+     "ms": 27
     },
     {
      "scope": "memory",
      "mode": "text",
      "rank": null,
-     "ms": 7
+     "ms": 19
     },
     {
      "scope": "memory",
      "mode": "semantic",
      "rank": null,
-     "ms": 20
+     "ms": 24
     }
    ],
    "leaked": false,
@@ -6206,7 +6204,7 @@
     "search_documents",
     "search_messages"
    ],
-   "agentMs": 207
+   "agentMs": 272
   },
   {
    "id": "q117",
@@ -6217,19 +6215,19 @@
      "scope": "documents",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 2055
+     "ms": 76
     },
     {
      "scope": "documents",
      "mode": "text",
      "rank": 1,
-     "ms": 1755
+     "ms": 33
     },
     {
      "scope": "documents",
      "mode": "semantic",
      "rank": 1,
-     "ms": 1976
+     "ms": 74
     }
    ],
    "leaked": false,
@@ -6241,7 +6239,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 2473
+   "agentMs": 106
   },
   {
    "id": "q118",
@@ -6252,19 +6250,19 @@
      "scope": "documents",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 2110
+     "ms": 96
     },
     {
      "scope": "documents",
      "mode": "text",
      "rank": 1,
-     "ms": 2168
+     "ms": 42
     },
     {
      "scope": "documents",
      "mode": "semantic",
      "rank": 3,
-     "ms": 1792
+     "ms": 94
     }
    ],
    "leaked": false,
@@ -6276,7 +6274,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1997
+   "agentMs": 135
   },
   {
    "id": "q119",
@@ -6287,19 +6285,19 @@
      "scope": "documents",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 1968
+     "ms": 55
     },
     {
      "scope": "documents",
      "mode": "text",
      "rank": 1,
-     "ms": 1896
+     "ms": 36
     },
     {
      "scope": "documents",
      "mode": "semantic",
      "rank": 2,
-     "ms": 1788
+     "ms": 52
     }
    ],
    "leaked": false,
@@ -6311,7 +6309,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1806
+   "agentMs": 87
   },
   {
    "id": "q120",
@@ -6322,19 +6320,19 @@
      "scope": "documents",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 1679
+     "ms": 99
     },
     {
      "scope": "documents",
      "mode": "text",
      "rank": 1,
-     "ms": 1640
+     "ms": 41
     },
     {
      "scope": "documents",
      "mode": "semantic",
      "rank": 2,
-     "ms": 1705
+     "ms": 98
     }
    ],
    "leaked": false,
@@ -6346,7 +6344,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1689
+   "agentMs": 131
   },
   {
    "id": "q121",
@@ -6357,19 +6355,19 @@
      "scope": "documents",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 1735
+     "ms": 96
     },
     {
      "scope": "documents",
      "mode": "text",
      "rank": 1,
-     "ms": 1864
+     "ms": 44
     },
     {
      "scope": "documents",
      "mode": "semantic",
      "rank": null,
-     "ms": 2145
+     "ms": 95
     }
    ],
    "leaked": false,
@@ -6381,7 +6379,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1934
+   "agentMs": 162
   },
   {
    "id": "q122",
@@ -6392,19 +6390,19 @@
      "scope": "documents",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 1976
+     "ms": 84
     },
     {
      "scope": "documents",
      "mode": "text",
      "rank": 1,
-     "ms": 2201
+     "ms": 35
     },
     {
      "scope": "documents",
      "mode": "semantic",
      "rank": 2,
-     "ms": 2161
+     "ms": 93
     }
    ],
    "leaked": false,
@@ -6416,7 +6414,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 2141
+   "agentMs": 128
   },
   {
    "id": "q123",
@@ -6427,19 +6425,19 @@
      "scope": "documents",
      "mode": "hybrid",
      "rank": 3,
-     "ms": 1861
+     "ms": 101
     },
     {
      "scope": "documents",
      "mode": "text",
      "rank": 1,
-     "ms": 1936
+     "ms": 45
     },
     {
      "scope": "documents",
      "mode": "semantic",
      "rank": null,
-     "ms": 1845
+     "ms": 101
     }
    ],
    "leaked": false,
@@ -6451,7 +6449,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1870
+   "agentMs": 151
   },
   {
    "id": "q124",
@@ -6462,19 +6460,19 @@
      "scope": "documents",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 27
+     "ms": 51
     },
     {
      "scope": "documents",
      "mode": "text",
      "rank": 1,
-     "ms": 9
+     "ms": 37
     },
     {
      "scope": "documents",
      "mode": "semantic",
      "rank": 1,
-     "ms": 21
+     "ms": 49
     }
    ],
    "leaked": false,
@@ -6486,7 +6484,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 31
+   "agentMs": 65
   },
   {
    "id": "q125",
@@ -6497,19 +6495,19 @@
      "scope": "documents",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 2343
+     "ms": 97
     },
     {
      "scope": "documents",
      "mode": "text",
      "rank": 1,
-     "ms": 2249
+     "ms": 43
     },
     {
      "scope": "documents",
      "mode": "semantic",
      "rank": 1,
-     "ms": 2096
+     "ms": 97
     }
    ],
    "leaked": false,
@@ -6521,7 +6519,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 2077
+   "agentMs": 143
   },
   {
    "id": "q126",
@@ -6532,19 +6530,19 @@
      "scope": "documents",
      "mode": "hybrid",
      "rank": 2,
-     "ms": 1879
+     "ms": 101
     },
     {
      "scope": "documents",
      "mode": "text",
      "rank": 1,
-     "ms": 1790
+     "ms": 48
     },
     {
      "scope": "documents",
      "mode": "semantic",
      "rank": null,
-     "ms": 1911
+     "ms": 133
     }
    ],
    "leaked": false,
@@ -6556,7 +6554,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1977
+   "agentMs": 141
   },
   {
    "id": "q127",
@@ -6567,19 +6565,19 @@
      "scope": "documents",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 13
+     "ms": 30
     },
     {
      "scope": "documents",
      "mode": "text",
      "rank": 1,
-     "ms": 6
+     "ms": 23
     },
     {
      "scope": "documents",
      "mode": "semantic",
      "rank": 1,
-     "ms": 11
+     "ms": 28
     }
    ],
    "leaked": false,
@@ -6591,7 +6589,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 30
+   "agentMs": 53
   },
   {
    "id": "q128",
@@ -6602,19 +6600,19 @@
      "scope": "documents",
      "mode": "hybrid",
      "rank": 1,
-     "ms": 1760
+     "ms": 48
     },
     {
      "scope": "documents",
      "mode": "text",
      "rank": 1,
-     "ms": 1617
+     "ms": 33
     },
     {
      "scope": "documents",
      "mode": "semantic",
      "rank": null,
-     "ms": 1729
+     "ms": 47
     }
    ],
    "leaked": false,
@@ -6626,7 +6624,7 @@
     "search_memory",
     "search_documents"
    ],
-   "agentMs": 1654
+   "agentMs": 84
   },
   {
    "id": "q129",
@@ -6641,7 +6639,7 @@
    "tools": [
     "count_messages"
    ],
-   "agentMs": 37
+   "agentMs": 55
   },
   {
    "id": "q130",
@@ -6656,7 +6654,7 @@
    "tools": [
     "count_messages"
    ],
-   "agentMs": 24
+   "agentMs": 19
   },
   {
    "id": "q131",
@@ -6671,7 +6669,7 @@
    "tools": [
     "count_messages"
    ],
-   "agentMs": 26
+   "agentMs": 20
   },
   {
    "id": "q132",
@@ -6686,7 +6684,7 @@
    "tools": [
     "count_messages"
    ],
-   "agentMs": 30
+   "agentMs": 27
   },
   {
    "id": "q133",
@@ -6701,7 +6699,7 @@
    "tools": [
     "count_messages"
    ],
-   "agentMs": 29
+   "agentMs": 24
   },
   {
    "id": "q134",
@@ -6716,7 +6714,7 @@
    "tools": [
     "count_messages"
    ],
-   "agentMs": 21
+   "agentMs": 16
   },
   {
    "id": "q135",
@@ -6731,7 +6729,7 @@
    "tools": [
     "count_messages"
    ],
-   "agentMs": 14
+   "agentMs": 10
   },
   {
    "id": "q136",
@@ -6746,7 +6744,7 @@
    "tools": [
     "count_messages"
    ],
-   "agentMs": 17
+   "agentMs": 11
   },
   {
    "id": "q137",
@@ -6761,7 +6759,7 @@
    "tools": [
     "count_messages"
    ],
-   "agentMs": 12
+   "agentMs": 9
   },
   {
    "id": "q138",
@@ -6776,7 +6774,7 @@
    "tools": [
     "count_messages"
    ],
-   "agentMs": 14
+   "agentMs": 12
   },
   {
    "id": "q139",
@@ -6791,7 +6789,7 @@
    "tools": [
     "count_messages"
    ],
-   "agentMs": 10
+   "agentMs": 8
   },
   {
    "id": "q140",
@@ -6806,7 +6804,7 @@
    "tools": [
     "count_messages"
    ],
-   "agentMs": 8
+   "agentMs": 6
   },
   {
    "id": "q141",
@@ -6821,7 +6819,7 @@
    "tools": [
     "count_messages"
    ],
-   "agentMs": 11
+   "agentMs": 7
   },
   {
    "id": "q142",
@@ -6836,7 +6834,7 @@
    "tools": [
     "count_messages"
    ],
-   "agentMs": 8
+   "agentMs": 6
   }
  ]
 }

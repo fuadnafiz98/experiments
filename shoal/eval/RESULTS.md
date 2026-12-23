@@ -1,6 +1,6 @@
 # Evaluation results
 
-Run on 2026-12-22 with 20,001 messages. Agent: scripted planner (demo mode). Embeddings: local/hash-v1, which only counts words.
+Run on 2026-12-23 with 20,001 messages. Agent: scripted planner (demo mode). Embeddings: local/hash-v1, which only counts words.
 The questions and their answers come from the generator, so these numbers describe this synthetic company and not chat in general.
 "Semantic" is therefore not a neural model here: it does not understand paraphrases and only reorders text matches. That changes once Reef embeds through OpenRouter.
 
@@ -17,7 +17,7 @@ An answer is correct if it contains every expected value. A private fact is corr
 | decision | 29 | 8/29 (28%) | 18/29 (62%) | 21/29 (72%) | 21/29 (72%) | 0 |
 | superseded decision | 18 | 6/18 (33%) | 12/18 (67%) | 15/18 (83%) | 15/18 (83%) | 0 |
 | problem and solution | 20 | 2/20 (10%) | 6/20 (30%) | 14/20 (70%) | 14/20 (70%) | 0 |
-| owner | 16 | 6/16 (38%) | 15/16 (94%) | 16/16 (100%) | 16/16 (100%) | 0 |
+| owner | 16 | 6/16 (38%) | 16/16 (100%) | 16/16 (100%) | 16/16 (100%) | 0 |
 | date | 14 | 9/14 (64%) | 13/14 (93%) | 14/14 (100%) | 14/14 (100%) | 0 |
 | count | 14 |  |  | 14/14 (100%) |  | 0 |
 | cross-channel | 6 | 4/6 (67%) | 5/6 (83%) | 4/6 (67%) | 4/6 (67%) | 0 |
@@ -30,9 +30,9 @@ Asked by a member of the private channel instead, 9/13 (69%) of the private fact
 
 | Scope | Mode | Questions | Hit@1 | Hit@5 | Hit@10 |
 | --- | --- | --- | --- | --- | --- |
-| messages | hybrid | 103 | 35/103 (34%) | 69/103 (67%) | 79/103 (77%) |
+| messages | hybrid | 103 | 35/103 (34%) | 70/103 (68%) | 80/103 (78%) |
 | messages | text | 103 | 40/103 (39%) | 67/103 (65%) | 82/103 (80%) |
-| messages | semantic | 103 | 27/103 (26%) | 45/103 (44%) | 50/103 (49%) |
+| messages | semantic | 103 | 28/103 (27%) | 46/103 (45%) | 51/103 (50%) |
 | memory | hybrid | 103 | 61/103 (59%) | 97/103 (94%) | 100/103 (97%) |
 | memory | text | 103 | 63/103 (61%) | 97/103 (94%) | 100/103 (97%) |
 | memory | semantic | 103 | 55/103 (53%) | 92/103 (89%) | 99/103 (96%) |
@@ -47,7 +47,7 @@ Asked by a member of the private channel instead, 9/13 (69%) of the private fact
 | decision | 8/29 (28%) | 18/29 (62%) | 9/29 (31%) | 13/29 (45%) | 7/29 (24%) | 12/29 (41%) |
 | superseded decision | 6/18 (33%) | 12/18 (67%) | 3/18 (17%) | 11/18 (61%) | 5/18 (28%) | 8/18 (44%) |
 | problem and solution | 2/20 (10%) | 6/20 (30%) | 4/20 (20%) | 8/20 (40%) | 1/20 (5%) | 3/20 (15%) |
-| owner | 6/16 (38%) | 15/16 (94%) | 8/16 (50%) | 16/16 (100%) | 10/16 (63%) | 13/16 (81%) |
+| owner | 6/16 (38%) | 16/16 (100%) | 8/16 (50%) | 16/16 (100%) | 11/16 (69%) | 14/16 (88%) |
 | date | 9/14 (64%) | 13/14 (93%) | 11/14 (79%) | 14/14 (100%) | 4/14 (29%) | 7/14 (50%) |
 | cross-channel | 4/6 (67%) | 5/6 (83%) | 5/6 (83%) | 5/6 (83%) | 0/6 (0%) | 2/6 (33%) |
 | document | 9/12 (75%) | 12/12 (100%) | 12/12 (100%) | 12/12 (100%) | 4/12 (33%) | 8/12 (67%) |
@@ -56,20 +56,20 @@ Asked by a member of the private channel instead, 9/13 (69%) of the private fact
 
 | Measured | Samples | p50 ms | p95 ms |
 | --- | --- | --- | --- |
-| All Reef requests | 2962 | 8 | 49 |
-| Reef: BM25 | 1685 | 8 | 58 |
-| Reef: vector search | 1190 | 12 | 52 |
-| Reef: rows ordered by time | 73 | 4 | 10 |
-| Reef: grouped counts | 14 | 12 | 32 |
-| Hybrid message search | 116 | 93 | 170 |
-| Agent answer | 142 | 37 | 1997 |
+| All Reef requests | 6126 | 12 | 34 |
+| Reef: BM25 | 4851 | 13 | 33 |
+| Reef: vector search | 1188 | 11 | 45 |
+| Reef: rows ordered by time | 73 | 3 | 5 |
+| Reef: grouped counts | 14 | 8 | 51 |
+| Hybrid message search | 116 | 215 | 333 |
+| Agent answer | 142 | 73 | 243 |
 
 ## Index
 
 | Measured | Value |
 | --- | --- |
 | Documents indexed | 23,982 |
-| Indexing speed | 1,169 documents/s |
+| Indexing speed | 1,499 documents/s |
 | App database | 7 MB |
 | Reef database | 268 MB |
 

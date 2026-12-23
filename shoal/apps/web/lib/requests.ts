@@ -5,11 +5,12 @@ import { memoryKinds } from "./extract";
 
 export const idSchema = z.string().regex(/^[A-Za-z0-9-]{1,64}$/, "is not a valid id");
 const dateSchema = z.string().max(40).refine(value => /^\d{4}-\d{2}/.test(value) && !Number.isNaN(Date.parse(value)), "is not an ISO date");
+const searchText = z.string().max(1_000, "A search can have at most 1,000 characters. Shorten the text and try again.");
 const idList = z.array(idSchema).max(200);
 
 export const searchSchema: z.ZodType<SearchRequest & { viewerId: string }> = z.object({
   viewerId: idSchema,
-  query: z.string().max(1_000),
+  query: searchText,
   scope: z.enum(["messages", "threads", "memory", "documents"]),
   mode: z.enum(["hybrid", "text", "semantic"]),
   channelIds: idList.optional(),
@@ -20,6 +21,7 @@ export const searchSchema: z.ZodType<SearchRequest & { viewerId: string }> = z.o
   sort: z.enum(["relevance", "newest", "oldest"]),
   limit: z.number().int().min(1).max(100).optional(),
   offset: z.number().int().min(0).max(800).optional(),
+  facets: z.boolean().optional(),
 });
 
 export const postMessageSchema = z.object({ authorId: idSchema, text: z.string().trim().min(1).max(8_000), threadId: idSchema.optional() });
@@ -34,7 +36,7 @@ export const messagePageSchema = z.object({ before: idSchema.optional(), around:
 
 export const memoryQuerySchema = z.object({
   kind: z.enum(memoryKinds).optional(), status: z.enum(["open", "resolved", "superseded"]).optional(), channelId: idSchema.optional(),
-  ownerId: idSchema.optional(), from: dateSchema.optional(), to: dateSchema.optional(), q: z.string().max(1_000).optional(),
+  ownerId: idSchema.optional(), from: dateSchema.optional(), to: dateSchema.optional(), q: searchText.optional(),
 });
 
 /** Query string values as an object without empty entries. */

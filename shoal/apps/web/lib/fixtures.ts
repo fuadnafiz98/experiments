@@ -226,6 +226,7 @@ export const fixtureApi = {
     }));
     return {
       hits: page, total: hits.length, reef, tookMs: 21.4,
+      correctedQuery: null,
       facets: [
         facet("channel", matched.map((hit) => hit.channelId), channelName),
         facet("author", matched.flatMap((hit) => hit.authorId ?? []), personName),
@@ -264,7 +265,7 @@ export const fixtureApi = {
         { tool: "searchMemory", input: { query: request.question }, summary: found ? "2 records" : "No records", reef: [decisions], ms: 14.2 },
         { tool: "searchDocuments", input: { query: request.question }, summary: found ? "1 document" : "No documents", reef: [documentCall], ms: 11.8 },
       ],
-      mode: "demo", model: null, tookMs: 31.6,
+      mode: "demo", model: null, modelCalls: [], timing: { modelMs: 0, reefMs: 24, firstTextMs: 31 }, tookMs: 31.6,
     };
   },
 

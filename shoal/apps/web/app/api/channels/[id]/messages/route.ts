@@ -1,5 +1,6 @@
+import { after } from "next/server";
 import { database } from "../../../../../lib/db";
-import { postMessage } from "../../../../../lib/post";
+import { postMessage, readWithModel } from "../../../../../lib/post";
 import { messagePageSchema, postMessageSchema, queryOf } from "../../../../../lib/requests";
 import { readBody, requireChannel, requireViewer, respond } from "../../../../../lib/route";
 import { channelMessages, channelMessagesAround } from "../../../../../lib/store";
@@ -18,5 +19,7 @@ export const POST = (request: Request, { params }: Context) => respond(async () 
   const { id } = await params;
   const { authorId, text, threadId } = await readBody(request, postMessageSchema);
   requireChannel(requireViewer(authorId).id, id, "channel");
-  return postMessage(database(), { channelId: id, authorId, text, threadId: threadId ?? null });
+  const posted = await postMessage(database(), { channelId: id, authorId, text, threadId: threadId ?? null });
+  after(() => readWithModel(database(), posted.message.id));
+  return posted;
 });

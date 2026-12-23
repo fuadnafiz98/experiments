@@ -1,59 +1,105 @@
 /** Runs one question in demo or live mode, either to completion or as a UI message stream. */
-import { createUIMessageStream, type LanguageModel, type UIMessage } from "ai";
+import { createUIMessageStream, type UIMessage } from "ai";
 import type { DatabaseSync } from "node:sqlite";
-import type { AgentAnswer, AgentRequest, ToolStep } from "../contract";
-import { chatModel, modelConfig } from "../model";
+import type { AgentAnswer, AgentRequest, Citation, ModelCall, ToolStep } from "../contract";
+import { type ChatModel, fallbackModel, ModelsUnavailableError } from "../fallback-model";
+import { chatModels, modelConfig } from "../model";
 import { describeError } from "../route";
 import { viewerFor } from "../scoped";
-import { person } from "../store";
+import { person, sharedDocument } from "../store";
 import { demoAnswer } from "./demo";
-import { Evidence, renumber } from "./evidence";
+import { answerFilter, Evidence, renumber } from "./evidence";
 import { liveAnswer } from "./live";
+import { bestSentence } from "./plan";
 import type { AgentContext } from "./tools";
 
 export type AgentMessage = UIMessage<never, { step: ToolStep; answer: AgentAnswer }>;
 
-/** The mode of a run. Tests pass their own model. */
-export type AgentMode = { mode: "demo" } | { mode: "live"; model: LanguageModel; modelId: string };
+/** The mode of a run. Tests pass their own models. */
+export type AgentMode = { mode: "demo" } | { mode: "live"; models: ChatModel[]; budgetMs: number; demoFallback: boolean };
 
 export function configuredMode(): AgentMode {
   const config = modelConfig();
-  return config.mode === "live" ? { mode: "live", model: chatModel(config), modelId: config.modelId } : config;
+  return config.mode === "live" ? { mode: "live", models: chatModels(config), budgetMs: config.budgetMs, demoFallback: config.demoFallback } : config;
 }
 
 interface Listener { onStep?: (step: ToolStep) => void; onText?: (delta: string) => void; signal?: AbortSignal }
 
 export async function runAgent(db: DatabaseSync, request: AgentRequest, mode: AgentMode, { onStep, onText, signal }: Listener = {}): Promise<AgentAnswer> {
   const started = performance.now();
-  const context: AgentContext = { db, viewer: viewerFor(db, request.viewerId), evidence: new Evidence(), steps: [], onStep };
-  const finish = (answer: string, citations: AgentAnswer["citations"], model: string | null): AgentAnswer =>
-    ({ answer, citations, steps: context.steps, mode: mode.mode, model, tookMs: Math.round(performance.now() - started) });
-
-  if (mode.mode === "demo") {
-    const draft = await demoAnswer(context, request.question);
+  const modelCalls: ModelCall[] = [];
+  let firstTextMs: number | null = null;
+  const context: AgentContext = { db, viewer: viewerFor(db, request.viewerId, signal), evidence: new Evidence(), steps: [], onStep };
+  const write = (text: string) => {
+    if (!text) return;
+    firstTextMs ??= Math.round(performance.now() - started);
+    onText?.(text);
+  };
+  const finish = (written: "demo" | "live", answer: string, citations: Citation[]): AgentAnswer => ({
+    answer, citations: citations.map(citation => citation.scope === "documents" ? { ...citation, quote: documentQuote(db, citation, answer) } : citation), steps: context.steps, mode: written, model: written === "live" ? modelCalls.findLast(call => !call.error)?.model ?? null : null, modelCalls,
+    timing: {
+      modelMs: modelCalls.reduce((sum, call) => sum + call.ms, 0),
+      reefMs: Math.round(context.steps.flatMap(step => step.reef).reduce((sum, call) => sum + call.clientMs, 0)),
+      firstTextMs,
+    },
+    tookMs: Math.round(performance.now() - started),
+  });
+  const demo = async (notice = ""): Promise<AgentAnswer> => {
+    const draft = await demoAnswer(context, request);
     const { answer, citations } = renumber(draft, context.evidence.citedIn(draft));
-    onText?.(answer);
-    return finish(answer, citations, null);
-  }
+    write(notice + answer);
+    return finish("demo", notice + answer, citations);
+  };
 
-  const viewer = person(db, request.viewerId);
+  if (mode.mode === "demo") return demo();
+  try {
+    const { answer, citations } = await askModels(context, request, mode, { write, onCall: call => modelCalls.push(call), signal });
+    return finish("live", answer, citations);
+  } catch (error) {
+    if (!mode.demoFallback || !(error instanceof ModelsUnavailableError) || firstTextMs !== null) throw error;
+    context.steps.length = 0;
+    return demo("No chat model was available. This answer follows scripted rules.\n\n");
+  }
+}
+
+/** The sentence of the document that comes closest to what the answer cites it for, so that opening the source shows the right place. */
+function documentQuote(db: DatabaseSync, { id, n, quote }: Citation, answer: string): string {
+  const claims = answer.split(/(?<=[.!?\]])\s+(?!\[\d)/).filter(sentence => sentence.includes(`[${n}]`)).join(" ");
+  return bestSentence(claims, sharedDocument(db, id)?.body ?? "") || quote;
+}
+
+interface Output { write: (text: string) => void; onCall: (call: ModelCall) => void; signal?: AbortSignal }
+
+/** The text is passed on while it arrives, so it is final from the first word. */
+async function askModels(context: AgentContext, request: AgentRequest, { models, budgetMs }: Extract<AgentMode, { mode: "live" }>, { write, onCall, signal }: Output): Promise<Pick<AgentAnswer, "answer" | "citations">> {
+  const budget = AbortSignal.timeout(budgetMs);
+  const stream = liveAnswer(context, request, {
+    model: fallbackModel(models, { onCall }), viewerName: person(context.db, request.viewerId)?.name ?? "the reader", budgetMs,
+    signal: AbortSignal.any([budget, ...(signal ? [signal] : [])]),
+  }).fullStream;
+  const filter = answerFilter(context.evidence);
   let answer = "";
-  for await (const part of liveAnswer(context, mode.model, viewer?.name ?? "the reader", request, signal).fullStream) {
+  const add = (text: string) => {
+    answer += text;
+    write(text);
+  };
+  const outOfTime = () => new ModelsUnavailableError(`The answer was not ready after ${Math.round(budgetMs / 1_000)} seconds. Try again, or ask a narrower question.`);
+  for await (const part of stream) {
     if (part.type === "text-delta") {
-      answer += part.text;
-      onText?.(part.text);
-    } else if (part.type === "start-step" && answer && !answer.endsWith("\n")) {
+      const text = filter.push(part.text);
+      add(answer && !answer.endsWith("\n") ? text : text.trimStart());
+    } else if (part.type === "start-step") {
       // Text written before a tool call is a separate paragraph.
-      answer += "\n\n";
-      onText?.("\n\n");
+      add(filter.end().trimEnd());
+      if (answer && !answer.endsWith("\n")) add("\n\n");
     } else if (part.type === "error") {
-      throw part.error;
+      throw budget.aborted ? outOfTime() : part.error;
     } else if (part.type === "abort") {
-      throw new Error("The run was cancelled.");
+      throw budget.aborted ? outOfTime() : new Error("The run was cancelled.");
     }
   }
-  // The text was already streamed with these numbers, so they stay as they are.
-  return finish(answer, context.evidence.citedIn(answer), mode.modelId);
+  add(filter.end().trimEnd());
+  return { answer, citations: filter.citations };
 }
 
 /** `data-step` parts as tools finish, text parts for the answer, and one `data-answer` part at the end. */

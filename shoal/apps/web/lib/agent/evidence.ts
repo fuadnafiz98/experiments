@@ -12,6 +12,10 @@ export class Evidence {
     return n;
   }
 
+  get(n: number): Citation | undefined {
+    return this.items[n - 1];
+  }
+
   /** The sources an answer refers to, in order of first mention. */
   citedIn(answer: string): Citation[] {
     const numbers = [...answer.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g)].flatMap(match => match[1].split(",").map(Number));
@@ -25,5 +29,44 @@ export function renumber(answer: string, citations: Citation[]): { answer: strin
   return {
     answer: answer.replace(/\[(\d+)\]/g, (match, n: string) => next.has(Number(n)) ? `[${next.get(Number(n))}]` : match),
     citations: citations.map((citation, index) => ({ ...citation, n: index + 1 })),
+  };
+}
+
+const marker = /\s?[[【]\s*(?:citations?\s*:?\s*)?(\d+(?:\s*[,;]\s*\d+)*)\s*(?:†[^\]】]*)?[\]】]/gi;
+
+export const withoutCitations = (text: string) => text.replace(marker, "");
+
+/** Models sometimes write the tags of their own tool format into the answer. */
+const toolTag = /<\/?(?:invoke|parameter|function|tool_call|function_calls)\b[^>\n]*>/gi;
+
+/**
+ * Tidies the text of a model while it streams. The first source mentioned becomes [1], and numbers that no
+ * tool returned are dropped, because nothing could be opened for them. A marker may arrive in pieces, so an open bracket waits.
+ */
+export function answerFilter(evidence: Evidence) {
+  const citations: Citation[] = [];
+  let waiting = "";
+  const numberOf = (source: Citation): number => {
+    const known = citations.find(citation => citation.scope === source.scope && citation.id === source.id);
+    return known?.n ?? citations.push({ ...source, n: citations.length + 1 });
+  };
+  const tidy = (text: string) => text.replace(toolTag, "").replace(marker, (match, numbers: string) => {
+    const sources = numbers.split(/[,;]/).flatMap(n => evidence.get(Number(n)) ?? []);
+    return sources.length ? (/^\s/.test(match) ? match[0] : "") + sources.map(source => `[${numberOf(source)}]`).join("") : "";
+  }).replace(/(\[\d+\])\1+/g, "$1");
+  return {
+    citations,
+    push(delta: string): string {
+      waiting += delta;
+      const open = waiting.search(/\s?(?:[[【][^\]】\n]{0,40}|<[^>\n]{0,40})$|\s+$/);
+      const ready = open < 0 ? waiting : waiting.slice(0, open);
+      waiting = open < 0 ? "" : waiting.slice(open);
+      return tidy(ready);
+    },
+    end(): string {
+      const rest = tidy(waiting);
+      waiting = "";
+      return rest;
+    },
   };
 }

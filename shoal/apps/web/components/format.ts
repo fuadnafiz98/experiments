@@ -40,13 +40,16 @@ export function initials(name: string): string {
   return name.split(/\s+/).map((part) => part[0] ?? "").slice(0, 2).join("").toUpperCase();
 }
 
-export type ChannelPane = { thread: Id } | { document: Id } | { ask: true } | null;
+export type ChannelPane = { thread: Id } | { document: Id; quote?: string } | { ask: true } | null;
 
 export function channelHref(channelId: Id, pane: ChannelPane = null, messageId: Id | null = null): string {
   const query = new URLSearchParams();
   if (messageId) query.set("m", messageId);
   if (pane && "thread" in pane) query.set("thread", pane.thread);
-  if (pane && "document" in pane) query.set("document", pane.document);
+  if (pane && "document" in pane) {
+    query.set("document", pane.document);
+    if (pane.quote) query.set("quote", pane.quote);
+  }
   if (pane && "ask" in pane) query.set("ask", "1");
   return `/c/${encodeURIComponent(channelId)}${query.size ? `?${query}` : ""}`;
 }
@@ -55,9 +58,16 @@ export const threadHref = (threadId: Id) => `/t/${encodeURIComponent(threadId)}`
 
 export const recordInListHref = (recordId: Id) => `/memory?record=${encodeURIComponent(recordId)}`;
 
-/** Where a search hit or a citation leads: the message, thread or document it was found in. */
-export function sourceHref({ scope, id, channelId, threadId }: Pick<SearchHit | Citation, "scope" | "id" | "channelId" | "threadId">): string {
-  if (scope === "documents") return channelHref(channelId, { document: id });
+/** The longest unbroken line of a snippet or quote, which is enough to find its passage in the document again. */
+function passageOf(quote: string): string {
+  const lines = quote.replace(/<\/?mark>|…/g, "").split("\n").map((line) => line.trim());
+  return lines.reduce((longest, line) => line.length > longest.length ? line : longest, "").slice(0, 160);
+}
+
+/** Where a search hit or a citation leads: the message, thread or document passage it was found in. */
+export function sourceHref(source: SearchHit | Citation): string {
+  const { scope, id, channelId, threadId } = source;
+  if (scope === "documents") return channelHref(channelId, { document: id, quote: passageOf("quote" in source ? source.quote : source.snippet) });
   if (scope === "threads") return threadHref(id);
   if (scope === "memory") return threadId ? threadHref(threadId) : recordInListHref(id);
   return channelHref(channelId, threadId ? { thread: threadId } : null, id);

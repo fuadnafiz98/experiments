@@ -29,6 +29,20 @@ const patterns: [Intent, RegExp][] = [
   ["owner", /\bwho\b/i],
 ];
 
+/** Words that split a count and are no part of its subject. */
+const groupPhrase = /,?\s*\b(?:per|by|for each|in each) (?:month|year|person|author|channel)\b/i;
+
+/** The questions in a text, without greetings and thanks. A second one counts only if it names its own subject. */
+export function splitQuestions(text: string): string[] {
+  const asked = /[?]/.test(text) ? text.slice(0, text.lastIndexOf("?") + 1) : text;
+  const question = asked.replace(/^.*\b(?:tell me|let me know|like to know|wondering)\b[\s:,]*/is, "").trim() || text;
+  const parts = question.split(/(?:,\s*and\s+|[?]\s+(?:and\s+)?)(?=(?:who|what|which|when|where|why|how)\b)/i);
+  return parts.length > 1 && parts.every(part => queryWords(part).length > 1 && !refersBack(part)) ? parts : [question];
+}
+
+/** Whether a question speaks about something named before it. */
+export const refersBack = (question: string): boolean => /\b(it|its|that|they|them|this|those|these)\b/i.test(question);
+
 const countGroups: [CountGroup, RegExp][] = [
   ["month", /\b(per|by|each|which) month\b|\bbusiest month\b/i],
   ["year", /\b(per|by|each|which) year\b/i],
@@ -49,6 +63,9 @@ export function planQuestion(question: string, people: { name: string }[], chann
   // Longest names first, so #support does not claim a longer channel name.
   const channel = [...channels].sort((a, b) => b.length - a.length).find(name => text.toLowerCase().includes(`#${name.toLowerCase()}`));
   if (channel) take(new RegExp(`(?:\\bin\\s+)?#${channel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i"), () => { plan.channel = channel; });
+  // A channel this person cannot read is named as well, so the answer can say that there is none.
+  else take(/(?:\bin\s+)?#([\p{L}\d][\p{L}\d_-]*)/iu, ([, name]) => { plan.channel = name; });
+  take(/\b(?:between|from) (20\d{2}-\d{2}-\d{2}) (?:and|to|until) (20\d{2}-\d{2}-\d{2})\b/i, ([, from, to]) => { plan.from = from; plan.to = to; });
   take(/\bin (20\d{2})\b/i, ([, year]) => { plan.from = `${year}-01-01`; plan.to = `${year}-12-31`; });
   take(/\bsince (20\d{2})\b/i, ([, year]) => { plan.from = `${year}-01-01`; });
   if (plan.intent === "list") {
@@ -63,7 +80,8 @@ export function planQuestion(question: string, people: { name: string }[], chann
     if (author) take(new RegExp(`\\b(?:(?:has|have|did|by|from)\\s+)?${author.name}`, "i"), () => { plan.author = author.name; });
     plan.kind = memoryKinds.find(kind => new RegExp(`\\b${kind}s\\b`, "i").test(text));
     plan.groupBy = countGroups.find(([, pattern]) => pattern.test(text))![0];
-    take(/\babout (.+?)\??$/i, ([, subject]) => { plan.query = subject; });
+    take(groupPhrase, () => {});
+    take(/\babout (.+?)\??$/i, ([, subject]) => { plan.query = subject.trim(); });
     return plan;
   }
   // The measure asked for is rarely repeated in the answer: "how long" is answered by "90 days".

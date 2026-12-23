@@ -19,8 +19,8 @@ export const timeAttribute: Record<SearchScope, string> = { messages: "ts", thre
 type Schema = Record<string, AttributeSchema>;
 
 const searchable = (): AttributeSchema => ({
-  type: "string", filterable: false, embed: { model: embeddingModel() },
-  full_text_search: { language: "english", stemming: true, remove_stopwords: true },
+  type: "string", filterable: false, embed: { model: embeddingModel() }, fuzzy: true,
+  full_text_search: { language: "english", stemming: true, remove_stopwords: true, ascii_folding: true },
 });
 const key: AttributeSchema = { type: "string", filterable: true };
 const time: AttributeSchema = { type: "datetime", filterable: true };

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bestSentence, coverage, type Intent, type Plan, planQuestion } from "./plan";
+import { bestSentence, coverage, type Intent, type Plan, planQuestion, splitQuestions } from "./plan";
 
 const people = [{ name: "Orla Quillon" }];
 const channels = ["support", "general", "field-ops"];
@@ -22,6 +22,10 @@ const cases: [question: string, intent: Intent, expected?: Partial<Plan>][] = [
   ["How did we fix gateways that kept restarting?", "problem"],
   ["Who owns the billing service?", "owner"],
   ["What is the default sampling interval for river probes?", "lookup"],
+  ["How many messages about Saltmere per month in 2025?", "count", { groupBy: "month", query: "Saltmere", from: "2025-01-01" }],
+  ["How many messages about gateways per channel?", "count", { groupBy: "channel", query: "gateways" }],
+  ["How many messages were posted in #secret-plans in 2025?", "count", { channel: "secret-plans" }],
+  ["What happened with the gateway radio between 2024-01-01 and 2024-12-31?", "recent", { from: "2024-01-01", to: "2024-12-31", query: "What happened with the gateway radio ?" }],
   ["In #support: which languages come first?", "lookup", { channel: "support", query: "which languages come first?" }],
 ];
 
@@ -37,4 +41,10 @@ test("coverage ignores word endings and filler", () => {
   assert.equal(coverage("How are the readings stored?", "we store each reading"), 1);
   assert.equal(coverage("password length", "nothing here"), 0);
   assert.equal(bestSentence("sleep current", "First one. The sleep current is low. Last one."), "The sleep current is low.");
+});
+
+test("two subjects are two questions, one subject with two aspects is one", () => {
+  assert.deepEqual(splitQuestions("Who owns the ingestion pipeline, and what cleared the ingestion backlog?"), ["Who owns the ingestion pipeline", "what cleared the ingestion backlog?"]);
+  assert.equal(splitQuestions("What is the public API rate limit, and what was it before?").length, 1);
+  assert.deepEqual(splitQuestions("Hi! Could you please tell me how long a customer trial runs, and why? Thank you!"), ["how long a customer trial runs, and why?"]);
 });

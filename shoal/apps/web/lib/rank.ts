@@ -3,7 +3,7 @@
 export interface Ranked { id: string; score: number }
 
 /** Merges lists scored by the same function, best first. */
-export function mergeByScore(lists: Ranked[][], order: "highest" | "lowest"): Ranked[] {
+export function mergeByScore<Item extends Ranked>(lists: Item[][], order: "highest" | "lowest"): Item[] {
   return lists.flat().sort((a, b) => (order === "highest" ? b.score - a.score : a.score - b.score) || (a.id < b.id ? -1 : 1));
 }
 

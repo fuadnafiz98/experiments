@@ -41,6 +41,7 @@ export interface SearchRequest {
   from?: string; to?: string; // ISO dates
   kinds?: string[]; sort: "relevance" | "newest" | "oldest";
   limit?: number; offset?: number;
+  facets?: boolean; // false leaves out the counts, which cost requests of their own
 }
 export interface SearchHit {
   scope: SearchScope; id: Id; score: number;
@@ -49,11 +50,20 @@ export interface SearchHit {
   kind: string | null;
 }
 export interface Facet { field: "channel" | "author" | "year" | "kind"; values: { value: string; label: string; count: number }[] }
-export interface SearchResponse { hits: SearchHit[]; total: number | null; facets: Facet[]; reef: ReefCall[]; tookMs: number }
+/** `correctedQuery` is set when nothing matched the words as they were typed, and the hits are for similar ones. */
+export interface SearchResponse { hits: SearchHit[]; total: number | null; facets: Facet[]; correctedQuery: string | null; reef: ReefCall[]; tookMs: number }
 
 export interface Citation { n: number; scope: SearchScope; id: Id; channelId: Id; threadId: Id | null; ts: string; label: string; quote: string }
 export interface ToolStep { tool: string; input: unknown; summary: string; reef: ReefCall[]; ms: number }
-export interface AgentAnswer { answer: string; citations: Citation[]; steps: ToolStep[]; mode: "demo" | "live"; model: string | null; tookMs: number }
+/** One request to a chat model. Those that failed before another model took over are listed too. */
+export interface ModelCall { model: string; ms: number; inputTokens: number | null; outputTokens: number | null; error: string | null }
+/** Where the time of an answer went. The rest is Shoal itself and pauses between failed model calls. */
+export interface AnswerTiming { modelMs: number; reefMs: number; firstTextMs: number | null }
+export interface AgentAnswer {
+  answer: string; citations: Citation[]; steps: ToolStep[]; mode: "demo" | "live";
+  model: string | null; // the one that wrote the answer
+  modelCalls: ModelCall[]; timing: AnswerTiming; tookMs: number;
+}
 export interface AgentRequest { question: string; viewerId: Id; history?: { role: "user" | "assistant"; text: string }[] }
 
 export interface NamespaceStatus { namespace: string; documents: number; bytes: number; indexStatus: string; lastWriteMs: number | null }

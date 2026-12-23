@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { snippet } from "./highlight";
+import { closestWords, snippet } from "./highlight";
 import { fuse, mergeByScore } from "./rank";
 
 const list = (...ids: string[]) => ids.map((id, index) => ({ id, score: 10 - index }));
@@ -34,4 +34,10 @@ test("snippets mark word variants and center on the matches", () => {
   const cut = snippet(long, "sleep current");
   assert.match(cut, /^….*<mark>sleep<\/mark> <mark>current<\/mark>.*…$/);
   assert.ok(cut.length < 290);
+});
+
+test("misspelled and unfinished words become words from the texts", () => {
+  const texts = ["The calibration rig moved.", "Calibration of the barometer", "The rig is a barometer rig"];
+  assert.deepEqual(closestWords(["calibraton", "rigg"], texts), ["calibration", "rig"]);
+  assert.deepEqual(closestWords(["barome", "zxqvbn", "rig"], texts), ["barometer", "zxqvbn", "rig"]);
 });

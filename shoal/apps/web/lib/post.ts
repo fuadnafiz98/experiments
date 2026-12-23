@@ -1,9 +1,12 @@
-/** Posting a message: written to the app database first, then indexed, so it is searchable right away. */
+/**
+ * Posting a message: written to the app database first, then indexed, so it is searchable right away. Rules read it while
+ * the author waits. A model takes seconds, so `readWithModel` runs after the answer was sent.
+ */
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Id, Message, ReefCall } from "./contract";
 import { transaction } from "./db";
-import type { MarkedMessage } from "./extract";
+import { type MarkedMessage, ruleExtractor } from "./extract";
 import { indexPostedMessage } from "./indexer";
 import { extractor } from "./model";
 import { RequestError } from "./route";
@@ -19,10 +22,18 @@ export async function postMessage(db: DatabaseSync, input: { channelId: Id; auth
     store.insertMessage(db, message);
     if (root) store.countReply(db, root.id);
   });
-  const reef = await indexPostedMessage(db, message, extractor()).catch(error => {
+  const reef = await indexPostedMessage(db, message, ruleExtractor).catch(error => {
     // The message is saved, so the post succeeded. The next `npm run index` adds it to Reef.
     console.error("Indexing a posted message failed", error);
     return [];
   });
   return { message: store.toMessage(store.message(db, message.id)!), reef };
+}
+
+/** Lets the chat model find decisions that carry no marker, and summarize the thread. Does nothing in demo mode. */
+export async function readWithModel(db: DatabaseSync, id: Id): Promise<void> {
+  const reader = extractor();
+  const message = store.message(db, id);
+  if (reader === ruleExtractor || !message) return;
+  await indexPostedMessage(db, message, reader).catch(error => console.error("The model could not update the memory for a posted message", error));
 }
