@@ -2,6 +2,8 @@
 
 Status: proposal for approval, corrected after an adversarial review against the code (section 7 lists every defect the review found and where the plan now handles it). Nothing in this plan has been implemented. Base: branch `reef-improvement-plan` at `08db7a8`.
 
+Owner decisions, recorded 2026-12-23. (1) Concurrent filter-based writes follow the reference API: Read Committed, as package P15 proposes; the setting that keeps today's serializable behaviour stays available but is not the default. (2) Package P45 may propose a pool of reader processes if its measurement shows the one-core limit still hurts. (3) The one-way storage format of package P51 is accepted, with its rewrite command. Implementation has not started and waits for the owner's word.
+
 How to read it. Section 1 is the one-page summary. Section 2 maps every known finding to a work package or to a stated reason for leaving it. Section 3 holds the work packages in the order they are executed. Section 4 gives the verification gate of each round. Section 5 lists what must be measured before a decision. Section 6 is the end-to-end acceptance test: what the Shoal application removes once the plan is done. Section 7 is the review of this plan.
 
 Words used throughout.
