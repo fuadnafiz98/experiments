@@ -191,6 +191,12 @@ def test_the_rate_decides_how_many_are_sampled(served, monkeypatch):
     assert counted.samples() == {}
 
 
+def test_one_in_a_thousand_is_sampled_by_default(served, monkeypatch):
+    monkeypatch.delenv("REEF_RECALL_SAMPLE")
+    taker = served.start()
+    assert (taker.rate, taker.floor) == (0.001, 0.9)
+
+
 @pytest.mark.parametrize("variable", ["REEF_RECALL_SAMPLE", "REEF_RECALL_FLOOR"])
 @pytest.mark.parametrize("value", ["2", "-0.1", "nan", "often"])
 def test_a_malformed_share_stops_the_start(served, monkeypatch, variable, value):

@@ -10,14 +10,15 @@ def bm25(corpus, query, *, k1=1.2, b=0.75, k3=8.0, last_as_prefix=False):
     """Score every corpus document; returns {id: (score, tie_key)}.
 
     corpus maps id -> token list and must be the whole namespace: N, df and the mean
-    length never depend on filters. With last_as_prefix the final query token is not an
+    length never depend on filters, and a document without the text counts as one of length 0. With last_as_prefix the final query token is not an
     exact term; any document token starting with it adds a flat 1.0.
     """
     terms = list(query)
     prefix = terms.pop() if last_as_prefix and terms else None
     wanted = Counter(terms)
     population = len(corpus)
-    mean_length = sum(len(tokens) for tokens in corpus.values()) / population
+    # A corpus without any token has no hit whose length could be normalized.
+    mean_length = sum(len(tokens) for tokens in corpus.values()) / population or 1.0
     frequency = {term: sum(term in tokens for tokens in corpus.values()) for term in wanted}
     result = {}
     for key, tokens in corpus.items():

@@ -44,7 +44,9 @@ from .worker import SAMPLE
 logger = logging.getLogger(__name__)
 
 SAMPLE_VARIABLE = "REEF_RECALL_SAMPLE"
-DEFAULT_SAMPLE = 0.01
+# A check costs as much as a few searches. At 0.01, a server that searches without a break had a p99
+# a third higher.
+DEFAULT_SAMPLE = 0.001
 FLOOR_VARIABLE = "REEF_RECALL_FLOOR"
 DEFAULT_FLOOR = 0.9
 SHADOW_VARIABLE = "REEF_SHADOW_PATHS"

@@ -1,4 +1,4 @@
-"""Dense-vector storage precision and distances, computed in exact rational arithmetic."""
+"""Vector storage precision and distances, computed in exact rational arithmetic."""
 
 import math
 from fractions import Fraction
@@ -40,3 +40,18 @@ def cosine_distance(a, b):
 
 
 METRICS = {"cosine_distance": cosine_distance, "euclidean_squared": euclidean_squared}
+
+
+def sparse_dot(weights, query):
+    """Sum of the products over the dimensions that both sparse vectors have."""
+    return float(
+        sum(
+            (Fraction(weights[d]) * Fraction(query[d]) for d in weights.keys() & query.keys()),
+            Fraction(),
+        )
+    )
+
+
+def late_interaction(vectors, queries, metric):
+    """Sum over the query vectors of the distance to the closest vector of the document."""
+    return math.fsum(min(METRICS[metric](vector, query) for vector in vectors) for query in queries)
