@@ -263,8 +263,6 @@ def test_float_groups_and_sums_keep_every_bit(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("family", ["ordered", "count", "group", "bm25", "bm25_filter"])
 def test_requests_agree_with_the_scan_when_pages_are_tiny(tmp_path, monkeypatch, family):
-    floats = differential.VALUES["float"] + [0.30000000000000004, 1.7976931348623157e308, 1 / 3]
-    monkeypatch.setitem(differential.VALUES, "float", floats)
     monkeypatch.setitem(differential.SHRUNK_CONSTANTS, (bulk, "PAGE"), (1, 7, 40))
     keys = tmp_path / "keys.json"
     keys.write_text(json.dumps({"k": base64.b64encode(bytes(32)).decode()}))

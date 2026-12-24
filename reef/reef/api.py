@@ -13,7 +13,9 @@ import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, closing
+from itertools import islice
 from pathlib import Path
+from urllib.parse import quote
 
 from anyio import CapacityLimiter, to_thread
 from fastapi import BackgroundTasks, Depends, FastAPI, Request
@@ -39,6 +41,7 @@ from .layout import KeyUnavailable, read_layout
 from .maintenance import RUNNING, Startup, reclaim, reclaim_pages, storage_stats
 from .models import ModelRateLimited, ModelUnavailable
 from .models import search as run_search
+from .query import DuplicateField, accept_order_by, unknown_attributes
 from .schema import public_schema
 from .source import IndexedSource, ListSource, payload_totals
 from .store import Backpressure, Missing, Store, check_name, encode, is_full
@@ -48,6 +51,8 @@ logger = logging.getLogger("reef")
 V1 = "/v1/namespaces/{name}"
 V2 = "/v2/namespaces/{name}"
 WRITE_ROUTES = frozenset({V1, V2})
+# Routes whose body ranks documents, by rank_by or its alias order_by.
+RANKING_ROUTES = frozenset({V1 + "/query", V2 + "/query", V2 + "/explain_query", V1 + "/_debug/recall"})
 DEFAULT_MAX_WRITE_BODY = 512_000_000
 # Query, recall, schema, metadata and async-copy bodies are small; bound them well below writes.
 DEFAULT_MAX_QUERY_BODY = 4 * 1024**2
@@ -61,10 +66,28 @@ DEFAULT_MAX_QUERY_CONTAINERS = 100_000
 GZIP_LEVEL = 1
 
 
-def error(message, status=400):
-    """An error response; `message` may be an exception, whose `headers` dict, if any, is sent too."""
-    headers = getattr(message, "headers", None)
-    return JSONResponse({"status": "error", "error": str(message)}, status_code=status, headers=headers)
+# Sections of README.md that explain an error, as the fragments of a link to it.
+HELP_ACCESS = "api-compatibility-and-scoped-access"
+HELP_DISK_SPACE = "disk-space-and-maintenance"
+HELP_ENCRYPTION = "optional-encrypted-payloads"
+HELP_LIMITS = "limits"
+HELP_MODELS = "automatic-embeddings-and-reranking"
+
+
+def error(message, status=400, help_section=None):
+    """An error response; `message` may be an exception, whose `headers` dict, if any, is sent too.
+
+    With REEF_HELP_URL, the address where the operator publishes README.md, the body links to the
+    section that explains the error.
+    """
+    body = {"status": "error", "error": str(message)}
+    if help_section and (address := os.environ.get("REEF_HELP_URL")):
+        body["help_url"] = f"{address}#{help_section}"
+    return JSONResponse(body, status_code=status, headers=getattr(message, "headers", None))
+
+
+class BodyTooLarge(ValueError):
+    """A request body exceeds the byte limit of its route."""
 
 
 def body_limits(route):
@@ -85,7 +108,7 @@ def parse_body(data, encoding, limit, max_containers=None):
         except (OSError, EOFError, zlib.error) as exc:
             raise ValueError("Invalid gzip body") from exc
         if len(data) > limit:
-            raise ValueError(f"Decoded request exceeds {limit} bytes")
+            raise BodyTooLarge(f"Decoded request exceeds {limit} bytes")
     elif encoding != "identity":
         raise ValueError("Unsupported Content-Encoding")
     # Count brackets before parsing so a tiny compressed body cannot build millions of objects.
@@ -118,9 +141,11 @@ async def payload(request: Request):
     async for chunk in request.stream():
         data.extend(chunk)
         if len(data) > limit:
-            raise ValueError(f"Request exceeds {limit} bytes")
+            raise BodyTooLarge(f"Request exceeds {limit} bytes")
     encoding = request.headers.get("content-encoding", "identity").lower()
     body = await run_in_threadpool(parse_body, data, encoding, limit, max_containers)
+    if route in RANKING_ROUTES:
+        accept_order_by(body)
     if route in (V1, V2, V2 + "/async"):
         body = request.state.grant.check_sources(
             body, request.app.state.grants, request.app.state.region
@@ -176,6 +201,13 @@ def metadata(db, info, v1=False, cache=None):
     return result
 
 
+def v1_encryption(encryption):
+    """The v1 form of a namespace's `encryption`; Reef's default is no encryption, hence sse false."""
+    if "key_name" in encryption:
+        return {"cmek": {"key_name": encryption["key_name"]}}
+    return {"sse": False}
+
+
 def log_storage_error(request, exc):
     """Log a storage failure with method, route template and namespace; never bodies or keys."""
     route = request.scope.get("route")
@@ -191,6 +223,25 @@ def log_storage_error(request, exc):
 
 # Status of the empty response to a client that has already disconnected; nobody receives it.
 CLIENT_CLOSED_REQUEST = 499
+
+WARNINGS_HEADER = "x-reef-warnings"
+# Bounds that keep the header below what proxies accept: at most 2 KB with every byte escaped.
+MAX_WARNINGS = 5
+MAX_WARNING_NAME_BYTES = 128
+
+
+def attribute_warnings(names):
+    """The x-reef-warnings header for attributes that filters name but the namespace does not have.
+
+    The names come from the client, so everything but letters, digits and `_.-~` is
+    percent-encoded: a line break or a character outside Latin-1 cannot be sent in a header.
+    """
+    shown = [
+        name.encode()[:MAX_WARNING_NAME_BYTES].decode(errors="ignore")
+        for name in islice(names, MAX_WARNINGS)
+    ]
+    return {WARNINGS_HEADER: ", ".join(f"unknown-attribute={quote(name, safe='')}" for name in shown)}
+
 
 HEALTH_CACHE_SECONDS = 1.0
 HEALTH_WRITABLE_HEADER = "x-reef-writable"
@@ -325,6 +376,8 @@ def create_app(path=None, key=None):
     app.state.grants = grants
     app.state.region = os.environ.get("REEF_REGION")
     app.state.require_knn_filters = os.environ.get("REEF_REQUIRE_KNN_FILTERS") == "1"
+    # The reference answers 408 and 413 where Reef has always answered 503 and 400.
+    reference_status = os.environ.get("REEF_REFERENCE_STATUS") == "1"
     app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=GZIP_LEVEL)
 
     @app.middleware("http")
@@ -332,11 +385,11 @@ def create_app(path=None, key=None):
         if request.scope["path"] != "/healthz":
             grant = access.authenticate(request, grants)
             if grant is None:
-                return error("Invalid API key", 401)
+                return error("Invalid API key", 401, HELP_ACCESS)
             try:
                 grant.authorize(request)
             except access.Forbidden as exc:
-                return error(exc, 403)
+                return error(exc, 403, HELP_ACCESS)
             request.state.grant = grant
         if (
             request.method in ("POST", "PATCH")
@@ -348,7 +401,7 @@ def create_app(path=None, key=None):
 
     @app.exception_handler(access.Forbidden)
     def denied(request, exc):
-        return error(exc, 403)
+        return error(exc, 403, HELP_ACCESS)
 
     @app.exception_handler(RequestValidationError)
     def invalid_params(request, exc):
@@ -356,20 +409,22 @@ def create_app(path=None, key=None):
 
     @app.exception_handler(ModelRateLimited)
     def model_busy(request, exc):
-        response = error(exc, 429)
+        response = error(exc, 429, HELP_MODELS)
         if exc.retry_after is not None:
             response.headers["Retry-After"] = str(exc.retry_after)
         return response
 
     @app.exception_handler(ValueError)
     def invalid(request, exc):
-        if isinstance(exc, UnknownOperator):
+        if isinstance(exc, (UnknownOperator, DuplicateField)):
             return error(exc, 422)
+        if isinstance(exc, BodyTooLarge):
+            return error(exc, 413 if reference_status else 400, HELP_LIMITS)
         return error(exc, 404 if isinstance(exc, Missing) else 400)
 
     @app.exception_handler(Backpressure)
     def backpressure(request, exc):
-        response = error("Write backpressure, retry shortly", 429)
+        response = error("Write backpressure, retry shortly", 429, HELP_LIMITS)
         response.headers.update(
             {
                 "Retry-After": str((exc.wait + 999) // 1000),
@@ -382,12 +437,16 @@ def create_app(path=None, key=None):
     @app.exception_handler(QueryBusy)
     def query_busy(request, exc):
         metrics.inc("reef_queries_rejected_total")
-        return error(exc, 429)
+        return error(exc, 429, HELP_LIMITS)
 
     @app.exception_handler(QueryTimeout)
     def query_timeout(request, exc):
         metrics.inc("reef_queries_timed_out_total")
-        return error(exc, 503)
+        if not reference_status:
+            return error(exc, 503, HELP_LIMITS)
+        response = error("Request timed out.", 408, HELP_LIMITS)
+        response.headers.update(exc.headers)
+        return response
 
     @app.exception_handler(QueryCancelled)
     def query_cancelled(request, exc):
@@ -395,11 +454,14 @@ def create_app(path=None, key=None):
 
     @app.exception_handler(ModelUnavailable)
     def unavailable_model(request, exc):
-        return error(exc, getattr(exc, "status", 502))
+        return error(exc, getattr(exc, "status", 502), HELP_MODELS)
 
     @app.exception_handler(KeyUnavailable)
     def unavailable_key(request, exc):
-        return error(exc, 503)
+        response = error(exc, 503, HELP_ENCRYPTION)
+        # Repeating the request cannot help until an operator changes the key file.
+        response.headers["x-should-retry"] = "false"
+        return response
 
     @app.exception_handler(sqlite3.OperationalError)
     def unavailable(request, exc):
@@ -413,9 +475,15 @@ def create_app(path=None, key=None):
                 store.path,
                 shutil.disk_usage(store.path.parent).free,
             )
-            return error(STORAGE_FULL_MESSAGE, 507)
+            response = error(STORAGE_FULL_MESSAGE, 507, HELP_DISK_SPACE)
+            # Repeating the request cannot help until someone makes room.
+            response.headers["x-should-retry"] = "false"
+            return response
         log_storage_error(request, exc)
-        return error("Storage unavailable", 503)
+        response = error("Storage unavailable", 503)
+        # A write that waited too long for its turn says when to come back.
+        response.headers.update(getattr(exc, "headers", {}))
+        return response
 
     health_probe = HealthProbe(store.path)
     app.state.health_probe = health_probe
@@ -565,6 +633,8 @@ def create_app(path=None, key=None):
             if "pinning" in body:
                 readers.configure(db, name, body["pinning"])
             result = metadata(db, store.info(db, name))
+        # This route exists in the v1 API only, so it reports encryption in the v1 form.
+        result["encryption"] = v1_encryption(result["encryption"])
         cache.release(name)
         return result
 
@@ -611,6 +681,8 @@ def create_app(path=None, key=None):
                 check()  # Raises when it was this request's own client.
 
     def search_admitted(name, body, start):
+        unknown = {}
+        unknown_attributes.set(unknown)
         with interruptible(), store.transaction() as db:
             info = store.info(db, name)
             ready = time.monotonic()
@@ -661,7 +733,13 @@ def create_app(path=None, key=None):
         }
         # The answer is never empty, so its text can be extended instead of encoding the rows twice.
         accounts = encode({"billing": billing, "performance": performance})
-        return Response(answer[:-1] + b"," + accounts[1:], media_type="application/json")
+        headers = None
+        if unknown:
+            metrics.inc("reef_queries_unknown_attribute_total")
+            headers = attribute_warnings(unknown)
+        return Response(
+            answer[:-1] + b"," + accounts[1:], media_type="application/json", headers=headers
+        )
 
     @app.post(V2 + "/explain_query")
     def explain(name: str, body=Depends(payload)):

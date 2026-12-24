@@ -6,6 +6,7 @@ query engine does. A document without a value, or with null, has no entry.
 """
 
 from collections.abc import Callable
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from heapq import nsmallest
 from itertools import groupby
@@ -304,9 +305,9 @@ def update(store, db, name, old_schema, schema, deleted, changed):
         ((name, field) for field, kind in old.items() if indexed.get(field) != kind),
     )
     if populate := fields_to_backfill(old, indexed, old_schema):
-        insert(
-            db, name, populate, (row for row in store.documents(db, name) if row["id"] not in changed)
-        )
+        # Closed here, also when a statement fails: SQLite refuses it on any other thread.
+        with closing(store.documents(db, name)) as rows:
+            insert(db, name, populate, (row for row in rows if row["id"] not in changed))
     if old:
         db.executemany(
             "DELETE FROM ordered WHERE name=? AND key=?",

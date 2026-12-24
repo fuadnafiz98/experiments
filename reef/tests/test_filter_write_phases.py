@@ -569,6 +569,21 @@ def test_every_change_gives_another_stamp(tmp_path):
     assert stamp(store, "none") is None
 
 
+def test_a_recreated_namespace_has_another_stamp_without_an_index(tmp_path):
+    """The lifetime alone tells it apart: the documents, schema and revision are the same."""
+    store = Store(tmp_path / "x.db")
+    stamps = []
+    for _ in range(2):
+        store.submit("ns", {"upsert_rows": [{"id": 1, "n": 1}]})
+        with store.transaction(write=True) as db:
+            index.drop(db, "ns")
+        stamps.append(stamp(store))
+        with store.transaction(write=True) as db:
+            db.execute("DELETE FROM namespaces")
+    first, second = stamps
+    assert first[0] != second[0] and first[1:] == second[1:]
+
+
 OLD_SIZES = """
 CREATE TABLE old(name TEXT PRIMARY KEY REFERENCES namespaces ON DELETE CASCADE,
     docs INTEGER NOT NULL, bytes INTEGER NOT NULL);

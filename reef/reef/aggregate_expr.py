@@ -103,7 +103,9 @@ def compile_expression(expr, schema):
             return first, cast
         if op in ("DateTrunc", "DatePart"):
             if first not in _UNITS:
-                raise ValueError("Invalid date expression unit")
+                raise ValueError(
+                    f"Invalid date expression unit {first!r}: expected second, minute, hour or day"
+                )
             kind, get = compile_node(second)
             if kind != "datetime":
                 raise ValueError(f"{op} requires a datetime")

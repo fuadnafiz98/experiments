@@ -61,7 +61,10 @@ class QueryGate:
     def admit(self, name, *, pinned=False, weight=1):
         """Hold `weight` slots of the namespace while the block runs, or raise QueryBusy after the timeout."""
         if not 1 <= weight <= LIMIT:
-            raise ValueError(f"Query requires more than {LIMIT} slots")
+            raise ValueError(
+                f"Query requires more than {LIMIT} slots: "
+                f"a request can hold at most {LIMIT} queries, and a kNN query counts twice"
+            )
         if pinned:
             yield
             return

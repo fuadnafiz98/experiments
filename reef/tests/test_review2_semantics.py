@@ -306,7 +306,7 @@ def test_invalid_query_makes_no_provider_call(provider_calls):
     invalid = [
         _embed_query("coral") | {"unknown": 1},
         _embed_query("coral") | {"filters": ["v", "Eq", 1]},
-        {"queries": [_embed_query("a"), _embed_query("b") | {"top_k": 0}]},
+        {"queries": [_embed_query("a"), _embed_query("b") | {"top_k": -1}]},
         {
             "rank_by": ["v", "ANN", [1.0, 0.0]],
             "top_k": 1,

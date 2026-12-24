@@ -27,7 +27,7 @@ The owner wants to run existing turbopuffer clients against a self-hosted servic
 ## Earlier review history
 
 * The integrated review at `070f928` passed 987 tests and 12 subtests, the Lean comparisons, expanded simulation and fuzz runs, 121 SDK fixtures and the model, retry and TypeScript checks.
-* **Compatibility:** the original 263-row catalog has 251 verified, 10 partial and 2 missing rows ([COMPATIBILITY.md](COMPATIBILITY.md)). A 25-row sample of verified rows was re-probed on 2026-12-19 and held.
+* **Compatibility:** the original 263-row catalog has 252 verified, 9 partial and 2 missing rows ([COMPATIBILITY.md](COMPATIBILITY.md)). A 25-row sample of verified rows was re-probed on 2026-12-19 and held.
 * **Review 2:** of 90 findings, 35 are fixed, 25 partly fixed and 30 open ([table](docs/REVIEW-2.md#status-after-the-review-2-fixes-2026-12-19)). 851e6fd hardened the request path and index maintenance; 16b0e2a fixed query semantics and access gaps, added the query deadline and split the index module.
 * **Accuracy:** ANN is exact for vector columns up to `REEF_ANN_EXACT_BELOW` (default 100,000) through a bounded-memory sidecar scan. Above that it probes IVF clusters and is approximate: recall@10 was 1.00 on the clustered benchmark corpus and 0.31 on independent Gaussian vectors at 100k x 384 under the earlier probing default. `REEF_ANN_PROBES` forces probing; `kNN` is always exact ([measurements](benchmarks/results/single-instance.md), `benchmarks/results/r3-*.json`). BM25 rankings match an independent numpy oracle.
 * **Operations:** see [Running Reef in production](README.md#running-reef-in-production-single-instance) for sizing, every setting, upgrades, backups, health checks and limits.
@@ -39,20 +39,21 @@ The owner wants to run existing turbopuffer clients against a self-hosted servic
 | --- | --- |
 | `api.py`, `legacy.py`, `access.py` | FastAPI routes (v2 and legacy v1), body limits, error mapping, `/healthz` probe, grants |
 | `admission.py` | Lean-checked per-namespace `QueryGate` (16 slots) and the process-wide `QueryLimit` (executing and waiting caps) |
-| `deadline.py` | Cooperative per-query deadline (`REEF_QUERY_TIMEOUT_SECONDS`), checked in filter, ranking, aggregate and highlight loops |
+| `deadline.py` | Per-query deadline (`REEF_QUERY_TIMEOUT_SECONDS`) and client disconnects: checked in filter, ranking, aggregate and highlight loops; a watchdog thread interrupts running SQLite statements |
 | `config.py` | `env_int` for integer settings, `db_path()`, `index_settings` |
 | `store.py` | SQLite WAL transactions, writes, copies, WAL checkpoints, the `<db>.lock` process claim, admission composition |
 | `writes.py`, `schema.py` | Write staging and validation; schema inference, types, limits and encoding |
 | `query.py`, `ranking.py`, `filters.py`, `aggregate_expr.py`, `highlight.py`, `text.py`, `cjk.py` | Query evaluation over a row source |
 | `source.py` | `ListSource` (decoded rows) and `IndexedSource` (index-backed candidates with scan fallback) |
 | `index.py` | Index lifecycle: install, update per write, rebuild, clone, startup backfill, verify |
-| `index_meta.py` | Index format (4), metadata, signature, validity |
+| `index_meta.py` | Index format (6; an index of format 4 is upgraded in place, any other is rebuilt), metadata, signature, validity, the state stamp of a namespace |
 | `ivf.py` | Vector sidecar, k-means training, publication, generation-0 drain |
 | `ann.py` | ANN/kNN candidate planning and the filtered IVF walk |
-| `attributes.py`, `text_index.py` | Attribute postings for selective filters; BM25 postings and statistics |
+| `attributes.py`, `ordered.py`, `text_index.py` | Attribute postings for selective filters; attributes in value order for ranges, sorts and aggregates; BM25 postings and statistics |
+| `bulk.py` | Passes many keys and integers between Python and SQLite as one JSON value |
 | `index_cli.py` | `python -m reef.index check|rebuild` (check is read-only) |
 | `readers.py`, `layout.py` | Pinned reader pools; shard layout and payload encryption |
-| `models.py` | Embedding and reranking providers, `search()` entry point |
+| `models.py`, `provider.py` | Embedding and reranking, `search()` entry point; the HTTP client for their providers and the memory of their vectors |
 | `operations.py`, `recall.py`, `backup.py` | Async copies and recalls with startup recovery; `/_debug/recall`; online backup |
 
 Invariants to keep: failed batches leave schema and data unchanged; all subqueries read one committed snapshot; keep external I/O out of the SQLite write lock where possible; document bodies are authoritative and every index is derived and rebuildable; global corpus statistics are used even when a filter narrows candidates; deterministic tie ordering.

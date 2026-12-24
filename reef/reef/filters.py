@@ -8,7 +8,7 @@ from functools import lru_cache
 
 from . import deadline
 from .config import index_settings
-from .schema import _scalar, is_vector_type, type_of
+from .schema import _scalar, is_vector_type, parse_datetime, type_of
 
 _COMPARISONS = {"Lt": operator.lt, "Lte": operator.le, "Gt": operator.gt, "Gte": operator.ge}
 _NEGATIONS = {"NotEq", "NotIn", "NotContains", "NotContainsAny", "NotGlob", "NotIGlob"}
@@ -109,16 +109,16 @@ def _compile_filter(expr, schema, *, allow_ref_new, _depth=0):
         if not allow_ref_new:
             raise ValueError("$ref_new is only valid in a write condition")
         reference = expected["$ref_new"]
-        _prepare(op, None, field, options, dynamic=True)
+        _prepare(op, None, name, field, options, dynamic=True)
 
         def evaluate(row, new=None):
             if new is None:
                 raise ValueError("$ref_new is only valid in a write condition")
-            return _prepare(op, new.get(reference), field, options)(row.get(name)) != negate
+            return _prepare(op, new.get(reference), name, field, options)(row.get(name)) != negate
 
         return evaluate
 
-    test = _prepare(op, expected, field, options)
+    test = _prepare(op, expected, name, field, options)
     return lambda row, new=None: test(row.get(name)) != negate
 
 
@@ -134,13 +134,14 @@ def _array(value):
     return value if isinstance(value, (list, tuple)) else ()
 
 
-def _datetime(value):
+def _datetime(value, attribute=None):
+    """Milliseconds since the epoch; an error about a string names the attribute, if given."""
     if value is None:
         return None
     if isinstance(value, int) and not isinstance(value, bool):
         return value
     if isinstance(value, str):
-        dt = datetime.fromisoformat(value)
+        dt = parse_datetime(value, attribute)
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=UTC)
         delta = dt - datetime(1970, 1, 1, tzinfo=UTC)
@@ -148,7 +149,8 @@ def _datetime(value):
     raise ValueError("Invalid datetime filter value")
 
 
-def _prepare(op, expected, field, options, dynamic=False):
+def _prepare(op, expected, name, field, options, dynamic=False):
+    """The test of one condition on the value of attribute `name`, before a negation is applied."""
     if not dynamic:
         _validate_literal(expected)
     if op in _ARRAY_VALUES and not dynamic and not isinstance(expected, (list, tuple)):
@@ -163,8 +165,13 @@ def _prepare(op, expected, field, options, dynamic=False):
         if kind is None or value is None:
             return value
         if kind == "datetime":
-            return _datetime(value)
-        return _scalar(value, kind, False) if operand or kind == "uuid" else value
+            return _datetime(value, name if operand else None)
+        if not operand and kind != "uuid":
+            return value
+        try:
+            return _scalar(value, kind, False)
+        except ValueError as exc:
+            raise ValueError(f"{exc} for attribute {name!r}") from exc
 
     def convert_whole(value, *, operand=False):
         if array_field and value is not None:
@@ -406,7 +413,10 @@ def _fuzzy_test(expected, options):
         or not isinstance(sensitive, bool)
         or set(options) - {"case_sensitive", "max_edit_distance"}
     ):
-        raise ValueError("Fuzzy requires max_edit_distance thresholds")
+        raise ValueError(
+            "Fuzzy requires max_edit_distance thresholds, "
+            'for example [{"min_query_chars": 6, "distance": 1}]'
+        )
     distance, last_threshold = None, 0
     for threshold in thresholds:
         if not isinstance(threshold, dict) or set(threshold) != {"min_query_chars", "distance"}:
@@ -416,7 +426,10 @@ def _fuzzy_test(expected, options):
         if type(minimum) is not int or type(edits) is not int or not 0 <= edits <= 2:
             raise ValueError("Invalid Fuzzy threshold")
         if minimum < 3 * (edits + 1) or minimum <= last_threshold:
-            raise ValueError("Invalid Fuzzy threshold order or minimum")
+            raise ValueError(
+                "Invalid Fuzzy threshold order or minimum: "
+                "min_query_chars must be at least 3 times (distance + 1) and increase"
+            )
         last_threshold = minimum
         if len(expected) >= minimum:
             distance = edits

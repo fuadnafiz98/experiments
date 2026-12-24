@@ -9,6 +9,7 @@ import http.client
 import itertools
 import json
 import logging
+import math
 import os
 import ssl
 import time
@@ -35,6 +36,10 @@ ERROR_SECONDS = 1
 MAX_ERROR_CHARACTERS = 300
 # Seconds before the first repeat when the provider names none; doubles with every further repeat.
 FIRST_PAUSE = 0.2
+# A query holds an execution slot while it pauses, and other queries wait only 0.8 s for one. So all
+# pauses of one provider request of a query together stay below this many seconds; a longer
+# Retry-After goes to the client at once.
+MAX_QUERY_PAUSE = 0.7
 # Seconds a client should wait after a provider timeout.
 TIMEOUT_RETRY_AFTER = 1
 # An idle connection is not used again after this many seconds: a firewall or load balancer on the way
@@ -163,6 +168,7 @@ class Client:
         body = json.dumps(data).encode()
         limit = self.time_limit()
         retries = _retries()
+        pauses_left = MAX_QUERY_PAUSE if deadline.active() else math.inf
         for attempt in itertools.count():
             after = cause = None
             passing = True
@@ -188,7 +194,8 @@ class Client:
                 passing = status == 429 or status >= 500
                 failure = self._refusal(status, after, raw)
             pause = FIRST_PAUSE * 2**attempt if after is None else int(after)
-            if not passing or attempt >= retries or time.monotonic() + pause >= limit:
+            pauses_left -= pause
+            if not passing or attempt >= retries or pauses_left < 0 or time.monotonic() + pause >= limit:
                 raise failure from cause
             time.sleep(pause)
             deadline.check()

@@ -169,6 +169,17 @@ def broken_chunk(handler):
     handler.wfile.write(b"zz\r\n")
 
 
+@contextmanager
+def client_present():
+    """What marks a query of the server even when it has no time limit."""
+    token = deadline.client_event.set(threading.Event())
+    try:
+        with deadline.until_client_leaves():
+            yield
+    finally:
+        deadline.client_event.reset(token)
+
+
 # Repeats
 
 
@@ -227,6 +238,41 @@ def test_retry_after_is_honoured_within_the_time_limit(stand_in, monkeypatch):
         embed("two")
     assert time.monotonic() - started < 1 and failure.value.retry_after == "3"
     assert stand_in.texts() == [["one"], ["one"], ["two"]]
+
+
+def test_a_query_pauses_only_briefly(stand_in, monkeypatch):
+    """It holds an execution slot, for which other queries wait less than a second."""
+    pauses = []
+    monkeypatch.setattr(provider, "FIRST_PAUSE", 0.2)
+    monkeypatch.setattr(provider.time, "sleep", pauses.append)
+    monkeypatch.setenv("REEF_MODEL_RETRIES", "9")
+    for seconds in (30, 0):
+        stand_in.script = [(429, {"Retry-After": "1"}, b"")]
+        with pytest.raises(provider.ModelRateLimited) as failure:
+            with client_present(), deadline.query_deadline(seconds):
+                embed("one")
+        assert failure.value.retry_after == "1" and pauses == []
+    stand_in.script = [500] * 9
+    with pytest.raises(provider.ModelUnavailable), deadline.query_deadline(30):
+        embed("one")
+    assert pauses == [0.2, 0.4]
+
+
+def test_a_rate_limited_provider_does_not_block_other_queries(api, stand_in):
+    assert upsert(api, "a", "one").status_code == 200
+    assert api.post("/v2/namespaces/plain", json={"upsert_rows": [{"id": 1}]}).status_code == 200
+    stand_in.script = [(429, {"Retry-After": "7"}, b"")] * 100
+    # As many as may execute at once.
+    with ThreadPoolExecutor(8) as pool:
+        started = time.monotonic()
+        limited = [pool.submit(ask, api, "a", f"text {i}") for i in range(8)]
+        while len(stand_in.requests) < 9:
+            time.sleep(0.01)
+        plain = api.post("/v2/namespaces/plain/query", json={"rank_by": ["id", "asc"], "top_k": 1})
+        assert plain.status_code == 200
+        for answer in [future.result(30) for future in limited]:
+            assert answer.status_code == 429 and answer.headers["Retry-After"] == "7"
+        assert time.monotonic() - started < 5
 
 
 # Reasons
@@ -530,7 +576,7 @@ def test_equal_texts_are_sent_once_and_placed_at_every_position(api, stand_in):
 
 
 def test_templates_and_shapes_are_part_of_the_key(stand_in, monkeypatch):
-    shape = {"default_dims": DIMS, "dtypes": ["f16", "f32"]}
+    shape = {"dims": [DIMS, DIMS + 1], "default_dims": DIMS, "dtypes": ["f16", "f32"]}
     prefixes = {"query_template": {"prefix": "q: "}, "document_template": {"prefix": "d: "}}
     configs = {"m": shape | prefixes, "n": shape, "same": shape | {"alias": "n"}}
     monkeypatch.setenv("REEF_EMBED_MODELS", json.dumps(configs))
@@ -543,6 +589,10 @@ def test_templates_and_shapes_are_part_of_the_key(stand_in, monkeypatch):
     monkeypatch.setenv("REEF_EMBED_TOKEN", "changed")
     embed("x", model="n")
     assert len(stand_in.requests) == 5
+    # The stand-in only has vectors of DIMS numbers, so a longer one is refused, not remembered.
+    with pytest.raises(provider.ModelUnavailable, match="Invalid vector"):
+        models.embed(["x"], "n", DIMS + 1, {})
+    assert stand_in.requests[-1]["dimensions"] == DIMS + 1
 
 
 def test_a_query_text_is_embedded_once_for_three_namespaces(api, stand_in):

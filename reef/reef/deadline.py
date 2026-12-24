@@ -26,7 +26,10 @@ from time import monotonic
 
 TIMEOUT_VARIABLE = "REEF_QUERY_TIMEOUT_SECONDS"
 DEFAULT_TIMEOUT_SECONDS = 30.0
-TIMEOUT_MESSAGE = f"Query exceeded the {TIMEOUT_VARIABLE} limit; narrow the filters or ranking"
+TIMEOUT_MESSAGE = (
+    f"Query exceeded the {TIMEOUT_VARIABLE} limit; "
+    "see explain_query for whether the query reads every document"
+)
 # Rows (or calls) between clock reads in hot loops; keeps the overhead negligible.
 CHECK_INTERVAL = 16
 # An interrupt has no effect between two statements, so the watchdog repeats it at this interval

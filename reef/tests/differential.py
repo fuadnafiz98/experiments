@@ -23,12 +23,14 @@ from collections import Counter
 from contextlib import contextmanager
 from functools import lru_cache
 from itertools import count as numbers
+from sys import float_info
 from uuid import UUID
 
-from reef import ann, attributes, deadline, index, ordered, source, text, text_index, writes
+from reef import ann, attributes, bulk, deadline, index, ordered, source, text, text_index, writes
 from reef.api import create_app
 from reef.config import index_settings
 from reef.layout import read_layout
+from reef.store import Plan
 
 KEY = "differential"
 # Requests of one family that a world serves before the next world is built.
@@ -63,6 +65,7 @@ SHRUNK_CONSTANTS = {
     (attributes, "MATCHING_KEY_BUDGET"): (3, 40, 500_000),
     (attributes, "MAX_POSTING_BYTES"): (6, 40, 256),
     (attributes, "MAX_STREAM_OPERANDS"): (1, 3, 1000),
+    (bulk, "PAGE"): (1, 7, 40),
     (ordered, "MAX_CONDITIONS"): (1, 100),
     (source, "WALKED_PER_READ"): (1, 16, 100_000),
     (source, "SCAN_COST"): (0, 4, 100_000),
@@ -146,7 +149,9 @@ VALUES = {
     "string": ["w", "x", "y", "Y", "10", "9", "apple", "apple pie", "Apfel", LONG, LONG + "b", *ODD],
     "uint": [0, 1, 2, 3, 9, 10, 2**53 + 1, 2**63 - 1, 2**63, 2**63 + 1, 2**64 - 1],
     "int": [0, 1, 2, 3, -1, -3, 10, -(2**63), 2**63 - 1, 2**53 + 1],
-    "float": [0.0, -0.0, 0.1, 0.2, 0.3, 1, 1.5, -2.5, 1e16, 1e300, -1e300, 5e-324],
+    # Some need 17 digits, which SQLite does not write into JSON.
+    "float": [0.0, -0.0, 0.1, 0.2, 0.3, 1, 1.5, -2.5, 1e16, 1e300, -1e300, 5e-324]
+    + [0.30000000000000004, 1 / 3, float_info.max],
     "bool": [True, False],
     "uuid": [str(UUID(int=step * 0x0123456789ABCDEF)) for step in range(6)],
     "datetime": [
@@ -955,10 +960,28 @@ class Harness:
             with replaced(hurry, *world.thresholds), environment(REEF_INDEX=None):
                 for namespace, body in world.script:
                     await self.write(namespace, body)
+                if number % 3 == 1:
+                    self.misplace(world.main, rng)
                 self.verify(world.names)
             world.script.clear()
             self.worlds[profile, number] = world
         return self.worlds[profile, number]
+
+    def misplace(self, name, rng):
+        """Give a document an integer as its float, which no request can.
+
+        The ordered index holds such an entry behind all others, and this value belongs to the front.
+        """
+        with self.store.transaction(write=True) as db:
+            info = self.store.info(db, name)
+            rows = sorted(self.store.documents(db, name), key=lambda row: str(row["id"]))
+            if not rows:
+                return
+            row = rng.choice(rows) | {"f": -12345}
+            layout = info["schema"], info["metric"]
+            self.store._persist(db, name, {}, Plan(layout, *layout, {row["id"]: row}, [], {}, True))
+            unsortable = "SELECT count(*) FROM ordered WHERE name=? AND field='f' AND value=?"
+            assert db.execute(unsortable, (name, ordered.UNSORTABLE)).fetchone()[0] == 1
 
     def verify(self, names):
         """Fail unless every namespace that can have an index has a complete one."""

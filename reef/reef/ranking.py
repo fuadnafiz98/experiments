@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 import numpy as np
 
 from .deadline import check, checked
-from .schema import type_of
+from .schema import is_vector_type, parse_datetime, type_of
 from .text import tokenize as tokenize
 from .text import tokenize_query
 
@@ -35,7 +35,8 @@ def _schema_config(schema, field):
 def _bm25_query(field, query, schema, options=None):
     config = _schema_config(schema, field).get("full_text_search")
     if config is None or config is False:
-        raise ValueError(f"{field} must have full_text_search enabled")
+        unknown = "" if field in schema else f": unknown attribute {field!r}"
+        raise ValueError(f"{field} must have full_text_search enabled{unknown}")
     if options is None:
         options = {}
     if (
@@ -312,7 +313,12 @@ def _dense(rows, field, query, metric, schema):
     if any(
         not isinstance(row[field], (tuple, list)) or len(row[field]) != len(query) for row in present
     ):
-        raise ValueError("query vector dimension does not match stored vectors")
+        message = "query vector dimension does not match stored vectors"
+        if not is_vector_type(vector_type):
+            message += f": {field!r} is not a vector attribute"
+            if embed := column.get("embed"):
+                message += f"; rank by its vector attribute {embed['attribute']!r}"
+        raise ValueError(message)
     matrix = np.asarray([row[field] for row in present], dtype=np.float64)
     check()
     distances = dense_distances(matrix, query, metric)
@@ -388,6 +394,7 @@ def _score(rows, expr, schema, corpus, *, depth=0, guarded=False):
             epoch = "1970-01-01T00:00:00Z"
             if not isinstance(origin, str):
                 raise ValueError("Datetime Dist requires an ISO string origin")
+            parse_datetime(origin, operand[1])
             missing = _distance(epoch, origin)
             return [
                 _distance(row[operand[1]], origin) if row.get(operand[1]) is not None else missing

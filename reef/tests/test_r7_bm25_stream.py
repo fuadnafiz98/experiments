@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from conftest import verified, write
 
-from reef import attributes, index, ranking, text_index
+from reef import attributes, index, ordered, ranking, text_index
 from reef.store import Store
 
 QUERIES = [
@@ -221,13 +221,13 @@ def test_a_selective_filter_is_charged_for_the_postings_it_reads(client, monkeyp
     assert _streams(client, monkeypatch, body) == (rows, 0, 4100)
 
 
-@pytest.mark.parametrize("module", [text_index, attributes])
+@pytest.mark.parametrize("module", [text_index, attributes, ordered])
 def test_an_interrupted_backfill_closes_its_documents(tmp_path, monkeypatch, module):
     """The exception keeps the frames of the write alive, and perhaps ends on another thread."""
     store = Store(tmp_path / "docs.db")
     plain = {"text": {"type": "string", "full_text_search": True}}
-    plain["kind"] = {"type": "string", "filterable": False}
-    rows = [{"id": key, "text": "coral", "kind": "a"} for key in range(20)]
+    plain |= {"kind": {"type": "string", "filterable": False}, "n": {"type": "int", "filterable": False}}
+    rows = [{"id": key, "text": "coral", "kind": "a", "n": key} for key in range(20)]
     write(store, "docs", {"schema": plain, "upsert_rows": rows})
     documents, entries = store.documents, module.entries
     opened, closed = [], []
@@ -247,6 +247,7 @@ def test_an_interrupted_backfill_closes_its_documents(tmp_path, monkeypatch, mod
     changed = {
         "text": {"type": "string", "full_text_search": {"ascii_folding": True}},
         "kind": {"type": "string", "filterable": True},
+        "n": {"type": "int", "filterable": True},
     }
     with monkeypatch.context() as patch:
         patch.setattr(store, "documents", watched)

@@ -41,8 +41,8 @@ MAY_FAIL = ["nums", "Lt", [9, None]]
 LIMIT = "limit must be an integer from 1 to 10000"
 # (request, error) of queries rejected without reading documents.
 INVALID = [
-    (ORDER | {"limit": 0}, LIMIT),
-    (ORDER | {"limit": 0, "filters": UNFAILING}, LIMIT),
+    (ORDER | {"limit": -1}, LIMIT),
+    (ORDER | {"limit": -1, "filters": UNFAILING}, LIMIT),
     (ORDER | {"rank_by": ["nope", "asc"]}, "Unknown attribute 'nope'"),
     (ORDER | {"include_attributes": ["nope"], "filters": UNFAILING}, "Unknown attribute 'nope'"),
     (ORDER | {"filters": ["cat", "Bogus", 1]}, "Unknown operator: Bogus"),
@@ -53,7 +53,7 @@ INVALID = [
 ]
 # Invalid too, but only found invalid after reading documents: the damage is reported first.
 FOUND_LATE = [
-    ORDER | {"limit": 0, "filters": MAY_FAIL},
+    ORDER | {"limit": -1, "filters": MAY_FAIL},
     ORDER | {"rank_by": ["vec", "ANN", [1]]},
 ]
 
@@ -115,20 +115,20 @@ def test_invalid_requests_are_rejected_before_the_damage_is_found(app, monkeypat
     monkeypatch.setenv("REEF_INDEX", enabled)
     for body, error in INVALID:
         assert ask(app, name, body) == (422 if "operator" in error else 400, error), body
-    legacy = app.post(f"/v1/namespaces/{name}/query", json={"top_k": 0})
+    legacy = app.post(f"/v1/namespaces/{name}/query", json={"top_k": -1})
     assert (legacy.status_code, legacy.json()["error"]) == (400, LIMIT)
 
 
 def test_a_flipped_bit_fails_authentication(app):
     damage(app, "sealed", lambda body: body[:-1] + bytes([body[-1] ^ 1]))
     assert ask(app, "sealed", ORDER) == (503, "Document authentication failed")
-    assert ask(app, "sealed", ORDER | {"limit": 0}) == (400, LIMIT)
+    assert ask(app, "sealed", ORDER | {"limit": -1}) == (400, LIMIT)
 
 
 @pytest.mark.parametrize("name", ["sealed", "sealed-pinned"])
 def test_a_missing_key_beats_an_invalid_request(app, monkeypatch, name):
     monkeypatch.setattr(app.app.state.startup.store, "keys", {})
-    for body in (ORDER, ORDER | {"limit": 0}, ORDER | {"limit": 0, "filters": UNFAILING}):
+    for body in (ORDER, ORDER | {"limit": -1}, ORDER | {"limit": -1, "filters": UNFAILING}):
         assert ask(app, name, body) == (503, "Namespace key unavailable")
 
 

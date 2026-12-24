@@ -1,6 +1,8 @@
 """Access log and request metrics for requests that end in an unhandled exception."""
 
 import asyncio
+import re
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -21,6 +23,16 @@ def server_errors(route):
     text = metrics.REGISTRY.render([])
     prefix = f'reef_http_requests_total{{method="POST",route="{route}",status="5xx"}} '
     return sum(int(float(line[len(prefix) :])) for line in text.splitlines() if line.startswith(prefix))
+
+
+def test_every_counter_is_described_and_reported_before_its_first_increment():
+    text = metrics.Registry().render()
+    sources = "".join(path.read_text() for path in Path(metrics.__file__).parent.glob("*.py"))
+    names = set(re.findall(r'"(reef_\w+_total)"', sources))
+    assert "reef_queries_unknown_attribute_total" in names
+    for name in names:
+        assert name in metrics.HELP
+        assert name.startswith("reef_http_") or f"\n{name} 0\n" in text
 
 
 def test_unhandled_exception_is_logged_and_counted_as_500(tmp_path, monkeypatch, caplog):

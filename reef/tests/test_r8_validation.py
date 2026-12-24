@@ -39,7 +39,6 @@ EARLY = [
     {"consistency": {"level": "weird"}},
     {"consistency": {"level": "strong", "max_staleness_seconds": 5}},
     {"consistency": {"level": "eventual", "max_staleness_seconds": 0}},
-    {"limit": 0},
     {"limit": -1},
     {"limit": 10_001},
     {"limit": "3"},
@@ -62,7 +61,7 @@ EARLY = [
     {"queries": 5},
     {"queries": [1]},
     {"queries": [ORDER], "bogus": 1},
-    {"queries": [{**ORDER, "limit": 0}]},
+    {"queries": [{**ORDER, "limit": -1}]},
     {"queries": [{}]},
     {"rerank_by": {"model": "x"}},
     {"rerank_by": {"model": "nope", "query": "q", "attribute": "text"}},
@@ -85,9 +84,9 @@ EARLY += [
 ]
 # Need documents first: a filter could fail on one, or ranking reports the error.
 LATE = [
-    {"filters": ["cat", "Eq", "a"], "limit": 0},
+    {"filters": ["cat", "Eq", "a"], "limit": -1},
     {"filters": ["cat", "Eq", "a"], "offset": -1, "limit": 3},
-    {"filters": ["tags", "Lt", ["x", None]], "limit": 0},
+    {"filters": ["tags", "Lt", ["x", None]], "limit": -1},
     {"compute_attributes": 5},
     {"compute_attributes": {"id": ["vec", "VectorDist", [1, 0]]}},
     {"rank_by": ["tags", "asc"]},
@@ -96,7 +95,7 @@ LATE = [
     {"rank_by": ["vec", "ANN", "%%"]},
     {"rank_by": ["cat", "BM25", "coral"]},
     {"rank_by": ["text", "BM25", 5]},
-    {"queries": [ORDER, {**ORDER, "limit": 0}]},
+    {"queries": [ORDER, {**ORDER, "limit": -1}]},
     {"queries": [ORDER, ORDER], "limit": 3},
     {"queries": [ORDER], "rerank_by": ["RRF"]},
 ]
@@ -115,7 +114,7 @@ AGGREGATES = [
 LEGACY = [
     {"include_vectors": 1},
     {"include_attributes": "cat"},
-    {"top_k": 0},
+    {"top_k": -1},
     {"filters": {"cat": "a"}},
     {"filters": {"cat": [["Eq"]]}},
     {"rank_by": ["nope", "asc"]},
@@ -222,7 +221,7 @@ def test_a_missing_key_still_wins(app, loads, monkeypatch):
     for enabled in "01":
         monkeypatch.setenv("REEF_INDEX", enabled)
         for version in ("v1", "v2"):
-            body = {"top_k": 0, "limit": 0}
+            body = {"top_k": -1, "limit": -1}
             assert app.post(f"/{version}/namespaces/sealed/query", json=body).status_code == 503
 
 
@@ -250,9 +249,9 @@ def test_an_invalid_query_leaves_a_cold_pin_cold(app, loads):
         return app.get("/v1/namespaces/pinned/metadata").json()["pinning"]["status"]["ready_replicas"]
 
     url = "/v2/namespaces/pinned/query"
-    assert app.post(url, json=ORDER | {"limit": 0}).status_code == 400
+    assert app.post(url, json=ORDER | {"limit": -1}).status_code == 400
     assert status() == 0 and not loads
     first, second = (app.post(url, json=ORDER).json() for _ in range(2))
     assert first["rows"] == second["rows"] and loads == ["pinned"]
     assert [page["performance"]["cache_hit_ratio"] for page in (first, second)] == [0, 1]
-    assert app.post(url, json=ORDER | {"limit": 0}).status_code == 400 and status() == 1
+    assert app.post(url, json=ORDER | {"limit": -1}).status_code == 400 and status() == 1

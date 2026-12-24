@@ -6,6 +6,7 @@ import os
 import struct
 from collections import Counter, defaultdict
 from collections.abc import Callable
+from contextvars import ContextVar
 from itertools import product
 from statistics import mean
 from sys import float_info
@@ -36,11 +37,29 @@ QUERY_FIELDS = {
     "offset",
 }
 COMMON_FIELDS = {"consistency", "vector_encoding"}
+# A dict whose keys collect the attributes that the filters of the current request name but the
+# namespace does not have, or None where nobody asks. Such a filter is valid and matches as if the
+# value were null. The dict is shared with the contexts copied from this one (pinned readers).
+unknown_attributes = ContextVar("reef_unknown_attributes", default=None)
 
 
-def _integer(value, name, minimum, maximum):
+class DuplicateField(ValueError):
+    """A query names its ranking twice, as rank_by and as order_by (HTTP 422)."""
+
+
+def accept_order_by(body):
+    """Rename `order_by` to `rank_by`, of which it is an alias, in a request and its subqueries."""
+    queries = body.get("queries")
+    for part in [body, *(queries if isinstance(queries, list) else [])]:
+        if isinstance(part, dict) and "order_by" in part:
+            if "rank_by" in part:
+                raise DuplicateField("duplicate field rank_by")
+            part["rank_by"] = part.pop("order_by")
+
+
+def _integer(value, name, minimum, maximum, hint=""):
     if type(value) is not int or not minimum <= value <= maximum:
-        raise ValueError(f"{name} must be an integer from {minimum} to {maximum}")
+        raise ValueError(f"{name} must be an integer from {minimum} to {maximum}{hint}")
     return value
 
 
@@ -82,11 +101,18 @@ def _check_ranked_attributes(rank_by, schema):
     _known_attributes(names, schema)
 
 
+OFFSET_HINT = "; to read further, filter on the ranking attribute and repeat"
+
+
+def _is_zero(limit):
+    return type(limit) is int and limit == 0
+
+
 def _parse_limit(body, schema, *, required):
     if "limit" in body and "top_k" in body:
         raise ValueError("Specify only one of limit and top_k")
     limit = body.get("limit", body.get("top_k"))
-    offset = _integer(body.get("offset", 0), "offset", 0, MAX_LIMIT - 2)
+    offset = _integer(body.get("offset", 0), "offset", 0, MAX_LIMIT - 2, OFFSET_HINT)
     maximum = MAX_LIMIT - offset - bool(offset)
     if not body.keys() & {"limit", "top_k"}:
         if required:
@@ -101,12 +127,27 @@ def _parse_limit(body, schema, *, required):
             if not isinstance(per, dict) or set(per) != {"attributes", "limit"}:
                 raise ValueError("limit.per requires attributes and limit")
         limit = limit.get("total")
-    limit = _integer(limit, "limit", 1, maximum)
+    # Zero is valid too and asks for no rows; the message keeps naming the limits that return some.
+    if not _is_zero(limit):
+        limit = _integer(limit, "limit", 1, maximum)
     if per is not None:
         attributes = _attribute_list(per["attributes"], "limit.per.attributes")
         _known_attributes(attributes, schema)
         per = (attributes, _integer(per["limit"], "limit.per.limit", 1, MAX_LIMIT))
     return limit, offset, per
+
+
+def _nonzero_limit(body):
+    """`body` with a limit of 0 replaced by 2.
+
+    The index paths choose documents for a page of at least one row. Asking them for such a page
+    and returning none of it refuses the same requests as any other limit does. It is two rows
+    because only for one row does the billing depend on a switchable path ("wide-vector").
+    """
+    limit = body.get("limit", body.get("top_k"))
+    if isinstance(limit, dict):
+        return body | {"limit": limit | {"total": 2}} if _is_zero(limit.get("total")) else body
+    return body | {"limit" if "limit" in body else "top_k": 2} if _is_zero(limit) else body
 
 
 def _freeze(value):
@@ -403,6 +444,23 @@ def _index_counts(source, body, schema, plan, encoding):
     }
 
 
+def _filter_attributes(expr):
+    """Every attribute that a validated filter tests, in the order of the filter."""
+    if len(expr) != 2:
+        yield expr[0]
+        return
+    for child in [expr[1]] if expr[0] == "Not" else expr[1]:
+        yield from _filter_attributes(child)
+
+
+def _note_unknown_attributes(expr, schema):
+    """Add the attributes of a validated filter that the schema lacks to `unknown_attributes`."""
+    noted = unknown_attributes.get()
+    if noted is not None:
+        known = schema.keys() | {"id"}
+        noted.update(dict.fromkeys(name for name in _filter_attributes(expr) if name not in known))
+
+
 def _single(source, body, schema, metric, encoding):
     if not isinstance(body, dict):
         raise ValueError("Each query must be an object")
@@ -425,12 +483,13 @@ def _single(source, body, schema, metric, encoding):
     filters = body.get("filters")
     if filters is not None:
         predicate = compile_filter(filters, schema, allow_ref_new=False)
+        _note_unknown_attributes(filters, schema)
     if filters is None or candidate_safe(filters, schema):
         plan = _plan(body, schema, ranked)
     if plan is not None and plan.spec is not None and isinstance(source, IndexedSource):
         if (counted := _index_counts(source, body, schema, plan, encoding)) is not None:
             return counted
-    rows, corpus = source.select(body, schema, metric)
+    rows, corpus = source.select(_nonzero_limit(body) if ranked else body, schema, metric)
     candidates = rows if predicate is None else [row for row in rows if predicate(row)]
     limit, offset, per, select, spec, groups = plan or _plan(body, schema, ranked)
     if spec is not None:

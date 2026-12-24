@@ -517,10 +517,15 @@ def _select_keys(source, part, schema, metric, budget, attribute_cap):
         if filtered is None:
 
             def stream():
+                """The page read along the keys of a filter that amounts to an Eq or In, or None."""
+                if stream_terms is None:
+                    return None
                 keys = scalar_equality_keys(source, filters, schema)
-                return keys and _stream(source, expr, stream_terms, schema, metric, needed, keys)
+                if keys is None:
+                    return None
+                return _stream(source, expr, stream_terms, schema, metric, needed, keys)
 
-            if stream_terms is not None and filters[1] == "Eq" and (selected := stream()):
+            if filters[1] == "Eq" and (selected := stream()):
                 return selected
             try:
                 if not candidate_safe(filters, schema):
@@ -532,7 +537,7 @@ def _select_keys(source, part, schema, metric, budget, attribute_cap):
                 return sorted(map(str, ids)), corpus
             except _Fallback:
                 # Filters that only amount to an Eq, and In.
-                if stream_terms is None or not (selected := stream()):
+                if not (selected := stream()):
                     raise
                 return selected
 
