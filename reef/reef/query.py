@@ -489,6 +489,9 @@ def _check_filter_attributes(expr, schema):
     accepted = known | embedding_aliases(schema).keys()
     unknown = next((name for name in _filter_attributes(expr) if name not in accepted), None)
     if unknown is not None:
+        # A malformed filter gets its own error. Without a schema only the form is checked: some
+        # operators are refused on an attribute that the schema lacks, which is the error below.
+        compile_filter(expr, allow_ref_new=False)
         listed = sorted(known)
         if len(listed) > MAX_LISTED_ATTRIBUTES:
             listed[MAX_LISTED_ATTRIBUTES:] = ["..."]

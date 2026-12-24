@@ -97,7 +97,7 @@ Reef is one Python process serving one SQLite database on one host. Everything b
 | CPU | Python-heavy query loops mostly use one core | Measure throughput under a representative read/write mix. A second core leaves room for storage, native calls and health probes. The database lock requires a single serving process. |
 | Ingest | About 1,000 documents/s inside the request (batches of 1,000) | Training runs after commit and can still delay the triggering response. |
 
-ANN is exact for vector columns of at most `REEF_ANN_EXACT_BELOW` vectors (default 100,000): the query scans the float32 sidecar in bounded batches (about 0.4 s and 75 MB at 100k x 384). Above that, ANN probes the nearest IVF clusters, which is faster but approximate: recall depends on how clustered the data is (1.00 recall@10 on the clustered benchmark corpus, 0.31 on independent Gaussian vectors at 100k with the former probing default). If a probe set would load more than a quarter of the column, the exact scan is used because it is cheaper. `REEF_ANN_PROBES` forces probing with a fixed cluster count (or `all`), and `kNN` is always exact. Measure with the SDK's `recall()` on your own data.
+ANN is exact for vector columns of at most `REEF_ANN_EXACT_BELOW` vectors (default 100,000): the query scans the float32 sidecar in bounded batches (about 0.4 s and 75 MB at 100k x 384). Above that, ANN probes the nearest IVF clusters, which is faster but approximate: recall depends on how clustered the data is (1.00 recall@10 on the clustered benchmark corpus, 0.31 on independent Gaussian vectors at 100k with the former probing default). If a probe set would load more than a quarter of the column, the exact scan is used because it is cheaper. `REEF_ANN_PROBES` forces probing with a fixed cluster count (or `all`), and `kNN` is always exact. A filtered search that probes stays approximate however many candidates its filter rejects, if the index can test the filter exactly; for other filters it reads every document after 20,000 candidates and is then exact. Measure with the SDK's `recall()` on your own data.
 
 ### Settings
 
@@ -126,6 +126,8 @@ Every `REEF_*` variable the server and tools read. "Startup" means a malformed v
 | `REEF_MAX_CONCURRENT_QUERIES` | `8` | Queries executing at once across all namespaces | startup |
 | `REEF_MAX_QUEUED_QUERIES` | `16` | Queries waiting for an executing slot; more get HTTP 429 at once | startup |
 | `REEF_QUERY_TIMEOUT_SECONDS` | `30` | Per-query time limit, then HTTP 503; `0` disables | startup |
+| `REEF_QUERY_MEMORY_BYTES` | `0` (off) | Bytes of documents one query may decode, then HTTP 503 | per request |
+| `REEF_VECTOR_CACHE_BYTES` | `536870912` | Memory for vector columns kept between exact scans, the least recently used dropped first; a deleted namespace gives its memory back only that way or at a restart. `0` turns it off | per request |
 | `REEF_MAX_WRITE_BODY_BYTES` | `512000000` | Decoded body limit for namespace writes | per request |
 | `REEF_MAX_QUERY_BODY_BYTES` | `4194304` | Decoded body limit for every other route | per request |
 | `REEF_MAX_QUERY_JSON_CONTAINERS` | `100000` | JSON arrays and objects allowed in a non-write body, counted before parsing | per request |
@@ -247,7 +249,7 @@ Use the [write](https://turbopuffer.com/docs/write), [query](https://turbopuffer
 | `PATCH /v1/namespaces/{name}/metadata` | Read-only mode and local pinning |
 | `GET` and `POST /v1/namespaces/{name}/schema` | Read and update schema, including scalar attribute drops |
 | `POST /v2/namespaces/{name}/async` | Durable background copy with polling for one hour after completion. |
-| `GET /v1/namespaces/{name}/hint_cache_warm` | Reads namespace pages into the OS page cache |
+| `GET /v1/namespaces/{name}/hint_cache_warm` | Answers at once, then loads scanned vector columns and index pages into memory in the background |
 | `POST /v1/namespaces/{name}/_debug/recall` (and `GET` with `num`, `top_k` for SDK 0.1.x) | Samples nearest neighbors and optionally returns ground truth. Compares search results with an exhaustive scan that decodes the whole namespace. Supports asynchronous polling. |
 | `POST /v2/namespaces/{name}/explain_query` | Names the path that answers each part of the query, and why if it reads every document (see [Query plans](#query-plans)) |
 | `DELETE /v2/namespaces/{name}` | Removes the named namespace. Existing branches retain their documents. |
@@ -514,4 +516,4 @@ For scoped access, point `REEF_ACCESS_FILE` at a private JSON file outside the r
 
 For a copy between local scopes, pass `copy_from_namespace` as an object with `source_namespace` and `source_api_key`. The latter must be a locally configured token with read permission on the source. The destination still requires the caller's write permission. Supply secrets only over a trusted connection and keep request bodies out of logs. Reef removes the source key before it stores pending operations. Branches always use the caller's own source access. The optional `source_region` must match an explicitly configured `REEF_REGION`. All copies stay in the same SQLite database.
 
-Asynchronous copy and recall requests accept `Prefer: respond-async`. Poll the Location header for stage progress and results. On upgrade, unfinished jobs queued before namespace lifetime tracking finish with a 409 result and can be resubmitted. Completed results expire from the API after an hour and are cleaned up on subsequent submissions. Copies allocate independent payloads in the same database. Keep off-host backups.
+Asynchronous copy and recall requests accept `Prefer: respond-async`. Poll the Location header for stage progress and results; a running copy also reports `progress_percent`. On upgrade, unfinished jobs queued before namespace lifetime tracking finish with a 409 result and can be resubmitted. Completed results expire from the API after an hour and are cleaned up on subsequent submissions. Copies allocate independent payloads in the same database. Keep off-host backups.

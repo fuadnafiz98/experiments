@@ -4,6 +4,7 @@ The oracle of a cached answer is the same request in the same snapshot with the 
 """
 
 import copy
+import itertools
 import json
 import random
 import sqlite3
@@ -14,9 +15,10 @@ from contextlib import closing
 
 import numpy as np
 import pytest
-from conftest import settle, verified, write
+from conftest import API_KEY, settle, verified, write
+from fastapi.testclient import TestClient
 
-from reef import ann, index, ivf, source, vector_cache
+from reef import ann, api, index, ivf, readers, source, vector_cache
 from reef.config import index_settings
 from reef.deadline import QueryTimeout, query_deadline
 from reef.index_meta import state_stamp
@@ -594,6 +596,26 @@ def test_a_filtered_walk_goes_on_where_a_scan_took_over(tmp_path, monkeypatch, s
         assert found[1] == 500
 
 
+def test_a_filtered_probing_search_answers_the_same_above_the_budget(tmp_path, monkeypatch, small):
+    """Only its billing becomes that of a scan; its rows stay those of the probed clusters."""
+    monkeypatch.setenv("REEF_ANN_PROBES", "1")
+    monkeypatch.setattr(index.settings, "attribute_cap", 0)
+    monkeypatch.setattr(ann, "MIN_FETCH_CHUNK", 8)
+    store = create(tmp_path / "x.db")
+    write(store, "ns", {"upsert_rows": rows(random.Random(5), range(500))})
+    ivf.run_maintenance(store, "ns")
+    approximate = 0
+    for query in itertools.product([-1, 1], repeat=4):
+        body = {"rank_by": ["v", "ANN", [*query]], "top_k": 10, "filters": ["cat", "Eq", 2]}
+        monkeypatch.setattr(index.settings, "filter_budget", 20_000)
+        probed, examined, _ = read(store, body)
+        monkeypatch.setattr(index.settings, "filter_budget", 5)
+        assert examined < 500 and read(store, body)[:2] == (probed, 500)
+        exact = read(store, body | {"rank_by": ["v", "kNN", [*query]]})[0]
+        approximate += json.loads(exact)["rows"] != json.loads(probed)["rows"]
+    assert approximate
+
+
 def test_a_filtered_walk_stops_at_the_deadline(tmp_path, monkeypatch):
     monkeypatch.setattr(index.settings, "attribute_cap", 0)
     store = create(tmp_path / "x.db")
@@ -613,23 +635,16 @@ def test_a_filtered_walk_stops_at_the_deadline(tmp_path, monkeypatch):
     assert len(tests) == 1
 
 
-@pytest.mark.parametrize(
-    ("body", "reason"),
-    [
-        ({"rank_by": ["v", "kNN", [1e200, 0, 0, 0]]}, ann.HUGE_QUERY),
-        ({"filters": ["cat", "Eq", 1], "rank_by": ["v", "kNN", [1e200, 0, 0, 0]]}, ann.HUGE_QUERY),
-    ],
-)
-def test_the_planner_says_why_it_declines(client, body, reason):
-    data = {"schema": SCHEMA, "distance_metric": "cosine_distance"}
-    data["upsert_rows"] = [{"id": key, "v": [1, 2, 3, key], "cat": key % 2} for key in range(9)]
+def test_the_planner_says_why_it_declines(client):
+    data = {"schema": SCHEMA | {"tags": "[]uint"}, "distance_metric": "cosine_distance"}
+    data["upsert_rows"] = [{"id": key, "v": [1, 2, 3, key], "tags": [key]} for key in range(9)]
     assert client.post("/v2/namespaces/ns", json=data).is_success
-    index_settings.attribute_cap, before = 0, index_settings.attribute_cap
-    try:
-        plan = client.post("/v2/namespaces/ns/explain_query", json=body | {"top_k": 2}).json()
-    finally:
-        index_settings.attribute_cap = before
-    assert reason in plan["plan_text"] or "candidates" in plan["plan_text"]
+    huge = {"rank_by": ["v", "kNN", [1e101, 0, 0, 0]], "top_k": 2}
+    unsafe = NEAR | {"filters": ["tags", "Lt", [20, None]]}
+    for body, reason in ((huge, ann.HUGE_QUERY), (unsafe, ann.UNSAFE_FILTER)):
+        plan = client.post("/v2/namespaces/ns/explain_query", json=body).json()["plan_text"]
+        assert plan.startswith("scan ") and reason in plan
+        assert client.post("/v2/namespaces/ns/query", json=body).headers["x-reef-plan"] == "scan"
 
 
 # ---------------------------------------------------------------------------- memory of one query
@@ -656,6 +671,53 @@ def test_a_query_stops_at_its_memory_limit(client, monkeypatch):
     # Reading by key counts as well.
     monkeypatch.setenv("REEF_QUERY_MEMORY_BYTES", "2000")
     assert ask(near).status_code == 503
+
+
+def timeouts(client):
+    """The number of timed out queries in /metrics."""
+    lines = client.get("/metrics").text.splitlines()
+    return [line for line in lines if line.startswith("reef_queries_timed_out_total")]
+
+
+@pytest.mark.parametrize("status", ["0", "1"])
+def test_the_answer_at_the_memory_limit_never_blames_the_wait(tmp_path, monkeypatch, status):
+    monkeypatch.setenv("REEF_MAX_CONCURRENT_QUERIES", "1")
+    monkeypatch.setenv("REEF_REFERENCE_STATUS", status)
+    run_search = api.run_search
+
+    def late(*args):
+        readers.waited.set(1000)
+        return run_search(*args)
+
+    monkeypatch.setattr(api, "run_search", late)
+    headers = {"Authorization": f"Bearer {API_KEY}"}
+    with TestClient(api.create_app(tmp_path / "x.db", API_KEY), headers=headers) as client:
+        data = {"upsert_rows": [{"id": key, "text": "x" * 1000} for key in range(50)]}
+        assert client.post("/v2/namespaces/ns", json=data).is_success
+        monkeypatch.setenv("REEF_QUERY_MEMORY_BYTES", "20000")
+        body = {"rank_by": ["id", "asc"], "limit": 1, "filters": ["text", "Glob", "x*"]}
+        before = timeouts(client)
+        refused = client.post("/v2/namespaces/ns/query", json=body)
+        assert refused.status_code == 503
+        assert refused.headers["x-should-retry"] == "false"
+        assert "Query exceeded the REEF_QUERY_MEMORY_BYTES limit" in refused.json()["error"]
+        assert timeouts(client) == before
+
+
+def test_a_queued_recall_reports_the_memory_limit(client, monkeypatch):
+    data = {"schema": SCHEMA, "distance_metric": "cosine_distance"}
+    data["upsert_rows"] = [{"id": key, "v": [1, 2, 3, key], "text": "x" * 1000} for key in range(50)]
+    assert client.post("/v2/namespaces/ns", json=data).is_success
+    monkeypatch.setenv("REEF_QUERY_MEMORY_BYTES", "100")
+    url, body = "/v1/namespaces/ns/_debug/recall", {"num": 1, "rank_by": ["v", "ANN", [1, 2, 3, 4]]}
+    pending = client.post(url, json=body, headers={"Prefer": "respond-async"})
+    deadline = time.monotonic() + 5
+    while (state := client.get(pending.headers["location"]).json())["status"] != "finished":
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+    failure = state["result"]["error"]
+    assert failure["status_code"] == 503
+    assert "REEF_QUERY_MEMORY_BYTES" in failure["detail"]["error"]
 
 
 def test_the_memory_limit_covers_every_way_to_read_documents(tmp_path, monkeypatch):

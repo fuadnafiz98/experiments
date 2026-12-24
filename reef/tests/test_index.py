@@ -395,7 +395,8 @@ def test_unfiltered_ann_reads_no_full_scan(tmp_path, monkeypatch):
             source, {"rank_by": ["v", "ANN", [1] * 8], "top_k": 10}, info["schema"], info["metric"]
         )[0]
     assert len(result["rows"]) == 10 and not scans and source.examined <= 64
-    assert not [s for s in statements if "FROM docs" in s and " AND key" not in s]
+    by_key = " AND key=", " AND key IN "
+    assert not [s for s in statements if "FROM docs" in s and not any(part in s for part in by_key)]
 
 
 def test_indexed_recall_uses_the_index(tmp_path, monkeypatch):
@@ -834,6 +835,8 @@ def test_bm25_fallback_preserves_query_semantics(tmp_path, monkeypatch):
         {"rank_by": exact, "filters": ["And", [["tags", "Gt", ["sea", None]], ["id", "Eq", 17]]]},
         {"rank_by": ["Product", "BM25", "coral"]},
     ]
+    # The postings give the page of these; the others need every document. All are billed as scans.
+    paged = [queries[0], queries[1], queries[4]]
     with store.transaction() as db:
         info = store.info(db, "docs")
         for spec in queries:
@@ -844,8 +847,9 @@ def test_bm25_fallback_preserves_query_semantics(tmp_path, monkeypatch):
                 if spec == broad_tree:
                     patch.setattr(index.settings, "posting_budget", 3)
                 source = IndexedSource(store, db, info)
-                selected, corpus = source.select(body, info["schema"], info["metric"])
-            assert len(selected) == len(corpus) == source.examined == 20
+                selected, _ = source.select(body, info["schema"], info["metric"])
+            assert source.examined == 20
+            assert len(selected) == (2 if spec in paged else 20), body
 
 
 @pytest.mark.parametrize("id_kind", ["uint", "string"])

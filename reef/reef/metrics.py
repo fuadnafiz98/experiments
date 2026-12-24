@@ -40,6 +40,8 @@ HELP = {
     "reef_storage_full_total": "Requests that failed because the database or disk is full",
     "reef_index_rebuilds_total": "Namespace index rebuilds by startup backfill",
     "reef_worker_step_seconds": "Time one step of a background job held the write lock",
+    "reef_warm_runs_total": "Namespaces warmed after a cache warm hint",
+    "reef_warm_failures_total": "Warm runs that ended with an error",
     "reef_index_maintenance_runs_total": "Post-commit vector index maintenance runs (drain and training)",
 }
 # Counters without labels, reported as 0 before their first increment.

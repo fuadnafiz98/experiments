@@ -155,8 +155,17 @@ def update(store, db, name, old_schema, schema, deleted, changed, patched=None):
             insert(db, name, populate, (row for row in rows if row["id"] not in changed))
 
 
+# Reasons for a scan that plan.declined cannot see in a request.
+MANY_TERMS = "the text query has too many different words"
+MANY_POSTINGS = "the words of the text query occur too often"
+
+
 class _Fallback(Exception):
-    pass
+    """A route cannot answer; `reason` says why if the request and the schema alone do not."""
+
+    def __init__(self, reason=None):
+        super().__init__(reason)
+        self.reason = reason
 
 
 def _leaves(expr, depth=0):
@@ -635,7 +644,7 @@ def _postings_of(source, words):
         values = (source.name, field, *operands, budget + 1)
         budget -= source.db.execute(sql, values).fetchone()[0]
         if budget < 0:
-            raise _Fallback
+            raise _Fallback(MANY_POSTINGS)
     found = []
     for field, exact, among, operands in ranges:
         args = (source.name, field)
@@ -701,7 +710,7 @@ def _select_unbounded(source, query, filters, part, schema, metric):
     if path == "bm25-filter":
         corpus = _leaf_corpus(source, expr[0], terms)
         if corpus.fields[expr[0]].frequencies.total() > MAX_UNION_POSTINGS:
-            raise _Fallback
+            raise _Fallback(MANY_POSTINGS)
         winners = _selected_winners(source, expr, corpus, schema, needed, selected, kept)
         page = _page_of(winners, corpus, expr[0])
     else:
@@ -808,7 +817,8 @@ def select(source, part, schema, metric, budget, attribute_cap):
         return None
     try:
         keys, corpus = _select_keys(source, part, schema, metric, budget, attribute_cap)
-    except _Fallback:
+    except _Fallback as declined:
+        source.declined_reason = declined.reason
         return _scan_ranked(source, part, schema, budget)
     except ValueError:
         # The exhaustive path preserves the engine's validation order.
@@ -825,10 +835,7 @@ def _scan_ranked(source, part, schema, budget):
         corpus = _statistics(source, part.get("rank_by"), schema, budget)
     except (_Fallback, ValueError):
         return None
-    rows = source.scan(part, schema)
-    # The caller records the plan of what select() returns.
-    source.plans.pop()
-    return rows, corpus
+    return source.scan(part, schema), corpus
 
 
 def _listed(source, filters, schema, field, terms):
@@ -869,8 +876,10 @@ def _parse(part, schema, budget):
     expr = part.get("rank_by")
     words = _words(_leaves(expr), schema)
     limit, offset, per = _parse_limit(part, schema, required=True)
-    if per is not None or sum(len(found.terms) for found in words.values()) > budget:
+    if per is not None:
         raise _Fallback
+    if sum(len(found.terms) for found in words.values()) > budget:
+        raise _Fallback(MANY_TERMS)
     leaf_terms = None
     if len(expr) in (3, 4) and expr[1] == "BM25":
         terms, prefixes = words[expr[0]]

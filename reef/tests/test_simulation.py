@@ -1,4 +1,7 @@
-"""Reproducible SQLite state-machine checks with a dictionary oracle."""
+"""Reproducible SQLite state-machine checks with a dictionary oracle.
+
+Every state is also searched by vector, with the vector cache switched on and off.
+"""
 
 import os
 import random
@@ -6,7 +9,10 @@ from copy import deepcopy
 
 import pytest
 
+from reef.config import index_settings
 from reef.index import verify
+from reef.models import search
+from reef.source import IndexedSource, ListSource
 from reef.store import Store
 
 SEEDS = tuple(int(seed) for seed in os.getenv("REEF_TEST_SEEDS", "7,42,314159").split(","))
@@ -17,8 +23,15 @@ NAMESPACES = ("north", "south", "east", "west")
 ACTIONS = ("mixed", "mixed", "mutate", "copy", "branch", "drop", "rollback", "invalid", "reopen")
 
 
+SCHEMA = {"vector": {"type": "[2]f32", "ann": True}}
+
+
 class RollbackProbe(Exception):
     pass
+
+
+def random_vector(rng):
+    return [float(rng.randrange(-2, 3)), float(rng.randrange(-2, 3))]
 
 
 def mixed_write(rng, rows):
@@ -26,6 +39,7 @@ def mixed_write(rng, rows):
     upsert_id, patch_id, delete_id = rng.sample(range(8), 3)
     version = rng.randrange(8)
     next_row = {"id": upsert_id, "version": version, "category": rng.choice(["red", "blue"])}
+    next_row["vector"] = random_vector(rng)
     requested_patch = {"id": patch_id, "version": version}
     body = {
         "delete_by_filter": ["version", "Eq", 0],
@@ -82,6 +96,24 @@ def assert_state(store, model, ancestry):
         assert not db.execute(
             "SELECT pid FROM payloads WHERE pid NOT IN (SELECT pid FROM docs)"
         ).fetchall()
+
+
+def assert_nearest(store, model, vector):
+    """Exact searches agree with the model, whatever the state of the vector cache."""
+    body = {"rank_by": ["vector", "kNN", vector], "top_k": 3, "include_attributes": True}
+    with store.transaction() as db:
+        for name, rows in model.items():
+            info = store.info(db, name)
+            in_key_order = ListSource([rows[key] for key in sorted(rows, key=str)])
+            expected = search(in_key_order, body, info["schema"], info["metric"])[0]
+            for disabled in (set(), {"vector-cache"}):
+                index_settings.disabled, before = disabled, index_settings.disabled
+                try:
+                    source = IndexedSource(store, db, info)
+                    found = search(source, body, info["schema"], info["metric"])[0]
+                finally:
+                    index_settings.disabled = before
+                assert found["rows"] == expected["rows"], (name, disabled)
 
 
 def storage_state(store):
@@ -142,8 +174,9 @@ def step(store, model, ancestry, rng, action, name):
             "id": rng.randrange(8),
             "version": rng.randrange(8),
             "category": rng.choice(["red", "blue"]),
+            "vector": random_vector(rng),
         }
-        body = {"upsert_rows": [row]}
+        body = {"schema": SCHEMA, "distance_metric": "euclidean_squared", "upsert_rows": [row]}
         before = storage_state(store) if action in {"invalid", "rollback"} else None
         if action == "invalid":
             body["upsert_rows"].append({"id": "wrong-type", "version": 1})
@@ -178,6 +211,7 @@ def test_sqlite_state_machine(tmp_path, seed):
         try:
             store = step(store, model, ancestry, rng, action, name)
             assert_state(store, model, ancestry)
+            assert_nearest(store, model, random_vector(rng))
         except (Exception, pytest.fail.Exception) as exc:
             exc.add_note(f"Simulation seed={seed}, step={index}, action={action}, namespace={name}")
             raise

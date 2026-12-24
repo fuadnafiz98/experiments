@@ -26,7 +26,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
 
-from . import access, index, legacy, metrics, operations, plan, readers, recall
+from . import access, index, legacy, metrics, operations, plan, readers, recall, vector_cache
 from .admission import LIMIT, QueryBusy, QueryLimit, env_count, is_knn, slots
 from .config import index_settings
 from .deadline import (
@@ -35,7 +35,6 @@ from .deadline import (
     QueryTimeout,
     active,
     check,
-    checked,
     configured_timeout,
     interruptible,
     query_deadline,
@@ -59,8 +58,16 @@ from .models import (
 from .models import search as run_search
 from .query import DuplicateField, accept_order_by, unknown_attributes
 from .schema import embedding_aliases, public_schema
-from .source import IndexedSource, ListSource, PlannedSource, mentioned, payload_totals
+from .source import (
+    IndexedSource,
+    ListSource,
+    PlannedSource,
+    QueryTooLarge,
+    mentioned,
+    payload_totals,
+)
 from .store import Backpressure, Missing, Store, check_name, encode, is_full
+from .warm import Warmer
 
 logger = logging.getLogger("reef")
 
@@ -175,11 +182,11 @@ async def payload(request: Request):
     return body
 
 
-def index_status(db, info, size):
+def index_status(db, info, rows, size):
     """Metadata index status: 'updating' while a namespace that should be indexed is not yet."""
     if not index.enabled() or index.valid(db, info) or read_layout(db, info["name"]).encrypted:
         return {"status": "up-to-date"}
-    return {"status": "updating", "unindexed_bytes": size}
+    return {"status": "updating", "unindexed_bytes": size, "unindexed_rows": rows}
 
 
 def metadata(db, info, v1=False, cache=None):
@@ -188,7 +195,7 @@ def metadata(db, info, v1=False, cache=None):
         "schema": public_schema(info["schema"], info["metric"], metadata=True),
         "created_at": info["created"],
         "updated_at": info["updated"],
-        "index": index_status(db, info, size),
+        "index": index_status(db, info, count, size),
         "encryption": {"sse": False} if v1 else {"mode": "default"},
     }
     shards, key, _ = read_layout(db, info["name"])
@@ -320,6 +327,8 @@ HEALTH_STARTUP_HEADER = "x-reef-startup"
 STARTUP_STOP_TIMEOUT_SECONDS = 5.0
 HEALTH_PROBE_TIMEOUT = 1.0
 HEALTH_LOCK_TIMEOUT = 0.2
+# Threads that accept cache warm hints. They are apart from those of queries and writes, which wait.
+HINT_THREADS = 4
 
 
 def probe_storage(path):
@@ -380,7 +389,7 @@ STORAGE_HELP = {
 }
 
 
-def scrape_gauges(store, startup):
+def scrape_gauges(store, startup, warmer):
     """(name, help, value) gauges computed at scrape: query slots, background work and storage sizes."""
     stats = store.query_limit.stats()
     waiting = stats["tickets"] - stats["executing"]
@@ -389,6 +398,8 @@ def scrape_gauges(store, startup):
         ("reef_queries_waiting", "Queries waiting for an executing slot", waiting),
         ("reef_startup_running", "1 while startup work runs", int(startup.state == RUNNING)),
         *startup.worker.gauges(),
+        *warmer.gauges(),
+        ("reef_vector_cache_bytes", "Memory of the cached vector columns", vector_cache.used(store)),
     ]
     for field, value in storage_stats(store.path).items():
         gauges.append((f"reef_{field}", STORAGE_HELP[field], value))
@@ -424,20 +435,24 @@ def create_app(path=None, key=None):
     store = Store(path or os.environ.get("REEF_DB", "data/reef.sqlite3"), exclusive=True)
     cache = readers.Readers(store)
     startup = Startup(store)
+    warmer = Warmer(store)
 
     @asynccontextmanager
     async def lifespan(app):
-        """Start recovery and backfill once serving; on shutdown stop them, the reader pools and the WAL."""
+        """Start the background threads once serving; on shutdown stop them, the reader pools and the WAL."""
         startup.start()
+        warmer.start()
         try:
             async with cache.lifespan(app):
                 yield
         finally:
+            await asyncio.to_thread(warmer.stop, STARTUP_STOP_TIMEOUT_SECONDS)
             await asyncio.to_thread(startup.stop, STARTUP_STOP_TIMEOUT_SECONDS)
             await asyncio.to_thread(store.final_checkpoint)
 
     app = FastAPI(title="Reef", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.startup = startup
+    app.state.warmer = warmer
     app.state.grants = grants
     app.state.region = os.environ.get("REEF_REGION")
     app.state.require_knn_filters = os.environ.get("REEF_REQUIRE_KNN_FILTERS") == "1"
@@ -515,6 +530,10 @@ def create_app(path=None, key=None):
         response.headers.update(exc.headers)
         return response
 
+    @app.exception_handler(QueryTooLarge)
+    def query_too_large(request, exc):
+        return error(exc, 503, HELP_LIMITS)
+
     @app.exception_handler(QueryCancelled)
     def query_cancelled(request, exc):
         return Response(status_code=CLIENT_CLOSED_REQUEST)
@@ -556,6 +575,7 @@ def create_app(path=None, key=None):
     app.state.health_probe = health_probe
     app.state.query_limit = store.query_limit
     query_workers = CapacityLimiter(store.query_limit.executing + store.query_limit.waiting)
+    hint_workers = CapacityLimiter(HINT_THREADS)
 
     async def run_query(function, name, body, *args, weight=None):
         def admitted():
@@ -567,6 +587,8 @@ def create_app(path=None, key=None):
                         readers.waited.set(time.monotonic() - arrived)
                     check()  # The client may have left while its request waited for the slot.
                     return function(name, *args)
+            except QueryTooLarge:
+                raise  # It would not fit after a shorter wait either.
             except QueryTimeout as timeout:
                 blame_wait(timeout)
                 raise
@@ -599,7 +621,7 @@ def create_app(path=None, key=None):
 
     @app.get("/metrics")
     def get_metrics():
-        text = metrics.REGISTRY.render(scrape_gauges(store, startup))
+        text = metrics.REGISTRY.render(scrape_gauges(store, startup, warmer))
         return Response(text, media_type=METRICS_CONTENT_TYPE)
 
     @app.get("/v1/namespaces")
@@ -733,15 +755,13 @@ def create_app(path=None, key=None):
 
     @app.get(V1 + "/hint_cache_warm", status_code=202)
     async def warm(name: str):
-        return await run_query(warm_admitted, name, {}, weight=legacy.SCAN_WEIGHT)
-
-    def warm_admitted(name):
-        with interruptible(), store.transaction() as db, watch(db):
-            store.info(db, name)
-            rows = db.execute("SELECT body FROM docs JOIN payloads USING(pid) WHERE name=?", (name,))
-            for _ in checked(rows):
-                pass
+        await to_thread.run_sync(accept_hint, name, limiter=hint_workers)
         return {"status": "ACCEPTED", "message": "cache warm hint accepted"}
+
+    def accept_hint(name):
+        with store.transaction() as db:
+            store.info(db, name)
+        warmer.hint(name)
 
     @app.post(V2 + "/query")
     async def search(name: str, request: Request, body=Depends(payload)):

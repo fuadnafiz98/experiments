@@ -10,7 +10,8 @@ from contextlib import contextmanager
 import pytest
 from conftest import write
 
-from reef import deadline, models, plan
+from reef import deadline, models, plan, text_index
+from reef.config import index_settings
 from reef.source import IndexedSource
 from reef.store import Store
 from tests import differential
@@ -109,11 +110,14 @@ ROWS = [
 ]
 DOCS = {"schema": SCHEMA, "distance_metric": "cosine_distance", "upsert_rows": ROWS}
 BM25 = {"rank_by": ["text", "BM25", "coral"], "limit": 3}
+PREFIX = {"rank_by": ["text", "BM25", "cor", {"last_as_prefix": True}], "limit": 3}
+LONG = {"rank_by": ["text", "BM25", " ".join(map(str, range(300)))], "limit": 3}
 NEWEST = {"rank_by": ["n", "desc"], "limit": 3}
 COUNT = {"aggregate_by": {"n": ["Count"]}}
 NEAR = {"rank_by": ["vector", "ANN", [1, 0]], "limit": 3}
 GLOB = {"filters": ["text", "Glob", "red*"]}
 FIRST = {"filters": ["cat", "Eq", "a"]}
+NEGATED = BM25 | {"filters": ["Not", FIRST["filters"]]}
 ANSWERED = [
     (NEWEST, "ordered-walk"),
     (NEWEST | FIRST, "ordered-walk"),
@@ -125,6 +129,10 @@ ANSWERED = [
     (COUNT | GLOB, "count-index"),
     (BM25, "bm25-stream"),
     (BM25 | FIRST, "bm25-filtered"),
+    (NEGATED, "bm25-filtered"),
+    (BM25 | {"filters": ["And", [["n", "Gt", 1], GLOB["filters"]]]}, "bm25-filtered"),
+    (PREFIX, "bm25-stream"),
+    (LONG | {"filters": ["Not", FIRST["filters"]]}, "bm25-filtered"),
     (NEAR, "vector-exact"),
     (NEAR | {"rank_by": ["vector", "kNN", [1, 0]]} | FIRST, "vector-exact"),
     (NEWEST | {"filters": ["Not", FIRST["filters"]]}, "ordered-walk"),
@@ -153,11 +161,11 @@ SCANNED = [
     ({"rank_by": [["n", "asc"], ["m", "asc"]], "limit": 3} | GLOB, CONDITION + "Glob"),
     (NEWEST | {"rank_by": ["cat", "asc"]},)
     + ("sorting by an attribute that is not in the ordered index",),
-    (BM25 | {"rank_by": ["text", "BM25", "cor", {"last_as_prefix": True}]},)
-    + ("the last word of a text query is a prefix",),
+    (BM25 | GLOB, CONDITION + "Glob"),
+    (PREFIX | GLOB, CONDITION + "Glob"),
+    (LONG | GLOB, CONDITION + "Glob"),
+    (BM25 | {"limit": {"total": 3, "per": {"attributes": ["cat"], "limit": 1}}}, "limit.per"),
     (BM25 | {"rank_by": ["Sum", [BM25["rank_by"], ["Attribute", "u"]]]}, "ranking formula"),
-    (BM25 | {"rank_by": ["text", "BM25", " ".join(map(str, range(300)))]} | GLOB,)
-    + ("more than 256 query terms",),
     (BM25 | {"compute_attributes": {"s": ["text", "BM25", "red"]}},)
     + ("a computed attribute that reads more than the documents of the page",),
     (COUNT | {"group_by": [{"t": ["ForEachUnique", "tags"]}]}, plan.AGGREGATION),
@@ -193,6 +201,21 @@ def test_paths_that_use_the_index(docs, body, paths):
 def test_a_scan_names_its_reason(docs, body, reason):
     header, text = ask(docs, body)
     assert header == "scan"
+    assert text.startswith(f"scan (40 documents; reads every one: {reason}) -> ")
+
+
+@pytest.mark.parametrize(
+    ("query", "owner", "limit", "reason"),
+    [
+        (PREFIX, text_index, "MAX_UNION_POSTINGS", text_index.MANY_POSTINGS),
+        (NEGATED, text_index, "MAX_UNION_POSTINGS", text_index.MANY_POSTINGS),
+        (NEGATED, index_settings, "posting_budget", text_index.MANY_TERMS),
+    ],
+)
+def test_the_text_planner_names_its_own_reasons(docs, monkeypatch, query, owner, limit, reason):
+    monkeypatch.setattr(owner, limit, 0)
+    header, text = ask(docs, {"queries": [query, NEWEST | GLOB]})
+    assert header == "scan,scan"
     assert text.startswith(f"scan (40 documents; reads every one: {reason}) -> ")
 
 

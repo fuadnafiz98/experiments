@@ -211,8 +211,8 @@ class IndexedSource:
         self.accounted = False
         # A plan.Record of every query part answered so far, in their order.
         self.plans = []
-        # Why the vector planner declined the current part, if the part alone does not tell.
-        self.vector_reason = None
+        # Why the text or vector planner declined the current part, if the part alone does not tell.
+        self.declined_reason = None
         # Bytes of documents that the query may still decode, or None without a limit.
         self.memory = env_int(MEMORY_VARIABLE, 0) or None
 
@@ -312,7 +312,7 @@ class IndexedSource:
 
     def select(self, part, schema, metric):
         """(candidate rows, rows) for a query part: index candidates when exact, else every row."""
-        self.vector_reason = None
+        self.declined_reason = None
         selected = self._indexed_rows(part, schema, metric) if self.indexed else None
         if selected is None:
             rows = self.scan(part, schema)
@@ -330,16 +330,19 @@ class IndexedSource:
             if rows is None:
                 rows = list(self.fetch(sorted(keys)).values())
             return rows, rows
+        recorded = len(self.plans)
         selected = text_index.select(
             self, part, schema, metric, index_settings.posting_budget, index_settings.attribute_cap
         )
         if selected is not None:
-            self._planned("bm25-stream" if part.get("filters") is None else "bm25-filtered")
+            # A ranking that needs every document has recorded its scan.
+            if len(self.plans) == recorded:
+                self._planned("bm25-stream" if part.get("filters") is None else "bm25-filtered")
             return selected
         try:
             rows = self._nearest(part, schema, metric)
         except ann.Fallback as declined:
-            self.vector_reason = declined.reason
+            self.declined_reason = declined.reason or self.declined_reason
             return None
         field, operator, _ = part["rank_by"]
         exact = operator == "kNN" or ann.exact_planned(self.db, self.name, field)
@@ -486,7 +489,7 @@ class IndexedSource:
         if rows is None:
             rows = self._matching(part, schema, unread)
         if rows is None:
-            self._declined(self._unusable() or self.vector_reason or plan.declined(part, schema))
+            self._declined(self._unusable() or self.declined_reason or plan.declined(part, schema))
             # At most one partial scan: 16 subqueries reading different vectors must not repeat it.
             rows = self._scan_partial(unread) if unread and self.partial is None else self.all()
         return rows
@@ -701,7 +704,7 @@ class IndexedSource:
         whole = all(len(row) > 1 and not isinstance(row, ann.Stub) for row in rows)
         if whole and not any(map(wanted, self.omitted)):
             return rows
-        if "vector-stubs" not in index_settings.disabled and not any(map(wanted, self.info["schema"])):
+        if not any(map(wanted, self.info["schema"])) and all(isinstance(row, ann.Stub) for row in rows):
             # The page shows IDs and scores only.
             return rows
         vectors = unread_vectors({}, self.info["schema"])

@@ -34,11 +34,13 @@ from reef import (
     counts,
     deadline,
     index,
+    ivf,
     ordered,
     predicate,
     source,
     text,
     text_index,
+    vector_cache,
     walk,
     writes,
 )
@@ -92,10 +94,19 @@ SHRUNK_CONSTANTS = {
     (text_index, "MAX_STREAM_TERMS"): (1, 2, 256),
     (text_index, "MAX_FILTER_POSTINGS"): (5, 4096),
     (text_index, "MAX_EXPRESSION_DEPTH"): (2, 64),
+    (text_index, "MAX_TESTED_PAGE"): (0, 5, 1000),
+    (text_index, "MIN_TESTED_KEYS"): (1, 3, 256),
+    (text_index, "READ_PER_TEST"): (0, 1, 1000),
     (ann, "SCAN_BATCH_ROWS"): (3, 7),
     (ann, "MIN_FETCH_CHUNK"): (1, 3),
     (ann, "FETCH_CHUNK_PER_NEEDED"): (1, 4),
     (ann, "STABLE_DIMS"): (2, 8192),
+    (ann, "KEY_BATCH"): (2, 7, 1000),
+    (source, "SIZE_BATCH"): (2, 1000),
+    (vector_cache, "SCORE_ROWS"): (1, 5, 512),
+    (vector_cache, "CHANGED_SHARE"): (0, 0.02, 1),
+    (vector_cache, "RELOAD_SHARE"): (0.05, 0.25, 2),
+    (ivf, "LOG_ROWS"): (5, 50, 100_000),
     (predicate, "MAX_NODES"): (3, 300),
     (predicate, "MAX_DEPTH"): (1, 16),
     (walk, "SELECTIVE"): (0, 2, 8),
@@ -865,7 +876,13 @@ DIFFERS_WHEN_ENABLED = {
 # Paths in index_settings.disabled that choose among the paths of the plan or move a limit of one.
 CHANGES_PLAN = {"computed-page", "normalise", "in-stream", "term-budget", "wide-vector"}
 CHANGES_PLAN |= {"walk-predicate", "walk-two-keys", "count-predicate", "group-predicate"}
-CHANGES_PLAN |= {"matching-predicate"}
+CHANGES_PLAN |= {
+    "matching-predicate",
+    "bm25-filter",
+    "bm25-filter-composite",
+    "bm25-prefix",
+    "vector-membership",
+}
 
 
 def accounting_differs(body, shapes=DIFFERS_TODAY):

@@ -295,7 +295,21 @@ def test_strict_filters_accept_what_the_namespace_has(client, extend):
 
 def test_strict_filters_leave_the_errors_of_a_malformed_filter(client, extend):
     assert client.post(DOCS, json=MESSAGES).is_success
-    malformed = [[], ["And"], ["And", 3], ["Not"], ["And", ["id", "Eq", 1]], ["id", "Bad", 1], "x", 3]
+    nested = WRONG
+    for _ in range(70):
+        nested = ["Not", nested]
+    malformed = [
+        *([], ["And"], ["And", 3], ["Not"], ["And", ["id", "Eq", 1]], ["id", "Bad", 1], "x", 3),
+        # These have a name that is not an attribute where a condition has its attribute.
+        ["And", [["id", "Eq", 1]], "x"],
+        ["chanel_id", 5, 1],
+        ["chanel_id", "Bad", 1],
+        ["chanel_id", "Eq", 1, {}, 5],
+        ["chanel_id", "In", 1],
+        ["", "Eq", 1],
+        ["Or", [WRONG, ["id"]]],
+        nested,
+    ]
     before = [ask(client, ORDER | {"filters": filters}) for filters in malformed]
     assert {response.status_code for response in before} == {400, 422}
     extend("strict-filters")

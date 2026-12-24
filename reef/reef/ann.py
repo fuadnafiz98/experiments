@@ -34,9 +34,9 @@ FETCH_CHUNK_PER_NEEDED = 4
 # Keys that one statement of a filtered walk tests.
 KEY_BATCH = 1000
 # Sidecar rows read and scored at a time, so a scan holds one batch plus the kept candidates.
-SCAN_BATCH_ROWS = 8192
+SCAN_BATCH_ROWS = 1024
 # ANN on a column of at most this many vectors is answered by the exact scan (0 disables).
-# At 100k x 384 the exact scan takes about 0.4 s from SQLite and 0.17 s from memory
+# At 100k x 384 the exact scan takes about 0.4 s from SQLite and 0.1 s from memory
 # (vector_cache.py), and its recall is 1.0 on any data, while default probing reached only 0.31
 # recall@10 on independent Gaussian vectors.
 EXACT_BELOW_VARIABLE = "REEF_ANN_EXACT_BELOW"
@@ -289,7 +289,10 @@ def plan(part, schema, metric):
 
 
 def prepare(part, schema, metric):
-    """The VectorPlan of a part whose filter, if any, no document can make fail, or raise Fallback."""
+    """(VectorPlan, compiled filter or None) of a query part, or raise Fallback.
+
+    No document can make the filter fail.
+    """
     try:
         planned = plan(part, schema, metric)
     except ValueError as exc:
@@ -297,9 +300,12 @@ def prepare(part, schema, metric):
         raise Fallback from exc
     if planned is None:
         raise Fallback
-    if (expr := part.get("filters")) is not None and not candidate_safe(expr, schema):
+    if (expr := part.get("filters")) is None:
+        return planned, None
+    test = compile_filter(expr, schema, allow_ref_new=False)
+    if not candidate_safe(expr, schema):
         raise Fallback(UNSAFE_FILTER)
-    return planned
+    return planned, test
 
 
 def select(source, part, schema, metric):
@@ -307,10 +313,7 @@ def select(source, part, schema, metric):
 
     They may lack attributes; IndexedSource.complete adds those that are returned.
     """
-    planned = prepare(part, schema, metric)
-    test = None
-    if (expr := part.get("filters")) is not None:
-        test = compile_filter(expr, schema, allow_ref_new=False)
+    planned, test = prepare(part, schema, metric)
     needed = planned.needed
     exact = planned.exact or exact_planned(source.db, source.name, planned.column)
     # A filtered walk needs every distance; otherwise only the nearest `needed` can be returned.
@@ -330,7 +333,7 @@ def select(source, part, schema, metric):
             return [Stub({"id": identity(key), planned.column: vectors[key].tolist()}) for key in page]
         if "vector-membership" in settings.disabled:
             tester = _Documents(source, test)
-        elif (selected := source._exact_predicate(expr, schema)) is not None:
+        elif (selected := source._exact_predicate(part["filters"], schema)) is not None:
             tester = _Members(source, selected)
         else:
             tester = _Documents(source, test, _every_vector(schema))
@@ -351,8 +354,7 @@ def rank_few(source, part, schema, metric, keys):
     if "vector-stubs" in settings.disabled:
         return None
     try:
-        planned = prepare(part, schema, metric)
-        test = compile_filter(part["filters"], schema, allow_ref_new=False)
+        planned, test = prepare(part, schema, metric)
         rows = source.fetch(keys, _every_vector(schema))
         matching = [key for key, row in rows.items() if test(row)]
     except (Fallback, ValueError):
@@ -434,7 +436,11 @@ class _Documents:
 
 
 class _Members:
-    """Tests keys with a Predicate, without their documents, but bills those as if they were read."""
+    """Tests keys with a Predicate, without their documents, but bills those as if they were read.
+
+    Above filter_budget _Documents leaves the answer to an exact scan. This one goes on, so that a
+    search that probes clusters stays approximate there.
+    """
 
     def __init__(self, source, selected):
         self.source, self.selected = source, selected

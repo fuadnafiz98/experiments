@@ -82,16 +82,10 @@ def _ranking(rank, schema):
             return "sorting by an attribute that is not in the ordered index", None
         return None, "reading in order does not pay off for this page and filter"
     try:
-        queries = [
+        for field, _, query, *options in text_index._leaves(rank):
             _bm25_query(field, query, schema, *options)
-            for field, _, query, *options in text_index._leaves(rank)
-        ]
     except (text_index._Fallback, ValueError):
         return "ranking formula", None
-    if any(prefix is not None for _, _, prefix, *_ in queries):
-        return "the last word of a text query is a prefix", None
-    if any(len(terms) > text_index.MAX_STREAM_TERMS for _, terms, *_ in queries):
-        return f"more than {text_index.MAX_STREAM_TERMS} query terms", None
     return None, "the text planner declined"
 
 
@@ -126,8 +120,8 @@ def describe(body, records, documents, budget):
             notes.append(f"reads every one: {record.reason}")
         elif record.path.startswith("vector") and part.get("filters") is not None:
             notes.append(
-                "reads those that can match, or every one, if the page is not settled by the "
-                f"nearest {budget}"
+                "reads those that can match, or, unless the index can test the filter, every one, "
+                f"if the page is not settled by the nearest {budget}"
             )
         steps = [
             f"{record.path} ({'; '.join(notes)})",

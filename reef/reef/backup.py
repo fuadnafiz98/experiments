@@ -7,7 +7,7 @@ import signal
 import sqlite3
 import sys
 import tempfile
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 from .config import db_path
@@ -18,6 +18,12 @@ STAGING_PREFIX = ".reef-backup-"
 TERMINATED_EXIT_CODE = 128 + signal.SIGTERM
 
 
+def check_integrity(db):
+    """Raise RuntimeError unless the opened database is intact."""
+    if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+        raise RuntimeError("Backup integrity check failed")
+
+
 def _snapshot(source, target):
     """Copy the database into `target` with the online backup API and check its integrity."""
     with (
@@ -25,8 +31,7 @@ def _snapshot(source, target):
         closing(sqlite3.connect(target)) as snapshot,
     ):
         db.backup(snapshot)
-        if snapshot.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
-            raise RuntimeError("Backup integrity check failed")
+        check_integrity(snapshot)
 
 
 def _process_alive(pid):
@@ -48,23 +53,32 @@ def remove_stale_staging(directory):
             shutil.rmtree(entry, ignore_errors=True)
 
 
-def backup(source, output):
-    """Stream a checked snapshot of `source` to the binary file object `output`."""
+@contextmanager
+def staged_snapshot(source):
+    """The path of a checked snapshot of `source`, which exists only inside the `with` block."""
     remove_stale_staging(source.parent)
     # Use the database volume instead of the smaller container tmpfs.
     prefix = f"{STAGING_PREFIX}{os.getpid()}-"
     with tempfile.TemporaryDirectory(prefix=prefix, dir=source.parent) as temp:
         target = Path(temp) / "snapshot.sqlite3"
         _snapshot(source, target)
-        with target.open("rb") as stream:
-            shutil.copyfileobj(stream, output)
+        yield target
 
 
-def backup_to_file(source, destination):
-    """Write a checked snapshot to `destination` atomically; a failed run leaves no file there."""
+def backup(source, output):
+    """Stream a checked snapshot of `source` to the binary file object `output`."""
+    with staged_snapshot(source) as target, target.open("rb") as stream:
+        shutil.copyfileobj(stream, output)
+
+
+@contextmanager
+def atomic_file(destination):
+    """A path to write; it is flushed and renamed to `destination` unless the block fails."""
     partial = destination.with_name(f"{destination.name}.partial")
+    # A killed run may have left one, which SQLite would refuse to write to.
+    partial.unlink(missing_ok=True)
     try:
-        _snapshot(source, partial)
+        yield partial
         with partial.open("rb+") as stream:
             os.fsync(stream.fileno())
         os.replace(partial, destination)
@@ -72,9 +86,19 @@ def backup_to_file(source, destination):
         partial.unlink(missing_ok=True)
 
 
-def _exit_on_sigterm(signum, frame):
-    """Turn SIGTERM into SystemExit so context managers remove the staging directory."""
-    raise SystemExit(TERMINATED_EXIT_CODE)
+def backup_to_file(source, destination):
+    """Write a checked snapshot to `destination` atomically; a failed run leaves no file there."""
+    with atomic_file(destination) as partial:
+        _snapshot(source, partial)
+
+
+def exit_on_sigterm():
+    """Turn SIGTERM into SystemExit so context managers remove staged and partial files."""
+
+    def leave(signum, frame):
+        raise SystemExit(TERMINATED_EXIT_CODE)
+
+    signal.signal(signal.SIGTERM, leave)
 
 
 def main(argv=None):
@@ -85,7 +109,7 @@ def main(argv=None):
     source = Path(db_path())
     if not source.is_file():
         parser.error(f"database file does not exist: {source}")
-    signal.signal(signal.SIGTERM, _exit_on_sigterm)
+    exit_on_sigterm()
     if args.output is not None:
         backup_to_file(source, args.output)
         return 0
