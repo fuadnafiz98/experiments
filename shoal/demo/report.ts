@@ -1,8 +1,8 @@
 /** Turns the measurements of the stored runs into RESULTS.md. */
 import type { Timing } from "./driver";
-import { type Chapter, chapters } from "./scenarios";
+import { type Chapter, chapters, checksVersion } from "./scenarios";
 
-export interface Outcome { id: string; chapter: string; title: string; ask: string; viewer: string; outcome: string; expectsNothing: boolean; correct: boolean; problems: string[]; timings: Timing[] }
+export interface Outcome { id: string; chapter: string; title: string; ask: string; viewer: string; outcome: string; expectsNothing: boolean; correct: boolean; problems: string[]; timings: Timing[]; /** The version of the checks that judged it. The runs of 2026-12-23 have none. */ checks?: number }
 export interface Run { startedAt: string; mode: "demo" | "live"; embedModel: string; messages: number; outcomes: Outcome[] }
 
 /** The file name of a run, so that runs in another mode or scale stay next to it. */
@@ -20,6 +20,18 @@ export const table = (head: string[], rows: string[][]) => [head, head.map(() =>
 export const cell = (text: string) => text.replaceAll("|", "\\|").replaceAll("\n", " ");
 const isAnswer = (timing: Timing) => timing.agent !== undefined;
 const both = (values: number[]) => `${ms(percentile(values, 0.5))} / ${ms(percentile(values, 0.95))}`;
+export const remeasure = "to be re-measured";
+/** Scenarios without the agent whose checks became stricter with version 2: whole words instead of any part of the text. */
+const stricterSince = new Set(["browse-channel", "post-and-search", "thread-context", "thread-reply", "thread-around", "document-passage", "memory-superseded", "index-status"]);
+/** What only the earlier, looser checks accepted: answers of the agent, pages that should show nothing, and the scenarios above. What they rejected stays wrong. */
+const unproven = (item: Outcome) => item.correct && item.checks !== checksVersion && (item.expectsNothing || item.timings.some(isAnswer) || stricterSince.has(item.id));
+/** How many are correct, without those that nobody can vouch for any more. */
+export function correctOf(items: Outcome[]): string {
+  const open = items.filter(unproven).length;
+  if (open === items.length && open) return remeasure;
+  const correct = items.filter(item => item.correct).length;
+  return open ? `${correct - open} correct, ${items.length - correct} wrong, ${open} ${remeasure}` : `${correct} of ${items.length}`;
+}
 const timingsOf = (outcomes: Outcome[]) => outcomes.flatMap(item => item.timings);
 
 const kinds: [string, (timing: Timing) => boolean][] = [
@@ -43,7 +55,7 @@ export function writers(outcomes: Outcome[]): string {
 export function scores(outcomes: Outcome[]): string[][] {
   const row = (name: string, items: Outcome[]) => {
     const waits = timingsOf(items).map(timing => timing.doneMs);
-    return [name, `${items.filter(item => item.correct).length} of ${items.length}`, ms(percentile(waits, 0.5)), ms(percentile(waits, 0.95))];
+    return [name, correctOf(items), ms(percentile(waits, 0.5)), ms(percentile(waits, 0.95))];
   };
   const used = [...new Set(outcomes.map(item => item.chapter))];
   return [["Chapter", "Correct", "Wait p50", "Wait p95"], ...used.map(chapter => row(chapter, outcomes.filter(item => item.chapter === chapter))), row("All", outcomes)];
@@ -66,7 +78,7 @@ function comparison(runs: Run[]): string {
   return table(["Correct, wait p50 / p95", ...runs.map(runTitle)], [
     ...chapters.map(chapter => [chapter, ...runs.map(run => cells(run, chapter))]),
     ["All", ...runs.map(run => `${all(run)[1]}, ${all(run)[2]} / ${all(run)[3]}`)],
-    ...kinds.map(([name], index) => [`${name}, p50 / p95 only`, ...runs.map(run => responseTimes(run.outcomes)[index]![1])]),
+    ...kinds.flatMap(([name, belongs], index) => runs.some(run => timingsOf(run.outcomes).some(belongs)) ? [[`${name}, p50 / p95 only`, ...runs.map(run => responseTimes(run.outcomes)[index]![1])]] : []),
     ["Answers written by", ...runs.map(run => writers(run.outcomes))],
     ["Embeddings", ...runs.map(run => run.embedModel)],
     ["Run on", ...runs.map(run => run.startedAt.slice(0, 10))],
@@ -88,9 +100,13 @@ ${Math.max(...runs.map(run => run.outcomes.length))} journeys through the real i
 
 A wait lasts from the last key or click until the complete result is on screen. The search box waits 250 ms after the last key before it searches, which is included. Reef time is the sum of the server times that Reef reported for the requests behind one wait. Live mode asks a chat model, demo mode follows scripted rules. An answer in live mode that no model could give is counted under the scripted agent.
 
+An answer of the agent is correct if it gives every expected value as what holds today, gives a replaced value only as replaced, and cites the very message or document that holds the fact. When there is no answer, it has to say so, give nothing instead and cite nothing. The runs of 2026-12-23 were judged by looser checks: a part of a number, any one source, both the old and the new value, a part of a word on a page, or a phrase such as "there is no" were enough. What those checks accepted is marked "${remeasure}". All other results, and all times, are as measured.
+
 ${comparison(runs)}
 
-${runs.map(section).join("\n")}`;
+${runs.map(section).join("\n")}${runs.every(run => run.outcomes.every(item => item.checks === checksVersion)) ? "" : `
+Scores of live runs that are listed below were counted by the earlier checks and are withdrawn. How many are correct is ${remeasure}.
+`}`;
 }
 
 function section(run: Run): string {
@@ -112,7 +128,7 @@ ${wrong.length ? wrong.map(item => `- \`${item.id}\`, ${item.title}. Asked: "${c
 ${table(["Scenario", "Asked", "Result", "Longest wait", "Reef", "Answered by"], run.outcomes.map(item => {
     const longest = item.timings.toSorted((a, b) => b.doneMs - a.doneMs)[0];
     const answered = item.timings.some(isAnswer) ? writers([item]).replace(/ \(\d+ answers\)/g, "") : "";
-    return [`\`${item.id}\``, cell(item.ask), verdict(item), longest ? ms(longest.doneMs) : "", longest ? ms(longest.reefMs) : "", answered];
+    return [`\`${item.id}\``, cell(item.ask), unproven(item) ? remeasure : verdict(item), longest ? ms(longest.doneMs) : "", longest ? ms(longest.reefMs) : "", answered];
   }))}
 `;
 }

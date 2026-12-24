@@ -1,6 +1,6 @@
-/** Schemas for request bodies and query strings. */
+/** Schemas for request bodies and query strings. None names the person who asks, that is the session's part. */
 import { z } from "zod";
-import type { AgentRequest, SearchRequest } from "./contract";
+import type { AgentQuestion, SearchRequest } from "./contract";
 import { memoryKinds } from "./extract";
 
 export const idSchema = z.string().regex(/^[A-Za-z0-9-]{1,64}$/, "is not a valid id");
@@ -9,7 +9,6 @@ const searchText = z.string().max(1_000, "A search can have at most 1,000 charac
 const idList = z.array(idSchema).max(200);
 
 const searchFields = {
-  viewerId: idSchema,
   query: searchText,
   scope: z.enum(["messages", "threads", "memory", "documents"]),
   mode: z.enum(["hybrid", "text", "semantic"]),
@@ -23,17 +22,18 @@ const searchFields = {
   offset: z.number().int().min(0).max(800).optional(),
   facets: z.boolean().optional(),
 };
-export const searchSchema: z.ZodType<SearchRequest & { viewerId: string }> = z.object(searchFields);
+export const searchSchema: z.ZodType<SearchRequest> = z.object(searchFields);
 /** `rewrite` lets a chat model put the query into other words. */
-export const searchHelpSchema: z.ZodType<SearchRequest & { viewerId: string; rewrite?: boolean }> = z.object({ ...searchFields, query: searchText.trim().min(1), rewrite: z.boolean().optional() });
+export const searchHelpSchema: z.ZodType<SearchRequest & { rewrite?: boolean }> = z.object({ ...searchFields, query: searchText.trim().min(1), rewrite: z.boolean().optional() });
 
-export const postMessageSchema = z.object({ authorId: idSchema, text: z.string().trim().min(1).max(8_000), threadId: idSchema.optional() });
+export const postMessageSchema = z.object({ text: z.string().trim().min(1).max(8_000), threadId: idSchema.optional() });
 
-export const agentSchema: z.ZodType<AgentRequest> = z.object({
-  viewerId: idSchema,
+export const agentSchema: z.ZodType<AgentQuestion> = z.object({
   question: z.string().trim().min(1).max(2_000),
   history: z.array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().max(16_000) })).max(40).optional(),
 });
+
+export const signInSchema = z.object({ personId: idSchema, passphrase: z.string().min(1).max(200) });
 
 export const messagePageSchema = z.object({ before: idSchema.optional(), around: idSchema.optional(), limit: z.coerce.number().int().min(1).max(200).default(50) });
 

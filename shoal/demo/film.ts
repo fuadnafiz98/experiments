@@ -2,11 +2,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { SearchHelp, SearchHit, SearchResponse } from "../apps/web/lib/contract";
-import type { Timing } from "./driver";
+import { askAs, type Timing } from "./driver";
 import type { Facts } from "./facts";
 import { accepted, type FoundBy, journeys, typedTexts } from "./realistic";
-import { ms, percentile } from "./report";
+import { ms, percentile, remeasure } from "./report";
 import type { JourneyOutcome, JourneyRun } from "./report-realistic";
+import { checksVersion } from "./scenarios";
 
 /** Every kind of unsure person, and every journey that the scripted agent gets wrong. Chosen before filming. */
 export const filmed = [
@@ -32,10 +33,7 @@ export async function comparison(id: string, facts: Facts, base: string): Promis
   const { text, targets } = typedTexts(journey)[0]!;
   const wanted = targets.map(target => accepted(facts, target).results);
   const viewerId = facts.one<{ id: string }>("SELECT id FROM people WHERE name = ?", journey.viewer).id;
-  const ask = async <T>(route: string, body: object): Promise<T> => {
-    const response = await fetch(base + route, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ viewerId, query: text, scope: "messages", sort: "relevance", limit: 20, ...body }) });
-    return await response.json() as T;
-  };
+  const ask = <T>(route: string, body: object): Promise<T> => askAs<T>(base, viewerId, route, { query: text, scope: "messages", sort: "relevance", limit: 20, ...body });
   const column = (title: string, hits: SearchHit[]): Column => {
     const rank = hits.findIndex(hit => wanted.some(ids => ids.has(hit.id))) + 1;
     return {
@@ -74,16 +72,17 @@ const stored = (name: string): JourneyRun | null => {
   return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as JourneyRun : null;
 };
 
-/** First and final scores of the stored runs per category. */
+/** First and final scores of the stored runs per category. Those that the earlier checks counted are withdrawn. */
 export function scoreboard(): string[][] {
   const runs = ["demo-first", "demo-final", "live-paid-first", "live-paid-final"].map(stored);
   const share = (run: JourneyRun | null, belongs: (item: JourneyOutcome) => boolean) => {
     const items = run?.outcomes.filter(belongs) ?? [];
+    if (items.some(item => item.checks !== checksVersion)) return remeasure;
     return items.length ? `${items.filter(item => item.correct).length} of ${items.length}` : "";
   };
   const all = runs[1]!.outcomes;
   const row = (name: string, belongs: (item: JourneyOutcome) => boolean) => [name, ...runs.map(run => share(run, belongs))];
-  return [["Journeys that end well", "Scripted, first", "Scripted, final", "Chat model, first", "Chat model, final"], ...[...new Set(all.map(item => item.chapter))].map(chapter => row(chapter, item => item.chapter === chapter)), row("All", () => true)];
+  return [["Correct journeys", "Scripted, first", "Scripted, final", "Chat model, first", "Chat model, final"], ...[...new Set(all.map(item => item.chapter))].map(chapter => row(chapter, item => item.chapter === chapter)), row("All", () => true)];
 }
 
 const embeddingMs = ({ reef }: Timing) => reef.reduce((sum, call) => sum + (call.embeddingMs ?? 0), 0);
@@ -111,7 +110,7 @@ export function liveCost(): string {
 
 /** The numbers come from ../eval/RESULTS-neural.md, hybrid search. */
 export const vectors: string[][] = [
-  ["Right result among the first five", "Word search only", "Word-count vectors", "Neural vectors"],
+  ["The right thing or its conversation among the first five", "Word search only", "Word-count vectors", "Neural vectors"],
   ["60 descriptions that share no word with their target", "4 of 60", "4 of 60", "51 of 60"],
   ["103 questions over messages, two typing errors each", "44 of 103", "44 of 103", "78 of 103"],
   ["103 questions over messages, in the words of the answer", "67 of 103", "70 of 103", "88 of 103"],
@@ -127,7 +126,7 @@ export const newlyExposed: string[][] = [
   ["Several vector searches at once slow each other down", "12 take 3.3 s in turn, 4.9 s together", "1"],
   ["No search over several namespaces: one help with a chat model", "19 requests, 1.5 s in Reef and 1.1 s for embeddings", "19"],
   ["Distance does not tell related from small talk", "6 of 6 \"close\" hits unrelated for one question", "29"],
-  ["No limit on the distance, no rank fusion", "100 rows for something nobody wrote about", "29"],
+  ["No limit on the distance", "100 rows for something nobody wrote about", "29"],
   ["A spelling check reads every row", "0.2 s for one word, 0.7 s for four", "8"],
   ["The permission filter slows vector search down", "66 ms without it, 126 ms with it", "6"],
   ["Vectors are stored twice, once as text", "416 MB, with word counts 268 MB", "25"],

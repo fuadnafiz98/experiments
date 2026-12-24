@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookmarkIcon, BotIcon, ChevronsUpDownIcon, LayersIcon, SearchIcon } from "@workspace/ui/components/icons";
+import { useState } from "react";
+import { BookmarkIcon, BotIcon, ChevronsUpDownIcon, LayersIcon, LogOutIcon, SearchIcon } from "@workspace/ui/components/icons";
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from "@workspace/ui/components/dropdown-menu";
 import { Kbd } from "@workspace/ui/components/kbd";
 import {
@@ -12,17 +13,19 @@ import {
   SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, useSidebar,
 } from "@workspace/ui/components/sidebar";
 import { Skeleton } from "@workspace/ui/components/skeleton";
+import { signOut } from "../lib/api";
 import type { Channel } from "../lib/contract";
 import { ChannelMark } from "./channel-name";
 import { channelHref, formatCompact, formatNumber } from "./format";
 import { PersonAvatar } from "./person-avatar";
-import { useWorkspace } from "./workspace-provider";
+import { errorText } from "./use-resource";
+import { announceSessionChange, useWorkspace } from "./workspace-provider";
 
 const pages = [
-  { href: "/search", label: "Search", icon: SearchIcon },
-  { href: "/memory", label: "Memory", icon: BookmarkIcon },
-  { href: "/agent", label: "Agent", icon: BotIcon },
-  { href: "/index-status", label: "Index", icon: LayersIcon },
+  { href: "/search", label: "Search", icon: SearchIcon, administratorsOnly: false },
+  { href: "/memory", label: "Memory", icon: BookmarkIcon, administratorsOnly: false },
+  { href: "/agent", label: "Agent", icon: BotIcon, administratorsOnly: false },
+  { href: "/index-status", label: "Index", icon: LayersIcon, administratorsOnly: true },
 ];
 
 const groups: { kind: Channel["kind"]; label: string }[] = [
@@ -56,7 +59,7 @@ export function AppSidebar({ onSearch }: { onSearch: () => void }) {
           <SidebarGroup>
             <SidebarGroupContent>
               <SidebarMenu>
-                {pages.map(({ href, label, icon: Icon }) => (
+                {pages.filter((page) => !page.administratorsOnly || session?.isAdministrator).map(({ href, label, icon: Icon }) => (
                   <SidebarMenuItem key={href}>
                     <SidebarMenuButton isActive={pathname === href} aria-current={pathname === href ? "page" : undefined} render={<Link href={href} onClick={close} />}>
                       <Icon /><span>{label}</span>
@@ -102,21 +105,32 @@ export function AppSidebar({ onSearch }: { onSearch: () => void }) {
           })}
         </nav>
       </SidebarContent>
-      <SidebarFooter><ViewerSwitcher /></SidebarFooter>
+      <SidebarFooter><AccountMenu /></SidebarFooter>
     </Sidebar>
   );
 }
 
-/** Browsing as someone else shows which channels, results and answers that person can reach. */
-function ViewerSwitcher() {
-  const { session, setViewer } = useWorkspace();
+function AccountMenu() {
+  const { session } = useWorkspace();
+  const [problem, setProblem] = useState<string>();
   if (!session) return <Skeleton className="h-12 w-full" />;
-  const { viewer, people } = session;
+  const { viewer } = session;
+
+  async function leave() {
+    try {
+      await signOut();
+      announceSessionChange();
+      window.location.assign("/sign-in");
+    } catch (reason) {
+      setProblem(errorText(reason));
+    }
+  }
+
   return (
     <SidebarMenu>
       <SidebarMenuItem>
         <DropdownMenu>
-          <DropdownMenuTrigger render={<SidebarMenuButton size="lg" aria-label={`Viewing as ${viewer.name}. Change person`} />}>
+          <DropdownMenuTrigger render={<SidebarMenuButton size="lg" aria-label={`Signed in as ${viewer.name}. Account`} />}>
             <PersonAvatar person={viewer} />
             <span className="flex min-w-0 flex-1 flex-col text-left">
               <span className="truncate">{viewer.name}</span>
@@ -124,23 +138,11 @@ function ViewerSwitcher() {
             </span>
             <ChevronsUpDownIcon />
           </DropdownMenuTrigger>
-          <DropdownMenuContent side="top" className="max-h-96">
-            <DropdownMenuGroup>
-              <DropdownMenuLabel>View as</DropdownMenuLabel>
-              <DropdownMenuRadioGroup value={viewer.id} onValueChange={(value) => setViewer(String(value))}>
-                {people.map((person) => (
-                  <DropdownMenuRadioItem key={person.id} value={person.id} closeOnClick>
-                    <PersonAvatar person={person} size="sm" />
-                    <span className="flex min-w-0 flex-col">
-                      <span className="truncate">{person.name}</span>
-                      <span className="truncate text-xs text-muted-foreground">{person.title}</span>
-                    </span>
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuGroup>
+          <DropdownMenuContent side="top">
+            <DropdownMenuItem onClick={() => void leave()}><LogOutIcon />Sign out</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        {problem && <p role="alert" className="px-2 text-xs text-destructive">You are still signed in. {problem}</p>}
       </SidebarMenuItem>
     </SidebarMenu>
   );

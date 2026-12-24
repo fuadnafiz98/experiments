@@ -4,7 +4,7 @@ import { agentSchema } from "../../../lib/requests";
 import { readBody, requireViewer, respond } from "../../../lib/route";
 
 export const POST = (request: Request) => respond(async () => {
-  const body = await readBody(request, agentSchema);
-  requireViewer(body.viewerId);
-  return runAgent(database(), body, configuredMode(), { signal: request.signal });
+  const viewer = requireViewer(request);
+  const question = await readBody(request, agentSchema);
+  return runAgent(database(), { ...question, viewerId: viewer.id }, configuredMode(), { signal: request.signal });
 });

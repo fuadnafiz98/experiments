@@ -17,7 +17,7 @@ export function FirstChannel() {
     <>
       <PageHeader title="Channels" />
       {error ? <ErrorState title="Shoal did not load" message={error} onRetry={reload} />
-        : session && !first ? <EmptyState icon={UsersIcon} title="No channels" description="Generate the sample company, or switch to another person." />
+        : session && !first ? <EmptyState icon={UsersIcon} title="No channels" description="There is no channel that you can read." />
           : <div className="flex-1 px-4 pt-14 sm:px-6"><LoadingRows rows={8} label="Loading messages" avatar /></div>}
     </>
   );

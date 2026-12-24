@@ -22,10 +22,7 @@ export function people(db: DatabaseSync): Person[] {
 
 export const person = (db: DatabaseSync, id: string) => one<Person>(db, "SELECT id, name, handle, title, team FROM people WHERE id = ?", id);
 
-/** The person named in a request, or the first admin when none is named. */
-export function viewer(db: DatabaseSync, id: string | null | undefined): Person | undefined {
-  return id ? person(db, id) : people(db)[0];
-}
+export const isAdministrator = (db: DatabaseSync, id: string): boolean => one(db, "SELECT 1 FROM people WHERE id = ? AND is_admin = 1", id) !== undefined;
 
 const readable = "(c.kind = 'public' OR EXISTS (SELECT 1 FROM memberships m WHERE m.channel_id = c.id AND m.person_id = ?))";
 
@@ -49,19 +46,24 @@ export function channelNames(db: DatabaseSync): Map<string, string> {
   return new Map(all<{ id: string; name: string }>(db, "SELECT id, name FROM channels").map(row => [row.id, row.name]));
 }
 
+/** Channels that everybody may read. All others count as private, direct messages included. */
+export const publicChannelIds = (db: DatabaseSync): Set<string> => new Set(all<{ id: string }>(db, "SELECT id FROM channels WHERE kind = 'public'").map(row => row.id));
+
 export const channelTopics = (db: DatabaseSync, ids: string[]): { name: string; topic: string }[] =>
   all<{ name: string; topic: string }>(db, "SELECT name, topic FROM channels WHERE kind <> 'dm' AND id IN (SELECT value FROM json_each(?)) ORDER BY name", JSON.stringify(ids));
 
 export function directory(db: DatabaseSync): Directory {
   return {
     idByHandle: new Map(all<{ handle: string; id: string }>(db, "SELECT handle, id FROM people").map(row => [row.handle, row.id])),
-    publicChannelIds: new Set(all<{ id: string }>(db, "SELECT id FROM channels WHERE kind = 'public'").map(row => row.id)),
+    publicChannelIds: publicChannelIds(db),
   };
 }
 
 /** Top-level messages of a channel, oldest first. Replies live in their thread. */
 export function channelMessages(db: DatabaseSync, channelId: string, before: string | null, limit: number): { messages: Message[]; hasMore: boolean } {
-  const cursor = before ? message(db, before) : undefined;
+  const named = before ? message(db, before) : undefined;
+  // A message of another channel is no position in this one, and must not tell when it was written.
+  const cursor = named?.channelId === channelId ? named : undefined;
   const rows = all<MessageRecord>(db, `SELECT ${messageColumns} FROM messages
     WHERE channel_id = ? AND (thread_id IS NULL OR is_root = 1) AND (? IS NULL OR (ts, id) < (?, ?))
     ORDER BY ts DESC, id DESC LIMIT ?`, channelId, cursor?.ts ?? null, cursor?.ts ?? null, cursor?.id ?? null, limit + 1);
@@ -140,6 +142,24 @@ export function saveMemory(db: DatabaseSync, r: MemoryRecord): void {
 
 export function memoryByIds(db: DatabaseSync, ids: string[]): Map<string, MemoryRecord> {
   return new Map(all<MemoryRecord>(db, `SELECT ${memoryColumns} FROM memory WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids)).map(row => [row.id, { ...row }]));
+}
+
+/** What the app database knows about an indexed row, under the names of the index's attributes. */
+export type IndexedFacts = Record<string, string | null> & { channel_id: string };
+
+const factsQuery: Record<SearchScope, string> = {
+  messages: "SELECT id, channel_id, author_id, ts, substr(ts, 1, 7) AS month, kind FROM messages",
+  threads: "SELECT id, channel_id, (SELECT author_id FROM messages WHERE messages.id = threads.id) AS author_id, last_ts, substr(last_ts, 1, 7) AS month, status FROM threads",
+  memory: "SELECT id, channel_id, owner_id, ts, substr(ts, 1, 7) AS month, kind, status, topic FROM memory",
+  documents: "SELECT id, id AS document_id, channel_id, author_id, ts, substr(ts, 1, 7) AS month FROM documents",
+};
+
+/** The attributes that Shoal counts, filters and sorts by, for the ids of an index. Ids that the app does not know are left out. */
+export function indexedFacts(db: DatabaseSync, scope: SearchScope, ids: string[]): Map<string, IndexedFacts> {
+  const passages = scope === "documents";
+  const wanted = passages ? [...new Set(ids.map(id => id.split("-")[0]!))] : ids;
+  const known = new Map(all<IndexedFacts & { id: string }>(db, `${factsQuery[scope]} WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify(wanted)).map(row => [row.id, row]));
+  return passages ? new Map(ids.flatMap(id => { const facts = known.get(id.split("-")[0]!); return facts ? [[id, facts] as const] : []; })) : known;
 }
 
 /** The texts that Reef has indexed under these ids. */

@@ -9,6 +9,7 @@ import { transaction } from "./db";
 import { type MarkedMessage, ruleExtractor } from "./extract";
 import { indexPostedMessage } from "./indexer";
 import { extractor } from "./model";
+import { mayGoToProvider } from "./providers";
 import { RequestError } from "./route";
 import * as store from "./store";
 
@@ -30,10 +31,13 @@ export async function postMessage(db: DatabaseSync, input: { channelId: Id; auth
   return { message: store.toMessage(store.message(db, message.id)!), reef };
 }
 
-/** Lets the chat model find decisions that carry no marker, and summarize the thread. Does nothing in demo mode. */
+/**
+ * Lets the chat model find decisions that carry no marker, and summarize the thread. Does nothing in demo mode, and nothing for
+ * channels whose text must not go to a provider.
+ */
 export async function readWithModel(db: DatabaseSync, id: Id): Promise<void> {
   const reader = extractor();
   const message = store.message(db, id);
-  if (reader === ruleExtractor || !message) return;
+  if (reader === ruleExtractor || !message || !mayGoToProvider(db, message.channelId)) return;
   await indexPostedMessage(db, message, reader).catch(error => console.error("The model could not update the memory for a posted message", error));
 }

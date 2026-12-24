@@ -3,6 +3,7 @@ import { generateText, type LanguageModel } from "ai";
 import type { DatabaseSync } from "node:sqlite";
 import { type ChatModel, fallbackModel } from "./fallback-model";
 import { chatModels, modelConfig } from "./model";
+import { readingForChatModel } from "./providers";
 import type { Viewer } from "./scoped";
 import * as store from "./store";
 
@@ -34,7 +35,7 @@ const remembered = new Map<string, Rewriting>();
 const mostRemembered = 500;
 
 export function rewriterFor(db: DatabaseSync, viewer: Viewer, models: ChatModel[]): Rewriter {
-  const names = store.channelTopics(db, viewer.channelIds).map(({ name, topic }) => `#${name}: ${topic}`).join("\n");
+  const names = store.channelTopics(db, readingForChatModel(viewer).channelIds).map(({ name, topic }) => `#${name}: ${topic}`).join("\n");
   return async query => {
     const key = `${viewer.personId} ${query.toLowerCase()}`;
     const known = remembered.get(key);

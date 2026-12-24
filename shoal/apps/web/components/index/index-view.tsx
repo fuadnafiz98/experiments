@@ -13,12 +13,16 @@ import { formatBytes, formatDateTime, formatMs, formatNumber } from "../format";
 import { PageHeader } from "../page-header";
 import { EmptyState, ErrorState, LoadingRows } from "../states";
 import { useResource } from "../use-resource";
+import { useWorkspace } from "../workspace-provider";
 import { LatencyChart } from "./latency-chart";
 
 const REFRESH_MS = 5000;
 
 export function IndexView() {
-  const { data, error, reload } = useResource("index", getIndexStatus);
+  const { session, error: sessionError, reload: reloadSession } = useWorkspace();
+  const allowed = session?.isAdministrator;
+  const { data, error: statusError, reload } = useResource(allowed ? "index" : null, getIndexStatus);
+  const error = sessionError ?? statusError;
   useEffect(() => {
     const timer = setInterval(() => { if (document.visibilityState === "visible") reload(); }, REFRESH_MS);
     return () => clearInterval(timer);
@@ -30,7 +34,9 @@ export function IndexView() {
         <Button variant="outline" size="sm" onClick={reload}><RefreshIcon />Refresh</Button>
       </PageHeader>
       <div tabIndex={0} role="region" aria-label="Index status" className="flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto p-4 outline-none sm:p-6">
-        {error ? <ErrorState title="Index status did not load" message={error} onRetry={reload} /> : !data ? <LoadingStatus /> : <Status status={data} />}
+        {error ? <ErrorState title="Index status did not load" message={error} onRetry={sessionError ? reloadSession : reload} />
+          : allowed === false ? <EmptyState icon={LayersIcon} title="Only administrators can see this page" description="It shows how the whole search index is doing." />
+            : !data ? <LoadingStatus /> : <Status status={data} />}
       </div>
     </>
   );
@@ -85,7 +91,7 @@ function Status({ status }: { status: IndexStatus }) {
         )}
       </section>
       <section aria-labelledby="recent" className="flex flex-col gap-2">
-        <h2 id="recent" className="text-sm">Recent requests</h2>
+        <h2 id="recent" className="text-sm">Your recent requests</h2>
         {!status.recent.length ? <EmptyState icon={BoltIcon} title="No requests yet" description="Search or open Memory to send requests to Reef." /> : (
           <>
             <LatencyChart calls={status.recent} />

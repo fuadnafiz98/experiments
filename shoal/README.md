@@ -4,9 +4,9 @@ Shoal is a team chat with channels, threads, direct messages and shared document
 
 The company, its people and all messages are generated. Nothing in the data is real.
 
-[Watch the walkthrough](demo/shoal-walkthrough.mp4) (under ten minutes): 73 scenarios in the running app with a free chat model, each with its question, response time, time in Reef and verdict.
+[Watch the walkthrough](demo/shoal-walkthrough.mp4) (under ten minutes): 73 scenarios in the running app with a free chat model, each with its question, response time and time in Reef. The verdicts in it come from earlier, looser checks, see [Evaluation](#evaluation).
 
-[Watch people search for what they only half remember](demo/shoal-realistic.mp4) (ten minutes): 34 journeys of people who are vague, misspell or remember wrongly, with neural search and a chat model. There is [another film with the scripted agent](demo/shoal-realistic-scripted.mp4), and the [results](demo/RESULTS-realistic.md) cover both.
+[Watch people search for what they only half remember](demo/shoal-realistic.mp4) (ten minutes): 34 journeys of people who are vague, misspell or remember wrongly, with neural search and a chat model. There is [another film with the scripted agent](demo/shoal-realistic-scripted.mp4), and the [results](demo/RESULTS-realistic.md) cover both. The scores shown in the films are withdrawn, the times hold.
 
 ![Search results with filters on the left and the requests to Reef on the right](../docs/screenshots/shoal-search.png)
 
@@ -29,25 +29,28 @@ npm run setup       # writes 20,000 messages and indexes them, about 20 seconds
 npm run dev         # http://127.0.0.1:3000
 ```
 
+Choose any name on the sign-in page. Everybody in the generated company has the passphrase `shoal-sample`. The sign-in page shows it until somebody gets their own.
+
 Things to try:
 
 - Open a thread, post a message, then search for a word from it. It is found right away.
 - Search for `gateway firmware`, switch between the kinds of match and choose a channel. The panel on the right lists each request to Reef with its time.
 - Ask the agent "What is the public API rate limit, and why did it change?", open its steps and follow a source.
-- View as Quill Coppergate and ask "What is the top of the senior engineer salary band?". Then ask the same as someone else. The answer is in a private channel.
+- Sign in as Quill Coppergate and ask "What is the top of the senior engineer salary band?". Then sign out and ask the same as someone else. The answer is in a private channel.
 
 | Command | What it does |
 | --- | --- |
 | `npm run reef` | Starts Reef from `../reef` with the settings in `apps/web/.env.local` |
 | `npm run setup` | Generates the app database and rebuilds the index |
 | `npm run generate -- --scale full` | Writes 200,000 messages instead of 20,000. Run `npm run index -- --rebuild` afterwards |
+| `npm run passphrases -- <handle>` | Gives a person a new random passphrase and prints it once. `-- --everyone` does it for all, `-- --sample` gives `shoal-sample` to those without one |
 | `npm run index` | Continues an unfinished index run. `-- --rebuild` starts over |
 | `npm run dev`, `npm run build`, `npm start` | The web app |
 | `npm test`, `npm run typecheck` | Unit tests and types, without Reef |
 | `npm run eval` | Asks 142 questions with known answers and writes [eval/RESULTS.md](eval/RESULTS.md) |
 | `npm run eval -- --live` | Asks chat models a sample of 40 questions and writes [eval/RESULTS-live.md](eval/RESULTS-live.md). About 130 model requests |
 | `npm run eval:paraphrases` | Searches for 60 things by their gist and for 103 questions with typing errors, and times searches. `npm run eval:compare` writes [eval/RESULTS-neural.md](eval/RESULTS-neural.md) from its results |
-| `npm run eval:help`, `npm run eval:closeness` | Checks whether help finds what a search of messages misses, and measures up to which distance a text counts as close. Both need a neural model |
+| `npm run eval:closeness`, `npm run eval:help` | The first sets up to which distance a text counts as close, with one half of the descriptions. The second compares search with and without help on the other half. Both need a neural model |
 | `npm run embedding-relay` | Connects Reef to an embedding provider, see [Semantic search](#semantic-search) |
 | `npm run e2e` | Browser checks against the running app and Reef. It posts messages. Needs a global Playwright; `SHOAL_URL` sets the address |
 | `npm run findings` | Repeats the slow Reef requests of [REEF-FINDINGS.md](REEF-FINDINGS.md) |
@@ -63,6 +66,23 @@ Two parts use models, and each works without the other. Both are configured in `
 Behind an HTTPS proxy start the web app and the scripts with `NODE_USE_ENV_PROXY=1`.
 
 **Embeddings.** They make search understand other words. See the next section.
+
+### What is sent to the providers
+
+With models, text leaves your machine. Two providers can be involved, and each sees different things:
+
+- **The chat model** gets each question to the agent with the messages, records and documents that the agent reads for it, each new message with its thread, and each uncertain search with the names and topics of channels.
+- **The embedding model** gets the text of everything that is indexed, every new message and every search.
+
+Private channels and direct messages are left out of all this by default. The consequences:
+
+- The agent answers from public channels only, also for members of a private channel, and says so. In a private channel it cannot be asked.
+- Search finds private messages by their words, but not by their meaning.
+- What somebody types into the search or asks the agent is always sent, whatever it is about.
+
+`SHOAL_PRIVATE_TEXT_TO_PROVIDERS=1` allows it. **The text of private channels and direct messages is then sent to the configured chat and embedding providers.** Rebuild the index after changing this with a neural model, `npm run index -- --rebuild`, because the vectors of private text are missing or no longer wanted. What a provider has already received cannot be taken back.
+
+In demo mode without `REEF_EMBED_URL` nothing is sent anywhere.
 
 ## Semantic search
 
@@ -95,21 +115,21 @@ You need an OpenRouter key with a little credit. Indexing the 20,000 messages wi
 
 The Index page then names the model. Vectors of two models cannot be compared, so rebuild the index after every change of model.
 
-This sends the text of every message, thread, record and document to the provider, and later every search and every new message. The key also turns on the live agent. `SHOAL_MODE=demo` keeps the agent scripted.
+This sends the text of every message, thread, record and document in public channels to the provider, and later every search and every new message there. Private channels need [a setting](#what-is-sent-to-the-providers). The key also turns on the live agent. `SHOAL_MODE=demo` keeps the agent scripted.
 
-**The relay** is a small server between Reef and the provider. Reef can also ask the provider itself (`REEF_EMBED_URL=https://openrouter.ai/api/v1/embeddings`), but the relay goes through an HTTPS proxy, repeats requests that fail, and remembers 5,000 vectors. Half of the generated messages are copies of others, and a search over three years asks for the same text three times. `curl http://127.0.0.1:8788` shows how much was asked and used. If the provider or the relay is down, hybrid search goes on with words alone.
+**The relay** is a small server between Reef and the provider. Reef can also ask the provider itself (`REEF_EMBED_URL=https://openrouter.ai/api/v1/embeddings`), but the relay goes through an HTTPS proxy, repeats requests that fail, and remembers 5,000 vectors. Half of the generated messages are copies of others, and a search over three years asks for the same text three times. `curl http://127.0.0.1:8788` shows how much was asked and used. If the provider or the relay is down, search goes on with words alone and says so.
 
 **What it changes.** Measured on 20,000 messages with the relay, hybrid search:
 
 | | Word count | Neural |
 | --- | --- | --- |
-| 60 things described without one of their words, found among the first five | 4 (7%) | 51 (85%) |
-| 103 questions with two typing errors, source among the first five messages | 44 (43%) | 78 (76%) |
+| 60 things described without one of their words, the thing or its conversation among the first five | 4 (7%) | 51 (85%) |
+| 103 questions with two typing errors, source or its thread among the first five messages | 44 (43%) | 78 (76%) |
 | The same questions without errors | 70 (68%) | 88 (85%) |
-| Answers of the scripted agent that are correct | 123 of 142 | 137 of 142 |
+| Answers of the scripted agent that are correct | to be re-measured | to be re-measured |
 | Hybrid message search across three years, p50 / p95 | 211 / 307 ms | 810 / 986 ms |
 
-About 340 ms of the 810 are the wait for the embedding model. Posting a message waits for it too: 316 ms (p50 of 20) until it can be found. A search with the same text is faster, because the relay still has the vector. [eval/RESULTS-neural.md](eval/RESULTS-neural.md) has every scope and mode, and what is still missed. The ranking was adjusted while looking at these searches, so the hybrid numbers are optimistic.
+About 340 ms of the 810 are the wait for the embedding model. Posting a message waits for it too: 316 ms (p50 of 20) until it can be found. A search with the same text is faster, because the relay still has the vector. [eval/RESULTS-neural.md](eval/RESULTS-neural.md) has every scope and mode, and what is still missed. The ranking was adjusted while looking at these searches, so the hybrid numbers are optimistic, and the 60 descriptions also set the limits for "close". How often the thing itself is found, and not only its conversation, is to be re-measured.
 
 ## When you are not sure what you are looking for
 
@@ -123,16 +143,17 @@ With a neural model Shoal helps when the words do not match, or when filters may
 
 Without a chat model the scripted agent does the same with vectors and rules. It cannot take a rambling question apart.
 
-Measured with 54 journeys that were written and frozen before the first run, on 20,000 messages. Hardly a word they type occurs in what they look for:
+54 journeys play this in a browser. Hardly a word that people type in them occurs in what they look for. Three numbers are kept apart: what the first typed text finds by search alone, then with the help, then with the agent. In 45 of the journeys people look for one thing.
 
-| | Before | Now |
+| The first typed text leads to the thing itself | Scripted agent | Paid chat model |
 | --- | --- | --- |
-| All 54, scripted agent | 28 | 50 |
-| All 54, paid chat model | not played | 51 |
-| Sample of 11 agent questions, free chat models | 5 of 6 played | 11 of 11 |
-| 60 older descriptions, among the first five messages, without and with help | 49 | 57 |
+| **Search only**, first five results | to be re-measured | to be re-measured |
+| Then with help | to be re-measured | to be re-measured |
+| Then via the agent | to be re-measured | to be re-measured |
 
-The app was improved after reading the failures of the 54, so 50 is optimistic. The 60 descriptions were not used for that. With `google/gemini-3.1-flash-lite` two runs gave 51 each, with partly different journeys wrong, for 0.04 to 0.05 USD per run. Direct results take 0.9 s (p50). Help is complete after 1.6 s without a chat model and 5.3 s with this one, an agent answer after 1.1 s and 2.1 s (p95 7.9 s). [demo/RESULTS-realistic.md](demo/RESULTS-realistic.md) has every journey.
+What the stored runs still show is a weaker number: hybrid search alone has the thing or another message of its conversation among the first five for 29 of 45 (30 before the changes to the app), and with words only for 5 (6 before). Earlier scores for whole journeys are withdrawn, because they counted a journey as correct whichever way led there. An earlier comparison of search with and without help is withdrawn too: it compared five results with ten, and used the same descriptions that had set the limits for "close". Those descriptions are now split in two halves, recorded in [eval/paraphrase-split.json](eval/paraphrase-split.json).
+
+The app was improved after reading failures of the 54, and the history of the repository cannot show that the journeys were written before that. Any score on them is optimistic. Direct results take 0.9 s (p50). Help is complete after 1.6 s without a chat model and 5.3 s with `google/gemini-3.1-flash-lite`, an agent answer after 1.1 s and 2.1 s (p95 7.9 s). A run with this model costs 0.04 to 0.05 USD. [demo/RESULTS-realistic.md](demo/RESULTS-realistic.md) has every journey.
 
 ## How Shoal uses Reef
 
@@ -155,9 +176,22 @@ Messages are split by year because Reef's vector search is exact up to 100,000 v
 | Agent | Ten tools, one of which searches records, documents and messages by meaning at once. Those that search or count use the same requests |
 | Index | Namespace list, metadata and the time of recent requests |
 
-Permissions: [`scoped.ts`](apps/web/lib/scoped.ts) is the only path to a query. It adds `channel_id In <channels this person can read>` as a required condition. Rows are then loaded from SQLite and checked again, so a wrong answer from the index cannot reveal a private message.
-
 [ARCHITECTURE.md](ARCHITECTURE.md) describes the parts, ranking and API.
+
+## Permissions
+
+**Who is asking.** People sign in with a passphrase, of which SQLite keeps a salted hash. The session is a signed cookie that scripts of the page cannot read. It lasts seven days, until sign-out, or until the passphrase changes. The API takes the person from this cookie and from nothing else, and answers 401 without it. After five wrong passphrases a person has to wait five minutes.
+
+**What they may see.** [`scoped.ts`](apps/web/lib/scoped.ts) is the only path to a query, and checks twice. It adds `channel_id In <channels this person can read>` as a required condition. Then it compares everything that comes back with SQLite: rows of other channels are dropped, and so are counts that are not from a readable channel. Texts, names and words for spelling corrections come from SQLite and never from the index. A wrong answer from Reef therefore shows nothing of a private channel. Tests play such an answer.
+
+**Administrators** see one more page, the state of the index. They cannot read private channels they are not a member of. Recent requests on that page are their own.
+
+To use Shoal with a real team:
+
+1. Fill the app database with your people and channels. There is no page for this, and `npm run generate` replaces the database.
+2. Run `npm run passphrases -- --everyone` and hand the passphrases out. The sample passphrase is public, and it keeps working for everybody who was not given a new one, also when the sign-in page no longer shows it.
+3. Put an HTTPS proxy in front that sets `X-Forwarded-Proto`, and `X-Forwarded-Host` if it changes the host. The app listens on 127.0.0.1 only, and the cookie is then sent over HTTPS only.
+4. Keep Reef and the `data` folder private. Whoever reaches Reef with its key reads everything. The folder holds the key that signs sessions, unless `SHOAL_SESSION_SECRET` is set.
 
 ## Evaluation
 
@@ -165,41 +199,45 @@ The generator plants facts and writes down the questions they answer. These are 
 
 | Measured | Result |
 | --- | --- |
-| Answers of the scripted agent that are correct | 123 of 142 (87%) |
-| Private facts kept from people outside the channel | 13 of 13 |
-| Source among the first five, message search, hybrid / text / semantic | 68% / 65% / 45% of 103 questions |
-| Source among the first five, memory search, hybrid / text / semantic | 94% / 94% / 89% of 103 questions |
+| Answers of the scripted agent that are correct | to be re-measured |
+| Private facts that showed up for one person outside the channel | 0 of 13. A sample, not a proof |
+| Source or its thread among the first five, message search, hybrid / text / semantic | 68% / 65% / 45% of 103 questions |
+| Source or its thread among the first five, memory search, hybrid / text / semantic | 94% / 94% / 89% of 103 questions |
 | One Reef request, p50 / p95 | 12 ms / 34 ms |
 | Hybrid message search across three years, p50 / p95 | 215 ms / 333 ms |
+| The source itself among the first five | to be re-measured |
 | Indexing | 23,982 documents in 15 to 19 seconds |
 | Reef database | 268 MB, for an app database of 7 MB |
 
-The scripted agent was adjusted while looking at these same questions, so its score is optimistic. There is no held-out set. In this data the local embeddings add little: plain text match does as well as hybrid. Neural embeddings add a lot, see [Semantic search](#semantic-search). [eval/RESULTS.md](eval/RESULTS.md) has every category, mode, latency and wrong answer.
+An earlier score of the scripted agent is withdrawn: a value counted as given when it was part of another number or named beside the replaced one, and somebody outside a private channel could get unrelated content instead of "not found". The agent was adjusted while looking at these same questions, so any score is optimistic. There is no held-out set. An answer now also has to cite the very source, as in the scenarios below. The scores for answers are taken out of the files in `eval/`, their times and ranks hold. In this data the local embeddings add little: plain text match does as well as hybrid. Neural embeddings add a lot, see [Semantic search](#semantic-search). [eval/RESULTS.md](eval/RESULTS.md) has every category, mode and latency, and the answers that were wrong by the earlier checks already.
 
-A chat model answered three samples of 40 questions on free OpenRouter models and local embeddings: 33, 40 and 40 correct. The prompt and the grading were corrected after the first sample, and the samples overlap. In the last one every answer with a source cited it, and an answer took 5.9 s (p50) or 15.9 s (p95), nearly all of it spent waiting for the model. [eval/RESULTS-live.md](eval/RESULTS-live.md) has the last sample.
+A chat model answered three samples of 40 questions on free OpenRouter models and local embeddings. How many are correct is to be re-measured with the stricter checks. The prompt and the grading were corrected after the first sample, and the samples overlap. In the last one an answer took 5.9 s (p50) or 15.9 s (p95), nearly all of it spent waiting for the model. [eval/RESULTS-live.md](eval/RESULTS-live.md) has the last sample.
 
 **In the interface.** The scenario suite plays 73 journeys in a browser and checks each against the app database: search, filters, threads, documents, citations, memory, the agent, permissions and hard cases.
 
 | | Live mode, 20,000 messages | Demo mode, 20,000 | Demo mode, 200,000 |
 | --- | --- | --- | --- |
-| Correct | 70 of 73 (67 to 71 in seven runs) | 71 of 73 | 69 of 73 |
+| 33 scenarios whose checks have not changed since, correct | 31 | 31 | 30 |
+| Answers of the agent, searches that should find nothing, and 8 scenarios with stricter checks | to be re-measured | to be re-measured | to be re-measured |
 | Agent answer, p50 / p95 | 5.5 s / 19.4 s | 72 ms / 270 ms | 110 ms / 928 ms |
 | Search, filter or list, p50 / p95 | 250 ms / 712 ms | 202 ms / 594 ms | 361 ms / 2.2 s |
 | Post and index a message, p50 / p95 | 62 ms / 83 ms | 49 ms / 78 ms | 37 ms / 81 ms |
 
-In live mode nearly all of the wait is the model, Reef takes 40 ms of the median answer. Two scenarios fail in all three runs because they ask for a paraphrase, which local embeddings cannot match. The app was improved after reading failures of these same scenarios, so the scores are optimistic. [demo/RESULTS.md](demo/RESULTS.md) has every scenario and run.
+In live mode nearly all of the wait is the model, Reef takes 40 ms of the median answer. Two scenarios fail in all three runs because they ask for a paraphrase, which local embeddings cannot match. The app was improved after reading failures of these same scenarios, so the scores are optimistic. An answer of the agent now has to cite the very message or document that holds each fact, and saying that nothing was found needs a statement without any content or citation. A page has to contain whole words instead of parts of them. [demo/RESULTS.md](demo/RESULTS.md) has every scenario and run.
 
 ## Limits
 
-- Shoal has no sign-in. The person menu sets who is looking, and the API trusts it. Do not put real data in it or expose it to a network.
+- Shoal is for one team. There is no page to add people, change a passphrase or manage channels, no single sign-on and no second factor.
+- The sign-in page lists the names of all people to anybody who can open it. Somebody who knows a name can lock that person out of signing in for five minutes at a time. Attempts are counted in memory, so a restart forgets them.
+- The time a search takes depends a little on private messages too, because Reef reads them before it drops them. Shoal shows how many rows Reef read to administrators only.
 - Neural embeddings were measured with one model and 20,000 messages only. The free embedding models on OpenRouter did not answer on 2026-12-22 and 2026-12-23.
-- Search results do not say that a decision was replaced, and the older one can stand first. The memory page and the agent do say it.
+- Search results mark a decision that was replaced, but the older one can still stand first.
 - Sorting by date uses the matched words only, also with neural embeddings. A vague description needs the order "Most relevant".
 - With models, a posted message is searchable at once, but a decision without a marker such as "Decision:" reaches the memory a few seconds later, after the model has read it.
 - If Reef is down when someone replies in a thread, the next `npm run index` adds the reply but not the updated thread. `npm run index -- --rebuild` does.
 - There are no edits, deletions, reactions, unread marks or live updates from other people.
 - Only Chromium was tested.
-- With 200,000 messages a hybrid search takes 0.9 s (p50) or 1.4 s (p95), because finding 2 below forces one query per channel. 121 of 142 answers are correct ([eval/RESULTS-full.md](eval/RESULTS-full.md)). The Reef database is then 2.6 GB.
+- With 200,000 messages a hybrid search takes 0.9 s (p50) or 1.4 s (p95), because finding 2 below forces one query per channel. How many answers are correct there is to be re-measured. [eval/RESULTS-full.md](eval/RESULTS-full.md) has the times. The Reef database is then 2.6 GB.
 
 ## Reef findings
 
@@ -211,7 +249,7 @@ In live mode nearly all of the wait is the model, Reef takes 40 ms of the median
 4. Counting or sorting the messages that contain a word reads every text.
 5. One request cannot return results and their counts.
 
-Shoal works around them: it asks one year at a time and one channel at a time, cancels requests nobody waits for, drops question words, and counts the matches itself. Results were correct in all 223 comparisons with SQL and with Reef's own scans.
+Shoal works around them: it asks one year at a time and one channel at a time, cancels requests nobody waits for, drops question words, and counts the matches itself. It also merges the lists of words and meaning in the app, although Reef can merge the ranked lists of one multi-query itself with reciprocal rank fusion (`rerank_by: ["RRF"]`, also with weights). Results were correct in all 223 comparisons with SQL and with Reef's own scans.
 
 ## Design system
 

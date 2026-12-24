@@ -2,7 +2,7 @@
  * Opens every screen with fixture data, in light and dark and at desktop and phone size, and fails on missing
  * elements, sideways scrolling, layout shift, unnamed buttons or console errors.
  *
- *   NEXT_PUBLIC_SHOAL_FIXTURES=1 npx next dev --port 3102      in one terminal
+ *   NEXT_PUBLIC_SHOAL_FIXTURES=1 npx next dev --hostname 127.0.0.1 --port 3102      in one terminal
  *   node scripts/ui-check.mjs                                  in another
  *
  * SHOAL_UI_URL changes the address and SHOAL_UI_SHOTS the screenshot folder. Playwright must be installed globally.
@@ -157,11 +157,16 @@ const flows = {
     await page.getByRole("button", { name: "Go to latest messages" }).click();
     await visible(page.getByText("Exports now run on the new queue."));
   },
-  async "switching person changes what is readable"(page) {
+  async "signing in as somebody else changes what is readable"(page) {
     await page.goto(`${base}/c/c5`);
     await visible(textbox(page, "Message #leadership"));
-    await page.getByRole("button", { name: /Viewing as Ines Okafor/ }).click();
-    await page.getByRole("menuitemradio", { name: /Yuki Hara/ }).click();
+    await page.getByRole("button", { name: /Signed in as Ines Okafor/ }).click();
+    await page.getByRole("menuitem", { name: "Sign out" }).click();
+    await page.getByRole("combobox", { name: "Person" }).selectOption({ label: "Yuki Hara" });
+    await textbox(page, "Passphrase").fill("any");
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await visible(page.getByRole("button", { name: /Signed in as Yuki Hara/ }));
+    await page.goto(`${base}/c/c5`);
     await visible(page.getByText("You cannot read this channel"));
     assert.equal(await page.getByRole("link", { name: /leadership/ }).count(), 0);
   },

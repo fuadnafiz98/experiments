@@ -17,6 +17,7 @@ import { ReefCallList } from "../reef-calls";
 import { EmptyState, ErrorState, LoadingRows } from "../states";
 import { errorText, useDebounced, useResource } from "../use-resource";
 import { useWorkspace } from "../workspace-provider";
+import { DegradedNotice } from "./degraded-notice";
 import { FilterRail } from "./filter-rail";
 import { AskAgentButton } from "./ask-agent";
 import { ResultItem } from "./result-item";
@@ -34,13 +35,13 @@ export function SearchView() {
     kinds: filters.kind, from: filters.from || undefined, to: filters.to || undefined, limit: PAGE,
   };
   const { data, previous, error, loading, reload } = useResource(viewerId ? JSON.stringify({ viewerId, ...request }) : null,
-    (signal) => search({ ...request, viewerId: viewerId! }, signal), viewerId);
+    (signal) => search(request, signal), viewerId);
   // While the next answer loads, the last one stays in place so nothing jumps.
   const response = data ?? (loading ? previous : undefined);
   const chosen = activeFilterCount(filters);
   // Words that match well need no help, unless filters may hide what is meant.
   const unsure = data !== undefined && filters.query !== "" && data.fit !== null && (data.fit !== "words" || chosen > 0);
-  const help = useSearchHelp(viewerId && unsure ? { ...request, viewerId, facets: false } : null);
+  const help = useSearchHelp(unsure ? { ...request, facets: false } : null, viewerId);
   const resultsKey = JSON.stringify({ viewerId, ...request });
 
   const filterRail = <FilterRail facets={response?.facets} filters={filters} update={update} />;
@@ -77,6 +78,10 @@ export function SearchView() {
             </div>
           </div>
           <div tabIndex={0} role="region" aria-label="Result list" className="flex min-h-0 flex-1 flex-col overflow-y-auto outline-none">
+            {response?.degraded && <div className="p-3 pb-0"><DegradedNotice degraded={response.degraded} /></div>}
+            {response && !response.degraded && filters.mode === "semantic" && session?.comparesPrivateMeaning === false && (
+              <p className="px-4 pt-3 text-xs text-muted-foreground">Private channels and direct messages are not part of semantic search. Choose Text or Hybrid to search them by words.</p>
+            )}
             {unsure && <SearchHelp {...help} onSearch={(query) => update({ query, ...noFilters })} />}
             {sessionError ? <ErrorState title="Shoal did not load" message={sessionError} onRetry={reloadSession} />
                 : error ? <ErrorState title="Search failed" message={error} onRetry={reload} />
@@ -86,7 +91,7 @@ export function SearchView() {
                         {chosen > 0 && <Button variant="outline" size="sm" onClick={() => update(noFilters)}>Clear filters</Button>}
                       </EmptyState>
                     ) : <Results key={resultsKey} first={response.hits} total={response.total}
-                          loadMore={(offset) => search({ ...request, viewerId: viewerId!, offset, facets: false }).then(({ hits }) => hits)} />}
+                          loadMore={(offset) => search({ ...request, offset, facets: false }).then(({ hits }) => hits)} />}
           </div>
         </section>
         <aside aria-label="How Reef answered" tabIndex={0} className="hidden w-72 shrink-0 flex-col gap-3 overflow-y-auto border-l p-4 outline-none xl:flex">

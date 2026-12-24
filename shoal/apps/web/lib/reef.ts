@@ -1,10 +1,11 @@
 /** The official SDK pointed at Reef. Every request goes through `measured`, which records it for the UI. */
 import { APIConnectionError, Turbopuffer } from "@turbopuffer/turbopuffer";
 import type { Namespace } from "@turbopuffer/turbopuffer/resources/namespaces";
-import type { ReefCall } from "./contract";
+import type { Id, ReefCall } from "./contract";
 
 const recentLimit = 50;
-const recent: ReefCall[] = [];
+/** By person, because the requests of one say what they looked for. Requests of scripts belong to nobody and are not kept. */
+const recent = new Map<Id, ReefCall[]>();
 let shared: Turbopuffer | undefined;
 
 export const reefUrl = () => process.env.REEF_URL?.trim() || "http://127.0.0.1:8787";
@@ -14,32 +15,36 @@ export function reef(): Turbopuffer {
   return shared;
 }
 
-export const recentCalls = (): ReefCall[] => [...recent];
+/** The latest requests that Shoal made for one person, newest first. */
+export const recentCalls = (personId: Id): ReefCall[] => [...recent.get(personId) ?? []];
 
 interface Outcome { performance?: { server_total_ms?: number; exhaustive_search_count?: number; embedding_ms?: number } }
 
-/** Runs one SDK call and appends its description and timing to `calls`. */
-export async function measured<T>(
+/** Runs one SDK call and appends its description and timing to `calls`. `read` turns the answer into what the caller may use, and counts that. */
+export async function measured<T, Value>(
   calls: ReefCall[],
   call: Pick<ReefCall, "namespace" | "operation" | "description">,
   run: (namespace: Namespace) => Promise<T>,
-  countRows: (result: T) => number,
-): Promise<T> {
+  read: (result: T) => { value: Value; rows: number },
+  /** Who the request is for. `showsWork` tells them how many rows Reef read, which can include rows they may not read. */
+  person?: { id: Id; showsWork: boolean },
+): Promise<Value> {
   const started = performance.now();
   const result = await run(reef().namespace(call.namespace));
+  const clientMs = Math.round((performance.now() - started) * 10) / 10;
   const timing = (result as Outcome).performance;
+  const { value, rows } = read(result);
   const entry: ReefCall = {
     ...call,
-    rows: countRows(result),
-    clientMs: Math.round((performance.now() - started) * 10) / 10,
+    rows,
+    clientMs,
     serverMs: timing?.server_total_ms ?? null,
-    exhaustiveSearchCount: timing?.exhaustive_search_count ?? null,
+    exhaustiveSearchCount: person?.showsWork === false ? null : timing?.exhaustive_search_count ?? null,
     ...(timing?.embedding_ms === undefined ? {} : { embeddingMs: timing.embedding_ms }),
   };
   calls.push(entry);
-  recent.unshift(entry);
-  recent.length = Math.min(recent.length, recentLimit);
-  return result;
+  if (person) recent.set(person.id, [entry, ...recent.get(person.id) ?? []].slice(0, recentLimit));
+  return value;
 }
 
 interface Backoff { attempts: number; baseMs: number; isTransient: (error: unknown) => boolean }

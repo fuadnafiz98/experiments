@@ -7,6 +7,12 @@ const schema = `
 CREATE TABLE IF NOT EXISTS people (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, handle TEXT NOT NULL UNIQUE, title TEXT NOT NULL, team TEXT NOT NULL, is_admin INTEGER NOT NULL DEFAULT 0
 );
+-- Salted hashes only. is_sample marks the passphrase that everybody in the generated company shares.
+CREATE TABLE IF NOT EXISTS credentials (
+  person_id TEXT PRIMARY KEY REFERENCES people(id), salt TEXT NOT NULL, hash TEXT NOT NULL, is_sample INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+-- Sessions that were signed out before they expired.
+CREATE TABLE IF NOT EXISTS ended_sessions (id TEXT PRIMARY KEY, expires INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS channels (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('public', 'private', 'dm')), topic TEXT NOT NULL
 );
@@ -58,7 +64,7 @@ export function openDatabase(file = databasePath()): DatabaseSync {
 
 let shared: DatabaseSync | undefined;
 
-/** The process-wide connection used by API routes. */
+/** The process-wide connection used by API routes and the page guard. */
 export function database(): DatabaseSync {
   shared ??= openDatabase();
   return shared;

@@ -1,5 +1,6 @@
 /** Works Shoal's interface the way a person does and times what that person waits for. */
-import type { AgentAnswer, IndexStatus, ReefCall, SearchHelp, SearchResponse, SearchScope } from "../apps/web/lib/contract";
+import type { AgentAnswer, IndexStatus, ReefCall, SearchHelp, SearchResponse, SearchScope, SignInOptions } from "../apps/web/lib/contract";
+import { signIn } from "../scripts/sign-in.mjs";
 import type { Overlay } from "./overlay";
 
 /** Playwright is installed globally and has no types here. */
@@ -49,9 +50,23 @@ function instrument(): void {
 
 const reefTime = (calls: ReefCall[]) => calls.reduce((sum, call) => sum + (call.serverMs ?? call.clientMs), 0);
 
+const headers = new Map<string, Promise<{ Cookie: string }>>();
+
+/** Asks the app without a browser, as one person. */
+export async function askAs<T>(base: string, viewerId: string, route: string, body: object): Promise<T> {
+  const key = `${base} ${viewerId}`;
+  if (!headers.has(key)) headers.set(key, signIn(base, viewerId).then(session => session.headers));
+  const response = await fetch(base + route, { method: "POST", headers: { "Content-Type": "application/json", ...await headers.get(key)! }, body: JSON.stringify(body) });
+  if (!response.ok) throw new Error(`${route} answered ${response.status}: ${(await response.text()).slice(0, 200)}`);
+  return await response.json() as T;
+}
+
 export class Shoal {
   timings: Timing[] = [];
   private readonly answers: { path: string; sent: string; body: Promise<string> }[] = [];
+
+  /** Who is signed in in the browser. */
+  private viewer = "";
 
   private constructor(readonly page: Page, private readonly frame: Frame, readonly base: string, private readonly overlay: Overlay | null) {}
 
@@ -64,8 +79,7 @@ export class Shoal {
       if (!path.startsWith("/api/")) return;
       shoal.answers.push({ path, sent: response.request().postData() ?? "", body: response.text().catch(() => "") });
     });
-    await frame.goto(base);
-    await frame.waitForURL("**/c/*");
+    await shoal.enter();
     return shoal;
   }
 
@@ -108,10 +122,17 @@ export class Shoal {
 
   async viewAs(name: string): Promise<void> {
     if (await this.by("dialog").count()) await this.closeQuickSearch();
-    if (await this.by("button", { name: `Viewing as ${name}` }).count()) return;
-    await this.click(this.by("button", { name: /Viewing as/ }));
-    await this.click(this.by("menuitemradio", { name: new RegExp(name) }));
-    await this.visible(this.by("button", { name: `Viewing as ${name}` }));
+    if (this.viewer !== name) await this.enter(name);
+  }
+
+  /** Signs in as this person, or as the first one there is, and opens the app. */
+  private async enter(name?: string): Promise<void> {
+    const { people } = await fetch(`${this.base}/api/session`).then(response => response.json()) as SignInOptions;
+    const session = await signIn(this.base, name ?? people[0]!.id);
+    await this.page.context().addCookies([session.cookie]);
+    this.viewer = session.viewer.name;
+    await this.frame.goto(this.base);
+    await this.frame.waitForURL("**/c/*");
   }
 
   openPage = (name: "Search" | "Memory" | "Agent" | "Index"): Promise<void> => this.click(this.by("navigation", { name: "Workspace" }).getByRole("link", { name, exact: true }));
@@ -256,12 +277,17 @@ export class Shoal {
     return this.answered("Hand the search to the agent", () => this.click(offer), 0, 0);
   }
 
-  /** What the page says about its results, without the results themselves. */
-  async resultsText(): Promise<string> {
+  /**
+   * What the page itself says about an empty result: its status line, the empty state and the heading of the help, each on its own.
+   * No text of a result is among them. `offered` is what the page adds as what may be meant.
+   */
+  async notices(): Promise<{ notices: string[]; offered: Hit[] }> {
     const dialog = this.by("dialog");
-    if (await dialog.count()) return dialog.locator("p[role=status]").textContent();
+    if (await dialog.count()) return { notices: [await dialog.locator("p[role=status]").textContent() ?? ""], offered: [] };
+    const { hits } = await this.help();
+    const heading = this.by("region", { name: "Search help" }).getByRole("heading");
     const empty = this.locator('[aria-label="Result list"] [data-slot=empty]');
-    return [await this.by("region", { name: "Results" }).getByRole("status").first().innerText(), ...await empty.allInnerTexts(), (await this.help()).text].join("\n");
+    return { notices: [await this.by("region", { name: "Results" }).getByRole("status").first().innerText(), ...await empty.allInnerTexts(), ...await heading.allInnerTexts()], offered: hits };
   }
 
   /** The search page without a query or filters. Loading it is not timed as part of the scenario. */
@@ -343,7 +369,7 @@ export class Shoal {
       await this.type(this.by("textbox", { name: /^Message / }), text);
       await this.page.keyboard.press("Enter");
     }, { shown: "/^(Posted|Message not sent)/.test([...document.querySelectorAll('form [role=status], form p[role=status]')].at(-1)?.textContent ?? '')", sent: "text" });
-    const body = JSON.parse(await this.lastAnswer(this.answers.findLast(answer => answer.sent.includes('"authorId"'))!.path, '"authorId"')) as { reef?: ReefCall[] };
+    const body = JSON.parse(await this.answers.findLast(answer => answer.path.endsWith("/messages") && answer.sent)!.body) as { reef?: ReefCall[] };
     this.finish(timing, body.reef);
     return this.locator("form p[role=status]").last().innerText();
   }

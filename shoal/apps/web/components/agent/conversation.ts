@@ -1,8 +1,8 @@
 import { Chat } from "@ai-sdk/react";
 import { DefaultChatTransport, type ChatTransport, type UIMessageChunk } from "ai";
-import { askAgent, usesFixtures } from "../../lib/api";
+import { askAgent, goToSignIn, usesFixtures } from "../../lib/api";
 import type { AgentMessage } from "../../lib/agent";
-import type { AgentRequest, Channel, Id } from "../../lib/contract";
+import type { AgentQuestion, Channel, Id } from "../../lib/contract";
 import { channelLabel } from "../channel-name";
 import { errorText } from "../use-resource";
 
@@ -10,16 +10,16 @@ const REMEMBERED_TURNS = 20;
 
 export const messageText = (message: AgentMessage) => message.parts.map((part) => part.type === "text" ? part.text : "").join("");
 
-function toRequest(messages: AgentMessage[], viewerId: Id, channel: Channel | undefined): AgentRequest {
+function toRequest(messages: AgentMessage[], channel: Channel | undefined): AgentQuestion {
   const turns = messages.map((message) => ({ role: message.role === "user" ? "user" as const : "assistant" as const, text: messageText(message) }));
   const question = turns.pop()?.text ?? "";
-  return { question: channel ? `In ${channelLabel(channel)}: ${question}` : question, viewerId, history: turns.filter((turn) => turn.text).slice(-REMEMBERED_TURNS) };
+  return { question: channel ? `In ${channelLabel(channel)}: ${question}` : question, history: turns.filter((turn) => turn.text).slice(-REMEMBERED_TURNS) };
 }
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Replays a fixture answer through the same stream format as the server. */
-function fixtureStream(request: AgentRequest): ReadableStream<UIMessageChunk> {
+function fixtureStream(request: AgentQuestion): ReadableStream<UIMessageChunk> {
   return new ReadableStream<UIMessageChunk>({
     async start(controller) {
       try {
@@ -45,16 +45,21 @@ function fixtureStream(request: AgentRequest): ReadableStream<UIMessageChunk> {
   });
 }
 
-function createTransport(viewerId: Id, channel: Channel | undefined): ChatTransport<AgentMessage> {
+function createTransport(channel: Channel | undefined): ChatTransport<AgentMessage> {
   if (usesFixtures) {
     return {
-      sendMessages: async ({ messages }) => fixtureStream(toRequest(messages, viewerId, channel)),
+      sendMessages: async ({ messages }) => fixtureStream(toRequest(messages, channel)),
       reconnectToStream: async () => null,
     };
   }
   return new DefaultChatTransport<AgentMessage>({
     api: "/api/agent/stream",
-    prepareSendMessagesRequest: ({ messages }) => ({ body: toRequest(messages, viewerId, channel) }),
+    prepareSendMessagesRequest: ({ messages }) => ({ body: toRequest(messages, channel) }),
+    fetch: async (address, init) => {
+      const response = await fetch(address, init);
+      if (response.status === 401) goToSignIn();
+      return response;
+    },
   });
 }
 
@@ -75,7 +80,7 @@ export function conversationFor(viewerId: Id, channel: Channel | undefined): Cha
   const key = `${viewerId}:${channel?.id ?? "workspace"}`;
   const existing = conversations.get(key);
   if (existing) return existing;
-  const chat = new Chat<AgentMessage>({ id: key, transport: createTransport(viewerId, channel) });
+  const chat = new Chat<AgentMessage>({ id: key, transport: createTransport(channel) });
   conversations.set(key, chat);
   return chat;
 }

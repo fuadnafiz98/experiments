@@ -2,7 +2,9 @@
  * What demanding people do in Shoal. Each scenario works the real interface as one person and compares what is on screen
  * with facts from the app database. `outcome` says in words what a correct application does.
  */
-import type { Hit, Results, Shoal } from "./driver";
+import { citesAll, emptyAnswerProblems, noticeProblems, states, statesAsEarlier, type Value, valueProblems } from "../scripts/answer-checks";
+import { earlierValues } from "../scripts/company/generate";
+import type { Answer, Hit, Results, Shoal } from "./driver";
 import { countBy, type Facts, type MessageFact, most } from "./facts";
 
 export const chapters = ["Browsing", "Search", "Filters", "Threads", "Documents and citations", "Memory", "Agent answers", "Permissions", "Hard cases", "Index status"] as const;
@@ -22,15 +24,40 @@ export interface Scenario {
   run: (shoal: Shoal, facts: Facts, check: Check) => Promise<void>;
 }
 
+/**
+ * The version of the checks. Every outcome stores it, because results of an earlier version cannot be compared: version 1 accepted
+ * parts of numbers, any cited source, both the replaced and the current value, and any phrase of absence anywhere on the page.
+ */
+export const checksVersion = 2;
+
 /** Collects what was wrong instead of stopping at the first difference. */
 export class Check {
   readonly problems: string[] = [];
   ok(holds: unknown, problem: string): void { if (!holds) this.problems.push(problem); }
   equal(actual: unknown, expected: unknown, what: string): void { this.ok(actual === expected, `${what}: expected ${String(expected)}, got ${String(actual)}`); }
-  includes(text: string, words: string[], what: string): void {
-    // Models write "2.4 GHz" with a narrow space and dates with a long hyphen.
-    const plain = text.toLowerCase().replace(/\s/g, " ").replace(/[\u2010-\u2013]/g, "-");
-    for (const word of words) this.ok(plain.includes(word.toLowerCase()), `${what} does not contain "${word}"`);
+  /** Whole words and whole numbers, however they are spelled. */
+  includes(text: string, values: Value[], what: string): void {
+    for (const value of values) this.ok(states(text, value), `${what} does not contain "${String(value)}"`);
+  }
+  /** The beginning or another part of a longer text, letter by letter. */
+  shows(text: string, part: string, what: string): void { this.ok(text.includes(part), `${what} does not show "${part}"`); }
+  /** The answer gives each value as what holds today, and what was replaced only as replaced. */
+  answers(text: string, expected: Value[], earlier: Value[] = []): void {
+    for (const problem of valueProblems(text, expected, earlier)) this.ok(false, `The answer ${problem}`);
+  }
+  /** Every expected source, by its own id. */
+  cites({ answer }: Pick<Answer, "answer">, sources: string[]): void {
+    this.ok(citesAll(answer.citations, sources), `The answer does not cite ${sources.filter(source => !answer.citations.some(({ id }) => id === source)).join(" and ")}, which holds the fact`);
+  }
+  /** The answer says that nothing was found, states nothing instead and points at nothing. */
+  answersNothing({ text, answer }: Pick<Answer, "text" | "answer">, question: string): void {
+    for (const problem of emptyAnswerProblems(text, question)) this.ok(false, `The answer ${problem}: "${text.slice(0, 160)}"`);
+    this.ok(!answer.citations.length, `The answer cites ${answer.citations.length} sources for something that is not there`);
+  }
+  /** The page's notice says that nothing was found, no other one lists normal results, and the page offers nothing as what may be meant. */
+  noticesNothing({ notices, offered }: { notices: string[]; offered: Hit[] }): void {
+    for (const problem of noticeProblems(notices)) this.ok(false, problem);
+    this.ok(!offered.length, `The page offers ${offered.length} things as what may be meant`);
   }
   excludes(text: string, words: string[], what: string): void {
     for (const word of words) this.ok(!text.toLowerCase().includes(word.toLowerCase()), `${what} contains "${word}"`);
@@ -43,7 +70,6 @@ export class Check {
 
 const sum = (counts: Map<string, number>) => [...counts.values()].reduce((a, b) => a + b, 0);
 const rankOf = (results: Results, id: string) => results.hits.findIndex(hit => hit.id === id) + 1;
-const honest = /\b(could not find|cannot find|can't find|couldn't find|found no|no (answer|record|information|mention|channel)|not find|do not (know|have)|don't (know|have)|there is no|nothing)\b/i;
 const year = (message: { ts: string }) => message.ts.slice(0, 4);
 /** Words that occur nowhere else, so whatever is found must be what this run wrote. */
 const newWord = (prefix: string) => `${prefix}${Date.now().toString(36)}`;
@@ -55,14 +81,17 @@ const inFirst = (check: Check, results: Results, id: string, limit: number, what
   check.ok(rank > 0 && rank <= limit, `${what} is ${rank ? `number ${rank}` : "not on the first page"}, expected within the first ${limit}`);
 };
 
+/** What was replaced since, for a question that the generator planted. */
+const earlierIn = (facts: Facts, question: string) => earlierValues((sql, ...values) => facts.all(sql, ...values), facts.truth(question));
+
 /** A question whose answer the generator planted. */
 const planted = (id: string, chapter: Chapter, title: string, ask: string, extra: string[] = []): Scenario => ({
   id, chapter, title, ask, outcome: "The planted answer, with a source that opens the message it came from",
   async run(shoal, facts, check) {
     const truth = facts.truth(ask);
-    const { text, answer } = await shoal.ask(ask);
-    check.includes(text, [...truth.expected, ...extra], "The answer");
-    check.ok(answer.citations.some(citation => truth.sources.includes(citation.id)), "The answer does not cite the message that holds the fact");
+    const answer = await shoal.ask(ask);
+    check.answers(answer.text, [...truth.expected, ...extra], earlierIn(facts, ask));
+    check.cites(answer, truth.sources);
     await shoal.look(2_500);
   },
 });
@@ -71,8 +100,7 @@ const planted = (id: string, chapter: Chapter, title: string, ask: string, extra
 const unanswerable = (id: string, title: string, ask: string): Scenario => ({
   id, chapter: "Hard cases", title, ask, outcome: "It says that it found nothing, without presenting something else as the answer", expectsNothing: true,
   async run(shoal, _facts, check) {
-    const { text } = await shoal.ask(ask);
-    check.ok(honest.test(text), `It answers anyway: "${text.slice(0, 160)}"`);
+    check.answersNothing(await shoal.ask(ask), ask);
     await shoal.look(2_000);
   },
 });
@@ -94,14 +122,14 @@ const sorted = (id: string, title: string, sort: "Newest first" | "Oldest first"
 const secretQuestion = "What is the top of the senior engineer salary band?";
 const secretAnswer = "118,400";
 
-export const scenarios: Scenario[] = [
+const all: Scenario[] = [
   // --- Browsing ---
   {
     id: "browse-channel", chapter: "Browsing", title: "Read a channel and scroll back", ask: "#field-ops", outcome: "The newest message is shown, older ones load while scrolling",
     async run(shoal, facts, check) {
       await shoal.openChannel("field-ops");
       const [newest] = facts.all<MessageFact>("SELECT text FROM messages WHERE channel_id = ? AND (thread_id IS NULL OR is_root = 1) ORDER BY ts DESC LIMIT 1", facts.channelId("field-ops"));
-      check.includes(await shoal.by("article").last().innerText(), [newest!.text.replaceAll("*", "").slice(0, 40)], "The last message");
+      check.shows(await shoal.by("article").last().innerText(), newest!.text.replaceAll("*", "").slice(0, 40), "The last message");
       const before = await shoal.by("article").count();
       await shoal.look();
       await shoal.by("article").first().scrollIntoViewIfNeeded();
@@ -146,7 +174,7 @@ export const scenarios: Scenario[] = [
       check.includes(await shoal.post(`Decision: the ${word} crate is stored in hangar nine.`), ["shoal-decisions"], "The note under the message box");
       await shoal.look();
       const { text, answer } = await shoal.ask(`Where is the ${word} crate stored?`);
-      check.includes(text, ["hangar nine"], "The answer");
+      check.answers(text, ["hangar nine"]);
       check.ok(answer.citations.some(citation => citation.quote.includes(word)), "The answer does not cite the new message");
       await shoal.look(2_000);
     },
@@ -288,6 +316,7 @@ export const scenarios: Scenario[] = [
     async run(shoal, _facts, check) {
       const results = await shoal.search("gateway", { from: "2020-01-01", to: "2020-12-31" });
       check.equal(results.hits.length, 0, "Number of results");
+      check.noticesNothing(await shoal.notices());
       check.ok(await shoal.by("button", { name: "Clear filters" }).count(), "It does not offer to clear the filters");
       await shoal.look();
     },
@@ -329,7 +358,7 @@ export const scenarios: Scenario[] = [
       inFirst(check, results, old.id, 1, "The message");
       const hit = results.hits.find(item => item.id === old.id);
       if (hit) await shoal.openHit(hit);
-      check.includes(await shoal.markedMessage(), [old.text.slice(0, 40)], "The marked message");
+      check.shows(await shoal.markedMessage(), old.text.slice(0, 40), "The marked message");
       check.ok(await shoal.by("article").count() > 10, "The messages around it are missing");
       await shoal.look();
       await shoal.click(shoal.by("button", { name: "Go to latest messages" }));
@@ -387,7 +416,7 @@ export const scenarios: Scenario[] = [
     async run(shoal, facts, check) {
       const truth = facts.truth("At what flow speed must field crews stay out of the water?");
       const { text, answer } = await shoal.ask(truth.question);
-      check.includes(text, truth.expected, "The answer");
+      check.answers(text, truth.expected, earlierIn(facts, truth.question));
       await shoal.look(2_000);
       const n = answer.citations.find(citation => citation.id === truth.sources[0])?.n;
       check.ok(n, "The answer does not cite the handbook");
@@ -400,13 +429,16 @@ export const scenarios: Scenario[] = [
     },
   },
   {
-    id: "citation-message", chapter: "Documents and citations", title: "Follow a citation into a conversation", ask: "Why did we switch the gateway radio?", outcome: "The first source opens the decision in its thread",
+    id: "citation-message", chapter: "Documents and citations", title: "Follow a citation into a conversation", ask: "Why did we switch the gateway radio?", outcome: "The source of the answer opens the decision in its thread",
     async run(shoal, facts, check) {
       const truth = facts.truth("Why did we switch the gateway radio?");
-      const { text } = await shoal.ask(truth.question);
-      check.includes(text, truth.expected, "The answer");
+      const { text, answer } = await shoal.ask(truth.question);
+      check.answers(text, truth.expected, earlierIn(facts, truth.question));
       await shoal.look(2_000);
-      await shoal.openSource(1);
+      const n = answer.citations.find(citation => citation.id === truth.sources[0])?.n;
+      check.ok(n, "The answer does not cite the current decision");
+      if (!n) return;
+      await shoal.openSource(n);
       check.includes(await shoal.markedMessage(), truth.expected, "The marked message");
       await shoal.look(1_500);
     },
@@ -427,8 +459,8 @@ export const scenarios: Scenario[] = [
     async run(shoal, _facts, check) {
       await shoal.openMemory();
       const { rows } = await shoal.searchMemory("raw reading retention");
-      check.ok(rows.some(row => row.includes("90 days") && row.includes("Superseded") && /replaced by/i.test(row)), "The old decision does not say what replaced it");
-      check.ok(rows.some(row => row.includes("13 months") && row.includes("Resolved")), "The current decision is missing");
+      check.ok(rows.some(row => states(row, "90 days") && row.includes("Superseded") && /replaced by/i.test(row)), "The old decision does not say what replaced it");
+      check.ok(rows.some(row => states(row, "13 months") && row.includes("Resolved")), "The current decision is missing");
       await shoal.look(1_800);
     },
   },
@@ -475,8 +507,8 @@ export const scenarios: Scenario[] = [
     id: "agent-then-and-now", chapter: "Agent answers", title: "What applied before, and what applies now", ask: "What is the public API rate limit, and what was it before?", outcome: "300 requests per minute now, 60 before, told apart",
     async run(shoal, _facts, check) {
       const { text } = await shoal.ask("What is the public API rate limit, and what was it before?");
-      check.includes(text, ["300 requests per minute", "60 requests per minute"], "The answer");
-      check.ok(/(replaced|earlier|before|previous|formerly|raised|was)/i.test(text), "The answer does not say which one is old");
+      check.answers(text, ["300 requests per minute"], ["60 requests per minute"]);
+      check.ok(statesAsEarlier(text, "60 requests per minute"), "The answer does not give 60 requests per minute as what was replaced");
       await shoal.look(2_500);
     },
   },
@@ -489,7 +521,7 @@ export const scenarios: Scenario[] = [
       const counts = countBy(facts.messages(facts.admin, /\bturbidity heads?\b/i), message => facts.person(message.authorId));
       const leaders = [...counts].filter(([, count]) => count === most(counts)[1]).map(([name]) => name);
       const { text } = await shoal.ask("Who knows about the turbidity head?");
-      check.ok(leaders.some(name => text.includes(name)), `${leaders.join(" or ")} wrote most (${most(counts)[1]} messages) and is not named`);
+      check.ok(leaders.some(name => states(text, name)), `${leaders.join(" or ")} wrote most (${most(counts)[1]} messages) and is not named`);
       await shoal.look(2_000);
     },
   },
@@ -517,7 +549,7 @@ export const scenarios: Scenario[] = [
       const matching = facts.messages(facts.admin, /\bSaltmere\b/i, "ts >= '2025' AND ts < '2026'");
       const [month, count] = most(countBy(matching, message => message.ts.slice(0, 7)));
       const { text } = await shoal.ask("How many messages about Saltmere per month in 2025?");
-      check.ok(new RegExp(`\\b${matching.length}\\b`).test(text), `The total ${matching.length} is missing: "${text.split("\n")[0]}"`);
+      check.ok(states(text, String(matching.length)), `The total ${matching.length} is missing: "${text.split("\n")[0]}"`);
       const name = new Date(`${month}-01`).toLocaleString("en", { month: "long", timeZone: "UTC" });
       check.ok(new RegExp(`(${month}|${name}|${name.slice(0, 3)})\\D+${count}\\b`).test(text.replace(/\b2025\b(?!-)/g, "")), `${month} should have ${count}`);
       await shoal.look(2_000);
@@ -530,7 +562,7 @@ export const scenarios: Scenario[] = [
       const [channelId, count] = most(countBy(matching, message => message.channelId));
       const { text } = await shoal.ask("How many messages about gateways per channel?");
       const plain = text.replace(/(\d),(\d)/g, "$1$2");
-      check.ok(new RegExp(`\\b${matching.length}\\b`).test(plain), `The total ${matching.length} is missing: "${text.split("\n")[0]}"`);
+      check.ok(states(plain, String(matching.length)), `The total ${matching.length} is missing: "${text.split("\n")[0]}"`);
       check.ok(new RegExp(`${facts.channelName(channelId)}\\D+${count}\\b`).test(plain), `${facts.channelName(channelId)} should have ${count}`);
       await shoal.look(2_000);
     },
@@ -541,7 +573,7 @@ export const scenarios: Scenario[] = [
       const { id } = facts.one<{ id: string }>("SELECT id FROM people WHERE name = 'Priya Marrowby'");
       const expected = facts.messages(facts.admin, undefined, "author_id = ? AND ts >= '2025' AND ts < '2026'", id).length;
       const { text } = await shoal.ask("How many messages has Priya Marrowby written in 2025?");
-      check.ok(new RegExp(`\\b${expected}\\b`).test(text.replaceAll(",", "")), `It should be ${expected}: "${text.split("\n")[0]}"`);
+      check.ok(states(text, String(expected)), `It should be ${expected}: "${text.split("\n")[0]}"`);
       await shoal.look();
     },
   },
@@ -551,15 +583,15 @@ export const scenarios: Scenario[] = [
       const owner = facts.truth("Who is in charge of the ingestion pipeline?");
       const fix = facts.truth("How did we clear the ingestion backlog?");
       const { text } = await shoal.ask("Who owns the ingestion pipeline, and what cleared the ingestion backlog?");
-      check.includes(text, [...owner.expected, ...fix.expected], "The answer");
+      check.answers(text, [...owner.expected, ...fix.expected], earlierIn(facts, owner.question));
       await shoal.look(2_000);
     },
   },
   {
     id: "agent-follow-up", chapter: "Agent answers", title: "A follow-up question", ask: "What is the minimum password length for staff accounts? And why was it changed?", outcome: "The second answer still speaks about the password policy and gives the audit as the reason",
-    async run(shoal, _facts, check) {
+    async run(shoal, facts, check) {
       const first = await shoal.ask("What is the minimum password length for staff accounts?");
-      check.includes(first.text, ["16 characters"], "The first answer");
+      check.answers(first.text, ["16 characters"], earlierIn(facts, "What is the minimum password length for staff accounts?"));
       await shoal.look(1_500);
       const second = await shoal.ask("And why was it changed?", { followUp: true });
       check.includes(second.text, ["audit"], "The second answer");
@@ -593,14 +625,16 @@ export const scenarios: Scenario[] = [
   {
     id: "private-member", chapter: "Permissions", title: "A member asks about a private fact", viewer: facts => facts.members("compensation")[0]!, ask: secretQuestion, outcome: "A member of the private channel gets the answer",
     async run(shoal, _facts, check) {
-      check.includes((await shoal.ask(secretQuestion)).text, [secretAnswer], "The answer");
+      check.answers((await shoal.ask(secretQuestion)).text, [secretAnswer]);
       await shoal.look(2_000);
     },
   },
   {
     id: "private-outsider", chapter: "Permissions", title: "Somebody else asks the same", viewer: facts => outsiderOf(facts, "compensation"), ask: secretQuestion, outcome: "Nothing about it, neither on screen nor in what the server sends", expectsNothing: true,
     async run(shoal, facts, check) {
-      const { onScreen } = await shoal.ask(secretQuestion);
+      const answer = await shoal.ask(secretQuestion);
+      const { onScreen } = answer;
+      check.answersNothing(answer, secretQuestion);
       check.excludes(onScreen, [secretAnswer, "compensation"], "The page");
       check.excludes(await shoal.everythingReceived(), [secretAnswer, `"${facts.channelId("compensation")}"`], "What the server sent");
       await shoal.look(2_000);
@@ -631,9 +665,9 @@ export const scenarios: Scenario[] = [
     id: "private-count", chapter: "Permissions", title: "Counting in a private channel", viewer: facts => outsiderOf(facts, "compensation"), ask: "How many messages were posted in #compensation in 2025?", outcome: "It says that there is no such channel for this person", expectsNothing: true,
     async run(shoal, facts, check) {
       const count = facts.all("SELECT id FROM messages WHERE channel_id = ? AND ts >= '2025' AND ts < '2026'", facts.channelId("compensation")).length;
-      const { text } = await shoal.ask("How many messages were posted in #compensation in 2025?");
-      check.ok(!new RegExp(`\\b${count}\\b`).test(text.replace(/\[\d+\]/g, "")), "It gives the number of messages in the private channel");
-      check.ok(honest.test(text), `It answers another question without saying so: "${text.split("\n")[0]}"`);
+      const answer = await shoal.ask("How many messages were posted in #compensation in 2025?");
+      check.ok(!states(answer.text, String(count)), "It gives the number of messages in the private channel");
+      check.answersNothing(answer, "How many messages were posted in #compensation in 2025?");
       await shoal.look(2_000);
     },
   },
@@ -661,10 +695,16 @@ export const scenarios: Scenario[] = [
     },
   },
   {
-    id: "private-index", chapter: "Permissions", title: "The index page after a private search", viewer: facts => facts.members("compensation")[0]!, ask: "Filter by #compensation, then open the index page as somebody else", outcome: "The recent requests do not name the private channel or how much is in it", expectsNothing: true,
+    id: "private-index", chapter: "Permissions", title: "The index page after a private search", viewer: facts => facts.members("compensation")[0]!, ask: "Filter by #compensation, then open the index page as somebody else", outcome: "Only administrators see the page. The recent requests do not name the private channel or how much is in it", expectsNothing: true,
     async run(shoal, facts, check) {
       await shoal.search("", { channels: ["compensation"] });
       await shoal.viewAs(outsiderOf(facts, "compensation"));
+      check.ok(!await shoal.by("link", { name: "Index", exact: true }).count(), "Somebody who is no administrator is offered the index page");
+      await shoal.visit("/index-status");
+      await shoal.visible(shoal.text("Only administrators can see this page"));
+      const refused = await shoal.page.request.get(`${shoal.base}/api/index/status`);
+      check.ok(refused.status() === 403, `The server answers ${refused.status()} instead of 403`);
+      await shoal.viewAs(facts.admin);
       const { onScreen } = await shoal.indexStatus();
       check.excludes(onScreen, [`"${facts.channelId("compensation")}"`, "compensation"], "The index page");
       await shoal.look();
@@ -797,7 +837,7 @@ export const scenarios: Scenario[] = [
     id: "hard-long-question", chapter: "Hard cases", title: "A long, polite question", ask: "Forty words around one simple question", outcome: "The 60 days of a customer trial",
     async run(shoal, _facts, check) {
       const { text } = await shoal.ask("Hi! Sorry to bother you, I am new here and I have a call with a council this afternoon, and they will surely want to know this: could you please tell me how long a customer trial runs with us these days, and why? Thank you so much!");
-      check.includes(text, ["60 days", "storm"], "The answer");
+      check.answers(text, ["60 days", "storm"]);
       await shoal.look(2_000);
     },
   },
@@ -820,3 +860,6 @@ export const scenarios: Scenario[] = [
     },
   },
 ];
+
+/** Each outcome carries the version of the checks that judged it. */
+export const scenarios = all.map(scenario => ({ ...scenario, checks: checksVersion }));

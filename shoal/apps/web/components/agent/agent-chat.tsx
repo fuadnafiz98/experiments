@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Alert, AlertDescription } from "@workspace/ui/components/alert";
 import { Bubble, BubbleContent } from "@workspace/ui/components/bubble";
 import { Button } from "@workspace/ui/components/button";
-import { ArrowRightIcon, ArrowUpIcon, PlusIcon, XIcon } from "@workspace/ui/components/icons";
+import { ArrowRightIcon, ArrowUpIcon, BotIcon, PlusIcon, XIcon } from "@workspace/ui/components/icons";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "@workspace/ui/components/input-group";
 import { Item, ItemContent, ItemGroup, ItemTitle } from "@workspace/ui/components/item";
 import { Message, MessageContent } from "@workspace/ui/components/message";
@@ -15,7 +15,7 @@ import { Trace, TraceIcon, TraceLine, TraceTitle } from "@workspace/ui/component
 import type { AgentMessage } from "../../lib/agent";
 import type { Channel } from "../../lib/contract";
 import { channelLabel } from "../channel-name";
-import { ErrorState, LoadingRows } from "../states";
+import { EmptyState, ErrorState, LoadingRows } from "../states";
 import { useWorkspace } from "../workspace-provider";
 import { AgentAnswerView } from "./agent-answer";
 import { AgentMode } from "./agent-mode";
@@ -33,11 +33,16 @@ export function AgentChat({ channel }: { channel?: Channel }) {
   const { session, error, reload } = useWorkspace();
   if (error) return <ErrorState title="Shoal did not load" message={error} onRetry={reload} />;
   if (!session) return <div className="p-4"><LoadingRows rows={4} label="Loading the agent" /></div>;
+  // Even the name of the channel would go to the provider with the question.
+  if (channel && channel.kind !== "public" && !session.agentReadsPrivate) {
+    return <EmptyState icon={BotIcon} title="The agent does not read this channel" description="Its answers come from a model provider, and text of private channels and direct messages is not sent there." />;
+  }
   const chat = conversationFor(session.viewer.id, channel);
   return <Conversation key={chat.id} chat={chat} channel={channel} />;
 }
 
 function Conversation({ chat, channel }: { chat: Chat<AgentMessage>; channel?: Channel }) {
+  const publicOnly = useWorkspace().session?.agentReadsPrivate === false;
   const { messages, sendMessage, setMessages, status, stop, error, regenerate, clearError } = useChat({ chat, throttle: 50 });
   const [text, setText] = useState("");
   const busy = status === "submitted" || status === "streaming";
@@ -102,6 +107,7 @@ function Conversation({ chat, channel }: { chat: Chat<AgentMessage>; channel?: C
               : <InputGroupButton type="submit" size="icon-sm" variant="default" disabled={!text.trim()} aria-label="Ask"><ArrowUpIcon /></InputGroupButton>}
           </InputGroupAddon>
         </InputGroup>
+        {publicOnly && <p className="mt-2 text-xs text-muted-foreground">Answers come from public channels only. Private channels and direct messages are not sent to the model provider.</p>}
         <div className="mt-2 flex h-6 items-center justify-between gap-2">
           <AgentMode answer={answer} />
           {messages.length > 0 && <Button variant="ghost" size="xs" disabled={busy} onClick={() => { clearError(); setMessages([]); }}><PlusIcon />New conversation</Button>}
@@ -117,7 +123,7 @@ function Starters({ channel, onAsk }: { channel?: Channel; onAsk: (question: str
       <div className="m-auto flex w-full max-w-xl flex-col gap-4 p-4">
         <div className="flex flex-col gap-1">
           <h2 className="text-lg">{channel ? `Ask about ${channelLabel(channel)}` : "Ask what the company knows"}</h2>
-          <p className="text-sm text-muted-foreground">Answers cite the messages, threads and documents they come from, and only use what the current person can read.</p>
+          <p className="text-sm text-muted-foreground">Answers cite the messages, threads and documents they come from, and only use what you can read.</p>
         </div>
         <ItemGroup className="gap-1" aria-label="Suggested questions">
           {(channel ? channelQuestions : workspaceQuestions).map((question) => (

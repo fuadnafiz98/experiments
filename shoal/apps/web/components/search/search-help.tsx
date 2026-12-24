@@ -15,12 +15,12 @@ const restMs = 900;
 export interface SearchHelpState { help: Help | undefined; loading: boolean }
 
 /** Help comes in two steps: what vectors find at once, then what the searches of a chat model add. Pass null for no help. */
-export function useSearchHelp(request: (SearchRequest & { viewerId: Id }) | null): SearchHelpState {
-  const key = request && JSON.stringify(request);
-  const first = useResource(key, (signal) => searchHelp(request!, signal), request?.viewerId);
+export function useSearchHelp(request: SearchRequest | null, viewerId: Id | undefined): SearchHelpState {
+  const key = request && viewerId ? JSON.stringify({ viewerId, ...request }) : null;
+  const first = useResource(key, (signal) => searchHelp(request!, signal), viewerId);
   const rested = useDebounced(key, restMs);
   const rewrites = first.data?.modelAvailable === true;
-  const second = useResource(rewrites && rested === key ? key : null, (signal) => searchHelp({ ...request!, rewrite: true }, signal), request?.viewerId);
+  const second = useResource(rewrites && rested === key ? key : null, (signal) => searchHelp({ ...request!, rewrite: true }, signal), viewerId);
   if (!key) return { help: undefined, loading: false };
   // Help for the text before this one is not kept on screen: "Maybe you mean" would then point at something else.
   return { help: second.data ?? first.data, loading: first.loading || (rewrites && !second.data && !second.error) };

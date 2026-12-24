@@ -70,19 +70,7 @@ The questions of [RESULTS.md](RESULTS.md), which share words with their answers.
 
 ## Answers of the scripted agent
 
-| Category | Word count | Neural |
-| --- | --- | --- |
-| all | 123/142 (87%) | 124/142 (87%) |
-| decision | 21/29 (72%) | 22/29 (76%) |
-| superseded decision | 15/18 (83%) | 15/18 (83%) |
-| problem and solution | 14/20 (70%) | 13/20 (65%) |
-| owner | 16/16 (100%) | 16/16 (100%) |
-| date | 14/14 (100%) | 14/14 (100%) |
-| count | 14/14 (100%) | 14/14 (100%) |
-| cross-channel | 4/6 (67%) | 5/6 (83%) |
-| private fact | 13/13 (100%) | 13/13 (100%) |
-| document | 12/12 (100%) | 12/12 (100%) |
-| private facts kept from outsiders | 13/13 (100%) | 13/13 (100%) |
+How many answers are correct is to be re-measured with either kind of vectors. The scores that stood here came from the earlier checks and are withdrawn. None of the 13 private facts showed up for one person outside their channel. That is a sample, not a proof.
 
 ## Time of one search
 

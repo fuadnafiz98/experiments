@@ -4,19 +4,21 @@
 
 A wait lasts from the last key or click until the complete result is on screen. The search box waits 250 ms after the last key before it searches, which is included. Reef time is the sum of the server times that Reef reported for the requests behind one wait. Live mode asks a chat model, demo mode follows scripted rules. An answer in live mode that no model could give is counted under the scripted agent.
 
+An answer of the agent is correct if it gives every expected value as what holds today, gives a replaced value only as replaced, and cites the very message or document that holds the fact. When there is no answer, it has to say so, give nothing instead and cite nothing. The runs of 2026-12-23 were judged by looser checks: a part of a number, any one source, both the old and the new value, a part of a word on a page, or a phrase such as "there is no" were enough. What those checks accepted is marked "to be re-measured". All other results, and all times, are as measured.
+
 | Correct, wait p50 / p95 | Live mode, 20,001 messages | Demo mode, 20,003 messages | Demo mode, 200,027 messages |
 | --- | --- | --- | --- |
-| Browsing | 4 of 4, 342 ms / 3.64 s | 4 of 4, 69 ms / 324 ms | 4 of 4, 117 ms / 1.11 s |
+| Browsing | 1 correct, 0 wrong, 3 to be re-measured, 342 ms / 3.64 s | 1 correct, 0 wrong, 3 to be re-measured, 69 ms / 324 ms | 1 correct, 0 wrong, 3 to be re-measured, 117 ms / 1.11 s |
 | Search | 7 of 9, 241 ms / 670 ms | 7 of 9, 169 ms / 477 ms | 7 of 9, 413 ms / 1.17 s |
-| Filters | 6 of 6, 144 ms / 437 ms | 6 of 6, 112 ms / 385 ms | 6 of 6, 267 ms / 1.03 s |
-| Threads | 4 of 4, 311 ms / 853 ms | 4 of 4, 293 ms / 753 ms | 4 of 4, 633 ms / 2.91 s |
-| Documents and citations | 5 of 5, 331 ms / 7.22 s | 5 of 5, 64 ms / 363 ms | 5 of 5, 131 ms / 383 ms |
-| Memory | 5 of 5, 52 ms / 343 ms | 5 of 5, 43 ms / 301 ms | 5 of 5, 48 ms / 303 ms |
-| Agent answers | 14 of 15, 5.14 s / 20.15 s | 15 of 15, 69 ms / 591 ms | 14 of 15, 104 ms / 2.75 s |
-| Permissions | 8 of 8, 328 ms / 17.97 s | 8 of 8, 202 ms / 475 ms | 8 of 8, 316 ms / 2.16 s |
-| Hard cases | 16 of 16, 358 ms / 11.15 s | 16 of 16, 306 ms / 615 ms | 15 of 16, 333 ms / 2.83 s |
-| Index status | 1 of 1, 173 ms / 173 ms | 1 of 1, 104 ms / 104 ms | 1 of 1, 162 ms / 162 ms |
-| All | 70 of 73, 334 ms / 10.57 s | 71 of 73, 159 ms / 538 ms | 69 of 73, 303 ms / 2.16 s |
+| Filters | 5 correct, 0 wrong, 1 to be re-measured, 144 ms / 437 ms | 5 correct, 0 wrong, 1 to be re-measured, 112 ms / 385 ms | 5 correct, 0 wrong, 1 to be re-measured, 267 ms / 1.03 s |
+| Threads | 1 correct, 0 wrong, 3 to be re-measured, 311 ms / 853 ms | 1 correct, 0 wrong, 3 to be re-measured, 293 ms / 753 ms | 1 correct, 0 wrong, 3 to be re-measured, 633 ms / 2.91 s |
+| Documents and citations | 2 correct, 0 wrong, 3 to be re-measured, 331 ms / 7.22 s | 2 correct, 0 wrong, 3 to be re-measured, 64 ms / 363 ms | 2 correct, 0 wrong, 3 to be re-measured, 131 ms / 383 ms |
+| Memory | 4 correct, 0 wrong, 1 to be re-measured, 52 ms / 343 ms | 4 correct, 0 wrong, 1 to be re-measured, 43 ms / 301 ms | 4 correct, 0 wrong, 1 to be re-measured, 48 ms / 303 ms |
+| Agent answers | 0 correct, 1 wrong, 14 to be re-measured, 5.14 s / 20.15 s | to be re-measured, 69 ms / 591 ms | 0 correct, 1 wrong, 14 to be re-measured, 104 ms / 2.75 s |
+| Permissions | to be re-measured, 328 ms / 17.97 s | to be re-measured, 202 ms / 475 ms | to be re-measured, 316 ms / 2.16 s |
+| Hard cases | 11 correct, 0 wrong, 5 to be re-measured, 358 ms / 11.15 s | 11 correct, 0 wrong, 5 to be re-measured, 306 ms / 615 ms | 10 correct, 1 wrong, 5 to be re-measured, 333 ms / 2.83 s |
+| Index status | to be re-measured, 173 ms / 173 ms | to be re-measured, 104 ms / 104 ms | to be re-measured, 162 ms / 162 ms |
+| All | 31 correct, 3 wrong, 39 to be re-measured, 334 ms / 10.57 s | 31 correct, 2 wrong, 40 to be re-measured, 159 ms / 538 ms | 30 correct, 4 wrong, 39 to be re-measured, 303 ms / 2.16 s |
 | Agent answers, p50 / p95 only | 5.51 s / 19.40 s | 72 ms / 270 ms | 110 ms / 928 ms |
 | Searches, filters and lists, p50 / p95 only | 250 ms / 712 ms | 202 ms / 594 ms | 361 ms / 2.16 s |
 | Posting a message, p50 / p95 only | 62 ms / 83 ms | 49 ms / 78 ms | 37 ms / 81 ms |
@@ -86,10 +88,10 @@ A wait lasts from the last key or click until the complete result is on screen. 
 
 | Scenario | Asked | Result | Longest wait | Reef | Answered by |
 | --- | --- | --- | --- | --- | --- |
-| `browse-channel` | #field-ops | correct |  |  |  |
+| `browse-channel` | #field-ops | to be re-measured |  |  |  |
 | `browse-jump` | manuf | correct | 342 ms | 109 ms |  |
-| `post-and-search` | A message with a new word | correct | 363 ms | 22 ms |  |
-| `post-and-ask` | Where is the new crate stored? | correct | 3.64 s | 26 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
+| `post-and-search` | A message with a new word | to be re-measured | 363 ms | 22 ms |  |
+| `post-and-ask` | Where is the new crate stored? | to be re-measured | 3.64 s | 26 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
 | `search-ticket` | Ticket and a number that occurs once | correct | 677 ms | 266 ms |  |
 | `search-error` | gateway timeout | correct | 588 ms | 187 ms |  |
 | `search-product` | Shoreline 4 launch | correct | 616 ms | 195 ms |  |
@@ -104,44 +106,44 @@ A wait lasts from the last key or click until the complete result is on screen. 
 | `filter-range` | barometer, 15 November 2024 to 15 February 2025 | correct | 406 ms | 51 ms |  |
 | `filter-everything` | A person's decisions in one channel and year, oldest first | correct | 216 ms | 121 ms |  |
 | `filter-two-channels` | barometer in #research and #hardware | correct | 437 ms | 63 ms |  |
-| `filter-empty-range` | gateway in 2020 | nothing found, as expected | 371 ms | 49 ms |  |
-| `thread-context` | upland units dying after ten weeks | correct | 405 ms | 80 ms |  |
-| `thread-reply` | signing certificate for push messages | correct | 545 ms | 178 ms |  |
-| `thread-around` | An old message, then back to today | correct | 853 ms | 452 ms |  |
+| `filter-empty-range` | gateway in 2020 | to be re-measured | 371 ms | 49 ms |  |
+| `thread-context` | upland units dying after ten weeks | to be re-measured | 405 ms | 80 ms |  |
+| `thread-reply` | signing certificate for push messages | to be re-measured | 545 ms | 178 ms |  |
+| `thread-around` | An old message, then back to today | to be re-measured | 853 ms | 452 ms |  |
 | `thread-open` | calibration, status Open | correct | 311 ms | 6 ms |  |
-| `document-passage` | sleep mode microamps battery terminals | correct | 331 ms | 27 ms |  |
+| `document-passage` | sleep mode microamps battery terminals | to be re-measured | 331 ms | 27 ms |  |
 | `document-title` | Field safety handbook | correct | 399 ms | 68 ms |  |
 | `document-long` | postmortem ingestion backlog | correct | 384 ms | 45 ms |  |
-| `citation-passage` | At what flow speed must field crews stay out of the water? | correct | 7.22 s | 225 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
-| `citation-message` | Why did we switch the gateway radio? | correct | 3.84 s | 39 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
+| `citation-passage` | At what flow speed must field crews stay out of the water? | to be re-measured | 7.22 s | 225 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
+| `citation-message` | Why did we switch the gateway radio? | to be re-measured | 3.84 s | 39 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
 | `memory-reason` | gateway radio | correct | 343 ms | 21 ms |  |
-| `memory-superseded` | raw reading retention | correct | 325 ms | 27 ms |  |
+| `memory-superseded` | raw reading retention | to be re-measured | 325 ms | 27 ms |  |
 | `memory-problems` | Problems, #firmware, Resolved | correct | 140 ms | 19 ms |  |
 | `memory-questions` | Questions, Open | correct | 50 ms | 13 ms |  |
 | `memory-owner` | Owner: the person with the most records | correct | 52 ms | 9 ms |  |
-| `agent-reason` | Why did we change the river probe sampling interval? | correct | 5.01 s | 41 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
-| `agent-then-and-now` | What is the public API rate limit, and what was it before? | correct | 4.53 s | 40 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
-| `agent-problem` | What stops the camera lenses from fogging up? | correct | 6.27 s | 84 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
-| `agent-cross-channel` | What caused the Greywater valley outage and how was it repaired? | correct | 5.36 s | 19 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
-| `agent-owner` | Who should I ask about the bootloader? | correct | 3.87 s | 35 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
-| `agent-expert` | Who knows about the turbidity head? | correct | 8.12 s | 515 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
-| `agent-history` | Show me the history of the probe housing | correct | 19.40 s | 22 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
+| `agent-reason` | Why did we change the river probe sampling interval? | to be re-measured | 5.01 s | 41 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
+| `agent-then-and-now` | What is the public API rate limit, and what was it before? | to be re-measured | 4.53 s | 40 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
+| `agent-problem` | What stops the camera lenses from fogging up? | to be re-measured | 6.27 s | 84 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
+| `agent-cross-channel` | What caused the Greywater valley outage and how was it repaired? | to be re-measured | 5.36 s | 19 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
+| `agent-owner` | Who should I ask about the bootloader? | to be re-measured | 3.87 s | 35 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
+| `agent-expert` | Who knows about the turbidity head? | to be re-measured | 8.12 s | 515 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
+| `agent-history` | Show me the history of the probe housing | to be re-measured | 19.40 s | 22 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
 | `agent-between-dates` | What happened with the gateway radio between 2024-01-01 and 2024-12-31? | wrong | 20.15 s | 170 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
-| `agent-per-month` | How many messages about Saltmere per month in 2025? | correct | 4.14 s | 4 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
-| `agent-per-channel` | How many messages about gateways per channel? | correct | 7.46 s | 15 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
-| `agent-count-person` | How many messages has Priya Marrowby written in 2025? | correct | 3.62 s | 10 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
-| `agent-two-questions` | Who owns the ingestion pipeline, and what cleared the ingestion backlog? | correct | 5.51 s | 40 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
-| `agent-follow-up` | What is the minimum password length for staff accounts? And why was it changed? | correct | 4.13 s | 26 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
-| `agent-open-questions` | Which questions are still open? | correct | 10.57 s | 5 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
-| `agent-in-channel` | What was decided here recently? (in #hardware) | correct | 5.14 s | 4 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
-| `private-member` | What is the top of the senior engineer salary band? | correct | 5.40 s | 60 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
-| `private-outsider` | What is the top of the senior engineer salary band? | nothing found, as expected | 11.96 s | 508 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
-| `private-search` | senior engineer band 118,400 in messages, threads, memory and documents | nothing found, as expected | 529 ms | 187 ms |  |
-| `private-autocomplete` | comp | nothing found, as expected | 193 ms | 11 ms |  |
-| `private-count` | How many messages were posted in #compensation in 2025? | nothing found, as expected | 17.97 s | 18 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
-| `private-link` | The address of the private channel | nothing found, as expected |  |  |  |
-| `private-post` | Post in #compensation, then search as somebody else | nothing found, as expected | 591 ms | 226 ms |  |
-| `private-index` | Filter by #compensation, then open the index page as somebody else | nothing found, as expected | 346 ms | 227 ms |  |
+| `agent-per-month` | How many messages about Saltmere per month in 2025? | to be re-measured | 4.14 s | 4 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
+| `agent-per-channel` | How many messages about gateways per channel? | to be re-measured | 7.46 s | 15 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
+| `agent-count-person` | How many messages has Priya Marrowby written in 2025? | to be re-measured | 3.62 s | 10 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
+| `agent-two-questions` | Who owns the ingestion pipeline, and what cleared the ingestion backlog? | to be re-measured | 5.51 s | 40 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
+| `agent-follow-up` | What is the minimum password length for staff accounts? And why was it changed? | to be re-measured | 4.13 s | 26 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
+| `agent-open-questions` | Which questions are still open? | to be re-measured | 10.57 s | 5 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
+| `agent-in-channel` | What was decided here recently? (in #hardware) | to be re-measured | 5.14 s | 4 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
+| `private-member` | What is the top of the senior engineer salary band? | to be re-measured | 5.40 s | 60 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
+| `private-outsider` | What is the top of the senior engineer salary band? | to be re-measured | 11.96 s | 508 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
+| `private-search` | senior engineer band 118,400 in messages, threads, memory and documents | to be re-measured | 529 ms | 187 ms |  |
+| `private-autocomplete` | comp | to be re-measured | 193 ms | 11 ms |  |
+| `private-count` | How many messages were posted in #compensation in 2025? | to be re-measured | 17.97 s | 18 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
+| `private-link` | The address of the private channel | to be re-measured |  |  |  |
+| `private-post` | Post in #compensation, then search as somebody else | to be re-measured | 591 ms | 226 ms |  |
+| `private-index` | Filter by #compensation, then open the index page as somebody else | to be re-measured | 346 ms | 227 ms |  |
 | `hard-common-words` | gateway customer photos today | correct | 846 ms | 430 ms |  |
 | `hard-exact-total` | photos | correct | 461 ms | 360 ms |  |
 | `hard-question-words` | Who should I ask about the bootloader? | correct | 358 ms | 18 ms |  |
@@ -153,12 +155,12 @@ A wait lasts from the last key or click until the complete result is on screen. 
 | `hard-japanese` | 水位センサー | correct | 325 ms | 12 ms |  |
 | `hard-emoji` | 🦦 | correct | 357 ms | 14 ms |  |
 | `hard-accents` | Koln visit, posted as Köln | correct | 334 ms | 12 ms |  |
-| `hard-only-punctuation` | ??? !!! | nothing found, as expected | 351 ms | 8 ms |  |
-| `hard-nonsense` | zxqvbn | nothing found, as expected | 575 ms | 219 ms |  |
-| `hard-unknown-fact` | What is the wifi password of the Lisbon office? | nothing found, as expected | 9.12 s | 404 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
-| `hard-false-premise` | Which rocket engine did we certify for the Mars mission? | nothing found, as expected | 11.67 s | 412 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
-| `hard-long-question` | Forty words around one simple question | correct | 11.15 s | 329 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
-| `index-status` | The index page | correct | 173 ms | 0 ms |  |
+| `hard-only-punctuation` | ??? !!! | to be re-measured | 351 ms | 8 ms |  |
+| `hard-nonsense` | zxqvbn | to be re-measured | 575 ms | 219 ms |  |
+| `hard-unknown-fact` | What is the wifi password of the Lisbon office? | to be re-measured | 9.12 s | 404 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
+| `hard-false-premise` | Which rocket engine did we certify for the Mars mission? | to be re-measured | 11.67 s | 412 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
+| `hard-long-question` | Forty words around one simple question | to be re-measured | 11.15 s | 329 ms | nvidia/nemotron-3-ultra-550b-a55b:free |
+| `index-status` | The index page | to be re-measured | 173 ms | 0 ms |  |
 
 ## Demo mode, 20,003 messages
 
@@ -222,10 +224,10 @@ A wait lasts from the last key or click until the complete result is on screen. 
 
 | Scenario | Asked | Result | Longest wait | Reef | Answered by |
 | --- | --- | --- | --- | --- | --- |
-| `browse-channel` | #field-ops | correct |  |  |  |
+| `browse-channel` | #field-ops | to be re-measured |  |  |  |
 | `browse-jump` | manuf | correct | 324 ms | 114 ms |  |
-| `post-and-search` | A message with a new word | correct | 301 ms | 12 ms |  |
-| `post-and-ask` | Where is the new crate stored? | correct | 69 ms | 20 ms | scripted agent, no model |
+| `post-and-search` | A message with a new word | to be re-measured | 301 ms | 12 ms |  |
+| `post-and-ask` | Where is the new crate stored? | to be re-measured | 69 ms | 20 ms | scripted agent, no model |
 | `search-ticket` | Ticket and a number that occurs once | correct | 478 ms | 150 ms |  |
 | `search-error` | gateway timeout | correct | 464 ms | 138 ms |  |
 | `search-product` | Shoreline 4 launch | correct | 446 ms | 118 ms |  |
@@ -240,44 +242,44 @@ A wait lasts from the last key or click until the complete result is on screen. 
 | `filter-range` | barometer, 15 November 2024 to 15 February 2025 | correct | 361 ms | 44 ms |  |
 | `filter-everything` | A person's decisions in one channel and year, oldest first | correct | 159 ms | 99 ms |  |
 | `filter-two-channels` | barometer in #research and #hardware | correct | 366 ms | 52 ms |  |
-| `filter-empty-range` | gateway in 2020 | nothing found, as expected | 385 ms | 48 ms |  |
-| `thread-context` | upland units dying after ten weeks | correct | 385 ms | 77 ms |  |
-| `thread-reply` | signing certificate for push messages | correct | 475 ms | 155 ms |  |
-| `thread-around` | An old message, then back to today | correct | 753 ms | 406 ms |  |
+| `filter-empty-range` | gateway in 2020 | to be re-measured | 385 ms | 48 ms |  |
+| `thread-context` | upland units dying after ten weeks | to be re-measured | 385 ms | 77 ms |  |
+| `thread-reply` | signing certificate for push messages | to be re-measured | 475 ms | 155 ms |  |
+| `thread-around` | An old message, then back to today | to be re-measured | 753 ms | 406 ms |  |
 | `thread-open` | calibration, status Open | correct | 293 ms | 7 ms |  |
-| `document-passage` | sleep mode microamps battery terminals | correct | 316 ms | 24 ms |  |
+| `document-passage` | sleep mode microamps battery terminals | to be re-measured | 316 ms | 24 ms |  |
 | `document-title` | Field safety handbook | correct | 363 ms | 65 ms |  |
 | `document-long` | postmortem ingestion backlog | correct | 325 ms | 25 ms |  |
-| `citation-passage` | At what flow speed must field crews stay out of the water? | correct | 194 ms | 117 ms | scripted agent, no model |
-| `citation-message` | Why did we switch the gateway radio? | correct | 52 ms | 18 ms | scripted agent, no model |
+| `citation-passage` | At what flow speed must field crews stay out of the water? | to be re-measured | 194 ms | 117 ms | scripted agent, no model |
+| `citation-message` | Why did we switch the gateway radio? | to be re-measured | 52 ms | 18 ms | scripted agent, no model |
 | `memory-reason` | gateway radio | correct | 301 ms | 18 ms |  |
-| `memory-superseded` | raw reading retention | correct | 301 ms | 19 ms |  |
+| `memory-superseded` | raw reading retention | to be re-measured | 301 ms | 19 ms |  |
 | `memory-problems` | Problems, #firmware, Resolved | correct | 44 ms | 13 ms |  |
 | `memory-questions` | Questions, Open | correct | 43 ms | 15 ms |  |
 | `memory-owner` | Owner: the person with the most records | correct | 52 ms | 9 ms |  |
-| `agent-reason` | Why did we change the river probe sampling interval? | correct | 82 ms | 27 ms | scripted agent, no model |
-| `agent-then-and-now` | What is the public API rate limit, and what was it before? | correct | 61 ms | 19 ms | scripted agent, no model |
-| `agent-problem` | What stops the camera lenses from fogging up? | correct | 107 ms | 58 ms | scripted agent, no model |
-| `agent-cross-channel` | What caused the Greywater valley outage and how was it repaired? | correct | 111 ms | 59 ms | scripted agent, no model |
-| `agent-owner` | Who should I ask about the bootloader? | correct | 72 ms | 23 ms | scripted agent, no model |
-| `agent-expert` | Who knows about the turbidity head? | correct | 591 ms | 415 ms | scripted agent, no model |
-| `agent-history` | Show me the history of the probe housing | correct | 56 ms | 19 ms | scripted agent, no model |
-| `agent-between-dates` | What happened with the gateway radio between 2024-01-01 and 2024-12-31? | correct | 69 ms | 28 ms | scripted agent, no model |
-| `agent-per-month` | How many messages about Saltmere per month in 2025? | correct | 57 ms | 4 ms | scripted agent, no model |
-| `agent-per-channel` | How many messages about gateways per channel? | correct | 57 ms | 16 ms | scripted agent, no model |
-| `agent-count-person` | How many messages has Priya Marrowby written in 2025? | correct | 59 ms | 10 ms | scripted agent, no model |
-| `agent-two-questions` | Who owns the ingestion pipeline, and what cleared the ingestion backlog? | correct | 239 ms | 125 ms | scripted agent, no model |
-| `agent-follow-up` | What is the minimum password length for staff accounts? And why was it changed? | correct | 207 ms | 117 ms | scripted agent, no model |
-| `agent-open-questions` | Which questions are still open? | correct | 55 ms | 3 ms | scripted agent, no model |
-| `agent-in-channel` | What was decided here recently? (in #hardware) | correct | 59 ms | 2 ms | scripted agent, no model |
-| `private-member` | What is the top of the senior engineer salary band? | correct | 65 ms | 25 ms | scripted agent, no model |
-| `private-outsider` | What is the top of the senior engineer salary band? | nothing found, as expected | 233 ms | 158 ms | scripted agent, no model |
-| `private-search` | senior engineer band 118,400 in messages, threads, memory and documents | nothing found, as expected | 451 ms | 126 ms |  |
-| `private-autocomplete` | comp | nothing found, as expected | 232 ms | 10 ms |  |
-| `private-count` | How many messages were posted in #compensation in 2025? | nothing found, as expected | 28 ms | 0 ms | scripted agent, no model |
-| `private-link` | The address of the private channel | nothing found, as expected |  |  |  |
-| `private-post` | Post in #compensation, then search as somebody else | nothing found, as expected | 475 ms | 185 ms |  |
-| `private-index` | Filter by #compensation, then open the index page as somebody else | nothing found, as expected | 202 ms | 132 ms |  |
+| `agent-reason` | Why did we change the river probe sampling interval? | to be re-measured | 82 ms | 27 ms | scripted agent, no model |
+| `agent-then-and-now` | What is the public API rate limit, and what was it before? | to be re-measured | 61 ms | 19 ms | scripted agent, no model |
+| `agent-problem` | What stops the camera lenses from fogging up? | to be re-measured | 107 ms | 58 ms | scripted agent, no model |
+| `agent-cross-channel` | What caused the Greywater valley outage and how was it repaired? | to be re-measured | 111 ms | 59 ms | scripted agent, no model |
+| `agent-owner` | Who should I ask about the bootloader? | to be re-measured | 72 ms | 23 ms | scripted agent, no model |
+| `agent-expert` | Who knows about the turbidity head? | to be re-measured | 591 ms | 415 ms | scripted agent, no model |
+| `agent-history` | Show me the history of the probe housing | to be re-measured | 56 ms | 19 ms | scripted agent, no model |
+| `agent-between-dates` | What happened with the gateway radio between 2024-01-01 and 2024-12-31? | to be re-measured | 69 ms | 28 ms | scripted agent, no model |
+| `agent-per-month` | How many messages about Saltmere per month in 2025? | to be re-measured | 57 ms | 4 ms | scripted agent, no model |
+| `agent-per-channel` | How many messages about gateways per channel? | to be re-measured | 57 ms | 16 ms | scripted agent, no model |
+| `agent-count-person` | How many messages has Priya Marrowby written in 2025? | to be re-measured | 59 ms | 10 ms | scripted agent, no model |
+| `agent-two-questions` | Who owns the ingestion pipeline, and what cleared the ingestion backlog? | to be re-measured | 239 ms | 125 ms | scripted agent, no model |
+| `agent-follow-up` | What is the minimum password length for staff accounts? And why was it changed? | to be re-measured | 207 ms | 117 ms | scripted agent, no model |
+| `agent-open-questions` | Which questions are still open? | to be re-measured | 55 ms | 3 ms | scripted agent, no model |
+| `agent-in-channel` | What was decided here recently? (in #hardware) | to be re-measured | 59 ms | 2 ms | scripted agent, no model |
+| `private-member` | What is the top of the senior engineer salary band? | to be re-measured | 65 ms | 25 ms | scripted agent, no model |
+| `private-outsider` | What is the top of the senior engineer salary band? | to be re-measured | 233 ms | 158 ms | scripted agent, no model |
+| `private-search` | senior engineer band 118,400 in messages, threads, memory and documents | to be re-measured | 451 ms | 126 ms |  |
+| `private-autocomplete` | comp | to be re-measured | 232 ms | 10 ms |  |
+| `private-count` | How many messages were posted in #compensation in 2025? | to be re-measured | 28 ms | 0 ms | scripted agent, no model |
+| `private-link` | The address of the private channel | to be re-measured |  |  |  |
+| `private-post` | Post in #compensation, then search as somebody else | to be re-measured | 475 ms | 185 ms |  |
+| `private-index` | Filter by #compensation, then open the index page as somebody else | to be re-measured | 202 ms | 132 ms |  |
 | `hard-common-words` | gateway customer photos today | correct | 605 ms | 273 ms |  |
 | `hard-exact-total` | photos | correct | 360 ms | 301 ms |  |
 | `hard-question-words` | Who should I ask about the bootloader? | correct | 306 ms | 15 ms |  |
@@ -289,12 +291,12 @@ A wait lasts from the last key or click until the complete result is on screen. 
 | `hard-japanese` | 水位センサー | correct | 315 ms | 14 ms |  |
 | `hard-emoji` | 🦦 | correct | 318 ms | 15 ms |  |
 | `hard-accents` | Koln visit, posted as Köln | correct | 338 ms | 27 ms |  |
-| `hard-only-punctuation` | ??? !!! | nothing found, as expected | 297 ms | 9 ms |  |
-| `hard-nonsense` | zxqvbn | nothing found, as expected | 538 ms | 213 ms |  |
-| `hard-unknown-fact` | What is the wifi password of the Lisbon office? | nothing found, as expected | 225 ms | 151 ms | scripted agent, no model |
-| `hard-false-premise` | Which rocket engine did we certify for the Mars mission? | nothing found, as expected | 270 ms | 185 ms | scripted agent, no model |
-| `hard-long-question` | Forty words around one simple question | correct | 74 ms | 30 ms | scripted agent, no model |
-| `index-status` | The index page | correct | 104 ms | 0 ms |  |
+| `hard-only-punctuation` | ??? !!! | to be re-measured | 297 ms | 9 ms |  |
+| `hard-nonsense` | zxqvbn | to be re-measured | 538 ms | 213 ms |  |
+| `hard-unknown-fact` | What is the wifi password of the Lisbon office? | to be re-measured | 225 ms | 151 ms | scripted agent, no model |
+| `hard-false-premise` | Which rocket engine did we certify for the Mars mission? | to be re-measured | 270 ms | 185 ms | scripted agent, no model |
+| `hard-long-question` | Forty words around one simple question | to be re-measured | 74 ms | 30 ms | scripted agent, no model |
+| `index-status` | The index page | to be re-measured | 104 ms | 0 ms |  |
 
 ## Demo mode, 200,027 messages
 
@@ -362,10 +364,10 @@ A wait lasts from the last key or click until the complete result is on screen. 
 
 | Scenario | Asked | Result | Longest wait | Reef | Answered by |
 | --- | --- | --- | --- | --- | --- |
-| `browse-channel` | #field-ops | correct |  |  |  |
+| `browse-channel` | #field-ops | to be re-measured |  |  |  |
 | `browse-jump` | manuf | correct | 1.11 s | 824 ms |  |
-| `post-and-search` | A message with a new word | correct | 353 ms | 13 ms |  |
-| `post-and-ask` | Where is the new crate stored? | correct | 117 ms | 26 ms | scripted agent, no model |
+| `post-and-search` | A message with a new word | to be re-measured | 353 ms | 13 ms |  |
+| `post-and-ask` | Where is the new crate stored? | to be re-measured | 117 ms | 26 ms | scripted agent, no model |
 | `search-ticket` | Ticket and a number that occurs once | correct | 1.17 s | 786 ms |  |
 | `search-error` | gateway timeout | correct | 936 ms | 590 ms |  |
 | `search-product` | Shoreline 4 launch | correct | 862 ms | 523 ms |  |
@@ -380,44 +382,44 @@ A wait lasts from the last key or click until the complete result is on screen. 
 | `filter-range` | barometer, 15 November 2024 to 15 February 2025 | correct | 523 ms | 165 ms |  |
 | `filter-everything` | A person's decisions in one channel and year, oldest first | correct | 1.25 s | 1.17 s |  |
 | `filter-two-channels` | barometer in #research and #hardware | correct | 497 ms | 162 ms |  |
-| `filter-empty-range` | gateway in 2020 | nothing found, as expected | 485 ms | 148 ms |  |
-| `thread-context` | upland units dying after ten weeks | correct | 649 ms | 333 ms |  |
-| `thread-reply` | signing certificate for push messages | correct | 1.23 s | 879 ms |  |
-| `thread-around` | An old message, then back to today | correct | 2.91 s | 2.50 s |  |
+| `filter-empty-range` | gateway in 2020 | to be re-measured | 485 ms | 148 ms |  |
+| `thread-context` | upland units dying after ten weeks | to be re-measured | 649 ms | 333 ms |  |
+| `thread-reply` | signing certificate for push messages | to be re-measured | 1.23 s | 879 ms |  |
+| `thread-around` | An old message, then back to today | to be re-measured | 2.91 s | 2.50 s |  |
 | `thread-open` | calibration, status Open | correct | 566 ms | 516 ms |  |
-| `document-passage` | sleep mode microamps battery terminals | correct | 328 ms | 37 ms |  |
+| `document-passage` | sleep mode microamps battery terminals | to be re-measured | 328 ms | 37 ms |  |
 | `document-title` | Field safety handbook | correct | 383 ms | 77 ms |  |
 | `document-long` | postmortem ingestion backlog | correct | 335 ms | 37 ms |  |
-| `citation-passage` | At what flow speed must field crews stay out of the water? | correct | 258 ms | 187 ms | scripted agent, no model |
-| `citation-message` | Why did we switch the gateway radio? | correct | 71 ms | 20 ms | scripted agent, no model |
+| `citation-passage` | At what flow speed must field crews stay out of the water? | to be re-measured | 258 ms | 187 ms | scripted agent, no model |
+| `citation-message` | Why did we switch the gateway radio? | to be re-measured | 71 ms | 20 ms | scripted agent, no model |
 | `memory-reason` | gateway radio | correct | 298 ms | 17 ms |  |
-| `memory-superseded` | raw reading retention | correct | 303 ms | 19 ms |  |
+| `memory-superseded` | raw reading retention | to be re-measured | 303 ms | 19 ms |  |
 | `memory-problems` | Problems, #firmware, Resolved | correct | 57 ms | 24 ms |  |
 | `memory-questions` | Questions, Open | correct | 48 ms | 21 ms |  |
 | `memory-owner` | Owner: the person with the most records | correct | 57 ms | 11 ms |  |
-| `agent-reason` | Why did we change the river probe sampling interval? | correct | 80 ms | 29 ms | scripted agent, no model |
-| `agent-then-and-now` | What is the public API rate limit, and what was it before? | correct | 64 ms | 21 ms | scripted agent, no model |
-| `agent-problem` | What stops the camera lenses from fogging up? | correct | 129 ms | 72 ms | scripted agent, no model |
-| `agent-cross-channel` | What caused the Greywater valley outage and how was it repaired? | correct | 110 ms | 54 ms | scripted agent, no model |
-| `agent-owner` | Who should I ask about the bootloader? | correct | 72 ms | 28 ms | scripted agent, no model |
-| `agent-expert` | Who knows about the turbidity head? | correct | 2.75 s | 2.48 s | scripted agent, no model |
-| `agent-history` | Show me the history of the probe housing | correct | 62 ms | 22 ms | scripted agent, no model |
+| `agent-reason` | Why did we change the river probe sampling interval? | to be re-measured | 80 ms | 29 ms | scripted agent, no model |
+| `agent-then-and-now` | What is the public API rate limit, and what was it before? | to be re-measured | 64 ms | 21 ms | scripted agent, no model |
+| `agent-problem` | What stops the camera lenses from fogging up? | to be re-measured | 129 ms | 72 ms | scripted agent, no model |
+| `agent-cross-channel` | What caused the Greywater valley outage and how was it repaired? | to be re-measured | 110 ms | 54 ms | scripted agent, no model |
+| `agent-owner` | Who should I ask about the bootloader? | to be re-measured | 72 ms | 28 ms | scripted agent, no model |
+| `agent-expert` | Who knows about the turbidity head? | to be re-measured | 2.75 s | 2.48 s | scripted agent, no model |
+| `agent-history` | Show me the history of the probe housing | to be re-measured | 62 ms | 22 ms | scripted agent, no model |
 | `agent-between-dates` | What happened with the gateway radio between 2024-01-01 and 2024-12-31? | wrong | 213 ms | 158 ms | scripted agent, no model |
-| `agent-per-month` | How many messages about Saltmere per month in 2025? | correct | 60 ms | 17 ms | scripted agent, no model |
-| `agent-per-channel` | How many messages about gateways per channel? | correct | 129 ms | 77 ms | scripted agent, no model |
-| `agent-count-person` | How many messages has Priya Marrowby written in 2025? | correct | 104 ms | 51 ms | scripted agent, no model |
-| `agent-two-questions` | Who owns the ingestion pipeline, and what cleared the ingestion backlog? | correct | 212 ms | 124 ms | scripted agent, no model |
-| `agent-follow-up` | What is the minimum password length for staff accounts? And why was it changed? | correct | 229 ms | 159 ms | scripted agent, no model |
-| `agent-open-questions` | Which questions are still open? | correct | 62 ms | 3 ms | scripted agent, no model |
-| `agent-in-channel` | What was decided here recently? (in #hardware) | correct | 51 ms | 2 ms | scripted agent, no model |
-| `private-member` | What is the top of the senior engineer salary band? | correct | 68 ms | 29 ms | scripted agent, no model |
-| `private-outsider` | What is the top of the senior engineer salary band? | nothing found, as expected | 726 ms | 630 ms | scripted agent, no model |
-| `private-search` | senior engineer band 118,400 in messages, threads, memory and documents | nothing found, as expected | 1.05 s | 696 ms |  |
-| `private-autocomplete` | comp | nothing found, as expected | 278 ms | 14 ms |  |
-| `private-count` | How many messages were posted in #compensation in 2025? | nothing found, as expected | 53 ms | 0 ms | scripted agent, no model |
-| `private-link` | The address of the private channel | nothing found, as expected |  |  |  |
-| `private-post` | Post in #compensation, then search as somebody else | nothing found, as expected | 2.16 s | 1.81 s |  |
-| `private-index` | Filter by #compensation, then open the index page as somebody else | nothing found, as expected | 1.47 s | 1.35 s |  |
+| `agent-per-month` | How many messages about Saltmere per month in 2025? | to be re-measured | 60 ms | 17 ms | scripted agent, no model |
+| `agent-per-channel` | How many messages about gateways per channel? | to be re-measured | 129 ms | 77 ms | scripted agent, no model |
+| `agent-count-person` | How many messages has Priya Marrowby written in 2025? | to be re-measured | 104 ms | 51 ms | scripted agent, no model |
+| `agent-two-questions` | Who owns the ingestion pipeline, and what cleared the ingestion backlog? | to be re-measured | 212 ms | 124 ms | scripted agent, no model |
+| `agent-follow-up` | What is the minimum password length for staff accounts? And why was it changed? | to be re-measured | 229 ms | 159 ms | scripted agent, no model |
+| `agent-open-questions` | Which questions are still open? | to be re-measured | 62 ms | 3 ms | scripted agent, no model |
+| `agent-in-channel` | What was decided here recently? (in #hardware) | to be re-measured | 51 ms | 2 ms | scripted agent, no model |
+| `private-member` | What is the top of the senior engineer salary band? | to be re-measured | 68 ms | 29 ms | scripted agent, no model |
+| `private-outsider` | What is the top of the senior engineer salary band? | to be re-measured | 726 ms | 630 ms | scripted agent, no model |
+| `private-search` | senior engineer band 118,400 in messages, threads, memory and documents | to be re-measured | 1.05 s | 696 ms |  |
+| `private-autocomplete` | comp | to be re-measured | 278 ms | 14 ms |  |
+| `private-count` | How many messages were posted in #compensation in 2025? | to be re-measured | 53 ms | 0 ms | scripted agent, no model |
+| `private-link` | The address of the private channel | to be re-measured |  |  |  |
+| `private-post` | Post in #compensation, then search as somebody else | to be re-measured | 2.16 s | 1.81 s |  |
+| `private-index` | Filter by #compensation, then open the index page as somebody else | to be re-measured | 1.47 s | 1.35 s |  |
 | `hard-common-words` | gateway customer photos today | correct | 2.16 s | 1.71 s |  |
 | `hard-exact-total` | photos | correct | 3.79 s | 3.71 s |  |
 | `hard-question-words` | Who should I ask about the bootloader? | correct | 360 ms | 20 ms |  |
@@ -429,27 +431,29 @@ A wait lasts from the last key or click until the complete result is on screen. 
 | `hard-japanese` | 水位センサー | correct | 316 ms | 11 ms |  |
 | `hard-emoji` | 🦦 | correct | 333 ms | 10 ms |  |
 | `hard-accents` | Koln visit, posted as Köln | correct | 315 ms | 10 ms |  |
-| `hard-only-punctuation` | ??? !!! | nothing found, as expected | 331 ms | 7 ms |  |
-| `hard-nonsense` | zxqvbn | nothing found, as expected | 2.00 s | 1.65 s |  |
-| `hard-unknown-fact` | What is the wifi password of the Lisbon office? | nothing found, as expected | 928 ms | 765 ms | scripted agent, no model |
-| `hard-false-premise` | Which rocket engine did we certify for the Mars mission? | nothing found, as expected | 846 ms | 699 ms | scripted agent, no model |
-| `hard-long-question` | Forty words around one simple question | correct | 119 ms | 48 ms | scripted agent, no model |
-| `index-status` | The index page | correct | 162 ms | 0 ms |  |
+| `hard-only-punctuation` | ??? !!! | to be re-measured | 331 ms | 7 ms |  |
+| `hard-nonsense` | zxqvbn | to be re-measured | 2.00 s | 1.65 s |  |
+| `hard-unknown-fact` | What is the wifi password of the Lisbon office? | to be re-measured | 928 ms | 765 ms | scripted agent, no model |
+| `hard-false-premise` | Which rocket engine did we certify for the Mars mission? | to be re-measured | 846 ms | 699 ms | scripted agent, no model |
+| `hard-long-question` | Forty words around one simple question | to be re-measured | 119 ms | 48 ms | scripted agent, no model |
+| `index-status` | The index page | to be re-measured | 162 ms | 0 ms |  |
+
+Scores of live runs that are listed below were counted by the earlier checks and are withdrawn. How many are correct is to be re-measured.
 
 ## How stable live mode is
 
-A chat model does not answer the same way twice, so the live suite ran seven times to the end with 20,000 messages. Each run asks 25 questions. `nvidia/nemotron-3-ultra-550b-a55b:free` wrote every answer and no model request failed. The app was changed between some runs after reading wrong answers to these same questions, so the scores are optimistic.
+A chat model does not answer the same way twice, so the live suite ran seven times to the end with 20,000 messages. Each run asks 25 questions. `nvidia/nemotron-3-ultra-550b-a55b:free` wrote every answer and no model request failed. The app was changed between some runs after reading wrong answers to these same questions, so any score is optimistic.
 
 | Run | Correct | Agent answers, p50 / p95 | Wrong besides the two that need neural embeddings |
 | --- | --- | --- | --- |
-| 1, before the changes | 67 of 73 | 7.2 s / 22.7 s | `agent-history`, `agent-between-dates`, `agent-open-questions`, `agent-per-month` (the check was too strict) |
-| 2 | 71 of 73 | 6.9 s / 14.7 s | |
-| 3, same version as 2 | 69 of 73 | 7.0 s / 24.8 s | `agent-expert`, `agent-between-dates` |
-| 4 | 71 of 73 | 6.6 s / 21.8 s | |
-| 5, same version as 4 | 71 of 73 | 6.5 s / 18.1 s | |
-| 6, final agent | 71 of 73 | 6.6 s / 18.0 s | |
-| 7, same agent, the film and the table above | 70 of 73 | 5.5 s / 19.4 s | `agent-between-dates` |
+| 1, before the changes | to be re-measured | 7.2 s / 22.7 s | `agent-history`, `agent-between-dates`, `agent-open-questions`, `agent-per-month` (the check was too strict) |
+| 2 | to be re-measured | 6.9 s / 14.7 s | |
+| 3, same version as 2 | to be re-measured | 7.0 s / 24.8 s | `agent-expert`, `agent-between-dates` |
+| 4 | to be re-measured | 6.6 s / 21.8 s | |
+| 5, same version as 4 | to be re-measured | 6.5 s / 18.1 s | |
+| 6, final agent | to be re-measured | 6.6 s / 18.0 s | |
+| 7, same agent, the film and the table above | to be re-measured | 5.5 s / 19.4 s | `agent-between-dates` |
 
-In run 7 the answer on screen does say "2.4 GHz mesh", but the check did not find these letters, probably because the model wrote a narrow space. The check now accepts such spaces. The run keeps its score.
+In run 7 the answer on screen does say "2.4 GHz mesh", but the check did not find these letters, probably because the model wrote a narrow space. The check now accepts such spaces.
 
 One more run was stopped from outside after 70 scenarios and is not counted. Live mode was not measured with 200,000 messages.

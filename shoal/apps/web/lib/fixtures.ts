@@ -3,10 +3,10 @@
  * Set localStorage "shoal.fixtures" to "empty" or "error" to see those states on every screen.
  */
 import type {
-  AgentAnswer, AgentRequest, Channel, Citation, Facet, Id, IndexStatus, MemoryRecord, Message, Person, ReefCall,
-  SearchHit, SearchHelp, SearchRequest, SearchResponse, SharedDocument, Thread,
+  AgentAnswer, AgentQuestion, Channel, Citation, Facet, Id, IndexStatus, MemoryRecord, Message, Person, ReefCall,
+  SearchHit, SearchHelp, SearchRequest, SearchResponse, Session, SharedDocument, SignInOptions, Thread,
 } from "./contract";
-import type { MemoryQuery, MemoryResponse, MessagePage, MessageQuery, Session } from "./api";
+import type { MemoryQuery, MemoryResponse, MessagePage, MessageQuery } from "./api";
 
 const people: Person[] = [
   { id: "p1", name: "Ines Okafor", handle: "ines", title: "Head of Engineering", team: "Engineering" },
@@ -116,6 +116,9 @@ async function respond(): Promise<State> {
   return state === "empty" ? "empty" : "normal";
 }
 
+const VIEWER_KEY = "shoal.fixtures.viewer";
+const signedIn = (): Person => people.find((person) => person.id === window.localStorage.getItem(VIEWER_KEY)) ?? people[0]!;
+
 function readable(viewerId: Id): Channel[] {
   return channelRows
     .filter((channel) => !channel.members || channel.members.includes(viewerId))
@@ -162,10 +165,20 @@ const citations: Citation[] = [
 ];
 
 export const fixtureApi = {
-  async session(viewerId: Id | null): Promise<Session> {
+  async signInOptions(): Promise<SignInOptions> {
+    await respond();
+    return { people: people.map(({ id, name }) => ({ id, name })), samplePassphrase: "any" };
+  },
+
+  async signIn(personId: Id): Promise<{ viewer: Person }> {
+    window.localStorage.setItem(VIEWER_KEY, personId);
+    return { viewer: signedIn() };
+  },
+
+  async session(): Promise<Session> {
     const state = await respond();
-    const viewer = people.find((person) => person.id === viewerId) ?? people[0]!;
-    return { viewer, people, channels: state === "empty" ? [] : readable(viewer.id) };
+    const viewer = signedIn();
+    return { viewer, people, channels: state === "empty" ? [] : readable(viewer.id), isAdministrator: true, mode: "demo", agentReadsPrivate: true, comparesPrivateMeaning: true };
   },
 
   async messages(channelId: Id, { before, around, limit }: MessageQuery): Promise<MessagePage> {
@@ -184,9 +197,9 @@ export const fixtureApi = {
     return structuredClone(thread);
   },
 
-  async post(channelId: Id, body: { authorId: Id; text: string; threadId?: Id }) {
+  async post(channelId: Id, body: { text: string; threadId?: Id }) {
     await respond();
-    const item = message({ id: `new-${Date.now()}`, channelId, authorId: body.authorId, ts: new Date().toISOString(), text: body.text, threadId: body.threadId ?? null, isRoot: !body.threadId });
+    const item = message({ id: `new-${Date.now()}`, channelId, authorId: signedIn().id, ts: new Date().toISOString(), text: body.text, threadId: body.threadId ?? null, isRoot: !body.threadId });
     const root = messages.find((candidate) => candidate.id === body.threadId);
     if (root && !root.threadId) {
       root.threadId = root.id;
@@ -209,9 +222,9 @@ export const fixtureApi = {
     await respond();
     return { hits: [], searches: [], withoutFilters: false, modelAvailable: false, model: null, modelMs: 0, reef: [], tookMs: 0 };
   },
-  async search(request: SearchRequest & { viewerId: Id }): Promise<SearchResponse> {
+  async search(request: SearchRequest): Promise<SearchResponse> {
     const state = await respond();
-    const allowed = new Set(readable(request.viewerId).map((channel) => channel.id));
+    const allowed = new Set(readable(signedIn().id).map((channel) => channel.id));
     const terms = request.query.toLowerCase().split(/\W+/).filter((term) => term.length > 2);
     const matched = state === "empty" ? [] : corpus.filter((hit) => hit.scope === request.scope && allowed.has(hit.channelId)
       && (!terms.length || terms.some((term) => `${hit.title} ${hit.snippet}`.toLowerCase().includes(term))));
@@ -230,7 +243,7 @@ export const fixtureApi = {
     }));
     return {
       hits: page, total: hits.length, reef, tookMs: 21.4,
-      correctedQuery: null, fit: null,
+      correctedQuery: null, fit: null, degraded: null,
       facets: [
         facet("channel", matched.map((hit) => hit.channelId), channelName),
         facet("author", matched.flatMap((hit) => hit.authorId ?? []), personName),
@@ -242,20 +255,20 @@ export const fixtureApi = {
 
   async memory(query: MemoryQuery): Promise<MemoryResponse> {
     const state = await respond();
-    const allowed = new Set(readable(query.viewerId).map((channel) => channel.id));
+    const allowed = new Set(readable(signedIn().id).map((channel) => channel.id));
     const visible = state === "empty" ? [] : memory.filter((record) => allowed.has(record.channelId));
     const records = visible.filter((record) => (!query.kind || record.kind === query.kind) && (!query.status || record.status === query.status)
       && (!query.channelId || record.channelId === query.channelId) && (!query.ownerId || record.ownerId === query.ownerId)
       && (!query.from || record.ts.slice(0, 10) >= query.from) && (!query.to || record.ts.slice(0, 10) <= query.to) && (!query.q || record.statement.toLowerCase().includes(query.q.toLowerCase())))
       .sort((a, b) => b.ts.localeCompare(a.ts));
     return {
-      records, total: records.length,
+      records, total: records.length, degraded: null,
       facets: [facet("kind", visible.map((record) => record.kind), (value) => value), facet("channel", visible.map((record) => record.channelId), channelName)],
       reef: [reefCall({ namespace: "shoal-decisions", description: `order by ts, filters channel_id In [${allowed.size}]`, rows: records.length })],
     };
   },
 
-  async answer(request: AgentRequest): Promise<AgentAnswer> {
+  async answer(request: AgentQuestion): Promise<AgentAnswer> {
     const state = await respond();
     const decisions = reefCall({ namespace: "shoal-decisions", operation: "multi_query", description: "hybrid: BM25(statement) + ANN(embed_text), filters channel_id In [6]", rows: 2, exhaustiveSearchCount: 7 });
     const documentCall = reefCall({ namespace: "shoal-documents", operation: "multi_query", description: "hybrid: BM25(text) + ANN(embed_text), filters channel_id In [6]", rows: 1, exhaustiveSearchCount: 12 });

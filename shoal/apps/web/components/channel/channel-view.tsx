@@ -28,7 +28,7 @@ export function ChannelView({ channelId }: { channelId: Id }) {
     return (
       <>
         <PageHeader title="Channel" />
-        <EmptyState icon={UsersIcon} title="You cannot read this channel" description={`${session.viewer.name} is not a member. Switch to someone who is, or pick another channel.`} />
+        <EmptyState icon={UsersIcon} title="You cannot read this channel" description={`${session.viewer.name} is not a member. Pick another channel, or ask a member to add you.`} />
       </>
     );
   }
@@ -52,7 +52,7 @@ function OpenChannel({ channelId }: { channelId: Id }) {
 
   // A message without replies is not a thread yet. Replying to it starts one.
   const unanswered = loaded?.messages.find((message) => message.id === threadId && message.replyCount === 0);
-  const thread = useResource(viewerId && threadId && !unanswered ? `${viewerId}:${threadId}` : null, (signal) => getThread(threadId!, viewerId!, signal));
+  const thread = useResource(viewerId && threadId && !unanswered ? `${viewerId}:${threadId}` : null, (signal) => getThread(threadId!, signal));
   const openedThread = unanswered ? { id: unanswered.id, channelId, root: unanswered, replies: [], summary: "", status: "open" as const } : thread.data;
 
   const show = useCallback((pane: ChannelPane) => router.replace(channelHref(channelId, pane), { scroll: false }), [router, channelId]);

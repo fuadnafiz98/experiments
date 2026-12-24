@@ -1,17 +1,18 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { getSession, type Session } from "../lib/api";
-import type { Channel, Id, Person } from "../lib/contract";
+import { createContext, useContext, useEffect, useMemo } from "react";
+import { getSession } from "../lib/api";
+import type { Channel, Id, Person, Session } from "../lib/contract";
 import { useResource } from "./use-resource";
 
-const VIEWER_KEY = "shoal.viewer";
+/** Written at every sign-in and sign-out, because browsers tell all other tabs about it. */
+const CHANGED_KEY = "shoal.session-changed";
+export const announceSessionChange = () => window.localStorage.setItem(CHANGED_KEY, String(Date.now()));
 
 interface Workspace {
   session: Session | undefined;
   error: string | undefined;
   reload: () => void;
-  setViewer: (id: Id) => void;
   person: (id: Id | null) => Person | undefined;
   channel: (id: Id) => Channel | undefined;
 }
@@ -19,27 +20,26 @@ interface Workspace {
 const WorkspaceContext = createContext<Workspace | null>(null);
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
-  // undefined until the browser has read the saved choice, then null when there is none.
-  const [viewerId, setViewerId] = useState<Id | null>();
-  useEffect(() => setViewerId(window.localStorage.getItem(VIEWER_KEY)), []);
+  const { data: session, error, reload } = useResource("session", getSession);
 
-  const { data, previous, error, reload } = useResource(viewerId === undefined ? null : `viewer:${viewerId}`, (signal) => getSession(viewerId ?? null, signal));
-  const session = data ?? (error ? undefined : previous);
-
-  const setViewer = useCallback((id: Id) => {
-    window.localStorage.setItem(VIEWER_KEY, id);
-    setViewerId(id);
+  // All tabs share one cookie. A page of the last person must not stay open, in another tab or in the history.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => { if (event.key === CHANGED_KEY) window.location.reload(); };
+    const onShow = (event: PageTransitionEvent) => { if (event.persisted) window.location.reload(); };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("pageshow", onShow);
+    return () => { window.removeEventListener("storage", onStorage); window.removeEventListener("pageshow", onShow); };
   }, []);
 
   const value = useMemo<Workspace>(() => {
     const people = new Map(session?.people.map((person) => [person.id, person]));
     const channels = new Map(session?.channels.map((channel) => [channel.id, channel]));
     return {
-      session, error, reload, setViewer,
+      session, error, reload,
       person: (id) => id === null ? undefined : people.get(id),
       channel: (id) => channels.get(id),
     };
-  }, [session, error, reload, setViewer]);
+  }, [session, error, reload]);
 
   return <WorkspaceContext value={value}>{children}</WorkspaceContext>;
 }

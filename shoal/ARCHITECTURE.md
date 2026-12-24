@@ -10,7 +10,9 @@ turbopuffer plays for chat products: search and long-term memory over years of c
 |---|---|---|
 | App database | `data/shoal.db` (SQLite, `node:sqlite`), `apps/web/lib/db.ts`, `store.ts` | Source of truth: people, channels, memberships, messages, threads, documents, decisions |
 | Reef | separate process, `REEF_URL` (default `http://127.0.0.1:8787`) | Derived search and memory index; rebuildable from the app database |
-| Reef client | `apps/web/lib/reef.ts`, `scoped.ts` | The official `@turbopuffer/turbopuffer` SDK pointed at Reef, plus timing capture. `scoped.ts` is the only path to a query and adds the permission filter |
+| Reef client | `apps/web/lib/reef.ts`, `scoped.ts` | The official `@turbopuffer/turbopuffer` SDK pointed at Reef, plus timing capture. `scoped.ts` is the only path to a query and holds both permission checks |
+| Sign-in | `apps/web/lib/session.ts`, `route.ts`, `apps/web/proxy.ts`, `apps/web/app/api/session` | Passphrases, signed sessions, and the person of each request |
+| Providers | `apps/web/lib/providers.ts` | Which channels a chat or embedding model may see |
 | Indexer | `apps/web/lib/indexer.ts`, `scripts/index.ts` | Writes app rows into Reef namespaces; incremental on new messages |
 | Search | `apps/web/lib/search.ts`, `apps/web/app/api/search` | Hybrid search with filters, facets and permission checks |
 | Agent | `apps/web/lib/agent/`, `apps/web/app/api/agent` | Tool-calling agent over Reef-backed tools; OpenRouter when a key is set, a scripted planner otherwise |
@@ -36,8 +38,41 @@ which repeats failed requests and remembers vectors. Shoal never computes vector
 `month` ("2025-03") exists because the API truncates dates to days at most, and facets count by year.
 Memory text starts with the record's topic and document chunks start with the title, so both can be found by name.
 
-Permissions: every search carries `channel_id In <channels the viewer may read>`, or `Eq` for one of them. Reef never sees a query
-without it. Rows are loaded from the app database by id afterwards and checked against the same list again.
+## Permissions
+
+The person of a request comes from the session cookie only. `requireViewer(request)` in `route.ts` is the first line of every route, and
+no schema in `requests.ts` has a field for a person.
+
+- The cookie holds the person's id, a session id and the time it expires, with an HMAC-SHA256 over them and the person's stored hash.
+  A new passphrase therefore ends all sessions. Sign-out stores the session id until it would have expired.
+- The key is `SHOAL_SESSION_SECRET`, or a random one in `session-secret` next to the app database, which only its owner can read.
+- Passphrases are stored as salted scrypt hashes. Attempts are counted per person before a hash is computed.
+- Requests that change something and come from another site are refused by `Sec-Fetch-Site`, in addition to `SameSite=Lax`.
+  Without that header the host in `Origin` has to be the one in `Host` or `X-Forwarded-Host`. Scripts send neither and are accepted.
+- `proxy.ts` redirects pages to `/sign-in`. It is a convenience. The API does not rely on it.
+
+Every query passes `scopedQuery` in `scoped.ts`, which checks twice:
+
+1. The query gets `channel_id In <channels the viewer may read>`, or `Eq` for one of them. Reef never sees a query without it.
+2. Of each row that comes back only the id and the score are used. Channel, author, time, kind and status are read from the app
+   database, and rows of other channels are dropped. Facets, totals, dates and hits are derived from what is left.
+
+A count without rows can only be checked if it says where it is from, so every aggregation groups by `channel_id` too. Groups of other
+channels are dropped, and so are values the app does not know. Spelling is corrected with words from the app's own texts of checked
+rows. `second-check.test.ts` runs every scope, mode, tool and list against a Reef that ignores the filter and adds rows and counts of a
+hidden channel. Checking 10,000 rows takes about 30 ms.
+
+`providers.ts` decides what a model may see. Unless `SHOAL_PRIVATE_TEXT_TO_PROVIDERS=1`:
+
+- a live agent run gets a viewer without private channels and direct messages, so no tool can return them
+- the rewriter of searches gets the names and topics of public channels only, and the reader of new messages skips the others
+- the indexer writes private rows with a fixed placeholder in the embedding column, because Reef only embeds rows that come without a
+  vector. Vector queries leave these channels out, BM25 finds them as before
+
+Shoal's own `REEF_EMBED_MODEL` decides this, not the settings of Reef. The two can differ without harm: each write names its model, and
+Reef uses that one, or refuses the write if the index was built with another.
+
+Scripts act as a person through `scripts/sign-in.mjs`, which signs in like the page does and returns the cookie for `fetch` and Playwright.
 
 ## How a search runs
 
@@ -47,7 +82,7 @@ without it. Rows are loaded from the app database by id afterwards and checked a
    namespace. Rows and scores are the same. When the browser leaves, the remaining requests are not sent.
 2. Scores of one method are comparable across years, so the years merge by score. The two methods then merge with
    reciprocal rank fusion.
-3. Facets and the total are counted in the app from the matches, which carry the few attributes this needs. Reef cannot count the
+3. Facets and the total are counted in the app from the matches, with attributes from the app database. Reef cannot count the
    matches of a text query in the same request. Without a text, facets are Reef aggregations over the filters. A field with a
    chosen value is counted once more without that choice, so that another value can be added.
 4. Sorting by date orders the same matches by time. Of several words, only matches with at least half of the best score
@@ -61,7 +96,8 @@ neural model both run over the whole namespace.
 
 Next to a neural model, a text match counts as much as it covers the query: its part of the fusion is multiplied by (words found / words
 asked) to the power of three. Someone who describes a thing in other words shares only the filler with a hundred messages, and with equal
-weights those came first. Someone who types exact words still gets the messages that contain all of them. Measured on 20,000 messages:
+weights those came first. Someone who types exact words still gets the messages that contain all of them. Measured on 20,000 messages.
+A hit is the thing itself or, for messages and threads, anything else of its conversation:
 
 | Hybrid search, hit@1 / 5 / 10 | Equal weights | Weighted by coverage |
 |---|---|---|
@@ -71,7 +107,8 @@ weights those came first. Someone who types exact words still gets the messages 
 | 103 questions, memory | 68 / 103 / 103 | 67 / 101 / 103 |
 
 The first 300 text matches are compared, with texts from the app database. If the embedding provider fails in one year, the other years are
-searched by words without asking it again.
+searched by words without asking it again. The response then has `degraded` with a reason, and the page says that only words were matched.
+A semantic search from the page falls back to words in the same way. The agent and the help get the error instead, because they need distances.
 
 ## Help for unsure people
 
@@ -82,7 +119,7 @@ Only with a neural model, because word counts cannot tell close from far.
 - The page asks `POST /api/search/help` when words do not fit or filters are set. `search-help.ts` searches records and documents by meaning
   without the filters, tries a corrected spelling and keeps it if it leads closer, and merges by how far each hit is inside its limit.
 - With chat models the page asks a second time with `rewrite: true` after 0.9 s without typing. `rewrite.ts` lets the model write up to four
-  searches. It sees the text and the names and topics of the channels that this person can read, nothing else. Answers are remembered.
+  searches. It sees the text and the names and topics of the public channels that this person can read, nothing else. Answers are remembered.
 - The agent tool `search_by_meaning` returns the closest topics with all their records, replaced ones included, the thread behind a problem,
   documents and messages, each marked close or loose. In live mode it runs before the first model call and its result comes with the question,
   which saves a round trip.
@@ -108,8 +145,8 @@ shapes; UI code imports them. Every Reef-backed response includes `reef: ReefCal
 namespaces were queried, how, and how long each call took.
 
 Beyond the contract, `GET /api/channels/:id/messages?around=<message id>` returns the page around a message with `hasNewer`,
-and channel messages, threads and documents take `viewer=` and answer 404 for anything that person cannot read. The viewer
-is a request parameter, because Shoal has no sign-in. A thread's id is the id of its first message.
+and channel messages, threads and documents answer 404 for anything that the signed-in person cannot read. `GET /api/index/status`
+is for administrators and answers 403 to others. A thread's id is the id of its first message.
 
 ## Run it
 

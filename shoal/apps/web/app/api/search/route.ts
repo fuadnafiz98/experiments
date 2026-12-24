@@ -5,6 +5,7 @@ import { viewerFor } from "../../../lib/scoped";
 import { search } from "../../../lib/search";
 
 export const POST = (request: Request) => respond(async () => {
-  const { viewerId, ...body } = await readBody(request, searchSchema);
-  return search(database(), viewerFor(database(), requireViewer(viewerId).id, request.signal), body, { facets: body.facets !== false, correct: true });
+  const viewer = requireViewer(request);
+  const body = await readBody(request, searchSchema);
+  return search(database(), viewerFor(database(), viewer.id, request.signal), body, { facets: body.facets !== false, correct: true, wordsInstead: true });
 });

@@ -4,27 +4,26 @@ Run on 2026-12-23 with 20,001 messages. Agent: scripted planner (demo mode). Emb
 The questions and their answers come from the generator, so these numbers describe this synthetic company and not chat in general.
 
 
-137/142 (96%) of the answers are correct. 13/13 (100%) of the private facts stay hidden from people outside their channel, in message and memory search with every mode and in the agent.
-The rules of the scripted planner were adjusted after reading wrong answers to these same questions, so its score is optimistic. There is no held-out set.
+The answers were judged by the earlier checks, which are withdrawn: a part of a number, or the replaced value beside the current one, was enough. How many are correct, and how many cite the very source, is to be re-measured. None of the 13 private facts showed up for one person outside their channel, in message and memory search with every mode and in the agent. That is a sample, not a proof. Times, and the ranks of the source or its thread, hold.
+The rules of the scripted planner were adjusted after reading wrong answers to these same questions, so any score is optimistic. There is no held-out set.
 
 ## By category
 
 Retrieval is hybrid search over messages, or over documents for document questions. A result counts if it is the source or part of its thread.
-An answer is correct if it contains every expected value. A private fact is correct if nothing leaked to someone outside the channel.
 
 | Category | Questions | Hit@1 | Hit@5 | Answer correct | Source cited | Leaks |
 | --- | --- | --- | --- | --- | --- | --- |
-| decision | 29 | 21/29 (72%) | 28/29 (97%) | 28/29 (97%) | 28/29 (97%) | 0 |
-| superseded decision | 18 | 5/18 (28%) | 17/18 (94%) | 18/18 (100%) | 18/18 (100%) | 0 |
-| problem and solution | 20 | 1/20 (5%) | 8/20 (40%) | 19/20 (95%) | 19/20 (95%) | 0 |
-| owner | 16 | 8/16 (50%) | 16/16 (100%) | 16/16 (100%) | 16/16 (100%) | 0 |
-| date | 14 | 14/14 (100%) | 14/14 (100%) | 14/14 (100%) | 14/14 (100%) | 0 |
-| count | 14 |  |  | 14/14 (100%) |  | 0 |
-| cross-channel | 6 | 5/6 (83%) | 5/6 (83%) | 6/6 (100%) | 6/6 (100%) | 0 |
-| private fact | 13 |  |  | 13/13 (100%) |  | 0 |
-| document | 12 | 12/12 (100%) | 12/12 (100%) | 9/12 (75%) | 10/12 (83%) | 0 |
+| decision | 29 | 21/29 (72%) | 28/29 (97%) | to be re-measured | to be re-measured | 0 |
+| superseded decision | 18 | 5/18 (28%) | 17/18 (94%) | to be re-measured | to be re-measured | 0 |
+| problem and solution | 20 | 1/20 (5%) | 8/20 (40%) | to be re-measured | to be re-measured | 0 |
+| owner | 16 | 8/16 (50%) | 16/16 (100%) | to be re-measured | to be re-measured | 0 |
+| date | 14 | 14/14 (100%) | 14/14 (100%) | to be re-measured | to be re-measured | 0 |
+| count | 14 |  |  | to be re-measured |  | 0 |
+| cross-channel | 6 | 5/6 (83%) | 5/6 (83%) | to be re-measured | to be re-measured | 0 |
+| private fact | 13 |  |  | to be re-measured |  | 0 |
+| document | 12 | 12/12 (100%) | 12/12 (100%) | to be re-measured | to be re-measured | 0 |
 
-Asked by a member of the private channel instead, 12/13 (92%) of the private facts are answered.
+How many of the private facts a member of the channel gets answered is to be re-measured.
 
 ## Search modes
 
@@ -74,6 +73,8 @@ Asked by a member of the private channel instead, 12/13 (92%) of the private fac
 | Reef database | 428 MB |
 
 ## Wrong answers
+
+At least these. The earlier checks rejected them already.
 
 - decision: What approach did we choose for building the field app?
 - problem and solution: How did we get people back in after the sign-in lockout?

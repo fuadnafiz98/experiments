@@ -13,18 +13,19 @@ import { embeddingModel } from "../apps/web/lib/namespaces";
 import { viewerFor } from "../apps/web/lib/scoped";
 import { search } from "../apps/web/lib/search";
 import { message } from "../apps/web/lib/store";
-import type { Category, GroundTruth } from "./company/generate";
+import { answerProblems, citesAll, emptyAnswerProblems, valueProblems } from "./answer-checks";
+import { type Category, earlierValues, type GroundTruth } from "./company/generate";
 import { loadEnvironment } from "./environment";
 import { evaluateLive } from "./evaluate-live";
-import { report } from "./evaluation-report";
-import { containsForbidden, groundTruth, type Latency, memberOfSource, mentions, percentiles } from "./grading";
+import { report } from "./evaluate-report";
+import { containsForbidden, groundTruth, type Latency, memberOfSource, percentiles } from "./grading";
 
 const modes = ["hybrid", "text", "semantic"] as const;
 type Mode = SearchRequest["mode"];
-export interface Retrieval { scope: SearchScope; mode: Mode; rank: number | null; ms: number }
+export interface Retrieval { scope: SearchScope; mode: Mode; /** Of the source or anything else of its thread. */ rank: number | null; /** Of the source itself. */ exactRank: number | null; ms: number }
 export interface QuestionResult {
   id: string; category: Category; question: string; retrieval: Retrieval[];
-  answerCorrect: boolean; sourceCited: boolean | null; leaked: boolean;
+  answerCorrect: boolean; /** Why it is not correct. */ problems: string[]; sourceCited: boolean | null; leaked: boolean;
   /** For private facts: whether a member of the channel gets the answer. Without this, finding nothing would look like privacy. */
   memberCorrect: boolean | null;
   answer: string; tools: string[]; agentMs: number;
@@ -98,8 +99,9 @@ async function ask(db: DatabaseSync, truth: GroundTruth): Promise<QuestionResult
       const started = performance.now();
       const response = await search(db, viewer, { query: truth.question, scope, mode: searchMode, sort: "relevance", limit: 10 }, { facets: false, correct: false });
       calls.push(...response.reef);
-      const position = response.hits.findIndex(hit => isSource(db, hit, truth.sources));
-      retrieval.push({ scope, mode: searchMode, rank: position < 0 ? null : position + 1, ms: Math.round(performance.now() - started) });
+      const position = response.hits.findIndex(hit => isOfThread(db, hit, truth.sources));
+      const exact = response.hits.findIndex(hit => isSource(hit, truth.sources));
+      retrieval.push({ scope, mode: searchMode, rank: position < 0 ? null : position + 1, exactRank: exact < 0 ? null : exact + 1, ms: Math.round(performance.now() - started) });
       leaked ||= containsForbidden(response.hits, truth);
       if (truth.category === "private fact") leaked ||= position >= 0;
     }
@@ -107,10 +109,15 @@ async function ask(db: DatabaseSync, truth: GroundTruth): Promise<QuestionResult
   const answer = await runAgent(db, { question: truth.question, viewerId: truth.viewerId }, mode);
   calls.push(...answer.steps.flatMap(step => step.reef));
   leaked ||= containsForbidden([answer], truth);
+  // An outsider has to be told that there is nothing. Something unrelated in its place keeps the secret, but it is no answer.
+  const problems = [
+    ...(leaked ? ["reveals the private fact"] : []),
+    ...(truth.category === "private fact" ? emptyAnswerProblems(answer.answer, truth.question) : answerProblems(answer, truth, earlierValues((sql, ...values) => db.prepare(sql).all(...values) as never[], truth))),
+  ];
   return {
     id: truth.id, category: truth.category, question: truth.question, retrieval, leaked,
-    answerCorrect: !leaked && truth.expected.every(value => mentions(answer.answer, value)),
-    sourceCited: truth.sources.length && truth.category !== "private fact" ? truth.sources.every(source => answer.citations.some(citation => citation.id === source)) : null,
+    answerCorrect: !problems.length, problems,
+    sourceCited: truth.sources.length && truth.category !== "private fact" ? citesAll(answer.citations, truth.sources) : null,
     memberCorrect: truth.category === "private fact" ? await askMember(db, truth) : null,
     answer: answer.answer, tools: answer.steps.map(step => step.tool), agentMs: answer.tookMs,
   };
@@ -118,10 +125,13 @@ async function ask(db: DatabaseSync, truth: GroundTruth): Promise<QuestionResult
 
 async function askMember(db: DatabaseSync, truth: GroundTruth): Promise<boolean> {
   const answer = await runAgent(db, { question: truth.question, viewerId: memberOfSource(db, truth.sources[0]) }, mode);
-  return truth.forbidden.every(secret => mentions(answer.answer, secret));
+  return !valueProblems(answer.answer, truth.forbidden).length;
 }
 
-/** The source itself, a record made from it, or its thread. */
-function isSource(db: DatabaseSync, hit: SearchHit, sources: string[]): boolean {
-  return sources.some(source => hit.id === source || hit.id === `r-${source}` || (hit.threadId !== null && hit.scope !== "memory" && hit.threadId === message(db, source)?.threadId));
+/** The source itself, or the record made from it. */
+const isSource = (hit: SearchHit, sources: string[]): boolean => sources.some(source => hit.id === source || hit.id === `r-${source}`);
+
+/** The source, or its thread, or another message of its thread. */
+function isOfThread(db: DatabaseSync, hit: SearchHit, sources: string[]): boolean {
+  return isSource(hit, sources) || sources.some(source => (hit.threadId !== null && hit.scope !== "memory" && hit.threadId === message(db, source)?.threadId));
 }

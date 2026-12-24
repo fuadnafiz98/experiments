@@ -13,7 +13,7 @@ import { useWorkspace } from "../workspace-provider";
 export function DocumentPane({ documentId, quote }: { documentId: Id; quote: string | null }) {
   const { session, person } = useWorkspace();
   const viewerId = session?.viewer.id;
-  const { data, error, reload } = useResource(viewerId ? `${viewerId}:${documentId}` : null, (signal) => getDocument(documentId, viewerId!, signal));
+  const { data, error, reload } = useResource(viewerId ? `${viewerId}:${documentId}` : null, (signal) => getDocument(documentId, signal));
   const passage = useRef<HTMLDivElement>(null);
   useEffect(() => { passage.current?.scrollIntoView({ block: "center" }); }, [data, quote]);
   if (error) return <ErrorState title="This document did not load" message={error} onRetry={reload} />;

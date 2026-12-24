@@ -32,7 +32,7 @@ export function Composer({ channelId, threadId, label, onPosted }: { channelId: 
     setSending(true);
     setOutcome(null);
     try {
-      const { message, reef } = await postMessage(channelId, { authorId: viewer.id, text: text.trim(), threadId });
+      const { message, reef } = await postMessage(channelId, { text: text.trim(), threadId });
       setText("");
       setOutcome({ kind: "indexed", text: describeIndexing(reef) });
       onPosted(message);

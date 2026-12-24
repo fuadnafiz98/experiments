@@ -5,6 +5,7 @@ import type { AgentAnswer, AgentRequest, Citation, ModelCall, ToolStep } from ".
 import { type ChatModel, fallbackModel, ModelsUnavailableError } from "../fallback-model";
 import { chatModels, modelConfig } from "../model";
 import { describeError } from "../route";
+import { readingForChatModel } from "../providers";
 import { viewerFor } from "../scoped";
 import { person, sharedDocument } from "../store";
 import { demoAnswer } from "./demo";
@@ -29,7 +30,9 @@ export async function runAgent(db: DatabaseSync, request: AgentRequest, mode: Ag
   const started = performance.now();
   const modelCalls: ModelCall[] = [];
   let firstTextMs: number | null = null;
-  const context: AgentContext = { db, viewer: viewerFor(db, request.viewerId, signal), evidence: new Evidence(), steps: [], onStep };
+  const viewer = viewerFor(db, request.viewerId, signal);
+  // Everything a tool returns goes to the model. The scripted agent that may take over sees the same, because its answers become history.
+  const context: AgentContext = { db, viewer: mode.mode === "live" ? readingForChatModel(viewer) : viewer, evidence: new Evidence(), steps: [], onStep };
   const write = (text: string) => {
     if (!text) return;
     firstTextMs ??= Math.round(performance.now() - started);

@@ -1,25 +1,62 @@
-/** Turns the stored runs of the realistic suite into RESULTS-realistic.md. */
+/** Turns the stored runs of the realistic suite into RESULTS-realistic.md. The text about the method is in realistic-method.md. */
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import type { Level } from "../scripts/answer-checks";
 import type { Timing } from "./driver";
-import type { FoundBy } from "./realistic";
+import { type FoundBy, looksAt, type Reached } from "./realistic";
 import type { PlainSearch } from "./realistic-suite";
-import { cell, type Outcome, percentile, ms, type Run, table } from "./report";
+import { cell, ms, type Outcome, percentile, remeasure, type Run, table } from "./report";
+import { checksVersion } from "./scenarios";
 
-export interface JourneyOutcome extends Outcome { foundBy?: FoundBy | null; attempt?: number; plain?: PlainSearch | null }
+export interface JourneyOutcome extends Outcome { foundBy?: FoundBy | null; attempt?: number; reached?: Reached | null; startsAt?: string; plain?: PlainSearch | null }
 export interface JourneyRun extends Omit<Run, "outcomes"> { label: string; corrected?: string; /** What a run with a chat model cost, by the provider's own count. */ usd?: number; ownWords: { texts: number; words: number; withoutSharedWord: number }; outcomes: JourneyOutcome[] }
 
 const both = (values: number[]) => values.length ? `${ms(percentile(values, 0.5))} / ${ms(percentile(values, 0.95))}` : "";
-const right = (items: JourneyOutcome[]) => `${items.filter(item => item.correct).length} of ${items.length}`;
 const embeddingMs = ({ reef }: Timing) => reef.reduce((sum, call) => sum + (call.embeddingMs ?? 0), 0);
 const modelMs = ({ agent, help }: Timing) => agent?.modelMs ?? help?.modelMs ?? 0;
-const looksAt = 5;
 
-/** `beside` are further runs of the same journeys to compare with. */
-function byCategory(first: JourneyRun, final: JourneyRun, beside: [string, JourneyRun][] = []): string {
-  const ids = new Set(final.outcomes.map(item => item.id));
-  const before = first.outcomes.filter(item => ids.has(item.id));
-  const row = (name: string, belongs: (item: JourneyOutcome) => boolean) => [name, right(before.filter(belongs)), right(final.outcomes.filter(belongs)), ...beside.map(([, run]) => right(run.outcomes.filter(belongs)))];
-  return table(["Category", "First run", "Final", ...beside.map(([name]) => name)], [...[...new Set(final.outcomes.map(item => item.chapter))].map(chapter => row(chapter, item => item.chapter === chapter)), row("All", () => true)]);
+const ways = ["search", "help", "agent"] as const;
+type Way = (typeof ways)[number];
+type Levels = Record<Way, Level | null>;
+
+const better = (a: Level | null, b: Level | null): Level | null => a === "exact" || b === "exact" ? "exact" : a ?? b;
+const judgedNow = (item: JourneyOutcome) => item.checks === checksVersion;
+const inSight = (rank: number | null | undefined) => typeof rank === "number" && rank <= looksAt;
+
+/**
+ * What the first typed text had found after each step. Null when the journey looks for no single thing. Each step includes the ones
+ * before it, because the person had them on screen. Somebody who starts at the agent sees neither the search nor the help: what they
+ * would have shown is asked for beside the journey, and says nothing about the answer. The agent then counts only by its own answer.
+ */
+export function steps(item: JourneyOutcome): Levels | null {
+  const { reached, plain } = item;
+  if (!reached && !plain) return null;
+  const search = reached ? reached.search : inSight(plain!.hybrid) ? "exact" : inSight(plain!.hybridConversation) ? "conversation" : null;
+  const help = better(search, reached ? reached.help : plain!.help ?? null);
+  return { search, help, agent: reached ? better(help, reached.agent) : item.correct ? "exact" : null };
 }
+
+const range = (values: number[]) => Math.min(...values) === Math.max(...values) ? String(values[0]) : `${Math.min(...values)} to ${Math.max(...values)}`;
+
+/** One table line per way to start, with the lowest and highest count when there are several runs. */
+export function threeNumbers(runs: JourneyRun[]): string {
+  const row = (name: string, belongs: (item: JourneyOutcome) => boolean): string[] => {
+    const perRun = runs.map(run => run.outcomes.filter(belongs).flatMap(item => steps(item) ?? []));
+    const count = (way: Way, levels: Level[]) => range(perRun.map(items => items.filter(item => item[way] !== null && levels.includes(item[way])).length));
+    return [name, range(perRun.map(items => items.length)), ...ways.flatMap(way => [count(way, ["exact"]), count(way, ["exact", "conversation"])])];
+  };
+  return table(["Person starts at", "Journeys", "Search only", "Conversation", "Then with help", "Conversation", "Then via the agent", "Conversation"], [
+    row("Search, quick search or memory page", item => Boolean(item.reached)), row("Agent", item => !item.reached), row("All", () => true),
+  ]);
+}
+
+const others = (runs: JourneyRun[]): string => {
+  const chapters = [...new Set(runs.flatMap(run => run.outcomes.filter(item => !steps(item)).map(item => item.chapter)))];
+  return table(["Journeys that look for no single thing", "Journeys", "Correct"], chapters.map(chapter => {
+    const perRun = runs.map(run => run.outcomes.filter(item => item.chapter === chapter && !steps(item)));
+    return [chapter, range(perRun.map(items => items.length)), range(perRun.map(items => items.filter(item => item.correct).length))];
+  }));
+};
 
 const waits: [string, (timing: Timing) => boolean][] = [
   ["Direct search, filters and lists", timing => !timing.agent && !timing.help],
@@ -27,41 +64,12 @@ const waits: [string, (timing: Timing) => boolean][] = [
   ["Agent answers", timing => timing.agent !== undefined],
 ];
 
-function latency({ outcomes }: JourneyRun): string {
+function latency(outcomes: JourneyOutcome[]): string {
   const timings = outcomes.flatMap(item => item.timings);
   return table(["Wait, p50 / p95", "Samples", "First part", "Complete", "Reef without embedding", "Embedding provider", "Chat model"], waits.map(([name, belongs]) => {
     const items = timings.filter(belongs);
     return [name, String(items.length), both(items.map(item => item.firstMs)), both(items.map(item => item.doneMs)), both(items.map(item => Math.max(0, item.reefMs - embeddingMs(item)))), both(items.map(embeddingMs)), items.some(item => modelMs(item) > 0) ? both(items.map(modelMs)) : "none"];
   }));
-}
-
-/** What a search with the first typed text would have shown by itself, against what the person got in the end. */
-function assistance(run: JourneyRun): string {
-  const withTarget = run.outcomes.filter(item => item.plain);
-  const inSight = (rank: number | null | undefined) => typeof rank === "number" && rank <= looksAt;
-  const missed = withTarget.filter(item => !inSight(item.plain!.hybrid));
-  const rescued = missed.filter(item => item.correct);
-  const by = (who: FoundBy) => run.outcomes.filter(item => item.correct && item.foundBy === who).length;
-  return [
-    `${withTarget.length} journeys look for one thing. The first text that the person types, sent once to the plain search, shows it among the first ${looksAt} results for ${withTarget.filter(item => inSight(item.plain!.text)).length} with word matching and for ${withTarget.length - missed.length} with hybrid search.`,
-    `Of the ${missed.length} that hybrid search alone misses, ${rescued.length} end well. That is ${Math.round(rescued.length / withTarget.length * 100)} % of these journeys in which something beyond the first direct search found the answer: ${rescued.filter(item => item.foundBy === "help").length} by help on the page, ${rescued.filter(item => item.foundBy === "agent").length} by the agent, ${rescued.filter(item => item.foundBy === "search").length} by another try or without the filters.`,
-    `Over all correct journeys with a target, ${by("search")} were found by the search itself, ${by("help")} by help on the page and ${by("agent")} by the agent, most of which were asked there from the start.`,
-  ].join("\n\n");
-}
-
-const wrong = ({ outcomes }: JourneyRun): string => outcomes.filter(item => !item.correct).map(item => `- **${item.id}**, ${item.ask}: ${cell(item.problems[0]!.slice(0, 220))}`).join("\n") || "None.";
-
-/** The first run in live mode played fewer journeys than the final one. */
-const firstResult = ({ outcomes }: JourneyRun, id: string): string => {
-  const outcome = outcomes.find(item => item.id === id);
-  return !outcome ? "not played" : outcome.correct ? "correct" : "wrong";
-};
-
-function everything(first: JourneyRun, final: JourneyRun): string {
-  return table(["Journey", "Viewer", "Types", "First run", "Final", "Found by", "Rank in plain hybrid search"], final.outcomes.map(item => [
-    item.title, item.viewer, cell(item.ask), firstResult(first, item.id), item.correct ? "correct" : "**wrong**", item.correct ? item.foundBy ?? "" : "",
-    item.plain ? String(item.plain.hybrid ?? "not in 20") : "",
-  ]));
 }
 
 /** What the chat models were asked and what it cost. */
@@ -76,36 +84,72 @@ function modelUse(run: JourneyRun): string {
     run.usd === undefined ? "" : `The run cost ${run.usd.toFixed(3)} USD, embeddings included.`].filter(Boolean).join(" ");
 }
 
-const sections: { mode: "demo" | "live"; title: string; before: string; labels: [string, string] }[] = [
-  { mode: "demo", title: "Demo mode: vectors and scripted rules, no chat model", before: "In the first run, before the app was changed", labels: ["first", "final"] },
-  { mode: "live", title: "Live mode: all journeys with a paid chat model", before: "In the first run with this model, before two faults that it exposed were fixed", labels: ["paid-first", "paid-final"] },
-  { mode: "live", title: "Live mode: a sample with free chat models", before: "In the first run, before the app was changed", labels: ["first", "final"] },
-];
+const wrong = ({ outcomes }: JourneyRun): string => outcomes.filter(item => !item.correct).map(item => `- **${item.id}**, ${cell(item.ask)}: ${cell((item.problems[0] ?? "").slice(0, 300))}`).join("\n") || "None.";
 
-export function realisticReport(runs: JourneyRun[], notes: string): string {
-  const parts = sections.flatMap(({ mode, title, before, labels }) => {
-    const [first, final] = labels.map(label => runs.find(run => run.mode === mode && run.label === label));
-    if (!first || !final) return [];
-    const scripted = mode === "live" && runs.find(run => run.mode === "demo" && run.label === "final");
-    // The first live run was a smaller part of the sample. Only what both runs played is compared.
-    const played = new Set(first.outcomes.map(item => item.id));
-    const same = { ...final, outcomes: final.outcomes.filter(item => played.has(item.id)) };
-    const models = [...new Set(final.outcomes.flatMap(item => item.timings.flatMap(timing => timing.agent?.model ?? timing.help?.model ?? [])))];
-    return [`## ${title}`, `${right(final.outcomes)} journeys end well. ${before}, it was ${right(first.outcomes)}.${models.length ? ` Models: ${models.join(", ")}.` : ""}`,
-      ...(mode === "live" ? [`Final run: ${modelUse(final)}`, `First run: ${modelUse(first)}`] : []),
-      byCategory(first, same, scripted && scripted.outcomes.length === same.outcomes.length ? [["Scripted agent, final", scripted]] : []), ...(same.outcomes.length < final.outcomes.length ? [`The table compares the ${same.outcomes.length} journeys that both runs played.`] : []),
-      "### How long it takes", "Final run.", latency(final), "First run.", latency(first), "### What help and the agent add", assistance(final), "### Still wrong", wrong(final), "### Every journey", everything(first, final)];
-  });
+function everything(run: JourneyRun): string {
+  const shown = (level: Level | null) => level === "exact" ? "found" : level === "conversation" ? "conversation only" : "no";
+  return table(["Journey", "Viewer", "Types", "Search only", "Then with help", "Then via the agent"], run.outcomes.map(item => {
+    const levels = steps(item);
+    return [item.title, item.viewer, cell(item.ask), ...(levels ? ways.map(way => shown(levels[way])) : ["", "", item.correct ? "correct" : "**wrong**"])];
+  }));
+}
+
+/** Runs of the same version of the app belong together: "final", "final-2" and "final-3". */
+export const groupOf = ({ mode, label }: Pick<JourneyRun, "mode" | "label">): string => `${mode} ${label.replace(/-\d+$/, "")}`;
+
+function currentGroup(runs: JourneyRun[]): string {
+  const [first] = runs;
+  const { mode, label } = first!;
+  const models = [...new Set(runs.flatMap(run => run.outcomes.flatMap(item => item.timings.flatMap(timing => timing.agent?.model ?? timing.help?.model ?? []))))];
+  return [
+    `## ${mode === "live" ? "Live" : "Demo"} mode, ${label.replace(/-\d+$/, "")}`,
+    `${runs.length} ${runs.length === 1 ? "run" : "runs"}, ${runs.map(run => run.startedAt.slice(0, 10)).join(", ")}.${models.length ? ` Models: ${models.join(", ")}.` : " No chat model."}${runs.length > 1 ? " Lowest and highest count of the runs." : ""}`,
+    `Journeys in which the first typed text had led to the thing itself, and beside it those where at least another message of the conversation was shown. For people who start at the search, each step includes the ones before it. People who start at the agent see neither search nor help. Their first two numbers come from the same text sent to both beside the journey, and the last one counts their correct answers only. The search and the help show ${looksAt} things each.`,
+    threeNumbers(runs), others(runs), ...(mode === "live" ? runs.map(modelUse) : []), "### How long it takes", latency(runs.flatMap(run => run.outcomes)),
+    ...runs.flatMap((run, index) => [`### Every journey${runs.length > 1 ? `, run ${index + 1}` : ""}`, everything(run), "What is wrong:", wrong(run)]),
+  ].join("\n\n");
+}
+
+/** Of a run that the earlier checks judged only the ranks of the plain search and the times still say something. */
+function withdrawn(runs: JourneyRun[]): string {
+  const name = ({ mode, label }: JourneyRun) => `${mode === "live" ? "Live" : "Demo"} mode, ${label}`;
+  const plain = (run: JourneyRun) => run.outcomes.flatMap(item => item.plain ?? []);
+  const found = (run: JourneyRun, mode: "text" | "hybrid") => `${plain(run).filter(item => inSight(item[mode])).length} of ${plain(run).length}`;
+  const largest = runs.reduce((most, run) => run.outcomes.length >= most.outcomes.length ? run : most);
+  return [
+    "## Runs of 2026-12-23, judged by the earlier checks",
+    `The first typed text, sent once to the plain search without filters. It counts if any message of the conversation is among the first ${looksAt}. How often the thing itself is there was not stored.`,
+    table(["Run", "Played", "Conversation found, hybrid search", "Conversation found, words only", "The thing itself", "Then with help", "Then via the agent"], runs.map(run => [name(run), `${run.outcomes.length}`, found(run, "hybrid"), found(run, "text"), remeasure, remeasure, remeasure])),
+    ...runs.filter(run => run.mode === "live").map(run => `${name(run)}: ${modelUse(run)}`),
+    ...runs.flatMap(run => [`### How long it takes, ${name(run)}`, latency(run.outcomes)]),
+    `### Every journey, ${name(largest)}`,
+    table(["Journey", "Viewer", "Types", "Rank of the conversation in plain hybrid search"], largest.outcomes.map(item => [item.title, item.viewer, cell(item.ask), item.plain ? String(item.plain.hybrid ?? "not in 20") : ""])),
+  ].join("\n\n");
+}
+
+const results = path.join(import.meta.dirname, "results");
+
+/** Further runs of the same version, stored by `--label final-2` and so on. */
+function repeatsOf(runs: JourneyRun[]): JourneyRun[] {
+  const known = new Set(runs.map(({ mode, label }) => `${mode}-${label}`));
+  return runs.flatMap(({ mode, label }) => Array.from({ length: 9 }, (_, index) => `${mode}-${label}-${index + 2}`).filter(name => !known.has(name)).map(name => path.join(results, `realistic-${name}.json`)))
+    .filter(file => existsSync(file)).map(file => JSON.parse(readFileSync(file, "utf8")) as JourneyRun);
+}
+
+export function realisticReport(given: JourneyRun[]): string {
+  const runs = [...given, ...repeatsOf(given)];
+  const current = runs.filter(run => run.outcomes.every(judgedNow));
+  const earlier = runs.filter(run => !run.outcomes.every(judgedNow));
   const { ownWords, embedModel, messages } = runs[0]!;
   return `# Results of the realistic journeys
 
 People who are unsure, misspell, ramble, remember the wrong person, year or channel, or look for something that does not exist. Played in a browser with ${messages.toLocaleString("en")} generated messages and embeddings from ${embedModel}.
-Written by \`npm run demo -- --suite realistic\` from the runs in \`results/\` and the text in \`realistic-notes.md\`.
+Written by \`npm run demo -- --suite realistic\` from the runs in \`results/\` and the text in \`realistic-method.md\`.
 
 The people type ${ownWords.texts} texts with a target, ${ownWords.words} words in total without filler. ${ownWords.withoutSharedWord} texts share no word stem with what they look for, ${ownWords.texts - ownWords.withoutSharedWord} share one, none more. The suite refuses to run otherwise.
 
-${notes.trim()}
+${current.length ? "" : `**No run has been judged by the current checks yet. How many journeys end well is ${remeasure}.**\n\n`}${readFileSync(path.join(import.meta.dirname, "realistic-method.md"), "utf8").trim()}
 
-${parts.join("\n\n")}
+${[...[...Map.groupBy(current, groupOf).values()].map(currentGroup), ...(earlier.length ? [withdrawn(earlier)] : [])].join("\n\n")}
 `;
 }

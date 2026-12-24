@@ -11,6 +11,12 @@ export const singleNamespace: Record<Exclude<SearchScope, "messages">, string> =
   threads: "shoal-threads", memory: "shoal-decisions", documents: "shoal-documents",
 };
 
+export function scopeOf(namespace: string): SearchScope {
+  const found = (Object.keys(singleNamespace) as (keyof typeof singleNamespace)[]).find(scope => singleNamespace[scope] === namespace);
+  if (!found && !namespace.startsWith("shoal-messages-")) throw new Error(`${namespace} is not a namespace of Shoal.`);
+  return found ?? "messages";
+}
+
 /** The text attribute of each scope. It has a BM25 index and an embedding. */
 export const textAttribute: Record<SearchScope, string> = { messages: "text", threads: "summary", memory: "statement", documents: "text" };
 /** The datetime attribute that date filters and sorting use. */

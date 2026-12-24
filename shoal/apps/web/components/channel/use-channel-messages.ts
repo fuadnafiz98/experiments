@@ -28,7 +28,7 @@ export function useChannelMessages(channelId: Id, viewerId: Id | undefined, anch
   const load = useCallback((around: Id | null, signal?: AbortSignal) => {
     if (!viewerId) return;
     setError(undefined);
-    getMessages(channelId, viewerId, around ? { around, limit: PAGE } : { limit: PAGE }, signal).then(
+    getMessages(channelId, around ? { around, limit: PAGE } : { limit: PAGE }, signal).then(
       (page) => {
         if (signal?.aborted) return;
         setLoaded((before) => ({ generation: (before?.generation ?? 0) + 1, viewerId, messages: page.messages, hasMore: page.hasMore, hasNewer: page.hasNewer ?? false }));
@@ -52,7 +52,7 @@ export function useChannelMessages(channelId: Id, viewerId: Id | undefined, anch
     loadingOlder.current = true;
     setOlderError(undefined);
     try {
-      const page = await getMessages(channelId, viewerId, { before: oldest.id, limit: PAGE });
+      const page = await getMessages(channelId, { before: oldest.id, limit: PAGE });
       setLoaded((state) => {
         if (!state || state.messages[0]?.id !== oldest.id) return state;
         const known = new Set(state.messages.map((message) => message.id));

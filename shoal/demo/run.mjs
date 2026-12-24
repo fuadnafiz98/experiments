@@ -31,6 +31,7 @@ const { Overlay } = await import("./overlay.ts");
 const { report, responseTimes, runName, scores, verdict, writers } = await import("./report.ts");
 const { realisticReport } = await import("./report-realistic.ts");
 const { exposed } = await import("./exposed.ts");
+const { signIn } = await import("../scripts/sign-in.mjs");
 
 const { values } = parseArgs({ options: { suite: { type: "string", default: "scenarios" }, label: { type: "string", default: "final" }, sample: { type: "boolean", default: false }, record: { type: "boolean", default: false }, only: { type: "string" }, pace: { type: "string", default: "4" }, speed: { type: "string", default: "1.3" }, shots: { type: "string" }, out: { type: "string", default: import.meta.dirname } } });
 const realistic = values.suite === "realistic" ? await import("./realistic-suite.ts") : null;
@@ -49,7 +50,11 @@ if (!chosen.length) throw new Error(`--only matches nothing. Ids: ${scenarios.ma
 
 const facts = new Facts(path.resolve(process.env.SHOAL_DB || path.join(import.meta.dirname, "../data/shoal.db")));
 const ownWords = realistic?.requireOwnWords(facts);
-const { mode, embedModel } = await fetch(`${base}/api/index/status`).then(response => response.json());
+// Only an administrator may read the state of the index.
+const { mode, embedModel } = await signIn(base, facts.admin).then(({ headers }) => fetch(`${base}/api/index/status`, { headers })).then(response => {
+  if (!response.ok) throw new Error(`The state of the index cannot be read: status ${response.status}`);
+  return response.json();
+});
 const { chromium } = createRequire(path.join(execFileSync("npm", ["root", "-g"], { encoding: "utf8" }).trim(), "/"))("playwright");
 
 mkdirSync(out, { recursive: true });
@@ -151,7 +156,7 @@ const stored = ["live-small", "demo-small", "live-full", "demo-full"].map(name =
 if (!wanted && !realistic) writeFileSync(path.join(out, "RESULTS.md"), `${report(stored.map(file => JSON.parse(readFileSync(file, "utf8"))))}\n${readFileSync(path.join(import.meta.dirname, "live-runs.md"), "utf8")}`);
 if (!wanted && realistic) {
   const runs = ["demo-first", "demo-final", "live-paid-first", "live-paid-final", "live-first", "live-final"].map(name => path.join(results, `realistic-${name}.json`)).filter(file => existsSync(file)).map(file => JSON.parse(readFileSync(file, "utf8")));
-  if (runs.length) writeFileSync(path.join(out, "RESULTS-realistic.md"), realisticReport(runs, readFileSync(path.join(import.meta.dirname, "realistic-notes.md"), "utf8")));
+  if (runs.length) writeFileSync(path.join(out, "RESULTS-realistic.md"), realisticReport(runs));
 }
 if (values.record) {
   const file = path.join(out, !realistic ? "shoal-walkthrough.mp4" : mode === "live" ? "shoal-realistic.mp4" : "shoal-realistic-scripted.mp4");

@@ -247,15 +247,15 @@ A year per namespace means one request per year. One word over three years takes
 
 ### 29. Nothing in Reef says which results are close enough (new)
 
-Shoal combines words and meaning, and with a neural model it has to decide when neither found anything. It does all of that itself, because Reef returns two lists:
+Shoal combines words and meaning, and with a neural model it has to decide when neither found anything. It does all of that itself, because of three limits:
 
-- **No fusion.** Reciprocal rank fusion, and a weight for how many words of the query a text contains, run in the app. For each hybrid search over three years Reef sends 100 neighbours and up to 10,000 text matches per year, of which the page shows 20. A server-side fusion could stop at the page. turbopuffer leaves this to the client too.
+- **Fusion for one namespace only.** Reef can merge the ranked lists of one multi-query itself, with reciprocal rank fusion and a weight per list (`rerank_by: ["RRF"]`). Shoal merges in the app, because its messages lie in one namespace per year, and because it weighs every text match by how many words of the query it contains. For each hybrid search over three years Reef therefore sends 100 neighbours and up to 10,000 text matches per year, of which the page shows 20.
 - **No limit on the distance.** A vector search always returns `limit` rows. "swimming lessons for toddlers" gets 100 of them. There is no filter on `$dist`, so every search for help loads rows only to drop them. The limits that Shoal uses come from its own calibration (`npm run eval:closeness`): the nearest record lies at a cosine distance of 0.60 or more for 24 texts about things nobody wrote about, and below 0.58 for 90 % of 60 descriptions of real things.
 - **General passages are near everything.** For 175 questions and descriptions the nearest *wrong* document has a median distance of 0.54, and the right one 0.44 (24 cases), with a wide overlap. A score that takes into account how near a row is to all queries would need the vectors in the app.
 
 **New, with a chat model: a distance limit cannot tell a model when to go on searching.** For a question about a report on blind people using the app, six hits were within the limit, all unrelated, and the report was not among them. A question about the weather got one such hit, one about a secret device three. The model took the first list as the whole truth and gave up, so Shoal now makes it search again before it may say no. That costs a round trip when the first no was right.
 
-- Direction: a `max_distance` for vector queries, and optionally rank fusion within a multi-query.
+- Direction: a `max_distance` for vector queries.
 
 ## Awkward
 

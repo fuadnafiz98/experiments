@@ -6,7 +6,7 @@ import { viewerFor } from "../../../../lib/scoped";
 import { searchHelp } from "../../../../lib/search-help";
 
 export const POST = (request: Request) => respond(async () => {
-  const { viewerId, rewrite = false, ...body } = await readBody(request, searchHelpSchema);
-  const viewer = viewerFor(database(), requireViewer(viewerId).id, request.signal);
+  const viewer = viewerFor(database(), requireViewer(request).id, request.signal);
+  const { rewrite = false, ...body } = await readBody(request, searchHelpSchema);
   return searchHelp(database(), viewer, body, { rewriter: configuredRewriter(database(), viewer), rewrite });
 });

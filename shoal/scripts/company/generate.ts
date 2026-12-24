@@ -20,12 +20,28 @@ export type Category = (typeof categories)[number];
 
 export interface GroundTruth {
   id: string; category: Category; question: string; viewerId: string;
-  /** Every string must appear in a correct answer. */
+  /** Every string must appear in a correct answer, as what holds today. See `earlierValues` for what was replaced. */
   expected: string[];
   /** No string may appear in the answer or the retrieved evidence. */
   forbidden: string[];
   /** Ids of the messages or documents that hold the answer. */
   sources: string[];
+}
+
+/** Runs a query on the app database. */
+type Rows = <T>(sql: string, ...values: string[]) => T[];
+
+/**
+ * What held before the answer of a question did: the values of replaced decisions, or the people who owned something earlier. An
+ * answer may name them only as replaced. They are not in `forbidden`, because the evidence of a correct answer contains them.
+ */
+export function earlierValues(rows: Rows, { question, sources }: Pick<GroundTruth, "question" | "sources">): string[] {
+  const fact = decisions.find(item => item.question === question || item.why?.question === question);
+  if (fact) return fact.values.slice(0, -1);
+  if (!owners.some(item => item.question === question)) return [];
+  // The handle in the text is the owner. The owner of a record can be whoever wrote it.
+  return rows<{ name: string }>(`SELECT DISTINCT p.name FROM memory now JOIN memory old ON old.topic = now.topic AND old.status = 'superseded'
+    JOIN people p ON instr(old.statement, '@' || p.handle) > 0 WHERE now.source_message_id = ? AND instr(now.statement, '@' || p.handle) = 0`, sources[0]!).map(({ name }) => name);
 }
 
 export interface GeneratedChannel { id: string; name: string; kind: "public" | "private" | "dm"; topic: string; memberIds: string[] }

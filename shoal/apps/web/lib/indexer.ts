@@ -1,21 +1,36 @@
 /** Copies app rows into Reef: in bulk with resumable progress, and one message at a time when somebody posts. */
 import type { Row } from "@turbopuffer/turbopuffer/resources/namespaces";
 import type { DatabaseSync } from "node:sqlite";
-import type { ReefCall, SearchScope } from "./contract";
+import type { Id, ReefCall, SearchScope } from "./contract";
 import { type Extractor, type MarkedMessage, recordsForTopic, threadStatus } from "./extract";
-import { documentRows, memoryRow, messageNamespace, messageRow, schemas, singleNamespace, type StoredThread, threadRow } from "./namespaces";
+import { documentRows, memoryRow, messageNamespace, messageRow, schemas, singleNamespace, type StoredThread, textAttribute, threadRow } from "./namespaces";
 import { bulkBackoff, measured, queryBackoff, reef, reefUrl, withBackoff } from "./reef";
 import * as store from "./store";
 import { transaction } from "./db";
+import { embedsPrivateText } from "./providers";
 
 /** Reef embeds at most 256 texts per write by default. */
 const batchRows = 256;
 
+/**
+ * Reef embeds every text that comes without a vector. Text that must not reach the embedding model therefore gets this one, which
+ * means nothing. Vector searches leave those channels out (`readingWithVectors`), words find their text as before.
+ */
+const placeholder = (): number[] => Array.from({ length: Number(process.env.REEF_EMBED_DIMS) || 512 }, (_, index) => index ? 0 : 1);
+
+function withheld(db: DatabaseSync, scope: SearchScope, rows: Row[]): Row[] {
+  if (embedsPrivateText()) return rows;
+  const open = store.publicChannelIds(db);
+  return rows.map(row => open.has(String(row.channel_id)) ? row : { ...row, [`embed_${textAttribute[scope]}`]: placeholder() });
+}
+
 /** `write` has six retries of its own, whatever the client says, so they are turned off here again. */
-async function upsert(namespace: string, scope: SearchScope, rows: Row[], calls: ReefCall[] = [], backoff = bulkBackoff): Promise<void> {
+async function upsert(db: DatabaseSync, namespace: string, scope: SearchScope, rows: Row[], calls: ReefCall[] = [], backoff = bulkBackoff, author?: { id: Id; channelId: Id }): Promise<void> {
   if (!rows.length) return;
-  await withBackoff(() => measured(calls, { namespace, operation: "write", description: `upsert ${rows.length} ${scope}` },
-    ns => ns.write({ distance_metric: "cosine_distance", schema: schemas[scope](), upsert_rows: rows }, { maxRetries: 0 }), () => rows.length), backoff);
+  // A new record can change the status of others on its topic, in channels that the author may not read. Those are not counted for them.
+  const counted = author ? rows.filter(row => row.channel_id === author.channelId).length : rows.length;
+  await withBackoff(() => measured(calls, { namespace, operation: "write", description: `upsert ${counted} ${scope}` },
+    ns => ns.write({ distance_metric: "cosine_distance", schema: schemas[scope](), upsert_rows: withheld(db, scope, rows) }, { maxRetries: 0 }), () => ({ value: undefined, rows: counted }), author && { id: author.id, showsWork: false }), backoff);
 }
 
 export interface IndexTarget { namespace: string; scope: SearchScope; total: number; page: (after: number) => { position: number; rows: Row[] }[] }
@@ -49,7 +64,7 @@ export async function indexTarget(db: DatabaseSync, target: IndexTarget, onProgr
     const page = target.page(after);
     if (!page.length) break;
     const rows = page.flatMap(entry => entry.rows);
-    for (let i = 0; i < rows.length; i += batchRows) await upsert(target.namespace, target.scope, rows.slice(i, i + batchRows));
+    for (let i = 0; i < rows.length; i += batchRows) await upsert(db, target.namespace, target.scope, rows.slice(i, i + batchRows));
     after = page[page.length - 1].position;
     done += page.length;
     documents += rows.length;
@@ -83,23 +98,24 @@ export async function indexPostedMessage(db: DatabaseSync, message: MarkedMessag
   if (found) store.markMessage(db, message.id, found.kind, found.topic);
   const current = store.message(db, message.id)!;
 
-  const writes = [upsert(messageNamespace(message.ts), "messages", [messageRow(current)], calls, queryBackoff)];
+  const write = (namespace: string, scope: SearchScope, rows: Row[]) => upsert(db, namespace, scope, rows, calls, queryBackoff, { id: message.authorId, channelId: message.channelId });
+  const writes = [write(messageNamespace(message.ts), "messages", [messageRow(current)])];
   if (thread.length > 1) {
     const updated = store.threadMessages(db, message.threadId!);
     const [root] = updated;
     // The reply changed the root's reply count, and the root may be from an earlier year.
-    writes.push(upsert(messageNamespace(root.ts), "messages", [messageRow(root)], calls, queryBackoff));
+    writes.push(write(messageNamespace(root.ts), "messages", [messageRow(root)]));
     const record: StoredThread = {
       id: root.id, channelId: root.channelId, rootAuthorId: root.authorId, startedTs: root.ts, lastTs: message.ts, messageCount: updated.length,
       participants: [...new Set(updated.map(item => item.authorId))], summary: await extractor.summarize(updated), status: threadStatus(updated),
     };
     store.saveThread(db, record);
-    writes.push(upsert(singleNamespace.threads, "threads", [threadRow(record)], calls, queryBackoff));
+    writes.push(write(singleNamespace.threads, "threads", [threadRow(record)]));
   }
   if (found) {
     const records = recordsForTopic(store.topicMessages(db, found.topic), store.directory(db));
     transaction(db, () => records.forEach(record => store.saveMemory(db, record)));
-    writes.push(upsert(singleNamespace.memory, "memory", records.map(memoryRow), calls, queryBackoff));
+    writes.push(write(singleNamespace.memory, "memory", records.map(memoryRow)));
   }
   await Promise.all(writes);
   return calls;

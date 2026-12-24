@@ -15,7 +15,7 @@ export function ThreadRedirect({ threadId }: { threadId: Id }) {
   const router = useRouter();
   const { session, error: sessionError, reload: reloadSession } = useWorkspace();
   const viewerId = session?.viewer.id;
-  const { data, error, reload } = useResource(viewerId ? `${viewerId}:${threadId}` : null, (signal) => getThread(threadId, viewerId!, signal));
+  const { data, error, reload } = useResource(viewerId ? `${viewerId}:${threadId}` : null, (signal) => getThread(threadId, signal));
   useEffect(() => { if (data) router.replace(channelHref(data.channelId, { thread: data.id }, data.root.id)); }, [data, router]);
   const problem = sessionError ?? error;
   return (

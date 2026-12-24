@@ -5,6 +5,6 @@ import { requireViewer, respond } from "../../../lib/route";
 import { viewerFor } from "../../../lib/scoped";
 
 export const GET = (request: Request) => respond(() => {
-  const query = queryOf(request);
-  return listMemory(database(), viewerFor(database(), requireViewer(query.viewer).id, request.signal), memoryQuerySchema.parse(query));
+  const viewer = viewerFor(database(), requireViewer(request).id, request.signal);
+  return listMemory(database(), viewer, memoryQuerySchema.parse(queryOf(request)));
 });

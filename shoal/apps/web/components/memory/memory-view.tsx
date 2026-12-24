@@ -17,6 +17,7 @@ import { PageHeader } from "../page-header";
 import { EmptyState, ErrorState, LoadingRows } from "../states";
 import { useDebounced, useResource } from "../use-resource";
 import { AskAgentButton } from "../search/ask-agent";
+import { DegradedNotice } from "../search/degraded-notice";
 import { useWorkspace } from "../workspace-provider";
 import { linkReplacements } from "./replacements";
 import { RecordTable } from "./record-table";
@@ -102,6 +103,7 @@ export function MemoryView() {
         </p>
       </div>
       <div tabIndex={0} role="region" aria-label="Records" className="flex min-h-0 flex-1 flex-col overflow-y-auto outline-none">
+        {response?.degraded && <div className="shrink-0 p-3 pb-0"><DegradedNotice degraded={response.degraded} /></div>}
         {sessionError ? <ErrorState title="Shoal did not load" message={sessionError} onRetry={reloadSession} />
           : error ? <ErrorState title="Memory did not load" message={error} onRetry={reload} />
             : !response ? <div className="p-4"><LoadingRows rows={8} label="Loading records" /></div>
@@ -121,8 +123,8 @@ export function MemoryView() {
 }
 
 /** While the next answer loads, the last one stays in place so nothing jumps. */
-function useRecords(viewerId: Id | undefined, query: Omit<MemoryQuery, "viewerId">) {
-  const { data, previous, error, loading, reload } = useResource(viewerId ? JSON.stringify({ viewerId, ...query }) : null, (signal) => getMemory({ viewerId: viewerId!, ...query }, signal), viewerId);
+function useRecords(viewerId: Id | undefined, query: MemoryQuery) {
+  const { data, previous, error, loading, reload } = useResource(viewerId ? JSON.stringify({ viewerId, ...query }) : null, (signal) => getMemory(query, signal), viewerId);
   return { response: data ?? (loading ? previous : undefined), error, reload };
 }
 

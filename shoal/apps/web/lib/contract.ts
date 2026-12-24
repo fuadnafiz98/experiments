@@ -29,7 +29,7 @@ export interface ReefCall {
   rows: number;
   clientMs: number; // measured by Shoal around the SDK call
   serverMs: number | null; // Reef's performance.server_total_ms when present
-  exhaustiveSearchCount: number | null;
+  exhaustiveSearchCount: number | null; // shown to administrators only, because Reef can read rows that the person may not
   embeddingMs?: number; // the part of serverMs spent waiting for the embedding model, when one was asked
 }
 
@@ -59,8 +59,13 @@ export interface Facet { field: "channel" | "author" | "year" | "kind"; values: 
  * "weak" when neither is true. Null when it was not measured, for example without a query or without a neural model.
  */
 export type Fit = "words" | "meaning" | "weak" | null;
+/**
+ * Set when a hybrid or semantic search matched words only: the embedding model failed or is busy, Reef had no free slot for the
+ * vector search, or only private channels were searched and their text is not sent to the embedding model.
+ */
+export interface Degraded { reason: "embedding_failed" | "embedding_busy" | "index_busy" | "private_channels" }
 /** `correctedQuery` is set when nothing matched the words as they were typed, and the hits are for similar ones. */
-export interface SearchResponse { hits: SearchHit[]; total: number | null; facets: Facet[]; correctedQuery: string | null; fit: Fit; reef: ReefCall[]; tookMs: number }
+export interface SearchResponse { hits: SearchHit[]; total: number | null; facets: Facet[]; correctedQuery: string | null; fit: Fit; degraded: Degraded | null; reef: ReefCall[]; tookMs: number }
 
 /** A search that help ran besides the one that was typed. */
 export interface FurtherSearch { query: string; by: "spelling" | "model" }
@@ -85,21 +90,36 @@ export interface AgentAnswer {
   model: string | null; // the one that wrote the answer
   modelCalls: ModelCall[]; timing: AnswerTiming; tookMs: number;
 }
-export interface AgentRequest { question: string; viewerId: Id; history?: { role: "user" | "assistant"; text: string }[] }
+export interface AgentQuestion { question: string; history?: { role: "user" | "assistant"; text: string }[] }
+/** A question together with the person who asks. The routes take that person from the session. */
+export interface AgentRequest extends AgentQuestion { viewerId: Id }
+
+/** What the sign-in page shows to anybody. `samplePassphrase` is set while everybody shares the one of the generated company. */
+export interface SignInOptions { people: Pick<Person, "id" | "name">[]; samplePassphrase: string | null }
+export interface Session {
+  viewer: Person; people: Person[]; channels: Channel[];
+  isAdministrator: boolean;
+  mode: "demo" | "live";
+  agentReadsPrivate: boolean; // false when private channels and direct messages are kept from the chat model
+  comparesPrivateMeaning: boolean; // false when they are kept from the embedding model
+}
 
 export interface NamespaceStatus { namespace: string; documents: number; bytes: number; indexStatus: string; lastWriteMs: number | null }
-export interface IndexStatus { reefUrl: string; reachable: boolean; mode: "demo" | "live"; embedModel: string; namespaces: NamespaceStatus[]; recent: ReefCall[] }
+export interface IndexStatus { reefUrl: string; reachable: boolean; mode: "demo" | "live"; embedModel: string; namespaces: NamespaceStatus[]; recent: ReefCall[] } // the requests of the person who asks
 
 /**
- * Routes (all JSON; `viewer` is a person id, default the first admin):
- * GET  /api/me?viewer=                      -> { viewer: Person; people: Person[]; channels: Channel[] }
+ * Routes (all JSON). The person is always the one of the session cookie. Every route but /api/session answers 401 without one.
+ * GET  /api/session                         -> SignInOptions
+ * POST /api/session  { personId, passphrase } -> { viewer: Person }, and sets the cookie
+ * DELETE /api/session                       -> { signedOut: true }, and ends the session
+ * GET  /api/me                              -> Session
  * GET  /api/channels/:id/messages?before=&limit= -> { messages: Message[]; hasMore: boolean }
  * GET  /api/threads/:id                     -> Thread
- * POST /api/channels/:id/messages  { authorId, text, threadId? } -> { message: Message; reef: ReefCall[] }
+ * POST /api/channels/:id/messages  { text, threadId? } -> { message: Message; reef: ReefCall[] }
  * GET  /api/documents/:id                   -> SharedDocument
- * POST /api/search   SearchRequest & { viewerId }   -> SearchResponse
- * POST /api/search/help  SearchRequest & { viewerId, rewrite? } -> SearchHelp
- * GET  /api/memory?kind=&status=&channelId=&q=&viewer= -> { records: MemoryRecord[]; facets: Facet[]; reef: ReefCall[] }
- * POST /api/agent    AgentRequest           -> AgentAnswer   (streaming variant: /api/agent/stream, AI SDK UI message stream)
- * GET  /api/index/status                    -> IndexStatus
+ * POST /api/search   SearchRequest           -> SearchResponse
+ * POST /api/search/help  SearchRequest & { rewrite? } -> SearchHelp
+ * GET  /api/memory?kind=&status=&channelId=&q= -> { records: MemoryRecord[]; facets: Facet[]; reef: ReefCall[] }
+ * POST /api/agent    AgentQuestion          -> AgentAnswer   (streaming variant: /api/agent/stream, AI SDK UI message stream)
+ * GET  /api/index/status                    -> IndexStatus, for administrators
  */

@@ -7,14 +7,25 @@ export interface RecordedQuery { namespace: string; query: { filters?: unknown; 
 
 interface Options {
   /** Rows for a ranked query. */
-  rows: (query: RecordedQuery) => { id: string; $dist: number; ts?: string; last_ts?: string }[];
+  rows: (query: RecordedQuery) => ({ id: string; $dist: number } & Record<string, unknown>)[];
+  /** Groups for a count. One row in channel c1 when left out. */
+  groups?: (query: RecordedQuery) => Record<string, unknown>[];
+  /** An error to answer a query with. */
+  failure?: (query: RecordedQuery) => { status: number; error: string } | undefined;
 }
 
-export async function startFakeReef({ rows }: Options) {
+class Failure extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
+export async function startFakeReef({ rows, groups, failure }: Options) {
   const queries: RecordedQuery[] = [];
   const writes: { namespace: string; body: Record<string, unknown> }[] = [];
   const answer = (recorded: RecordedQuery) => {
     queries.push(recorded);
+    const failed = failure?.(recorded);
+    if (failed) throw new Failure(failed.status, failed.error);
+    if (recorded.query.group_by && groups) return { aggregation_groups: groups(recorded) };
     if (recorded.query.group_by) return { aggregation_groups: [Object.fromEntries([...recorded.query.group_by.map(field => [field, field === "month" ? "2025-01" : "c1"]), ["count", 1]])] };
     if (recorded.query.aggregate_by) return { aggregations: { count: 1 } };
     return { rows: rows(recorded) };
@@ -25,18 +36,30 @@ export async function startFakeReef({ rows }: Options) {
     request.on("end", () => {
       const raw = Buffer.concat(chunks);
       const body = raw.length ? JSON.parse((request.headers["content-encoding"] === "gzip" ? gunzipSync(raw) : raw).toString()) : {};
-      const [, namespace, action] = request.url!.match(/\/namespaces\/([^/?]+)(?:\/([^?]+))?/)!;
+      const [, namespace, action] = request.url!.match(/\/namespaces\/([^/?]+)(?:\/([^?]+))?/) ?? [];
+      if (!namespace) {
+        // The list of namespaces. This Reef has none.
+        response.setHeader("content-type", "application/json");
+        response.end(JSON.stringify({ namespaces: [] }));
+        return;
+      }
       const performance = { server_total_ms: 1, exhaustive_search_count: 0 };
       let result: object;
-      if (action !== "query") {
-        writes.push({ namespace, body });
-        result = { status: "OK", rows_affected: 1, performance };
-      } else if (body.queries) {
-        result = { results: (body.queries as RecordedQuery["query"][]).map(query => answer({ namespace, query })), performance };
-      } else {
-        result = { ...answer({ namespace, query: body }), performance };
-      }
       response.setHeader("content-type", "application/json");
+      try {
+        if (action !== "query") {
+          writes.push({ namespace, body });
+          result = { status: "OK", rows_affected: 1, performance };
+        } else if (body.queries) {
+          result = { results: (body.queries as RecordedQuery["query"][]).map(query => answer({ namespace, query })), performance };
+        } else {
+          result = { ...answer({ namespace, query: body }), performance };
+        }
+      } catch (error) {
+        if (!(error instanceof Failure)) throw error;
+        response.statusCode = error.status;
+        result = { status: "error", error: error.message };
+      }
       response.end(JSON.stringify(result));
     });
   });

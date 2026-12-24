@@ -1,5 +1,5 @@
 import type { ModelCall } from "../apps/web/lib/contract";
-import { liveCategories, type LiveEvaluation, type LiveResult } from "./evaluate-live";
+import { isCorrect, liveCategories, type LiveEvaluation, type LiveResult } from "./evaluate-live";
 import { percentiles, share, table } from "./grading";
 
 type Answered = LiveResult & { answer: NonNullable<LiveResult["answer"]> };
@@ -9,7 +9,7 @@ const oneLine = (text: string) => text.replaceAll(/\s+/g, " ").trim();
 export function liveReport({ date, messages, models, embedding, wanted, seed, results }: LiveEvaluation): string {
   const answered = results.filter((result): result is Answered => result.answer !== null);
   const failed = results.filter(result => result.failure);
-  const correct = (items: LiveResult[]) => items.filter(item => !item.problems.length).length;
+  const correct = (items: LiveResult[]) => items.filter(isCorrect).length;
   const cited = (items: LiveResult[]) => share(items.filter(item => item.cited).length, items.filter(item => item.cited !== null).length);
   const calls = answered.flatMap(result => result.answer.modelCalls);
   const latency = (name: string, measure: (result: Answered) => number) => {
@@ -32,12 +32,12 @@ The sample is small, so one answer changes a category by many percent. Free mode
 
 ## By category
 
-An answer is correct if it states every expected fact, compared word by word. For private facts asked by an outsider and subjects that are not in the data it must say that it found nothing.
-A source is cited if a citation points at the message or document that holds the fact, or at its thread. Questions with two sources need both.
+An answer is correct if it gives every expected value as what holds today, a replaced value or an earlier owner only as replaced, and cites its source. For private facts asked by an outsider and subjects that are not in the data it must say that it found nothing and give nothing in its place.
+A source is cited if a citation points at the very message or document that holds the fact. "Thread cited" also accepts another message of its thread. Questions with two sources need both.
 
-${table(["Category", "Answered", "Correct", "Source cited", "Failed"], liveCategories.map(category => {
+${table(["Category", "Answered", "Correct", "Source cited", "Thread cited", "Failed"], liveCategories.map(category => {
     const items = answered.filter(result => result.category === category);
-    return [category, String(items.length), share(correct(items), items.length), cited(items), String(failed.filter(result => result.category === category).length)];
+    return [category, String(items.length), share(correct(items), items.length), cited(items), share(items.filter(item => item.threadCited).length, items.filter(item => item.threadCited !== null).length), String(failed.filter(result => result.category === category).length)];
   }))}
 
 ${withFacts.filter(result => !result.answer.citations.length && result.category !== "count").length} of the answers with an expected fact, other than counts, have no citation at all.
@@ -68,7 +68,9 @@ ${errors.size ? [...errors].map(([name, items]) => `- ${name}, ${items.length} t
 
 ${answered.filter(result => result.problems.length).map(result => `- ${result.category}: ${result.before ? `${result.before} ` : ""}${result.question} The answer ${result.problems.join(", ")}. Tools: ${result.answer.steps.map(step => step.tool).join(", ")}. Answer: "${oneLine(result.answer.answer)}"`).join("\n") || "None."}
 
-## Correct answers without their source
+## Right values without their source
+
+These count as wrong.
 
 ${answered.filter(result => !result.problems.length && result.cited === false).map(result => `- ${result.category}: ${result.question} Cited ${result.answer.citations.map(citation => citation.id).join(", ") || "nothing"} instead of ${result.sources.join(" and ")}.`).join("\n") || "None."}
 

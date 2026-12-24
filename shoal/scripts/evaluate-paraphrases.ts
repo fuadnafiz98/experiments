@@ -19,7 +19,7 @@ import { groundTruth } from "./grading";
 import { pickTargets, sharedWords } from "./paraphrase-targets";
 
 export type SearchMode = SearchRequest["mode"];
-export interface SearchOutcome { set: "paraphrase" | "typing errors"; scope: SearchScope; id: string; query: string; mode: SearchMode; rank: number | null; ms: number; embeddingMs: number; embeddingCalls: number }
+export interface SearchOutcome { set: "paraphrase" | "typing errors"; scope: SearchScope; id: string; query: string; mode: SearchMode; /** Of the thing or another message of its thread. */ rank: number | null; /** Of the thing itself. */ exactRank: number | null; ms: number; embeddingMs: number; embeddingCalls: number }
 export interface SearchTime { scope: SearchScope; mode: SearchMode; ms: number; embeddingMs: number; embeddingCalls: number }
 export interface ParaphraseEvaluation { label: string; date: string; embedding: string; outcomes: SearchOutcome[]; times: SearchTime[] }
 
@@ -48,13 +48,13 @@ console.log(`${targets.length} queries share no word with their target, by Shoal
 for (const target of targets) {
   const thread = target.scope === "messages" ? message(db, target.id)?.threadId : null;
   const id = withoutPassage(target);
-  await searchAll("paraphrase", viewerId, target.scope, id, queries.get(withoutPassage(target))!, hit => hit.id === id || (!!thread && hit.threadId === thread));
+  await searchAll("paraphrase", viewerId, target.scope, id, queries.get(withoutPassage(target))!, hit => hit.id === id, hit => !!thread && hit.threadId === thread);
 }
 
 const random = new Random(targetSeed);
 for (const truth of groundTruth(db).filter(item => !["count", "private fact", "document"].includes(item.category))) {
   const threads = truth.sources.map(source => message(db, source)?.threadId);
-  await searchAll("typing errors", truth.viewerId, "messages", truth.id, withTypingErrors(truth.question, random), hit => truth.sources.includes(hit.id) || (hit.threadId !== null && threads.includes(hit.threadId)));
+  await searchAll("typing errors", truth.viewerId, "messages", truth.id, withTypingErrors(truth.question, random), hit => truth.sources.includes(hit.id), hit => hit.threadId !== null && threads.includes(hit.threadId));
 }
 
 const questions = groundTruth(db).filter(item => item.category !== "count").slice(0, 100);
@@ -74,7 +74,8 @@ writeFileSync(path.join(folder, `results-paraphrases-${values.label}.json`), `{\
 for (const set of ["paraphrase", "typing errors"] as const) {
   for (const mode of modes) {
     const items = outcomes.filter(item => item.set === set && item.mode === mode);
-    console.log(`${set}, ${mode}: hit@1/5/10 ${[1, 5, 10].map(rank => items.filter(item => item.rank && item.rank <= rank).length).join("/")} of ${items.length}`);
+    const at = (field: "exactRank" | "rank") => [1, 5, 10].map(rank => items.filter(item => item[field] && item[field] <= rank).length).join("/");
+    console.log(`${set}, ${mode}: hit@1/5/10 ${at("exactRank")} of ${items.length}, with other messages of the thread ${at("rank")}`);
   }
 }
 db.close();
@@ -84,11 +85,11 @@ function withoutPassage({ scope, id }: { scope: SearchScope; id: string }): stri
   return scope === "documents" ? id.split("-")[0]! : id;
 }
 
-async function searchAll(set: SearchOutcome["set"], viewer: string, scope: SearchScope, id: string, query: string, isTarget: (hit: SearchHit) => boolean): Promise<void> {
+async function searchAll(set: SearchOutcome["set"], viewer: string, scope: SearchScope, id: string, query: string, isTarget: (hit: SearchHit) => boolean, isOfThread: (hit: SearchHit) => boolean): Promise<void> {
   for (const mode of modes) {
     const response = await search(db, viewerFor(db, viewer), { query, scope, mode, sort: "relevance", limit: 10 }, { facets: false, correct: true });
-    const position = response.hits.findIndex(isTarget);
-    outcomes.push({ set, scope, id, query, mode, rank: position < 0 ? null : position + 1, ms: response.tookMs, ...embeddingOf(response.reef) });
+    const rankOf = (test: (hit: SearchHit) => boolean) => (response.hits.findIndex(test) + 1) || null;
+    outcomes.push({ set, scope, id, query, mode, rank: rankOf(hit => isTarget(hit) || isOfThread(hit)), exactRank: rankOf(isTarget), ms: response.tookMs, ...embeddingOf(response.reef) });
   }
 }
 

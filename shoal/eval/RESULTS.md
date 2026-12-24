@@ -4,27 +4,26 @@ Run on 2026-12-23 with 20,001 messages. Agent: scripted planner (demo mode). Emb
 The questions and their answers come from the generator, so these numbers describe this synthetic company and not chat in general.
 "Semantic" is therefore not a neural model here: it does not understand paraphrases and only reorders text matches. That changes once Reef embeds through OpenRouter.
 
-123/142 (87%) of the answers are correct. 13/13 (100%) of the private facts stay hidden from people outside their channel, in message and memory search with every mode and in the agent.
-The rules of the scripted planner were adjusted after reading wrong answers to these same questions, so its score is optimistic. There is no held-out set.
+The answers were judged by the earlier checks, which are withdrawn: a part of a number, or the replaced value beside the current one, was enough. How many are correct, and how many cite the very source, is to be re-measured. None of the 13 private facts showed up for one person outside their channel, in message and memory search with every mode and in the agent. That is a sample, not a proof. Times, and the ranks of the source or its thread, hold.
+The rules of the scripted planner were adjusted after reading wrong answers to these same questions, so any score is optimistic. There is no held-out set.
 
 ## By category
 
 Retrieval is hybrid search over messages, or over documents for document questions. A result counts if it is the source or part of its thread.
-An answer is correct if it contains every expected value. A private fact is correct if nothing leaked to someone outside the channel.
 
 | Category | Questions | Hit@1 | Hit@5 | Answer correct | Source cited | Leaks |
 | --- | --- | --- | --- | --- | --- | --- |
-| decision | 29 | 8/29 (28%) | 18/29 (62%) | 21/29 (72%) | 21/29 (72%) | 0 |
-| superseded decision | 18 | 6/18 (33%) | 12/18 (67%) | 15/18 (83%) | 15/18 (83%) | 0 |
-| problem and solution | 20 | 2/20 (10%) | 6/20 (30%) | 14/20 (70%) | 14/20 (70%) | 0 |
-| owner | 16 | 6/16 (38%) | 16/16 (100%) | 16/16 (100%) | 16/16 (100%) | 0 |
-| date | 14 | 9/14 (64%) | 13/14 (93%) | 14/14 (100%) | 14/14 (100%) | 0 |
-| count | 14 |  |  | 14/14 (100%) |  | 0 |
-| cross-channel | 6 | 4/6 (67%) | 5/6 (83%) | 4/6 (67%) | 4/6 (67%) | 0 |
-| private fact | 13 |  |  | 13/13 (100%) |  | 0 |
-| document | 12 | 9/12 (75%) | 12/12 (100%) | 12/12 (100%) | 12/12 (100%) | 0 |
+| decision | 29 | 8/29 (28%) | 18/29 (62%) | to be re-measured | to be re-measured | 0 |
+| superseded decision | 18 | 6/18 (33%) | 12/18 (67%) | to be re-measured | to be re-measured | 0 |
+| problem and solution | 20 | 2/20 (10%) | 6/20 (30%) | to be re-measured | to be re-measured | 0 |
+| owner | 16 | 6/16 (38%) | 16/16 (100%) | to be re-measured | to be re-measured | 0 |
+| date | 14 | 9/14 (64%) | 13/14 (93%) | to be re-measured | to be re-measured | 0 |
+| count | 14 |  |  | to be re-measured |  | 0 |
+| cross-channel | 6 | 4/6 (67%) | 5/6 (83%) | to be re-measured | to be re-measured | 0 |
+| private fact | 13 |  |  | to be re-measured |  | 0 |
+| document | 12 | 9/12 (75%) | 12/12 (100%) | to be re-measured | to be re-measured | 0 |
 
-Asked by a member of the private channel instead, 9/13 (69%) of the private facts are answered.
+How many of the private facts a member of the channel gets answered is to be re-measured.
 
 ## Search modes
 
@@ -74,6 +73,8 @@ Asked by a member of the private channel instead, 9/13 (69%) of the private fact
 | Reef database | 268 MB |
 
 ## Wrong answers
+
+At least these. The earlier checks rejected them already.
 
 - superseded decision: On which weekday do we ship the dashboard?
 - superseded decision: What uptime target do we hold ingestion to?

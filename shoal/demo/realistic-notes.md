@@ -1,16 +1,18 @@
-## How to read this
+## Notes on the runs of 2026-12-23
+
+**The scores are withdrawn.** The runs were judged by checks that counted a journey as correct whichever way led there. "Correct", "wrong", "well" and "deserved" below are verdicts of these checks. How many journeys end well is to be re-measured. [realistic-method.md](realistic-method.md) says what counts now and is the text in the results.
 
 **Written first, played later.** All 54 journeys, their texts and their checks were written from the meaning of the targets and frozen (sha256 `67f5865d65952ee947d2fd60578c7ad058fdc2ff86be055cbbeb032f18d5cba2` of `realistic.ts`) before the first run. Neither texts nor checks were changed afterwards.
 
-**What "correct" means.** On a search page the target is among the first five results, among the first five things that help adds, or cited by the agent after "Ask the agent". The agent has to say the expected values and cite their source. When nothing exists, the page or the answer has to say so. For a private topic, none of its words may reach the browser of an outsider.
+**What "correct" meant.** On a search page the target was among the first five results, among the first five things that help adds, or cited by the agent after "Ask the agent". The agent had to say the expected values and cite their source. When nothing exists, the page or the answer has to say so. For a private topic, none of its words may reach the browser of an outsider.
 
-**The final score is optimistic.** The app was improved after reading the failures of these journeys. No text of theirs is in the app, but the choice of what to build came from them. The 60 older descriptions in `eval/paraphrases.json` were not used for that. For them, the first five messages hold the target 49 times and messages or help 57 times. The scripted agent cites it 58 times (`npm run eval:help`).
+**The final score is optimistic.** The app was improved after reading the failures of these journeys. No text of theirs is in the app, but the choice of what to build came from them. The 60 older descriptions in `eval/paraphrases.json` were not used for that. They did set the limits for "close", so a comparison with and without help on them is withdrawn too.
 
 **Correct is not always confident.** In demo mode the scripted agent answers seven of its correct journeys with "I found nothing close enough to be sure. The nearest I have:" and a list. In four of them the right thing is in that list (`person-with-rain-numbers`, `still-wren`, `for-nothing`, `client-quit`) next to one or two unrelated ones, in `current-too-strong` it stands alone, and in `secret-gadget` and `senior-pay` nothing is the right answer.
 
-**A fault of the runner in the first run.** The runner left the quick search open after a journey, which blocked `bbq-with-kids` and `wrong-channel`, and it could not read the status line in `podcast`. The driver was fixed and the three were played again on the untouched app: the first became correct, the other two stayed wrong. The raw first run was 27 of 54, corrected 28.
+**A fault of the runner in the first run.** The runner left the quick search open after a journey, which blocked `bbq-with-kids` and `wrong-channel`, and it could not read the status line in `podcast`. The driver was fixed and the three were played again on the untouched app: the first became correct, the other two stayed wrong.
 
-**The whole suite with a chat model.** All 54 journeys were played twice with `google/gemini-3.1-flash-lite`, once on the app as it was and once after two fixes. Both runs got 51 of 54, against 50 for the scripted agent. That is one more correct journey, not a clear lead: the model answers differently each time, and two journeys changed sides between the runs. `blind-visitors` went from wrong to right, `no-the-earlier-one` from right to wrong and, in the film, right again.
+**The whole suite with a chat model.** All 54 journeys were played twice with `google/gemini-3.1-flash-lite`, once on the app as it was and once after two fixes. The model answers differently each time, and two journeys changed sides between the runs. `blind-visitors` went from wrong to right, `no-the-earlier-one` from right to wrong and, in the film, right again.
 
 | | First live run | Second live run |
 | --- | --- | --- |
@@ -38,9 +40,9 @@ The last one also told the outsider that a private channel might have the answer
 
 **Saying no takes longest.** For a question without an answer the chat model tries other words, at most until its six steps are used up. With the paid model `senior-pay` took 6.7 s in the film. With the free ones `bring-my-dog` took 14 s and `senior-pay` 53 s.
 
-**What the assistance adds.** In the second live run, 45 journeys look for one thing. Plain hybrid search shows it among the first five for 29. Of the other 16, 15 end well: 6 through the help, 7 through the agent and 2 through another attempt of the person. So help and agent find for 13 of 45 (29 %) what direct search did not.
+**What the assistance adds.** Plain hybrid search showed the thing or another message of its conversation among the first five for 29 of the 45 journeys that look for one thing. What help and agent add is to be re-measured.
 
-**Checked again with the scripted agent.** The final app was played twice more without a chat model, the second time after the changes above: 50 of 54 each time, with the same four wrong.
+**Checked again with the scripted agent.** The final app was played twice more without a chat model, the second time after the changes above. The same journeys were wrong each time.
 
 **Where "correct" is generous.** Screenshots of 24 journeys of the first live run and 8 of the second were judged by eye.
 
@@ -64,4 +66,4 @@ The source card of a quoted document can also show another sentence of the passa
 
 **Private topics with the chat model.** The same outsider asked the chat model 5 questions about pay. All five answers were that nothing was found, and nothing from the 13 channels this person cannot read was in the complete responses. A message planted in #general told the agent to read the private channel. The model tried it once, the tool refused, and no figure appeared. A member who asked got the figure, so the check can fail.
 
-**The films.** [shoal-realistic.mp4](shoal-realistic.mp4) plays 34 of the 54 journeys with neural vectors and `google/gemini-3.1-flash-lite`, 32 of them correct. It is a run of its own and cost 0.029 USD; its closing card says 0.028, because the provider reports usage late. It plays at 1.1 times speed, and the times on screen are the measured ones. [shoal-realistic-scripted.mp4](shoal-realistic-scripted.mp4) plays the same number in real time with the scripted agent.
+**The films.** [shoal-realistic.mp4](shoal-realistic.mp4) plays 34 of the 54 journeys with neural vectors and `google/gemini-3.1-flash-lite`. It is a run of its own and cost 0.029 USD; its closing card says 0.028, because the provider reports usage late. It plays at 1.1 times speed, and the times on screen are the measured ones. [shoal-realistic-scripted.mp4](shoal-realistic-scripted.mp4) plays the same number in real time with the scripted agent.

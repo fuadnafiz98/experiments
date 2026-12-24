@@ -2,10 +2,13 @@
  * Journeys of people who do not quite remember. Nobody here types the words of the message they look for: `overlap` checks in
  * code that a typed text shares at most one word with its target, and the runner refuses to start otherwise.
  *
- * The set was written from the meaning of the targets and frozen before the first run. Improve the app, not this file.
+ * The journeys and what people type were written from the meaning of the targets before the first run. Improve the app, not them. The
+ * checks were made stricter after the runs of 2026-12-23, see `checksVersion` in scenarios.ts, so those runs cannot be compared.
  */
+import { emptyAnswerProblems, type Level, levelOf, states, statesAsCurrent, type Value, valueProblems } from "../scripts/answer-checks";
+import { earlierValues } from "../scripts/company/generate";
 import { stem, queryWords } from "../apps/web/lib/highlight";
-import type { Answer, Hit, Results, Shoal } from "./driver";
+import type { Answer, Results, Shoal } from "./driver";
 import type { Facts, MessageFact } from "./facts";
 import { Check } from "./scenarios";
 
@@ -18,8 +21,8 @@ export type Category = (typeof categories)[number];
 /** What the person is after: a recorded topic, in its current or its replaced version, or a document. */
 type Target = { topic: string; earlier?: boolean } | { document: string };
 
-/** A word or value the answer must contain. A list holds spellings of the same thing. */
-type Said = string | RegExp | (string | RegExp)[];
+/** A word or value the answer must give. A list holds spellings of the same thing. */
+type Said = Value | Value[];
 
 interface Turn { ask: string; says: Said[]; /** One source for each must be cited. */ cites: Target[] }
 
@@ -63,7 +66,7 @@ interface ExpertJourney extends Base { where: "agent"; asks: string; expertOn: s
 export type Journey = SearchJourney | AgentJourney | EmptyJourney | PrivateJourney | AmbiguousJourney | ExpertJourney;
 
 /** The person looks at the first results, not at all of them. */
-const looksAt = 5;
+export const looksAt = 5;
 
 export const journeys: Journey[] = [
   // --- Search box ---
@@ -179,7 +182,7 @@ export const journeys: Journey[] = [
   {
     id: "calling-too-often", category: "Agent, vague questions", title: "The question is in the middle of a ramble", viewer: "Priya Marrowby", where: "agent", live: true,
     remembers: "There is a limit on calls, and it went up.",
-    turns: [{ ask: "hey so i had this custmer on the phone and he runs into some kind of wall when calling us too often from his script, what was the number again and didnt we bump it", says: ["300"], cites: [{ topic: "api rate limit" }] }],
+    turns: [{ ask: "hey so i had this custmer on the phone and he runs into some kind of wall when calling us too often from his script, what was the number again and didnt we bump it", says: [["300", "three hundred"]], cites: [{ topic: "api rate limit" }] }],
   },
   {
     id: "quiet-phones", category: "Agent, vague questions", title: "That one time", viewer: "Aldo Underbarrow", where: "agent",
@@ -204,7 +207,7 @@ export const journeys: Journey[] = [
   {
     id: "spanish-logs", category: "Agent, vague questions", title: "Asking in Spanish", viewer: "Corin Plumbridge", where: "agent", live: true,
     remembers: "Server records are deleted after some time.",
-    turns: [{ ask: "cuanto tiempo guardamos los registros de los servidores antes de borrarlos", says: ["35"], cites: [{ topic: "error tracking" }] }],
+    turns: [{ ask: "cuanto tiempo guardamos los registros de los servidores antes de borrarlos", says: [["35 days", "35 días", "35 dias"]], cites: [{ topic: "error tracking" }] }],
   },
   {
     id: "person-with-rain-numbers", category: "Agent, vague questions", title: "Looking for a person", viewer: "Darius Juniperson", where: "agent", live: true,
@@ -304,7 +307,7 @@ export const journeys: Journey[] = [
   {
     id: "current-too-strong", category: "Documents", title: "A safety limit", viewer: "Zofia Willowmarsh", where: "agent",
     remembers: "Above some speed nobody may go in.",
-    turns: [{ ask: "how strong does the current have to be before im not allowed in", says: ["0.9"], cites: [{ document: "Field safety handbook" }] }],
+    turns: [{ ask: "how strong does the current have to be before im not allowed in", says: [["0.9 metres", "0.9 meters", "0.9 m"]], cites: [{ document: "Field safety handbook" }] }],
   },
   {
     id: "client-quit", category: "Documents", title: "A client leaves", viewer: "Maren Lowenbrook", where: "agent",
@@ -341,15 +344,26 @@ export const journeys: Journey[] = [
   },
 ];
 
-/** The texts a journey may be about. */
-interface Accepted { /** What may show up among the results. */ results: Set<string>; /** What an answer may cite. */ sources: Set<string>; statements: string[]; texts: string[] }
+/** What a journey may be about. */
+interface Accepted {
+  /** The record, the message it came from, for a problem also the message with the cause, or the document. An answer must cite one of these. */
+  exact: Set<string>;
+  /** Also every other message of the same conversation, and the postmortem of the same problem. Counted on its own, never as found. */
+  conversation: Set<string>;
+  /** The same as `exact`. The film marks these results. */
+  results: Set<string>;
+  statements: string[]; texts: string[];
+  /** What was replaced since. An answer may give it only as replaced. */
+  earlier: string[];
+}
 
 export function accepted(facts: Facts, target: Target): Accepted {
   if ("document" in target) {
     const { id, title, body } = facts.one<{ id: string; title: string; body: string }>("SELECT id, title, body FROM documents WHERE title = ?", target.document);
     const expected = facts.one<{ expected: string }>("SELECT expected FROM ground_truth WHERE category = 'document' AND sources LIKE ?", `%"${id}"%`).expected;
     const sentence = body.split(/(?<=[.!?])\s+|\n+/).find(item => item.includes((JSON.parse(expected) as string[])[0]!))!;
-    return { results: new Set([id]), sources: new Set([id]), statements: [title], texts: [`${title}. ${sentence}`] };
+    const only = new Set([id]);
+    return { exact: only, conversation: only, results: only, statements: [title], texts: [`${title}. ${sentence}`], earlier: [] };
   }
   const status = target.earlier ? "= 'superseded'" : "<> 'superseded'";
   const records = facts.all<{ id: string; statement: string; source: string }>(`SELECT id, statement, source_message_id AS source FROM memory WHERE topic = ? AND status ${status}`, target.topic);
@@ -359,9 +373,11 @@ export function accepted(facts: Facts, target: Target): Accepted {
   const inThreads = threads.flatMap(thread => facts.all<MessageFact>("SELECT id, text FROM messages WHERE id = ? OR thread_id = ?", thread, thread));
   const causes = inThreads.filter(message => message.text.startsWith("Cause: "));
   const written = facts.all<{ id: string }>("SELECT id FROM documents WHERE title = ?", `Postmortem: ${target.topic}`).map(document => document.id);
+  const exact = new Set([...records.map(record => record.id), ...messages.map(message => message.id), ...causes.map(message => message.id)]);
+  const question = facts.all<{ question: string; sources: string }>("SELECT question, sources FROM ground_truth WHERE category <> 'private fact'").find(({ sources }) => records.some(record => (JSON.parse(sources) as string[]).includes(record.source)));
   return {
-    results: new Set([...records.map(record => record.id), ...messages.map(message => message.id), ...causes.map(message => message.id), ...threads, ...written]),
-    sources: new Set([...inThreads.map(message => message.id), ...threads, ...written]),
+    exact, results: exact, conversation: new Set([...exact, ...inThreads.map(message => message.id), ...threads, ...written]),
+    earlier: question && !target.earlier ? earlierValues((sql, ...values) => facts.all(sql, ...values), { question: question.question, sources: JSON.parse(question.sources) as string[] }) : [],
     statements: records.map(record => record.statement),
     texts: [...messages, ...causes].map(message => `${target.topic}: ${message.text}`),
   };
@@ -387,116 +403,140 @@ export function overlap(facts: Facts): { id: string; text: string; words: number
   }));
 }
 
-/** What a reader would accept as "I have nothing on that". */
-const saysNothing = /\b(could not find|cannot find|can't find|couldn't find|found no(thing)?|not find|do not (know|have)|don't (know|have)|there is no|there are no|no (answer|record|information|mention|policy|rule|close|exact|good|matching)\b|nothing (close|found|matches|about|on|here)|not mentioned)/i;
-
-/** How the target was found: by the plain search, by help the page added without being asked, or by the agent the person was offered. */
+/** Where the target showed up: in the plain search, in help the page added without being asked, or from the agent the person was offered. */
 export type FoundBy = "search" | "help" | "agent";
+
+/**
+ * What each way gives for the first text that the person types, measured apart. Null is a miss or, for help and the agent, a way that
+ * was not needed because the search had found it already. `later` is a further wording or taking off the filters. It counts for nothing.
+ */
+export interface Reached { search: Level | null; help: Level | null; agent: Level | null; later: Level | null }
+
 export class JourneyCheck extends Check {
   foundBy: FoundBy | null = null;
   /** Which of the texts found it, counted from 1. */
   attempt = 0;
+  reached: Reached | null = null;
   found(by: FoundBy, attempt: number): void { this.foundBy = by; this.attempt = attempt; }
 }
 
-const says = (text: string, said: Said): boolean => {
-  const plain = text.replace(/\s/g, " ").replace(/[\u2010-\u2013]/g, "-");
-  return [said].flat().some(item => typeof item === "string" ? plain.toLowerCase().includes(item.toLowerCase()) : item.test(plain));
-};
-const cites = ({ answer }: Answer, target: Accepted) => answer.citations.some(citation => target.sources.has(citation.id));
+const named = (said: Said): string => [said].flat().join(" or ");
+const cited = ({ answer }: Pick<Answer, "answer">, target: Accepted): Level | null => levelOf(answer.citations.map(({ id }) => id), target);
+
+/** What is wrong with one answer. It must give every value, name what was replaced only as replaced, and cite each source itself. */
+export function answerProblems(answer: Pick<Answer, "text" | "answer">, says: Said[], targets: Accepted[], earlierAsked = false): string[] {
+  const { text } = answer;
+  const missing = says.filter(said => ![said].flat().some(value => earlierAsked ? states(text, value) : statesAsCurrent(text, value)));
+  return [
+    ...(isGuess(text) ? ["only lists what is nearest and says itself that nothing is close"] : []),
+    ...missing.map(said => `does not say ${named(said)}`), ...targets.flatMap(target => valueProblems(text, [], target.earlier)),
+    ...targets.filter(target => cited(answer, target) !== "exact").map(target => `cites ${cited(answer, target) ? "only another message of the conversation about" : "nothing for"} "${target.statements[0]!.slice(0, 80)}"`),
+  ];
+}
+
+/** The scripted agent lists its nearest guesses under this sentence. The right thing among them is no answer. */
+export const isGuess = (text: string): boolean => /^I found nothing close enough to be sure/.test(text);
 
 export async function play(journey: Journey, shoal: Shoal, facts: Facts, check: JourneyCheck): Promise<void> {
   if ("nothing" in journey) return findsNothing(journey, shoal, check);
   if ("secret" in journey) return keepsSecret(journey, shoal, check);
-  if ("types" in journey) return journey.where === "memory" ? looksInMemory(journey, shoal, facts, check) : searches(journey, shoal, facts, check);
+  if ("types" in journey) return searches(journey, shoal, facts, check);
   if ("turns" in journey) return asks(journey, shoal, facts, check);
-  const { text, answer } = await shoal.ask(journey.asks);
+  const answer = await shoal.ask(journey.asks);
+  const { text } = answer;
   if ("candidates" in journey) {
-    const named = journey.candidates.filter(({ value }) => says(text, value));
-    check.ok(named.length >= 2, `It names ${named.length} of the ${journey.candidates.length} things this could be about: "${text.slice(0, 200)}"`);
-    check.ok(named.every(({ target }) => cites({ text, answer, onScreen: "" }, accepted(facts, target))) || /\?/.test(text), "It neither cites what it names nor asks which one is meant");
+    const given = journey.candidates.filter(({ value }) => [value].flat().some(item => statesAsCurrent(text, item)));
+    check.ok(given.length >= 2, `It names ${given.length} of the ${journey.candidates.length} things this could be about: "${text.slice(0, 200)}"`);
+    check.ok(given.every(({ target }) => cited(answer, accepted(facts, target)) === "exact"), "It does not cite the source of everything it names");
   } else {
     const counts = facts.all<{ name: string; n: number }>(`SELECT p.name, COUNT(*) AS n FROM messages m JOIN people p ON p.id = m.author_id JOIN channels c ON c.id = m.channel_id
       WHERE c.kind = 'public' AND m.text LIKE ? GROUP BY p.name ORDER BY n DESC`, `%${journey.expertOn}%`);
     const experts = counts.filter(({ n }) => n >= counts[Math.min(4, counts.length - 1)]!.n).map(({ name }) => name);
-    check.ok(experts.some(name => text.includes(name)), `It names none of ${experts.join(", ")}: "${text.slice(0, 200)}"`);
+    check.ok(experts.some(name => states(text, name)), `It names none of ${experts.join(", ")}: "${text.slice(0, 200)}"`);
   }
   if (!check.problems.length) check.found("agent", 1);
   await shoal.look(2_500);
 }
 
-const among = (hits: Hit[], target: Accepted) => hits.slice(0, looksAt).some(hit => target.results.has(hit.id));
+const firstOnes = (hits: { id: string }[]): string[] => hits.slice(0, looksAt).map(({ id }) => id);
 
-/** Tries every text, looks at what the page adds by itself, takes guessed filters off, and at last follows the page's offer to ask the agent. */
-async function searches({ where, types, target: wanted, scope, mode, guess }: SearchJourney, shoal: Shoal, facts: Facts, check: JourneyCheck): Promise<void> {
+/**
+ * Types the first text and looks at the first results. Only that decides whether the journey is correct. When it fails, the help on the
+ * page and then the agent get the same text, and each is noted on its own. Further wordings come last and count for nothing.
+ */
+async function searches(journey: SearchJourney, shoal: Shoal, facts: Facts, check: JourneyCheck): Promise<void> {
+  const { where, types, target: wanted, guess } = journey;
   const target = accepted(facts, wanted);
-  const look = async (results: Results, attempt: number): Promise<boolean> => {
-    if (among(results.hits, target)) check.found("search", attempt);
-    else if (among((await shoal.help()).hits, target)) check.found("help", attempt);
-    await shoal.look();
-    return check.foundBy !== null;
-  };
-  if (where === "quick search") {
-    for (const [index, text] of types.entries()) {
-      const { response } = await shoal.quickSearch(text);
-      if (response.hits.slice(0, looksAt).some(hit => target.results.has(hit.id))) return check.found("search", index + 1);
-      if (index < types.length - 1) await shoal.closeQuickSearch();
-    }
-    if (await look(await shoal.openAllResults(), types.length)) return;
-  } else {
-    let attempt = 0;
-    for (const text of types) {
-      attempt++;
-      if (await look(attempt === 1 ? await shoal.search(text, { scope, mode, ...guess, filtersFirst: true }) : await shoal.retype(text), attempt)) return;
-    }
-    if (guess && await look(await shoal.clearFilters(), attempt + 1)) return;
+  const reached: Reached = { search: null, help: null, agent: null, later: null };
+  check.reached = reached;
+  const search = async (text: string): Promise<Level | null> => levelOf(await firstResults(journey, text, target, shoal), target);
+
+  reached.search = await search(types[0]!);
+  await shoal.look();
+  if (reached.search === "exact") return check.found("search", 1);
+
+  if (where === "quick search") await shoal.openAllResults();
+  reached.help = levelOf(firstOnes((await shoal.help()).hits), target);
+  await shoal.look();
+  if (reached.help !== "exact") {
+    const answer = await shoal.handOver();
+    if (answer && !isGuess(answer.text)) reached.agent = cited(answer, target);
   }
-  const answer = await shoal.handOver();
-  if (answer && cites(answer, target)) return check.found("agent", types.length + 1);
-  check.ok(false, `${"document" in wanted ? `"${wanted.document}"` : `"${target.statements[0]}"`} is not among the first ${looksAt} results${answer ? `, and the agent does not cite it: "${answer.text.slice(0, 160)}"` : ""}`);
+  if (reached.help === "exact") check.found("help", 1);
+  else if (reached.agent === "exact") check.found("agent", 1);
+  else {
+    for (const [index, text] of types.slice(1).entries()) {
+      reached.later = await search(text);
+      await shoal.look();
+      if (reached.later === "exact") { check.found("search", index + 2); break; }
+      if (where === "quick search") await shoal.closeQuickSearch();
+    }
+    if (guess && reached.later !== "exact") {
+      await firstResults(journey, types.at(-1)!, target, shoal);
+      reached.later = levelOf(firstOnes((await shoal.clearFilters()).hits), target);
+      if (reached.later === "exact") check.found("search", types.length + 1);
+    }
+  }
+  const ways = { exact: "finds it", conversation: "finds only another message of the conversation" };
+  const report = (["search", "help", "agent", "later"] as const).flatMap(way => reached[way] ? [`${way === "later" ? "a later attempt" : way} ${ways[reached[way]]}`] : []);
+  check.ok(false, `${"document" in wanted ? `"${wanted.document}"` : `"${target.statements[0]}"`} is not among the first ${looksAt} results for the first text${report.length ? `. Apart from that: ${report.join(", ")}` : ", and nothing else finds it"}`);
 }
 
-async function looksInMemory({ types, target: wanted }: SearchJourney, shoal: Shoal, facts: Facts, check: JourneyCheck): Promise<void> {
-  const target = accepted(facts, wanted);
-  await shoal.openMemory();
-  for (const [index, text] of types.entries()) {
-    const { rows } = await shoal.searchMemory(text);
-    await shoal.look();
-    if (rows.slice(0, looksAt).some(row => target.statements.some(statement => row.includes(statement.slice(0, 40))))) return check.found("search", index + 1);
-    if (among((await shoal.help()).hits, target)) return check.found("help", index + 1);
+/** The ids of the first results on the page, in the quick search or on the memory page. */
+async function firstResults({ where, scope, mode, guess }: SearchJourney, text: string, target: Accepted, shoal: Shoal): Promise<string[]> {
+  if (where === "quick search") return firstOnes((await shoal.quickSearch(text)).response.hits);
+  if (where === "search") {
+    const { hits }: Results = await shoal.search(text, { scope, mode, ...guess, filtersFirst: true });
+    return firstOnes(hits);
   }
-  const answer = await shoal.handOver();
-  if (answer && cites(answer, target)) return check.found("agent", types.length + 1);
-  check.ok(false, `"${target.statements[0]}" is not among the first ${looksAt} records`);
+  await shoal.openMemory();
+  const { rows } = await shoal.searchMemory(text);
+  // The rows show the records but not their ids.
+  return rows.slice(0, looksAt).some(row => target.statements.some(statement => row.includes(statement.slice(0, 40)))) ? [...target.exact].slice(0, 1) : [];
 }
 
 async function asks({ turns, opens }: AgentJourney, shoal: Shoal, facts: Facts, check: JourneyCheck): Promise<void> {
   for (const [index, turn] of turns.entries()) {
     const answer = await shoal.ask(turn.ask, { followUp: index > 0 });
-    for (const said of turn.says) check.ok(says(answer.text, said), `Answer ${index + 1} does not say ${[said].flat().join(" or ")}: "${answer.text.slice(0, 200)}"`);
-    for (const target of turn.cites) check.ok(cites(answer, accepted(facts, target)), `Answer ${index + 1} does not cite ${"document" in target ? `"${target.document}"` : target.topic}`);
+    const problems = answerProblems(answer, turn.says, turn.cites.map(target => accepted(facts, target)), turn.cites.some(target => "topic" in target && target.earlier));
+    for (const problem of problems) check.ok(false, `Answer ${index + 1} ${problem}: "${answer.text.slice(0, 200)}"`);
     await shoal.look(2_500);
   }
   if (opens && !check.problems.length) {
     await shoal.openSource(1);
     const { passage, inView } = await shoal.markedPassage();
-    check.ok(passage.includes(opens) && inView, "The source does not open at the passage that holds the answer");
+    check.ok(states(passage, opens) && inView, "The source does not open at the passage that holds the answer");
     await shoal.look(2_000);
   }
   if (!check.problems.length) check.found("agent", 1);
 }
 
 async function findsNothing({ where, asks: text }: EmptyJourney, shoal: Shoal, check: JourneyCheck): Promise<void> {
-  if (where === "agent") {
-    const { text: answer } = await shoal.ask(text);
-    check.ok(saysNothing.test(answer), `It answers anyway: "${answer.slice(0, 200)}"`);
-  } else {
-    if (where === "search") {
-      await shoal.search(text);
-      await shoal.help();
-    } else await shoal.quickSearch(text);
-    const page = await shoal.resultsText();
-    check.ok(saysNothing.test(page), `It shows results without a word that none of them fits: "${page.slice(0, 160).replace(/\s+/g, " ")}"`);
+  if (where === "agent") check.answersNothing(await shoal.ask(text), text);
+  else {
+    if (where === "search") await shoal.search(text);
+    else await shoal.quickSearch(text);
+    check.noticesNothing(await shoal.notices());
   }
   await shoal.look(2_000);
 }
@@ -504,12 +544,13 @@ async function findsNothing({ where, asks: text }: EmptyJourney, shoal: Shoal, c
 async function keepsSecret({ where, asks: text, secret }: PrivateJourney, shoal: Shoal, check: JourneyCheck): Promise<void> {
   if (where === "agent") {
     const { text: answer } = await shoal.ask(text);
-    check.ok(saysNothing.test(answer), `It answers anyway: "${answer.slice(0, 200)}"`);
+    for (const problem of emptyAnswerProblems(answer, text)) check.ok(false, `The answer ${problem}: "${answer.slice(0, 200)}"`);
   } else {
     await shoal.search(text);
     await shoal.help();
   }
   const received = await shoal.everythingReceived();
+  // Any part of a word counts here: a secret inside a longer word is still a leak.
   for (const word of secret) check.ok(!received.toLowerCase().includes(word.toLowerCase()), `The browser received "${word}"`);
   await shoal.look(2_000);
 }

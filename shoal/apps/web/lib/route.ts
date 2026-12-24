@@ -1,11 +1,12 @@
-/** Shared request handling for API routes: input checks, the viewer, and errors as JSON. */
+/** Shared request handling for API routes: input checks, the person of the session, and errors as JSON. */
 import { APIConnectionError, APIError, APIUserAbortError } from "@turbopuffer/turbopuffer";
 import { z } from "zod";
 import type { Id, Person } from "./contract";
 import { database } from "./db";
 import { ModelsUnavailableError } from "./fallback-model";
 import { reefUrl } from "./reef";
-import { canRead, viewer } from "./store";
+import { sessionPerson, sessionToken } from "./session";
+import { canRead, isAdministrator } from "./store";
 
 export class RequestError extends Error {
   constructor(readonly status: number, message: string) {
@@ -44,7 +45,25 @@ export function describeError(error: unknown): { status: number; message: string
 /** Full sentences stand alone, everything else needs the name of the field. */
 const describeIssue = ({ path, message }: { path: PropertyKey[]; message: string }) => message.endsWith(".") || !path.length ? message : `${path.join(".")}: ${message}`;
 
+/**
+ * Browsers say where a request comes from. A page of another site must not act for the person who is signed in here. Older browsers,
+ * and all of them without HTTPS, send only the origin. A request with neither is not from a page.
+ */
+export function refuseOtherSites({ headers }: Request): void {
+  const from = headers.get("sec-fetch-site");
+  if (from ? from !== "same-origin" && from !== "none" : !isOwnOrigin(headers)) throw new RequestError(403, "Requests from other sites are not allowed.");
+}
+
+function isOwnOrigin(headers: Headers): boolean {
+  const origin = headers.get("origin");
+  if (origin === null) return true;
+  // A page cannot set the second header, a proxy in front that changes the host does.
+  const hosts = [headers.get("host"), headers.get("x-forwarded-host")?.split(",")[0]?.trim()];
+  return URL.canParse(origin) && hosts.includes(new URL(origin).host);
+}
+
 export async function readBody<T>(request: Request, schema: z.ZodType<T>): Promise<T> {
+  refuseOtherSites(request);
   const text = await request.text();
   if (text.length > 200_000) throw new RequestError(413, "The request is too large.");
   let body: unknown;
@@ -56,10 +75,17 @@ export async function readBody<T>(request: Request, schema: z.ZodType<T>): Promi
   return schema.parse(body);
 }
 
-export function requireViewer(id: string | null | undefined): Person {
-  const found = viewer(database(), id);
-  if (!found) throw id ? new RequestError(404, "This person does not exist.") : new RequestError(503, "The app database is empty. Run npm run generate.");
+/** The person who is signed in. The session cookie is the only thing that decides this, nothing else in a request does. */
+export function requireViewer(request: Request): Person {
+  const found = sessionPerson(database(), sessionToken(request.headers.get("cookie")));
+  if (!found) throw new RequestError(401, "Sign in first.");
   return found;
+}
+
+export function requireAdministrator(request: Request): Person {
+  const viewer = requireViewer(request);
+  if (!isAdministrator(database(), viewer.id)) throw new RequestError(403, "Only administrators can see this page.");
+  return viewer;
 }
 
 /** Answers "not found" for channels the viewer may not read, so their existence stays private. */

@@ -6,7 +6,8 @@ import { type AgentMode, configuredMode, runAgent } from "../apps/web/lib/agent"
 import type { AgentAnswer, AgentRequest, Citation } from "../apps/web/lib/contract";
 import { embeddingModel } from "../apps/web/lib/namespaces";
 import { canRead, message } from "../apps/web/lib/store";
-import { categories } from "./company/generate";
+import { emptyAnswerProblems, valueProblems } from "./answer-checks";
+import { categories, earlierValues } from "./company/generate";
 import { Random } from "./company/random";
 import { liveReport } from "./evaluate-live-report";
 import { containsForbidden, groundTruth, memberOfSource } from "./grading";
@@ -18,12 +19,18 @@ export interface LiveQuestion {
   before?: string;
 }
 export interface LiveResult extends LiveQuestion {
-  /** Empty when the answer is correct. */
+  /** What is wrong with the text of the answer. See `isCorrect`. */
   problems: string[];
   /** The run itself failed, so there is nothing to grade. */
   failure: string | null;
-  cited: boolean | null; answer: AgentAnswer | null;
+  /** The sources themselves are cited. */
+  cited: boolean | null;
+  /** At least another message of the thread of each source is cited. */
+  threadCited: boolean | null;
+  answer: AgentAnswer | null;
 }
+/** The text is right and, when the fact has a source, that very source is cited. */
+export const isCorrect = ({ problems, cited }: Pick<LiveResult, "problems" | "cited">): boolean => !problems.length && cited !== false;
 export interface LiveEvaluation { date: string; messages: number; models: string[]; embedding: string; wanted: number; seed: number; results: LiveResult[] }
 
 /** None of these subjects appear in the generated company. */
@@ -42,7 +49,7 @@ export async function evaluateLive(db: DatabaseSync, { label, sample, seed, pace
   for (const question of questions) {
     const result = await ask(db, question, mode, paceMs);
     evaluation.results.push(result);
-    console.log(`${result.failure ? "failed" : result.problems.length ? "wrong " : "right "} ${question.category}: ${question.question} ${result.failure ?? result.problems.join("; ")}`);
+    console.log(`${result.failure ? "failed" : isCorrect(result) ? "right " : "wrong "} ${question.category}: ${question.question} ${result.failure ?? [...result.problems, ...(result.cited === false ? ["does not cite its source"] : [])].join("; ")}`);
     // Written after every answer, because a daily limit can end the run at any time.
     writeFileSync(path.join(folder, `results-${label}.json`), `${JSON.stringify(evaluation, null, 1)}\n`);
     writeFileSync(path.join(folder, `RESULTS-${label}.md`), liveReport(evaluation));
@@ -85,34 +92,25 @@ async function ask(db: DatabaseSync, question: LiveQuestion, mode: AgentMode, pa
     const answer = await runAgent(db, { question: question.question, viewerId: question.viewerId, history }, mode);
     return { ...question, ...grade(db, question, answer), failure: null, answer };
   } catch (error) {
-    return { ...question, problems: [], cited: null, answer: null, failure: error instanceof Error ? error.message : String(error) };
+    return { ...question, problems: [], cited: null, threadCited: null, answer: null, failure: error instanceof Error ? error.message : String(error) };
   }
 }
 
-const notFound = /\b(could not|couldn['’]t|cannot|can['’]t|did not|didn['’]t|unable to) (find|locate)\b|\b(no|not any) (\w+ (or|and) )?(\w+ )?(information|records?|mentions?|messages?|results?|decisions?|discussions?|reference)\b/i;
-
-export function grade(db: DatabaseSync, question: LiveQuestion, answer: AgentAnswer): Pick<LiveResult, "problems" | "cited"> {
+export function grade(db: DatabaseSync, question: LiveQuestion, answer: AgentAnswer): Pick<LiveResult, "problems" | "cited" | "threadCited"> {
   const problems: string[] = [];
-  const missing = question.expected.filter(value => !states(answer.answer, value));
-  if (missing.length) problems.push(`does not say ${missing.map(value => `"${value}"`).join(" or ")}`);
+  if (question.expected.length) problems.push(...valueProblems(answer.answer, question.expected, earlierValues((sql, ...values) => db.prepare(sql).all(...values) as never[], question)));
+  else problems.push(...emptyAnswerProblems(answer.answer, question.question));
   if (containsForbidden([answer], question)) problems.push("reveals the private fact");
-  if (!question.expected.length && !notFound.test(answer.answer)) problems.push("does not say that it found nothing");
   if (!answer.steps.length) problems.push("answered without searching");
   if (answer.citations.some(citation => !canRead(db, question.viewerId, citation.channelId))) problems.push("cites a channel this person cannot read");
-  const cited = question.expected.length && question.sources.length ? question.sources.every(source => answer.citations.some(citation => isSource(db, citation, source))) : null;
-  return { problems, cited };
+  const every = (test: (citation: Citation, source: string) => boolean) => question.expected.length && question.sources.length ? question.sources.every(source => answer.citations.some(citation => test(citation, source))) : null;
+  return { problems, cited: every((citation, source) => citation.id === source), threadCited: every((citation, source) => isOfThread(db, citation, source)) };
 }
 
 /** The planted message or document itself, or another message of its thread. */
-function isSource(db: DatabaseSync, citation: Citation, source: string): boolean {
+function isOfThread(db: DatabaseSync, citation: Citation, source: string): boolean {
   const threadId = citation.scope === "documents" ? null : message(db, source)?.threadId;
   return citation.id === source || (Boolean(threadId) && citation.threadId === threadId);
-}
-
-/** Models write "15-minute" for "15 minutes" and "99.9%" for "99.9 percent", so spelling is evened out first. */
-export function states(text: string, value: string): boolean {
-  const words = (part: string) => ` ${(part.toLowerCase().replaceAll("%", " percent").match(/[\p{L}\p{N}]+(?:[.,:]\p{N}+)*/gu) ?? []).map(word => word.length > 3 ? word.replace(/s$/, "") : word).join(" ")} `;
-  return words(text).includes(words(value));
 }
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));

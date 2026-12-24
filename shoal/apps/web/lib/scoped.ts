@@ -1,18 +1,23 @@
-/** The only path from Shoal to a Reef query. It adds the viewer's channel filter, so no caller can leave it out. */
+/**
+ * The only path from Shoal to a Reef query, and the place of both permission checks. It adds the viewer's channel filter, so no
+ * caller can leave it out. Then it checks every row and group that comes back against the app database, so nothing of a channel
+ * the viewer cannot read goes further, even if the index ignored the filter. Of a row only its id and score are taken from Reef.
+ */
 import type { Filter } from "@turbopuffer/turbopuffer/resources/custom";
 import type { NamespaceMultiQueryParams, NamespaceMultiQueryResponse } from "@turbopuffer/turbopuffer/resources/namespaces";
 import type { DatabaseSync } from "node:sqlite";
-import type { Id, ReefCall } from "./contract";
+import type { Id, ReefCall, SearchScope } from "./contract";
+import { scopeOf } from "./namespaces";
 import { measured, queryBackoff, withBackoff } from "./reef";
 import { mergeByScore, type Ranked } from "./rank";
-import { readableChannelIds } from "./store";
+import { indexedFacts, isAdministrator, readableChannelIds } from "./store";
 
 /** Who asks, what they may read, and a signal that ends when they stop waiting. */
-export interface Viewer { personId: Id; channelIds: Id[]; signal?: AbortSignal }
+export interface Viewer { db: DatabaseSync; personId: Id; isAdministrator: boolean; channelIds: Id[]; signal?: AbortSignal }
 export type Query = NamespaceMultiQueryParams.Query;
 export type Result = NamespaceMultiQueryResponse.Result;
 
-export const viewerFor = (db: DatabaseSync, personId: Id, signal?: AbortSignal): Viewer => ({ personId, channelIds: readableChannelIds(db, personId), signal });
+export const viewerFor = (db: DatabaseSync, personId: Id, signal?: AbortSignal): Viewer => ({ db, personId, isAdministrator: isAdministrator(db, personId), channelIds: readableChannelIds(db, personId), signal });
 
 /** The same person, limited to some of the channels they may read. */
 export const within = (viewer: Viewer, channelIds: Id[] | undefined): Viewer =>
@@ -23,15 +28,34 @@ export async function scopedQuery(calls: ReefCall[], viewer: Viewer, namespace: 
   const scoped = queries.map((query, index) => ({ ...query, filters: withViewer(channels ? [channels[index]] : viewer.channelIds, query.filters as Filter | undefined) }));
   const description = channels ? `${describeQuery(queries[0])} in each of ${channels.length} channels`
     : [queries.map(describeQuery).join(" + "), `filters ${describeFilter(scoped[0].filters)}`].join(", ");
-  const rows = (results: Result[]) => results.reduce((sum, result) => sum + (result.rows?.length ?? result.aggregation_groups?.length ?? 1), 0);
+  const person = { id: viewer.personId, showsWork: viewer.isAdministrator };
+  const read = (results: Result[]) => {
+    const value = readableOnly(viewer, scopeOf(namespace), results);
+    return { value, rows: value.reduce((sum, result) => sum + (result.rows?.length ?? result.aggregation_groups?.length ?? 0), 0) };
+  };
   if (scoped.length === 1) {
-    return [await withBackoff(() => measured(calls, { namespace, operation: "query", description }, ns => ns.query(scoped[0], { signal: viewer.signal }), result => rows([result])), queryBackoff)];
+    return withBackoff(() => measured(calls, { namespace, operation: "query", description }, ns => ns.query(scoped[0], { signal: viewer.signal }), result => read([result]), person), queryBackoff);
   }
-  const response = await withBackoff(() => measured(calls, { namespace, operation: "multi_query", description }, ns => ns.multiQuery({ queries: scoped }, { signal: viewer.signal }), result => rows(result.results)), queryBackoff);
-  return response.results;
+  return withBackoff(() => measured(calls, { namespace, operation: "multi_query", description }, ns => ns.multiQuery({ queries: scoped }, { signal: viewer.signal }), result => read(result.results), person), queryBackoff);
 }
 
-/** A ranked row with the attributes that were asked for. */
+/**
+ * The second check. Rows get the attributes that the app database has for their id. A group counts only with a readable channel in
+ * it, and a count without groups cannot be checked at all, so it is dropped.
+ */
+function readableOnly(viewer: Viewer, scope: SearchScope, results: Result[]): Result[] {
+  const readable = new Set(viewer.channelIds);
+  const facts = indexedFacts(viewer.db, scope, [...new Set(results.flatMap(({ rows = [] }) => rows.map(row => String(row.id))))]);
+  return results.map(({ rows, aggregation_groups: groups }) => ({
+    ...(rows ? { rows: rows.flatMap(row => {
+      const known = facts.get(String(row.id));
+      return known && readable.has(known.channel_id) ? [{ ...known, id: row.id, $dist: row.$dist }] : [];
+    }) } : {}),
+    ...(groups ? { aggregation_groups: groups.filter(group => readable.has(String(group.channel_id))) } : {}),
+  }));
+}
+
+/** A ranked row with its attributes from the app database. */
 export interface Match extends Ranked { row: Record<string, unknown> }
 
 export const matchesOf = (results: Result[]): Match[] => results.flatMap(({ rows = [] }) => rows.map(row => ({ id: String(row.id), score: Number(row.$dist), row })));
@@ -68,7 +92,7 @@ function describeQuery(query: Query): string {
 
 const operators: Record<string, string> = { Eq: "=", NotEq: "!=", Gte: ">=", Lt: "<" };
 
-/** The index page shows recent requests to everyone, so values that say what or whom somebody looked up are only counted. */
+/** Descriptions of requests end up in pictures and logs, so values that say what or whom somebody looked up are only counted. */
 const shownFields = new Set(["ts", "last_ts", "month", "kind", "status"]);
 
 export function describeFilter(filter: Filter): string {
