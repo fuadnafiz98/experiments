@@ -9,6 +9,7 @@ from functools import lru_cache
 from . import deadline
 from .config import index_settings
 from .schema import _scalar, is_vector_type, parse_datetime, type_of
+from .text import tokenize, tokenize_query
 
 _COMPARISONS = {"Lt": operator.lt, "Lte": operator.le, "Gt": operator.gt, "Gte": operator.ge}
 _NEGATIONS = {"NotEq", "NotIn", "NotContains", "NotContainsAny", "NotGlob", "NotIGlob"}
@@ -189,13 +190,15 @@ def _prepare(op, expected, name, field, options, dynamic=False):
     if op in _ARRAY_VALUES:
         values = [convert(value, operand=True) for value in _array(expected)]
 
-        if kind in ("string", "uuid") and "in-set" not in index_settings.disabled:
-            # The operands are strings and nulls, and only the same string or null equals one.
+        # The type that all operands other than nulls have after convert(). Only an equal value of the
+        # same type, or null for null, is equal to one.
+        exact = {"string": str, "uuid": str, "int": int, "uint": int, "datetime": int}.get(kind)
+        if exact and "in-set" not in index_settings.disabled:
             members = frozenset(values)
 
             def contains(value):
                 actual = convert(value)
-                return (actual is None or isinstance(actual, str)) and actual in members
+                return (actual is None or type(actual) is exact) and actual in members
 
         else:
 
@@ -246,14 +249,13 @@ def _prepare(op, expected, name, field, options, dynamic=False):
         raise ValueError(f"{op} requires a string")
     # Pattern matches can be slow per value, so they check the query deadline each time.
     if op in {"Glob", "IGlob"}:
-        pattern = _glob_regex(expected.lower() if op == "IGlob" else expected)
+        # The pattern ignores case character by character. Lowercasing would change the ranges of the
+        # pattern, and the lower case of a letter can have two characters or depend on its neighbours.
+        pattern = _glob_regex(expected, case_insensitive=op == "IGlob")
 
         def glob(actual):
             deadline.check()
-            return any(
-                pattern.fullmatch(value.lower() if op == "IGlob" else value) is not None
-                for value in _strings(actual)
-            )
+            return any(pattern.fullmatch(value) is not None for value in _strings(actual))
 
         return glob
     if op == "Regex":
@@ -360,8 +362,6 @@ def _regex(pattern):
 
 
 def _token_test(op, expected, config, options, *, dynamic=False):
-    from .ranking import tokenize
-
     prefix = options.get("last_as_prefix", False)
     if not isinstance(prefix, bool) or set(options) - {"last_as_prefix"}:
         raise ValueError("Invalid token filter options")
@@ -371,8 +371,8 @@ def _token_test(op, expected, config, options, *, dynamic=False):
         return None
     if not isinstance(expected, (str, list)):
         raise ValueError("Expected a string or token array")
-    query = tokenize(expected, config)
-    if not query:
+    query, prefix_token = tokenize_query(expected, config, last_as_prefix=prefix)
+    if not query and prefix_token is None:
         return lambda actual: False
 
     if op == "ContainsTokenSequence":
@@ -389,7 +389,6 @@ def _token_test(op, expected, config, options, *, dynamic=False):
 
         return contains_sequence
 
-    prefix_token = query.pop() if prefix else None
     required = set(query)
 
     def test(actual):

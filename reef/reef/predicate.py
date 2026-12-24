@@ -288,6 +288,9 @@ class _Compiler:
                 raise _NotIndexed
             posted = _lookup("attrs", self.name, "leaf.field=?", (field,))
             return self._negated(posted)
+        if len(values) > MAX_PARAMETERS and len(set(values)) > MAX_PARAMETERS:
+            # Before the work of encoding a list that no statement can hold.
+            raise _TooLarge
         encoded = list(
             dict.fromkeys(
                 attributes._value(None if item is None else _scalar(item, kind, False))

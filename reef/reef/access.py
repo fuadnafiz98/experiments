@@ -67,6 +67,13 @@ class Grant:
         if not any(map(self.allows, accepted)):
             raise Forbidden(f"{' or '.join(accepted)} permission required")
 
+    def metadata_answer(self, result, changed):
+        """The answer to a change of metadata: without read permission only what the request set.
+
+        The write permission covers changing metadata, but getting it takes the read permission.
+        """
+        return result if self.allows("read") else dict(changed)
+
     def check_reads_in_write(self, body):
         """Require read permission for write fields that reveal stored document contents."""
         if self.allows("read"):

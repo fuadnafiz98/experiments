@@ -40,6 +40,11 @@ CANDIDATE_FRACTION = 4
 # Most keys one leaf of a filter may contribute when only keys are needed, not documents. Reading a
 # key takes about 0.4 us and 60 bytes, a hundredth of what scanning its document takes.
 MATCHING_KEY_BUDGET = 500_000
+# A list with more operands than this is looked up, one operand after the other, only if the namespace
+# has at least OPERAND_FRACTION documents for each: a lookup takes about twice as long as reading and
+# testing a document in a scan.
+FREE_OPERANDS = 1000
+OPERAND_FRACTION = 2
 # Most operands of an In whose matches scalar_equality_keys reads as one stream.
 MAX_STREAM_OPERANDS = 1000
 
@@ -231,6 +236,7 @@ class _Planner:
         self.name = source.name
         self.indexed = indexed
         self.cap = cap
+        self.most_operands = min(cap, max(FREE_OPERANDS, source.count // OPERAND_FRACTION))
         self.ranges = ranges
         self.exact = exact
 
@@ -288,6 +294,9 @@ class _Planner:
         else:
             values = expected if op in ("In", "ContainsAny") else (expected,)
         if not array and None in values:
+            return None
+        # Before the work of encoding them. Repeated operands count once.
+        if len(values) > self.most_operands and len(set(values)) > self.most_operands:
             return None
         encoded = {
             _value(_scalar(value, kind, False) if value is not None else None)

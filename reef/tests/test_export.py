@@ -198,9 +198,12 @@ def test_load_checks_the_first_line_before_it_creates_the_namespace(store):
         store.snapshot("bad")
 
 
-def test_load_advises_to_delete_the_namespace_only_if_it_wrote_documents(store):
+def test_load_advises_to_delete_an_existing_namespace_only_if_it_wrote_documents(store):
     write(store, "one", {"upsert_rows": [{"id": n, "a": "x"} for n in range(700)]})
     lines = dumped(store, "one").splitlines(keepends=True)
+    schema = json.loads(lines[0])["schema"]
+    for name in ("two", "three"):
+        write(store, name, {"create_namespace": True, "schema": schema})
     with pytest.raises(ValueError, match="delete the namespace"):
         load(store, "two", b"".join(lines[:601]))
     with pytest.raises(ValueError, match=r"\(0 of 700 documents loaded\)"):

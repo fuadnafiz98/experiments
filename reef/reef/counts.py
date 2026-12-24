@@ -12,6 +12,9 @@ from .walk import by_value, selective
 # the limits of the engine, which then reads the documents and refuses the request in its own words.
 MAX_GROUPS = 10_000
 MAX_MEMBERSHIPS = 10_000_000
+# Most grouped and distinct attributes that one statement joins. SQLite refuses more than 64 tables,
+# of which the filter can be one.
+MAX_COLUMNS = 60
 
 
 def matching(source, predicate):
@@ -146,6 +149,9 @@ def grouped(source, part, schema, predicate):
     if (requested := _requested(source, part, schema)) is None:
         return None
     groups, distinct = requested
+    if groups and len(groups) + len(distinct) > MAX_COLUMNS:
+        # Before the statements that count the documents of the filter.
+        return None
     statements = _Statements(source, predicate)
     cap = attributes.candidate_cap(index_settings.filter_budget, source.count)
     count = _count_groups if groups else _count_distinct
@@ -178,7 +184,7 @@ def add_unposted(counts, part, schema, rows):
 
 
 def _count_groups(statements, part, groups, distinct, cap):
-    """What grouped() returns for a part with groups."""
+    """What grouped() returns for a part with groups, at most MAX_COLUMNS of them."""
     names = [f"v{i}" for i in range(len(groups))]
     joins = [("CROSS JOIN", name, column) for name, column in zip(names[1:], groups[1:], strict=True)]
     results = [f"{name}.value AS g{name}" for name in names] + ["count(*) AS documents"]

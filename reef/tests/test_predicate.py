@@ -397,3 +397,17 @@ def test_an_index_that_cannot_stand_in_for_the_documents_is_not_used(source, mon
     assert predicate.compile(source, expr, SCHEMA) is None
     with pytest.raises(ValueError):
         predicate.compile(source, ["plain", "Eq", "x"], SCHEMA)
+
+
+def test_a_list_that_no_statement_holds_is_refused_before_it_is_encoded(tmp_path, monkeypatch):
+    store, encoded = Store(tmp_path / "reef.sqlite"), []
+    write(store, "n", {"upsert_rows": [{"id": 1, "n": 1}]})
+    with store.transaction() as db:
+        info = store.info(db, "n")
+        source = IndexedSource(store, db, info)
+        monkeypatch.setattr(attributes, "_value", lambda value: encoded.append(value) or str(value))
+        many = list(range(predicate.MAX_PARAMETERS + 1))
+        assert predicate.compile(source, ["n", "In", many], info["schema"]) is None
+        assert encoded == []
+        repeated = [1] * len(many)
+        assert predicate.compile(source, ["n", "In", repeated], info["schema"]) is not None

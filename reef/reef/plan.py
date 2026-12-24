@@ -107,6 +107,8 @@ def unanswered(expr, schema):
     values = value if op in ("In", "ContainsAny") or op == "Eq" and array else [value]
     if op == "Eq" and array and not values or not array and None in values:
         return op
+    if not attributes.may_be_unposted(kind.removeprefix("[]")):
+        return None
     return None if all(attributes.postable(attributes._value(item)) for item in values) else op
 
 

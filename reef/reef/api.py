@@ -300,7 +300,7 @@ def without_embedding(body, schema):
 
     try:
         parts = [resolved(part) for part in parts]
-    except (AttributeError, ValueError):
+    except (AttributeError, TypeError, ValueError):
         return body
     multi = "queries" in body
     placeholders = {wanted: [1.0] * wanted.dims for wanted in requests}
@@ -713,7 +713,7 @@ def create_app(path=None, key=None):
         return {"status": "ok"}
 
     @app.patch(V1 + "/metadata")
-    def update_metadata(name: str, body=Depends(payload)):
+    def update_metadata(request: Request, name: str, body=Depends(payload)):
         if not body or body.keys() - {"read_only", "pinning"}:
             raise ValueError("Expected read_only or pinning")
         with store.transaction(write=True) as db:
@@ -731,7 +731,7 @@ def create_app(path=None, key=None):
         # This route exists in the v1 API only, so it reports encryption in the v1 form.
         result["encryption"] = v1_encryption(result["encryption"])
         cache.release(name)
-        return result
+        return request.state.grant.metadata_answer(result, body)
 
     @app.get(V1 + "/schema")
     def get_schema(name: str):

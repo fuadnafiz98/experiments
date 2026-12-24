@@ -15,6 +15,7 @@ import logging
 import math
 import os
 import random
+import sqlite3
 import threading
 import time
 from collections import OrderedDict, deque
@@ -24,6 +25,7 @@ from hashlib import sha256
 from typing import NamedTuple
 
 from . import ann, metrics
+from .config import env_int
 from .config import index_settings as settings
 from .deadline import (
     QueryCancelled,
@@ -78,6 +80,9 @@ SHOWN_REQUEST = 10_000
 SHARE_HELP = "Mean recall of the latest sampled searches of a vector column"
 PROBES_HELP = "Clusters that a vector column probes instead of the default number"
 EXACT_HELP = "1 if a vector column is scanned because probing its clusters found too little"
+# The same without names, over all columns.
+TOTAL_SHARE_HELP = "Mean recall of the latest sampled searches of all vector columns"
+TOTAL_EXACT_HELP = "Vector columns scanned because probing their clusters found too little"
 
 
 def share(variable, default):
@@ -430,10 +435,19 @@ class Sampler:
     # In the thread of a scrape.
 
     def gauges(self):
-        """(name, help, value, *labels) of the state shown by /metrics."""
-        with self.store.transaction() as db:
-            tuned = ann.tuned_columns(db)
-            identities = dict(db.execute("SELECT name,identity FROM index_meta").fetchall())
+        """(name, help, value, *labels) of the state shown by /metrics.
+
+        Without REEF_METRICS_NAMESPACES=1 no namespace or column is named: a key that may read the
+        metrics need not have the permission to list namespaces.
+
+        None while the database cannot be read: the other metrics are needed most then.
+        """
+        try:
+            with self.store.transaction() as db:
+                tuned = ann.tuned_columns(db)
+                identities = dict(db.execute("SELECT name,identity FROM index_meta").fetchall())
+        except sqlite3.Error:
+            return []
         with self._lock:
             # Those of namespaces that were deleted or indexed anew say nothing any more.
             for key in [k for k, one in self._columns.items() if identities.get(k[0]) != one.place[0]]:
@@ -443,6 +457,13 @@ class Sampler:
                 for key, one in self._columns.items()
                 if one.recalls
             ]
+        if not env_int("REEF_METRICS_NAMESPACES", 0):
+            scanned = sum(bool(exact) for _, _, exact in tuned)
+            found = [("reef_ann_exact_by_recall", TOTAL_EXACT_HELP, scanned)]
+            if every := [recall for _, _, recalls in measured for recall in recalls]:
+                share = sum(every) / len(every)
+                found.append(("reef_ann_recall_rolling", TOTAL_SHARE_HELP, share))
+            return found
         measured.sort(reverse=True)
         rows = [(key, recalls) for _, key, recalls in measured[:NAMED_COLUMNS]]
         if rest := [recall for _, _, recalls in measured[NAMED_COLUMNS:] for recall in recalls]:

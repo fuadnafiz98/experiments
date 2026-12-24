@@ -11,6 +11,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
+from . import operations
 from .backup import atomic_file, exit_on_sigterm
 from .config import db_path
 from .layout import Codec, KeyUnavailable, read_layout
@@ -21,6 +22,8 @@ FORMAT = 1
 # One write request of `load` ends at so many documents or bytes, whichever comes first.
 LOAD_ROWS = 500
 LOAD_BYTES = 32 * 1024 * 1024
+# Deepest nesting of a line, as for the requests of clients. No document that Reef stores comes near.
+MAX_DEPTH = 96
 # A file holds the documents of an encrypted namespace in clear text: only its owner may read it.
 FILE_MODE = 0o600
 
@@ -51,9 +54,29 @@ def dump(store, name, output):
     return header["documents"]
 
 
+def _parse(line):
+    """The value of a line; raises ValueError also for one that is nested too deeply."""
+    try:
+        value = json.loads(line)
+    except RecursionError:
+        raise ValueError("A line is nested too deeply") from None
+    # A line without that many brackets cannot be nested deeper.
+    level = [value] if line.count(b"[") + line.count(b"{") > MAX_DEPTH else []
+    for _ in range(MAX_DEPTH + 1):
+        level = [
+            child
+            for item in level
+            for child in (item.values() if isinstance(item, dict) else item)
+            if isinstance(child, (dict, list))
+        ]
+    if level:
+        raise ValueError("A line is nested too deeply")
+    return value
+
+
 def _read_header(line):
     try:
-        header = json.loads(line)
+        header = _parse(line)
     except ValueError:
         header = None
     required = {"schema", "distance_metric", "format", "documents"}
@@ -71,7 +94,7 @@ def _batches(lines):
     """Lists of parsed documents, each of a size for one write request."""
     batch, size = [], 0
     for line in lines:
-        batch.append(json.loads(line))
+        batch.append(_parse(line))
         size += len(line)
         if len(batch) == LOAD_ROWS or size >= LOAD_BYTES:
             yield batch
@@ -81,7 +104,10 @@ def _batches(lines):
 
 
 def _prepare_target(store, name, header):
-    """Create the namespace, unless it exists with the same settings and without documents."""
+    """Create the namespace, unless it exists with the same settings and without documents.
+
+    Returns whether it was created.
+    """
     with store.transaction() as db:
         exists = Store.info(db, name, optional=True) is not None
         found = _describe(db, name) if exists else None
@@ -94,13 +120,34 @@ def _prepare_target(store, name, header):
         raise ValueError(f"Namespace {name} has documents; load into a new one")
     elif found != {**header, "documents": 0}:
         raise ValueError(f"Namespace {name} exists with other settings; load into a new one")
+    return not exists
+
+
+def _remove(store, name, loaded):
+    """Delete a namespace that load() created; return whether it is gone.
+
+    It stays if it does not hold exactly the `loaded` documents: another client then writes to it.
+    """
+    try:
+        with store.transaction(write=True) as db:
+            if db.execute("SELECT count(*) FROM docs WHERE name=?", (name,)).fetchone()[0] != loaded:
+                return False
+            db.execute("DELETE FROM namespaces WHERE name=?", (name,))
+            operations.forget(db, name)
+    except sqlite3.Error:
+        # The error that ended the load, which is about to be reported, says more.
+        return False
+    return True
 
 
 def load(store, name, lines):
-    """Write the documents of a file, given as its lines, to an empty namespace; return how many."""
+    """Write the documents of a file, given as its lines, to an empty namespace; return how many.
+
+    If that fails, a namespace that did not exist before is deleted again.
+    """
     lines = iter(lines)
     header = _read_header(next(lines, b""))
-    _prepare_target(store, name, header)
+    created = _prepare_target(store, name, header)
     loaded, expected = 0, header["documents"]
     try:
         for batch in _batches(lines):
@@ -110,7 +157,10 @@ def load(store, name, lines):
         if loaded != expected:
             raise ValueError("The input is not complete, or has lines added")
     except (ValueError, ModelUnavailable, sqlite3.Error) as error:
-        advice = "; delete the namespace to start again" if loaded else ""
+        if created and _remove(store, name, loaded):
+            advice = "; the namespace was deleted again"
+        else:
+            advice = "; delete the namespace to start again" if loaded else ""
         raise ValueError(f"{error} ({loaded} of {expected} documents loaded{advice})") from error
     return loaded
 

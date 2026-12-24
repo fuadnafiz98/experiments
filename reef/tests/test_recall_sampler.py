@@ -2,6 +2,7 @@
 
 import logging
 import random
+import sqlite3
 import threading
 
 import numpy as np
@@ -79,6 +80,7 @@ def served(tmp_path, monkeypatch, small):
     """A Served whose approximate searches probe 1 cluster and are all sampled, without any rest."""
     monkeypatch.setenv("REEF_ANN_EXACT_BELOW", "0")
     monkeypatch.setenv("REEF_RECALL_SAMPLE", "1")
+    monkeypatch.setenv("REEF_METRICS_NAMESPACES", "1")
     monkeypatch.setattr(settings, "min_probes", 1)
     monkeypatch.setattr(settings, "probe_fraction", 0.0)
     # A set of its own: the shadow comparison may replace it.
@@ -305,6 +307,35 @@ def test_columns_beyond_the_named_ones_are_reported_together(served, monkeypatch
         ("ns", "a"): 1.0,
         (sampler.OTHER, sampler.OTHER): pytest.approx(0.4),
     }
+
+
+def test_metrics_do_without_a_database_that_cannot_be_read(served, monkeypatch):
+    taker = served.start()
+    served.nearest(0)
+    served.settle()
+    assert gauge(taker, "reef_ann_recall_rolling").keys() == {("ns", "v")}
+
+    def unreadable(*args, **options):
+        raise sqlite3.DatabaseError("database disk image is malformed")
+
+    monkeypatch.setattr(served.store, "transaction", unreadable)
+    assert "reef_worker_jobs_waiting 0" in metrics.REGISTRY.render(served.worker.gauges())
+    assert taker.gauges() == []
+
+
+def test_no_namespace_is_named_unless_asked_for(served, monkeypatch):
+    monkeypatch.delenv("REEF_METRICS_NAMESPACES")
+    taker = served.start()
+    for number in range(5):
+        served.nearest(number)
+    served.settle()
+    share = np.mean([recall for one in taker._columns.values() for recall in one.recalls])
+    assert {name: (value, labels) for name, _, value, *labels in taker.gauges()} == {
+        "reef_ann_recall_rolling": (pytest.approx(share), []),
+        "reef_ann_exact_by_recall": (0, []),
+    }
+    text = metrics.REGISTRY.render(served.worker.gauges())
+    assert "namespace=" not in text and "column=" not in text
 
 
 # The alarm and the loop.

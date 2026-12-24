@@ -7,12 +7,12 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
-from datetime import UTC, datetime
 
 import numpy as np
 
 from .deadline import check, checked
-from .schema import is_vector_type, parse_datetime, type_of
+from .filters import _datetime
+from .schema import is_vector_type, type_of
 from .text import tokenize as tokenize
 from .text import tokenize_query
 
@@ -341,18 +341,6 @@ def _duration(value):
     return _number(value)
 
 
-def _distance(left, right):
-    if isinstance(left, str) and isinstance(right, str):
-        left = datetime.fromisoformat(left)
-        right = datetime.fromisoformat(right)
-        if left.tzinfo is None:
-            left = left.replace(tzinfo=UTC)
-        if right.tzinfo is None:
-            right = right.replace(tzinfo=UTC)
-        return abs((left - right).total_seconds() * 1000)
-    return abs(_number(left) - _number(right))
-
-
 def _score(rows, expr, schema, corpus, *, depth=0, guarded=False):
     if depth >= 64:
         raise ValueError("rank_by expression is nested too deeply")
@@ -394,17 +382,14 @@ def _score(rows, expr, schema, corpus, *, depth=0, guarded=False):
             and isinstance(operand[1], str)
             and type_of(schema.get(operand[1])) == "datetime"
         ):
-            epoch = "1970-01-01T00:00:00Z"
             if not isinstance(origin, str):
                 raise ValueError("Datetime Dist requires an ISO string origin")
-            parse_datetime(origin, operand[1])
-            missing = _distance(epoch, origin)
-            return [
-                _distance(row[operand[1]], origin) if row.get(operand[1]) is not None else missing
-                for row in rows
-            ]
-        _number(origin)
-        return [_distance(value, origin) for value in child(operand, safe=True)]
+            # Whole milliseconds, like stored values and the operands of filters. A document without a
+            # value counts as one at the epoch.
+            origin = _datetime(origin, operand[1])
+            return [float(abs((_datetime(row.get(operand[1])) or 0) - origin)) for row in rows]
+        origin = _number(origin)
+        return [abs(_number(value) - origin) for value in child(operand, safe=True)]
     if op in {"Saturate", "Decay"} and len(expr) == 3 and isinstance(expr[2], dict):
         midpoint = _duration(expr[2].get("midpoint"))
         exponent = _number(expr[2].get("exponent", 1))

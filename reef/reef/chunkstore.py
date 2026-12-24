@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sqlite3
 import sys
 from contextlib import closing, contextmanager
@@ -63,9 +64,9 @@ def _write(path, data):
 
 def _read_manifest(path):
     manifest = json.loads(path.read_bytes())
-    if isinstance(manifest, dict) and manifest.get("format") == FORMAT and "size" in manifest:
+    if isinstance(manifest, dict) and manifest.get("format") == FORMAT:
         chunks = manifest.get("chunks")
-        if isinstance(chunks, list) and chunks:
+        if type(manifest.get("size")) is int and isinstance(chunks, list) and chunks:
             if all(isinstance(digest, str) and DIGEST.fullmatch(digest) for digest in chunks):
                 return manifest
     raise ValueError(f"{path} is not a backup manifest of format {FORMAT}")
@@ -129,39 +130,79 @@ def backup(source, directory):
     return path, written
 
 
+def _read_chunk(directory, digest, size):
+    """A chunk of `size` bytes, never reading much more than that from a file that is longer."""
+    with _chunk_path(directory, digest).open("rb") as stream:
+        chunk = stream.read(size + 1)
+    if len(chunk) != size or hashlib.sha256(chunk).hexdigest() != digest:
+        raise ValueError(f"Chunk {digest} is damaged")
+    return chunk
+
+
 def restore(manifest_path, output):
-    """Write the database file of one backup to the new file `output`, checking every chunk."""
+    """Write the database file of one backup to the new file `output`, checking every chunk.
+
+    The directory may come from another machine, so no more than the manifest's size is written.
+    """
     for path in (output, Path(f"{output}-wal"), Path(f"{output}-shm")):
         # SQLite would apply the log of another database to the restored one.
         if path.exists():
             raise FileExistsError(f"{path} exists; restore to a new path")
     manifest = _read_manifest(manifest_path)
-    directory = manifest_path.parent.parent
+    directory, left = manifest_path.parent.parent, manifest["size"]
+    # Every chunk but the last has CHUNK_BYTES bytes.
+    if len(manifest["chunks"]) != (left + CHUNK_BYTES - 1) // CHUNK_BYTES:
+        raise ValueError(f"The chunks of {manifest_path} do not add up to its size")
+    if left > (free := shutil.disk_usage(output.absolute().parent).free):
+        raise ValueError(f"{output} needs {left} bytes, and the disk has {free} free")
     with atomic_file(output) as partial:
         partial.touch(FILE_MODE)
         with partial.open("wb") as stream:
             for digest in manifest["chunks"]:
-                chunk = _chunk_path(directory, digest).read_bytes()
-                if hashlib.sha256(chunk).hexdigest() != digest:
-                    raise ValueError(f"Chunk {digest} is damaged")
+                chunk = _read_chunk(directory, digest, min(left, CHUNK_BYTES))
                 stream.write(chunk)
-        if partial.stat().st_size != manifest["size"]:
-            raise ValueError(f"The chunks of {manifest_path} do not add up to its size")
+                left -= len(chunk)
         # Immutable: SQLite then creates no files beside the one it reads.
         uri = f"{partial.resolve().as_uri()}?mode=ro&immutable=1"
         with closing(sqlite3.connect(uri, uri=True)) as db:
             check_integrity(db)
 
 
+def _delete_unused(chunks, used):
+    """Delete the chunks that are not in `used`, and partial files; return how many.
+
+    Files are deleted through their open folder, and a folder that is a symbolic link is not opened, so
+    nothing outside the backup directory is deleted, even if the folder is replaced meanwhile.
+    """
+    deleted = 0
+    for folder in sorted(chunks.iterdir()) if chunks.is_dir() else ():
+        try:
+            opened = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except NotADirectoryError:
+            continue
+        try:
+            for name in os.listdir(opened):
+                if name.endswith(".partial") or DIGEST.fullmatch(name) and name not in used:
+                    os.unlink(name, dir_fd=opened)
+                    deleted += 1
+        finally:
+            os.close(opened)
+    return deleted
+
+
 def prune(directory, keep):
     """Delete all but the newest `keep` backups and unused chunks; return how many of each.
 
-    A manifest that was given another name is not counted, and is kept with its chunks.
+    A manifest that was given another name is not counted, and is kept with its chunks. Files that no
+    backup wrote are kept too, and symbolic links are not followed.
     """
     if keep < 1:
         raise ValueError("At least one backup must be kept")
     if not (directory / "manifests").is_dir():
         raise ValueError(f"{directory} is not a backup directory")
+    for folder in (directory / "chunks", directory / "manifests"):
+        if folder.is_symlink():
+            raise ValueError(f"{folder} is a symbolic link; prune the directory it belongs to")
     with _locked(directory):
         old = _backups(directory)[:-keep]
         kept = set((directory / "manifests").glob("*.json")).difference(old)
@@ -171,10 +212,8 @@ def prune(directory, keep):
             path.unlink()
         _flush_directory(directory / "manifests")
         # Includes the chunks and partial files of backups that did not finish.
-        unused = [path for path in (directory / "chunks").glob("*/*") if path.name not in used]
-        for path in unused:
-            path.unlink()
-    return len(old), len(unused)
+        unused = _delete_unused(directory / "chunks", used)
+    return len(old), unused
 
 
 def main(argv=None):

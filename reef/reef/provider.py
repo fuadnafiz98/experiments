@@ -11,6 +11,7 @@ import json
 import logging
 import math
 import os
+import re
 import ssl
 import time
 from array import array
@@ -20,7 +21,7 @@ from concurrent.futures import Future
 from threading import Lock
 from typing import NamedTuple
 from urllib import request
-from urllib.parse import SplitResult, unquote, urlsplit
+from urllib.parse import SplitResult, quote, quote_plus, unquote, unquote_plus, urlsplit
 
 from . import deadline
 from .config import env_int
@@ -45,6 +46,29 @@ TIMEOUT_RETRY_AFTER = 1
 # An idle connection is not used again after this many seconds: a firewall or load balancer on the way
 # may have forgotten it without telling, and a request sent over it would wait for its time limit.
 IDLE_SECONDS = 30
+# What stands for a secret in a provider's text.
+HIDDEN = "[secret]"
+# Shorter values of the provider URL's query, such as a version, are hidden only where they follow
+# their name: elsewhere the same characters are most often not a secret.
+MIN_SECRET_CHARACTERS = 6
+# Secrets by their place in a text: the value of an authorization or key header, a bearer token, the
+# user and password of a URL, and the values of a query.
+_SECRET_PLACES = (
+    (
+        re.compile(
+            r"""((?:authorization|api[-_]?key|x-[\w-]{0,40}(?:key|token))[\\"']*\s*[:=]\s*[\\"']*"""
+            r"""(?:(?:bearer|basic|token|key|apikey)\s+)?)[^\s"'\\,;&}]+""",
+            re.IGNORECASE,
+        ),
+        rf"\1{HIDDEN}",
+    ),
+    (re.compile(r"(\bbearer\s+)(?:(?=\S*\d)\S{6,}|\S{16,})", re.IGNORECASE), rf"\1{HIDDEN}"),
+    (
+        re.compile(r"(\b[a-z][a-z0-9+.-]{0,20}:(?://|(?:\\/){2}))[^\s/?#\"'<>]+@", re.IGNORECASE),
+        rf"\1{HIDDEN}@",
+    ),
+    (re.compile(r"""([?&][^\s?&=#"'<>]+=)[^\s&#"'<>\\]+"""), rf"\1{HIDDEN}"),
+)
 # Bytes that one remembered vector takes besides its numbers: the key, the array and the entries.
 ENTRY_BYTES = 300
 
@@ -178,7 +202,9 @@ class Client:
                 logger.warning("%s provider: %s", self.name, str(exc) or "timed out")
                 failure, cause = self.timed_out(), exc
             except (OSError, http.client.HTTPException) as exc:
-                logger.warning("%s provider: %s: %s", self.name, type(exc).__name__, _shown(str(exc)))
+                logger.warning(
+                    "%s provider: %s: %s", self.name, type(exc).__name__, self._shown(str(exc))
+                )
                 failure = ModelUnavailable(
                     f"Model request failed: the connection to the {self.name} provider failed"
                 )
@@ -211,10 +237,7 @@ class Client:
 
     def _refusal(self, status, retry_after, raw):
         """Log an answer other than 2xx and return the error for it."""
-        text = raw.decode(errors="replace")
-        if token := self._token():
-            text = text.replace(token, "[token]")
-        text = _shown(text)
+        text = self._shown(raw.decode(errors="replace"))
         logger.warning("%s provider answered %d: %s", self.name, status, text)
         if status == 429:
             return ModelRateLimited(retry_after)
@@ -223,6 +246,14 @@ class Client:
             message += f": {text}"
         # The provider would refuse the same request again.
         return ModelUnavailable(message, {"x-should-retry": "false"} if 400 <= status < 500 else None)
+
+    def _shown(self, text):
+        """The beginning of a provider's text as it may be logged and shown, without secrets."""
+        for secret, name in _secrets(self._token(), os.environ.get(f"REEF_{self.task}_URL", "")):
+            text = text.replace(secret, name)
+        for place, hidden in _SECRET_PLACES:
+            text = place.sub(hidden, text)
+        return _shown(text)
 
     def _token(self):
         return os.getenv(f"REEF_{self.task}_TOKEN")
@@ -329,6 +360,36 @@ def _reason(response, sock):
 def _seconds(text):
     """The Retry-After value when it is a plausible number of seconds, else None."""
     return text if text.isascii() and text.isdecimal() and len(text) <= 10 else None
+
+
+def _forms(secret):
+    """A secret as it is, and as a URL or a JSON text may write it."""
+    plain = {secret, unquote(secret), unquote_plus(secret)}
+    encoded = {encode(one) for one in plain for encode in (quote, quote_plus)}
+    encoded |= {quote(one, safe="") for one in plain}
+    escaped = {json.dumps(one, ensure_ascii=ascii)[1:-1] for one in plain for ascii in (True, False)}
+    return plain | encoded | escaped | {one.replace("/", "\\/") for one in escaped}
+
+
+def _secrets(token, url):
+    """(text, what to show instead) of each configured secret in each form, the longest first."""
+    found = {form: "[token]" for form in _forms(token)} if token else {}
+    values = []
+    try:
+        parts = urlsplit(url)
+        values += [value for pair in parts.query.split("&") if (value := pair.partition("=")[2])]
+        proxy = proxy_for(parts.scheme, parts.hostname or "")
+        for address in filter(None, (parts, proxy)):
+            if address.username is not None:
+                user, password = unquote(address.username), unquote(address.password or "")
+                values += [address.password or "", b64encode(f"{user}:{password}".encode()).decode()]
+    except ValueError:
+        # A malformed address is reported where it is used.
+        pass
+    for value in values:
+        if len(value) >= MIN_SECRET_CHARACTERS:
+            found = dict.fromkeys(_forms(value), HIDDEN) | found
+    return sorted(found.items(), key=lambda pair: -len(pair[0]))
 
 
 def _shown(text):

@@ -185,12 +185,38 @@ def tokenize(value, config=None):
 
 
 def tokenize_query(value, config=None, *, last_as_prefix=False):
-    """Return the analyzed exact terms and optional final-token prefix."""
+    """Return the analyzed exact terms and optional final-token prefix.
+
+    There is no prefix if analysis drops the last word, as a stopword or because it is too long: the
+    word before it has been typed to its end.
+    """
     if value is None:
         raise ValueError("text query must be a string or an array of strings")
     exact = tokenize(value, config)
-    prefix = exact.pop() if last_as_prefix and exact else None
-    return exact, prefix
+    if not last_as_prefix or not exact or not _keeps_last_word(value, config):
+        return exact, None
+    return exact[:-1], exact[-1]
+
+
+def _keeps_last_word(value, config):
+    """Whether the last word of a text, or of the last string with a word, becomes a token."""
+    config = config if isinstance(config, dict) else {}
+    tokenizer = config.get("tokenizer", "word_v4")
+    if tokenizer == "pre_tokenized_array":
+        return True
+    for part in reversed(value if isinstance(value, (tuple, list)) else [value]):
+        if tokenizer in CJK_TOKENIZERS:
+            # These name punctuation too, which is not a word.
+            words = [
+                position
+                for position, (_, start, end) in enumerate(dictionary_tokens(part, tokenizer))
+                if any(map(str.isalnum, part[start:end]))
+            ]
+        else:
+            words = [position for position, _ in enumerate(_raw_spans(part, tokenizer))]
+        if words:
+            return words[-1] in {position for *_, position in _analyze(part, config)}
+    return False
 
 
 def tokenize_positions(value, config=None):

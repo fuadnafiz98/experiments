@@ -1,7 +1,4 @@
-"""The oracle against numbers worked out by hand, and Reef against the oracle on chosen edge cases.
-
-A strict expected failure here is a defect of Reef; its reason says what the reference documents.
-"""
+"""The oracle against numbers worked out by hand, and Reef against the oracle on chosen edge cases."""
 
 import math
 import random
@@ -134,7 +131,7 @@ def listed(*condition):
 
 
 PATTERNS = ["İ*", "k", "K", "[à-ü]*", "*É", "ab?cd", "A/B", "a/**/b", "**b", "[]]", "[j-y]*", "", "?"]
-# Those on which test_iglob_ignores_case_by_character fails.
+# Those whose lower case is another pattern, see test_iglob_ignores_case_by_character.
 CASED = ["[A-_]*", "[Z-a]eta", "[a-z]*", "?stanbul", "ΟΔΟΣ", "οδοσ"]
 
 
@@ -198,25 +195,14 @@ def test_bm25_when_most_documents_have_no_text(client, monkeypatch):
 
 
 # --------------------------------------------------------------------------------------------------
-# Defects of Reef.
+# Defects of Reef that the oracle found; they are fixed.
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Reef lowercases the pattern before reading it and the text as a whole. The reference: "
-    '"Case-insensitive version of Glob". So a valid range can become an invalid one (400), and a letter '
-    "whose lower case has two characters or depends on its place in the word is compared wrongly.",
-)
 @pytest.mark.parametrize("pattern", CASED)
 def test_iglob_ignores_case_by_character(client, monkeypatch, pattern):
     check(client, monkeypatch, listed("s", "IGlob", pattern))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Reef keeps the origin's digits below a millisecond, which stored values, filters and Sub "
-    "cut, so a document with the very same date is 0.999 ms away.",
-)
 def test_dist_cuts_its_origin_to_milliseconds(client, monkeypatch):
     same = "2024-01-31T23:59:59.123999Z"
     nearest = ["Decay", ["Dist", ["Attribute", "d"], same], {"midpoint": 1}]
@@ -224,12 +210,6 @@ def test_dist_cuts_its_origin_to_milliseconds(client, monkeypatch):
     assert [entry[:2] for entry in expected["page"]] == [(114, 1.0)]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="When analysis drops the last word (a stopword, or a word longer than max_token_length), "
-    'Reef takes the word before it as the prefix. The reference: "the last word of your query string '
-    'as a prefix ... Earlier words in the query match full tokens as usual".',
-)
 @pytest.mark.parametrize("last", ["the", "x" * 50])
 @pytest.mark.parametrize("operator", ["ContainsAllTokens", "ContainsAnyToken", "BM25"])
 def test_a_dropped_last_word_does_not_make_the_word_before_it_a_prefix(client, operator, last):

@@ -11,6 +11,7 @@ from contextlib import closing
 
 import pytest
 from conftest import settle, verified, write
+
 from reef import builder, export, index, ordered, text_index
 from reef.index_meta import BUILDING_SET, FILTERS, SERVING, TEXT, field_sets
 from reef.models import search
