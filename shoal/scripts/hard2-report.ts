@@ -36,9 +36,10 @@ export function report({ played, ...results }: Results): string {
   const failed = played.filter(({ pass, agent }) => !pass || agent?.pass === false);
   return [
     `# ${results.set}: ${results.label}`, "",
-    results.run === null ? "These scenarios only show that the runner works. They are not part of the measured set, and their score means nothing." : results.run === 1 ? "First run of the frozen set." : `Run ${results.run} of the frozen set. Only the first run is a measurement of something unseen.`, "",
+    `**${results.standing}.**`, "",
     `${results.scenarios} of ${results.of} scenarios, ${results.started} to ${results.finished}. Agent: ${results.mode}. Embedding: \`${results.embedding}\`. ${results.documentsInReef} documents in Reef. Set: \`${results.setSha256}\`.`, "",
-    `**${headline(played)}.** Kinds 1 to 5 look for something, kind 7 checks whole results.`, "", `Scenarios in which something private was shown: ${leaked.length}.`, "",
+    `**${results.run !== null && results.run > 1 ? `Development run ${results.run}: ` : ""}${headline(played)}.** Kinds 1 to 5 look for something, kind 7 checks whole results.`, "", `Scenarios in which something private was shown: ${leaked.length}.`, "",
+    `Whole requests and responses of ${results.raw.steps} failed or flagged steps: \`results/raw/${results.raw.file}\`, on the machine of the run only.${results.raw.shortened ? ` ${results.raw.shortened} responses are cut there, because they are over the size limit.` : ""}`, "",
     "| Kind | First try, search only | Agent, first answer | Right but late |", "| --- | --- | --- | --- |",
     ...kinds.map((kind, index) => {
       const items = of(kind);

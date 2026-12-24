@@ -1,10 +1,10 @@
 /** Marks the matches in the texts of a page. Reef's Highlight finds them, and Shoal looks itself only where it cannot. */
 import { APIError } from "@turbopuffer/turbopuffer";
 import type { ReefCall, SearchScope } from "./contract";
-import { differsInOneLetter, markRanges, queryWords, type Range, stem, wordRanges } from "./highlight";
+import { differsInOneLetter, markRanges, queryWords, searchWords, type Range, stem, wordRanges } from "./highlight";
 import { textAttribute, timeAttribute } from "./namespaces";
-import { namesIn, rankedText, requiresText, type TextConditions, wildcardParts } from "./query-syntax";
-import { scopedHighlights, type Viewer } from "./scoped";
+import { rankedText, requiresText, type TextConditions, wildcardParts } from "./query-syntax";
+import { isWaiting, scopedHighlights, type Viewer } from "./scoped";
 
 /** Sentences of one text that Reef looks at. */
 const mostSentences = 20;
@@ -40,8 +40,7 @@ function patternRanges(text: string, { patterns = [] }: TextConditions): Range[]
  * Where a wildcard matches, one part after the other. Reef runs its expression in linear time. JavaScript tries every way to share a
  * text among the stars, so a short search for "a*a*a*a*b" could keep the server busy for seconds.
  */
-function wildcardRanges(text: string, typed: string): Range[] {
-  const parts = wildcardParts(typed);
+export function wildcardRanges(text: string, typed: string, parts = wildcardParts(typed)): Range[] {
   if (parts.length === 1) return [...text.matchAll(new RegExp(parts[0]!, "gi"))].map((match): Range => [match.index, match.index + match[0].length]);
   const before = parts.slice(0, -1).map(part => new RegExp(part, "gi"));
   // The last star takes as much as it can.
@@ -85,7 +84,7 @@ export const appMarker = (words: string, conditions?: TextConditions): Marker =>
 /** What Reef should highlight, as clauses that add up. */
 function clausesFor(attribute: string, words: string, { phrases = [], prefixes = [], all = [], any = [], patterns = [] }: TextConditions): unknown[] {
   const plain = [words, ...all, ...any.flat()].filter(Boolean).join(" ");
-  const known = [...queryWords(plain), ...namesIn(plain)].join(" ");
+  const known = searchWords(plain).join(" ");
   return [
     ...(known ? [[attribute, "BM25", known]] : []),
     ...prefixes.map(prefix => [attribute, "ContainsAllTokens", prefix, { last_as_prefix: true }]),
@@ -119,10 +118,14 @@ export async function reefMarker(calls: ReefCall[], viewer: Viewer, scope: Searc
     words: highlight(attribute, clauses),
     ...(alike.length ? { similar: highlight(attribute, alike.map(word => [attribute, "Fuzzy", word, oneWrongLetter])) } : {}),
   };
+  const asked: string[] = [];
   const found: Awaited<ReturnType<typeof scopedHighlights>> = new Map();
   try {
-    for (const [namespace, ids] of pages) {
-      for (const [id, value] of await scopedHighlights(calls, viewer, namespace, { rank_by: [timeAttribute[scope], "desc"], filters: ["id", "In", ids], limit: ids.length }, highlights)) found.set(id, value);
+    for (const [namespace, all] of pages) {
+      // Reef has another text for these or none. Shoal marks them, and that is no failure of Reef.
+      const ids = all.filter(id => !isWaiting(viewer, namespace, id));
+      asked.push(...ids);
+      if (ids.length) for (const [id, value] of await scopedHighlights(calls, viewer, namespace, { rank_by: [timeAttribute[scope], "desc"], filters: ["id", "In", ids], limit: ids.length }, highlights)) found.set(id, value);
     }
   } catch (error) {
     if (!(error instanceof APIError) || viewer.signal?.aborted) throw error;
@@ -130,7 +133,7 @@ export async function reefMarker(calls: ReefCall[], viewer: Viewer, scope: Searc
     console.error("Reef did not highlight", error.status, error.message);
     return own;
   }
-  const complete = [...pages.values()].flat().every(id => found.has(id));
+  const complete = asked.every(id => found.has(id));
   return {
     by: complete ? "reef" : "app",
     snippet: (id, text, cuts = []) => {

@@ -36,9 +36,17 @@ const escaped = (text: string) => text.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
 /** File endings that people write about. A list, because "e.g" and "v2.4" look like file names too. */
 const fileName = /^[\p{L}\p{N}_][\p{L}\p{N}_.-]*\.(?:pdf|docx?|xlsx?|pptx?|csv|tsv|txt|md|json|ya?ml|toml|ini|cfg|conf|env|log|xml|html?|css|jsx?|tsx?|py|rs|go|java|rb|c|h|cpp|sh|sql|zip|gz|tar|bin|hex|elf|img|iso|png|jpe?g|gif|svg|webp|mp4|mov|wav|mp3|step|stl|dxf|gbr|pem|crt|key)$/iu;
 
+/** INV/2026/0042, SN:4471-B: capitals and numbers in several parts. With two parts the number has to be long and no year, unlike in "Q3/2026". */
+function isNumbered(typed: string): boolean {
+  if (!/^[A-Z][A-Z0-9]*(?:[-/:.#][A-Z0-9]+)+$/.test(typed) || !/\d{2}/.test(typed)) return false;
+  const parts = typed.split(/[-/:.#]/);
+  return parts.length > 2 || /^(?!(?:19|20)\d\d$)\d{4,}$/.test(parts[1]!);
+}
+
 /** The filter for a word that names one particular thing. A part of a longer number does not count as a match. */
 export function identifierPattern(typed: string): Pattern | null {
   if (/^[A-Z][A-Z0-9]{1,9}-\d{1,8}$/.test(typed) || /^[a-z]{2,10}-(?!(?:19|20)\d\d$)\d{3,8}$/.test(typed)) return { operator: "Regex", value: `(?i)\\b${escaped(typed)}\\b`, typed, shape: "ticket" };
+  if (isNumbered(typed)) return { operator: "Regex", value: `(?i)\\b${escaped(typed)}\\b`, typed, shape: "ticket" };
   if (fileName.test(typed)) return { operator: "IGlob", value: `*${typed}*`, typed, shape: "file" };
   if (/^0x[0-9a-f]{2,}$/i.test(typed)) return { operator: "IGlob", value: `*${typed}*`, typed, shape: "code" };
   // Codes are written in capitals, and the same letters in lower case are often an ordinary word.
@@ -68,7 +76,7 @@ function leaveOut(plain: string, without: ParsedQuery["without"]): boolean {
   const pattern = typed.includes("*") ? wildcardPattern(typed) : identifierPattern(typed);
   if (pattern) without.patterns.push(pattern);
   else if (new RegExp(`^(?=\\p{L})${word}$`, "u").test(typed)) without.words.push(typed);
-  else if (new RegExp(`^(?=\\p{L})${word}(?:[-'’._/&]${word})+$`, "u").test(typed)) without.phrases.push(typed.replace(/[-_/&]/g, " "));
+  else if (new RegExp(`^(?=\\p{L})${word}(?:[-'’._/&]${word})+$`, "u").test(typed)) without.phrases.push(typed.replace(/[-/&]/g, " "));
   else return false;
   return true;
 }
@@ -114,9 +122,6 @@ export const hasConditions = (conditions: TextConditions | undefined): condition
 /** All words that a ranking can use, required ones and names included. */
 export const rankedText = (words: string, { phrases = [], all = [], any = [], patterns = [] }: TextConditions = {}): string =>
   [words, ...phrases, ...all, ...any.flat(), ...patterns.filter(({ shape }) => shape !== "wildcard").map(({ typed }) => typed)].filter(Boolean).join(" ");
-
-/** Words as the index splits them: it keeps "report.pdf" in one piece, where Shoal's own words end at the dot. */
-export const namesIn = (text: string): string[] => [...new Set(text.match(/[\p{L}\p{N}]+(?:[._'’:][\p{L}\p{N}]+)+/gu) ?? [])];
 
 /**
  * Whether each text that meets the conditions contains a word that the ranking looks for. Then the ranking already found all

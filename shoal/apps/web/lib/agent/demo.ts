@@ -1,13 +1,12 @@
 /** Demo mode: a scripted agent. It picks tools with rules and quotes what they return, it never invents text. */
-import type { AgentRequest } from "../contract";
+import type { AgentRequest, SearchScope } from "../contract";
 import type { MemoryKind } from "../extract";
 import * as store from "../store";
-import { measuresMeaning } from "../search";
+import { measuresMeaning, namesOfPeople } from "../search";
 import { asksForEarlier, bestSentence, coverage, orderByRelevance, peopleIn, type Plan, planQuestion, refersBack, splitQuestions, wholeQuestion, yearsIn } from "./plan";
+import { goesOn, isStatement, nextSearch, supportFor } from "./support";
 import { type AgentContext, clip, type FoundItem, type FoundRecord, runTool, type Subject, ToolInputError } from "./tools";
 
-/** Below this share of matching words a result is treated as unrelated to the question. */
-const relatedCoverage = 0.3;
 /** Below this share the answer says that it may be about something else. */
 const confidentCoverage = 0.5;
 /** From this share on the words of the question settle it. Below, a neural model looks for the meaning. */
@@ -33,11 +32,32 @@ async function answerOne(context: AgentContext, question: string): Promise<strin
   const names = store.channelNames(context.db);
   const plan = planQuestion(question, store.people(context.db), context.viewer.channelIds.map(id => names.get(id)!));
   try {
-    return await strategies[plan.intent](context, plan);
+    const answer = await strategies[plan.intent](context, plan);
+    return ["lookup", "owner", "problem"].includes(plan.intent) && !measuresMeaning() ? await withTheRest(context, plan, answer) : answer;
   } catch (error) {
     if (error instanceof ToolInputError) return error.message;
     throw error;
   }
+}
+
+/** Whether a text of this scope supports an answer to the question. What does not is neither told nor cited. */
+const supports = (context: AgentContext, scope: SearchScope, question: string): (text: string, topic?: string) => boolean =>
+  supportFor(question, context.rarity?.[scope] ?? { frequencies: new Map(), texts: 0 }, namesOfPeople(context.db));
+
+/**
+ * A first search often finds half of an answer: the part that failed, but not who supplies it. So the names in what was found are
+ * searched for together with the words that nothing had so far.
+ */
+async function withTheRest(context: AgentContext, plan: Plan, answer: string): Promise<string> {
+  if (answer === notFound) return answer;
+  const cited = context.evidence.citedIn(answer);
+  const found = [...cited.map(({ quote }) => ({ text: quote })), { text: answer }];
+  const next = nextSearch(plan.query, found, context.rarity?.memory ?? context.rarity?.documents ?? { frequencies: new Map(), texts: 0 });
+  if (!next) return answer;
+  const messages = await runTool(context, "search_messages", { query: next.query, ...filtersOf(plan), limit: 8 });
+  const known = new Set(cited.map(({ id }) => id));
+  const rest = messages.find(({ id, text, kind, weak }) => !weak && !known.has(id) && kind !== "question" && isStatement(text) && goesOn(next, plan.query, text));
+  return rest ? `${answer}\nOn ${next.missing.slice(0, 2).join(" and ")}: ${rest.author} wrote in ${rest.channel} on ${rest.date}: ${sentence(rest.text)} [${rest.citation}]` : answer;
 }
 
 const filtersOf = ({ channel, from, to }: Plan) => ({ channel, from, to });
@@ -49,9 +69,10 @@ const describeMessage = ({ author, date, text, citation, moreInThread }: FoundIt
 /** A record together with what else was found on its topic, because a problem and its fix use different words. */
 const topicText = (records: FoundRecord[], topic: string) => `${topic} ${records.filter(record => record.topic === topic).map(record => record.statement).join(" ")}`;
 
-/** The best record and the share of the question it covers. */
-function closest(plan: Plan, records: FoundRecord[]): { record: FoundRecord; score: number } | undefined {
-  const [record] = orderByRelevance(plan.query, records, item => topicText(records, item.topic));
+/** The best record that supports an answer, and the share of the question it covers. */
+function closest(context: AgentContext, plan: Plan, records: FoundRecord[]): { record: FoundRecord; score: number } | undefined {
+  const isSupport = supports(context, "memory", plan.query);
+  const [record] = orderByRelevance(plan.query, records.filter(item => isSupport(topicText(records, item.topic), item.topic)), item => topicText(records, item.topic));
   return record && { record, score: coverage(plan.query, topicText(records, record.topic)) };
 }
 
@@ -68,7 +89,7 @@ function describeDecision(records: FoundRecord[], current: FoundRecord): string 
 const strategies: Record<Plan["intent"], (context: AgentContext, plan: Plan) => Promise<string>> = {
   async lookup(context, plan) {
     const records = await runTool(context, "search_memory", { query: plan.query, ...filtersOf(plan), limit: memoryCandidates });
-    const best = closest(plan, records);
+    const best = closest(context, plan, records);
     const recordScore = best?.score ?? 0;
     if (best && recordScore >= certainCoverage) return describeRecord(context, records, best.record);
     if (plan.exact.length) {
@@ -81,22 +102,22 @@ const strategies: Record<Plan["intent"], (context: AgentContext, plan: Plan) => 
     const quotes = documents.map(item => ({ item, title: item.title!, quote: bestSentence(plan.query, item.text) }));
     const [passage] = orderByRelevance(plan.query, quotes, entry => `${entry.title} ${entry.quote}`);
     const passageScore = passage ? coverage(plan.query, `${passage.title} ${passage.quote}`) : 0;
-    if (passage && passageScore > recordScore && passageScore >= relatedCoverage) {
+    if (passage && passageScore > recordScore && supports(context, "documents", plan.query)(`${passage.title}. ${passage.quote}`)) {
       return hedged(passageScore, `"${passage.title}" says: ${sentence(passage.quote)} [${passage.item.citation}]`);
     }
-    if (best && recordScore >= relatedCoverage) return hedged(recordScore, await describeRecord(context, records, best.record));
+    if (best) return hedged(recordScore, await describeRecord(context, records, best.record));
 
     const messages = await runTool(context, "search_messages", { query: plan.query, ...filtersOf(plan), limit: 5 });
-    const related = messages.filter(message => coverage(plan.query, message.text) >= 0.6).slice(0, 3);
+    const related = messages.filter(message => isStatement(message.text) && coverage(plan.query, message.text) >= 0.6 && supports(context, "messages", plan.query)(message.text)).slice(0, 3);
     if (!related.length) return notFound;
     return ["I found no recorded decision or document, but these messages are related:", ...related.map(describeMessage)].join("\n");
   },
 
   async owner(context, plan) {
     const records = await runTool(context, "search_memory", { query: `${plan.query} owner`, ...filtersOf(plan), limit: memoryCandidates });
-    const best = closest(plan, records);
+    const best = closest(context, plan, records);
     if (measuresMeaning() && (best?.score ?? 0) < certainCoverage) return byMeaning(context, plan);
-    if (!best || best.score < relatedCoverage) return notFound;
+    if (!best) return strategies.lookup(context, plan);
     const current = latest(records, best.record);
     // Only announcements about a person name an owner. Other decisions belong to whoever wrote them down.
     const named = current.owner && current.statement.includes(current.owner);
@@ -105,21 +126,25 @@ const strategies: Record<Plan["intent"], (context: AgentContext, plan: Plan) => 
 
   async problem(context, plan) {
     const matches = await runTool(context, "search_memory", { query: plan.query, ...filtersOf(plan), limit: memoryCandidates });
-    const best = closest(plan, matches);
+    const best = closest(context, plan, matches);
     if (measuresMeaning() && (best?.score ?? 0) < certainCoverage) return byMeaning(context, plan);
-    if (!best || best.score < relatedCoverage) return strategies.lookup(context, plan);
+    if (!best) return strategies.lookup(context, plan);
     return hedged(best.score, await describeRecord(context, matches, best.record));
   },
 
   async timeline(context, plan) {
-    const events = (await runTool(context, "timeline", { topic: plan.query.replace(/\b(timeline|history|over time|show me|give me|of|the)\b/gi, " ").replace(/\s+/g, " ").trim() || plan.query }));
+    const topic = plan.query.replace(/\b(timeline|history|over time|show me|give me|of|the)\b/gi, " ").replace(/\s+/g, " ").trim() || plan.query;
+    const found = await runTool(context, "timeline", { topic });
+    const isSupport = supports(context, "memory", topic);
+    const events = found.filter(event => isSupport(topicText(found, event.topic), event.topic));
     if (!events.length) return notFound;
     return [`${events.length} recorded events, oldest first:`, ...events.map(event => `- ${event.date}, ${event.channel}, ${event.kind}: ${sentence(event.statement)} [${event.citation}]`)].join("\n");
   },
 
   async recent(context, plan) {
     const subject = plan.query.replace(/\b(summari[sz]e|summary|recap|catch me up|what('s| is) new|what happened|latest|recently|discussions?|news|please|the|of|on|in|about|with|for|me|give)\b|[?.!]/gi, " ").replace(/\s+/g, " ").trim();
-    const threads = await runTool(context, "search_threads", { query: subject, ...filtersOf(plan), sort: "newest", limit: 5 });
+    const newestFirst = await runTool(context, "search_threads", { query: subject, ...filtersOf(plan), sort: "newest", limit: subject ? 20 : 5 });
+    const threads = newestFirst.filter(thread => !subject || supports(context, "threads", subject)(thread.text)).slice(0, 5);
     if (!threads.length) return notFound;
     const newest = await runTool(context, "get_thread", { threadId: threads[0].id });
     return [
@@ -132,7 +157,8 @@ const strategies: Record<Plan["intent"], (context: AgentContext, plan: Plan) => 
   async list(context, plan) {
     // A problem is only half the story, so its fixes are listed with it.
     const kinds: MemoryKind[] = plan.kind === "problem" && !plan.status ? ["problem", "solution"] : [plan.kind!];
-    const records = await runTool(context, "search_memory", { query: plan.query, kinds, statuses: plan.status && [plan.status], ...filtersOf(plan), limit: 10 });
+    const found = await runTool(context, "search_memory", { query: plan.query, kinds, statuses: plan.status && [plan.status], ...filtersOf(plan), limit: 10 });
+    const records = plan.query ? found.filter(record => supports(context, "memory", plan.query)(topicText(found, record.topic), record.topic)) : found;
     const noun = `${plan.status ? `${plan.status} ` : ""}${kinds.map(kind => `${kind}s`).join(" and ")}${plan.query ? ` about ${plan.query}` : ""}${plan.channel ? ` in ${plan.channel}` : ""}`;
     if (!records.length) return `I found no ${noun} in the channels you can read.`;
     const label = (record: FoundRecord) => kinds.length > 1 ? `, ${record.kind}` : "";

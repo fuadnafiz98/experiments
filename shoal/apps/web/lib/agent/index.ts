@@ -7,11 +7,12 @@ import { chatModels, modelConfig } from "../model";
 import { describeError } from "../route";
 import { readingForChatModel } from "../providers";
 import { viewerFor } from "../scoped";
-import { person, sharedDocument } from "../store";
+import { message, person, sharedDocument, threadsByIds } from "../store";
 import { demoAnswer } from "./demo";
 import { answerFilter, Evidence, renumber } from "./evidence";
 import { liveAnswer } from "./live";
 import { bestSentence } from "./plan";
+import { states } from "./support";
 import type { AgentContext } from "./tools";
 
 export type AgentMessage = UIMessage<never, { step: ToolStep; answer: AgentAnswer }>;
@@ -71,6 +72,12 @@ function documentQuote(db: DatabaseSync, { id, n, quote }: Citation, answer: str
   return bestSentence(claims, sharedDocument(db, id)?.body ?? "") || quote;
 }
 
+/** Everything that a source says, with who and when. */
+function sourceText(db: DatabaseSync, { scope, id, label, ts, quote }: Citation): string {
+  const text = scope === "documents" ? sharedDocument(db, id)?.body : scope === "threads" ? threadsByIds(db, [id]).get(id)?.summary : message(db, id)?.text;
+  return `${label} ${ts.slice(0, 10).replaceAll("-", " ")} ${ts.slice(0, 10)} ${text ?? ""} ${quote}`;
+}
+
 interface Output { write: (text: string) => void; onCall: (call: ModelCall) => void; signal?: AbortSignal }
 
 /** The text is passed on while it arrives, so it is final from the first word. */
@@ -80,7 +87,7 @@ async function askModels(context: AgentContext, request: AgentRequest, { models,
     model: fallbackModel(models, { onCall }), viewerName: person(context.db, request.viewerId)?.name ?? "the reader", budgetMs,
     signal: AbortSignal.any([budget, ...(signal ? [signal] : [])]),
   });
-  const filter = answerFilter(context.evidence);
+  const filter = answerFilter(context.evidence, (source, claim) => states(sourceText(context.db, source), claim));
   let answer = "";
   const add = (text: string) => {
     answer += text;

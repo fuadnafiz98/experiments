@@ -44,7 +44,9 @@ Memory text starts with the record's topic and document chunks start with the ti
 ## Writes
 
 A change and the writes that follow from it are saved in one SQLite transaction, the writes as rows of `index_jobs`. `queue.ts` then sends
-them. Jobs of one namespace run in order, those of different namespaces do not wait for each other. A job says which rows to write and not
+them. Jobs of one namespace run in order. What a person waits for goes to different namespaces at the same time and before work that touches many
+rows, such as an archived channel. That runs one write after the other over all namespaces, because writes that overlap make each other fail
+(finding 47). A job says which rows to write and not
 what is in them: the rows are read from SQLite when it runs, so a repeated or late job writes the present state.
 
 - 429, 502, 503, 507 and lost connections are repeated after the time in `retry-after-ms` or `Retry-After`, or after a growing pause without
@@ -54,7 +56,8 @@ what is in them: the rows are read from SQLite when it runs, so a repeated or la
 - Reactions, pins and states are sent as `patch_rows`, a channel's name and a moved thread as `patch_by_filter`. Neither has the text, so
   Reef does not embed it again.
 - A removal deletes exactly the messages that its preview counted: those the asker can read, or all of one's own. Another number is refused.
-- Removals use `delete_by_filter` where one filter describes them, and ids for the threads and records that change with them.
+- Removals use `delete_by_filter` where one filter describes them, and ids for the threads and records that change with them. A channel leaves
+  with one request per year up to 1,000 messages, and month by month beyond that, so that other writes get their turn.
 
 `routing.ts` maps the names above to the namespaces that exist in Reef. A rebuild makes a successor for each, and `index_builds` lists them, so
 that new writes go to both. The successor starts as a branch if the model and precision are still the same. If a key was added since, its encrypted
@@ -109,26 +112,35 @@ Scripts act as a person through `scripts/sign-in.mjs`, which signs in like the p
 
 ### Changes that Reef has not heard of
 
-Writes wait in the queue, and a request that archives a channel returns after three seconds at the latest, done or not. Search does not depend on it:
+Writes wait in the queue, and a request that archives a channel returns after three seconds at the latest, done or not. Search does not depend
+on it, because the app answers for the rows whose write waits:
 
-| Change | Why search is right at once |
-|---|---|
-| Channel archived, somebody left or was removed from a channel | `viewerFor` lists the channels to search from the app database, and the second check reads the list again for every answer |
-| Message removed, with or without a kept place for replies | The second check only knows messages that are not removed |
-| Thread moved to another channel | The second check takes the channel from the app database |
-| Counts, groups and lists by time or distance of all of these | `outdated.ts` turns the waiting and failed jobs into `Not` conditions, because a count has no rows to check |
+1. `outdated.ts` reads the waiting and failed jobs of a namespace. It gives the rows as they are now, and the conditions that keep the old ones
+   out of Reef's answer: a list of ids, or whole channels when more than 100 rows of one wait, as after a restore.
+2. `scoped.ts` adds these conditions to a query, or drops the rows from a list by words, which a condition would slow down.
+3. `app-query.ts` answers the same query for the waiting rows in the app: filters, BM25 with the word counts of the index, order by attributes
+   and boosts, counts and groups. `scoped.ts` merges both, so results, totals and facets are those of a finished index.
 
-Rankings by words get no such condition, because it would slow them down. They load every match, and the second check drops the same rows.
-`search-freshness.test.ts` holds all writes back and asks in every mode, count and export.
+This holds for posts, edits, removals, moves, pins, states of threads, archived and restored channels. The person who reads is checked as
+always: `viewerFor` lists the channels from the app database, and the second check reads the list again for every answer. Two limits: next
+to a neural model a waiting row is found by its words only, because nobody has computed its vector yet, and words in waiting rows are
+compared with Shoal's own simple stemmer. `search-freshness.test.ts` holds all writes back and asks in every mode, count and export, then
+compares the answers with those after the writes.
 
 ## How a search runs
 
-1. Each namespace ranks its rows with BM25 and ANN. Messages do this in every year the date filter touches,
-   one after the other by default (`SHOAL_FAN_OUT`), because concurrent scans slow each other down in a single Reef process.
-   A text of several words is asked once per readable channel, 16 per request, because Reef then avoids reading the whole
-   namespace. Rows and scores are the same. When the browser leaves, the remaining requests are not sent.
-2. Scores of one method are comparable across years, so the years merge by score. The two methods merge with
-   reciprocal rank fusion inside Reef, in one multi-query per year. Next to a neural model or encrypted parts Shoal merges them, see below.
+1. Each namespace ranks its rows with BM25 and ANN. Messages do this in every year the date filter touches, up to three years at a time
+   (`SHOAL_FAN_OUT`). The queries of all people then go to Reef one after the other (`inLine` in `reef.ts`, `SHOAL_REEF_QUERIES`), because
+   queries that overlap slow each other down: 7.4 searches per second with one at a time, 2.7 with four. Next to a neural model four may
+   overlap, since they mostly wait for the provider, and nobody waits in this line longer than two seconds.
+   A text of several words is asked with one query per word, all in one request. BM25 adds up what each word is worth, so the sum is the score
+   of all words together, and Reef answers a single word from its index alone. The lists also say in how many readable texts each word is.
+   In a namespace with more than 10,000 readable rows a list could be cut, so there the text is asked once per readable channel, eight per
+   request. When the browser leaves, the remaining requests are not sent.
+2. BM25 counts how rare a word is in its own namespace. A year with fewer than 1,000
+   readable messages gets its scores weighed again with the rarity over all years. Otherwise the best match in the first weeks of a year would come after
+   everything older. Then the years merge by score. The two methods merge with
+   reciprocal rank fusion inside Reef, for the best 400 matches of all years together. Next to a neural model or encrypted parts Shoal merges them, see below.
 3. Facets and the total are counted in the app from the matches, with attributes from the app database. Reef cannot count the
    matches of a text query in the same request. Without a text, facets are Reef aggregations over the filters. A field with a
    chosen value is counted once more without that choice, so that another value can be added.
@@ -141,12 +153,14 @@ Further parts, each in its own file:
 
 - `query-syntax.ts` reads operators, `search-box.ts` turns names of people and channels into filters and says what it understood. A channel that
   the viewer cannot read is answered like one that does not exist. Names such as ticket numbers become `Regex`, `IGlob` or `Glob` filters.
-  What follows a minus becomes `Not` around the same filters. It takes away from the matches and adds none.
+  What follows a minus becomes `Not` around the same filters. It takes away from the matches and adds none. Help for unsure people keeps it too.
+- `highlight.ts` splits texts like Reef's index, by the Unicode rules for words. A sign between two digits joins them, so `118.5`, `12,500` and
+  `v2.4.1` are one word each. A hyphen, a slash and the signs of money and percent end a word.
 - `boosts.ts` writes the `Sum` for "recent first" and "decisions first". The match gives at most 10 points. Boosts are added to it, and "Why this
   result" shows them. The scores of a first search go into the sum as `Product(score, id In ids)`, because BM25 inside a `Sum` reads every row.
 - One result per thread is `limit.per` on `conversation_id`, which every message has. Reef puts all rows without a value into one group.
 - `marks.ts` places Reef's highlights into the text from the app database, and only if Reef marked the same text. Otherwise Shoal marks the
-  words itself, and the page says so.
+  words itself, and the page says so. It also does so while more than two searches run, because Reef reads a whole namespace to mark one row.
 - `cursor.ts` continues lists by time after the last row, and ranked lists at a place. `search-export.ts` reads on in the same way, at most to the
   limit that the file names, and checks membership again for every row it writes. The record of
   changes that administrators see has no entry for it.
@@ -154,7 +168,7 @@ Further parts, each in its own file:
 
 These need `conversation_id` and the regex and glob indexes. An index from before needs `npm run index -- --rebuild`.
 
-With Reef's local embedding model, ANN only ranks the best 300 BM25 matches of a year and has a weight of 0.05 in the fusion, so the fusion
+With Reef's local embedding model, ANN only ranks the best 400 BM25 matches of all years and has a weight of 0.05 in the fusion, so the fusion
 changes their order and adds none. Reef returns only the fused score, and "Why this result" calculates the second place from it. That model counts
 words, so it finds nothing BM25 does not, and rows without a shared word would all tie at the largest distance. With a
 neural model both run over the whole namespace.
@@ -170,9 +184,21 @@ short text with one of two words came before the texts with both. Measured on 20
 | Weight 0.05 | 37 / 57 / 69 |
 | Weight 0.02 | 35 / 57 / 70 |
 
-Whether a result is close is decided by the distance of a neural model. Without distances `sharesLittle` in `search.ts` compares words: the first
-ten results share at most a third of the query's main words, or at most half while no match has the others. The response then has `fit: "weak"`
-and a notice with the numbers. Both shares were chosen on the texts they are measured on: 24 unrelated texts and the 103 questions.
+Whether a result is close is decided by the distance of a neural model. Without distances `closeness.ts` looks for evidence in the text. A word
+weighs as much as it is rare in what this person can read, which the lists of step 1 tell. A result is weak when it has at most half of the
+words of the search with less than 0.44 of their weight, and none of these: a number or a name of the search, two of its words side by side, two
+rare words. Weak results stay where they are and get a mark (`weak: true`). When the ten best are all weak, the response has `fit: "weak"` and
+a notice that names the words nothing on the page has. Limits were chosen on one half of 84 searches for real topics and 56 for things that
+never happened, and measured on the other (`apps/web/scripts/tune-closeness.ts`, in the 20,000 messages of the demo company):
+
+| Notice, all with the same examples | Half for tuning | Held-out half |
+|---|---|---|
+| Shown although the target is among the first five | 1 of 34 | 2 of 36 |
+| Shown when it is not | 3 of 8 | 3 of 6 |
+| Shown for things that never happened | 23 of 28 | 18 of 28 |
+
+The rule before, which counted words without their weight, was wrong for 4 of 35 and 4 of 36, and right about 23 and 19 of 28.
+So a notice is right more often, but ten of 28 searches in the held-out half still found something that looked related.
 
 Next to a neural model, a text match counts as much as it covers the query: its part of the fusion is multiplied by (words found / words
 asked) to the power of three. Someone who describes a thing in other words shares only the filler with a hundred messages, and with equal
@@ -205,6 +231,23 @@ Only with a neural model, because word counts cannot tell close from far.
   which saves a round trip.
 
 All of it goes through `search()` and so through `scoped.ts`.
+
+## When the agent may say something
+
+`agent/support.ts` holds the rules for both agents. A text supports an answer when it has most of what the question is about, by the weight of
+the words, and every name in it. "Alder Creek" is another name than "Alder", and people are left out, since somebody may remember the wrong one.
+Questions and hearsay ("I heard ...") are no facts. The scripted agent tells and cites nothing else, and says "I could not find an answer"
+when nothing is left. If its first result leaves words of the question open, it searches once more for them together with the names in that
+result, and adds a message only if it has both.
+
+A chat model gets the same rules in its prompt, `weak` on results that share ordinary words only, and a note beside the results that names the
+words of the question nothing has and a search for them. A citation is dropped from the answer when its source has none of the numbers in the
+sentence before it.
+
+Strictness costs answers to questions that use other words than the company. On 142 questions of the demo company the scripted agent is right in
+113 (112 before). It now says "not found" for 12 of 13 private facts (3 before), and misses more facts that are asked for in other words. On
+56 questions about things that never happened it answers 5 (32 before), and on 84 about real topics it cites the right source for 66 (73 before).
+All of these are our own examples, and the rules were adjusted while looking at them.
 
 ## Modes
 

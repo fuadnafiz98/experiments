@@ -8,6 +8,7 @@ import { runAgent } from "./agent";
 import { Evidence } from "./agent/evidence";
 import { type AgentContext, runTool } from "./agent/tools";
 import { dropIndex } from "./indexer";
+import { postMessage, removeMessage } from "./post";
 import { drainQueue } from "./queue";
 import { exportSearch } from "./search-export";
 import { reef } from "./reef";
@@ -62,6 +63,45 @@ test("ticket numbers, file names and error codes are found exactly", { skip }, a
   assert.deepEqual(ids(await ask("ABC-1234", {}, "p2")), ["x1", "x7"]);
 });
 
+test("numbers are found as they were written, with their signs and with others beside them", { skip }, async () => {
+  const written: [text: string, ...queries: string[]][] = [
+    ["The crane cost 73,450 in the end.", "73,450", "\"73,450\"", "crane 73,450", "what cost 73,450?"],
+    ["The seal gives way at 6.75 bar.", "6.75", "\"6.75 bar\"", "+6.75"],
+    ["About 41.5% of the kites came back.", "41.5%", "\"41.5%\""],
+    ["The deposit is €2,380.50 per booth.", "€2,380.50", "2,380.50", "\"€2,380.50\""],
+    ["The fair opens on 2027-09-14 at noon.", "2027-09-14", "\"2027-09-14\""],
+    ["Please install build v3.14.2 tonight.", "v3.14.2", "\"v3.14.2\""],
+    ["The pallet has the label QX/2291/7.", "QX/2291/7", "\"QX/2291/7\""],
+    ["Our plot is 118 metres, or 73 450 in the old unit.", "\"73 450\""],
+  ];
+  const posted: string[] = [];
+  for (const [text] of written) posted.push((await postMessage(db, { channelId: "c1", authorId: "p2", text, threadId: null })).message.id);
+  for (const [index, [text, ...queries]] of written.entries()) for (const query of queries) for (const mode of ["hybrid", "text"] as const) {
+    const { hits, fit } = await ask(query, { mode });
+    assert.equal(hits[0]?.id, posted[index], `${query} (${mode}) finds "${text}"`);
+    assert.notEqual(fit, "weak", query);
+    if (query.startsWith("\"")) assert.equal(hits.length, 1, query);
+  }
+  for (const id of posted) await removeMessage(db, "p2", id);
+  await drainQueue(db, 10_000);
+});
+
+test("the scripted agent searches again with a name from the first result, and says so when nothing supports an answer", { skip }, async () => {
+  const posted: string[] = [];
+  for (const text of ["The greenhouse sprinkler stopped because its Corvane nozzle cracked.", "All Corvane parts are supplied by Tolland Metals.", "Is the greenhouse open?"]) {
+    posted.push((await postMessage(db, { channelId: "c1", authorId: "p2", text, threadId: null })).message.id);
+  }
+  const answerTo = (question: string) => runAgent(db, { question, viewerId: "p3" }, { mode: "demo" });
+  const both = await answerTo("Who supplies the nozzle that cracked in the greenhouse sprinkler?");
+  assert.match(both.answer, /Corvane nozzle cracked.*Tolland Metals/s);
+  assert.deepEqual(both.citations.map(({ id }) => id), posted.slice(0, 2));
+  const none = await answerTo("Which orchestra played in the greenhouse at the wedding?");
+  assert.match(none.answer, /^I could not find/);
+  assert.deepEqual(none.citations, []);
+  for (const id of posted) await removeMessage(db, "p2", id);
+  await drainQueue(db, 10_000);
+});
+
 test("phrases, prefixes, required words and either word", { skip }, async () => {
   assert.deepEqual(ids(await ask("\"alert page\"")), ["x1"]);
   assert.deepEqual(ids(await ask("barom*")), ["x6"]);
@@ -99,7 +139,8 @@ test("without distances the words say whether a result is only the nearest", { s
   const weak = await ask("wedding speech for the turbine");
   assert.equal(weak.fit, "weak");
   assert.equal(weak.hits.length, 4, "nothing is hidden");
-  assert.deepEqual(weak.notices, ["No result on the first page has more than 1 of the 3 main words, so they may be about something else."]);
+  assert.deepEqual(weak.notices, ["Nothing here matches “wedding” or “speech” from this search. These results only share “turbine” with it, so they are probably about something else."]);
+  assert.ok(weak.hits.every(hit => hit.weak), "each of them is marked");
   // Half of the words, and nobody ever used the other one.
   assert.equal((await ask("turbine yacht")).fit, "weak");
   // Both words are used, only not together.

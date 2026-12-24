@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Badge } from "@workspace/ui/components/badge";
 import { FileIcon } from "@workspace/ui/components/icons";
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@workspace/ui/components/item";
 import type { SearchHit } from "../../lib/contract";
@@ -22,6 +23,7 @@ export function ResultItem({ hit, compact = false }: { hit: SearchHit; compact?:
           <span className="truncate">{title}</span>
           {isKind(hit.kind) && <KindBadge kind={hit.kind} />}
           {hit.replaced && <StatusBadge status="superseded" />}
+          {hit.weak && <Badge variant="outline" title="Shares only common words with your search" className="shrink-0 text-muted-foreground">Weak match</Badge>}
         </ItemTitle>
         <ItemDescription className={`${compact ? "line-clamp-2" : "line-clamp-3"} text-foreground`}><Highlighted snippet={hit.snippet} /></ItemDescription>
         <p className="text-xs text-muted-foreground">{source}</p>

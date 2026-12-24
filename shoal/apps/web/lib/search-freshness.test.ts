@@ -7,7 +7,7 @@ import { runAgent } from "./agent";
 import { type AgentContext, runTool, ToolInputError } from "./agent/tools";
 import { applyRemoval, changeChannel } from "./channels";
 import type { SearchRequest, SearchResponse } from "./contract";
-import { moveThreadTo, removeMessage } from "./post";
+import { editMessage, markThread, moveThreadTo, pinMessage, postMessage, removeMessage } from "./post";
 import { drainQueue, exclusively } from "./queue";
 import { reef } from "./reef";
 import { viewerFor } from "./scoped";
@@ -21,7 +21,7 @@ let real: Awaited<ReturnType<typeof startRealReef>>;
 before(async () => { if (!skip) real = await startRealReef(); });
 after(async () => { delete process.env.SHOAL_PRIVATE_KEY_NAME; if (!skip) await real.stop(); });
 
-const lanes = ["shoal-messages-2024", "shoal-messages-2025", "shoal-threads", "shoal-decisions", "shoal-documents"];
+const lanes = ["shoal-messages-2024", "shoal-messages-2025", `shoal-messages-${new Date().getUTCFullYear()}`, "shoal-threads", "shoal-decisions", "shoal-documents"];
 
 async function company(key?: string, fill?: (db: DatabaseSync) => void): Promise<DatabaseSync> {
   if (key) process.env.SHOAL_PRIVATE_KEY_NAME = key; else delete process.env.SHOAL_PRIVATE_KEY_NAME;
@@ -81,6 +81,86 @@ async function assertGone(db: DatabaseSync, person: string, query: string, gone:
     if (way.startsWith("count")) assert.equal(total, wanted.length, way);
   }
 }
+
+/** Every way to search and to count gives exactly what the app database has for this person, whether or not Reef heard of the last change. */
+async function assertLikeTheApp(db: DatabaseSync, person: string, word: string): Promise<void> {
+  const all = findable(db, person, []);
+  const matching = all.filter(id => new RegExp(`\\b${word}`, "i").test(store.message(db, id)!.text));
+  const threads = (ids: string[]) => new Set(ids.map(id => store.message(db, id)!.threadId ?? id)).size;
+  for (const [way, { ids, total }] of Object.entries(await seen(db, person, word))) {
+    if (way.startsWith("count")) assert.equal(total, all.length, `${person} ${way}`);
+    else {
+      const wanted = way.startsWith("\"\"") ? all : matching;
+      if (way.includes("onePerThread")) assert.deepEqual([ids.length, total], [threads(wanted), wanted.length], `${person} ${word} ${way}`);
+      else assert.deepEqual([ids, total], [wanted, wanted.length], `${person} ${word} ${way}`);
+    }
+  }
+}
+
+const keys = [undefined, "private-channels"];
+const people = ["p1", "p2", "p3"];
+
+test("a new message is found, counted and marked before Reef has it", { skip }, async () => {
+  for (const key of keys) {
+    const db = await company(key);
+    let id = "";
+    await whileWaiting(db, async () => { id = (await postMessage(db, { channelId: "c2", authorId: "p3", text: "The customer wants 4,750 zebrafinch stickers.", threadId: null })).message.id; }, async () => {
+      for (const person of people) for (const word of ["zebrafinch", "customer"]) await assertLikeTheApp(db, person, word);
+      const found = await ask(db, "p3", "zebrafinch stickers for the customer");
+      assert.equal(found.hits[0]!.id, id, "it has more of the words than the others");
+      assert.match(found.hits[0]!.snippet, /<mark>customer<\/mark>.*<mark>stickers<\/mark>/);
+      for (const text of ["\"4,750\"", "4,750", "\"zebrafinch stickers\"", "stick*", "+zebrafinch +stickers", "stickers|labels", "sti*ers", "stickers from:p3 in:support", "stickers -budget"]) assert.deepEqual((await ask(db, "p3", text)).hits.map(hit => hit.id), [id], text);
+      for (const text of ["\"750\"", "\"stickers zebrafinch\"", "stickers -customer", "stickers in:general", "stickers before:2025"]) assert.deepEqual((await ask(db, "p3", text)).hits, [], text);
+    });
+    await whileWaiting(db, () => postMessage(db, { channelId: "c3", authorId: "p1", text: "Zebrafinch again, only for us.", threadId: null }), async () => { for (const person of people) await assertLikeTheApp(db, person, "zebrafinch"); });
+    await whileWaiting(db, () => postMessage(db, { channelId: "c1", authorId: "p3", text: "The river rose, so we measure again.", threadId: "m1" }), async () => { for (const person of people) await assertLikeTheApp(db, person, "river"); });
+  }
+});
+
+test("an edited message is found by its new words only", { skip }, async () => {
+  for (const key of keys) {
+    const db = await company(key);
+    await whileWaiting(db, () => editMessage(db, "p2", "m5", { text: "A customer reports that the turnstile fails.", version: 1 }), async () => {
+      for (const person of people) for (const word of ["photo", "turnstile", "customer"]) await assertLikeTheApp(db, person, word);
+      assert.match((await ask(db, "p3", "turnstile")).hits[0]!.snippet, /<mark>turnstile<\/mark>/);
+    });
+  }
+});
+
+test("a thread that moved is found in its new channel, by those who can read it", { skip }, async () => {
+  for (const key of keys) {
+    const db = await company(key);
+    for (const channel of ["c2", "c3"]) await whileWaiting(db, () => moveThreadTo(db, "p1", "m1", channel), async () => {
+      for (const person of people) await assertLikeTheApp(db, person, "measure");
+      for (const scope of ["threads", "documents"] as const) assert.equal((await ask(db, "p2", "probes", { scope })).hits[0]!.channelId, scope === "threads" ? channel : store.sharedDocument(db, "d1")!.channelId);
+      assert.deepEqual((await ask(db, "p2", "measure", { channelIds: [channel] })).hits.map(({ id }) => id).sort(), ["m1", "m3"]);
+    });
+  }
+});
+
+test("a restored channel is back in every answer as soon as the request returns, also before its removal was sent", { skip }, async () => {
+  // Everybody was looked at above, so here one person without the private channel and one with it are enough.
+  const people = ["p2", "p3"];
+  for (const key of keys) {
+    const db = await company(key);
+    for (const channel of key ? ["c3"] : ["c2", "c1"]) {
+      const word = { c1: "measure", c2: "photo", c3: "zebrafinch" }[channel]!;
+      await whileWaiting(db, async () => { await changeChannel(db, "p1", channel, { archived: true }); await changeChannel(db, "p1", channel, { archived: false }); }, async () => { for (const person of people) await assertLikeTheApp(db, person, word); });
+      await changeChannel(db, "p1", channel, { archived: true });
+      assert.equal(await drainQueue(db, 10_000), 0);
+      await whileWaiting(db, () => changeChannel(db, "p1", channel, { archived: false }), async () => { for (const person of people) await assertLikeTheApp(db, person, word); });
+    }
+  }
+});
+
+test("a pin and the state of a thread count at once", { skip }, async () => {
+  const db = await company();
+  await whileWaiting(db, () => pinMessage(db, "p1", "m4", true), async () => {
+    const [first] = (await ask(db, "p1", "", { sort: "decisions" })).hits;
+    assert.deepEqual([first!.id, first!.why!.points.some(({ label }) => label === "Pinned")], ["m4", true]);
+  });
+  await whileWaiting(db, () => markThread(db, "p1", "m1", "resolved"), async () => assert.deepEqual((await ask(db, "p1", "", { scope: "threads", kinds: ["resolved"] })).hits.map(({ id }) => id), ["m1"]));
+});
 
 test("an archived channel is out of every answer as soon as the request returns", { skip }, async () => {
   const db = await company();

@@ -3,6 +3,7 @@ import { APIConnectionError, Turbopuffer } from "@turbopuffer/turbopuffer";
 import type { Namespace } from "@turbopuffer/turbopuffer/resources/namespaces";
 import type { Id, ReefCall } from "./contract";
 import { openedDatabase } from "./db";
+import { embeddingModel, localEmbeddingModel } from "./namespaces";
 import { emptyWhileWaiting, readParts } from "./parts";
 import { routeOf } from "./routing";
 
@@ -32,6 +33,29 @@ function namespaceToRead(name: string): Namespace {
   return emptyWhileWaiting(namespace, () => db.prepare("SELECT 1 FROM index_jobs WHERE lane = ?").get(name) !== undefined);
 }
 
+/**
+ * Queries that Shoal sends at the same time, of all people together. Reef is one Python process. Queries that run side by side there
+ * slow each other down so much that eight people get their results three times faster when one follows the other, and Reef turns
+ * queries away when many wait. Next to a neural model a query mostly waits for the provider, so some may run together.
+ * SHOAL_REEF_QUERIES changes it.
+ */
+const queriesTogether = () => Math.max(1, Number(process.env.SHOAL_REEF_QUERIES) || (embeddingModel() === localEmbeddingModel ? 1 : 4));
+/** After this time the next query goes on beside one that takes long. */
+const patienceMs = 2_000;
+/** On the global object, because Next.js loads this module once per bundle. */
+const line = globalThis as { shoalLine?: { running: number; waiting: (() => void)[] } };
+
+async function inLine<T>(run: () => Promise<T>): Promise<T> {
+  const state = line.shoalLine ??= { running: 0, waiting: [] };
+  if (state.running < queriesTogether()) state.running++;
+  else await new Promise<void>(resolve => state.waiting.push(resolve));
+  let isLeft = false;
+  // Whoever leaves hands its place to the next in line.
+  const leave = () => { if (isLeft) return; isLeft = true; const next = state.waiting.shift(); if (next) next(); else state.running--; };
+  const timer = setTimeout(leave, patienceMs);
+  try { return await run(); } finally { clearTimeout(timer); leave(); }
+}
+
 /** Runs one SDK call and appends its description and timing to `calls`. `read` turns the answer into what the caller may use, and counts that. */
 export async function measured<T, Value>(
   calls: ReefCall[],
@@ -41,8 +65,9 @@ export async function measured<T, Value>(
   /** Who the request is for. `showsWork` tells them how many rows Reef read, which can include rows they may not read. */
   person?: { id: Id; showsWork: boolean },
 ): Promise<Value> {
-  const started = performance.now();
-  const result = await run(namespaceToRead(call.namespace));
+  let started = performance.now();
+  const send = () => { started = performance.now(); return run(namespaceToRead(call.namespace)); };
+  const result = await (call.operation === "write" ? send() : inLine(send));
   const clientMs = Math.round((performance.now() - started) * 10) / 10;
   const timing = (result as Outcome).performance;
   const { value, rows } = read(result);

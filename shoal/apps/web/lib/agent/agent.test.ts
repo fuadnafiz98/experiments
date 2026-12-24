@@ -170,6 +170,20 @@ test("live mode tidies citations that arrive in pieces and drops numbers no tool
   assert.deepEqual(answer.citations.map(citation => citation.n), [1, 2]);
 });
 
+test("live mode drops a source that has none of the numbers it is cited for", async () => {
+  indexTopic("password policy");
+  const { mode } = scripted(step => step === 1 ? call("search_memory", { query: "password" }) : say("Passwords need 48,000 characters [1]. The rule is about passwords [1]."));
+  const answer = await runAgent(db, request("How long must passwords be?"), mode);
+  assert.equal(answer.answer, "Passwords need 48,000 characters. The rule is about passwords [1].");
+});
+
+test("live mode tells the model which part of the question the results leave open", async () => {
+  indexTopic("password policy");
+  const { mode, prompts } = scripted(step => step === 1 ? call("search_memory", { query: "password" }) : say("I could not find it."));
+  await runAgent(db, request("Which xylophone supplier wrote the password rule?"), mode);
+  assert.match(JSON.stringify(prompts[1].prompt.at(-1)), /None of these has the words .*xylophone.*search for it together with a name/);
+});
+
 test("a cited document is quoted where it states the claim", async () => {
   const truth = company.groundTruth.find(item => item.category === "document" && item.expected[0] === "0.9 metres per second")!;
   const { mode } = scripted(step => step === 1 ? call("get_document", { documentId: truth.sources[0] }) : say("Crews keep dry feet. They stay out of the water above a flow of 0.9 metres per second [1]."));
@@ -256,7 +270,8 @@ test("demo mode joins a problem, its cause and a fix from another channel", asyn
   const { answer, steps } = await demo("What caused the Greywater valley outage and how was it repaired?");
   assert.match(answer, /digger cut the fibre/);
   assert.match(answer, /cellular modem/);
-  assert.deepEqual(steps.map(step => step.tool), ["search_memory", "search_memory", "get_thread"]);
+  // The question has a word that none of them has, so it is searched for as well.
+  assert.deepEqual(steps.map(step => step.tool), ["search_memory", "search_memory", "get_thread", "search_messages"]);
 });
 
 test("demo mode lists the newest threads of a channel without inventing a search text", async () => {

@@ -288,11 +288,13 @@ In live mode nearly all of the wait is the model, Reef takes 40 ms of the median
 - Excluding a word without searching for another, such as `-pump` alone, reads every text: one to two seconds for a year of 7,000 messages.
 - Another precision of the vectors takes effect with the next rebuild, because Reef cannot change it in a namespace.
 - Only Chromium was tested.
-- With 200,000 messages a hybrid search takes 0.9 s (p50) or 1.4 s (p95), because finding 2 below forces one query per channel. How many answers are correct there is to be re-measured. [eval/RESULTS-full.md](eval/RESULTS-full.md) has the times. The Reef database is then 2.6 GB.
+- With 200,000 messages a hybrid search took 0.9 s (p50) or 1.4 s (p95) before the last changes to the search. Years with more than 10,000 readable messages still need one query per channel (finding 2 below). How many answers are correct there is to be re-measured. [eval/RESULTS-full.md](eval/RESULTS-full.md) has the times. The Reef database is then 2.6 GB.
+- Eight people who search at the same moment while two post wait 0.9 to 1.2 s (p50) and 1.4 to 2.0 s (p95) with 20,000 messages, at a load average of 1.4 to 3.3 on four cores. Alone a search takes 0.5 to 0.6 s. Reef answers one query at a time well and several badly, so more people wait longer.
+- Without a neural model Shoal compares words. It marks results that share only ordinary words with a search, but a third of the searches for things that never happened still find something that looks related, and the scripted agent does not understand other words for the same thing.
 
 ## Reef findings
 
-[REEF-FINDINGS.md](REEF-FINDINGS.md) lists 46 problems that Shoal ran into, with requests and times for 20,000 and 200,000 messages. The five that matter most:
+[REEF-FINDINGS.md](REEF-FINDINGS.md) lists 49 problems that Shoal ran into, with requests and times for 20,000 and 200,000 messages. The five that matter most:
 
 1. Requests that overlap slow each other down. Four people together get less than a thirtieth of what one person gets, and Reef keeps working for clients that have left.
 2. A permission filter turns text search into a full scan once a query matches many rows: 1.1 s instead of 10 ms, and 10.5 s instead of 33 ms on the large set.
@@ -300,7 +302,7 @@ In live mode nearly all of the wait is the model, Reef takes 40 ms of the median
 4. Counting or sorting the messages that contain a word reads every text.
 5. One request cannot return results and their counts.
 
-Shoal works around them: it asks one year at a time and one channel at a time, cancels requests nobody waits for, drops question words, and counts the matches itself. With its own embedding model, which counts words, Reef orders the best 300 text matches of a year a second time and merges both orders with reciprocal rank fusion (`rerank_by: ["RRF"]` with weights, 1 for words and 0.05 for vectors). This finds nothing that the words did not find. Next to a neural model, which does add results by meaning, Shoal merges the lists itself, because the weight of a text match then depends on how much of the query it covers. Results were correct in all 223 comparisons with SQL and with Reef's own scans.
+Shoal works around them: it sends one query at a time and one word per query, cancels requests nobody waits for, drops question words, and counts the matches itself. With its own embedding model, which counts words, Reef orders the best 400 text matches a second time and merges both orders with reciprocal rank fusion (`rerank_by: ["RRF"]` with weights, 1 for words and 0.05 for vectors). This finds nothing that the words did not find. Next to a neural model, which does add results by meaning, Shoal merges the lists itself, because the weight of a text match then depends on how much of the query it covers. Results were correct in all 223 comparisons with SQL and with Reef's own scans.
 
 ## Design system
 

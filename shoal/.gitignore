@@ -11,3 +11,5 @@ session-secret*
 *.db-wal
 .agent/
 *.webm
+# Whole responses of failed steps, with private texts of the generated company
+**/results/raw/

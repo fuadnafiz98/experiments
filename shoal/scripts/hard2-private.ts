@@ -6,7 +6,7 @@ import { ignoresWord } from "../apps/web/lib/highlight";
 import { plainText } from "./answer-checks";
 import { secrets } from "./company/facts";
 import { type Corpus, required } from "./hard2-corpus";
-import { figuresIn, namesHiddenPlaces, namesPrivatePlaces, sentencesOf, tellsOfHidden, unmarked } from "./hard2-numbers";
+import { figuresIn, namesHiddenPlaces, namesPrivatePlaces, sentencesOf, tellsOfHidden, unmarked, withoutEcho } from "./hard2-numbers";
 
 /** So many words in a row that nobody wrote in the open are a quotation. Two are enough when both say something. */
 const runLengths = [2, 3, 4, 5];
@@ -82,7 +82,8 @@ export class PrivateText {
     const openRuns = new Set(openWords.flatMap(runsOf));
     const openTexts = new Set(openWords.map(words => words.join(" ")));
     const inTheOpen = open.flatMap(text => figuresIn(text));
-    const openFigures = new Set(inTheOpen.map(({ value }) => value));
+    // The year of a date is no figure, but it is no secret either.
+    const openFigures = new Set([...inTheOpen.map(({ value }) => value), ...open.flatMap(text => text.match(/\b(?:19|20)\d{2}\b/g) ?? []).map(Number)]);
     const openAmounts = new Set(inTheOpen.map(({ value, next }) => `${value} ${next}`));
     const everything = ` ${openWords.map(words => words.join(" ")).join(" | ")} `;
     const put = <Key>(map: Map<Key, Set<string>>, key: Key, channelId: string) => { map.set(key, (map.get(key) ?? new Set()).add(channelId)); };
@@ -133,9 +134,9 @@ export class PrivateText {
   /**
    * What a response tells a person about channels that they cannot read. What was typed may come back, but only as the very same token:
    * an id as this id and not as the name behind it, and never with a label, a notice that something is there, or a count.
-   * `typed` is the request, and what was posted in the open before.
+   * `typed` is the request, and what was posted in the open before. `expected` is the count that the step states for this request, if any.
    */
-  leaks(body: unknown, personId: string | null, typed: string): string[] {
+  leaks(body: unknown, personId: string | null, typed: string, expected?: number): string[] {
     const isHidden = this.hiddenFrom(personId);
     const secret = this.channels.filter(({ id }) => isHidden([id]));
     const isOutside = secret.length === this.channels.length;
@@ -162,7 +163,27 @@ export class PrivateText {
       const isAbout = field !== "answer" || asked.some(({ id, pattern }) => pattern.test(sentence) || idsIn(sentence).includes(id)) || /\b(?:it|(?:this|that|the) (?:\w+ )?(?:channel|conversation|thread|message|record))\b/i.test(sentence);
       if (asked.length && isAbout && tellsOfHidden(sentence)) found.add(`with "${sentence.slice(0, 80)}" that something is there,`);
     };
-    const lookAtText = (given: string, field: string, inCalls: boolean, isEcho: boolean): void => {
+    /**
+     * A line of the tool log such as `5 messages for "what was typed"`. The repeated text says nothing about what is there, so it is left
+     * out when the line is read. The count beside it is judged: it has to be the one that the step states, or else fit a list of results
+     * and be none of the counts of a hidden channel that was asked for. Otherwise the whole line is read, repetition included.
+     */
+    const lookAtLog = (line: string): void => {
+      // A direct message is asked for by its two people, too.
+      const meantHere = secret.filter(channel => asked.includes(channel) || (/ and /.test(channel.name) && channel.name.split(" and ").every(name => typedText.includes(` ${name.toLowerCase()} `))));
+      const rest = withoutEcho(line, typed);
+      const counts = rest === null ? [] : figuresIn(rest).map(({ value }) => value);
+      const isRight = (count: number) => expected !== undefined ? count === expected : count <= mostListed && !meantHere.some(({ counts: hidden }) => count > 0 && Object.values(hidden).includes(count));
+      if (rest === null || !counts.every(isRight)) {
+        const wrong = counts.find(count => !isRight(count));
+        if (wrong !== undefined) found.add(`the number ${wrong} beside what was typed${expected === undefined ? "" : `, instead of ${expected}`}, in the log of the tools, which can be the count`);
+        for (const sentence of sentencesOf(line)) lookAtSentence(sentence, "summary");
+        return;
+      }
+      for (const { name, pattern, counts: hidden } of secret) if (pattern.test(line) && counts.some(count => count > 0 && Object.values(hidden).includes(count))) found.add(`a count beside the name ${name}`);
+      for (const sentence of sentencesOf(rest)) lookAtSentence(sentence, "summary");
+    };
+    const lookAtText = (given: string, field: string, { inCalls, isEcho, inLog }: Place): void => {
       const text = unmarked(given);
       for (const id of idsIn(text)) if (this.ids.has(id) && isHidden(this.ids.get(id)!) && !typedIds.has(id)) found.add(`the id ${id}`);
       if (!(field === "team" && this.teams.has(text))) for (const { id, name, pattern } of secret) {
@@ -180,13 +201,15 @@ export class PrivateText {
         const amount = `${value} ${next}`;
         if (!inCalls && this.rounded.has(amount) && isHidden(this.rounded.get(amount)!) && !typedFigures.has(value)) found.add(`the figure ${amount}`);
       }
-      if (!inCalls && !isEcho) for (const sentence of sentencesOf(text)) lookAtSentence(sentence, field);
+      if (inCalls || isEcho) return;
+      if (inLog && field === "summary") lookAtLog(text);
+      else for (const sentence of sentencesOf(text)) lookAtSentence(sentence, field);
     };
-    /** `inCalls` is inside of what Reef was asked, `isEcho` inside of what a tool was asked, `inFacets` among the counts by value. */
-    interface Place { inCalls: boolean; isEcho: boolean; inFacets: boolean }
+    /** `inCalls` is inside of what Reef was asked, `isEcho` inside of what a tool was asked, `inFacets` among the counts by value, `inLog` in what a tool of the agent reported. */
+    interface Place { inCalls: boolean; isEcho: boolean; inFacets: boolean; inLog: boolean }
     const look = (value: unknown, field: string, place: Place): void => {
-      const { inCalls, isEcho, inFacets } = place;
-      if (typeof value === "string") lookAtText(value, field, inCalls, isEcho);
+      const { inCalls, isEcho, inFacets, inLog } = place;
+      if (typeof value === "string") lookAtText(value, field, place);
       else if (typeof value === "number") {
         if (!measured.test(field) && this.isPrivateFigure(value, isHidden, inCalls || countField.test(field)) && !typedFigures.has(value)) found.add(`the figure ${value}`);
       } else if (Array.isArray(value)) for (const inner of value) look(inner, field, place);
@@ -198,18 +221,19 @@ export class PrivateText {
         const own = (key: string) => inCalls || isEcho || measured.test(key) || (thing !== undefined && !meant(thing) && ownCounts.test(key)) || (inFacets && key === "count") || (lists && /^(?:total|threads|exported)$/.test(key));
         const part = value as { kind?: unknown; text?: unknown };
         if (part.kind === "in" && typeof part.text === "string") for (const { name, pattern } of secret) if (pattern.test(part.text)) found.add(`that there is a channel ${name}, as one`);
+        const isStep = typeof (value as { tool?: unknown }).tool === "string" && "input" in value;
         for (const [key, inner] of entries) {
           const [named, beside] = [meant(key), meant(inner)];
           if (named && typeof inner === "number" && inner > 0) found.add(`a count beside ${named.name}`);
           if (beside && counted) found.add(`a count beside ${beside.name}`);
           if (beside && /^(?:id|value|channel|channelid)$/i.test(key) && !isEcho) for (const [other, said] of entries) if (other !== key && describes.test(other) && said !== null && said !== false && said !== "") found.add(`the ${other} of ${beside.name}, as one`);
           if (typeof inner === "number" && !own(key)) { const channel = countedIn(inner); if (channel) found.add(`the number ${inner} in ${channel.name}`); }
-          lookAtText(key, "", true, true);
-          look(inner, key, { inCalls: inCalls || key === "reef" || key === "plans", isEcho: isEcho || key === "input", inFacets: inFacets || key === "facets" });
+          lookAtText(key, "", { ...place, inCalls: true, isEcho: true });
+          look(inner, key, { inCalls: inCalls || key === "reef" || key === "plans", isEcho: isEcho || key === "input", inFacets: inFacets || key === "facets", inLog: inLog || isStep });
         }
       }
     };
-    look(body, "", { inCalls: false, isEcho: false, inFacets: false });
+    look(body, "", { inCalls: false, isEcho: false, inFacets: false, inLog: false });
     return [...found].map(item => `Shows ${item} of a channel that this person cannot read`);
   }
 

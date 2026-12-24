@@ -8,8 +8,38 @@ const ignored = new Set((
   + "was we were what when where which while who whom why will with would you your"
 ).split(" "));
 
+/**
+ * Texts split like the index does it, by the Unicode rules for words: a sign between two digits or between two letters joins them, so
+ * "31.20", "12,500", "v2.4.1", "report.pdf" and "ERR_CONN" are one word each. A hyphen, a slash and the signs of percent and money end one.
+ */
+const indexed = /[\p{L}\p{N}]+(?:(?:_+|(?<=\p{L})[.'’:·](?=\p{L})|(?<=\p{N})[.,;'’](?=\p{N}))[\p{L}\p{N}]+)*/gu;
+
+/** The words of a text in lower case as the index has them, in order and with every repetition. */
+export const indexedWords = (text: string): string[] => text.toLowerCase().match(indexed) ?? [];
+
+/** Words of several parts, in one piece. */
+export const namesIn = (text: string): string[] => [...new Set(text.match(indexed) ?? [])].filter(word => /[^\p{L}\p{N}]/u.test(word));
+
+/** "12" and "500" are no words of "12,500", and "v2" says little about "v2.4.1". "report" does name "report.pdf". */
+const isNumberPart = (part: string): boolean => /^\p{L}?\p{N}+$/u.test(part);
+
 export const queryWords = (query: string): string[] =>
   [...new Set((query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter(word => !ignored.has(word)))];
+
+/** "Anna's" is Anna, and "don't" and "it's" say nothing. */
+const plainWord = (word: string): string => /n['’]t$/.test(word) ? "not" : word.replace(/['’](?:s|re|ll|ve|d|m)$/, "");
+
+/** What a ranking looks for: the words, and names and numbers of several parts in one piece. Parts of a number are left out. */
+export const searchWords = (query: string): string[] => [...new Set(indexedWords(query).map(plainWord).flatMap(word => {
+  const parts = word.match(/[\p{L}\p{N}]+/gu)!;
+  return parts.length > 1 ? [...parts.filter(part => !isNumberPart(part)), word] : [word];
+}).filter(word => !ignored.has(word)))];
+
+/** What a text has to say to answer a query, each thing once: words, and numbers and versions in one piece. */
+export const termsOf = (query: string): string[] => [...new Map(indexedWords(query).map(plainWord).flatMap(word => /\p{N}/u.test(word) ? [word] : word.match(/[\p{L}\p{N}]+/gu)!).filter(word => !ignored.has(word)).map(word => [stem(word), word])).values()];
+
+/** Every form under which a text can be found, stemmed. */
+export const stemsIn = (text: string): Set<string> => new Set([...searchWords(text), ...queryWords(text)].map(stem));
 
 /** Whether a word is so common that a search leaves it out. */
 export const ignoresWord = (word: string): boolean => ignored.has(word.toLowerCase());
@@ -17,14 +47,14 @@ export const ignoresWord = (word: string): boolean => ignored.has(word.toLowerCa
 const withoutAccents = (word: string) => word.normalize("NFD").replace(/\p{M}/gu, "");
 
 /** Light suffix stripping, close enough to the index's English stemmer for marking words. */
-export const stem = (word: string) => word.length < 4 ? word : withoutAccents(word).replace(/(ies|ied)$/, "y").replace(/(ings?|ed|es|s|e|ly)$/, "").replace(/(.)\1$/, "$1");
+export const stem = (word: string): string => word.length < 4 || /\p{N}$/u.test(word) ? word : withoutAccents(word).replace(/(ies|ied)$/, "y").replace(/(ings?|ed|es|s|e|ly)$/, "").replace(/(.)\1$/, "$1");
 
 /** The share of the query's words that a text contains, in any form. */
 export function wordShare(query: string, text: string): number {
-  const wanted = new Set(queryWords(query).map(stem));
-  if (!wanted.size) return 0;
-  const present = new Set(queryWords(text).map(stem));
-  return [...wanted].filter(word => present.has(word)).length / wanted.size;
+  const wanted = termsOf(query);
+  if (!wanted.length) return 0;
+  const present = stemsIn(text);
+  return wanted.filter(word => present.has(stem(word))).length / wanted.length;
 }
 
 /** Replaces each word that no text contains by the one that differs in one letter or, if `complete`, continues it. The most frequent wins. */
@@ -32,7 +62,7 @@ export function closestWords(words: string[], texts: string[], { complete } = { 
   const counts = new Map<string, number>();
   for (const word of texts.flatMap(text => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])) counts.set(word, (counts.get(word) ?? 0) + 1);
   const known = [...counts].sort((a, b) => b[1] - a[1]).map(([word]) => word);
-  return words.map(word => counts.has(word) || word.length < 4 ? word : (complete ? known.find(other => other.startsWith(word)) : undefined) ?? known.find(other => other.length > 2 && differsInOneLetter(word, other)) ?? word);
+  return words.map(word => counts.has(word) || word.length < 4 || /\p{N}/u.test(word) ? word : (complete ? known.find(other => other.startsWith(word)) : undefined) ?? known.find(other => other.length > 2 && differsInOneLetter(word, other)) ?? word);
 }
 
 /** One letter was added, left out or replaced. */
@@ -49,8 +79,13 @@ export type Range = [start: number, end: number];
 
 /** Where a text contains the words of a query in any form. */
 export function wordRanges(text: string, query: string): Range[] {
-  const stems = new Set(queryWords(query).map(stem));
-  return [...text.matchAll(/[\p{L}\p{N}]+/gu)].filter(match => stems.has(stem(match[0].toLowerCase()))).map(match => [match.index, match.index + match[0].length]);
+  const stems = new Set(searchWords(query).map(stem));
+  const isWanted = (word: string) => stems.has(stem(word.toLowerCase()));
+  return [...text.matchAll(indexed)].flatMap((match): Range[] => {
+    if (isWanted(match[0])) return [[match.index, match.index + match[0].length]];
+    // A name that the query does not have in one piece may still have a word of it.
+    return [...match[0].matchAll(/[\p{L}\p{N}]+/gu)].filter(part => part[0] !== match[0] && !isNumberPart(part[0]) && isWanted(part[0])).map(part => [match.index + part.index, match.index + part.index + part[0].length]);
+  });
 }
 
 export const snippet = (text: string, query: string, length = 240): string => markRanges(text, wordRanges(text, query), length);

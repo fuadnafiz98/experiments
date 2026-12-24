@@ -68,6 +68,7 @@ export interface SearchHit {
   kind: string | null;
   distance: number | null; // cosine distance between query and text, null when only words matched. Tells how close a hit is, score does not
   passage?: number; // which passage of a document matched
+  weak?: true; // shares only common words with the query. Weak results are marked and never left out
   replaced?: true; // a decision that a later one on the same topic replaced
   moreInThread?: number; // further matches in the same thread that are not in the list
   why?: Why;
@@ -85,8 +86,8 @@ export interface Why {
 export interface Facet { field: "channel" | "author" | "year" | "month" | "kind"; values: { value: string; label: string; count: number }[] }
 /**
  * How well the best hits fit: "words" when one contains every word of the query, "meaning" when one says something close to it,
- * "weak" when neither is true. Without distances, for example with Reef's own model, "weak" means that the first results share little more
- * than common words with the query, and null that nothing speaks against them. Null also without a query.
+ * "weak" when none of the first ten has more than common words of the query: not most of its words, no number or name of it, no two of
+ * its words side by side. Null when something speaks for them, and also without a query.
  */
 export type Fit = "words" | "meaning" | "weak" | null;
 /**

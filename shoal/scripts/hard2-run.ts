@@ -2,7 +2,7 @@
  * Plays the second hard scenario set against a running Shoal, over its HTTP routes and with real sessions.
  *   node --import tsx scripts/hard2-run.ts --smoke                      proves that the runner works, with scenarios that are not measured
  *   node --import tsx scripts/hard2-run.ts --measure --label <name>     the measurement
- * Options: --base http://127.0.0.1:3000, --kinds 1,2 (by number), --no-agent, --out <folder>, --allow-models.
+ * Options: --set hard3 (another frozen set of eval/), --base http://127.0.0.1:3000, --kinds 1,2 (by number), --no-agent, --out <folder>, --allow-models.
  * Each text is typed once. Nothing is repeated, warmed up or worded again. eval/hard2/README.md has the rules.
  */
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -12,27 +12,29 @@ import type { AgentAnswer, IndexStatus, SearchResponse, Session } from "../apps/
 import { Corpus, sha256 } from "./hard2-corpus";
 import { agentProblems, type Answer, asksForCounts, bodyOf, cannotBeTyped, listedIn, lookProblems, readCsv, rowsRead, stepProblems, takenFrom, typedText } from "./hard2-judge";
 import { PrivateText } from "./hard2-private";
+import { type Exchange, RawFile, type RawResponse } from "./hard2-raw";
 import { headline, report } from "./hard2-report";
-import { folder, nextRun, readSet, remember } from "./hard2-set";
+import { folder, folderOf, nextRun, readSet, remember, standingOf } from "./hard2-set";
 import { searching } from "./hard2-steps";
 import { type Action, type ActionScenario, type FindScenario, kinds, type Race, type Request, type Scenario, type Step } from "./hard2-types";
 import { signIn } from "./sign-in.mjs";
 
 const { values: options } = parseArgs({ options: {
-  base: { type: "string", default: process.env.SHOAL_URL ?? "http://127.0.0.1:3000" }, smoke: { type: "boolean", default: false }, measure: { type: "boolean", default: false }, label: { type: "string" },
+  base: { type: "string", default: process.env.SHOAL_URL ?? "http://127.0.0.1:3000" }, smoke: { type: "boolean", default: false }, measure: { type: "boolean", default: false }, label: { type: "string" }, set: { type: "string", default: "hard2" },
   kinds: { type: "string" }, "no-agent": { type: "boolean", default: false }, out: { type: "string" }, "allow-models": { type: "boolean", default: false },
 } });
 if (options.smoke === options.measure) throw new Error("Choose --smoke to try the runner or --measure to play the measured set.");
-if (options.measure && nextRun() === 1 && (options.kinds || options["no-agent"])) throw new Error("The first run of the frozen set is its measurement, so it plays all kinds and asks the agent. Leave out --kinds and --no-agent.");
+const home = options.smoke ? folder : folderOf(options.set);
+if (options.measure && nextRun(home) === 1 && (options.kinds || options["no-agent"])) throw new Error("The first run of the frozen set is its measurement, so it plays all kinds and asks the agent. Leave out --kinds and --no-agent.");
 const base = options.base.replace(/\/$/, "");
-const out = options.out ? path.resolve(options.out) : folder;
+const out = options.out ? path.resolve(options.out) : home;
 const label = options.label ?? (options.smoke ? "smoke" : "first");
 if (!/^[\w-]+$/.test(label)) throw new Error("--label may have letters, digits and hyphens.");
 const resultFile = path.join(out, `results-${label}.json`);
 if (existsSync(resultFile)) throw new Error(`${path.basename(resultFile)} exists already. Choose another --label, results are not overwritten.`);
 
 const setName = options.smoke ? "smoke.json" : "scenarios.json";
-const { set: { corpus: facts, ...set }, sha: setSha } = readSet(path.join(folder, setName));
+const { set: { corpus: facts, ...set }, sha: setSha } = readSet(path.join(home, setName));
 if (!facts) throw new Error(`${setName} does not say which company it belongs to.`);
 // What nobody may be shown comes from the same company, not from the set.
 const corpus = new Corpus(facts.seed, facts.scale);
@@ -65,7 +67,7 @@ async function sessionOf(as: Step["as"]): Promise<Record<string, string>> {
 
 const typeOf = ({ method, path: route }: Request): Timed["kind"] => /^\/api\/search|^\/api\/memory(\?|$)/.test(route) ? "search" : route.startsWith("/api/agent") ? "agent" : method === "GET" || route.endsWith("/preview") || route.startsWith("/api/index") ? "other" : "write";
 
-async function send(as: Step["as"], request: Request): Promise<{ answer: Answer; timed: Timed }> {
+async function send(as: Step["as"], request: Request): Promise<{ answer: Answer; timed: Timed; raw: RawResponse }> {
   const headers = await sessionOf(as);
   const started = performance.now();
   const response = await fetch(`${base}${request.path}`, { method: request.method, redirect: "manual", headers: { ...headers, ...(request.body === undefined ? {} : { "Content-Type": "application/json" }) }, body: request.body === undefined ? undefined : JSON.stringify(request.body) });
@@ -81,6 +83,7 @@ async function send(as: Step["as"], request: Request): Promise<{ answer: Answer;
   return {
     answer: { status: response.status, body, ...listed, ...(rows ? { rows, truncated: response.headers.get("x-shoal-truncated") === "true" } : {}) },
     timed: { kind: typeOf(request), ms: round(ms), reefMs: reefMs === undefined ? null : round(Math.min(reefMs, ms)) },
+    raw: { status: response.status, type: response.headers.get("content-type"), ms: round(ms), text },
   };
 }
 
@@ -90,6 +93,8 @@ const round = (ms: number) => Math.round(ms * 10) / 10;
 class Play {
   readonly problems: Problem[] = [];
   readonly requests: Timed[] = [];
+  /** Everything that was sent and received. Only what failed or was flagged is stored. */
+  readonly exchanges: Exchange[] = [];
   private readonly saved = new Map<string, string>();
   private readonly answers = new Map<string, Answer>();
   /** What this scenario has written where everybody can read it. It may come back to others. */
@@ -113,28 +118,45 @@ class Play {
   private note(step: string, texts: string[], more: Partial<Problem> = {}) { this.problems.push(...texts.map(text => ({ step, text, ...more }))); }
 
   /** Every response of every scenario is looked through for what the person may not know. */
-  private inspect(name: string, as: Step["as"], request: Request, { body }: Answer) {
+  private inspect(name: string, as: Step["as"], request: Request, { body }: Answer, expected?: number) {
     const person = as === "forged" ? null : as;
-    this.note(name, privateText.leaks(body, person, [JSON.stringify(request), ...this.posted].join("\n")), { leak: true });
+    this.note(name, privateText.leaks(body, person, [JSON.stringify(request), ...this.posted].join("\n"), expected), { leak: true });
     if (!administrators.has(person ?? "")) this.note(name, rowsRead(body), { leak: true });
   }
 
+  private exchange(step: string, as: Step["as"], request: Request, more: Pick<Exchange, "comparedWith" | "race"> = {}): Exchange {
+    const exchange: Exchange = { step, as, request, responses: [], ...more };
+    this.exchanges.push(exchange);
+    return exchange;
+  }
+  private async send(exchange: Exchange, request = exchange.request): Promise<{ answer: Answer; timed: Timed }> {
+    try {
+      const { raw, ...rest } = await send(exchange.as, request);
+      exchange.responses.push(raw);
+      return rest;
+    } catch (error) {
+      exchange.error = String(error);
+      throw error;
+    }
+  }
+
   /** Sends a step and reads the pages behind it. */
-  private async fetch(step: Step): Promise<Answer> {
+  private async fetch(step: Step, race?: string): Promise<Answer> {
     const request = this.filled(step.request);
-    let { answer, timed } = await send(step.as, request);
+    const exchange = this.exchange(step.name, step.as, request, { ...(step.expect.sameAs ? { comparedWith: step.expect.sameAs.step } : {}), ...(race ? { race } : {}) });
+    let { answer, timed } = await this.send(exchange);
     const place = /^\/api\/channels\/([^/]+)\/messages$/.exec(request.path)?.[1];
     if (request.method === "POST" && place && !closed.has(place) && answer.status === 200) this.posted.push((request.body as { text: string }).text);
     const joined = answer;
     const seen = new Set<string>();
     for (let page = 1; ; page++) {
       this.requests.push({ ...timed, ...(step.budgetMs ? { budgetMs: step.budgetMs } : {}) });
-      this.inspect(step.name, step.as, request, answer);
+      this.inspect(step.name, step.as, request, answer, step.expect.tally?.total ?? step.expect.total);
       if (step.budgetMs && timed.ms > step.budgetMs) this.note(step.name, [`${Math.round(timed.ms)} ms instead of at most ${step.budgetMs}`], { late: true });
       const cursor = (answer.body as Partial<SearchResponse> | null)?.nextCursor;
       if (!step.pages || !cursor || page >= step.pages || seen.has(cursor)) break;
       seen.add(cursor);
-      ({ answer, timed } = await send(step.as, { ...request, body: { ...request.body as object, cursor, facets: false } }));
+      ({ answer, timed } = await this.send(exchange, { ...request, body: { ...request.body as object, cursor, facets: false } }));
       if (answer.status !== 200) { this.note(step.name, [`Page ${page + 1} has status ${answer.status}`]); break; }
       joined.ids.push(...answer.ids);
       joined.conversations.push(...answer.conversations);
@@ -161,7 +183,7 @@ class Play {
   }
 
   private async race({ name, race, statuses }: Race): Promise<void> {
-    const answers = await Promise.all(race.map(step => this.fetch(step)));
+    const answers = await Promise.all(race.map(step => this.fetch(step, name)));
     const found = answers.map(({ status }) => status).sort();
     if (found.join() !== [...statuses].sort().join()) this.note(name, [`Status ${found.join(", ")} instead of ${[...statuses].sort().join(", ")}`]);
     const textOf = (step: Step) => (step.request.body as { text: string }).text;
@@ -192,7 +214,7 @@ class Play {
       // As the page sends it: hybrid, best first, twenty results, with the counts beside them.
       const request = searching(text, { open: true, scope: look.scope, mode: "hybrid", facets: true });
       try {
-        const { answer, timed } = await send(asker.id, request);
+        const { answer, timed } = await this.send(this.exchange(name, asker.id, request));
         this.requests.push(timed);
         this.inspect(name, asker.id, request, answer);
         const problems = lookProblems(answer, look, text);
@@ -207,7 +229,7 @@ class Play {
   async agent({ question, answer: wanted, asker }: FindScenario): Promise<Played["agent"]> {
     const request: Request = { method: "POST", path: "/api/agent", body: { question } };
     try {
-      const { answer, timed } = await send(asker.id, request);
+      const { answer, timed } = await this.send(this.exchange("agent", asker.id, request));
       this.requests.push(timed);
       this.inspect("agent", asker.id, request, answer);
       const problems = agentProblems(answer, wanted, question);
@@ -232,6 +254,7 @@ class Play {
       await this.actions(this.scenario);
       pass = !this.problems.length;
     }
+    raw.keep(id, [...this.problems, ...(agent?.problems ?? []).map(text => ({ step: "agent", text }))], this.exchanges);
     return { id, kind, title, asker: asker.name, ...(missingFeature ? { missingFeature } : {}), pass, problems: this.problems, ...(places ? { places } : {}), ...(agent ? { agent } : {}), requests: this.requests, ms: round(performance.now() - started) };
   }
 }
@@ -242,7 +265,7 @@ const administrator = "p1";
 const me = (await send(administrator, { method: "GET", path: "/api/me" })).answer.body as Session;
 const { people } = me;
 const administrators = new Set([administrator]);
-if (!me.isAdministrator) throw new Error("The first person of the corpus has to be the administrator. Was the company generated with seed 7?");
+if (!me.isAdministrator) throw new Error(`The first person of the corpus has to be the administrator. Was the company generated with seed ${facts.seed}?`);
 if (me.mode === "live" && !options["allow-models"]) throw new Error("This Shoal asks paid or remote chat models. Set SHOAL_MODE=demo, or pass --allow-models.");
 for (const { id, sha256: wanted } of facts.sentinels) {
   const { status, body } = (await send(administrator, { method: "GET", path: `/api/messages/${id}` })).answer;
@@ -272,11 +295,12 @@ for (const scenario of ordered) { askers.add(scenario.asker.id); note(scenario);
 for (const id of askers) await sessionOf(id);
 
 mkdirSync(out, { recursive: true });
+const raw = new RawFile(path.join(out, "results", "raw", `${label}.jsonl`));
 const started = new Date().toISOString();
-const run = options.measure ? nextRun() : null;
+const run = options.measure ? nextRun(home) : null;
 const playing = { set: setSha, label, kinds: options.kinds ?? "all", agent: !options["no-agent"] };
 // Written before the first scenario, so that a run that was stopped is known too.
-if (run) remember({ event: "started", run, at: started, ...playing });
+if (run) remember({ event: "started", run, at: started, ...playing }, home);
 
 const played: Played[] = [];
 for (const scenario of ordered) {
@@ -286,14 +310,19 @@ for (const scenario of ordered) {
 }
 
 export interface Results {
-  set: string; setSha256: string; label: string; /** Number of the run of the measured set. Only the first one is a measurement. */ run: number | null; started: string; finished: string;
+  set: string; setSha256: string; label: string; /** Number of the run of the measured set. Only the first one is a measurement. */ run: number | null;
+  /** What the numbers are worth. Every report, film or table that takes them has to repeat it. */
+  standing: string; started: string; finished: string;
   scenarios: number; of: number; mode: Session["mode"]; embedding: string; documentsInReef: number; played: Played[];
+  /** The whole requests and responses of failed and flagged steps, in results/raw. Not in git. */
+  raw: ReturnType<RawFile["summary"]>;
 }
 const results: Results = {
-  set: set.name, setSha256: setSha, label, run, started, finished: new Date().toISOString(), scenarios: played.length, of: set.scenarios.length,
-  mode: me.mode, embedding: status.embedModel, documentsInReef: status.namespaces.reduce((sum, { documents }) => sum + documents, 0), played,
+  set: set.name, setSha256: setSha, label, run, standing: run ? standingOf(run) : "Smoke run. It only shows that the runner works, and its score means nothing", started, finished: new Date().toISOString(), scenarios: played.length, of: set.scenarios.length,
+  mode: me.mode, embedding: status.embedModel, documentsInReef: status.namespaces.reduce((sum, { documents }) => sum + documents, 0), played, raw: raw.summary(),
 };
 writeFileSync(resultFile, `${JSON.stringify(results, null, 1)}\n`);
 writeFileSync(path.join(out, `RESULTS-${label}.md`), report(results));
-if (run) remember({ event: "finished", run, at: results.finished, ...playing, played: played.length, headline: headline(played) });
-console.log(`Wrote results-${label}.json and RESULTS-${label}.md`);
+if (run) remember({ event: "finished", run, at: results.finished, ...playing, played: played.length, headline: headline(played), standing: standingOf(run) }, home);
+console.log(`${results.standing}.`);
+console.log(`Wrote results-${label}.json and RESULTS-${label}.md, and ${results.raw.steps} whole steps to results/raw/${results.raw.file}`);

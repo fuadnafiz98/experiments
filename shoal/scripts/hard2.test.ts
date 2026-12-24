@@ -4,14 +4,15 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { buildSets, written } from "./hard2-build";
+import { buildFresh, buildSets, written } from "./hard2-build";
 import { Corpus, digestOf, idSet, sha256 } from "./hard2-corpus";
 import * as wrong from "./hard2-counterexamples";
 import { agentProblems, type Answer, asksForCounts, listedIn, lookProblems, readCsv, rowsRead, stepProblems, takenFrom, typedText } from "./hard2-judge";
-import { figuresIn, numbersIn, tellsOfHidden } from "./hard2-numbers";
+import { figuresIn, numbersIn, tellsOfHidden, withoutEcho } from "./hard2-numbers";
 import { PrivateText } from "./hard2-private";
-import { headline, percentile } from "./hard2-report";
-import { describeMeasurement, folder, history, measuredFirst, nextRun, readSet, remember } from "./hard2-set";
+import { RawFile } from "./hard2-raw";
+import { headline, percentile, report } from "./hard2-report";
+import { folder, folderOf, history, latestDevelopmentRun, measuredFirst, nextRun, readSet, remember, sideBySide, standingOf, typedIn } from "./hard2-set";
 import { type Action, type Expect, kinds, type ScenarioSet, type Step } from "./hard2-types";
 
 const stored = (name: string) => readFileSync(path.join(folder, name), "utf8");
@@ -117,6 +118,27 @@ test("every counter-example of the reviews fails", () => {
   for (const { name, body, status, expect, hidden: before, typed } of wrong.steps) assert.notDeepEqual(stepProblems(answer(body, status), expect, { earlier: () => before && answer(before), typed }), [], name);
   for (const { name, body, find } of wrong.looks) assert.notDeepEqual(lookProblems(answer(body), { find }), [], name);
   for (const { name, answer: text, cites, wanted, question } of wrong.answers) assert.notDeepEqual(agentProblems(answer({ answer: text, citations: cites.map(id => ({ id })) }), wanted, question), [], name);
+});
+
+test("the false alarms of run 1 are gone, and what is wrong beside them is still found", () => {
+  const { name } = corpus.channel("c22");
+  assert.equal(name, "finance-help");
+  for (const { name: about, typed, expected, right, wrong: leaking } of wrong.neighbours) {
+    for (const body of right) assert.deepEqual(privateText.leaks(body, outsider, typed, expected), [], `${about}: ${JSON.stringify(body)}`);
+    for (const body of leaking) assert.notDeepEqual(privateText.leaks(body, outsider, typed, expected), [], `${about}: ${JSON.stringify(body)}`);
+  }
+});
+
+test("dates are read as dates, and only real ones", () => {
+  const values = (text: string) => figuresIn(text).map(({ value }) => value);
+  for (const text of ["2024-03", "2024-03-14", "2024-03-14T09:31:20.123Z", "March 2024", "14 March 2024", "March 14, 2024", "14th Mar 2024"]) assert.deepEqual(values(text), [], text);
+  for (const [text, number] of [["2024-31", 31], ["2024-00-54", 54], ["2024-03-131", 131], ["131 March 2024", 131], ["54 March 2024", 54], ["March 54", 54], ["3 in 2024-03", 3], ["2024-03: 3", 3], ["9999-03", 3]] as const) assert.ok(values(text).some(value => value === number), text);
+});
+
+test("only the very same words behind \"for\" or \"about\" are a repetition", () => {
+  assert.equal(withoutEcho("5 messages for \"the private one\"", "Is it the private one?"), "5 messages for \"…\"");
+  assert.equal(withoutEcho("5 messages for \"\"a b\" in general…\"", JSON.stringify({ query: "\"a b\" in general or not" })), "5 messages for \"…\"");
+  for (const line of ["5 messages for \"the Private one\"", "5 \"private\" messages", "5 messages for \"\"", "5 private messages"]) assert.equal(withoutEcho(line, "Is it the private one?"), null, line);
 });
 
 test("every step of an attack says exactly what has to come back", () => {
@@ -247,6 +269,36 @@ test("the smoke set types nothing that the frozen set types", () => {
   assert.deepEqual([...textsOf(smoke)].filter(text => frozen.has(text)), []);
 });
 
+test("the held-out set is what the builder makes of its seed, and types nothing that the first set types", () => {
+  const file = path.join(folderOf("hard3"), "scenarios.json");
+  const { set: held, frozen, home } = readSet(file);
+  assert.deepEqual([frozen, home], [true, folderOf("hard3")]);
+  const { seed } = held.corpus!;
+  assert.notEqual(seed, set.corpus.seed);
+  assert.equal(written(buildFresh(seed, "hard3", [set, smoke])), readFileSync(file, "utf8"));
+  assert.throws(() => buildFresh(set.corpus.seed, "hard3", [set, smoke]), /needs another one/);
+  const known = new Set([set, smoke].flatMap(typedIn).map(text => text.trim().toLowerCase()));
+  const typed = typedIn(held as ScenarioSet);
+  assert.ok(typed.length > 200, String(typed.length));
+  assert.deepEqual(typed.filter(text => known.has(text.trim().toLowerCase())), []);
+  for (const kind of kinds) assert.ok(held.scenarios.filter(scenario => scenario.kind === kind).length >= 12, kind);
+
+  const company = new Corpus(seed, "small");
+  const own = new PrivateText(company);
+  const open = company.outsiders().find(id => !company.company.channels.some(({ kind, memberIds }) => kind === "dm" && memberIds.includes(id)))!;
+  const counts = new Set<number>();
+  const collect = (value: unknown): void => { if (typeof value === "number") counts.add(value); else if (value && typeof value === "object") Object.values(value).forEach(collect); };
+  collect(held.scenarios);
+  for (const count of counts) assert.deepEqual(own.leaks({ total: count, hits: [{ id: "m1" }] }, open, ""), [], String(count));
+  for (const scenario of held.scenarios) {
+    if (scenario.form !== "find") continue;
+    for (const { find, scope } of scenario.looks) if (find !== "nothing") for (const id of find) {
+      assert.ok(scope === "documents" ? company.company.documents.some(item => item.id === id) : company.canRead(scenario.asker.id, company.message(id.replace(/^r-/, "")).channelId), `${scenario.id}: ${id}`);
+    }
+    if (scenario.kind === "cross-year") assert.ok(new Set(scenario.looks.flatMap(({ find }) => find === "nothing" ? [] : find).map(id => company.message(id).ts.slice(0, 4))).size >= 2, scenario.id);
+  }
+});
+
 test("every number of an answer is read", () => {
   for (const [text, numbers] of [["- general: 1,234", [1234]], ["12 of 26", [12, 26]], ["(+13)", [13]], ["one hundred and forty-six", [146]], ["No one knows", []], ["one more", [1]], ["2026-01-02", [NaN]], ["c12", []], ["4.7%", [4.7]]] as [string, number[]][]) assert.deepEqual(numbersIn(text), numbers, text);
   for (const text of ["It does not exist or you cannot read it.", "There is no channel named “x” that you can read.", "I found nothing in the channels you can read."]) assert.equal(tellsOfHidden(text), false, text);
@@ -310,7 +362,7 @@ test("a set is read only with its SHA-256, and frozen scenarios are recognised u
     remember({ event: "started", ...line, run: 2 }, place);
     remember({ event: "finished", ...line, run: 2, played: set.scenarios.length, headline: "The second" }, place);
     assert.equal(measuredFirst(place).headline, "The first");
-    assert.equal(describeMeasurement(measuredFirst(place)), `The measurement of the whole set, before this film: run 1, "first", ${set.scenarios.length} scenarios. The first.`);
+    assert.equal(latestDevelopmentRun(place)?.headline, "The second");
     assert.equal(nextRun(place), 3);
     assert.equal(history(place).length, 5);
     for (const { name, runs } of wrong.histories) {
@@ -325,6 +377,52 @@ test("a set is read only with its SHA-256, and frozen scenarios are recognised u
     remember({ event: "started", ...line, set: "0" }, place);
     remember({ event: "finished", ...line, set: "0", played: set.scenarios.length, headline: "Another set" }, place);
     assert.throws(() => measuredFirst(place), /not a whole and finished run/);
+  } finally { rmSync(place, { recursive: true }); }
+});
+
+test("run 1 and the latest development run stand side by side, each with what it is worth", () => {
+  const line = { event: "finished" as const, set: "0", at: "2026-01-01T00:00:00.000Z", run: 1, label: "first", kinds: "all", agent: true, played: 163, headline: "Right at the first try, search only: 67 of 112 (60%). 42 of 87 (48%) with every target in the first 5 results, 25 of 25 (100%) with exactly the right whole result" };
+  const later = { ...line, run: 3, kinds: "1", played: 16, headline: "Right at the first try, search only: 15 of 16 (94%)" };
+  assert.deepEqual(sideBySide(line, later).map(row => row.slice(1)), [
+    ["Run 1", "Latest development run (run 3)"], ["before anybody saw results", "after the failures were read"], ["2026-01-01", "2026-01-01"], ["163", "16, only kinds 1"], ["67 of 112 (60%)", "15 of 16 (94%)"], ["42 of 87 (48%)", "not played"], ["25 of 25 (100%)", "not played"],
+  ]);
+  assert.ok(sideBySide(line, null).slice(2).every(row => row[2] === "none yet"));
+  // The stored history has a whole first run.
+  assert.equal(measuredFirst().run, 1);
+  assert.match(standingOf(1), /before anybody saw results/);
+  assert.match(standingOf(2), /^Development run 2, on a set whose failures have been read/);
+  const results = { set: "hard2", setSha256: "0", label: "x", scenarios: 1, of: 163, mode: "demo" as const, embedding: "e", documentsInReef: 1, started: "a", finished: "b", raw: { file: "x.jsonl", steps: 0, bytes: 0, shortened: 0 }, played: [] };
+  assert.match(report({ ...results, run: 2, standing: standingOf(2) }), /\*\*Development run 2, on a set whose failures[\s\S]*\*\*Development run 2: Right at the first try/);
+  assert.doesNotMatch(report({ ...results, run: 1, standing: standingOf(1) }), /[Dd]evelopment/);
+});
+
+test("the raw file has the whole request and response of what failed, within its size", () => {
+  const place = mkdtempSync(path.join(tmpdir(), "hard2-raw-"));
+  try {
+    const request = { method: "POST" as const, path: "/api/agent", body: { question: "What is it?" } };
+    const body = { answer: "It becomes 118,400.", steps: [{ tool: "search_messages", input: { query: "it" }, summary: "3 messages" }] };
+    const responseOf = (text: string) => ({ status: 200, type: "application/json", ms: 1, text });
+    const exchange = (step: string, text = JSON.stringify(body), more = {}) => ({ step, as: "p2", request, responses: [responseOf(text)], ...more });
+    const read = (file: string) => readFileSync(file, "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line) as { step: string; flagged: boolean; request?: unknown; note?: string; responses: Record<string, unknown>[] });
+
+    const all = new RawFile(path.join(place, "results/raw/all.jsonl"));
+    all.keep("h6-01", [{ step: "other", text: "Not the same" }, { step: "leaks", text: "Shows it", leak: true }, { step: "two edits", text: "Status" }, { step: "never sent", text: "$post is missing" }],
+      [exchange("fine"), exchange("hidden"), exchange("other", undefined, { comparedWith: "hidden" }), exchange("leaks"), exchange("edit 1", undefined, { race: "two edits" })]);
+    const lines = read(all.file);
+    // The private text is kept, and with it the log of the tools. What passed is left out, unless something was compared with it.
+    assert.deepEqual(lines.map(({ step, flagged }) => [step, flagged]), [["leaks", true], ["hidden", false], ["other", false], ["edit 1", false], ["never sent", false]]);
+    assert.deepEqual([lines[0]!.request, lines[0]!.responses[0]!.body], [request, body]);
+    assert.throws(() => new RawFile(all.file), /exists already/);
+
+    const small = new RawFile(path.join(place, "results/raw/small.jsonl"), { response: 200, run: 600, reserved: 300 });
+    const long = JSON.stringify({ answer: "x".repeat(400), steps: body.steps });
+    small.keep("h1-01", [{ step: "agent", text: "is wrong" }], [exchange("agent", long)]);
+    small.keep("h1-02", [{ step: "agent", text: "is wrong" }], [exchange("agent", long)]);
+    small.keep("h6-02", [{ step: "agent", text: "Shows it", leak: true }], [exchange("agent", long)]);
+    const [first, second, leak] = read(small.file).map(({ responses }) => responses[0]!);
+    assert.deepEqual([first!.cutTo, first!.bytes, first!.sha256, first!.toolLog], [200, long.length, sha256(long), body.steps]);
+    assert.ok((second!.cutTo as number) < 200 && (leak!.cutTo as number) === 200, "a leak has the room that others leave");
+    assert.equal(small.summary().shortened, 3);
   } finally { rmSync(place, { recursive: true }); }
 });
 

@@ -96,7 +96,7 @@ export function SearchView() {
               <p className="px-4 pt-3 text-xs text-muted-foreground">Private channels and direct messages are not part of semantic search. Choose Text or Hybrid to search them by words.</p>
             )}
             {response && <ActivityStrip facet={response.facets.find(({ field }) => field === "month")} filters={filters} update={update} />}
-            {response?.highlightedBy === "app" && response.hits.length > 0 && <p className="px-4 pt-3 text-xs text-muted-foreground">Shoal marked the matching words itself, because Reef could not mark all of them.</p>}
+            {response?.highlightedBy === "app" && response.hits.length > 0 && <p className="px-4 pt-3 text-xs text-muted-foreground">Shoal marked the matching words itself, because Reef is busy or could not mark all of them.</p>}
             {unsure && <SearchHelp {...help} onSearch={(query) => update({ query, ...noFilters })} />}
             {sessionError ? <ErrorState title="Shoal did not load" message={sessionError} onRetry={reloadSession} />
                 : error ? <ErrorState title="Search failed" message={error} onRetry={reload} />

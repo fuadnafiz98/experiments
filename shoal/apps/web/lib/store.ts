@@ -7,6 +7,24 @@ import { documentChunks, type StoredThread } from "./namespaces";
 const all = <T>(db: DatabaseSync, sql: string, ...values: SQLInputValue[]) => db.prepare(sql).all(...values) as T[];
 const one = <T>(db: DatabaseSync, sql: string, ...values: SQLInputValue[]) => db.prepare(sql).get(...values) as T | undefined;
 
+const remembered = new WeakMap<DatabaseSync, Map<string, { stamp: string; value: unknown }>>();
+
+/**
+ * Remembers what was read until anything in the database changes, by this process or by another. A search asks the same about the
+ * permissions and the queue at each of its requests, and gets a new answer as soon as there is one.
+ */
+export function unlessChanged<T>(db: DatabaseSync, key: string, read: () => T): T {
+  const known = remembered.get(db) ?? new Map<string, { stamp: string; value: unknown }>();
+  remembered.set(db, known);
+  const stamp = `${one<{ data_version: number }>(db, "PRAGMA data_version")!.data_version} ${one<{ n: number }>(db, "SELECT total_changes() AS n")!.n}`;
+  const found = known.get(key);
+  if (found?.stamp === stamp) return found.value as T;
+  if (known.size > 2_000) known.clear();
+  const value = read();
+  known.set(key, { stamp, value });
+  return value;
+}
+
 const messageColumns = "id, channel_id AS channelId, author_id AS authorId, ts, text, thread_id AS threadId, is_root AS isRoot, reply_count AS replyCount, kind, topic, document_id AS documentId";
 const threadColumns = "id, channel_id AS channelId, started_ts AS startedTs, last_ts AS lastTs, message_count AS messageCount, participants, summary, status";
 const memoryColumns = "id, kind, statement, status, channel_id AS channelId, thread_id AS threadId, owner_id AS ownerId, ts, topic, source_message_id AS sourceMessageId, revision";
@@ -35,8 +53,8 @@ export function readableChannelIds(db: DatabaseSync, personId: string): string[]
 }
 
 /** What a search covers: the same without archived channels. Those can still be opened. */
-export const searchedChannelIds = (db: DatabaseSync, personId: string): string[] =>
-  all<{ id: string }>(db, `SELECT c.id FROM channels c WHERE ${readable} AND c.archived_ts IS NULL ORDER BY c.rowid`, personId).map(row => row.id);
+export const searchedChannelIds = (db: DatabaseSync, personId: string): readonly string[] => unlessChanged(db, `searched by ${personId}`, () =>
+  all<{ id: string }>(db, `SELECT c.id FROM channels c WHERE ${readable} AND c.archived_ts IS NULL ORDER BY c.rowid`, personId).map(row => row.id));
 
 export const archivedChannels = (db: DatabaseSync, personId: string): { id: string; name: string }[] =>
   all<{ id: string; name: string }>(db, `SELECT c.id, c.name FROM channels c WHERE ${readable} AND c.archived_ts IS NOT NULL ORDER BY c.name`, personId).map(row => ({ ...row }));

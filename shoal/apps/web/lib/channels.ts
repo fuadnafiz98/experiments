@@ -56,11 +56,21 @@ export async function changeChannel(db: DatabaseSync, personId: Id, channelId: I
   return { reef: await flush(db, jobs) };
 }
 
-/** Takes a channel out of the index with one filter per namespace and month. */
+/**
+ * Messages that one request may delete. Each takes Reef half a second, however few rows it is about, so a small channel leaves with one
+ * request per year. A large one goes month by month, because no other write gets through while Reef deletes.
+ */
+const deletedTogether = 1_000;
+
+/** Takes a channel out of the index with filters. */
 function wholeChannel(db: DatabaseSync, channelId: Id, asker: Request["asker"]): Request[] {
   const own: Filter = ["channel_id", "Eq", channelId];
   return [
-    ...monthsOf(db, "channel_id = ?", channelId).map((month): Request => ({ lane: messageNamespace(month), work: { type: "delete", filter: ["And", [own, ["month", "Eq", month]]], channelId }, asker, background: true })),
+    ...[...Map.groupBy(monthsOf(db, "channel_id = ?", channelId), month => month.slice(0, 4))].flatMap(([year, months]): Request[] => {
+      const { n } = all<{ n: number }>(db, "SELECT COUNT(*) AS n FROM messages WHERE channel_id = ? AND ts >= ? AND ts < ?", channelId, year, String(Number(year) + 1))[0]!;
+      const filters: Filter[] = n <= deletedTogether ? [own] : months.map(month => ["And", [own, ["month", "Eq", month]]]);
+      return filters.map(filter => ({ lane: messageNamespace(year), work: { type: "delete", filter, channelId }, asker, background: true }));
+    }),
     ...Object.values(singleNamespace).map((lane): Request => ({ lane, work: { type: "delete", filter: own, channelId }, asker, background: true })),
   ];
 }

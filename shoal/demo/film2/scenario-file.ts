@@ -9,13 +9,13 @@ import type { FindScenario } from "../../scripts/hard2-types";
 import type { Facts } from "../facts";
 
 /** The kinds that send requests no person types stay with their own runner. */
-export interface Journeys extends Pick<ReadSet<FindScenario>, "sha" | "frozen"> { name: string; scenarios: FindScenario[] }
+export interface Journeys extends Pick<ReadSet<FindScenario>, "sha" | "frozen" | "home"> { name: string; scenarios: FindScenario[]; /** Of the generated company that the set belongs to. */ seed: number }
 
 /** Checks the SHA-256 before it looks at anything else. */
 export function readJourneys(file: string): Journeys {
-  const { set, sha, frozen } = readSet(file);
+  const { set, sha, frozen, home } = readSet(file);
   const scenarios = set.scenarios.filter(canBeTyped);
-  return { name: `Set ${set.name}, ${scenarios.length} of its ${set.scenarios.length} scenarios can be typed`, sha, frozen, scenarios };
+  return { name: `Set ${set.name}, ${scenarios.length} of its ${set.scenarios.length} scenarios can be typed`, sha, frozen, home, scenarios, seed: set.corpus?.seed ?? 7 };
 }
 
 /** The text behind an id. Null when the database has no such thing. */
@@ -36,10 +36,10 @@ export function misfits(scenarios: FindScenario[], facts: Facts): string[] {
 }
 
 /** What only members may know in the generated company, when the database is that company. */
-export function privateTextOf(facts: Facts): PrivateText {
-  const corpus = new Corpus(7, "small");
+export function privateTextOf(facts: Facts, seed: number): PrivateText {
+  const corpus = new Corpus(seed, "small");
   const stored = facts.all<{ id: string; text: string }>("SELECT id, text FROM messages");
   const texts = new Map(stored.map(({ id, text }) => [id, text]));
-  if (texts.size !== corpus.company.messages.length || corpus.company.messages.some(({ id, text }) => texts.get(id) !== text)) throw new Error("The database is not the company of seed 7 and scale small, so nobody can tell what is private in it.");
+  if (texts.size !== corpus.company.messages.length || corpus.company.messages.some(({ id, text }) => texts.get(id) !== text)) throw new Error(`The database is not the company of seed ${seed} and scale small, so nobody can tell what is private in it.`);
   return new PrivateText(corpus);
 }

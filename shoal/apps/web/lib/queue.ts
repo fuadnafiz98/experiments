@@ -2,8 +2,8 @@
  * What Reef still has to be told. A change is saved in the app database together with a job, then sent. When Reef is busy, full or
  * away, the job waits and is sent again, also after a restart. Nobody loses a message, it is only found later.
  *
- * Jobs of one namespace run one after the other. Between two namespaces the order does not matter, because each job reads the
- * state of the app when it runs.
+ * Jobs of one namespace run one after the other, and so does background work of all of them. Between two namespaces the order does not
+ * matter, because each job reads the state of the app when it runs.
  */
 import { APIConnectionError } from "@turbopuffer/turbopuffer";
 import type { DatabaseSync } from "node:sqlite";
@@ -12,20 +12,20 @@ import { type Asker, batchRows, runWork, type Work } from "./index-writes";
 import { sandboxNamespace, singleNamespace } from "./namespaces";
 import { storedRoute } from "./routing";
 
-interface Job { id: number; lane: string; work: string; personId: string | null; channelId: string | null; attempts: number }
+interface Job { id: number; priority: number; lane: string; work: string; personId: string | null; channelId: string | null; attempts: number }
 
 /** What a person waits for goes before work that touches many rows. */
 const urgent = 0;
 const inBackground = 1;
 
 interface Watcher { calls: ReefCall[]; settle: () => void }
-interface State { tails: Map<string, Promise<unknown>>; active: Set<string>; timers: Map<string, NodeJS.Timeout>; watchers: Map<number, Watcher>; sending: Set<number> }
+interface State { tails: Map<string, Promise<unknown>>; active: Set<string>; timers: Map<string, NodeJS.Timeout>; watchers: Map<number, Watcher>; sending: Set<number>; background: Promise<unknown> }
 
 /** On the global object, because Next.js loads this module once per bundle. */
 const shared = globalThis as { shoalQueues?: WeakMap<DatabaseSync, State> };
 function stateOf(db: DatabaseSync): State {
   shared.shoalQueues ??= new WeakMap();
-  const found = shared.shoalQueues.get(db) ?? { tails: new Map(), active: new Set(), timers: new Map(), watchers: new Map(), sending: new Set() };
+  const found = shared.shoalQueues.get(db) ?? { tails: new Map(), active: new Set(), timers: new Map(), watchers: new Map(), sending: new Set(), background: Promise.resolve() };
   shared.shoalQueues.set(db, found);
   return found;
 }
@@ -103,6 +103,16 @@ function describeProblem(error: unknown): string {
   return `Reef refused the write (status ${status || "unknown"}).`;
 }
 
+/**
+ * Background work of all namespaces goes one after the other. Reef has one writer for all of them, and SQLite does not queue who waits
+ * for it: with several large writes at a time, some wait for 15 seconds, fail with "database is locked", and so does what a person posts.
+ */
+function inBackgroundLine<T>(state: State, run: () => Promise<T>): Promise<T> {
+  const next = state.background.then(run, run);
+  state.background = next.catch(() => {});
+  return next;
+}
+
 /** Sends the due jobs of one namespace, then sleeps until the next one is due. */
 function work(db: DatabaseSync, lane: string): void {
   const state = stateOf(db);
@@ -111,12 +121,16 @@ function work(db: DatabaseSync, lane: string): void {
   clearTimeout(state.timers.get(lane));
   state.timers.delete(lane);
   void (async () => {
-    const due = db.prepare("SELECT id, lane, work, person_id AS personId, channel_id AS channelId, attempts FROM index_jobs WHERE lane = ? AND failed = 0 AND next_attempt <= ? ORDER BY priority, id LIMIT 1");
+    const due = db.prepare("SELECT id, priority, lane, work, person_id AS personId, channel_id AS channelId, attempts FROM index_jobs WHERE lane = ? AND failed = 0 AND next_attempt <= ? ORDER BY priority, id LIMIT 1");
     while (await exclusively(db, lane, async () => {
-      const job = due.get(lane, Date.now()) as unknown as Job | undefined;
-      if (!job) return false;
-      await attempt(db, state, job);
-      return true;
+      const next = () => db.isOpen ? due.get(lane, Date.now()) as unknown as Job | undefined : undefined;
+      const send = async (job: Job | undefined) => {
+        if (job) await attempt(db, state, job);
+        return job !== undefined;
+      };
+      const job = next();
+      // Somebody may have posted while it waited for its turn, which then goes first.
+      return job?.priority === inBackground ? inBackgroundLine(state, () => send(next())) : send(job);
     }));
   })().catch(error => console.error("The queue of index writes stopped", error)).finally(() => {
     state.active.delete(lane);
@@ -127,22 +141,23 @@ function work(db: DatabaseSync, lane: string): void {
 }
 
 async function attempt(db: DatabaseSync, { watchers, sending }: State, job: Job): Promise<void> {
-  const watcher = watchers.get(job.id);
+  // Somebody may begin to wait for a job that is on its way already.
+  const watcher = () => watchers.get(job.id);
   const calls: ReefCall[] = [];
   sending.add(job.id);
   try {
     await runWork(db, job.lane, JSON.parse(job.work) as Work, calls, job.personId ? { id: job.personId, channelId: job.channelId } : undefined);
     // Another change may have joined this job in another process meanwhile. It then runs once more.
     db.prepare("DELETE FROM index_jobs WHERE id = ? AND work = ?").run(job.id, job.work);
-    watcher?.calls.push(...calls);
-    watcher?.settle();
+    watcher()?.calls.push(...calls);
+    watcher()?.settle();
   } catch (error) {
     if (!db.isOpen) return;
     const delay = retryDelay(error, job.attempts);
     if (delay === null) console.error("Reef refused a write, it is listed on the Index page", error);
     db.prepare("UPDATE index_jobs SET attempts = attempts + 1, next_attempt = ?, failed = ?, error = ? WHERE id = ?").run(Date.now() + (delay ?? 0), Number(delay === null), describeProblem(error), job.id);
     // Whoever waits is told that it takes longer, unless Reef asked for a moment only.
-    if (delay === null || delay > 1_000) watcher?.settle();
+    if (delay === null || delay > 1_000) watcher()?.settle();
   } finally {
     sending.delete(job.id);
   }

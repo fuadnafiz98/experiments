@@ -2,24 +2,26 @@
  * The only path from Shoal to a Reef query, and the place of both permission checks. It adds the viewer's channel filter, so no
  * caller can leave it out. Then it checks every row and group that comes back against the app database, so nothing of a channel
  * the viewer cannot read goes further, even if the index ignored the filter. Of a row only its id and score are taken from Reef.
+ * Rows whose write still waits in the queue are answered from the app database instead, under the same filter.
  */
 import type { Filter } from "@turbopuffer/turbopuffer/resources/custom";
 import type { NamespaceMultiQueryParams, NamespaceMultiQueryResponse } from "@turbopuffer/turbopuffer/resources/namespaces";
 import type { DatabaseSync } from "node:sqlite";
 import type { Id, ReefCall, SearchScope } from "./contract";
 import { scopeOf } from "./namespaces";
-import { withoutOutdated } from "./outdated";
+import { completed } from "./app-query";
+import { waitingIn, waits } from "./outdated";
 import { measured, queryBackoff, withBackoff } from "./reef";
-import type { Range } from "./highlight";
+import { type Range, stem, stemsIn } from "./highlight";
 import { mergeByScore, type Ranked } from "./rank";
-import { indexedFacts, indexedTexts, isAdministrator, searchedChannelIds } from "./store";
+import { indexedFacts, indexedTexts, isAdministrator, searchedChannelIds, textStatistics } from "./store";
 
 /** Who asks, the channels they may read and search, and a signal that ends when they stop waiting. Archived channels are not among them. */
 export interface Viewer { db: DatabaseSync; personId: Id; isAdministrator: boolean; channelIds: Id[]; signal?: AbortSignal }
 export type Query = NamespaceMultiQueryParams.Query;
 export type Result = NamespaceMultiQueryResponse.Result;
 
-export const viewerFor = (db: DatabaseSync, personId: Id, signal?: AbortSignal): Viewer => ({ db, personId, isAdministrator: isAdministrator(db, personId), channelIds: searchedChannelIds(db, personId), signal });
+export const viewerFor = (db: DatabaseSync, personId: Id, signal?: AbortSignal): Viewer => ({ db, personId, isAdministrator: isAdministrator(db, personId), channelIds: [...searchedChannelIds(db, personId)], signal });
 
 /**
  * The channels of a viewer that they may still read. An answer of the agent takes a while, and somebody can leave a channel or
@@ -35,26 +37,34 @@ export const within = (viewer: Viewer, channelIds: Id[] | undefined): Viewer =>
   channelIds?.length ? { ...viewer, channelIds: viewer.channelIds.filter(id => channelIds.includes(id)) } : viewer;
 
 /**
- * With `channels`, each query reads only the channel at its position. Reef is not asked about rows that wait for their removal, except
- * in rankings by words: those load all matches, of which the second check drops the same rows, and another condition makes them slow.
+ * With `channels`, each query reads only the channel at its position. Reef is not asked about rows whose write waits, except in rankings
+ * by words that load all matches: another condition makes those slow, and the rows are dropped from the answer anyway.
  */
 export async function scopedQuery(calls: ReefCall[], viewer: Viewer, namespace: string, queries: Query[], channels?: Id[]): Promise<Result[]> {
   if (!viewer.channelIds.length) return queries.map(query => query.rank_by ? { rows: [] } : { aggregation_groups: [] });
   const permitted = queries.map((query, index) => ({ ...query, filters: withViewer(channels ? [channels[index]] : viewer.channelIds, query.filters as Filter | undefined) }));
-  const outdated = withoutOutdated(viewer.db, namespace);
-  const scoped = outdated.length ? permitted.map(query => isByWords(query) ? query : { ...query, filters: ["And", [query.filters, ...outdated]] as Filter }) : permitted;
+  const waiting = waitingIn(viewer.db, namespace);
+  const scoped = waiting.without.length ? permitted.map(query => loadsAllMatches(query) ? query : { ...query, filters: ["And", [query.filters, ...waiting.without]] as Filter }) : permitted;
   // What waits can be in channels that this person cannot read, so it is not part of the description.
   const description = channels ? `${describeQuery(queries[0])} in each of ${channels.length} channels`
     : [queries.map(describeQuery).join(" + "), `filters ${describeFilter(permitted[0].filters)}`].join(", ");
   const person = { id: viewer.personId, showsWork: viewer.isAdministrator };
-  const read = (results: Result[]) => checked(viewer, namespace, results);
+  const read = (results: Result[]) => {
+    const { value, rows } = checked(viewer, namespace, results);
+    if (!waiting.ids.size) return { value, rows };
+    // The permissions count as they are now, also for what the app adds itself.
+    const readable = [...readableNow(viewer)];
+    return { rows, value: value.map((result, index) => completed(viewer.db, scopeOf(namespace), namespace, { ...permitted[index]!, filters: ["And", [permitted[index]!.filters, ["channel_id", "In", readable]]] as Filter }, result, waiting, viewer.channelIds)) };
+  };
   if (scoped.length === 1) {
     return withBackoff(() => measured(calls, { namespace, operation: "query", description }, ns => ns.query(scoped[0], { signal: viewer.signal }), result => read([result]), person), queryBackoff);
   }
   return withBackoff(() => measured(calls, { namespace, operation: "multi_query", description }, ns => ns.multiQuery({ queries: scoped }, { signal: viewer.signal }), result => read(result.results), person), queryBackoff);
 }
 
-const isByWords = ({ rank_by: rank }: Query): boolean => Array.isArray(rank) && rank[1] === "BM25";
+/** The most rows Reef returns. */
+export const mostRows = 10_000;
+const loadsAllMatches = ({ rank_by: rank, limit }: Query): boolean => Array.isArray(rank) && rank[1] === "BM25" && limit === mostRows;
 
 function checked(viewer: Viewer, namespace: string, results: Result[]) {
   const value = readableOnly(viewer, scopeOf(namespace), results);
@@ -69,16 +79,25 @@ export interface Fusion {
   onePer?: string;
 }
 
-/** Several rankings that Reef merges into one by the places of a row in them (reciprocal rank fusion). The score is the fused one. */
+/**
+ * Several rankings that Reef merges into one by the places of a row in them (reciprocal rank fusion). The score is the fused one. Rows
+ * whose write waits are left out, because only Reef can fuse. The caller puts them in their place.
+ */
 export async function scopedFusion(calls: ReefCall[], viewer: Viewer, namespace: string, queries: Query[], { weights, limit, onePer }: Fusion): Promise<Match[]> {
-  const scoped = queries.map(query => ({ ...query, filters: withViewer(viewer.channelIds, query.filters as Filter | undefined) }));
-  const description = `${queries.map(describeQuery).join(" + ")}, fused by Reef (RRF, weights ${weights.join(" and ")})${onePer ? `, one per ${onePer}` : ""}, filters ${describeFilter(scoped[0].filters)}`;
+  const waiting = waitingIn(viewer.db, namespace);
+  const permitted = queries.map(query => ({ ...query, filters: withViewer(viewer.channelIds, query.filters as Filter | undefined) }));
+  const scoped = waiting.without.length ? permitted.map(query => ({ ...query, filters: ["And", [query.filters, ...waiting.without]] as Filter })) : permitted;
+  const description = `${queries.map(describeQuery).join(" + ")}, fused by Reef (RRF, weights ${weights.join(" and ")})${onePer ? `, one per ${onePer}` : ""}, filters ${describeFilter(permitted[0]!.filters)}`;
   // Reef limits per attribute after the fusion as well. The SDK's type only knows the total.
   const total = (onePer ? { total: limit, per: { attributes: [onePer], limit: 1 } } : limit) as NamespaceMultiQueryParams["limit"];
-  return matchesOf(await withBackoff(() => measured(calls, { namespace, operation: "multi_query", description },
+  const matches = matchesOf(await withBackoff(() => measured(calls, { namespace, operation: "multi_query", description },
     ns => ns.multiQuery({ queries: scoped, rerank_by: ["RRF", { weights }], limit: total }, { signal: viewer.signal }),
     result => checked(viewer, namespace, result.results), { id: viewer.personId, showsWork: viewer.isAdministrator }), queryBackoff));
+  return matches.filter(({ id }) => !waits(waiting, scopeOf(namespace), id));
 }
+
+/** Whether the write about a row still waits, so that Reef knows it differently or not at all. */
+export const isWaiting = (viewer: Viewer, namespace: string, id: Id): boolean => waits(waitingIn(viewer.db, namespace), scopeOf(namespace), id);
 
 interface Fragment { text?: unknown; fragment_range?: unknown; match_ranges?: unknown }
 
@@ -166,20 +185,56 @@ export const matchesOf = (results: Result[]): Match[] => results.flatMap(({ rows
 
 /** Reef accepts at most 16 queries in one request. */
 const queriesPerRequest = 16;
+/** Reef runs 16 queries of a namespace at a time and turns others away after a moment, so one search must not take all of them. */
+const channelsPerRequest = 8;
+
+/** Rows by words, and in how many texts that this person can read each word is, by its stem. */
+export interface WordMatches { matches: Match[]; frequencies: Map<string, number> }
 
 /**
- * The rows of one BM25 query, best first. Once words are common, Reef reads the whole namespace for a list of channels, or for
- * a channel with any other condition, but not for a single channel. So several words are asked once per channel, and `keep`
- * applies the other conditions to the rows. Rows and scores are the same, in a fraction of the time.
+ * The rows that contain each word, one list per word. Reef answers one word from its index alone, whatever the channels, and all
+ * words in one request. Several words in one query or any further condition make it read the whole namespace.
  */
-export async function scopedTextQuery(calls: ReefCall[], viewer: Viewer, namespace: string, query: Query, words: number, keep: (row: Match["row"]) => boolean): Promise<Match[]> {
-  if (words < 2 || (viewer.channelIds.length < 2 && !query.filters)) return matchesOf(await scopedQuery(calls, viewer, namespace, [query]));
+export async function scopedWordQueries(calls: ReefCall[], viewer: Viewer, namespace: string, words: string[], queryFor: (word: string) => Query): Promise<{ word: string; found: Match[] }[]> {
+  const different = [...new Map(words.map(word => [stem(word.toLowerCase()), word])).values()];
+  const lists: { word: string; found: Match[] }[] = [];
+  for (let i = 0; i < different.length; i += queriesPerRequest) {
+    const group = different.slice(i, i + queriesPerRequest);
+    const results = await scopedQuery(calls, viewer, namespace, group.map(word => ({ ...queryFor(word), filters: undefined })));
+    group.forEach((word, index) => lists.push({ word, found: matchesOf([results[index]!]) }));
+  }
+  return lists;
+}
+
+export const frequenciesOf = (lists: { word: string; found: Match[] }[]): Map<string, number> => new Map(lists.map(({ word, found }) => [stem(word.toLowerCase()), found.length]));
+
+/**
+ * The rows with any of the words, best first. BM25 adds up what each word is worth, so the sum over one list per word is the score
+ * that Reef gives for all words together. `keep` applies the other conditions to the rows.
+ *
+ * A list ends at 10,000 rows. In a namespace with more readable rows than that, the words are asked together and once per channel,
+ * where the conditions of Reef hold and a list is less likely to be cut.
+ */
+export async function scopedTextQuery(calls: ReefCall[], viewer: Viewer, namespace: string, words: string[], queryFor: (words: string[]) => Query, keep: (row: Match["row"]) => boolean): Promise<WordMatches> {
+  if (textStatistics(viewer.db, scopeOf(namespace), namespace, viewer.channelIds).rows <= mostRows) {
+    const lists = await scopedWordQueries(calls, viewer, namespace, words, word => queryFor([word]));
+    const sums = new Map<Id, Match>();
+    for (const { found } of lists) for (const match of found) sums.set(match.id, { ...match, score: match.score + (sums.get(match.id)?.score ?? 0) });
+    return { matches: mergeByScore([[...sums.values()].filter(({ row }) => keep(row))], "highest"), frequencies: frequenciesOf(lists) };
+  }
+  const query = queryFor(words);
+  if (words.length < 2) {
+    const matches = matchesOf(await scopedQuery(calls, viewer, namespace, [query]));
+    return { matches, frequencies: new Map(words.map(word => [stem(word.toLowerCase()), matches.length])) };
+  }
   const found: Match[] = [];
-  for (let i = 0; i < viewer.channelIds.length; i += queriesPerRequest) {
-    const channels = viewer.channelIds.slice(i, i + queriesPerRequest);
+  for (let i = 0; i < viewer.channelIds.length; i += channelsPerRequest) {
+    const channels = viewer.channelIds.slice(i, i + channelsPerRequest);
     found.push(...matchesOf(await scopedQuery(calls, viewer, namespace, channels.map(() => ({ ...query, filters: undefined })), channels)));
   }
-  return mergeByScore([found.filter(({ row }) => keep(row))], "highest").slice(0, query.limit as number);
+  const matches = mergeByScore([found.filter(({ row }) => keep(row))], "highest").slice(0, mostRows);
+  const texts = [...indexedTexts(viewer.db, scopeOf(namespace), matches.map(({ id }) => id)).values()].map(stemsIn);
+  return { matches, frequencies: new Map(words.map(word => stem(word.toLowerCase())).map(word => [word, texts.filter(stems => stems.has(word)).length])) };
 }
 
 function withViewer(channelIds: Id[], filter: Filter | undefined): Filter {

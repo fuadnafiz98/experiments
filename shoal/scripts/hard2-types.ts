@@ -156,6 +156,6 @@ export interface Corpus {
   hidden: HiddenChannel[];
 }
 
-export interface ScenarioSet { version: 1; name: "hard2" | "hard2-smoke"; corpus: Corpus; scenarios: Scenario[] }
+export interface ScenarioSet { version: 1; name: string; corpus: Corpus; scenarios: Scenario[] }
 
 export type SearchBody = Partial<SearchRequest> & { query: string };

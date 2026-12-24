@@ -6,7 +6,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { record } from "./audit";
 import type { Id, NamespacePage, NamespaceStatus, QueryExplanation, SearchScope, StoredNamespace } from "./contract";
 import { databasePath } from "./db";
-import { queryWords } from "./highlight";
+import { searchWords } from "./highlight";
 import { namespacesOf } from "./index-schema";
 import { sandboxNamespace, scopeOf, textAttribute } from "./namespaces";
 import { OperationError, type Progress, startOperation } from "./operations";
@@ -112,7 +112,7 @@ export async function explainSearch(db: DatabaseSync, personId: Id, { query, sco
   // A plan has no rows, so there is nothing to check afterwards.
   const filters = viewerFilter(viewer);
   const attribute = textAttribute[scope];
-  const words = queryWords(query).join(" ") || query;
+  const words = searchWords(query).join(" ") || query;
   const plans: QueryExplanation["plans"] = [];
   for (const name of await namespacesOf(db, scope)) {
     const { open, sealed } = routeOf(db, name);

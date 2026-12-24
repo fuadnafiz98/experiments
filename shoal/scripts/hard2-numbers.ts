@@ -28,9 +28,20 @@ const multipliers: Record<string, number> = { k: 1_000, thousand: 1_000, m: 1_00
 export interface Figure { value: number; /** The word right after it, with "percent" for its sign. */ next: string }
 export const round = (value: number): number => Math.round(value * 1e6) / 1e6;
 
+const monthName = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+const dayOfMonth = "(?:0?[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?";
+/**
+ * Days and months of a year, as a whole: "2024-03", "2024-03-14T09:30:00Z", "March 2024", "14 March 2024", "March 14, 2024". They need a
+ * year and a month and day that exist, so "2024-31", "54 March 2024" and the 3 of "3 in 2024-03" stay numbers.
+ */
+const dates = new RegExp([
+  "(?<![\\p{L}\\p{N}.,])(?:19|20)\\d{2}-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\\d|3[01])(?:T[\\d:.]+Z?)?)?(?!\\p{N}|[.,]\\p{N})",
+  `(?<![\\p{L}\\p{N}.,])(?:${dayOfMonth} )?${monthName}(?: ${dayOfMonth},?)? (?:19|20)\\d{2}(?![\\p{L}\\p{N}]|[.,]\\p{N})`,
+].join("|"), "giu");
+
 /** Every number of a text, in every way it can be read: "118.400" is 118.4 and 118400. Points in time are none, and neither are waiting times. */
 export function figuresIn(text: string, asWritten = false): Figure[] {
-  const plain = unmarked(text).replace(/\d{4}-\d{2}-\d{2}(?:T[\d:.]+Z?)?|\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?/g, " ");
+  const plain = unmarked(text).replace(dates, " ").replace(/\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?/g, " ");
   const found: Figure[] = [];
   const after = (end: number) => (/^\s?-?([\p{L}%]+)/u.exec(plain.slice(end))?.[1]?.toLowerCase() ?? "").replace(/^%$/, "percent");
   for (const { 0: typed, index } of plain.matchAll(/(?<![\p{L}\p{N}.])\d+(?:[.,'\u2019 \u00a0\u2009\u202f]\d{3}(?!\d))*(?:[.,]\d+)?/gu)) {
@@ -56,6 +67,22 @@ export function numbersIn(text: string): number[] {
     ...[...plain.matchAll(/(?<![\p{L}\p{N}])\p{N}+(?:[.,:'/-]\p{N}+)*/gu)].map(([typed]) => /^\d+(?:\.\d+)?$/.test(typed) ? Number(typed) : NaN),
     ...[...plain.matchAll(numerals)].filter(({ 0: typed, index }) => !(typed === "one" && (/\b(?:no|the|this|that|which|any|every)[ -]$/.test(plain.slice(0, index)) || /^ (?:of|by one|another)\b/.test(plain.slice(index + 3))))).map(([typed]) => typed in scales ? NaN : spelledOut(typed)),
   ];
+}
+
+/**
+ * A line of the tool log without the text that it repeats, as in `5 messages for "what was typed"`, or null when it repeats nothing. Only
+ * the very same characters that were typed are a repetition, and only behind "for" or "about". The log cuts long texts and ends them with "…".
+ */
+export function withoutEcho(line: string, typed: string): string | null {
+  const place = /\b(?:for|about) "/.exec(line);
+  if (!place) return null;
+  const start = place.index + place[0].length;
+  // What was typed can have quotation marks of its own, so the last one is tried first.
+  for (let end = line.lastIndexOf("\""); end > start; end = line.lastIndexOf("\"", end - 1)) {
+    const text = line.slice(start, end).replace(/…$/, "");
+    if (text.trim() && (typed.includes(text) || typed.includes(JSON.stringify(text).slice(1, -1)))) return `${line.slice(0, start)}…${line.slice(end)}`;
+  }
+  return null;
 }
 
 /** Words that say the same about a thing that is hidden and about one that does not exist. */

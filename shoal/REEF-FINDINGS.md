@@ -6,7 +6,7 @@ What Shoal needs from Reef and does not get, ordered by how much it matters to t
 
 **How to repeat it.** `npm run findings` for 1 to 4, 6, 8 to 10, 12 and 14. `node --import tsx scripts/<file>` for the rest: `reef-probes.ts` (90 reading requests), `reef-probes-load.ts` (people searching together), `reef-probes-writes.ts` (works on a copy of a namespace), `reef-probes-errors.ts` and `reef-probes-correctness.ts`. Every finding is measured unless it says *read in code*. Two parts of Shoal were built meanwhile, the agent and the scenario suite, and both sets of findings are merged here. Where Shoal now avoids a problem, the finding says how, because the detour costs requests and code that a fix in Reef would remove.
 
-**What is new.** Since Shoal got neural vectors and help for unsure searches, findings 27 and 29 were added, and 1, 2, 6, 8, 22 and 25 have measurements marked *new*. Findings 44 to 46 came with exclusion in the search box and a closer look at encrypted channels. Findings 30 to 43 came with the round that uses the write, schema and maintenance requests and more of the search. Playing 54 journeys with a paid chat model added the parts marked *new, with a chat model* in 8, 12, 19 and 29. The numbers are names, not ranks: 27 and 29 to 46 stand where they belong by impact.
+**What is new.** Since Shoal got neural vectors and help for unsure searches, findings 27 and 29 were added, and 1, 2, 6, 8, 22 and 25 have measurements marked *new*. Findings 44 to 46 came with exclusion in the search box and a closer look at encrypted channels. Findings 30 to 43 came with the round that uses the write, schema and maintenance requests and more of the search. Playing 54 journeys with a paid chat model added the parts marked *new, with a chat model* in 8, 12, 19 and 29. Findings 47 to 49 came from a set of 163 scenarios with eight people at once. The numbers are names, not ranks: 27 and 29 to 49 stand where they belong by impact.
 
 **What is right.** Results were correct wherever they could be checked. 223 comparisons found no difference: counts, monthly groups, newest 50 and BM25 match sets against SQL over the app database, and BM25, offset, `limit.per` and vector results against a second Reef with `REEF_INDEX=0`. At full scale, 108 comparisons against SQL found none either. A written message is found by the next search (write 14 to 17 ms, search 7 to 9 ms). Reef answers 0.5 s after a start with the full database, and the first searches take 0.1 to 0.7 s.
 
@@ -38,7 +38,11 @@ Four people get less than a thirtieth of what one person gets, from requests tha
 - What is behind it: 40 requests cause 211 voluntary context switches with one client and 1.36 million with four, so the threads mostly hand a lock to each other. Setting Python's switch interval to 0.01 ms from outside made four clients three times faster (8.4 per second), which shows that the interpreter lock is part of it but not all.
 - Direction: read rows from SQLite in large batches instead of one at a time, run fewer queries at once than the current eight, or answer from several processes. Interrupt a query when its connection closes.
 
-Shoal searches the years one after the other because of this (`SHOAL_FAN_OUT=1`).
+Shoal sent the years one after the other because of this. That did not help when several people searched, so it now lets one query through at a time for everybody (`SHOAL_REEF_QUERIES`). Eight people who search while two post, 20,000 messages, load average 1.4 to 2.9, while Shoal still fused fewer matches:
+
+| Queries sent to Reef at a time | 1 | 2 | 4 | 8 |
+| --- | --- | --- | --- | --- |
+| Searches per second | 7.4 | 4.7 | 2.7 | 2.2 |
 
 **New: waiting for an embedding provider does not make it worth it either.** Help for unsure searches runs four searches of three scopes, 12 in all with 20 requests to Reef. With `openai/text-embedding-3-small`, new texts and five rounds each, they take 3.3 to 3.7 s one after the other, 4.4 to 6.0 s with the four texts side by side, and 4.9 to 6.1 s all at once.
 
@@ -71,7 +75,9 @@ The scan starts between 7 and 150 matching passages of 577, so a small namespace
 
 **What Shoal does now.** It searches several words this way and applies the other conditions itself. 48 searches with filters returned the same rows, totals and order as one Reef query with those filters, at both scales. The slowest waits of the scenario suite fell from 39.1 s to 3.8 s. The price is three requests for each year where one should do, and searches that were fast before are slower: the median hybrid message search over three years went from 93 to 215 ms at small scale and from 260 to 895 ms at full scale.
 
-**New:** counted on the wire, 180 searches of one person in 30 channels (60 each with words, meaning and both), 15 requests for help and 5 questions to the agent sent 5,592 BM25 queries to Reef, against 248 for vectors, because each text search is split by channel.
+**New: one word per query is faster still.** Reef answers a single word with `In` from its index alone, so Shoal now sends one query per word in one multi-query and adds the scores up. Totals and facets of 60 searches were the same as with one query per channel. A year with more than 10,000 readable rows still goes channel by channel, because a list ends at row 10,000 (finding 20).
+
+**Before that,** counted on the wire, 180 searches of one person in 30 channels (60 each with words, meaning and both), 15 requests for help and 5 questions to the agent sent 5,592 BM25 queries to Reef, against 248 for vectors, because each text search is split by channel.
 
 - Expected: below 100 ms, because the filter keeps most rows.
 - What is behind it (*read in code*, `_select_keys` in `reef/text_index.py`): a filter that matches too many rows for a key list falls back to at most 4,096 postings, and above that to a scan. Only a single `Eq` condition streams the postings.
@@ -151,6 +157,40 @@ Searches go on, up to 1.2 s slower. Deleting a channel or applying a retention r
 - Expected: posting stays below 100 ms.
 - Direction: split such edits into short transactions, and rebuild a text index beside the old one.
 
+### 47. Writes to different namespaces make each other fail with "database is locked" (new)
+
+Six namespaces of one Reef (20,000 messages), one connection each, and on each connection one request after the other for 60 seconds:
+`{"delete_by_filter": ["And", [["channel_id", "Eq", "nobody"], ["ts", "Gte", "2020-01-01T00:00:00Z"]]]}`. No row matches, so nothing is deleted. Load average 5.5 on four cores.
+
+| Namespace | Writes | p50 | Slowest | Refused |
+| --- | --- | --- | --- | --- |
+| Messages 2024 | 41 | 590 ms | 15.07 s | 1 |
+| Messages 2025 | 18 | 762 ms | 15.09 s | 1 |
+| Messages 2026 | 24 | 823 ms | 15.09 s | 1 |
+| Threads | 37 | 281 ms | 10.85 s | 0 |
+| Decisions | 9 | 5.54 s | 15.07 s | 1 |
+| Documents | 45 | 125 ms | 15.10 s | 2 |
+
+The six refused writes got `503 Storage unavailable`, and the log says `OperationalError: database is locked`. No single write is slow: the longest wait is not for one large request, as in finding 7, but for a turn. *Read in code:* a write opens with `BEGIN IMMEDIATE` and `busy_timeout` of 15 seconds, and SQLite lets waiting connections try again after a pause instead of keeping them in order, so one can lose every time.
+
+**In the app.** Archive the channel with 2,702 messages and restore it. Before the change to Shoal below, 33 writes were left when the archive request returned after 3 s:
+
+| From the start of the archive | Reef's access log |
+| --- | --- |
+| 1.0 s | first `delete_by_filter`, messages 2026: 984 ms |
+| 2.8 s | threads 2,849 ms and records 2,859 ms, both waited for a turn |
+| 6.0 s | first write to messages 2025: 6,049 ms |
+| 9.7 s | first write to messages 2024: 9,692 ms |
+| 12.9 s | first write to documents: 12,897 ms |
+| 19.5 s | the last of 39 writes, about 500 ms each |
+
+In the first run of the scenario set a write took up to 15 s this way, one was answered "database is locked", and a search in between missed what had been restored.
+
+**What Shoal does now.** Search answers for waiting rows from the app database, so nobody sees the delay. Deletes, one per month before, are one per year for a channel with up to 1,000 messages in it, because each takes half a second however few rows it is about. Large work goes to Reef one write at a time. While four channels are archived at once, the slowest of six posts takes 1.9 s instead of 3.0 s and all are indexed when they return, instead of four of six.
+
+- Expected: a write waits for those before it and no longer, and one that deletes nothing takes no write lock for half a second.
+- Direction: one queue for writes inside the process. Look for the rows before the transaction begins.
+
 ## Slow
 
 ### 8. Prefix and fuzzy search read every row
@@ -165,7 +205,7 @@ Searches go on, up to 1.2 s slower. Deleting a channel or applying a retention r
 
 ### 9. Highlight reads every row
 
-BM25 with limit 20 takes 7 ms (full: 17 ms), with `{"snippet": ["Highlight", "text"]}` 1.1 s (full: 10.2 s). Asking only for 20 known ids with `["id", "In", ids]` does not help: 1.2 s and 11.9 s. Direction: rank first, highlight the rows of the page. Shoal marks the words itself.
+BM25 with limit 20 takes 7 ms (full: 17 ms), with `{"snippet": ["Highlight", "text"]}` 1.1 s (full: 10.2 s). Asking only for 20 known ids with `["id", "In", ids]` does not help: 1.2 s and 11.9 s. Direction: rank first, highlight the rows of the page. Shoal asks for the rows of a page, one request per year, 100 to 200 ms each. While more than two searches run it marks the words itself.
 
 ### 10. One result per thread or document reads every row
 
@@ -339,6 +379,14 @@ Good ones: unknown query options, unknown operators and limits are named exactly
 ### 23. Nothing tells a developer that a query will scan
 
 `exhaustive_search_count` is 67,764 for a newest-first query that takes 50 ms and for a BM25 query that takes 10 s. Direction: report the plan, for example `index` or `scan`, in `performance` or in `explain_query`.
+
+### 48. A word that is rare in one namespace outweighs a match in another (new)
+
+BM25 counts texts per namespace, and Shoal has one for each year. The first message of a new year, "The pump is back", searched with "pump", scores 0.29 in its namespace of one row. The same text in a year with 6,750 rows scores 9.74. So in January everything new comes last. It is finding 44 without encryption. Shoal multiplies the scores of a small year by the rarity of the words over all years, which it takes from the length of the lists. Direction: as in finding 44.
+
+### 49. Vectors for one text cannot be asked for once and used in several namespaces (new)
+
+A search by meaning over three years sends the same text with three requests, and Reef embeds it for each. Within one multi-query it does so once (finding 12), but a multi-query has one namespace. With `local/hash-v1` this costs nothing. With a provider it is three calls, unless the relay of Shoal remembers the vector. The search takes a vector instead of a text, but no request returns the vector of a text. Direction: an endpoint for it, or a cache inside Reef.
 
 ### 24. Overload gives no hint when to try again
 

@@ -76,6 +76,16 @@ test("help ignores the filters of the search, never the permissions", async () =
   }
 });
 
+test("help leaves out what the search left out, in every search it makes", async () => {
+  const conditions = { without: { words: ["rotation"], phrases: [], patterns: [] } };
+  near["shoal-decisions"] = [[record("password policy").id, 0.4]];
+  const rewriter = async () => ({ searches: ["minimum password length"], model: "test/model", modelMs: 5 });
+  await searchHelp(db, viewer(), { ...request, conditions }, { rewriter, rewrite: true });
+  const compared = fake.queries.filter(({ query }) => query.rank_by?.[1] === "ANN");
+  assert.ok(compared.length >= 4);
+  for (const { query } of compared) assert.match(JSON.stringify(query.filters), /\["Not",\["[a-z]+","ContainsAnyToken","rotation"\]\]/);
+});
+
 test("help needs vectors that know meanings", async () => {
   delete process.env.REEF_EMBED_MODEL;
   const help = await searchHelp(db, viewer(), request, { rewriter: null, rewrite: false });

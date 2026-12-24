@@ -26,6 +26,8 @@ export interface StackOptions {
   data: string;
   /** The built web app, apps/web of a checkout. */
   app: string;
+  /** Of the generated company. Prepared data belong to one seed. */
+  seed: number;
 }
 
 export class Stack {
@@ -33,7 +35,7 @@ export class Stack {
   private reef: ChildProcess | undefined;
   private web: ChildProcess | undefined;
 
-  static async start({ data, app }: StackOptions): Promise<Stack> {
+  static async start({ data, app, seed }: StackOptions): Promise<Stack> {
     if (!existsSync(path.join(app, ".next", "BUILD_ID"))) throw new Error(`${app} is not built. Run npm run build there first.`);
     const prepared = path.join(data, "prepared"), folder = path.join(data, "run");
     mkdirSync(data, { recursive: true });
@@ -52,7 +54,7 @@ export class Stack {
       mkdirSync(making);
       const maker = new Stack("", new Tap(""), "", environment(making), making);
       try {
-        maker.script("generate.ts");
+        maker.script("generate.ts", "--seed", String(seed));
         maker.script("passphrases.ts", "--sample");
         await maker.startReef();
         // Without the key, so that the rebuild in the film moves private channels into encrypted namespaces.

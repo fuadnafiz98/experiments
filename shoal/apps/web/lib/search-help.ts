@@ -1,9 +1,11 @@
 /**
  * Help for a search whose words match nothing well. It looks for the closest records and documents by meaning, in every channel
- * the person can read and without their filters, because an unsure person is often wrong about those too.
+ * the person can read and without their filters, because an unsure person is often wrong about those too. What they left out with a
+ * minus stays out: that is no guess.
  */
 import type { DatabaseSync } from "node:sqlite";
 import type { FurtherSearch, SearchHelp, SearchHit, SearchRequest, SearchScope } from "./contract";
+import { leavesOut, type TextConditions } from "./query-syntax";
 import type { Rewriter, Rewriting } from "./rewrite";
 import type { Viewer } from "./scoped";
 import { farness, measuresMeaning, respelled, search } from "./search";
@@ -47,7 +49,7 @@ function currentFirst(hits: SearchHit[]): SearchHit[] {
   return ordered;
 }
 
-export async function searchHelp(db: DatabaseSync, viewer: Viewer, request: SearchRequest, { rewriter, rewrite }: { rewriter: Rewriter | null; rewrite: boolean }): Promise<SearchHelp> {
+export async function searchHelp(db: DatabaseSync, viewer: Viewer, request: SearchRequest & { conditions?: TextConditions }, { rewriter, rewrite }: { rewriter: Rewriter | null; rewrite: boolean }): Promise<SearchHelp> {
   const started = performance.now();
   const text = request.query.trim();
   const withoutFilters = hasFilters(request);
@@ -55,8 +57,9 @@ export async function searchHelp(db: DatabaseSync, viewer: Viewer, request: Sear
   // Without a neural model nothing tells close from far.
   if (!text || !measuresMeaning()) return help;
 
+  const conditions = leavesOut(request.conditions) ? { without: request.conditions.without } : undefined;
   const near = async (query: string, scope: SearchScope): Promise<SearchHit[]> => {
-    const { hits, reef } = await search(db, viewer, { query, scope, mode: "semantic", sort: "relevance", limit: perScope }, { facets: false, correct: false });
+    const { hits, reef } = await search(db, viewer, { query, scope, mode: "semantic", sort: "relevance", limit: perScope, conditions }, { facets: false, correct: false });
     help.reef.push(...reef);
     return hits;
   };

@@ -41,17 +41,22 @@ const toolTag = /<\/?(?:invoke|parameter|function|tool_call|function_calls)\b[^>
 
 /**
  * Tidies the text of a model while it streams. The first source mentioned becomes [1], and numbers that no
- * tool returned are dropped, because nothing could be opened for them. A marker may arrive in pieces, so an open bracket waits.
+ * tool returned are dropped, because nothing could be opened for them. So are sources that do not state the claim before the number,
+ * which `supports` decides. A marker may arrive in pieces, so an open bracket waits.
  */
-export function answerFilter(evidence: Evidence) {
+export function answerFilter(evidence: Evidence, supports: (source: Citation, claim: string) => boolean = () => true) {
   const citations: Citation[] = [];
   let waiting = "";
+  /** The text so far, up to the last sentence. */
+  let written = "";
+  const claimBefore = (text: string): string => (written + text).replace(/[\s[\]\d]+$/, "").split(/(?<=[.!?])\s+(?!\[)|\n+/).at(-1) ?? "";
   const numberOf = (source: Citation): number => {
     const known = citations.find(citation => citation.scope === source.scope && citation.id === source.id);
     return known?.n ?? citations.push({ ...source, n: citations.length + 1 });
   };
-  const tidy = (text: string) => text.replace(toolTag, "").replace(marker, (match, numbers: string) => {
-    const sources = numbers.split(/[,;]/).flatMap(n => evidence.get(Number(n)) ?? []);
+  const tidy = (text: string) => text.replace(toolTag, "").replace(marker, (match, numbers: string, at: number, whole: string) => {
+    const claim = claimBefore(whole.slice(0, at).replace(marker, ""));
+    const sources = numbers.split(/[,;]/).flatMap(n => evidence.get(Number(n)) ?? []).filter(source => supports(source, claim));
     return sources.length ? (/^\s/.test(match) ? match[0] : "") + sources.map(source => `[${numberOf(source)}]`).join("") : "";
   }).replace(/(\[\d+\])\1+/g, "$1");
   return {
@@ -61,7 +66,9 @@ export function answerFilter(evidence: Evidence) {
       const open = waiting.search(/\s?(?:[[【][^\]】\n]{0,40}|<[^>\n]{0,40})$|\s+$/);
       const ready = open < 0 ? waiting : waiting.slice(0, open);
       waiting = open < 0 ? "" : waiting.slice(open);
-      return tidy(ready);
+      const text = tidy(ready);
+      written = (written + text).slice(-1_000);
+      return text;
     },
     end(): string {
       const rest = tidy(waiting);

@@ -40,7 +40,7 @@ const written = (part: string) => fake.queries.filter(({ query }) => JSON.string
 
 test("Reef fuses both rankings, and each result says its places", async () => {
   const { hits } = await ask();
-  assert.deepEqual(fake.fusions, [{ namespace: "shoal-messages-2025", rerank_by: ["RRF", { weights: [1, 0.05] }], limit: 300 }]);
+  assert.deepEqual(fake.fusions, [{ namespace: "shoal-messages-2025", rerank_by: ["RRF", { weights: [1, 0.05] }], limit: 6 }]);
   assert.deepEqual(hits.map(({ id }) => id), sample.map(({ id }) => id));
   assert.deepEqual(hits.map(({ why }) => [why!.wordPlace, why!.meaningPlace, why!.fusedBy]), sample.map((_, index) => [index + 1, index + 1, "reef"]));
 });
@@ -58,15 +58,17 @@ test("the order with boosts is one expression, and its points add up to Reef's s
 
 test("one result per thread, with the number of further matches", async () => {
   const answer = await ask({ onePerThread: true });
-  assert.deepEqual(fake.fusions[0]!.limit, { total: 300, per: { attributes: ["conversation_id"], limit: 1 } });
+  assert.deepEqual(fake.fusions[0]!.limit, { total: 6, per: { attributes: ["conversation_id"], limit: 1 } });
   assert.deepEqual(answer.hits.map(({ id }) => id), [inThread[0]!.id, ...others.map(({ id }) => id)]);
   assert.deepEqual(answer.hits.map(({ moreInThread }) => moreInThread), [2, 0, 0, 0]);
   assert.deepEqual([answer.total, answer.threads], [6, 4]);
 });
 
-test("a thread filter reaches Reef", async () => {
-  await ask({ threadId: thread.id, facets: false });
-  assert.ok(written("\"conversation_id\",\"Eq\"").length > 0);
+test("a thread filter keeps the other threads out", async () => {
+  const words = await ask({ threadId: thread.id, facets: false });
+  assert.deepEqual([words.hits.map(({ id }) => id), words.hits.every(({ threadId }) => threadId === thread.id)], [inThread.map(({ id }) => id), true]);
+  await ask({ query: "", threadId: thread.id, facets: false });
+  assert.ok(written("\"conversation_id\",\"Eq\"").length > 0, "without a text Reef has to apply it");
 });
 
 test("operators become filters, and what is not understood is said", async () => {

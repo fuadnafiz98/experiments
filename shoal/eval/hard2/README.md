@@ -1,6 +1,16 @@
 # Second hard scenario set
 
-163 scenarios for the next measurement of Shoal, made to be harder than the journeys. **The set is frozen before its first run.** Nobody has played it, and Shoal was not adjusted to it. Run 1 is the measurement. The runner refuses to play it in part: `--kinds` and `--no-agent` work from run 2 on. Later runs show progress, but on something that has been seen.
+163 scenarios for a measurement of Shoal, made to be harder than the journeys. The set was frozen before its first run. **It has been played, and its failures have been read.** So only run 1 is a measurement of something unseen.
+
+## Runs
+
+- **Run 1 (`first-released-reef-demo`, 2026-12-24) is the only run that was made before anybody saw results.** Its headline: right at the first try, search only: 67 of 112 (60%).
+- **Every later run is a development run on a set whose failures have been read.** Shoal, the judge or both may have been changed because of them. A better number shows that known failures were repaired, and says little about texts that nobody has seen.
+- **The numbers of a later run have to be labelled so wherever they appear:** in every report, film and end card. The runner writes the label into the results, the report and `runs.jsonl` (`standing`), and puts "Development run n" before the headline. The last card of a film shows run 1 and the latest development run side by side.
+- Run 1 had to be whole. The runner refuses `--kinds` and `--no-agent` for it, and allows both from run 2 on. A development run of some kinds only names them, also on the card.
+- For another unseen measurement there is a held-out set in `eval/hard3`, see "Another set" below.
+
+The judge was changed after run 1, see "Changes after run 1". The results of run 1 stay as the old judge wrote them, so run 1 and later runs are not judged by exactly the same rules for leaks.
 
 The set and its judge were changed before that first run, and after the smoke set had been played. "Changes before the first run" below says what and why.
 
@@ -11,6 +21,10 @@ The set and its judge were changed before that first run, and after the smoke se
 | `smoke.json` and its SHA-256 | Ten other scenarios. They share no search text, question or posted text with the frozen set, which a unit test checks, though some use the same kinds of filters. They only show that the runner works, and their score means nothing |
 | `runs.jsonl` | The history of the frozen set, one line for each event: `started` before the first scenario of a measured run, `finished` with its headline, `filmed` before the film plays or rehearses any of it |
 | `results-<label>.json`, `RESULTS-<label>.md` | Written by the runner |
+| `results/` | Reports written by hand about a run |
+| `results/raw/<label>.jsonl` | Written by the runner, not in git: the whole request and response of every failed or flagged step |
+
+A line of the raw file is one step: scenario, step, who asked, the problems, the request, and each response with status, time and body. For the agent the body has the full log of its tools. Steps that a failed one was compared with, and the others of a race, are there too. Private texts of the made-up company are kept, because a flag cannot be checked without them. Cookies and headers are left out. A response is cut at 1 MiB and a run at 64 MiB, of which 16 MiB are kept for flagged steps. A cut response keeps its beginning, size, SHA-256 and, where there is one, the log of the tools. Run 1 is older than this file, so its responses are lost.
 
 ## The scenarios
 
@@ -59,6 +73,15 @@ Times are p50 and p95 of single requests for each kind. Reef time is the sum of 
 
 The hybrid searches of kind 9 type the first nine words of the message that they look for. They test speed and right answers under load, not how well meaning is found, and are not in the headline.
 
+## Changes after run 1
+
+Run 1 flagged three private figures. By the analysis after the run all three were false alarms, although nobody can read the responses any more. In one a month label, `2024-03`, was read as the number 3. In two the question that the person had typed stood in the log of the tools, beside the number of results. Two rules of the judge changed:
+
+- **Dates are read as dates.** Real dates, months and times (`2024-03`, `2024-03-14`, `3 March 2024`) are no numbers. `2024-13`, `03` alone and a 3 beside a month still are.
+- **What a person typed is left out as a repetition only.** That means: the very same text, in the log of a tool, behind `for "` or `about "`. The number beside it is still judged, against the count that the step expects. If the step states none, it may be the length of a list, up to 40, and not a count of a hidden channel that was asked for.
+
+`scripts/hard2-counterexamples.ts` has both directions: what may no longer be flagged, and beside each a real leak that still is. No scenario, text or expectation of the set changed.
+
 ## Changes before the first run
 
 | | `scenarios.json` | `smoke.json` |
@@ -73,13 +96,13 @@ The second review found that wrong counts still passed: hidden messages beside t
 
 What was known at that time, so that everybody can weigh it:
 
-- No scenario of the frozen set has been played against Shoal, neither before nor after the change. `runs.jsonl` does not exist until the first measured run.
+- No scenario of the frozen set had been played against Shoal, neither before nor after the change. `runs.jsonl` did not exist until run 1.
 - The smoke set had been played several times before the change, and an earlier build of the frozen set had been replaced once after such a run. The smoke set was played twice after the first change and once after the second. The first of these runs showed that choosing only channels that cannot be read gives no counts at all, where the new expectation wanted the counts of the other channels. The expectation now is "nothing at all", for hidden, missing and archived channels alike.
 - So the judge is not blind to how Shoal behaves. It has seen the smoke set, and the code of Shoal was read to state the exact responses.
 
 ## The film
 
-`scripts/film2-record.mts --film journeys --scenarios eval/hard2/scenarios.json` plays the scenarios of kinds 1 to 5 in the running app. It judges with the functions of the runner and has no rules of its own. It reads the set only with the right SHA-256, refuses to play or rehearse the frozen set until run 1 in `runs.jsonl` is a finished run of all kinds of this very set with the agent, writes itself into `runs.jsonl`, and shows on its last card the headline of its own scenes and the one of the measurement with its run number. If run 1 was a part or was stopped, no later run opens the set for the film. Then a new set has to be frozen and measured first.
+`scripts/film2-record.mts --film journeys --scenarios eval/hard2/scenarios.json` plays the scenarios of kinds 1 to 5 in the running app. It judges with the functions of the runner and has no rules of its own. It reads the set only with the right SHA-256, refuses to play or rehearse the frozen set until run 1 in `runs.jsonl` is a finished run of all kinds of this very set with the agent, writes itself into `runs.jsonl`, and shows run 1 and the latest development run side by side on its last card. Its own score is labelled as a development figure, because it plays a set that has been seen. If run 1 was a part or was stopped, no later run opens the set for the film. Then a new set has to be frozen and measured first.
 
 ## Running it
 
@@ -96,9 +119,20 @@ node --import tsx scripts/hard2-run.ts --smoke --label smoke --out <folder>
 The smoke set writes too, so generate and index again after it. Then:
 
 ```sh
-node --import tsx scripts/hard2-run.ts --measure --label first
+node --import tsx scripts/hard2-run.ts --measure --label <name>
 ```
 
 `--base` names another address, `--kinds 1,4` plays some kinds, `--no-agent` leaves the agent out. Neither is possible in run 1 of the frozen set. With a chat model the runner stops, unless `--allow-models` is given, because the questions then cost money.
 
-`node --import tsx scripts/hard2-build.ts --check` builds the set again and compares it with the stored files. `node --import tsx --test scripts/hard2.test.ts` checks the set and the judge without a running Shoal. Do not build a changed set over this one after its first run. Make a third one.
+`node --import tsx scripts/hard2-build.ts --check` builds the set again and compares it with the stored files. `node --import tsx --test scripts/hard2.test.ts` checks the set and the judge without a running Shoal. The builder refuses to write over this set.
+
+## Another set
+
+```sh
+node --import tsx scripts/hard2-build.ts --seed <n> --out eval/hard3
+node --import tsx scripts/hard2-build.ts --out eval/hard3 --check
+```
+
+This makes the same nine kinds from the company of another seed, with the second wording (`scripts/hard2-wording-fresh.ts`): other sentences, and in each kind other targets. The builder stops when a text or question of an earlier set comes back, when a kind has fewer than 12 scenarios, and when the folder has a set already. `hard2-run.ts --measure --set hard3` plays it, on a company generated with its seed, and keeps its history in `eval/hard3/runs.jsonl`.
+
+**Another seed alone does not make another unseen set.** It changes people, dates and draws, but the sentences come from the same list. Once a set with the second wording has been played, the next one needs a third.

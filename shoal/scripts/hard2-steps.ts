@@ -20,14 +20,13 @@ export const posting = (name: string, as: string, channelId: string, text: strin
   step(name, as, sending("POST", `/api/channels/${channelId}/messages`, { text, ...(threadId ? { threadId } : {}) }), { status: 200 }, { save });
 export const removing = (as: string, ...saved: string[]): Step[] => saved.map(name => step(`remove ${name}`, as, sending("DELETE", `/api/messages/${name}`), {}));
 
-const syllables = ["bra", "quen", "vor", "zil", "tam", "ork", "plu", "wex", "dri", "fon", "gla", "yub", "sno", "kiv", "mur", "thax"];
 /** Words that nobody has written, so that a search for one can only find what the scenario posted. */
 export class InventedWords {
   private readonly used = new Set<string>();
-  constructor(private readonly corpus: Corpus) {}
+  constructor(private readonly corpus: Corpus, private readonly syllables: string[]) {}
   next(): string {
     for (;;) {
-      const word = `${this.corpus.random.sample(syllables, 3).join("")}o`;
+      const word = `${this.corpus.random.sample(this.syllables, 3).join("")}o`;
       // No two begin alike, so that no spelling correction leads from one to another.
       if (this.used.has(word.slice(0, 5)) || !this.corpus.neverWritten([word])) continue;
       this.used.add(word.slice(0, 5));
@@ -36,14 +35,11 @@ export class InventedWords {
   }
 }
 
-/** What the corpus says often enough to be searched for as a phrase. */
-export const phrases = ["shows odd values", "needs another look", "mounted upside down", "missing a label", "needs a clean", "finally passes", "status page", "relay mast", "rain gauge", "parts order", "solar panel", "test pond", "price sheet", "camera box", "map view", "sync worker"];
-
-/** Others for the smoke set, so that it never types what the frozen set types. */
+/** Phrases for the smoke set, so that it never types what the frozen set types. */
 export const smokePhrases = ["next delivery", "quick update", "units checked", "second pair", "alert page", "before lunch", "took minutes", "good catch"];
 
 /** A phrase in a channel and a year that fits on one page. */
-export function smallSearch(corpus: Corpus, personId: string, from = phrases, most = 60): { text: string; ids: string[] } {
+export function smallSearch(corpus: Corpus, personId: string, from: string[], most = 60): { text: string; ids: string[] } {
   for (;;) {
     const phrase = corpus.random.pick(from);
     const channel = corpus.random.pick(corpus.company.channels.filter(({ kind }) => kind === "public")).name;

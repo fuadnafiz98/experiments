@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { conditionFilters, identifierPattern, isAnchored, leavesOut, namesIn, parseQuery, periodOf, rankedText, requiresText } from "./query-syntax";
+import { namesIn, searchWords, snippet, stem, termsOf, wordShare } from "./highlight";
+import { conditionFilters, identifierPattern, isAnchored, leavesOut, parseQuery, periodOf, rankedText, requiresText } from "./query-syntax";
 
 test("operators are taken out of the words", () => {
   const parsed = parseQuery("budget \"alert page\" barom* +pump +valve red|blue from:\"Quill Coppergate\" in:#general before:2025-03 after:2024 has:document plan");
@@ -59,6 +60,38 @@ test("only conditions with a word that the ranking looks for can be checked on i
 });
 
 test("names with dots stay in one piece, as in the index", () => assert.deepEqual(namesIn("see report.pdf, 31.20 and done."), ["report.pdf", "31.20"]));
+
+test("numbers, sums, versions and dates are split like in the index", () => {
+  const words = (text: string) => searchWords(text);
+  assert.deepEqual(words("we sold 7,250 of them"), ["sold", "7,250"], "neither 7 nor 250 is a word of this text");
+  assert.deepEqual(words("$3,480.75"), ["3,480.75"]);
+  assert.deepEqual(words("€2.310,40"), ["2.310,40"]);
+  assert.deepEqual(words("CHF 6'900"), ["chf", "6'900"]);
+  assert.deepEqual(words("down 8.25% or 8,25%"), ["down", "8.25", "8,25"]);
+  assert.deepEqual(words("v3.12.4 and 3.12.4-rc2"), ["v3.12.4", "3.12.4", "rc2"]);
+  assert.deepEqual(words("03.11.2025, 2025-11-03 and 3/11/2025"), ["03.11.2025", "2025", "11", "03", "3"]);
+  assert.deepEqual(words("at 09:45"), ["09", "45"]);
+  assert.deepEqual(words("BATCH_77 in notes.csv, then 5.kg"), ["batch", "batch_77", "notes", "csv", "notes.csv", "5", "kg"]);
+  assert.deepEqual(words("Mira's lamp, it's on and doesn't blink"), ["mira", "lamp", "blink"]);
+  assert.deepEqual([stem("1,200"), stem("2200"), stem("lamps")], ["1,200", "2200", "lamp"]);
+  assert.ok(isAnchored({ phrases: ["7,250"] }), "the ranking looks for the same word, so its matches hold the phrase");
+});
+
+test("a number counts and is marked in one piece", () => {
+  assert.deepEqual(termsOf("a crate of 7,250 lamps"), ["crate", "7,250", "lamps"]);
+  assert.equal(wordShare("7,250 lamps", "Seven crates: 7 blue, 250 red."), 0);
+  assert.equal(wordShare("7,250 lamps", "The lamp costs 7,250."), 1);
+  assert.equal(snippet("We paid $7,250, not 7 or 250.", "7,250"), "We paid $<mark>7,250</mark>, not 7 or 250.");
+  assert.equal(snippet("See notes.csv for it", "notes"), "See <mark>notes</mark>.csv for it");
+});
+
+test("ids with signs between their parts are taken as one name", () => {
+  const isName = (text: string) => identifierPattern(text)?.shape === "ticket";
+  assert.deepEqual(["PO/2023/0815", "LOT-22-B7", "SN:90417", "Q3/2026", "R&D", "A/B", "UTC+2", "2025-11-03"].map(isName), [true, true, true, false, false, false, false, false]);
+  const expression = new RegExp(identifierPattern("PO/2023/0815")!.value.replace("(?i)", ""), "i");
+  assert.deepEqual(["paid po/2023/0815.", "PO/2023/08151"].map(text => expression.test(text)), [true, false]);
+  assert.deepEqual(parseQuery("pump -batch_77").without.phrases, ["batch_77"]);
+});
 
 test("periods begin and end where people expect", () => {
   assert.deepEqual(periodOf("2025"), { start: "2025-01-01T00:00:00.000Z", end: "2026-01-01T00:00:00.000Z" });
