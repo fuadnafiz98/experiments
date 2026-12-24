@@ -6,7 +6,8 @@ import { enoughWeight, evidenceFor } from "../lib/closeness";
 import { database } from "../lib/db";
 import { queryWords, searchWords, stem } from "../lib/highlight";
 import { messageNamespace, textAttribute } from "../lib/namespaces";
-import { mostRows, scopedTextQuery, viewerFor } from "../lib/scoped";
+import { matchByWords } from "../lib/common-scale";
+import { mostRows, viewerFor } from "../lib/scoped";
 import { search } from "../lib/search";
 import * as store from "../lib/store";
 import { absent, halves, present } from "../lib/testing/closeness-examples";
@@ -23,7 +24,7 @@ async function judge(query: string, topic?: string): Promise<Judged> {
   let texts = 0;
   for (const year of store.pages.years(db)) {
     const namespace = messageNamespace(year);
-    const found = await scopedTextQuery([], viewer, namespace, searchWords(query), words => ({ rank_by: [textAttribute.messages, "BM25", words.join(" ")], limit: mostRows, include_attributes: false }), () => true);
+    const found = await matchByWords([], viewer, "messages", namespace, searchWords(query), words => ({ rank_by: [textAttribute.messages, "BM25", words.join(" ")], limit: mostRows, include_attributes: false }), () => true);
     for (const [word, count] of found.frequencies) frequencies.set(word, (frequencies.get(word) ?? 0) + count);
     texts += store.textStatistics(db, "messages", namespace, viewer.channelIds).rows;
   }
@@ -55,7 +56,7 @@ const describe = (name: string, limit: number, { seen, wrong, unseen, unseenSaid
 
 const tuning = await judged("tuning");
 const limits = Array.from({ length: 41 }, (_, index) => 0.1 + index / 50);
-// A wrong notice is worse than a missing one. The largest limit without a wrong one would leave no room, so the one in the middle of the best range is taken.
+// A wrong notice is worse than a missing one. Of the limits that do equally well, the one in use is the lowest, which says the least.
 const rated = limits.map(limit => ({ limit, ...measure(tuning, limit) })).map(one => ({ ...one, cost: 5 * one.wrong.length + one.missing.length }));
 const least = Math.min(...rated.map(({ cost }) => cost));
 const best = rated.filter(({ cost }) => cost === least).map(({ limit }) => limit);

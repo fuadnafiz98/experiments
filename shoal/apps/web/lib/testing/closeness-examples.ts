@@ -95,19 +95,19 @@ export const present: Example[] = [
 ];
 
 export const absent: string[] = [
-  "who scratched the company car on the ferry", "the violin concert at the team meeting", "our stand at the chocolate fair", "aquarium in the reception area", "did the beekeeper send the invoice",
-  "sauna in the new office", "price of the second gondola", "horse riding day with the customers", "tax refund for the telescope", "the magician at the summer party",
-  "password for the karaoke machine", "a parrot answers the support phone", "lunch menu for the astronauts", "release date of the board game", "lost umbrella on the train to the customer",
-  "ski trip next week", "vegan barbecue photos", "the submarine needs new curtains", "carpet samples for the meeting room", "museum tickets for new colleagues",
-  "tattoo policy for engineers", "customers asked about our bakery", "chess tournament results", "the sculpture in front of the office", "who feeds the goldfish over the weekend",
+  "who scratched the company car on the ferry", "the violin concert at the team meeting", "our stand at the chocolate fair", "stamp collection in the meeting room", "did the beekeeper send the invoice",
+  "hammock in the quiet office", "price of the second gondola", "horse riding day with the customers", "tax refund for the telescope", "the magician at the summer party",
+  "password for the karaoke machine", "a ventriloquist answers the customer call", "lunch menu for the astronauts", "release date of the board game", "lost umbrella on the train to the customer",
+  "ski trip next week", "vegan barbecue photos", "the caravan needs new wallpaper", "carpet samples for the meeting room", "museum tickets for new colleagues",
+  "tattoo policy for engineers", "customers asked about our bakery", "chess tournament results", "the sculpture in front of the office", "who irons the tablecloths before the meeting",
   "perfume in the server room", "podcast interview with the mayor", "rent for the lighthouse", "the piano was delivered this morning", "marathon training plan for the team",
   "movie rights for our story", "insurance for the hot air balloon", "language course in portuguese", "the drone show at the opening", "flu vaccination dates for the office",
   "bicycle repair voucher", "crossword in the newsletter", "somebody painted the van pink", "wine tasting with the board", "babysitter for the conference",
-  "origami workshop on friday", "the dinosaur costume is back", "jury duty next month", "greenhouse on the roof", "rowing boat for the test team", "fireworks after the launch", "knitting group on tuesday", "crocodile seen near the station",
+  "origami workshop on friday", "the dinosaur costume is back", "jury duty next month", "sundial next to the entrance", "rowing boat for the test team", "fireworks after the launch", "knitting group on tuesday", "crocodile seen near the station",
   "my neighbour wants to know if we also repair coffee machines for restaurants in the old town", "did anybody save the recipe for the soup that was served after the football match in the spring",
   "is there still a free seat in the bus to the opera on the last weekend of the month", "somebody told me that the company bought a vineyard last year, which team is responsible for the harvest",
   "can I bring my horse to the office when the stable is closed for the holidays", "the dentist asked for a letter from my employer about the accident with the trampoline",
-  "who was the actor that visited us and signed the wall next to the kitchen", "we should send flowers to the orchestra because they played for our customers without any payment",
+  "who was the actor that visited us and signed the wall next to the kitchen", "we should thank the glassblower because he made vases for our customers without any payment",
 ];
 
 /** Every second example, so that each half has some of every kind. */

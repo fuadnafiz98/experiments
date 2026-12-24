@@ -13,9 +13,10 @@ const folder = path.resolve(import.meta.dirname, "../../../../../reef");
 const virtual = path.join(folder, ".venv", "bin", "python");
 const python = process.env.REEF_PYTHON || (existsSync(virtual) ? virtual : "python3");
 
-/** The reason to skip these tests, or false. */
+/** The reason to skip these tests, or false. With SHOAL_REQUIRE_REEF=1, as in continuous integration, they fail instead. */
 export const withoutReef: string | false = existsSync(path.join(folder, "reef", "api.py")) && spawnSync(python, ["-c", "import uvicorn, fastapi"], { cwd: folder }).status === 0
   ? false : "needs ../reef and its Python environment (REEF_PYTHON)";
+if (withoutReef && process.env.SHOAL_REQUIRE_REEF === "1") throw new Error(`SHOAL_REQUIRE_REEF is set, but there is no Reef to test with: a Python with uvicorn and fastapi is needed. REEF_PYTHON is ${process.env.REEF_PYTHON ? "set to one without them" : "not set"}.`);
 
 /** Reef refuses short keys. */
 const apiKey = "key-of-the-tests-only";

@@ -114,7 +114,7 @@ test("the scripted agent searches again with a name from the first result, and s
   const both = await answerTo("Who supplies the nozzle that cracked in the greenhouse sprinkler?");
   assert.match(both.answer, /Corvane nozzle cracked.*Tolland Metals/s);
   assert.deepEqual(both.citations.map(({ id }) => id), posted.slice(0, 2));
-  const none = await answerTo("Which orchestra played in the greenhouse at the wedding?");
+  const none = await answerTo("Which tailor hemmed the curtains in the greenhouse?");
   assert.match(none.answer, /^I could not find/);
   assert.deepEqual(none.citations, []);
   for (const id of posted) await removeMessage(db, "p2", id);

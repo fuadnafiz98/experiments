@@ -49,7 +49,7 @@ Things to try:
 | `npm run passphrases -- <handle>` | Gives a person a new random passphrase and prints it once. `-- --everyone` does it for all, `-- --sample` gives `shoal-sample` to those without one |
 | `npm run index` | Continues an unfinished index run. `-- --rebuild` starts over, and search is incomplete until it ends. `-- --without-downtime` fills copies and switches to them at the end. Stop the web app first, or use the button on the Index page |
 | `npm run dev`, `npm run build`, `npm start` | The web app |
-| `npm test`, `npm run typecheck` | Unit tests and types. Some tests start a Reef of their own, and are skipped without `../reef` and its Python environment |
+| `npm test`, `npm run typecheck` | Unit tests and types. Some tests start a Reef of their own, and are skipped without `../reef` and its Python environment (`REEF_PYTHON` names another Python). `SHOAL_REQUIRE_REEF=1` makes them fail instead, for continuous integration |
 | `npm run eval` | Asks 142 questions with known answers and writes [eval/RESULTS.md](eval/RESULTS.md) |
 | `npm run eval -- --live` | Asks chat models a sample of 40 questions and writes [eval/RESULTS-live.md](eval/RESULTS-live.md). About 130 model requests |
 | `npm run eval:paraphrases` | Searches for 60 things by their gist and for 103 questions with typing errors, and times searches. `npm run eval:compare` writes [eval/RESULTS-neural.md](eval/RESULTS-neural.md) from its results |
@@ -229,7 +229,7 @@ What this costs and what it does not hide:
 
 **Who is asking.** People sign in with a passphrase, of which SQLite keeps a salted hash. The session is a signed cookie that scripts of the page cannot read. It lasts seven days, until sign-out, or until the passphrase changes. The API takes the person from this cookie and from nothing else, and answers 401 without it. After five wrong passphrases a person has to wait five minutes.
 
-**What they may see.** [`scoped.ts`](apps/web/lib/scoped.ts) is the only path to a query, and checks twice. It adds `channel_id In <channels this person can read>` as a required condition, without archived channels, and leaves out rows whose removal or move Reef has not carried out yet. Then it compares everything that comes back with SQLite: rows of other channels and removed messages are dropped, and so are counts that are not from a readable channel. Texts, names and words for spelling corrections come from SQLite and never from the index. A wrong answer from Reef therefore shows nothing of a private channel. Tests play such an answer.
+**What they may see.** [`scoped.ts`](apps/web/lib/scoped.ts) is the only path to a query, and checks twice. It adds `channel_id In <channels this person can read>` as a required condition, without archived channels, and leaves out rows whose removal or move Reef has not carried out yet. Then it compares everything that comes back with SQLite: rows of other channels and removed messages are dropped, and so are counts that are not from a readable channel. Texts, names and words for spelling corrections come from SQLite and never from the index. A wrong answer from Reef therefore shows nothing of a private channel. Tests play such an answer. The order of results, their scores and the notice about weak results count only texts that the person can read, and the same question gives the same response whether private channels hold more messages or not. A test compares both byte for byte, without the times.
 
 **Administrators** see two more pages, the index and channels and data. They cannot read private channels they are not a member of, and cannot rename, archive or delete those. What a person wrote in such channels stays when an administrator removes their messages. The page always says that there may be some. Recent requests are their own.
 
@@ -290,11 +290,11 @@ In live mode nearly all of the wait is the model, Reef takes 40 ms of the median
 - Only Chromium was tested.
 - With 200,000 messages a hybrid search took 0.9 s (p50) or 1.4 s (p95) before the last changes to the search. Years with more than 10,000 readable messages still need one query per channel (finding 2 below). How many answers are correct there is to be re-measured. [eval/RESULTS-full.md](eval/RESULTS-full.md) has the times. The Reef database is then 2.6 GB.
 - Eight people who search at the same moment while two post wait 0.9 to 1.2 s (p50) and 1.4 to 2.0 s (p95) with 20,000 messages, at a load average of 1.4 to 5 on four cores, and 1.3 to 1.4 s and 2.1 to 2.3 s at 7. Alone a search takes 0.5 to 0.6 s. Reef answers one query at a time well and several badly, so more people wait longer.
-- Without a neural model Shoal compares words. It marks results that share only ordinary words with a search, but a third of the searches for things that never happened still find something that looks related, and the scripted agent does not understand other words for the same thing: it says "not found" for some questions that have an answer.
+- Without a neural model Shoal compares words. It marks results that share only ordinary words with a search, but about a quarter of the searches for things that never happened still find something that looks related, and the scripted agent does not understand other words for the same thing: it says "not found" for some questions that have an answer.
 
 ## Reef findings
 
-[REEF-FINDINGS.md](REEF-FINDINGS.md) lists 50 problems that Shoal ran into, with requests and times for 20,000 and 200,000 messages. The five that matter most:
+[REEF-FINDINGS.md](REEF-FINDINGS.md) lists 51 problems that Shoal ran into, with requests and times for 20,000 and 200,000 messages. The five that matter most:
 
 1. Requests that overlap slow each other down. Four people together get less than a thirtieth of what one person gets, and Reef keeps working for clients that have left.
 2. A permission filter turns text search into a full scan once a query matches many rows: 1.1 s instead of 10 ms, and 10.5 s instead of 33 ms on the large set.
@@ -302,7 +302,7 @@ In live mode nearly all of the wait is the model, Reef takes 40 ms of the median
 4. Counting or sorting the messages that contain a word reads every text.
 5. One request cannot return results and their counts.
 
-Shoal works around them: it sends one query at a time and one word per query, cancels requests nobody waits for, drops question words, and counts the matches itself. With its own embedding model, which counts words, Reef orders the best 400 text matches a second time and merges both orders with reciprocal rank fusion (`rerank_by: ["RRF"]` with weights, 1 for words and 0.05 for vectors). This finds nothing that the words did not find. Next to a neural model, which does add results by meaning, Shoal merges the lists itself, because the weight of a text match then depends on how much of the query it covers. Results were correct in all 223 comparisons with SQL and with Reef's own scans.
+Shoal works around them: it sends one query at a time and one word per query, cancels requests nobody waits for, drops question words, counts the matches itself, and computes the BM25 scores itself, because those of Reef count texts that the person cannot read (finding 51). With its own embedding model, which counts words, Reef orders the best 400 text matches a second time and merges that order with the one by words, which Shoal sends along, with reciprocal rank fusion (`rerank_by: ["RRF"]` with weights, 1 for words and 0.05 for vectors). This finds nothing that the words did not find. Next to a neural model, which does add results by meaning, Shoal merges the lists itself, because the weight of a text match then depends on how much of the query it covers. Results were correct in all 223 comparisons with SQL and with Reef's own scans.
 
 ## Design system
 

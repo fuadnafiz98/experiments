@@ -1,6 +1,7 @@
 /** What the search asks of Reef, against a stand-in that records it, and what it does with the answers. */
 import assert from "node:assert/strict";
 import { after, afterEach, before, beforeEach, test } from "node:test";
+import { orderExpression } from "./boosts";
 import type { SearchRequest } from "./contract";
 import { cursorFor, isCursor, readCursor } from "./cursor";
 import { markRanges } from "./highlight";
@@ -38,11 +39,29 @@ const request: SearchRequest = { query: "sensor", scope: "messages", mode: "hybr
 const ask = (change: Partial<SearchRequest> = {}, forPage = true) => searchTyped(db, viewer(), { ...request, ...change }, { facets: true, correct: true, wordsInstead: true, forPage });
 const written = (part: string) => fake.queries.filter(({ query }) => JSON.stringify(query).includes(part));
 
-test("Reef fuses both rankings, and each result says its places", async () => {
+/** The place of a row in the order that Shoal sends along, as Reef would compute it. */
+const valueIn = (rank: unknown, id: string): number => ((rank as [string, [string, number, [string, string, string[]]][]])[1]).reduce((sum, [, power, [, , ids]]) => sum + (ids.includes(id) ? power : 0), 0);
+
+test("Reef fuses the order by words of Shoal with its own by vectors, and each result says its places", async () => {
+  const all = answers;
+  answers = query => query.query.rank_by?.[0] === "Sum" ? sample.map(({ id }) => ({ id, $dist: valueIn(query.query.rank_by, id) })).sort((a, b) => b.$dist - a.$dist) : all(query);
   const { hits } = await ask();
   assert.deepEqual(fake.fusions, [{ namespace: "shoal-messages-2025", rerank_by: ["RRF", { weights: [1, 0.05] }], limit: 6 }]);
-  assert.deepEqual(hits.map(({ id }) => id), sample.map(({ id }) => id));
-  assert.deepEqual(hits.map(({ why }) => [why!.wordPlace, why!.meaningPlace, why!.fusedBy]), sample.map((_, index) => [index + 1, index + 1, "reef"]));
+  assert.deepEqual(hits.map(({ why }) => [why!.wordPlace, why!.meaningPlace, why!.fusedBy]), hits.map(({ id }, index) => [index + 1, sample.findIndex(one => one.id === id) + 1, "reef"]));
+  // Reef's BM25 counts texts that this person cannot read, so its scores decide nothing.
+  const [order] = written("\"Sum\"");
+  assert.ok(!JSON.stringify(order!.query.rank_by).includes("BM25"));
+  answers = query => query.query.rank_by?.[1] === "BM25" ? [...sample].reverse().map(({ id }, index) => ({ id, $dist: 100 - 9 * index })) : all(query);
+  assert.deepEqual((await ask({ mode: "text" })).hits.map(({ id }) => id), hits.map(({ id }) => id));
+});
+
+test("an order is written in a few parts, whatever its length", () => {
+  for (const length of [1, 2, 7, 400]) {
+    const ids = Array.from({ length }, (_, index) => `m${index}`);
+    const expression = orderExpression(ids);
+    assert.ok((expression as unknown as [string, unknown[]])[1].length <= 9);
+    assert.deepEqual(ids.map(id => valueIn(expression, id)), ids.map((_, index) => length - index));
+  }
 });
 
 test("the order with boosts is one expression, and its points add up to Reef's sum", async () => {
@@ -51,8 +70,8 @@ test("the order with boosts is one expression, and its points add up to Reef's s
   const text = JSON.stringify(asked!.query.rank_by);
   for (const part of ["Decay", "\"kind\",\"Eq\",\"decision\"", "\"pinned\",\"Eq\",true", "\"channel_id\",\"In\""]) assert.ok(text.includes(part), part);
   assert.ok(!text.includes("BM25"), "BM25 in a sum makes Reef read every text");
-  assert.equal(hits[0]!.why!.points[0]!.label, "Match");
-  assert.equal(hits[0]!.why!.points[0]!.points, 10);
+  assert.ok(hits.every(({ why }) => why!.points[0]!.label === "Match"));
+  assert.equal(Math.max(...hits.map(({ why }) => why!.points[0]!.points)), 10);
   assert.deepEqual(fake.fusions, []);
 });
 

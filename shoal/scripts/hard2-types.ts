@@ -116,6 +116,17 @@ export interface Expect {
   cell?: { row: string; column: string; value: string };
 }
 
+/** What a step says beforehand about its response. A number that is stated is no leak, whatever a hidden channel has. */
+export interface Stated {
+  /** How much there is in all. It is also the only number that the log of a tool may have beside the repeated question. */
+  count?: number;
+  /** Other sizes of the result, such as its threads or the rows of a file. */
+  sizes?: number[];
+  facets?: Expect["facets"];
+  /** Texts with the dates that belong to the right response. */
+  dates?: string;
+}
+
 export interface Step {
   /** Name of the step in results, and for `sameAs`. */
   name: string;

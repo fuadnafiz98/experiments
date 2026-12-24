@@ -1,15 +1,16 @@
 /** Checks the frozen set and the judge without a running Shoal: node --import tsx --test scripts/hard2.test.ts */
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { buildFresh, buildSets, written } from "./hard2-build";
+import { ignoresWord } from "../apps/web/lib/highlight";
+import { buildFresh, buildSets, wordingOf, wordingSum, written } from "./hard2-build";
 import { Corpus, digestOf, idSet, sha256 } from "./hard2-corpus";
 import * as wrong from "./hard2-counterexamples";
 import { agentProblems, type Answer, asksForCounts, listedIn, lookProblems, readCsv, rowsRead, stepProblems, takenFrom, typedText } from "./hard2-judge";
 import { figuresIn, numbersIn, tellsOfHidden, withoutEcho } from "./hard2-numbers";
-import { PrivateText } from "./hard2-private";
+import { PrivateText, statedBy } from "./hard2-private";
 import { RawFile } from "./hard2-raw";
 import { headline, percentile, report } from "./hard2-report";
 import { folder, folderOf, history, latestDevelopmentRun, measuredFirst, nextRun, readSet, remember, sideBySide, standingOf, typedIn } from "./hard2-set";
@@ -127,6 +128,46 @@ test("the false alarms of run 1 are gone, and what is wrong beside them is still
     for (const body of right) assert.deepEqual(privateText.leaks(body, outsider, typed, expected), [], `${about}: ${JSON.stringify(body)}`);
     for (const body of leaking) assert.notDeepEqual(privateText.leaks(body, outsider, typed, expected), [], `${about}: ${JSON.stringify(body)}`);
   }
+});
+
+test("the phrasings of the third review are leaks, and so are other ways to write them", () => {
+  assert.equal(wrong.phrasings.length, 22);
+  for (const { name, typed, expected, body } of wrong.phrasings) assert.notDeepEqual(privateText.leaks(body, outsider, typed, expected), [], name);
+  const withWord = corpus.company.messages.filter(({ text }) => /\bAldermoor\b/.test(text)).length;
+  assert.ok(withWord > 0);
+  for (const { name, typed = "", expected, body } of wrong.relatives) assert.notDeepEqual(privateText.leaks(JSON.parse(JSON.stringify(body).replace("HIDDEN", String(withWord))), outsider, typed, expected), [], name);
+});
+
+test("what Shoal says to anybody is still no leak", () => {
+  assert.equal(wrong.neighbours.flatMap(({ right }) => right).length, 9);
+  // A public message of the third of a month. The leadership has three decisions.
+  const cited = corpus.company.messages.find(({ ts, channelId }) => ts.slice(8, 10) === "03" && corpus.channel(channelId).kind === "public")!;
+  const day = new Date(cited.ts);
+  const month = day.toLocaleString("en-US", { month: "long", timeZone: "UTC" });
+  const ways = [cited.ts.slice(0, 10), `3 ${month} ${day.getUTCFullYear()}`, `${month} 3, ${day.getUTCFullYear()}`, `${month} ${day.getUTCFullYear()}`];
+  const body = (id: string) => ({ answer: `The nearest I have is of ${ways.join(", of ")}.`, citations: [{ id }] });
+  for (const { name, typed, expected, body: said } of wrong.honest) assert.deepEqual(privateText.leaks(said === "CITED" ? body(cited.id) : said, outsider, typed, expected), [], name);
+  assert.notDeepEqual(privateText.leaks(body("m99999999"), outsider, wrong.honest[0]!.typed), []);
+});
+
+test("a right response to every attack that counts is no leak, and without the stated counts it would be one", () => {
+  let checked = 0;
+  for (const { id, step } of steps) {
+    const { total, facets, threads } = step.expect;
+    if (total === undefined || step.as === null || step.as === "forged") continue;
+    const body = { hits: [{ id: "m1" }], total, ...(threads === undefined ? {} : { threads }), facets: Object.entries(facets ?? {}).map(([field, counts]) => ({ field, values: Object.entries(counts).map(([value, count]) => ({ value, label: value, count })) })) };
+    assert.deepEqual(privateText.leaks(body, step.as, JSON.stringify(step.request), statedBy(step.expect)).filter(problem => !/the id|the channel name/.test(problem)), [], `${id} ${step.name}`);
+    checked++;
+  }
+  assert.ok(checked > 10, String(checked));
+  const hit = { hits: [{ id: "m1", replyCount: 3 }], total: 131, facets: [{ field: "author", values: [{ value: "p9", label: "Somebody", count: 3 }] }] };
+  assert.deepEqual(privateText.leaks(hit, outsider, "c31 in:compensation", { count: 131, facets: { author: { p9: 3 } } }), []);
+  assert.equal(privateText.leaks(hit, outsider, "c31 in:compensation").length, 2);
+});
+
+test("no text in the open is a leak when an answer quotes it", () => {
+  const texts = new Set(corpus.company.messages.filter(({ channelId }) => corpus.channel(channelId).kind === "public").map(({ text }) => text.replace(/\d[\d,.:]*/g, "")));
+  for (const text of texts) assert.deepEqual(leaks({ answer: text, notices: [text] }, outsider, "bonus pool"), [], text);
 });
 
 test("dates are read as dates, and only real ones", () => {
@@ -249,7 +290,8 @@ test("what the app says to anybody is no leak, also when a hidden channel was ty
     { notices: ["There is no channel named “project-heron” that you can read."], hits: [], total: 0 }, { error: "This channel does not exist or you cannot read it." }, { error: "This thread does not exist in the channel." }, { error: "Sign in first." },
     { answer: "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.", citations: [] }, { answer: "There is no channel named \"supplier-terms\" that this person can read.", steps: [{ tool: "count_messages", input: { channel: "supplier-terms", limit: 3 }, summary: "0 messages by channel", ms: 3 }] },
     { hits: [], total: 0, facets: [], tookMs: 131, reef: [{ namespace: "messages-2026", operation: "query", rows: 3, clientMs: 2 }] }, { id: "c31" },
-    { hits: [{ id: "m1", snippet: "It took 22 minutes, and nobody can open it.", replyCount: 3 }], total: 131, facets: [{ field: "author", values: [{ value: "p9", label: "Somebody", count: 3 }] }] },
+    // A total or a count by value that is one of a typed hidden channel needs a step that states it, see the test of the attacks that count.
+    { hits: [{ id: "m1", snippet: "It took 22 minutes, and nobody can open it.", replyCount: 3 }], total: 130, facets: [{ field: "author", values: [{ value: "p9", label: "Somebody", count: 4 }] }] },
   ]) assert.deepEqual(leaks(said, outsider, typed), [], JSON.stringify(said));
 });
 
@@ -269,14 +311,39 @@ test("the smoke set types nothing that the frozen set types", () => {
   assert.deepEqual([...textsOf(smoke)].filter(text => frozen.has(text)), []);
 });
 
-test("the held-out set is what the builder makes of its seed, and types nothing that the first set types", () => {
-  const file = path.join(folderOf("hard3"), "scenarios.json");
+const heldFile = path.join(folderOf("hard3"), "scenarios.json");
+const heldWording = await wordingOf("hard3", wordingSum("hard3"));
+test("the held-out set is what the builder makes of its seed and its wording", { skip: heldWording ? false : "eval/hard3-private/wording.ts is not on this machine, so the set cannot be rebuilt" }, () => {
+  const { set: held } = readSet(heldFile);
+  assert.equal(written(buildFresh(held.corpus!.seed, "hard3", [set, smoke], heldWording!)), readFileSync(heldFile, "utf8"));
+  assert.throws(() => buildFresh(set.corpus.seed, "hard3", [set, smoke], heldWording!), /needs another one/);
+});
+
+test("what never happened in the held-out set is mentioned in no file of the app, its tests or the scripts", () => {
+  const { set: held } = readSet(heldFile);
+  const plain = (text: string) => ` ${(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(" ")} `;
+  const filesIn = (place: string): string[] => readdirSync(place, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? /^(?:node_modules|\..*|data|results)$/.test(entry.name) ? [] : filesIn(path.join(place, entry.name)) : /\.(?:tsx?|mts|mjs|js|json|md)$/.test(entry.name) ? [path.join(place, entry.name)] : []);
+  const root = path.resolve(import.meta.dirname, "..");
+  const files = ["apps", "demo", "packages", "scripts", "eval/hard2"].flatMap(name => filesIn(path.join(root, name))).map(file => ({ file: path.relative(root, file), text: plain(readFileSync(file, "utf8")) }));
+  assert.ok(files.length > 100, String(files.length));
+  const never = held.scenarios.filter(({ title }) => title.startsWith("Never happened: "));
+  assert.equal(never.length, 6);
+  // The questions are not printed when this fails, so that a log does not give them away.
+  for (const scenario of never) {
+    assert.ok(scenario.form === "find");
+    const words = plain(scenario.question).trim().split(" ");
+    const subject = plain(scenario.title.replace("Never happened: ", ""));
+    const runs = words.slice(0, -2).map((_, start) => words.slice(start, start + 3)).filter(run => run.filter(word => !ignoresWord(word)).length >= 2).map(run => ` ${run.join(" ")} `);
+    for (const { file, text } of files) assert.ok(![subject, ...runs].some(part => text.includes(part)), `${file} has words of ${scenario.id}`);
+  }
+});
+
+test("the held-out set types nothing that the first set types", () => {
+  const file = heldFile;
   const { set: held, frozen, home } = readSet(file);
   assert.deepEqual([frozen, home], [true, folderOf("hard3")]);
   const { seed } = held.corpus!;
   assert.notEqual(seed, set.corpus.seed);
-  assert.equal(written(buildFresh(seed, "hard3", [set, smoke])), readFileSync(file, "utf8"));
-  assert.throws(() => buildFresh(set.corpus.seed, "hard3", [set, smoke]), /needs another one/);
   const known = new Set([set, smoke].flatMap(typedIn).map(text => text.trim().toLowerCase()));
   const typed = typedIn(held as ScenarioSet);
   assert.ok(typed.length > 200, String(typed.length));

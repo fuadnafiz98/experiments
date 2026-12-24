@@ -1,14 +1,14 @@
 /**
  * Answers a query of Reef from rows of the app database, for the few rows whose write still waits in the queue. It knows the filters,
- * orders and counts that Shoal uses and nothing more. Words are compared with Shoal's own light stemmer, so a rare form of a word can
- * be missing for the seconds until Reef has the row.
+ * orders and counts that Shoal uses and nothing more.
  */
 import type { Filter } from "@turbopuffer/turbopuffer/resources/custom";
 import type { Row } from "@turbopuffer/turbopuffer/resources/namespaces";
 import type { DatabaseSync } from "node:sqlite";
-import { notIndexed, scoreTexts } from "./common-scale";
+import { scoreTexts, termsById } from "./common-scale";
 import type { Id, SearchScope } from "./contract";
-import { differsInOneLetter, indexedWords, stem } from "./highlight";
+import { differsInOneLetter, indexedWords } from "./highlight";
+import { indexTerms, notIndexed } from "./index-words";
 import { currentRows } from "./index-writes";
 import { wildcardRanges } from "./marks";
 import { embeddingModel, localEmbeddingModel, textAttribute } from "./namespaces";
@@ -23,14 +23,9 @@ const ideographs = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 /** Words as they are in the index: without the most common ones, and Chinese and Japanese characters by themselves. */
 const tokensOf = (text: string): string[] => indexedWords(text).flatMap(word => ideographs.test(word) ? word.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|[^\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+/gu)! : [word]).filter(word => !notIndexed.has(word));
 
-const ending = /^(?:e|es|ed|ing|ings|s|ion|ions|ation|ations|ate|ates|ated|ating|al|ive|able)?$/;
-/** The same word in another form. The index cuts more endings than Shoal's stemmer does, "calibration" and "calibrate" are one word there. */
-function isSameWord(a: string, b: string): boolean {
-  if (stem(a) === stem(b)) return true;
-  let same = 0;
-  while (same < a.length && a[same] === b[same]) same++;
-  return same >= 5 && ending.test(a.slice(same)) && ending.test(b.slice(same));
-}
+const formOf = (word: string): string => indexTerms(word)[0] ?? word;
+/** The same word in another form. "calibration" and "calibrate" are one word in the index. */
+const isSameWord = (a: string, b: string): boolean => a === b || formOf(a) === formOf(b);
 
 const has = (tokens: string[], word: string) => tokens.some(token => isSameWord(token, word));
 
@@ -114,14 +109,14 @@ const comparedScores = 40;
 /** BM25 for the rows that wait. Reef's own rows say how rare each word is, and that both count alike. */
 function scoreByWords(db: DatabaseSync, scope: SearchScope, namespace: string, rows: Row[], typed: string, known: Scored[], channelIds: Id[]): Scored[] {
   const attribute = textAttribute[scope];
-  const words = [...new Map(tokensOf(typed).map(word => [stem(word), word])).values()];
+  const words = [...new Map(tokensOf(typed).map(word => [formOf(word), word])).values()];
   const texts = new Map(rows.map(row => [String(row.id), String(row[attribute])]));
   const sample = store.indexedTexts(db, scope, known.slice(0, words.length > 1 ? 300 : comparedScores).map(({ id }) => id));
   const containing = (word: string, from: Map<Id, string>) => [...from].filter(([, text]) => has(tokensOf(text), word)).map(([id]) => id);
   const found = words.map(word => ({ word, ids: [...containing(word, texts), ...words.length > 1 ? containing(word, sample) : known.map(({ id }) => id)] }));
   const matching = new Set(found.flatMap(({ ids }) => ids.filter(id => texts.has(id))));
   if (!matching.size) return [];
-  const scores = scoreTexts(found, new Map([...sample, ...texts]), store.textStatistics(db, scope, namespace, channelIds));
+  const scores = scoreTexts(found, termsById(new Map([...sample, ...texts])), store.textStatistics(db, scope, namespace, channelIds));
   const compared = known.filter(({ id }) => sample.has(id) && !texts.has(id)).slice(0, comparedScores);
   const own = compared.reduce((sum, { id }) => sum + (scores.get(id) ?? 0), 0);
   const scale = own > 0 ? compared.reduce((sum, { $dist }) => sum + $dist, 0) / own : 1;

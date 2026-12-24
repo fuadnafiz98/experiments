@@ -1,7 +1,7 @@
 /**
  * The hand-written texts of a set and which facts they are about. The builder makes the same nine kinds of scenarios from any of these, so
  * a new set needs a new wording and another company, and no new rules. This file has the wording of eval/hard2. It was played, so it never
- * changes. The one for sets after it is in hard2-wording-fresh.ts.
+ * changes. The one of a later set is in a folder beside that set which is not in git, such as eval/hard3-private.
  */
 import type { SearchScope } from "../apps/web/lib/contract";
 import type { MarkedMessage } from "../apps/web/lib/extract";

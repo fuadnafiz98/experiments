@@ -66,9 +66,9 @@ A half-made successor is deleted by a job that was saved before it was started. 
 `text_hash` matches then get their attributes only. One transaction switches all names, and the old namespaces are deleted a minute later.
 
 With `SHOAL_PRIVATE_KEY_NAME` each name has a second, encrypted namespace ending in `-private` for the rows of private channels. `parts.ts` sends a
-query to both and merges the answers by order or distance. BM25 scores of the two cannot be merged, because each counts its own rows. If a
-person reads from both parts, `common-scale.ts` asks Reef for each word by itself and computes BM25 over everything that this person can read,
-with the number and length of texts from the app database (kept for a minute). Shoal then fuses words and vectors itself, for all years.
+query to both and merges the answers by order or distance. BM25 scores of the two cannot be merged, because each counts its own rows. Shoal
+does not use them in any case, see step 2 of [how a search runs](#how-a-search-runs). If a person reads from both parts, Shoal also fuses words
+and vectors itself, for all years.
 
 Drafts of the agent live in `shoal-sandbox`, a branch of `shoal-decisions` that exists while there are drafts (`sandbox.ts`). No search reads
 it except the one that shows similar known records next to a draft, which goes through `scoped.ts` like all others.
@@ -110,6 +110,13 @@ Reef uses that one, or refuses the write if the index was built with another.
 
 Scripts act as a person through `scripts/sign-in.mjs`, which signs in like the page does and returns the cookie for `fetch` and Playwright.
 
+The app database is asked once for the channels of a person, the rows that wait for Reef and the names of people, and again when it has changed
+(`unlessChanged` in `store.ts`, by `data_version` and `total_changes`). Both counters stay as they are when a transaction is rolled back. So nothing
+read inside a transaction is remembered or taken from memory, or a membership that was undone could still open a channel. `node:sqlite` tells whether a transaction is
+open since Node 22.16. Older versions remember nothing and ask each time.
+
+The requests to Reef that a person can look at name a year of messages only if a channel in reach of the search has a message in it (`yearsIn`).
+
 ### Changes that Reef has not heard of
 
 Writes wait in the queue, and a request that archives a channel returns after three seconds at the latest, done or not. Search does not depend
@@ -123,8 +130,8 @@ on it, because the app answers for the rows whose write waits:
 
 This holds for posts, edits, removals, moves, pins, states of threads, archived and restored channels. The person who reads is checked as
 always: `viewerFor` lists the channels from the app database, and the second check reads the list again for every answer. Two limits: next
-to a neural model a waiting row is found by its words only, because nobody has computed its vector yet, and words in waiting rows are
-compared with Shoal's own simple stemmer. `search-freshness.test.ts` holds all writes back and asks in every mode, count and export, then
+to a neural model a waiting row is found by its words only, because nobody has computed its vector yet, and `index-words.ts` repeats the word
+splitting and stemming of Reef, so it has to follow when Reef changes them. `search-freshness.test.ts` holds all writes back and asks in every mode, count and export, then
 compares the answers with those after the writes.
 
 ## How a search runs
@@ -138,10 +145,12 @@ compares the answers with those after the writes.
    In a namespace with more than 10,000 readable rows a list could be cut, so there the text is asked once per readable channel, eight per
    request. So are documents, whatever their number: next to `In` Reef reads the whole namespace when a word is in more than a quarter of its rows,
    and in long passages plain words are. No list of ids is longer than a quarter either (`idsAtOnce`). When the browser leaves, the remaining requests are not sent.
-2. BM25 counts how rare a word is in its own namespace. A year with fewer than 1,000
-   readable messages gets its scores weighed again with the rarity over all years. Otherwise the best match in the first weeks of a year would come after
-   everything older. Then the years merge by score. The two methods merge with
-   reciprocal rank fusion inside Reef, for the best 400 matches of all years together. Next to a neural model or encrypted parts Shoal merges them, see below.
+2. Reef says which texts have a word, and `common-scale.ts` computes BM25 from the texts in the app database. The number of texts, their mean
+   length and the rarity of each word count what this person can read, over all years, and nothing else. Reef counts the whole namespace, whatever the
+   filter says. Its scores and its order would tell somebody outside a private channel which words are common in there (finding 51), and a match in the first weeks
+   of a year would come after everything older. The two methods merge with reciprocal rank fusion inside Reef, for the best 400 matches of all years
+   together. Shoal's order by words goes along as a `Sum` over lists of ids (`orderExpression` in `boosts.ts`). Next to a neural model or encrypted
+   parts Shoal merges them, see below.
 3. Facets and the total are counted in the app from the matches, with attributes from the app database. Reef cannot count the
    matches of a text query in the same request. Without a text, facets are Reef aggregations over the filters. A field with a
    chosen value is counted once more without that choice, so that another value can be added.
@@ -196,10 +205,11 @@ never happened, and measured on the other (`apps/web/scripts/tune-closeness.ts`,
 |---|---|---|
 | Shown although the target is among the first five | 1 of 34 | 3 of 37 |
 | Shown when it is not | 3 of 8 | 2 of 5 |
-| Shown for things that never happened | 23 of 28 | 18 of 28 |
+| Shown for things that never happened | 23 of 28 | 20 of 28 |
 
-The rule before, which counted words without their weight, was wrong for 4 of 35 and 4 of 36, and right about 23 and 19 of 28.
-So a notice is right more often, but ten of 28 searches in the held-out half still found something that looked related.
+Seven of the examples for things that never happened were replaced after a review, and the limits tried again with the new scores. Every limit from
+0.44 to 0.90 did equally well on the half for tuning, so it stayed. Eight of 28 searches in the held-out half still found something that looked
+related. That half had been looked at with the earlier examples, so it is not an unseen set.
 
 Next to a neural model, a text match counts as much as it covers the query: its part of the fusion is multiplied by (words found / words
 asked) to the power of three. Someone who describes a thing in other words shares only the filler with a hundred messages, and with equal
@@ -250,8 +260,20 @@ Strictness costs answers to questions that use other words than the company. On 
 have an answer (109 before). Eight were lost and one was won. Six of the eight had been shown as "the closest match", unsure. Now it says for seven that it found nothing, and
 for one it quotes an unrelated document.
 Accepting other forms of a word and judging a whole passage instead of the quoted sentence was tried: one more right answer, three fewer correct "not found". On
-56 questions about things that never happened it answers 5 (32 before), and on 84 about real topics it cites the right source for 66 (73 before).
+56 questions about things that never happened it answers 4 (32 before), and on 84 about real topics it cites the right source for 66 (73 before).
 All of these are our own examples, and the rules were adjusted while looking at them.
+
+Two rules to win the eight back were tried on further examples (`testing/answer-examples.ts`, measured with `apps/web/scripts/measure-answers.ts`)
+and not kept. Both asked less of a text that states a duration, a date or a number when the question asks for one, and refused when nobody ever
+wrote of the thing asked for ("Which hotel ...?"). They did well on the half they were made with and lost right answers on the others:
+
+| Right answers / correct "not found" | Half for tuning | Held-out half | Further set, written before the second rule was measured |
+|---|---|---|---|
+| Rules in use | 29 of 36 / 21 of 27 | 34 of 36 / 19 of 26 | 29 of 30 / 21 of 30 |
+| First attempt | 32 / 26 | 32 / 22 | not measured |
+| Second attempt | 32 / 24 | 33 / 20 | 28 / 23 |
+
+So the loss stands. The second attempt answered 105 of the 129 questions, but those had been looked at.
 
 ## Modes
 
@@ -283,9 +305,13 @@ cp .env.example apps/web/.env.local
 npm run reef                          # in its own terminal
 npm run setup                         # generate the app database and index it from scratch
 npm run dev
-npm test
+npm test                              # SHOAL_REQUIRE_REEF=1 makes a missing Reef a failure, see below
 npm run eval                          # writes eval/RESULTS.md
 npm run e2e                           # browser checks, SHOAL_URL sets the address
 ```
 
 `npm run index` continues where it stopped, and also picks up messages that were posted while Reef was not running.
+
+Some tests start a Reef of their own (`testing/real-reef.ts`), with the Python in `REEF_PYTHON` or in Reef's own `.venv`. Without one they are
+skipped, so that `npm test` works with nothing but Node. In continuous integration set `SHOAL_REQUIRE_REEF=1`: the run then fails instead, because a
+skipped permission test looks like a passed one.

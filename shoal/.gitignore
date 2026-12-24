@@ -13,3 +13,5 @@ session-secret*
 *.webm
 # Whole responses of failed steps, with private texts of the generated company
 **/results/raw/
+# Wording of a held-out scenario set. Only its SHA-256 is stored
+eval/hard*-private/

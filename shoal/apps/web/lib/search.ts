@@ -3,18 +3,18 @@ import { APIError } from "@turbopuffer/turbopuffer";
 import type { Filter } from "@turbopuffer/turbopuffer/resources/custom";
 import type { DatabaseSync } from "node:sqlite";
 import type { Degraded, Facet, Fit, MemoryRecord, ReefCall, SearchHit, SearchRequest, SearchResponse, SearchScope, Why } from "./contract";
-import { explainPoints, isBoosted, matchScores, rankExpression } from "./boosts";
+import { explainPoints, isBoosted, matchScores, orderExpression, rankExpression } from "./boosts";
 import { cursorFor, type Position, readCursor } from "./cursor";
 import { memoryKinds } from "./extract";
 import { closestWords, queryWords, type Range, searchWords, stem, stemsIn, termsOf, wordShare } from "./highlight";
 import { appMarker, type Marker, reefMarker } from "./marks";
 import { embeddingModel, localEmbeddingModel, messageNamespace, singleNamespace, textAttribute, timeAttribute } from "./namespaces";
-import { matchOnOneScale, readsTwoParts } from "./common-scale";
+import { matchByWords, plainWords, readsTwoParts, type WordMatches } from "./common-scale";
 import { conditionFilters, exclusionFilters, hasConditions, isAnchored, leavesOut, rankedText, requiresText, type TextConditions } from "./query-syntax";
 import { fuse, interleave, mergeByScore, type Ranked, secondPlace } from "./rank";
 import { meets } from "./app-query";
 import { evidenceFor, type Rarity, sumOf, weakNotice, weightOf } from "./closeness";
-import { idsAtOnce, isWaiting, type Match, matchesOf, mostRows, type Query, readableNow, scopedFusion, scopedQuery, scopedRerank, scopedTextQuery, type Viewer, within, type WordMatches } from "./scoped";
+import { idsAtOnce, isWaiting, type Match, matchesOf, mostRows, type Query, readableNow, scopedFusion, scopedQuery, scopedRerank, type Viewer, within } from "./scoped";
 import { readingWithVectors } from "./providers";
 import { dayAfter, understand, withoutGuesses } from "./search-box";
 import * as store from "./store";
@@ -84,12 +84,12 @@ function filtersFor(scope: SearchScope, namespace: string, { authorIds, from, to
 
 const allOf = (filters: Filter[]): Filter | undefined => filters.length > 1 ? ["And", filters] : filters[0];
 
-/** Messages are split by year, so a date range can skip whole namespaces. The index has none for a year without a message that search may find. */
-function namespacesFor(db: DatabaseSync, scope: SearchScope, { from, to }: SearchFilters): string[] {
+/** Messages are split by year, so a date range can skip whole namespaces. Years without a message that this person may find are not asked. */
+function namespacesFor({ db, channelIds }: Viewer, scope: SearchScope, { from, to }: SearchFilters): string[] {
   if (scope !== "messages") return [singleNamespace[scope]];
   const first = from ? new Date(from).getUTCFullYear() : 0;
   const last = to ? new Date(Date.parse(dayAfter(to)) - 1).getUTCFullYear() : Infinity;
-  return store.pages.years(db).filter(year => Number(year) >= first && Number(year) <= last).map(messageNamespace);
+  return store.yearsIn(db, channelIds).filter(year => Number(year) >= first && Number(year) <= last).map(messageNamespace);
 }
 
 /** Namespaces that one search asks at the same time. SHOAL_FAN_OUT changes it. */
@@ -138,19 +138,15 @@ function reasonOf(error: unknown): Degraded | null {
   return error.status === 429 ? { reason: /model provider/i.test(error.message) ? "embedding_busy" : "index_busy" } : null;
 }
 
-const wordsQuery = (scope: SearchScope, words: string[], text: string, limit: number, filters: Filter[]): Query =>
-  ({ rank_by: [textAttribute[scope], "BM25", words.join(" ") || text], limit, filters: allOf(filters), include_attributes: false });
-
-const onlyKept = async (found: Promise<WordMatches>, keep: (row: Match["row"]) => boolean): Promise<WordMatches> => { const { matches, frequencies } = await found; return { matches: matches.filter(({ row }) => keep(row)), frequencies }; };
+const wordsQuery = (scope: SearchScope, words: string[]): Query => ({ rank_by: [textAttribute[scope], "BM25", words.join(" ")], limit: textMatches, include_attributes: false });
 
 /** The matches by words, best first. With conditions such as a phrase only the texts that meet them, and the words decide the order. */
-async function matchWords(calls: ReefCall[], viewer: Viewer, scope: SearchScope, namespace: string, request: FilteredRequest, text: string, divided: boolean): Promise<WordMatches> {
+async function matchWords(calls: ReefCall[], viewer: Viewer, scope: SearchScope, namespace: string, request: FilteredRequest, text: string): Promise<WordMatches> {
   const filters = filtersFor(scope, namespace, request);
   // Question words match thousands of messages. They blur the ranking and make Reef read the whole namespace.
   const words = searchWords(text);
   const keep = (row: Match["row"]) => filters.every(filter => meets(row, filter));
-  const { matches, frequencies } = !text ? { matches: [], frequencies: new Map<string, number>() } : divided && words.length ? await onlyKept(matchOnOneScale(calls, viewer, scope, namespace, words, word => wordsQuery(scope, [word], word, textMatches, [])), keep)
-    : await scopedTextQuery(calls, viewer, namespace, words.length ? words : [text], asked => wordsQuery(scope, asked, text, textMatches, filters), keep);
+  const { matches, frequencies } = await matchByWords(calls, viewer, scope, namespace, words.length || !text ? words : plainWords(text), asked => wordsQuery(scope, asked), keep);
   const { conditions } = request;
   if (!hasConditions(conditions)) return { matches, frequencies };
   const checks = conditionFilters(textAttribute[scope], conditions);
@@ -198,7 +194,8 @@ async function rankNamespace(calls: ReefCall[], viewer: Viewer, scope: SearchSco
     toFuse = idsAtOnce(viewer, namespace, toFuse);
     const first = matches.slice(0, toFuse);
     const candidates = onlyIds(first.map(({ id }) => id));
-    const again = wordsQuery(scope, searchWords(text), text, toFuse, [candidates]);
+    // BM25 in Reef would count the texts of channels that this person cannot read, so the order by words is sent along as it is.
+    const again: Query = { rank_by: orderExpression(first.map(({ id }) => id)), limit: toFuse, filters: candidates, include_attributes: false };
     const fused = await scopedFusion(calls, viewer, namespace, [again, ann(toFuse, [candidates])], { weights: [1, localNeighbourWeight], limit: toFuse, onePer: sameThing(scope, request) });
     return { BM25, ANN: [], fused: withWaiting(fused, matches, first.filter(({ id }) => isWaiting(viewer, namespace, id))) };
   }
@@ -262,7 +259,7 @@ async function findMatches(calls: ReefCall[], db: DatabaseSync, viewer: Viewer, 
   const provider: { degraded: Degraded | null } = { degraded: null };
   const divided = namespaces.some(namespace => readsTwoParts(viewer, namespace));
   const needsWords = request.mode !== "semantic" || !text || ranksOnlyMatches(request);
-  const words = onOneScale(viewer, scope, namespaces, await fanOut(namespaces, async (namespace): Promise<WordMatches> => needsWords ? matchWords(calls, viewer, scope, namespace, request, text, divided) : { matches: [], frequencies: new Map() }));
+  const words = onOneScale(viewer, scope, namespaces, await fanOut(namespaces, async (namespace): Promise<WordMatches> => needsWords ? matchWords(calls, viewer, scope, namespace, request, text) : { matches: [], frequencies: new Map() }));
   const best = words.flatMap(({ matches }, index) => matches.slice(0, fusedTogether).map(({ score }) => ({ index, score }))).sort((a, b) => b.score - a.score).slice(0, fusedTogether);
   const rankings = await fanOut(namespaces, (namespace, index) => rankNamespace(calls, viewer, scope, namespace, request, text, provider, divided, words[index]!, best.filter(one => one.index === index).length));
   if (provider.degraded && request.mode === "semantic" && request.wordsInstead) {
@@ -706,7 +703,7 @@ async function searchNow(db: DatabaseSync, viewer: Viewer, original: FilteredReq
   let request: FilteredRequest = { ...original, query: original.query.trim(), offset, limit, wordsInstead };
   const { scope } = request;
   const reader = within(viewer, request.channelIds);
-  const namespaces = reader.channelIds.length ? namespacesFor(db, scope, request) : [];
+  const namespaces = reader.channelIds.length ? namespacesFor(viewer, scope, request) : [];
   const conditional = hasConditions(request.conditions);
   let text = textOf(request);
   let matches = text || conditional ? await findMatches(calls, db, reader, scope, namespaces, request, text) : null;
@@ -800,7 +797,7 @@ export type CountGroup = "channel" | "author" | "month" | "year" | "kind";
 export async function countMessages(db: DatabaseSync, viewer: Viewer, groupBy: CountGroup, filters: SearchFilters, query?: string): Promise<{ counts: { value: string; count: number }[]; reef: ReefCall[] }> {
   const calls: ReefCall[] = [];
   const reader = within(viewer, filters.channelIds);
-  const namespaces = reader.channelIds.length ? namespacesFor(db, "messages", filters) : [];
+  const namespaces = reader.channelIds.length ? namespacesFor(viewer, "messages", filters) : [];
   const request: FilteredRequest = { ...filters, query: query?.trim() ?? "", scope: "messages", mode: "text", sort: "newest" };
   const text = textOf(request);
   const matches = text || hasConditions(filters.conditions) ? await findMatches(calls, db, reader, "messages", namespaces, request, text) : null;

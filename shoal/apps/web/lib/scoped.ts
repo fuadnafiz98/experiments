@@ -12,8 +12,8 @@ import { scopeOf } from "./namespaces";
 import { completed } from "./app-query";
 import { waitingIn, waits } from "./outdated";
 import { measured, queryBackoff, withBackoff } from "./reef";
-import { type Range, stem, stemsIn } from "./highlight";
-import { mergeByScore, type Ranked } from "./rank";
+import type { Range } from "./highlight";
+import type { Ranked } from "./rank";
 import { indexedFacts, indexedTexts, isAdministrator, searchedChannelIds, textStatistics } from "./store";
 
 /** Who asks, the channels they may read and search, and a signal that ends when they stop waiting. Archived channels are not among them. */
@@ -200,55 +200,34 @@ const alwaysListed = 100;
 export const idsAtOnce = (viewer: Viewer, namespace: string, wanted: number): number =>
   Math.min(wanted, Math.max(alwaysListed, Math.floor(textStatistics(viewer.db, scopeOf(namespace), namespace, viewer.channelIds).rows * readsAllAbove)));
 
-/** Rows by words, and in how many texts that this person can read each word is, by its stem. */
-export interface WordMatches { matches: Match[]; frequencies: Map<string, number> }
-
 /**
  * The rows that contain each word, one list per word. Reef answers one word from its index alone, whatever the channels, and all
  * words in one request. Several words in one query or any further condition make it read the whole namespace.
+ *
+ * Which rows are in a list is all that Shoal takes from it. Reef's scores say how rare a word is among all rows, also those that this
+ * person cannot read, so common-scale.ts computes its own.
  */
-export async function scopedWordQueries(calls: ReefCall[], viewer: Viewer, namespace: string, words: string[], queryFor: (word: string) => Query): Promise<{ word: string; found: Match[] }[]> {
-  const different = [...new Map(words.map(word => [stem(word.toLowerCase()), word])).values()];
+export async function scopedWordQueries(calls: ReefCall[], viewer: Viewer, namespace: string, words: string[], queryFor: (words: string[]) => Query): Promise<{ word: string; found: Match[] }[]> {
   const lists: { word: string; found: Match[] }[] = [];
-  for (let i = 0; i < different.length; i += queriesPerRequest) {
-    const group = different.slice(i, i + queriesPerRequest);
-    const results = await scopedQuery(calls, viewer, namespace, group.map(word => ({ ...queryFor(word), filters: undefined })));
+  for (let i = 0; i < words.length; i += queriesPerRequest) {
+    const group = words.slice(i, i + queriesPerRequest);
+    const results = await scopedQuery(calls, viewer, namespace, group.map(word => ({ ...queryFor([word]), filters: undefined })));
     group.forEach((word, index) => lists.push({ word, found: matchesOf([results[index]!]) }));
   }
   return lists;
 }
 
-export const frequenciesOf = (lists: { word: string; found: Match[] }[]): Map<string, number> => new Map(lists.map(({ word, found }) => [stem(word.toLowerCase()), found.length]));
-
 /**
- * The rows with any of the words, best first. BM25 adds up what each word is worth, so the sum over one list per word is the score
- * that Reef gives for all words together. `keep` applies the other conditions to the rows.
- *
- * A list ends at 10,000 rows. In a namespace with more readable rows than that, the words are asked together and once per channel,
- * where the conditions of Reef hold and a list is less likely to be cut. So are documents: a passage is long, so a plain word is in a
- * third of them, which makes Reef read them all (`readsAllAbove`). With one channel in the condition it never does.
+ * The rows with any of the words, asked once per channel. A list ends at 10,000 rows, and one channel seldom has as many. With one
+ * channel in the condition Reef also never reads everything (`readsAllAbove`).
  */
-export async function scopedTextQuery(calls: ReefCall[], viewer: Viewer, namespace: string, words: string[], queryFor: (words: string[]) => Query, keep: (row: Match["row"]) => boolean): Promise<WordMatches> {
-  const areLong = scopeOf(namespace) === "documents";
-  if (!areLong && textStatistics(viewer.db, scopeOf(namespace), namespace, viewer.channelIds).rows <= mostRows) {
-    const lists = await scopedWordQueries(calls, viewer, namespace, words, word => queryFor([word]));
-    const sums = new Map<Id, Match>();
-    for (const { found } of lists) for (const match of found) sums.set(match.id, { ...match, score: match.score + (sums.get(match.id)?.score ?? 0) });
-    return { matches: mergeByScore([[...sums.values()].filter(({ row }) => keep(row))], "highest"), frequencies: frequenciesOf(lists) };
-  }
-  const query = queryFor(words);
-  if (words.length < 2 && !areLong) {
-    const matches = matchesOf(await scopedQuery(calls, viewer, namespace, [query]));
-    return { matches, frequencies: new Map(words.map(word => [stem(word.toLowerCase()), matches.length])) };
-  }
+export async function scopedChannelQueries(calls: ReefCall[], viewer: Viewer, namespace: string, query: Query): Promise<Match[]> {
   const found: Match[] = [];
   for (let i = 0; i < viewer.channelIds.length; i += channelsPerRequest) {
     const channels = viewer.channelIds.slice(i, i + channelsPerRequest);
     found.push(...matchesOf(await scopedQuery(calls, viewer, namespace, channels.map(() => ({ ...query, filters: undefined })), channels)));
   }
-  const matches = mergeByScore([found.filter(({ row }) => keep(row))], "highest").slice(0, mostRows);
-  const texts = [...indexedTexts(viewer.db, scopeOf(namespace), matches.map(({ id }) => id)).values()].map(stemsIn);
-  return { matches, frequencies: new Map(words.map(word => stem(word.toLowerCase())).map(word => [word, texts.filter(stems => stems.has(word)).length])) };
+  return found;
 }
 
 function withViewer(channelIds: Id[], filter: Filter | undefined): Filter {
@@ -260,7 +239,8 @@ function describeQuery(query: Query): string {
   if (query.group_by) return `count by ${[query.group_by].flat().join(", ")}`;
   if (query.aggregate_by) return "count";
   const [first] = query.rank_by as unknown[];
-  if (first === "Sum") return "order by match and boosts";
+  // Without boosts it is the order that Shoal found by words, sent along for the fusion.
+  if (first === "Sum") return JSON.stringify(query.rank_by).includes("Decay") ? "order by match and boosts" : "the order by words";
   if (Array.isArray(first)) return `order by ${(query.rank_by as [string, string][]).map(([field, direction]) => `${field} ${direction}`).join(", ")}`;
   const [field, method] = query.rank_by as [string, string];
   return method === "ANN" || method === "BM25" ? `${method}(${field})` : `order by ${field} ${method}`;

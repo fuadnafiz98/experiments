@@ -49,6 +49,16 @@ export function rankExpression(scope: SearchScope, sort: BoostedSort | "relevanc
   return ["Sum", parts] as unknown as Query["rank_by"];
 }
 
+/**
+ * A rank expression that puts rows into a given order. Each row gets a number that falls with its place, written as a sum of powers of
+ * two, so that nine parts are enough for 400 rows.
+ */
+export function orderExpression(ids: string[]): Query["rank_by"] {
+  const parts: unknown[] = [];
+  for (let power = 1; power <= ids.length; power *= 2) parts.push(["Product", power, ["id", "In", ids.filter((_, index) => Math.floor((ids.length - index) / power) % 2 === 1)]]);
+  return ["Sum", parts] as unknown as Query["rank_by"];
+}
+
 /** The same sum in words. `match` is null when no text was searched. */
 export function explainPoints(scope: SearchScope, sort: BoostedSort, row: Match["row"], match: number | null, ownChannelIds: string[]): Why["points"] {
   const points = pointsFor[sort];

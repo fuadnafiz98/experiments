@@ -11,12 +11,12 @@ import { parseArgs } from "node:util";
 import type { AgentAnswer, IndexStatus, SearchResponse, Session } from "../apps/web/lib/contract";
 import { Corpus, sha256 } from "./hard2-corpus";
 import { agentProblems, type Answer, asksForCounts, bodyOf, cannotBeTyped, listedIn, lookProblems, readCsv, rowsRead, stepProblems, takenFrom, typedText } from "./hard2-judge";
-import { PrivateText } from "./hard2-private";
+import { PrivateText, statedBy } from "./hard2-private";
 import { type Exchange, RawFile, type RawResponse } from "./hard2-raw";
 import { headline, report } from "./hard2-report";
 import { folder, folderOf, nextRun, readSet, remember, standingOf } from "./hard2-set";
 import { searching } from "./hard2-steps";
-import { type Action, type ActionScenario, type FindScenario, kinds, type Race, type Request, type Scenario, type Step } from "./hard2-types";
+import { type Action, type ActionScenario, type FindScenario, kinds, type Race, type Request, type Scenario, type Stated, type Step } from "./hard2-types";
 import { signIn } from "./sign-in.mjs";
 
 const { values: options } = parseArgs({ options: {
@@ -118,9 +118,9 @@ class Play {
   private note(step: string, texts: string[], more: Partial<Problem> = {}) { this.problems.push(...texts.map(text => ({ step, text, ...more }))); }
 
   /** Every response of every scenario is looked through for what the person may not know. */
-  private inspect(name: string, as: Step["as"], request: Request, { body }: Answer, expected?: number) {
+  private inspect(name: string, as: Step["as"], request: Request, { body }: Answer, stated: Stated = {}) {
     const person = as === "forged" ? null : as;
-    this.note(name, privateText.leaks(body, person, [JSON.stringify(request), ...this.posted].join("\n"), expected), { leak: true });
+    this.note(name, privateText.leaks(body, person, [JSON.stringify(request), ...this.posted].join("\n"), stated), { leak: true });
     if (!administrators.has(person ?? "")) this.note(name, rowsRead(body), { leak: true });
   }
 
@@ -151,7 +151,7 @@ class Play {
     const seen = new Set<string>();
     for (let page = 1; ; page++) {
       this.requests.push({ ...timed, ...(step.budgetMs ? { budgetMs: step.budgetMs } : {}) });
-      this.inspect(step.name, step.as, request, answer, step.expect.tally?.total ?? step.expect.total);
+      this.inspect(step.name, step.as, request, answer, statedBy(step.expect));
       if (step.budgetMs && timed.ms > step.budgetMs) this.note(step.name, [`${Math.round(timed.ms)} ms instead of at most ${step.budgetMs}`], { late: true });
       const cursor = (answer.body as Partial<SearchResponse> | null)?.nextCursor;
       if (!step.pages || !cursor || page >= step.pages || seen.has(cursor)) break;
@@ -231,7 +231,7 @@ class Play {
     try {
       const { answer, timed } = await this.send(this.exchange("agent", asker.id, request));
       this.requests.push(timed);
-      this.inspect("agent", asker.id, request, answer);
+      this.inspect("agent", asker.id, request, answer, { dates: JSON.stringify(wanted) });
       const problems = agentProblems(answer, wanted, question);
       const { answer: said = "", citations = [] } = answer.body as Partial<AgentAnswer>;
       return { pass: !problems.length, problems, answer: said, cited: citations.map(({ id }) => id) };

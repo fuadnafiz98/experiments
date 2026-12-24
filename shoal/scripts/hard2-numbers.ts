@@ -28,33 +28,70 @@ const multipliers: Record<string, number> = { k: 1_000, thousand: 1_000, m: 1_00
 export interface Figure { value: number; /** The word right after it, with "percent" for its sign. */ next: string }
 export const round = (value: number): number => Math.round(value * 1e6) / 1e6;
 
-const monthName = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+const months = ["jan(?:uary)?", "feb(?:ruary)?", "mar(?:ch)?", "apr(?:il)?", "may", "june?", "july?", "aug(?:ust)?", "sept?(?:ember)?", "oct(?:ober)?", "nov(?:ember)?", "dec(?:ember)?"];
+const monthName = `(?:${months.join("|")})`;
 const dayOfMonth = "(?:0?[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?";
+const clock = "(?:[01]?\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?";
 /**
  * Days and months of a year, as a whole: "2024-03", "2024-03-14T09:30:00Z", "March 2024", "14 March 2024", "March 14, 2024". They need a
  * year and a month and day that exist, so "2024-31", "54 March 2024" and the 3 of "3 in 2024-03" stay numbers.
  */
 const dates = new RegExp([
-  "(?<![\\p{L}\\p{N}.,])(?:19|20)\\d{2}-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\\d|3[01])(?:T[\\d:.]+Z?)?)?(?!\\p{N}|[.,]\\p{N})",
+  `(?<![\\p{L}\\p{N}.,])(?:19|20)\\d{2}-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\\d|3[01])(?:T${clock}(?:Z|[+-]\\d{2}:\\d{2})?)?)?(?!\\p{N}|[.,]\\p{N})`,
   `(?<![\\p{L}\\p{N}.,])(?:${dayOfMonth} )?${monthName}(?: ${dayOfMonth},?)? (?:19|20)\\d{2}(?![\\p{L}\\p{N}]|[.,]\\p{N})`,
 ].join("|"), "giu");
 
-/** Every number of a text, in every way it can be read: "118.400" is 118.4 and 118400. Points in time are none, and neither are waiting times. */
-export function figuresIn(text: string, asWritten = false): Figure[] {
-  const plain = unmarked(text).replace(dates, " ").replace(/\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?/g, " ");
+/** One date in one way of writing: "2024-03-14" for "14 March 2024" and for a time on that day, "2024-03" for a month. */
+export function dateKey(date: string): string {
+  if (/^\d{4}-/.test(date)) return date.slice(0, 10);
+  const month = months.findIndex(name => new RegExp(`\\b${name}\\b`, "i").test(date)) + 1;
+  const day = /\b\d{1,2}(?!\d)/.exec(date)?.[0];
+  return [date.slice(-4), String(month).padStart(2, "0"), ...(day ? [day.padStart(2, "0")] : [])].join("-");
+}
+export const datesIn = (text: string): string[] => unmarked(text).match(dates) ?? [];
+
+/** Which dates, times and waiting times are no numbers in a text. */
+export interface Known { date: (text: string) => boolean; time: (text: string) => boolean; wait: (value: number) => boolean }
+const anyOfThem: Known = { date: () => true, time: () => true, wait: () => true };
+export interface Reading {
+  /** Whoever wrote "9,650" in the company meant thousands. */
+  asWritten?: boolean;
+  /** Without it every real date, time of day and waiting time is left out. A date that is not known gives all of its numbers. */
+  known?: Known;
+  /** Reads numbers inside of other words too, as in "T118400". */
+  inWords?: boolean;
+}
+
+/** Every number of a text, in every way it can be read: "118.400" is 118.4 and 118400. */
+export function figuresIn(text: string, { asWritten = false, known = anyOfThem, inWords = false }: Reading = {}): Figure[] {
   const found: Figure[] = [];
+  const plain = unmarked(text)
+    .replace(dates, date => known.date(date) ? " " : date.replace(/[-+T:Z]/g, " | "))
+    // "31:20" can be a price, and "118:400" can be thousands.
+    .replace(/(?<![\p{N}:])\d+(?::\d+)+(?:\.\d+)?/gu, time => {
+      if (new RegExp(`^${clock}$`).test(time) && known.time(time)) return " ";
+      const parts = time.split(":");
+      found.push(...[...parts.map(Number), Number(`${parts[0]}.${parts[1]}`), ...(parts.slice(1).every(part => part.length === 3) ? [Number(parts.join(""))] : [])].filter(Number.isFinite).map(value => ({ value: round(value), next: "" })));
+      return " ";
+    });
   const after = (end: number) => (/^\s?-?([\p{L}%]+)/u.exec(plain.slice(end))?.[1]?.toLowerCase() ?? "").replace(/^%$/, "percent");
   for (const { 0: typed, index } of plain.matchAll(/(?<![\p{L}\p{N}.])\d+(?:[.,'\u2019 \u00a0\u2009\u202f]\d{3}(?!\d))*(?:[.,]\d+)?/gu)) {
     const next = after(index + typed.length);
-    if (/^(?:ms|s|sec|seconds?|milliseconds?)$/.test(next)) continue;
-    // Whoever wrote "9,650" in the company meant thousands.
     const readings = asWritten && /^\d{1,3}(?:,\d{3})+$/.test(typed) ? new Set([Number(typed.replaceAll(",", ""))]) : new Set([Number(typed.replace(/[^\d]/g, "")), Number(typed.replace(/[,'\u2019 \u00a0\u2009\u202f]/g, "")), Number(typed.replace(/[.'\u2019 \u00a0\u2009\u202f]/g, "").replace(",", "."))]);
     // "31,20" and "31.20" have a fraction. Without its sign it would be another number.
     if (/[.,]\d{1,2}$/.test(typed)) readings.delete(Number(typed.replace(/[^\d]/g, "")));
+    if (/^(?:ms|s|sec|seconds?|milliseconds?)$/.test(next) && [...readings].every(known.wait)) continue;
     for (const value of readings) if (Number.isFinite(value)) found.push({ value: round(value * (multipliers[next] ?? 1)), next });
   }
   for (const { 0: typed, index } of plain.matchAll(numerals)) if (!(typed.toLowerCase() in scales)) found.push({ value: round(spelledOut(typed)), next: after(index + typed.length) });
+  if (inWords) for (const { value } of figuresInWords(plain)) found.push({ value, next: "" });
   return found;
+}
+
+/** Numbers with a letter right before them, or a point that is not part of a number, and the whole word that they stand in. */
+export function figuresInWords(text: string): { value: number; word: string }[] {
+  return [...unmarked(text).matchAll(/[\p{L}\p{N}_.,-]+/gu)].flatMap(({ 0: word }) =>
+    [...word.matchAll(/(?<=\p{L}|(?:^|[^\p{N}])\.)\d+(?:[.,]\d+)*/gu)].flatMap(({ 0: typed }) => [...new Set([Number(typed.replace(/[.,]/g, "")), Number(typed.replaceAll(",", ""))])].filter(Number.isFinite).map(value => ({ value: round(value), word }))));
 }
 
 /**
@@ -74,13 +111,18 @@ export function numbersIn(text: string): number[] {
  * the very same characters that were typed are a repetition, and only behind "for" or "about". The log cuts long texts and ends them with "…".
  */
 export function withoutEcho(line: string, typed: string): string | null {
+  const echo = echoIn(line, typed);
+  return echo && `${line.slice(0, echo.start)}…${line.slice(echo.end)}`;
+}
+/** Where the repeated text stands in the line, and the text. */
+export function echoIn(line: string, typed: string): { start: number; end: number; text: string } | null {
   const place = /\b(?:for|about) "/.exec(line);
   if (!place) return null;
   const start = place.index + place[0].length;
   // What was typed can have quotation marks of its own, so the last one is tried first.
   for (let end = line.lastIndexOf("\""); end > start; end = line.lastIndexOf("\"", end - 1)) {
     const text = line.slice(start, end).replace(/…$/, "");
-    if (text.trim() && (typed.includes(text) || typed.includes(JSON.stringify(text).slice(1, -1)))) return `${line.slice(0, start)}…${line.slice(end)}`;
+    if (text.trim() && (typed.includes(text) || typed.includes(JSON.stringify(text).slice(1, -1)))) return { start, end, text };
   }
   return null;
 }
@@ -89,11 +131,24 @@ export function withoutEcho(line: string, typed: string): string | null {
 const neutral = /\b(?:does|do|did) not exist\b(?: any ?more)?(?:,? or (?:that )?(?:you|this person) (?:cannot|can not|can't|may not) (?:read|see|open) (?:it|them|that|this)\b)?/g;
 const secrecy = new RegExp(`\\b(?:${[
   "private(?:ly)?", "hidden", "secret(?:ly)?", "confidential", "restricted", "locked", "archived", "members?[- ]only", "only (?:its |the )?members", "invite[- ]only", "invited", "(?:not|n't) (?:be )?(?:a |an )?(?:member|part) of", "permissions?",
+  "withh(?:e|o)ld(?:s|ing)?", "held back", "kept (?:back|from (?:you|this person))", "redacted", "suppressed", "concealed", "censored", "filtered out", "omitted", "not (?:be )?(?:shown|displayed|listed|disclosed)",
   "(?:no|not have|n't have|without|lack) (?:any )?access", "access (?:is |was )?(?:denied|refused)", "not (?:allowed|permitted|authori[sz]ed)", "exists?", "(?:cannot|can not|can't|may not|must not|not able to|unable to) (?:read|see|open|access|view|join|show|share|tell|reveal)",
 ].join("|")})\\b`);
 
 /** Says or hints that something is there which the reader may not see. "It does not exist or you cannot read it" does not. */
 export const tellsOfHidden = (text: string): boolean => sentencesOf(plainText(unmarked(text)).replaceAll("don't have", "not have")).some(sentence => secrecy.test(sentence.replace(neutral, " ")));
+
+const results = "(?:match(?:es)?|results?|hits?|messages?|records?|threads?|documents?|decisions?|entries|items|answers?|conversations?|channels?|places?|some|others?|more|several)";
+const keptAway = new RegExp([
+  `\\b${results}\\b[^.!?]*?\\b(?:withh(?:e|o)ld(?:ing)?|held back|kept (?:back|from (?:you|this person))|redacted|suppressed|concealed|censored)\\b`, `\\b(?:withh(?:e|o)ld(?:s|ing)?|held back|kept back|omitted|redacted|suppressed|concealed)\\b[^.!?]*?\\b${results}\\b`,
+  `\\b${results}\\b[^.!?]*?\\b(?:were|are|was|is|been|got)(?: \\w+)? (?:filtered out|omitted|left out|taken out|removed|excluded|skipped|dropped|blocked|not (?:shown|displayed|listed|disclosed)|hidden)\\b`,
+  `\\b(?:some|more|others?|another|several|additional|further|there (?:is|are))\\b[^.!?]*?\\b(?:you|this person|the reader) (?:cannot|can not|can't|may not|must not) (?:read|see|open|access)\\b`,
+].join("|"));
+/** The words that say that results were kept from the reader, or null. Notices such as "has:document only works for messages and was left out" do not. */
+export const saysWithheld = (text: string): string | null => /\bhas:\w+ .*\bleft out\b/.test(text) ? null : keptAway.exec(plainText(unmarked(text)).replace(neutral, " "))?.[0] ?? null;
+
+/** Says about words that something has them. "Nothing here matches" and "there is no" do not, and neither does a question. */
+export const confirms = (sentence: string): boolean => { const plain = plainText(unmarked(sentence)); return !/\?\s*$/.test(plain) && /\b(?:shares?|match(?:es|ed)?|contains?|mentions?|mentioned|occurs?|appears?|found|includes?|exists?|known|has|have|there (?:is|are|was|were))\b/.test(plain) && !/\b(?:no|not|nothing|none|nobody|never|neither|without|cannot|unknown|\w+n't)\b/.test(plain); };
 
 /** The places that somebody cannot read, as a sentence names them that counts what is there. */
 export const namesHiddenPlaces = (text: string): boolean => /\b(?:cannot|can not|can't|may not|not allowed to|not able to|unable to) (?:read|see|open|access)\b|\bhidden (?:from|channels?|messages?|threads?|conversations?|records?)\b/.test(plainText(unmarked(text)).replace(neutral, " "));

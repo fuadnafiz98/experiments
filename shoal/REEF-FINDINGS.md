@@ -6,7 +6,7 @@ What Shoal needs from Reef and does not get, ordered by how much it matters to t
 
 **How to repeat it.** `npm run findings` for 1 to 4, 6, 8 to 10, 12 and 14. `node --import tsx scripts/<file>` for the rest: `reef-probes.ts` (90 reading requests), `reef-probes-load.ts` (people searching together), `reef-probes-writes.ts` (works on a copy of a namespace), `reef-probes-errors.ts` and `reef-probes-correctness.ts`. Every finding is measured unless it says *read in code*. Two parts of Shoal were built meanwhile, the agent and the scenario suite, and both sets of findings are merged here. Where Shoal now avoids a problem, the finding says how, because the detour costs requests and code that a fix in Reef would remove.
 
-**What is new.** Since Shoal got neural vectors and help for unsure searches, findings 27 and 29 were added, and 1, 2, 6, 8, 22 and 25 have measurements marked *new*. Findings 44 to 46 came with exclusion in the search box and a closer look at encrypted channels. Findings 30 to 43 came with the round that uses the write, schema and maintenance requests and more of the search. Playing 54 journeys with a paid chat model added the parts marked *new, with a chat model* in 8, 12, 19 and 29. Findings 47 to 50 came from a set of 163 scenarios with eight people at once and the work after it. The numbers are names, not ranks: 27 and 29 to 50 stand where they belong by impact.
+**What is new.** Since Shoal got neural vectors and help for unsure searches, findings 27 and 29 were added, and 1, 2, 6, 8, 22 and 25 have measurements marked *new*. Findings 44 to 46 came with exclusion in the search box and a closer look at encrypted channels. Findings 30 to 43 came with the round that uses the write, schema and maintenance requests and more of the search. Playing 54 journeys with a paid chat model added the parts marked *new, with a chat model* in 8, 12, 19 and 29. Findings 47 to 50 came from a set of 163 scenarios with eight people at once and the work after it, and 51 from a review of what somebody outside a private channel can notice. The numbers are names, not ranks: 27 and 29 to 51 stand where they belong by impact.
 
 **What is right.** Results were correct wherever they could be checked. 223 comparisons found no difference: counts, monthly groups, newest 50 and BM25 match sets against SQL over the app database, and BM25, offset, `limit.per` and vector results against a second Reef with `REEF_INDEX=0`. At full scale, 108 comparisons against SQL found none either. A written message is found by the next search (write 14 to 17 ms, search 7 to 9 ms). Reef answers 0.5 s after a start with the full database, and the first searches take 0.1 to 0.7 s.
 
@@ -201,6 +201,19 @@ In the first run of the scenario set a write took up to 15 s this way, one was a
 - Expected: a write waits for those before it and no longer, and one that deletes nothing takes no write lock for half a second.
 - Direction: one queue for writes inside the process. Look for the rows before the transaction begins.
 
+### 51. BM25 scores tell about rows that the filter hides (new)
+
+Three rows in a channel `open`, and `{"rank_by": ["text", "BM25", "pump valve"], "filters": ["channel", "In", ["open"]]}`:
+
+| Rows in the channel `hidden` | "The pump is loud today." | "The valve is loud today." | First |
+| --- | --- | --- | --- |
+| None | 0.98 | 0.98 | Equal |
+| 40 times "The pump of the secret site leaks." | 0.07 | 3.80 | The valve |
+
+The rows that come back are right, but the number of texts, their mean length and the rarity of each word are those of the whole namespace. Somebody who cannot read a channel sees from the scores, or from the order alone, which words became common in it. With 20,001 messages, hidden rows with ordinary words changed 7 of 126 searches of an outsider. A filter is the only way to keep people apart inside a namespace, and one namespace per set of readable channels is not possible, because nearly everybody has another set.
+
+Shoal therefore uses neither the scores nor the order of Reef. It takes from it which rows have a word, computes BM25 with the texts of its own database over what this person can read, and sends its own order into the fusion as a `Sum` of `Product(points, id In …)`. That needs Reef's word splitting and stemming a second time in the app. Alone, a hybrid search took 0.56 to 0.62 s (p50) after the change and 0.49 to 0.54 s before, at a somewhat higher load. One gap stays: a list ends at row 10,000 (finding 20), so with more matches in one channel and year, Reef's order decides which are missing. Direction: count over the rows that pass the filter, as an option, or take the counts with the query as finding 44 asks.
+
 ## Slow
 
 ### 8. Prefix and fuzzy search read every row
@@ -392,7 +405,7 @@ Good ones: unknown query options, unknown operators and limits are named exactly
 
 ### 48. A word that is rare in one namespace outweighs a match in another (new)
 
-BM25 counts texts per namespace, and Shoal has one for each year. The first message of a new year, "The pump is back", searched with "pump", scores 0.29 in its namespace of one row. The same text in a year with 6,750 rows scores 9.74. So in January everything new comes last. It is finding 44 without encryption. Shoal multiplies the scores of a small year by the rarity of the words over all years, which it takes from the length of the lists. Direction: as in finding 44.
+BM25 counts texts per namespace, and Shoal has one for each year. The first message of a new year, "The pump is back", searched with "pump", scores 0.29 in its namespace of one row. The same text in a year with 6,750 rows scores 9.74. So in January everything new comes last. It is finding 44 without encryption. Shoal computes the scores again with texts from its own database, see finding 51. Direction: as in finding 44.
 
 ### 49. Vectors for one text cannot be asked for once and used in several namespaces (new)
 
@@ -451,7 +464,7 @@ Every plan says `SQLite snapshot scan (N rows) -> Filter -> Exact ranking -> Pro
 | 2 rows | 0.69 |
 | 1,001 rows | 8.18 |
 
-Rows of private channels need a namespace of their own, because encryption belongs to a namespace (finding 35). Merged by score, they sank below weaker public messages. `rerank_by: ["RRF"]` does not help either: it fuses inside one namespace, so each has a first place (finding 19). Nothing in the answer tells how many rows contain a word or how long the texts are. Shoal asks for each word by itself and computes BM25 again with texts from its own database. The order is then the same as in one namespace. Direction: accept the row count, mean length and document frequencies with a query, or report them, or rank over several namespaces in one request.
+Rows of private channels need a namespace of their own, because encryption belongs to a namespace (finding 35). Merged by score, they sank below weaker public messages. `rerank_by: ["RRF"]` does not help either: it fuses inside one namespace, so each has a first place (finding 19). Nothing in the answer tells how many rows contain a word or how long the texts are. Shoal asks for each word by itself and computes BM25 again with texts from its own database, over what the person can read (finding 51). Direction: accept the row count, mean length and document frequencies with a query, or report them, or rank over several namespaces in one request.
 
 ### 45. Leaving a word out reads every text (new)
 

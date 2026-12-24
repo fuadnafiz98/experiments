@@ -7,13 +7,20 @@ import { documentChunks, type StoredThread } from "./namespaces";
 const all = <T>(db: DatabaseSync, sql: string, ...values: SQLInputValue[]) => db.prepare(sql).all(...values) as T[];
 const one = <T>(db: DatabaseSync, sql: string, ...values: SQLInputValue[]) => db.prepare(sql).get(...values) as T | undefined;
 
+/** Whether a transaction is open, so that what is read now may be taken back. Node.js before 22.16 cannot tell, which counts as yes. */
+const mayRollBack = (db: DatabaseSync): boolean => (db.isTransaction as boolean | undefined) !== false;
+
 const remembered = new WeakMap<DatabaseSync, Map<string, { stamp: string; value: unknown }>>();
 
 /**
  * Remembers what was read until anything in the database changes, by this process or by another. A search asks the same about the
  * permissions and the queue at each of its requests, and gets a new answer as soon as there is one.
+ *
+ * Inside a transaction everything is read again and nothing is remembered. The two counters do not go back on a rollback, so what was
+ * read there, such as a membership that never came to be, would count as current afterwards.
  */
 export function unlessChanged<T>(db: DatabaseSync, key: string, read: () => T): T {
+  if (mayRollBack(db)) return read();
   const known = remembered.get(db) ?? new Map<string, { stamp: string; value: unknown }>();
   remembered.set(db, known);
   const stamp = `${one<{ data_version: number }>(db, "PRAGMA data_version")!.data_version} ${one<{ n: number }>(db, "SELECT total_changes() AS n")!.n}`;
@@ -221,7 +228,11 @@ export function textStatistics(db: DatabaseSync, scope: SearchScope, namespace: 
   const known = statistics.get(db) ?? new Map<string, { until: number; channels: Map<string, { rows: number; length: number }> }>();
   statistics.set(db, known);
   let found = known.get(namespace);
-  if (!found || found.until < Date.now()) known.set(namespace, found = { until: Date.now() + statisticsMs, channels: new Map(textLengths(db, scope, namespace.slice(-4)).map(({ id, ...sums }) => [id, sums])) });
+  if (!found || found.until < Date.now()) {
+    found = { until: Date.now() + statisticsMs, channels: new Map(textLengths(db, scope, namespace.slice(-4)).map(({ id, ...sums }) => [id, sums])) };
+    // What a transaction wrote can still be taken back.
+    if (!mayRollBack(db)) known.set(namespace, found);
+  }
   const sums = channelIds.flatMap(id => found.channels.get(id) ?? []);
   const rows = sums.reduce((sum, item) => sum + item.rows, 0);
   return { rows, meanLength: rows ? sums.reduce((sum, item) => sum + item.length, 0) / rows : 0 };
@@ -243,12 +254,23 @@ function textLengths(db: DatabaseSync, scope: SearchScope, year: string): { id: 
   return all(db, `SELECT channel_id AS id, COUNT(*) AS rows, SUM(LENGTH(${text})) AS length FROM ${scope} WHERE ${condition} GROUP BY channel_id`, ...values);
 }
 
+const inYear = "ts >= CAST(years.year AS TEXT) AND ts < CAST(years.year + 1 AS TEXT)";
+/** Every search asks for the years, so this looks for one message of each and does not read them all. */
+const yearsWith = (one: string): string => `WITH RECURSIVE years (year) AS (
+    SELECT CAST(substr(MIN(ts), 1, 4) AS INTEGER) FROM messages UNION ALL SELECT year + 1 FROM years WHERE year < (SELECT CAST(substr(MAX(ts), 1, 4) AS INTEGER) FROM messages))
+  SELECT CAST(year AS TEXT) AS year FROM years WHERE EXISTS (${one})`;
+
+/**
+ * The years in which these channels have a message that search may find. A search asks no others, because the log of its requests
+ * would tell somebody that a channel they cannot read was in use then.
+ */
+export const yearsIn = (db: DatabaseSync, channelIds: string[]): readonly string[] => unlessChanged(db, `years in ${channelIds.join(" ")}`, () =>
+  all<{ year: string }>(db, yearsWith(`SELECT 1 FROM json_each(?) AS chosen JOIN messages ON messages.channel_id = chosen.value WHERE ${inYear} AND ${searchable.messages}`), JSON.stringify(channelIds)).map(row => row.year));
+
 /** Pages through a table in insertion order for bulk indexing. */
 export const pages = {
-  /** The years that have a namespace. Every search asks for them, so it looks for one message of each year and does not read them all. */
-  years: (db: DatabaseSync) => all<{ year: string }>(db, `WITH RECURSIVE years (year) AS (
-      SELECT CAST(substr(MIN(ts), 1, 4) AS INTEGER) FROM messages UNION ALL SELECT year + 1 FROM years WHERE year < (SELECT CAST(substr(MAX(ts), 1, 4) AS INTEGER) FROM messages))
-    SELECT CAST(year AS TEXT) AS year FROM years WHERE EXISTS (SELECT 1 FROM messages WHERE ts >= CAST(years.year AS TEXT) AND ts < CAST(years.year + 1 AS TEXT) AND ${searchable.messages})`).map(row => row.year),
+  /** The years that have a namespace. */
+  years: (db: DatabaseSync) => all<{ year: string }>(db, yearsWith(`SELECT 1 FROM messages WHERE ${inYear} AND ${searchable.messages}`)).map(row => row.year),
   messages: (db: DatabaseSync, year: string, after: number, limit: number) =>
     all<MessageRecord & { position: number }>(db, `SELECT rowid AS position, ${messageColumns} FROM messages WHERE rowid > ? AND ts >= ? AND ts < ? AND ${searchable.messages} ORDER BY rowid LIMIT ?`, after, year, String(Number(year) + 1), limit)
       .map(({ position, ...row }) => ({ position, item: toMarked(row) })),
