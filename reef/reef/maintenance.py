@@ -1,7 +1,8 @@
 """Background startup work and offline space maintenance.
 
 `Startup` runs pending-operation recovery and index backfill on one daemon thread after the
-server starts listening, and starts the worker that maintains the indexes from then on. The command line reclaims space and prints storage statistics:
+server starts listening, and starts the worker that maintains the indexes from then on. The
+command line reclaims space and prints storage statistics:
 
     python -m reef.maintenance stats [--db PATH]
     python -m reef.maintenance vacuum [--db PATH]
@@ -80,9 +81,11 @@ class Startup:
         return DONE if self._done.is_set() else RUNNING
 
     def start(self):
-        """Start the worker and the background thread (once)."""
+        """Start the worker and the background thread unless they run; again after a stop."""
         self.worker.start()
         if self._thread is None:
+            self._stop.clear()
+            self._done.clear()
             self._thread = threading.Thread(target=self._run, name="reef-startup", daemon=True)
             self._thread.start()
 
@@ -111,6 +114,8 @@ class Startup:
             self._thread.join(timeout)
             if self._thread.is_alive():
                 logger.warning("startup work still running after %.1f s; abandoning it", timeout)
+            else:
+                self._thread = None
         self.worker.stop(max(0.0, deadline - time.monotonic()))
 
     def _maintain(self, name, stop):
@@ -128,6 +133,8 @@ class Startup:
 FIRST_RECLAIM_PAGES = 512
 # The most free pages released per step.
 DEFAULT_RECLAIM_PAGES = 2048
+# The fewest, unless REEF_RECLAIM_PAGES is lower, so that it advances even where commits are slow.
+MIN_RECLAIM_PAGES = 64
 # Pause between reclaim steps so writers waiting for the SQLite lock can take it.
 RECLAIM_PAUSE_SECONDS = 0.01
 # How long one reclaim step waits for the write lock before giving up until the next delete.
@@ -161,8 +168,9 @@ def reclaim_steps(path, pages, turn=nullcontext, stop=None):
                     started = time.monotonic()
                     db.execute(f"PRAGMA incremental_vacuum({size})").fetchall()
                     held = time.monotonic() - started
-                size = next_size(RECLAIM, size, held, most=pages)
-                freed += free - db.execute("PRAGMA freelist_count").fetchone()[0]
+                # Not the change of the free page count: other writers free pages meanwhile.
+                freed += min(size, free)
+                size = next_size(RECLAIM, size, held, least=MIN_RECLAIM_PAGES, most=pages)
                 time.sleep(RECLAIM_PAUSE_SECONDS)
             if freed:
                 # The file itself shrinks when the write-ahead log is copied into it.

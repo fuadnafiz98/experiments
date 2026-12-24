@@ -3,6 +3,7 @@
 import itertools
 import json
 import random
+import re
 
 import pytest
 from conftest import verified, write
@@ -263,6 +264,18 @@ def test_counts_read_no_document(store, driver):
         assert paths(store, body) == (["count-index"], 0), body
 
 
+def test_without_the_paths_a_count_is_answered_as_before(store, monkeypatch):
+    """The empty range settles the count, although the index cannot answer the other condition."""
+    monkeypatch.setattr(attributes, "CANDIDATE_FRACTION", 4)
+    seed(store)
+    names = {"walk-predicate", "walk-two-keys", "count-predicate", "group-predicate"}
+    body = COUNT | {"filters": ["And", [["n", "Gte", 5000], ["cat", "Glob", "a*"]]]}
+    for disabled in (set(), names | {"matching-predicate"}):
+        monkeypatch.setattr(index_settings, "disabled", disabled)
+        compare(store, [body])
+        assert paths(store, body) == (["count-index"], 0)
+
+
 def test_the_deepest_filter_of_a_predicate_fits_into_every_statement(store, driver):
     """Releases of SQLite before 3.46 limit how deep the parentheses of a statement nest."""
     seed(store)
@@ -285,6 +298,94 @@ def test_the_deepest_filter_of_a_predicate_fits_into_every_statement(store, driv
                 store,
                 [part | {"filters": one} | (ranked if "rank_by" in part else {}) for part in parts],
             )
+
+
+@pytest.mark.parametrize("most", [predicate.MAX_NODES, predicate.MAX_NODES + 1])
+def test_the_widest_filter_of_a_predicate_fits_into_every_statement(store, driver, most):
+    """SQLite limits the depth of an expression, to which every condition of an And or Or adds."""
+    seed(store, count=60)
+    parts = [COUNT, COUNT | {"group_by": ["flag", "long", "u"]}, {"rank_by": ["id", "asc"], "limit": 9}]
+    parts += [{"aggregate_by": {"d": ["CountDistinct", "long"], "e": ["CountDistinct", "n"]}}]
+    parts += [
+        {"rank_by": ["n", "asc"], "limit": 9},
+        {"rank_by": [["n", "asc"], ["u", "asc"]], "limit": 9},
+    ]
+    deep = ["cat", "Eq", "a"]
+    for level in range(6):
+        deep = [["Or", "And"][level % 2], [["n", "Eq", -5 + level], ["Not", deep]]]
+    room = most - 30
+    filters = [
+        ["And", [["cat", "NotEq", f"v{i}"] for i in range(most)]],
+        ["Or", [["cat", "Eq", "ab"[i] if i < 2 else f"v{i}"] for i in range(most)]],
+        ["Or", [["n", "Lt", i - 3] for i in range(most)]],
+        ["And", [deep, *(["cat", "NotEq", f"v{i}"] for i in range(room))]],
+        ["Not", ["Or", [deep, *(["cat", "Eq", f"v{i}"] for i in range(room))]]],
+    ]
+    compare(store, [part | {"filters": expr} for expr in filters for part in parts])
+
+
+# An Or, or a comparison that a missing value satisfies, which few documents match.
+FEW = [
+    ["Or", [["n", "Lt", -9], ["u", "Eq", 77]]],
+    ["Or", [["n", "Gt", 1], ["nums", "ContainsAny", [2, 3]]]],
+    ["Or", [["n", "Gt", 1], ["And", [["cat", "Eq", "b"], ["n", "Lt", 1]]]]],
+    ["n", "Lt", 0],
+    ["And", [["n", "Lt", 1], ["cat", "NotEq", "b"]]],
+    ["And", [["u", "Gte", 0], ["Or", [["n", "Eq", 2], ["n", "Eq", -5]]]]],
+    ["And", [["Or", [["n", "Eq", 2], ["n", "Eq", -5]]], ["Or", [["cat", "Eq", "b"], ["n", "Eq", 2]]]]],
+    ["And", [["n", "Lt", 1], ["n", "Lt", 9], ["nums", "NotContains", 1]]],
+]
+
+
+@pytest.mark.parametrize("kind", ["uint", "string"])
+def test_filters_without_a_lookup_start_from_their_keys(store, driver, kind):
+    """Otherwise the first page tests every document of the namespace."""
+    seed(store, kind)
+    parts = [COUNT, COUNT | {"group_by": ["cat"]}, {"aggregate_by": {"d": ["CountDistinct", "u"]}}]
+    parts += [{"rank_by": [field, way]} for field in ("n", "u", "id") for way in ("asc", "desc")]
+    parts += [{"rank_by": [["n", "desc"], ["u", "asc"]]}, {"rank_by": [["u", "asc"], ["n", "desc"]]}]
+    compare(store, [part | {"filters": expr, "limit": 9} for part in parts for expr in FEW])
+    with store.transaction() as db:
+        info = store.info(db, "ns")
+        for expr in FEW:
+            source = IndexedSource(store, db, info)
+            found = source._exact_predicate(expr, info["schema"])
+            assert found.estimate < 200 and "json_each" in found.members()[0], expr
+
+
+def test_keys_that_older_json_functions_cut_are_not_passed_as_json(store):
+    rows = [{"id": f"a\0{i}", "n": i, "m": i % 3} for i in range(40)]
+    write(store, "ns", {"schema": {"id": "string"}, "upsert_rows": rows})
+    few = {"filters": ["Or", [["n", "Lt", 3], ["n", "Gt", 38]]]}
+    compare(store, [{"rank_by": ["m", "asc"], "limit": 9} | few, COUNT | few | {"group_by": ["m"]}])
+
+
+def test_a_filtered_sort_reads_only_the_range_of_its_attribute(store, monkeypatch):
+    """The newest page before some time must not test every later entry."""
+    monkeypatch.setattr(walk, "SELECTIVE", 10**6)
+    rows = [{"id": i, "n": None if i % 50 == 0 else i, "cat": "ab"[i % 2]} for i in range(200)]
+    write(store, "ns", {"upsert_rows": rows})
+    filters = [
+        ["And", [["n", "Lt", 20], ["cat", "NotEq", "b"]]],
+        ["And", [["n", "Gte", 9], ["n", "Lte", 60], ["cat", "NotEq", "b"]]],
+        ["And", [["n", "Gt", 500], ["cat", "NotEq", "b"]]],
+    ]
+    bodies = [
+        {"rank_by": ["n", way], "limit": limit, "filters": expr}
+        for way in ("asc", "desc")
+        for limit in (4, 100)
+        for expr in filters
+    ]
+    compare(store, bodies)
+    with store.transaction() as db:
+        info = store.info(db, "ns")
+        source = IndexedSource(store, db, info)
+        statements = []
+        db.set_trace_callback(statements.append)
+        search(source, bodies[7], info["schema"], info["metric"])
+        db.set_trace_callback(None)
+    [walked] = [sql for sql in statements if "ORDER BY value DESC" in sql]
+    assert re.search(r"AND field='n' AND value[<>]=\d+ AND value[<>]=\d+ AND ", walked)
 
 
 def test_what_postings_cannot_group_is_left_to_the_documents(store):

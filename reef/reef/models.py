@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from dataclasses import dataclass
 from functools import cache
+from typing import NamedTuple
 
 from . import metrics
 from .deadline import query_deadline
@@ -19,7 +20,7 @@ from .provider import CLIENTS, MEMORY, ModelUnavailable, cache_bytes
 from .provider import ModelRateLimited as ModelRateLimited
 from .query import MAX_LIMIT, _attribute_type, _page, _parse_limit, _project_attributes, query
 from .schema import embedding_aliases
-from .source import ListSource
+from .source import ListSource, mentioned
 
 logger = logging.getLogger(__name__)
 
@@ -428,22 +429,51 @@ def _with_vectors(spec, multi, vectors):
     return spec | {"queries": filled} if multi else filled[0]
 
 
-def _embed_requests(requests, stats):
-    """Embed the requested texts with one model call per model, size and precision."""
+def _check_embeddings(requests):
+    """Raise ValueError if a query needs too many texts embedded by an external model."""
     remote = sum(wanted.model != HASH for wanted in requests)
     if remote > MAX_PROVIDER_EMBEDDINGS_PER_QUERY:
         raise ValueError(
             f"A query can embed at most {MAX_PROVIDER_EMBEDDINGS_PER_QUERY} distinct texts "
             "with an external model"
         )
+
+
+def _embed_requests(requests, stats):
+    """Embed the requested texts with one call per model, size and precision, side by side."""
     groups = {}
     for wanted in requests:
         groups.setdefault((wanted.model, wanted.dims, wanted.dtype), []).append(wanted)
-    vectors = {}
-    for (model, dims, dtype), group in groups.items():
-        embedded = embed([wanted.text for wanted in group], model, dims, stats, dtype=dtype)
-        vectors.update(zip(group, embedded, strict=True))
-    return vectors
+
+    def embedded(shape, stats):
+        model, dims, dtype = shape
+        return embed([wanted.text for wanted in groups[shape]], model, dims, stats, dtype=dtype)
+
+    if len(groups) < 2:
+        results = [embedded(shape, stats) for shape in groups]
+    else:
+        started = time.monotonic()
+        parts = [{} for _ in groups]
+        # Each group runs in a copy of this context, which holds the query deadline.
+        contexts = [copy_context() for _ in groups]
+        with ThreadPoolExecutor(max_workers=len(groups)) as pool:
+            results = list(
+                pool.map(
+                    lambda context, shape, part: context.run(embedded, shape, part),
+                    contexts,
+                    groups,
+                    parts,
+                )
+            )
+        tokens = sum(part["embedding_tokens"] for part in parts)
+        stats["embedding_tokens"] = stats.get("embedding_tokens", 0) + tokens
+        spent = round(1000 * (time.monotonic() - started))
+        stats["embedding_ms"] = stats.get("embedding_ms", 0) + spent
+    return {
+        wanted: vector
+        for group, vectors in zip(groups.values(), results, strict=True)
+        for wanted, vector in zip(group, vectors, strict=True)
+    }
 
 
 def _check_rerank_model(model):
@@ -547,18 +577,119 @@ def _rerank_options(rerank, parts, schema):
     return field
 
 
-def search(rows, body, schema, metric):
-    """Run a public query, resolving embeddings and model reranking, under the query deadline."""
+class Resolved:
+    """What a query got from an embedding provider before it took its slot; see `resolve`."""
+
+    def __init__(self):
+        # {EmbedRequest: vector}. A request holds everything that decides its vector, so a vector stays
+        # right for whatever namespace the query finds, also one that was deleted and created again.
+        self.vectors = {}
+        # The embedding fields of the response's `performance`.
+        self.stats = {}
+
+
+class Reranking(NamedTuple):
+    """A query whose rows await the scores of a reranking model. It holds the rows, not their source."""
+
+    model: str
+    query: str
+    # One text, or None, for each of `rows`.
+    passages: list
+    # Whole documents, which a limit per attribute reads, and what the response shows of each by id.
+    rows: list
+    shown: dict
+    # Arguments of _page.
+    page: tuple
+    multi: bool
+
+    def finish(self, stats):
+        """Call the model, add its fields to `stats` and return the result of the query."""
+        started = time.monotonic()
+        texts = [text for text in self.passages if text is not None]
+        scored, count = _scores(self.model, self.query, texts)
+        stats["reranking_ms"] = round(1000 * (time.monotonic() - started))
+        stats["reranking_tokens"] = count
+        scores = iter(scored)
+        ranked = [
+            (row, 0.0 if text is None else next(scores))
+            for row, text in zip(self.rows, self.passages, strict=True)
+        ]
+        ranked.sort(key=lambda pair: -pair[1])
+        page = {
+            "rows": [
+                self.shown[row["id"]] | {"$dist": score} for row, score in _page(ranked, *self.page)
+            ]
+        }
+        return {"results": [page]} if self.multi else page
+
+
+def calls_provider(body):
+    """Whether a query may have to call a provider: it embeds text or names an external reranker."""
+    rerank = body.get("rerank_by")
+    return "Embed" in mentioned(body) or isinstance(rerank, dict) and rerank.get("model") != LEXICAL
+
+
+def unresolved(body, schema, metric, resolved):
+    """The texts of a query that a provider has to embed and that `resolved` has no vector for.
+
+    None of them for an invalid query: running it raises its error before it needs any vector.
+    """
+    if "Embed" not in mentioned(body):
+        return []
+    try:
+        prepared = _prepare(body, schema)
+        missing = [
+            wanted
+            for wanted in prepared.requests
+            if wanted.model != HASH and wanted not in resolved.vectors
+        ]
+        if missing:
+            _validate(prepared, schema, metric)
+    except ValueError:
+        return []
+    return missing
+
+
+def resolve(requests, resolved):
+    """Call the providers for `requests`, a result of `unresolved`, and keep the vectors in `resolved`."""
     with query_deadline():
-        return _search(rows, body, schema, metric)
+        resolved.vectors |= _embed_requests(requests, resolved.stats)
 
 
-def _search(rows, body, schema, metric):
-    """Resolve model expressions, run the query and apply model reranking; see ``search``."""
+def search(rows, body, schema, metric, resolved=None):
+    """Run a public query and return (result, model fields of `performance`), under the query deadline.
+
+    Embeddings that `resolved` lacks are computed here. With `resolved`, a query that is reranked by
+    an external model returns a Reranking as its result, which the caller has to finish.
+    """
+    with query_deadline():
+        result, stats = _search(rows, body, schema, metric, resolved or Resolved())
+        if isinstance(result, Reranking) and (resolved is None or result.model == LEXICAL):
+            result = result.finish(stats)
+        return result, stats
+
+
+class _Prepared(NamedTuple):
+    """A query without model expressions and legacy aliases."""
+
+    spec: dict
+    multi: bool
+    # For each part, the aliases to put back into its rows.
+    projections: list
+    # {EmbedRequest: None} of the vectors that `spec` stands in for.
+    requests: dict
+    # (scoring attribute, arguments of _page) of a query that a model reranks, else None.
+    reranked: tuple | None
+
+    def with_vectors(self, vectors):
+        """The query with a vector in place of each EmbedRequest."""
+        return _with_vectors(self.spec, self.multi, vectors)
+
+
+def _prepare(body, schema):
+    """Check and take out what the query engine does not know: models, aliases and reranking."""
     if not isinstance(body, dict):
         raise ValueError("Query request must be an object")
-    source = ListSource(rows) if isinstance(rows, list) else rows
-    stats = {}
     requests = {}
     spec = body.copy()
     multi = "queries" in spec
@@ -574,8 +705,9 @@ def _search(rows, body, schema, metric):
     aliases = embedding_aliases(schema)
     projections = [_legacy_projections(part, aliases) for part in parts]
     rerank = spec.get("rerank_by")
+    reranked = None
     if isinstance(rerank, dict):
-        field = _rerank_options(rerank, parts, schema)
+        attribute = _rerank_options(rerank, parts, schema)
         del spec["rerank_by"]
         if multi:
             page_spec = {name: spec.pop(name) for name in ("limit", "top_k", "offset") if name in spec}
@@ -584,6 +716,7 @@ def _search(rows, body, schema, metric):
             _, offset, _ = _parse_limit(spec, schema, required=True)
             spec.pop("offset", None)
             limit, per = MAX_LIMIT, None
+        reranked = attribute, (limit, offset, per)
     for part in parts:
         if "rank_by" in part:
             part["rank_by"] = _resolve(part["rank_by"], schema, aliases, requests)
@@ -592,13 +725,29 @@ def _search(rows, body, schema, metric):
             part["compute_attributes"] = {
                 name: _resolve(expr, schema, aliases, requests) for name, expr in computed.items()
             }
-    if requests:
-        # Validate the whole query on no rows before any model call, so a rejected
-        # query never reaches an embedding provider.
-        placeholders = {wanted: [1.0] * wanted.dims for wanted in requests}
-        query(ListSource([]), _with_vectors(spec, multi, placeholders), schema, metric)
-        spec = _with_vectors(spec, multi, _embed_requests(requests, stats))
-    result = query(source, spec, schema, metric)
+    return _Prepared(spec, multi, projections, requests, reranked)
+
+
+def _validate(prepared, schema, metric):
+    """Raise the error of an invalid query, on no rows, so that it never reaches a provider."""
+    placeholders = {wanted: [1.0] * wanted.dims for wanted in prepared.requests}
+    query(ListSource([]), prepared.with_vectors(placeholders), schema, metric)
+    _check_embeddings(prepared.requests)
+
+
+def _search(rows, body, schema, metric, resolved):
+    """Embed what `resolved` lacks, run the query and collect what a model has to rerank."""
+    source = ListSource(rows) if isinstance(rows, list) else rows
+    stats = dict(resolved.stats)
+    prepared = _prepare(body, schema)
+    if prepared.requests:
+        _validate(prepared, schema, metric)
+        missing = [wanted for wanted in prepared.requests if wanted not in resolved.vectors]
+        vectors = resolved.vectors | _embed_requests(missing, stats)
+        result = query(source, prepared.with_vectors(vectors), schema, metric)
+    else:
+        result = query(source, prepared.spec, schema, metric)
+    projections, rerank = prepared.projections, body.get("rerank_by")
     if any(projections):
         if isinstance(rerank, list):
             requested = {
@@ -607,29 +756,15 @@ def _search(rows, body, schema, metric):
             _restore_projections(result, [requested])
         else:
             _restore_projections(result, projections)
-    if not isinstance(rerank, dict):
+    if prepared.reranked is None:
         return result, stats
-    candidates = {}
-    for page in result.get("results", [result]):
-        for hit in page["rows"]:
-            candidates.setdefault(hit["id"], {}).update(hit)
-    originals = source.lookup(candidates)
-    passages = [originals[row_id].get(field) for row_id in candidates]
-    started = time.monotonic()
-    scored, count = _scores(
-        rerank["model"], rerank["query"], [text for text in passages if text is not None]
-    )
-    stats["reranking_ms"] = round(1000 * (time.monotonic() - started))
-    stats["reranking_tokens"] = count
-    scores = iter(scored)
-    ranked = [
-        (originals[row_id], 0.0 if text is None else next(scores))
-        for row_id, text in zip(candidates, passages, strict=True)
-    ]
-    ranked.sort(key=lambda pair: -pair[1])
-    page = {
-        "rows": [
-            candidates[row["id"]] | {"$dist": score} for row, score in _page(ranked, limit, offset, per)
-        ]
-    }
-    return ({"results": [page]} if multi else page), stats
+    attribute, page = prepared.reranked
+    shown = {}
+    for part in result.get("results", [result]):
+        for hit in part["rows"]:
+            shown.setdefault(hit["id"], {}).update(hit)
+    originals = source.lookup(shown)
+    candidates = [originals[row_id] for row_id in shown]
+    passages = [row.get(attribute) for row in candidates]
+    model, text = rerank["model"], rerank["query"]
+    return Reranking(model, text, passages, candidates, shown, page, prepared.multi), stats

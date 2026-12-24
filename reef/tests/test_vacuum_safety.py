@@ -2,7 +2,8 @@
 
 import sqlite3
 import threading
-from contextlib import closing
+from contextlib import closing, contextmanager
+from types import SimpleNamespace
 
 import pytest
 from conftest import settle, verified, write
@@ -154,6 +155,58 @@ def test_a_reclaim_waits_for_its_turn_among_the_writers_and_stops_when_asked(tmp
         stop.set()
     thread.join(WAIT)
     assert freed == [10] and unused_pages(store.path) == free - 10
+
+
+def test_a_reclaim_advances_where_every_step_is_slow(tmp_path, monkeypatch):
+    monkeypatch.setattr(worker, "STEP_SECONDS", 0.0)
+    store = Store(tmp_path / "reef.db")
+    fill(store)
+    write(store, "docs", {"delete_by_filter": ["id", "Lt", ROWS]})
+    free, steps = unused_pages(store.path), []
+
+    @contextmanager
+    def turn():
+        steps.append(1)
+        yield
+
+    assert maintenance.reclaim_steps(store.path, 256, turn) == free
+    assert unused_pages(store.path) == 0
+    assert len(steps) <= 3 + free // maintenance.MIN_RECLAIM_PAGES
+
+
+def test_a_reclaim_counts_its_own_pages_while_another_writer_frees_more(tmp_path):
+    store = Store(tmp_path / "reef.db")
+    fill(store)
+    write(store, "docs", {"delete_by_filter": ["id", "Lt", ROWS // 10]})
+    free, stop = unused_pages(store.path), threading.Event()
+
+    @contextmanager
+    def turn():
+        yield
+        write(store, "docs", {"delete_by_filter": ["id", "Lt", ROWS]})
+        stop.set()
+
+    assert maintenance.reclaim_steps(store.path, 10, turn, stop) == 10
+    assert unused_pages(store.path) > free
+
+
+def test_the_reclaim_check_runs_after_the_commit_and_cannot_fail_the_write(
+    tmp_path, monkeypatch, caplog
+):
+    store, jobs, check = Store(tmp_path / "reef.db"), [], store_module.worth_reclaiming
+    store.worker = SimpleNamespace(submit=lambda *job: jobs.append(job))
+    in_transaction = []
+
+    def broken(db):
+        in_transaction.append(db.in_transaction)
+        db.close()
+        return check(db)
+
+    monkeypatch.setattr(store_module, "worth_reclaiming", broken)
+    write(store, "docs", {"upsert_rows": [{"id": 1}]})
+    assert in_transaction == [False] and jobs == []
+    assert store.snapshot("docs")[1] == [{"id": 1}]
+    assert "could not count the unused pages" in caplog.text
 
 
 def test_a_database_without_auto_vacuum_is_left_alone(tmp_path):

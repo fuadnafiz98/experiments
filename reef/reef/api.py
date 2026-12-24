@@ -13,6 +13,8 @@ import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, closing
+from contextvars import copy_context
+from functools import partial
 from itertools import islice
 from pathlib import Path
 from urllib.parse import quote
@@ -25,7 +27,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
 
 from . import access, index, legacy, metrics, operations, plan, readers, recall
-from .admission import QueryBusy, env_count, is_knn
+from .admission import QueryBusy, QueryLimit, env_count, is_knn
 from .config import index_settings
 from .deadline import (
     QueryCancelled,
@@ -34,13 +36,24 @@ from .deadline import (
     checked,
     configured_timeout,
     interruptible,
+    query_deadline,
     until_client_leaves,
     watch,
 )
 from .filters import UnknownOperator
-from .layout import KeyUnavailable, read_layout
+from .layout import Codec, KeyUnavailable, read_layout
 from .maintenance import RUNNING, Startup, reclaim, reclaim_pages, storage_stats
-from .models import ModelRateLimited, ModelUnavailable, _resolve, _with_vectors
+from .models import (
+    ModelRateLimited,
+    ModelUnavailable,
+    Reranking,
+    Resolved,
+    _resolve,
+    _with_vectors,
+    calls_provider,
+    resolve,
+    unresolved,
+)
 from .models import search as run_search
 from .query import DuplicateField, accept_order_by, unknown_attributes
 from .schema import embedding_aliases, public_schema
@@ -246,6 +259,8 @@ def attribute_warnings(names):
 
 # The path that answered each part of a query, one of plan.PATHS, in the order of the parts.
 PLAN_HEADER = "x-reef-plan"
+# Times that a query goes back to its embedding provider because the schema changed while it was there.
+RESOLVE_REPEATS = 1
 
 
 def without_embedding(body, schema):
@@ -351,13 +366,14 @@ STORAGE_HELP = {
 
 
 def scrape_gauges(store, startup):
-    """(name, help, value) gauges computed at scrape: query slots, startup and storage sizes."""
+    """(name, help, value) gauges computed at scrape: query slots, background work and storage sizes."""
     stats = store.query_limit.stats()
     waiting = stats["tickets"] - stats["executing"]
     gauges = [
         ("reef_queries_executing", "Queries executing now", stats["executing"]),
         ("reef_queries_waiting", "Queries waiting for an executing slot", waiting),
         ("reef_startup_running", "1 while startup work runs", int(startup.state == RUNNING)),
+        *startup.worker.gauges(),
     ]
     for field, value in storage_stats(store.path).items():
         gauges.append((f"reef_{field}", STORAGE_HELP[field], value))
@@ -476,6 +492,8 @@ def create_app(path=None, key=None):
     @app.exception_handler(QueryTimeout)
     def query_timeout(request, exc):
         metrics.inc("reef_queries_timed_out_total")
+        if exc.reason is not None:
+            request.state.plan = f"{plan.SCAN} ({exc.reason})"
         if not reference_status:
             return error(exc, 503, HELP_LIMITS)
         response = error("Request timed out.", 408, HELP_LIMITS)
@@ -534,6 +552,11 @@ def create_app(path=None, key=None):
         # budget so configured query capacity cannot exhaust write workers.
         with store.query_limit.ticket():
             return await to_thread.run_sync(admitted, limiter=query_workers)
+
+    # Queries that call a model provider are bounded in number like all others, but by a budget of their
+    # own: while they wait for the provider they hold no ticket, no slot and no read transaction.
+    provider_limit = QueryLimit(store.query_limit.executing, store.query_limit.waiting)
+    provider_workers = CapacityLimiter(provider_limit.executing + provider_limit.waiting)
 
     @app.get("/healthz")
     @app.get("/")
@@ -698,11 +721,51 @@ def create_app(path=None, key=None):
         return {"status": "ACCEPTED", "message": "cache warm hint accepted"}
 
     @app.post(V2 + "/query")
-    async def search(name: str, body=Depends(payload)):
+    async def search(name: str, request: Request, body=Depends(payload)):
         start = time.monotonic()
-        return await run_query(search_admitted, name, body, body, start)
+        # The time for a provider and the wait for a slot count towards the deadline of the query.
+        with query_deadline():
+            if calls_provider(body):
+                with provider_limit.ticket():
+                    response = await search_with_provider(name, body, start)
+            else:
+                response = await run_query(search_admitted, name, body, body, start)
+        request.state.plan = response.headers[PLAN_HEADER]
+        return response
 
-    def search_loaded(db, info, body):
+    async def search_with_provider(name, body, start):
+        """Answer a query in stages, so that it holds a slot and a snapshot only while it searches."""
+
+        async def call(function, *args):
+            return await to_thread.run_sync(function, *args, limiter=provider_workers)
+
+        resolved = Resolved()
+        await call(embed_ahead, name, body, resolved)
+        for _ in range(RESOLVE_REPEATS):
+            answered = await run_query(search_admitted, name, body, body, start, resolved, True)
+            if answered is not None:
+                break
+            await call(embed_ahead, name, body, resolved)
+        else:
+            answered = await run_query(search_admitted, name, body, body, start, resolved)
+        return answered if isinstance(answered, Response) else await call(answered)
+
+    def embed_ahead(name, body, resolved):
+        """Get the vectors of the texts in a query from the provider, outside its slot and snapshot.
+
+        Whatever makes the query fail without them is left to search_admitted, which reports it.
+        """
+        try:
+            with store.transaction() as db:
+                info = store.info(db, name)
+                Codec(read_layout(db, name), store.keys)
+        except (ValueError, KeyUnavailable):
+            return
+        if requests := unresolved(body, info["schema"], info["metric"], resolved):
+            with until_client_leaves():
+                resolve(requests, resolved)
+
+    def search_loaded(db, info, body, *resolved):
         """cache.submit(), once more when it failed because of another request.
 
         Requests for a pinned namespace share one load of its documents, which ends with
@@ -710,33 +773,46 @@ def create_app(path=None, key=None):
         """
         while True:
             try:
-                return cache.submit(db, info, body)
+                return cache.submit(db, info, body, *resolved)
             except QueryCancelled:
                 check()  # Raises when it was this request's own client.
 
-    def search_admitted(name, body, start):
+    def search_admitted(name, body, start, resolved=None, repeat=False):
+        """The Response to a query, or what is left to do for it outside the slot.
+
+        That is a function that calls the reranking model and returns the Response, or, with
+        `repeat`, None when the schema now asks for vectors that `resolved` lacks.
+        """
         unknown = {}
         unknown_attributes.set(unknown)
         with interruptible(), store.transaction() as db:
             info = store.info(db, name)
             ready = time.monotonic()
-            pinned = db.execute("SELECT 1 FROM pins WHERE name=?", (name,)).fetchone() is not None
-            indexed = not pinned and index.indexed(db, info)
+            args = info["schema"], info["metric"]
+            if repeat and unresolved(body, *args, resolved):
+                return None
+            if resolved is not None:
+                args += (resolved,)
+            pin = readers.pin_of(db, name)
+            indexed = readers.through_index(db, info, pin)
             split = None if indexed else readers.partitioned(store, db, info, body)
             # Unindexed namespaces (encrypted, or not indexed yet) also read documents on demand;
             # REEF_INDEX=0 keeps loading every document whole, as the reference for the rest.
-            on_demand = indexed or (split is None and not pinned and index.enabled())
+            on_demand = indexed or (split is None and pin is None and index.enabled())
             if on_demand:
-                if name in cache.pools:
+                if pin is None and name in cache.pools:
                     cache.release(name)
-                source = IndexedSource(store, db, info)
+                source, hit = IndexedSource(store, db, info), False
                 # The other paths read one row at a time and share their work, so only this is watched.
                 with watch(db):
-                    result, model_stats = run_search(source, body, info["schema"], info["metric"])
-                total, examined, size, hit = source.count, source.examined, source.size, False
+                    if pin is None:
+                        result, model_stats = run_search(source, body, *args)
+                    else:
+                        (result, model_stats), hit = cache.search_indexed(source, pin, body, *args)
+                total, examined, size = source.count, source.examined, source.size
                 paths = [record.path for record in source.plans]
             elif split is None:
-                rows, size, hit, future = search_loaded(db, info, body)
+                rows, size, hit, future = search_loaded(db, info, body, *args[2:])
         if not on_demand:
             paths = [plan.SCAN] * len(body.get("queries", [body]))
         if on_demand:
@@ -746,37 +822,46 @@ def create_app(path=None, key=None):
             total = examined = len(rows)
         elif split is None:
             source = ListSource(rows, size)
-            result, model_stats = run_search(source, body, info["schema"], info["metric"])
+            result, model_stats = run_search(source, body, *args)
             total, examined, size = source.count, source.examined, source.size
         else:
             result, size, total = split
             examined = total
             model_stats = {}
             hit = False
-        answer = encode(result)
-        billing = {
-            "billable_logical_bytes_queried": size,
-            "billable_logical_bytes_returned": len(answer),
-        }
-        performance = {
-            "server_total_ms": elapsed(start),
-            "query_execution_ms": elapsed(ready),
-            **model_stats,
-            "approx_namespace_size": total,
-            "last_included_write_at": info.get("last_write_at") or info["updated"],
-            "cache_hit_ratio": float(hit),
-            "cache_temperature": "hot" if hit else "cold",
-            "exhaustive_search_count": examined,
-        }
-        # The answer is never empty, so its text can be extended instead of encoding the rows twice.
-        accounts = encode({"billing": billing, "performance": performance})
-        headers = {PLAN_HEADER: ",".join(paths)}
-        if unknown:
-            metrics.inc("reef_queries_unknown_attribute_total")
-            headers |= attribute_warnings(unknown)
-        return Response(
-            answer[:-1] + b"," + accounts[1:], media_type="application/json", headers=headers
-        )
+
+        def respond(result):
+            answer = encode(result)
+            billing = {
+                "billable_logical_bytes_queried": size,
+                "billable_logical_bytes_returned": len(answer),
+            }
+            performance = {
+                "server_total_ms": elapsed(start),
+                "query_execution_ms": elapsed(ready),
+                **model_stats,
+                "approx_namespace_size": total,
+                "last_included_write_at": info.get("last_write_at") or info["updated"],
+                "cache_hit_ratio": float(hit),
+                "cache_temperature": "hot" if hit else "cold",
+                "exhaustive_search_count": examined,
+            }
+            # The answer is never empty, so its text can be extended instead of encoding the rows twice.
+            accounts = encode({"billing": billing, "performance": performance})
+            headers = {PLAN_HEADER: ",".join(paths)}
+            for path in paths:
+                metrics.inc("reef_query_plans_total", path=path)
+            if unknown:
+                metrics.inc("reef_queries_unknown_attribute_total")
+                headers |= attribute_warnings(unknown)
+            return Response(
+                answer[:-1] + b"," + accounts[1:], media_type="application/json", headers=headers
+            )
+
+        if isinstance(result, Reranking):
+            # This context holds the deadline, the client, and the reason to name if the time runs out.
+            return partial(copy_context().run, lambda: respond(result.finish(model_stats)))
+        return respond(result)
 
     @app.post(V2 + "/explain_query")
     async def explain(name: str, body=Depends(payload)):
@@ -786,8 +871,9 @@ def create_app(path=None, key=None):
         """The plan of a query. The planners run up to the first document that the query would read."""
         with interruptible(), store.transaction() as db, watch(db):
             info = store.info(db, name)
-            pinned = db.execute("SELECT 1 FROM pins WHERE name=?", (name,)).fetchone() is not None
-            source = PlannedSource(store, db, info, pinned)
+            pin = readers.pin_of(db, name)
+            in_memory = pin is not None and not readers.through_index(db, info, pin)
+            source = PlannedSource(store, db, info, in_memory)
             body = without_embedding(body, info["schema"])
             run_search(source, body, info["schema"], info["metric"])
             documents, _ = payload_totals(db, name)

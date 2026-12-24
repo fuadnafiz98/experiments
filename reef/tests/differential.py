@@ -96,7 +96,7 @@ SHRUNK_CONSTANTS = {
     (ann, "MIN_FETCH_CHUNK"): (1, 3),
     (ann, "FETCH_CHUNK_PER_NEEDED"): (1, 4),
     (ann, "STABLE_DIMS"): (2, 8192),
-    (predicate, "MAX_NODES"): (3, 500),
+    (predicate, "MAX_NODES"): (3, 300),
     (predicate, "MAX_DEPTH"): (1, 16),
     (walk, "SELECTIVE"): (0, 2, 8),
     (counts, "MAX_GROUPS"): (3, 10_000),

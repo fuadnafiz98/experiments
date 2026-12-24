@@ -3,6 +3,7 @@
 import base64
 import json
 import os
+import re
 import sqlite3
 from contextlib import contextmanager
 
@@ -147,6 +148,9 @@ SCANNED = [
     (COUNT | {"filters": ["tags", "NotEq", ["t"]]}, CONDITION + "NotEq"),
     (NEWEST | {"limit": {"total": 3, "per": {"attributes": ["cat"], "limit": 1}}}, "limit.per"),
     ({"rank_by": [["n", "asc"], ["cat", "asc"]], "limit": 3}, "sorting by more than one attribute"),
+    ({"rank_by": [["n", "asc"], ["m", "asc"], ["u", "asc"]], "limit": 3},)
+    + ("sorting by more than one attribute",),
+    ({"rank_by": [["n", "asc"], ["m", "asc"]], "limit": 3} | GLOB, CONDITION + "Glob"),
     (NEWEST | {"rank_by": ["cat", "asc"]},)
     + ("sorting by an attribute that is not in the ordered index",),
     (BM25 | {"rank_by": ["text", "BM25", "cor", {"last_as_prefix": True}]},)
@@ -190,6 +194,29 @@ def test_a_scan_names_its_reason(docs, body, reason):
     header, text = ask(docs, body)
     assert header == "scan"
     assert text.startswith(f"scan (40 documents; reads every one: {reason}) -> ")
+
+
+def test_plans_are_counted_and_logged(docs, caplog):
+    def counted():
+        found = re.findall(
+            r'reef_query_plans_total{path="([a-z0-9-]+)"} (\d+)', docs.get("/metrics").text
+        )
+        return {path: int(count) for path, count in found}
+
+    before = counted()
+    with caplog.at_level("INFO", logger="reef.access"):
+        ask(docs, {"queries": [NEWEST, NEWEST | GLOB, COUNT]})
+    after = counted()
+    assert after.keys() <= {*plan.PATHS}
+    grown = {path: after[path] - before.get(path, 0) for path in after}
+    assert {path: count for path, count in grown.items() if count} == {
+        "ordered-walk": 1,
+        "scan": 1,
+        "count-index": 1,
+    }
+    explained, answered = (r.getMessage() for r in caplog.records if r.name == "reef.access")
+    assert "plan" not in explained.split("explain_query")[1]
+    assert answered.endswith(" plan=ordered-walk,scan,count-index")
 
 
 def test_later_parts_of_a_request_use_the_documents_an_earlier_one_read(docs):
@@ -284,7 +311,9 @@ def clock(monkeypatch):
         (NEWEST | FIRST, "_read_scanned", ""),
     ],
 )
-def test_a_timeout_says_why_the_query_read_every_document(docs, monkeypatch, clock, body, method, tail):
+def test_a_timeout_says_why_the_query_read_every_document(
+    docs, monkeypatch, clock, caplog, body, method, tail
+):
     read = getattr(IndexedSource, method)
 
     def slow(*args):
@@ -292,8 +321,11 @@ def test_a_timeout_says_why_the_query_read_every_document(docs, monkeypatch, clo
         return read(*args)
 
     monkeypatch.setattr(IndexedSource, method, slow)
-    response = docs.post(URL + "/query", json=body)
+    with caplog.at_level("INFO", logger="reef.access"):
+        response = docs.post(URL + "/query", json=body)
     assert (response.status_code, response.json()["error"]) == (503, deadline.TIMEOUT_MESSAGE + tail)
+    [line] = [r.getMessage() for r in caplog.records if r.name == "reef.access"]
+    assert line.partition(" plan=")[2] == (f"scan ({CONDITION}Glob)" if tail else "")
     # The reason belongs to that query only.
     with pytest.raises(deadline.QueryTimeout) as expired, deadline.query_deadline(1):
         clock[0] += 2

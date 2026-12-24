@@ -26,8 +26,8 @@ def selective(predicate, documents):
 class FilteredReader(ordered.Reader):
     """The ordered index as if the namespace had only the documents an exact predicate selects.
 
-    Only first_keys() over a whole attribute is meant to be called: kind() and count() still answer
-    for the namespace.
+    Only first_keys() is meant to be called, for a Span that no selected document is outside of:
+    kind() and count() still answer for the namespace.
     """
 
     def __init__(self, source, predicate):
@@ -60,10 +60,9 @@ class FilteredReader(ordered.Reader):
 
     def _walk(self, found, descending):
         """(sortable value, key) of the documents that have a value for the field, in value order."""
-        assert not found.conditions, "a filtered walk covers the whole attribute"
         direction = "DESC" if descending else "ASC"
         if self.members is None:
-            return self._test_every_entry(found.field, direction)
+            return self._test_entries(found, direction)
         rows, params = self.members
         if self._is_key(found.field):
             return self.db.execute(f"SELECT key,key FROM ({rows}) ORDER BY key {direction}", params)
@@ -75,18 +74,19 @@ class FilteredReader(ordered.Reader):
             (*params, self.name, found.field),
         )
 
-    def _test_every_entry(self, field, direction):
-        if self._is_key(field):
+    def _test_entries(self, found, direction):
+        if self._is_key(found.field):
             condition, params = self.predicate.probe("docs.key")
             return self.db.execute(
                 f"SELECT key,key FROM docs WHERE name=? AND {condition} ORDER BY key {direction}",
                 (self.name, *params),
             )
+        within, operands = ordered._sql(found.conditions)
         condition, params = self.predicate.probe("ordered.key")
         return self.db.execute(
-            f"""SELECT value,key FROM ordered {by_value("ordered")} WHERE name=? AND field=? AND {condition}
-                ORDER BY value {direction}""",
-            (self.name, field, *params),
+            f"""SELECT value,key FROM ordered {by_value("ordered")}
+                WHERE name=? AND field=?{within} AND {condition} ORDER BY value {direction}""",
+            (self.name, found.field, *operands, *params),
         )
 
 
@@ -110,16 +110,18 @@ def first_by_two(source, sorts, needed, uint_ids, predicate=None):
 
     A missing value sorts below every value, as in SQLite and in rank(). The documents with a value
     of the first attribute are read in the order of the index, so SQLite sorts only the documents
-    that tie on it, and stops after the last one that is needed.
+    that tie on it, and stops after the last one that is needed. If the filter is selective, SQLite
+    looks up its documents and sorts them all.
     """
     (first, way), (second, second_way) = sorts
     # Decimal numbers without leading zeros sort by their length, then by their digits.
     ties = "length({0}),{0}" if uint_ids else "{0}"
     rows, params = predicate.members() if predicate else (None, [])
+    few = predicate is not None and selective(predicate, source.count)
 
     def read(table, where, operands, order, key, count):
         # The + keeps SQLite from looking up every matching key instead of following the order.
-        matching = f" AND +{key} IN ({rows})" if rows else ""
+        matching = f" AND {'' if few else '+'}{key} IN ({rows})" if rows else ""
         sql = f"""SELECT {key} AS key FROM {table} LEFT JOIN ordered AS other INDEXED BY ordered_keys
             ON other.name=? AND other.key={key} AND other.field=?
             WHERE {where}{matching}
@@ -129,7 +131,7 @@ def first_by_two(source, sorts, needed, uint_ids, predicate=None):
 
     def valued(count):
         where, operands = "entry.name=? AND entry.field=?", (source.name, first)
-        table = f"ordered AS entry {by_value('ordered')}"
+        table = f"ordered AS entry {'INDEXED BY ordered_keys' if few else by_value('ordered')}"
         return read(table, where, operands, f"entry.value {way},", "entry.key", count)
 
     def absent(count):

@@ -7,7 +7,7 @@ import pytest
 from conftest import settle
 from fastapi.testclient import TestClient
 
-from reef import api, index
+from reef import api, index, worker
 from reef.store import Store
 
 KEY = "operability-admin-key"
@@ -393,6 +393,17 @@ def test_a_full_volume_recovers_once_a_little_room_lets_a_delete_through(small_v
         meta = client.get("/v2/namespaces/fill1/metadata").json()
         assert meta["approx_row_count"] == kept + 1000
         assert client.post("/v2/namespaces/fill2", json=rows).status_code == 200
+
+
+def test_metrics_show_the_background_jobs(client):
+    settle(client)
+    client.app.state.startup.worker.submit("reclaim")
+    settle(client)
+    worker.next_size("reclaim", 1, 0.01, most=1)
+    text = client.get("/metrics").text
+    assert "\nreef_worker_jobs_waiting 0\n" in text
+    assert "\nreef_worker_jobs_running 0\n" in text
+    assert "# HELP reef_worker_step_seconds Time one step" in text
 
 
 def test_dropping_an_index_returns_its_pages(tmp_path):

@@ -149,15 +149,22 @@ def is_full(exc):
 
 
 def worth_reclaiming(db):
-    """Whether so many pages of the database are unused that they should be returned to the disk."""
+    """Whether so many pages of the database are unused that they should be returned to the disk.
+
+    Asked after a commit, so an error is logged and does not make the write look failed.
+    """
 
     def pragma(name):
         return db.execute(f"PRAGMA {name}").fetchone()[0]
 
-    free = pragma("freelist_count")
-    if free < RECLAIM_MIN_PAGES or pragma("auto_vacuum") != AUTO_VACUUM_INCREMENTAL:
+    try:
+        free = pragma("freelist_count")
+        if free < RECLAIM_MIN_PAGES or pragma("auto_vacuum") != AUTO_VACUUM_INCREMENTAL:
+            return False
+        return free * pragma("page_size") > RECLAIM_BYTES or free > pragma("page_count") / 10
+    except sqlite3.Error:
+        logger.warning("could not count the unused pages of the database", exc_info=True)
         return False
-    return free * pragma("page_size") > RECLAIM_BYTES or free > pragma("page_count") / 10
 
 
 # Lock files this process holds, by resolved database path: [open file, number of stores].
@@ -636,7 +643,7 @@ class Store:
             if write:
                 with self._write_lock(db):
                     yield db
-                    wasteful = worker is not None and worth_reclaiming(db)
+                wasteful = worker is not None and worth_reclaiming(db)
             else:
                 with db:
                     db.execute("BEGIN")

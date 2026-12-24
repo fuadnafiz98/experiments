@@ -7,7 +7,7 @@ from functools import cached_property
 from . import ann, attributes, bulk, counts, index, ordered, plan, predicate, text_index, walk
 from .config import index_settings
 from .deadline import check, checked, scanning
-from .filters import candidate_safe, compile_filter
+from .filters import candidate_safe
 from .index_meta import measured_totals
 from .layout import Codec, read_layout
 from .schema import _DENSE, type_of
@@ -308,7 +308,9 @@ class IndexedSource:
     def _predicate(self, expr, schema):
         """The predicate.Predicate of a filter, or None; remembered as in _few_candidates."""
         if id(expr) not in self.predicates:
-            self.predicates[id(expr)] = expr, predicate.compile(self, expr, schema)
+            if (found := predicate.compile(self, expr, schema)) is not None:
+                found = predicate.from_keys(self, found, expr, schema)
+            self.predicates[id(expr)] = expr, found
         return self.predicates[id(expr)][1]
 
     def _exact_predicate(self, expr, schema):
@@ -340,25 +342,21 @@ class IndexedSource:
         selected = None
         if "count-predicate" not in index_settings.disabled:
             selected = self._exact_predicate(expr, schema)
-        if selected is not None:
-            planned = attributes.normalised(expr)
-            # Reading the keys of every part of an Or is faster than testing every document for them.
-            if not _unites(planned) or plan.unanswered(planned, schema) is not None:
-                return counts.matching(self, selected)
-        if (keys := self._exact_matches(expr, schema)) is not None:
-            return len(keys)
+        if selected is None or self._tests_every_document(selected, expr):
+            if (keys := self._exact_matches(expr, schema)) is not None:
+                return len(keys)
         return None if selected is None else counts.matching(self, selected)
+
+    def _tests_every_document(self, selected, expr):
+        """Whether a predicate starts from no lookup because of an Or.
+
+        Reading the keys of every part of the Or is then faster.
+        """
+        many = selected.estimate > index_settings.filter_budget
+        return many and _unites(attributes.normalised(expr))
 
     def _exact_matches(self, expr, schema):
         """The keys of precisely the documents a filter matches, or None when the index cannot tell."""
-        compile_filter(expr, schema, allow_ref_new=False)
-        planned = attributes.normalised(expr)
-        for condition in planned[1] if planned[0] == "And" and len(planned) == 2 else [planned]:
-            # This one alone makes the others' postings not worth reading, unless one of them matches
-            # nothing: then _matching() finds that no document is needed. In an Or that would not do.
-            single = len(condition) != 2 or condition[0] == "Not"
-            if single and plan.unanswered(condition, schema) is not None:
-                return None
         return attributes.matching_keys(self, expr, schema, self.ranges)
 
     def count_values(self, field, schema):
@@ -451,6 +449,7 @@ class IndexedSource:
             return None
         cap = attributes.candidate_cap(index_settings.filter_budget, self.count)
         keys = attributes.candidates(self, part, schema, cap, self.ranges)
+        # Words and negations are unknown to candidates(): a predicate may leave fewer documents.
         if keys is None or plan.unanswered(attributes.normalised(part["filters"]), schema) is not None:
             keys = self._selected_keys(part, schema, cap if keys is None else len(keys), keys)
         if keys is None:
@@ -537,6 +536,9 @@ class IndexedSource:
                 selected := self._exact_predicate(expr, schema)
             ):
                 self._planned("ordered-walk")
+                # Entries outside the range that the filter sets for the attribute need no test.
+                spans, _ = self.ranges.spans(predicate.conjuncts(expr))
+                walked = next((one for one in spans if one.field == order.field), walked)
                 return walk.FilteredReader(self, selected).first_keys(order, needed, walked)
             else:
                 allowed = self._exact_matches(expr, schema)

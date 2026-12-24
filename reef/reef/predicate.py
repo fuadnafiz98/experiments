@@ -8,20 +8,22 @@ less per key but SQLite reads all of them first.
 Every value and namespace name is a statement parameter, and every lookup names its namespace.
 """
 
+import json
 from collections.abc import Callable
 from typing import NamedTuple
 
-from . import attributes, text_index
+from . import attributes, bulk, ordered, text_index
 from .config import index_settings
 from .deadline import check
 from .filters import candidate_safe, compile_filter
 from .schema import _scalar
 from .text import tokenize_query
 
-# Larger filters are not compiled. SQLite refuses expressions of more than 1,000 terms in a row,
+# Larger filters are not compiled. SQLite refuses expression trees deeper than 1,000 levels, to which
+# each term of an And or Or adds one, or two in a subquery of a larger statement. It also refuses
 # statements with more than 32,766 parameters and, up to release 3.45, about 24 nested parentheses
 # with an operator between them.
-MAX_NODES = 500
+MAX_NODES = 300
 MAX_PARAMETERS = 30_000
 MAX_DEPTH = 16
 
@@ -102,6 +104,54 @@ def compile(source, expr, schema):
         ]
 
     return Predicate(probe, members, ["And", residual] if residual else None, estimate)
+
+
+def conjuncts(expr):
+    """Filters that all have to match for a validated filter to match."""
+    planned = attributes.normalised(expr)
+    return planned[1] if len(planned) == 2 and planned[0] == "And" else [planned]
+
+
+def from_keys(source, found, expr, schema):
+    """The Predicate `found` of a filter, started from a few known keys if that is less work.
+
+    An Or, or a comparison that a missing value satisfies, is not one lookup, so without this every
+    document is tested for it. Its keys are read here if they are fewer than `found.estimate`.
+    """
+    children = conjuncts(expr)
+    spans, others = source.ranges.spans(children)
+    posted, fewest, cap = attributes.fields(schema), None, found.estimate - 1
+    for part in [span for span in spans if span.missing] + [one for one in others if one[0] == "Or"]:
+        if cap < 0:
+            break
+        if isinstance(part, ordered.Span):
+            keys = source.ranges.keys(part, cap)
+        else:
+            keys = attributes._Planner(source, posted, cap, source.ranges, exact=True).keys(part)
+        if keys is not None:
+            fewest, cap = keys, len(keys) - 1
+    if fewest is None or not bulk.AVAILABLE:
+        return found
+    encoded = json.dumps(sorted(fewest))
+    if "\\u0000" in encoded:
+        # Older SQLite releases end a text of a JSON array there.
+        return found
+    rows, alone = "SELECT value AS key FROM json_each(?)", len(children) == 1
+
+    def probe(key):
+        # The + keeps SQLite from looking up every known key instead of following the caller's order.
+        if alone:
+            return f"+{key} IN ({rows})", [encoded]
+        text, params = found.probe(key)
+        return f"(+{key} IN ({rows}) AND {text})", [encoded, *params]
+
+    def members():
+        if alone:
+            return rows, [encoded]
+        text, params = found.probe("known.key")
+        return f"SELECT known.key AS key FROM ({rows}) AS known WHERE {text}", [encoded, *params]
+
+    return found._replace(probe=probe, members=members, estimate=len(fewest))
 
 
 def _all(conditions):

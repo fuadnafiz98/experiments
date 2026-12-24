@@ -72,7 +72,9 @@ def _ranking(rank, schema):
     if isinstance(rank, list) and len(rank) == 3 and rank[1] in ("ANN", "kNN"):
         return None, "the vector planner declined"
     if (pairs := _sort(rank)) is not None:
-        if pairs[1:] not in ([], [["id", "asc"]]):
+        sorts = pairs[:-1] if pairs[1:] and pairs[-1] == ["id", "asc"] else pairs
+        two = len(sorts) == 2 and all(field in ordered.fields(schema) for field, _ in sorts)
+        if len(sorts) > 1 and not two:
             return "sorting by more than one attribute", None
         field = pairs[0][0]
         by_key = field == "id" and type_of(schema.get("id")) in ("string", "uuid")

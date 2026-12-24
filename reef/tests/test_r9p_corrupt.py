@@ -34,7 +34,7 @@ VALID = [
     ORDER | {"filters": ["cat", "Eq", "b"]},
     BM25 | {"limit": 8},
     {"rank_by": ["vec", "ANN", [1, 0]], "limit": 8},
-    {"aggregate_by": {"n": ["Count"]}, "filters": ["text", "ContainsAllTokens", "coral"]},
+    {"aggregate_by": {"n": ["Count"]}, "filters": ["text", "ContainsTokenSequence", "coral"]},
 ]
 UNFAILING = ["cat", "Eq", "b"]
 MAY_FAIL = ["nums", "Lt", [9, None]]
@@ -138,6 +138,7 @@ def test_only_queries_that_read_the_damaged_document_notice_it(app, monkeypatch)
         BM25,
         BM25 | {"offset": 6},
         {"aggregate_by": {"n": ["Count"]}},
+        {"aggregate_by": {"n": ["Count"]}, "filters": ["text", "ContainsAllTokens", "coral"]},
     ]
     for body in beyond:
         assert ask(app, "plain", body)[0] == 200, body

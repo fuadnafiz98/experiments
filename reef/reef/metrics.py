@@ -33,11 +33,13 @@ HELP = {
     "reef_queries_rejected_total": "Queries rejected with HTTP 429 by admission",
     "reef_queries_timed_out_total": "Queries stopped by the query deadline (HTTP 503 or 408)",
     "reef_queries_unknown_attribute_total": "Queries with a filter on an attribute the namespace lacks",
+    "reef_query_plans_total": "Parts of answered /v2 queries by the path that answered them (x-reef-plan)",
     "reef_embedding_tokens_sent_total": "Tokens of the texts sent to the embedding provider",
     "reef_write_lock_wait_seconds": "Time writes waited for the write lock",
     "reef_write_lock_held_seconds": "Time writes held the write lock",
     "reef_storage_full_total": "Requests that failed because the database or disk is full",
     "reef_index_rebuilds_total": "Namespace index rebuilds by startup backfill",
+    "reef_worker_step_seconds": "Time one step of a background job held the write lock",
     "reef_index_maintenance_runs_total": "Post-commit vector index maintenance runs (drain and training)",
 }
 # Counters without labels, reported as 0 before their first increment.
@@ -139,18 +141,23 @@ def status_class(status):
 
 
 def record_request(scope, status, seconds, size):
-    """Count one finished request and write its access-log line (no bodies, queries or headers)."""
+    """Count one finished request and write its access-log line (no bodies, queries or headers).
+
+    The line of a query ends with the plan that the route left in the state of the request.
+    """
     route, method = route_template(scope), scope.get("method", "-")
     REGISTRY.inc("reef_http_requests_total", route=route, method=method, status=status_class(status))
     REGISTRY.observe("reef_http_request_duration_seconds", seconds, route=route)
     shown = DISCONNECTED if status is None else status
+    plan = scope.get("state", {}).get("plan")
     access_logger.info(
-        "%s %s %s %.1fms %s",
+        "%s %s %s %.1fms %s%s",
         method,
         logged_path(scope),
         shown,
         seconds * 1000,
         "-" if size is None else size,
+        "" if plan is None else f" plan={plan}",
     )
 
 

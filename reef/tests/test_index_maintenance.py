@@ -650,6 +650,101 @@ def test_steps_grow_and_shrink_towards_the_time_they_may_take():
     assert after(worker.STEP_SECONDS / 1.5) == 300
     assert after(0.0) == 400 and after(10.0) == 100
     assert after(0.0, 1500) == 2000 and after(10.0, 1) == 1
+    assert worker.next_size(worker.MAINTAIN, 60, 10.0, least=50, most=2000) == 50
+    assert worker.next_size(worker.MAINTAIN, 16, 10.0, least=50, most=16) == 16
+
+
+def test_a_drain_advances_where_every_step_is_slow(tmp_path, monkeypatch, small):
+    """The time of a step that does not depend on its rows must not shrink the steps to one row."""
+    monkeypatch.setattr(worker, "STEP_SECONDS", 0.0)
+    monkeypatch.setattr(small, "migrate", 2000)
+    monkeypatch.setattr(small, "drain_pause", 0)
+    steps = []
+    monkeypatch.setattr(ivf, "_pause_between_chunks", steps.append)
+    store = Store(tmp_path / "reef.sqlite")
+    write(store, "main", {"distance_metric": "cosine_distance", "upsert_rows": vectors(0, 1000)})
+    assert generations(store, "main") == {1: 1000}
+    # 200 rows, 100, and then the least number.
+    assert len(steps) == 2 + 700 / ivf.MIN_DRAIN_ROWS
+
+
+def rewrite_everything(store):
+    """Change, delete, null and restore vectors; the last row leaves and returns with its vector."""
+    write(store, "main", {"upsert_rows": [{"id": i, "vector": [9.0, -i - 1.0]} for i in range(10)]})
+    write(store, "main", {"deletes": list(range(10, 20))})
+    write(store, "main", {"deletes": [20]})
+    write(store, "main", {"upsert_rows": vectors(20, 21)})
+
+
+def recreate(store):
+    """Replace the namespace by one of the same name with as many trainings."""
+    with store.transaction(write=True) as db:
+        db.execute("DELETE FROM namespaces WHERE name='main'")
+    body = {"distance_metric": "euclidean_squared", "upsert_rows": vectors(0, 50)}
+    write(store, "main", body)
+    with store.transaction(write=True) as db:
+        blob = ivf.vector_blob([0.0, 1.0])
+        db.execute("INSERT INTO centroids VALUES('main','vector',1,1,50,?)", (blob,))
+
+
+@pytest.mark.parametrize("change", [rewrite_everything, recreate])
+def test_writes_pass_while_a_drain_step_finds_the_clusters(tmp_path, monkeypatch, small, change):
+    """A step computes without the write lock, and leaves alone what was written meanwhile."""
+    monkeypatch.setenv("REEF_ANN_PROBES", "all")
+    path = tmp_path / "reef.sqlite"
+    store, other = Store(path), Store(path)
+    queued_only(other)
+    assign, seen = ivf._assign, []
+
+    def assign_after_writes(moving, *args):
+        labels = assign(moving, *args)
+        if not seen:
+            seen.append(len(moving))
+            change(other)
+        return labels
+
+    queued_only(store)
+    write(store, "main", {"distance_metric": "cosine_distance", "upsert_rows": vectors(0, 100)})
+    monkeypatch.setattr(small, "migrate", 60)
+    monkeypatch.setattr(ivf, "_assign", assign_after_writes)
+    ivf.run_maintenance(store, "main")
+    assert seen == [60]
+    assert backlog(store) == 0
+    assert verified(store, "main") == []
+    body = {"rank_by": ["vector", "ANN", [0.1, 0.2]], "top_k": 100}
+    indexed, exhaustive = both(store, "main", body)
+    assert indexed == exhaustive
+
+
+def test_a_stop_ends_the_maintenance_before_the_next_part(tmp_path, monkeypatch, small):
+    store, stop = Store(tmp_path / "reef.sqlite"), threading.Event()
+    queued_only(store)
+    write(store, "main", {"distance_metric": "cosine_distance", "upsert_rows": vectors(0, 100)})
+    ran = []
+    monkeypatch.setattr(ivf, "_drain", lambda *args: (ran.append("drain"), stop.set()))
+    monkeypatch.setattr(ivf, "_train", lambda *args: ran.append("train"))
+    ivf.run_maintenance(store, "main", stop)
+    assert ran == ["drain"]
+
+
+def test_a_stopped_server_starts_again_with_its_worker(tmp_path, small):
+    """The jobs that the stop gave up are found by the backfill of the second start."""
+    store = Store(tmp_path / "reef.sqlite")
+    startup = Startup(store)
+    startup.start()
+    assert startup.wait(WAIT)
+    startup.stop(WAIT)
+    queued_only(store)
+    write(store, "main", {"distance_metric": "cosine_distance", "upsert_rows": vectors(0, 100)})
+    assert generations(store, "main") == {0: 100}
+    startup.start()
+    try:
+        assert store.worker is startup.worker
+        assert startup.wait(WAIT) and startup.worker.wait_idle(WAIT)
+        assert generations(store, "main") == {1: 100}
+    finally:
+        startup.stop(WAIT)
+    assert store.worker is None
 
 
 def test_the_log_shrinks_again_after_a_reader_outlived_many_worker_steps(tmp_path, monkeypatch, small):

@@ -51,6 +51,8 @@ class QueryTimeout(Exception):
 
     # Response headers. A repeated query would do the same work and time out again.
     headers = {"x-should-retry": "false"}
+    # Why the query read every document, or None if it did not.
+    reason = None
 
 
 class QueryCancelled(Exception):
@@ -109,7 +111,11 @@ def scanning(reason):
 
 def _timed_out():
     reason = _scan_reason.get()
-    return QueryTimeout(TIMEOUT_MESSAGE if reason is None else f"{TIMEOUT_MESSAGE} (it does: {reason})")
+    timeout = QueryTimeout(
+        TIMEOUT_MESSAGE if reason is None else f"{TIMEOUT_MESSAGE} (it does: {reason})"
+    )
+    timeout.reason = reason
+    return timeout
 
 
 def client_left(event):

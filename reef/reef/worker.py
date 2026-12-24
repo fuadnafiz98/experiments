@@ -28,15 +28,16 @@ def is_busy(exc):
     return code is not None and code & 0xFF == sqlite3.SQLITE_BUSY
 
 
-def next_size(kind, size, held, most):
+def next_size(kind, size, held, most, least=1):
     """Items for the step after one of `size` items that held the write lock for `held` seconds.
 
-    Also records `held` for /metrics.
+    Never fewer than `least` (or `most`, if that is smaller), however long the step took: part of
+    the time does not depend on the size. Also records `held` for /metrics.
     """
     metrics.REGISTRY.observe("reef_worker_step_seconds", held, kind=kind)
     # At most twice or half as many, so that one slow commit does not decide.
     factor = min(2.0, max(0.5, STEP_SECONDS / max(held, 1e-6)))
-    return max(1, min(most, round(size * factor)))
+    return min(most, max(least, round(size * factor)))
 
 
 class Worker:
@@ -57,8 +58,9 @@ class Worker:
         self._thread = None
 
     def start(self):
-        """Start the thread (once) and take over the maintenance of the store."""
+        """Start the thread unless it runs and take over the maintenance of the store."""
         if self._thread is None:
+            self._stop.clear()
             self._thread = threading.Thread(target=self._run, name="reef-worker", daemon=True)
             self._thread.start()
             self.store.worker = self
@@ -87,6 +89,8 @@ class Worker:
             self._thread.join(timeout)
             if self._thread.is_alive():
                 logger.warning("background job still running after %.1f s; abandoning it", timeout)
+            else:
+                self._thread = None
             self.store.worker = None
 
     def gauges(self):

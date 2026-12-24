@@ -23,6 +23,8 @@ MAX_CLUSTERS = 4096
 CLUSTERS_PER_ROOT = 2
 # Rows moved by the first step of a drain; later steps are sized by the time it took.
 DRAIN_ROWS = 200
+# Later steps move at least this many, so that a drain advances even where every commit is slow.
+MIN_DRAIN_ROWS = 50
 DDL = """
 CREATE TABLE IF NOT EXISTS vectors(
     name TEXT REFERENCES namespaces ON DELETE CASCADE, col TEXT NOT NULL, key TEXT NOT NULL,
@@ -208,9 +210,10 @@ def update(db, name, found, deleted, changed, migrate=True):
         gen, trained = _newest_training(db, name, col)
         if gen:
             if migrate:
-                _migrate(db, name, col, column.dims, column.metric, _newest(db, name, col))
-            else:
-                _drop_drained(db, name, col, gen)
+                newest = _newest(db, name, col)
+                moving = _older(db, name, col, gen, settings.migrate)
+                _migrate(db, name, col, gen, _assign(moving, newest, column.dims, column.metric))
+            _drop_drained(db, name, col, gen)
             # Resume a drain that failed or was interrupted after the centroids were published.
             due |= _has_rows_before(db, name, col, 1 if migrate else gen)
         due |= _training_due(stored_count(db, name, col), trained)
@@ -224,6 +227,11 @@ def _newest_training(db, name, col):
         (name, col),
     ).fetchone()
     return tuple(newest) if newest else (0, 0)
+
+
+def _identity(db, name):
+    """The random identity of the namespace's index, new after every rebuild."""
+    return db.execute("SELECT identity FROM index_meta WHERE name=?", (name,)).fetchone()[0]
 
 
 def _training_state(store, db, name, col):
@@ -240,8 +248,7 @@ def _training_state(store, db, name, col):
         return None
     if _has_rows_before(db, name, col, gen):
         return None
-    identity = db.execute("SELECT identity FROM index_meta WHERE name=?", (name,)).fetchone()[0]
-    return TrainingState(identity, info["schema"], info["metric"], column, gen, count)
+    return TrainingState(_identity(db, name), info["schema"], info["metric"], column, gen, count)
 
 
 def _publication_key(state):
@@ -286,24 +293,37 @@ def _train(store, name, col, stop):
             )
 
 
-def _migrate(db, name, col, dims, metric, newest, limit=None):
-    """Move up to `limit` rows to the newest generation, dropping drained centroids."""
-    gen = newest.gen
-    moving = db.execute(
+def _older(db, name, col, gen, limit):
+    """(key, vector blob) of up to `limit` rows of the generations before `gen`, oldest first."""
+    return db.execute(
         """SELECT ivf.key, vec FROM ivf JOIN vectors USING(name, col, key)
-        WHERE ivf.name=? AND ivf.col=? AND ivf.gen<? LIMIT ?""",
-        (name, col, gen, limit or settings.migrate),
+        WHERE ivf.name=? AND ivf.col=? AND ivf.gen<? ORDER BY ivf.gen LIMIT ?""",
+        (name, col, gen, limit),
     ).fetchall()
-    if moving:
-        vectors = _matrix([vec for _, vec in moving], dims)
-        labels = _nearest(vectors, _centroids(newest, dims), metric)
-        delete_keys(db, f"{PLACES} AND gen<?", (name, col, gen), [key for key, _ in moving])
-        insert_rows(
-            db,
-            "ivf",
-            ((name, col, gen, label, key) for (key, _), label in zip(moving, labels.tolist())),
-        )
-    _drop_drained(db, name, col, gen)
+
+
+def _assign(moving, newest, dims, metric):
+    """Map the key of every row from _older to its cluster among the newest centroids."""
+    if not moving:
+        return {}
+    vectors = _matrix([vec for _, vec in moving], dims)
+    labels = _nearest(vectors, _centroids(newest, dims), metric).tolist()
+    return {key: label for (key, _), label in zip(moving, labels, strict=True)}
+
+
+def _migrate(db, name, col, gen, labels):
+    """Move the rows in `labels` to the newest generation `gen`.
+
+    A row that has left the older generations since its label was computed keeps its new place. A
+    row still there has the vector it had, because a write places every vector it changes anew.
+    """
+    older, args = f"{PLACES} AND gen<?", (name, col, gen)
+    # Usually all are still there. Counting them is one row per statement, and between two rows
+    # other threads can take the interpreter while this one holds the write lock.
+    if sum(count for (count,) in select_keys(db, "count(*)", older, args, labels)) < len(labels):
+        labels = {key: labels[key] for (key,) in select_keys(db, "key", older, args, labels)}
+    delete_keys(db, older, args, labels)
+    insert_rows(db, "ivf", ((name, col, gen, label, key) for key, label in labels.items()))
 
 
 def _drop_drained(db, name, col, gen):
@@ -323,39 +343,64 @@ def _pause_between_chunks(held):
         time.sleep(pause)
 
 
+def _oldest(db, name, col):
+    """The oldest generation that holds a vector of the column, or None."""
+    return db.execute("SELECT min(gen) FROM ivf WHERE name=? AND col=?", (name, col)).fetchone()[0]
+
+
 def _has_rows_before(db, name, col, gen):
     """Whether any vector of the column is still placed in a generation before `gen`."""
-    query = "SELECT 1 FROM ivf WHERE name=? AND col=? AND gen<? LIMIT 1"
-    return db.execute(query, (name, col, gen)).fetchone() is not None
+    oldest = _oldest(db, name, col)
+    return oldest is not None and oldest < gen
 
 
 def _stopped(stop):
     return stop is not None and stop.is_set()
 
 
+def _drain_target(store, db, name, col):
+    """(column, index identity) of a column whose rows a drain may move, or None."""
+    info = store.info(db, name, optional=True)
+    if not info or not valid(db, info):
+        return None
+    column = columns(info["schema"], info["metric"]).get(col)
+    return column and (column, _identity(db, name))
+
+
 def _drain(store, name, col, stop):
     """Move the rows of older generations to the newest in short write transactions.
 
-    Other writers get the lock between two steps. Without a worker only generation zero is
-    drained, and the writes themselves move the rows of later generations. An interrupted drain is
-    resumed by the next write to the namespace or by startup backfill.
+    Each step reads the rows and finds their clusters before it takes the write lock, so the lock
+    is held only for the move itself. Other writers get the lock between two steps. Without a
+    worker only generation zero is drained, and the writes themselves move the rows of later
+    generations. An interrupted drain is resumed by the next write to the namespace or by startup
+    backfill.
     """
     rows = min(DRAIN_ROWS, settings.migrate)
+    loaded = newest = None
     while not _stopped(stop):
         with store.transaction() as db:
+            target = _drain_target(store, db, name, col)
+            if target is None:
+                return
             gen, _ = _newest_training(db, name, col)
             if not _has_rows_before(db, name, col, gen if store.worker else min(gen, 1)):
                 return
+            if (target, gen) != loaded:
+                loaded, newest = (target, gen), _newest(db, name, col)
+            moving = _older(db, name, col, gen, rows)
+        column, _ = target
+        labels = _assign(moving, newest, column.dims, column.metric)
         with store.transaction(write=True) as db:
-            info = store.info(db, name, optional=True)
-            if not info or not valid(db, info):
-                return
-            column = columns(info["schema"], info["metric"]).get(col)
-            newest = _newest(db, name, col)
-            if not column or not newest:
-                return
-            _migrate(db, name, col, column.dims, column.metric, newest, rows)
-        rows = next_size(MAINTAIN, rows, db.lock_held, most=settings.migrate)
+            # After a rebuild the next step starts from the new centroids. Another training needs
+            # no check: it begins only once no row is left to move. The centroids are not looked at,
+            # because SQLite reads all of a generation (up to 25 MB) to find its row.
+            if _drain_target(store, db, name, col) == target:
+                oldest = _oldest(db, name, col)
+                _migrate(db, name, col, gen, labels)
+                if _oldest(db, name, col) != oldest:
+                    _drop_drained(db, name, col, gen)
+        rows = next_size(MAINTAIN, rows, db.lock_held, least=MIN_DRAIN_ROWS, most=settings.migrate)
         _pause_between_chunks(db.lock_held)
 
 
@@ -378,9 +423,10 @@ def run_maintenance(store, name, stop=None):
             if not info or not valid(db, info):
                 return
         for col in columns(info["schema"], info["metric"]):
-            _drain(store, name, col, stop)
-            _train(store, name, col, stop)
-            _drain(store, name, col, stop)
+            for step in (_drain, _train, _drain):
+                if _stopped(stop):
+                    return
+                step(store, name, col, stop)
     finally:
         with _training_lock:
             _training.remove(key)
