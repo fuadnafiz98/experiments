@@ -11,7 +11,9 @@ import math
 import time
 from bisect import bisect_left
 from collections import defaultdict
-from threading import Lock
+from threading import Event, Lock
+
+from . import deadline
 
 access_logger = logging.getLogger("reef.access")
 
@@ -171,7 +173,8 @@ class AccessMiddleware:
     """ASGI middleware that records request metrics and one access-log line per HTTP request.
 
     Once the request body has been read, a watcher waits for `http.disconnect`; one that
-    arrives before the response is complete is logged with status DISCONNECTED.
+    arrives before the response is complete is logged with status DISCONNECTED and stops the
+    request's query.
     """
 
     def __init__(self, app, clock=time.monotonic):
@@ -184,6 +187,7 @@ class AccessMiddleware:
             return
         started = self.clock()
         state = _Exchange(receive, send)
+        deadline.client_event.set(state.client_left)
         if not _has_body(scope):
             state.watch()
         failed = False
@@ -214,12 +218,19 @@ class _Exchange:
         self.size = 0
         self.complete = False
         self.disconnected = False
+        self.client_left = Event()
+
+    def _disconnect(self):
+        """Note that the client closed the connection; before the response is complete, it gave up."""
+        self.disconnected = not self.complete
+        if self.disconnected:
+            deadline.client_left(self.client_left)
 
     async def receive(self):
         """The app's receive: messages the watcher already read come first."""
         message = self._stash.pop(0) if self._stash else await self._receive()
         if message["type"] == "http.disconnect":
-            self.disconnected = not self.complete
+            self._disconnect()
         elif not message.get("more_body", False):
             self.watch()
         return message
@@ -242,7 +253,7 @@ class _Exchange:
         while True:
             message = await self._receive()
             if message["type"] == "http.disconnect":
-                self.disconnected = not self.complete
+                self._disconnect()
                 return
             self._stash.append(message)
 

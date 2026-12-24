@@ -1,3 +1,4 @@
+import time
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier, Event
 
@@ -5,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from reef import api, store
-from reef.admission import QueryBusy, QueryGate, slots
+from reef.admission import QueryBusy, QueryGate, QueryLimit, slots
 
 
 def test_query_gate_wakes_waiter_and_releases_after_exception(monkeypatch):
@@ -47,6 +48,131 @@ def test_query_slot_weights_and_pinned_isolation():
         with pytest.raises(ValueError), gate.admit("busy", weight=17, pinned=True):
             pytest.fail("request weight above the limit was admitted")
     assert gate._active == {}
+
+
+def test_a_request_for_every_slot_is_admitted_while_small_ones_overlap():
+    gate = QueryGate(timeout=2)
+    stop = Event()
+
+    def small():
+        while not stop.is_set():
+            with gate.admit("ns"):
+                time.sleep(0.01)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        clients = [pool.submit(small) for _ in range(8)]
+        try:
+            for _ in range(20):
+                with gate.admit("ns", weight=16):
+                    assert gate._active == {"ns": 16}
+        finally:
+            stop.set()
+        for client in clients:
+            client.result(5)
+    assert gate._active == {} and gate._waiting == {}
+
+
+def test_waiting_requests_are_admitted_in_order_and_leave_the_queue_on_timeout():
+    gate = QueryGate(timeout=5)
+    order = []
+
+    def run(weight):
+        with gate.admit("ns", weight=weight):
+            order.append(weight)
+
+    def queued(count):
+        for _ in range(1000):
+            if len(gate._waiting.get("ns", ())) == count:
+                return
+            time.sleep(0.005)
+        pytest.fail("the request did not queue")
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        with gate.admit("ns"):
+            futures = []
+            for position, weight in enumerate((16, 2, 1), start=1):
+                futures.append(pool.submit(run, weight))
+                queued(position)
+            # Another namespace has a queue of its own.
+            with gate.admit("other", weight=16):
+                pass
+            gate.timeout = 0.01
+            with pytest.raises(QueryBusy), gate.admit("ns"):
+                pytest.fail("a later request passed the queue")
+            gate.timeout = 0
+            with pytest.raises(QueryBusy), gate.admit("ns"):
+                pytest.fail("a request without a wait limit passed the queue")
+            assert order == []
+        for future in futures:
+            future.result(5)
+    assert order[0] == 16 and sorted(order) == [1, 2, 16]
+    assert gate._active == {} and gate._waiting == {}
+
+
+def test_a_request_that_gives_up_lets_the_next_in_line_in():
+    gate = QueryGate()
+
+    def run(weight):
+        with gate.admit("ns", weight=weight):
+            return time.monotonic()
+
+    with ThreadPoolExecutor(max_workers=2) as pool, gate.admit("ns"):
+        gate.timeout = 0.2
+        large = pool.submit(run, 16)
+        time.sleep(0.1)
+        gate.timeout = 30
+        started = time.monotonic()
+        small = pool.submit(run, 1)
+        with pytest.raises(QueryBusy):
+            large.result(5)
+        assert small.result(5) - started < 5
+
+
+def test_the_wait_at_the_gate_is_not_taken_from_the_wait_for_an_executing_slot():
+    """A small request behind a large one that gives up still gets its time for an executing slot."""
+    gate = QueryGate(timeout=0.3)
+    limit = QueryLimit(executing=1, waiting=8)
+
+    def query(weight):
+        deadline = time.monotonic() + gate.timeout
+        with gate.admit("ns", weight=weight), limit.execute(deadline):
+            return "answered"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        with gate.admit("ns"), limit.execute(time.monotonic()):
+            large = pool.submit(query, 16)
+            time.sleep(0.1)
+            small = pool.submit(query, 1)
+            with pytest.raises(QueryBusy, match="Namespace"):
+                large.result(5)
+            time.sleep(0.15)  # The small request has now waited longer than one time limit.
+            assert not small.done()
+        assert small.result(5) == "answered"
+
+
+def test_a_refused_query_tells_the_client_when_to_come_back(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "QueryGate", lambda: QueryGate(timeout=0))
+    headers = {"Authorization": "Bearer test-key"}
+    with TestClient(api.create_app(tmp_path / "test.db", "test-key"), headers=headers) as client:
+        assert client.post("/v2/namespaces/ns", json={"upsert_rows": [{"id": 0}]}).is_success
+        limit = client.app.state.query_limit
+        gate = client.app.state.startup.store.query_gate
+
+        def refused():
+            response = client.post(
+                "/v2/namespaces/ns/query", json={"rank_by": ["id", "asc"], "top_k": 1}
+            )
+            assert response.status_code == 429
+            assert response.headers["retry-after"] == "1"
+            assert 800 <= int(response.headers["retry-after-ms"]) <= 1200
+            assert response.headers["x-should-retry"] == "true"
+            return response.json()["error"]
+
+        with gate.admit("ns", weight=16):
+            assert refused() == "Namespace query concurrency limit reached"
+        monkeypatch.setattr(limit, "executing", 0)
+        monkeypatch.setattr(limit, "waiting", 0)
+        assert refused() == "Server query concurrency limit reached"
 
 
 def test_v2_legacy_and_async_recall_share_query_admission(tmp_path, monkeypatch):

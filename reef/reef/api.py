@@ -24,7 +24,16 @@ from starlette.middleware.gzip import GZipMiddleware
 
 from . import access, index, legacy, metrics, operations, readers, recall
 from .admission import QueryBusy, env_count, is_knn
-from .deadline import QueryTimeout, checked, configured_timeout
+from .deadline import (
+    QueryCancelled,
+    QueryTimeout,
+    check,
+    checked,
+    configured_timeout,
+    interruptible,
+    until_client_leaves,
+    watch,
+)
 from .filters import UnknownOperator
 from .layout import KeyUnavailable, read_layout
 from .maintenance import RUNNING, Startup, reclaim, reclaim_pages, storage_stats
@@ -53,7 +62,9 @@ GZIP_LEVEL = 1
 
 
 def error(message, status=400):
-    return JSONResponse({"status": "error", "error": str(message)}, status_code=status)
+    """An error response; `message` may be an exception, whose `headers` dict, if any, is sent too."""
+    headers = getattr(message, "headers", None)
+    return JSONResponse({"status": "error", "error": str(message)}, status_code=status, headers=headers)
 
 
 def body_limits(route):
@@ -177,6 +188,9 @@ def log_storage_error(request, exc):
         exc,
     )
 
+
+# Status of the empty response to a client that has already disconnected; nobody receives it.
+CLIENT_CLOSED_REQUEST = 499
 
 HEALTH_CACHE_SECONDS = 1.0
 HEALTH_WRITABLE_HEADER = "x-reef-writable"
@@ -375,9 +389,13 @@ def create_app(path=None, key=None):
         metrics.inc("reef_queries_timed_out_total")
         return error(exc, 503)
 
+    @app.exception_handler(QueryCancelled)
+    def query_cancelled(request, exc):
+        return Response(status_code=CLIENT_CLOSED_REQUEST)
+
     @app.exception_handler(ModelUnavailable)
     def unavailable_model(request, exc):
-        return error(exc, 502)
+        return error(exc, getattr(exc, "status", 502))
 
     @app.exception_handler(KeyUnavailable)
     def unavailable_key(request, exc):
@@ -406,7 +424,8 @@ def create_app(path=None, key=None):
 
     async def run_query(function, name, body, *args, weight=None):
         def admitted():
-            with store.query_slot(name, body, weight=weight):
+            with until_client_leaves(), store.query_slot(name, body, weight=weight):
+                check()  # The client may have left while its request waited for the slot.
                 return function(name, *args)
 
         # Reject overflow before taking a worker. Query waiters use a separate
@@ -567,7 +586,7 @@ def create_app(path=None, key=None):
         return await run_query(warm_admitted, name, {}, weight=legacy.SCAN_WEIGHT)
 
     def warm_admitted(name):
-        with store.transaction() as db:
+        with interruptible(), store.transaction() as db, watch(db):
             store.info(db, name)
             rows = db.execute("SELECT body FROM docs JOIN payloads USING(pid) WHERE name=?", (name,))
             for _ in checked(rows):
@@ -579,8 +598,20 @@ def create_app(path=None, key=None):
         start = time.monotonic()
         return await run_query(search_admitted, name, body, body, start)
 
+    def search_loaded(db, info, body):
+        """cache.submit(), once more when it failed because of another request.
+
+        Requests for a pinned namespace share one load of its documents, which ends with
+        QueryCancelled for all of them when the client of the loading request leaves.
+        """
+        while True:
+            try:
+                return cache.submit(db, info, body)
+            except QueryCancelled:
+                check()  # Raises when it was this request's own client.
+
     def search_admitted(name, body, start):
-        with store.transaction() as db:
+        with interruptible(), store.transaction() as db:
             info = store.info(db, name)
             ready = time.monotonic()
             pinned = db.execute("SELECT 1 FROM pins WHERE name=?", (name,)).fetchone() is not None
@@ -593,10 +624,12 @@ def create_app(path=None, key=None):
                 if name in cache.pools:
                     cache.release(name)
                 source = IndexedSource(store, db, info)
-                result, model_stats = run_search(source, body, info["schema"], info["metric"])
+                # The other paths read one row at a time and share their work, so only this is watched.
+                with watch(db):
+                    result, model_stats = run_search(source, body, info["schema"], info["metric"])
                 total, examined, size, hit = source.count, source.examined, source.size, False
             elif split is None:
-                rows, size, hit, future = cache.submit(db, info, body)
+                rows, size, hit, future = search_loaded(db, info, body)
         if on_demand:
             pass  # Searched above, inside the read transaction the source reads from lazily.
         elif split is None and future:
@@ -668,7 +701,7 @@ def create_app(path=None, key=None):
         return await run_query(recall_admitted, name, body, body)
 
     def recall_admitted(name, body):
-        with store.transaction() as db:
+        with interruptible(), store.transaction() as db, watch(db):
             return recall.evaluate(store, db, name, body)
 
     @app.get(V1 + "/_debug/recall")
