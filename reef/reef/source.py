@@ -8,9 +8,10 @@ from itertools import batched
 from . import ann, attributes, bulk, counts, index, ordered, plan, predicate, text_index, walk
 from .config import env_int, index_settings
 from .deadline import QueryTimeout, check, checked, scanning
+from .filters import compile_filter
 from .index_meta import measured_totals
 from .layout import Codec, read_layout
-from .schema import _DENSE, type_of
+from .schema import _DENSE, is_vector_type, type_of
 
 # Query options that name attributes only to choose what a hit returns; see unread_vectors.
 PROJECTIONS = {"include_attributes", "exclude_attributes"}
@@ -102,6 +103,10 @@ WALKED_PER_READ = 16
 # document read by key took 7 to 11 us, one read by a scan 3.9 and 7.5.
 READ_COST = 8
 SCAN_COST = 4
+# A page with limit.per is looked for in its first PER_DEPTH rows per wanted row, then in PER_GROWTH
+# times as many, and so on.
+PER_DEPTH = 4
+PER_GROWTH = 4
 
 
 def _unites(expr):
@@ -121,6 +126,17 @@ def _rows_needed(part, schema):
     except ValueError:
         return None
     return limit + offset if per is None else None
+
+
+def _limits_groups(part):
+    """Whether a query part has a limit.per."""
+    return isinstance(limit := part.get("limit"), dict) and "per" in limit
+
+
+def _without_per(part, count):
+    """A query part for its first `count` rows, whatever its own limit is."""
+    kept = {name: value for name, value in part.items() if name not in ("top_k", "offset")}
+    return kept | {"limit": count}
 
 
 class ListSource:
@@ -201,10 +217,10 @@ class IndexedSource:
         self.scanned = None
         # (names of the vectors left out, every row without them) after a partial scan.
         self.partial = None
-        # Results of _few_candidates by the identity of the query part.
-        self.few = {}
-        # Results of _predicate by the identity of the filter.
-        self.predicates = {}
+        # (filter and the vectors left out, rows) of the last _matching that read documents.
+        self.matched = None
+        # What _once has computed: {(what, exact text of the filter): (filter, result)}.
+        self.filtered = {}
         # Vector attributes that rows handed out by scan() or fetch() may lack.
         self.omitted = set()
         # Whether examined and size already cover the whole namespace.
@@ -330,6 +346,9 @@ class IndexedSource:
             if rows is None:
                 rows = list(self.fetch(sorted(keys)).values())
             return rows, rows
+        # Both planners below decline a limit.per, and the first one reads every document then.
+        if _limits_groups(part) and (selected := self._first_per_group(part, schema, metric)):
+            return selected
         recorded = len(self.plans)
         selected = text_index.select(
             self, part, schema, metric, index_settings.posting_budget, index_settings.attribute_cap
@@ -353,31 +372,67 @@ class IndexedSource:
         """The rows that contain the page of a vector search, or ann.Fallback."""
         return ann.select(self, part, schema, metric)
 
+    def _once(self, what, expr, compute):
+        """compute(), which depends on nothing but a filter, once for all parts that have the filter.
+
+        All of them read one snapshot. `what` names the computation.
+        """
+        shared = "filter-memo" not in index_settings.disabled
+        # The filter is kept with its result, so its identity cannot pass to another object.
+        key = what, json.dumps(expr) if shared else id(expr)
+        if key not in self.filtered:
+            self.filtered[key] = expr, compute()
+        return self.filtered[key][1]
+
     def _few_candidates(self, part, schema):
         """Candidate keys few enough to read and bill only those documents, or None.
 
-        Remembered per part, because an aggregation asks before select() does.
+        Remembered, because an aggregation asks before select() does.
         """
-        if part.get("filters") is None:
+        if (expr := part.get("filters")) is None:
             return None
-        if id(part) not in self.few:
+        if attributes.needs_corpus(part) or attributes._uses_corpus(part.get("rank_by")):
+            return None
+
+        def compute():
             cap = attributes.candidate_cap(index_settings.attribute_cap, self.count)
-            # The part is kept with its result, so its identity cannot pass to another object.
-            self.few[id(part)] = part, attributes.candidates(self, part, schema, cap)
-        return self.few[id(part)][1]
+            return attributes.candidates(self, part, schema, cap)
+
+        return self._once("few", expr, compute)
 
     def _predicate(self, expr, schema):
-        """The predicate.Predicate of a filter, or None; remembered as in _few_candidates."""
-        if id(expr) not in self.predicates:
-            if (found := predicate.compile(self, expr, schema)) is not None:
-                found = predicate.from_keys(self, found, expr, schema)
-            self.predicates[id(expr)] = expr, found
-        return self.predicates[id(expr)][1]
+        """The predicate.Predicate of a filter, or None."""
+
+        def compute():
+            if (found := predicate.compile(self, expr, schema)) is None:
+                return None
+            return predicate.from_keys(self, found, expr, schema)
+
+        return self._once("predicate", expr, compute)
 
     def _exact_predicate(self, expr, schema):
         """The Predicate that selects precisely the documents a filter matches, or None."""
         found = self._predicate(expr, schema)
         return found if found is not None and found.residual is None else None
+
+    def _with_known_keys(self, selected, expr):
+        """The exact Predicate of a filter, its keys read once instead of by each statement."""
+        if "filter-memo" in index_settings.disabled or not bulk.AVAILABLE:
+            return selected
+        if selected.estimate > index_settings.filter_budget:
+            return selected
+
+        def compute():
+            rows, params = selected.members()
+            encoded = json.dumps(bulk.keys(self.db, f"({rows}) AS matching WHERE 1", params))
+            if "\\u0000" in encoded:
+                # Older SQLite releases end a text of a JSON array there.
+                return selected
+            return selected._replace(
+                members=lambda: ("SELECT value AS key FROM json_each(?)", [encoded])
+            )
+
+        return self._once("keys", expr, compute)
 
     def count_matches(self, part, schema):
         """How many documents the filter of a scan-shaped part matches, or None to read documents.
@@ -406,7 +461,9 @@ class IndexedSource:
         if selected is None or self._tests_every_document(selected, expr):
             if (keys := self._exact_matches(expr, schema)) is not None:
                 return len(keys)
-        return None if selected is None else counts.matching(self, selected)
+        if selected is None:
+            return None
+        return self._once("count", expr, lambda: counts.matching(self, selected))
 
     def _tests_every_document(self, selected, expr):
         """Whether a predicate starts from no lookup because of an Or.
@@ -418,7 +475,9 @@ class IndexedSource:
 
     def _exact_matches(self, expr, schema):
         """The keys of precisely the documents a filter matches, or None when the index cannot tell."""
-        return attributes.matching_keys(self, expr, schema, self.ranges)
+        return self._once(
+            "matches", expr, lambda: attributes.matching_keys(self, expr, schema, self.ranges)
+        )
 
     def count_values(self, field, schema):
         """{value: documents} of one scalar attribute over all documents, or None to read them.
@@ -460,6 +519,7 @@ class IndexedSource:
                 return None
             if (selected := self._exact_predicate(expr, schema)) is None:
                 return None
+            selected = self._with_known_keys(selected, expr)
         if (found := counts.grouped(self, part, schema, selected)) is None:
             return None
         counted, others = found
@@ -488,8 +548,11 @@ class IndexedSource:
             rows = self._aggregate_rows(part, schema)
         if rows is None:
             rows = self._matching(part, schema, unread)
+        if rows is None and _limits_groups(part):
+            rows = self._first_ordered_per_group(part, schema, unread)
         if rows is None:
             self._declined(self._unusable() or self.declined_reason or plan.declined(part, schema))
+            self.matched = None
             # At most one partial scan: 16 subqueries reading different vectors must not repeat it.
             rows = self._scan_partial(unread) if unread and self.partial is None else self.all()
         return rows
@@ -516,7 +579,20 @@ class IndexedSource:
         if keys is None:
             return None
         self._planned("candidates")
-        return self._read_scanned(sorted(keys), unread)
+        shared = json.dumps([part["filters"], sorted(unread)])
+        if self.matched is None or self.matched[0] != shared or "filter-memo" in index_settings.disabled:
+            # Only one is kept, and dropped before the next is read: rows are most of the memory.
+            self.matched = None
+            self.matched = shared, self._read_scanned(sorted(keys), unread)
+        return self.matched[1]
+
+    def passing(self, rows, expr, matches):
+        """Those of the `rows` from select() that a filter matches; `matches` is the filter compiled."""
+        every = {"scanned": self.scanned, "partial": self.partial and self.partial[1]}
+        shared = next((name for name, one in every.items() if rows is one), None)
+        if shared is None:
+            return list(filter(matches, rows))
+        return self._once(shared, expr, lambda: list(filter(matches, rows)))
 
     def _selected_keys(self, part, schema, cap, otherwise):
         """At most `cap` keys that a predicate selects, which are all that can match, or `otherwise`."""
@@ -571,6 +647,17 @@ class IndexedSource:
         rank() orders any subset the same way, so it returns the same page for them. The filter
         still runs on them and, as the index selected precisely its matches, drops none.
         """
+        if not self.covered:
+            return None
+        needed = _rows_needed(part, schema)
+        if needed is None or needed > attributes.candidate_cap(index_settings.filter_budget, self.count):
+            return None
+        if (page := self._first_sorted(part, needed, schema)) is None:
+            return None
+        return self._read_scanned(page, unread)
+
+    def _first_sorted(self, part, needed, schema):
+        """Keys of the first `needed` matches of a part that sorts by attributes, in order, or None."""
         if not self.covered or attributes.needs_corpus(part):
             return None
         order, sorts = self.ranges.order(part.get("rank_by")), None
@@ -578,13 +665,8 @@ class IndexedSource:
             sorts = walk.two_sorts(self.ranges, part.get("rank_by"))
         if order is None and sorts is None:
             return None
-        needed = _rows_needed(part, schema)
-        if needed is None or needed > attributes.candidate_cap(index_settings.filter_budget, self.count):
-            return None
         keys = self._first_keys if order else self._first_by_two
-        if (page := keys(order or sorts, needed, part.get("filters"), schema)) is None:
-            return None
-        return self._read_scanned(page, unread)
+        return keys(order or sorts, needed, part.get("filters"), schema)
 
     def _first_keys(self, order, needed, expr, schema):
         """Keys of the first `needed` documents that match a filter, or None; see _first_ordered."""
@@ -616,6 +698,148 @@ class IndexedSource:
         self._planned("ordered-walk")
         uint_ids = type_of(schema.get("id")) == "uint"
         return walk.first_by_two(self, sorts, needed, uint_ids, selected)
+
+    # A page with limit.per ends at a row that depends on the groups of the rows before it. The planners
+    # need that number, so they are asked for the page of the same part without limit.per, a longer
+    # one each time, until it holds the wanted one. The first rows of a ranking settle which of them
+    # are kept, so what comes after them cannot change the page.
+
+    def _first_per_group(self, part, schema, metric):
+        """What select() returns for BM25 or vector ranking with limit.per, or None to read documents.
+
+        A vector search compares all vectors, as reading every document does, also if ANN would not.
+        Accounted for as a scan.
+        """
+        from .query import rank
+
+        if (expr := part.get("filters")) is not None:
+            matches = compile_filter(expr, schema, allow_ref_new=False)
+        nearest = isinstance(rank_by := part.get("rank_by"), list) and rank_by[1:2] in (["ANN"], ["kNN"])
+        if nearest and len(rank_by) == 3:
+            part = part | {"rank_by": [rank_by[0], "kNN", rank_by[2]]}
+        corpus = None
+
+        def leading(count):
+            nonlocal corpus
+            plain = _without_per(part, count)
+            try:
+                if nearest:
+                    rows = self._nearest(plain, schema, metric)
+                else:
+                    rows, corpus = self._best_matches(plain, schema, metric, unread)
+            except (ann.Fallback, text_index._Fallback, ValueError):
+                return None
+            if expr is not None:
+                rows = [row for row in rows if matches(row)]
+            return [row for row, _ in rank(rows, part["rank_by"], schema, metric, corpus=corpus)]
+
+        unread = unread_vectors(part, schema)
+        if (found := self._deepened(part, schema, leading)) is None:
+            return None
+        rows, _ = found
+        if nearest:
+            self._planned("vector-exact")
+        else:
+            self._planned("bm25-stream" if expr is None else "bm25-filtered")
+        self.account_scan()
+        return rows, rows if corpus is None else corpus
+
+    def _best_matches(self, part, schema, metric, unread):
+        """(rows, BM25Corpus) of the page of a BM25 ranking, or text_index._Fallback.
+
+        They are what text_index.select() returns, but it reads every document where this declines.
+        """
+        if attributes.needs_corpus(part):
+            raise text_index._Fallback
+        keys, corpus = text_index._select_keys(
+            self, part, schema, metric, index_settings.posting_budget, index_settings.attribute_cap
+        )
+        if part.get("filters") is None:
+            return self._stubs(keys, schema), corpus
+        return list(self.fetch(keys, unread).values()), corpus
+
+    def _first_ordered_per_group(self, part, schema, unread):
+        """The documents on the page of a sort by attributes with limit.per, or None."""
+        recorded = len(self.plans)
+
+        def leading(count):
+            # A walk records its plan each time.
+            del self.plans[recorded:]
+            keys = self._first_sorted(_without_per(part, count), count, schema)
+            return None if keys is None else self._stubs(keys, schema)
+
+        if (found := self._deepened(part, schema, leading)) is None:
+            del self.plans[recorded:]
+            return None
+        _, page = found
+        return self._read_scanned([str(row["id"]) for row in page], unread)
+
+    def _deepened(self, part, schema, leading):
+        """(first rows of a ranking, those of them on the page or before it), or None if too many.
+
+        For a part with limit.per. `leading` returns the first rows of the ranking without it, at
+        least as many as asked for if there are that many, or None.
+        """
+        from .query import MAX_LIMIT, _page, _parse_limit
+
+        if "per-deepen" in index_settings.disabled or not self.covered or "rank_by" not in part:
+            return None
+        try:
+            limit, offset, per = _parse_limit(part, schema, required=True)
+        except ValueError:
+            return None
+        needed, most = limit + offset, min(MAX_LIMIT, index_settings.filter_budget)
+        if per is None or needed > most:
+            return None
+        if any(is_vector_type(type_of(schema.get(name))) for name in per[0]):
+            # The planners return rows without vectors.
+            return None
+        count = min(needed * PER_DEPTH, most)
+        while (rows := leading(count)) is not None:
+            every = len(rows) < count
+            rows = self._with_attributes(rows[:count], per[0], schema)
+            page = [row for row, _ in _page([(row, None) for row in rows], needed, 0, per)]
+            if every or len(page) == needed:
+                return rows, page
+            if count == most:
+                return None
+            count = min(count * PER_GROWTH, most)
+        return None
+
+    def _stubs(self, keys, schema):
+        """Rows that have only the ID of the documents under `keys`."""
+        identity = int if type_of(schema.get("id")) == "uint" else str
+        return [ann.Stub(id=identity(key)) for key in keys]
+
+    def _with_attributes(self, rows, names, schema):
+        """`rows` with the attributes `names` added to each ann.Stub among them."""
+        stubs = {str(row["id"]): row for row in rows if isinstance(row, ann.Stub)}
+        if not stubs:
+            return rows
+        added = {name: self._values_of(name, [*stubs], schema) for name in names if name != "id"}
+        filled = {
+            key: ann.Stub(row | {name: values.get(key) for name, values in added.items()})
+            for key, row in stubs.items()
+        }
+        return [filled.get(str(row["id"]), row) for row in rows]
+
+    def _values_of(self, name, keys, schema):
+        """{key: value} of an attribute of the documents under `keys`, from the index if it can tell."""
+        column = counts._column(self, schema, name)
+        # bulk.py cannot carry floats.
+        if column is None or column.kind == "float":
+            read = self.fetch(keys, unread_vectors({}, schema))
+            return {key: row.get(name) for key, row in read.items()}
+        found = {}
+        for batch in batched(keys, SIZE_BATCH):
+            sql = f"""SELECT key,value FROM {column.table} INDEXED BY {column.table}_keys
+                WHERE name=? AND field=? AND key IN ({",".join("?" * len(batch))})"""
+            values = (self.name, name, *batch)
+            among, entries = bulk.columns(self.db, sql, values, ["key", "value"])
+            found.update(zip(among, column.decode(entries), strict=True))
+        if column.partial:
+            found |= self._read_missing(name, [key for key in keys if key not in found])
+        return found
 
     def _aggregate_rows(self, part, schema):
         """Rows for an aggregation holding only the attributes it reads, or None to read documents.
@@ -701,11 +925,11 @@ class IndexedSource:
         without other attributes looks like a stub too; reading it again returns the same row and is
         not billed twice.
         """
+        if not any(map(wanted, self.info["schema"])):
+            # The page shows IDs and scores only.
+            return rows
         whole = all(len(row) > 1 and not isinstance(row, ann.Stub) for row in rows)
         if whole and not any(map(wanted, self.omitted)):
-            return rows
-        if not any(map(wanted, self.info["schema"])) and all(isinstance(row, ann.Stub) for row in rows):
-            # The page shows IDs and scores only.
             return rows
         vectors = unread_vectors({}, self.info["schema"])
         unwanted = {name: opening for name, opening in vectors.items() if not wanted(name)}
@@ -785,6 +1009,10 @@ class PlannedSource(IndexedSource):
 
     def _read_missing(self, name, keys):
         return {}
+
+    def _values_of(self, name, keys, schema):
+        """Where only a document can tell its value, no other document has the same one."""
+        return dict(zip(keys, keys)) | super()._values_of(name, keys, schema)
 
     def _scan_partial(self, unread):
         self.partial = frozenset(unread), []

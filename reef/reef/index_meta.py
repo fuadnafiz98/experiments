@@ -14,6 +14,8 @@ from .schema import type_of
 FORMAT = 6
 # Differs from FORMAT only by structures that index.upgrade can add.
 UPGRADABLE_FORMAT = 4
+# In place of the format while builder.py builds an index from nothing: no build of Reef trusts it.
+BUILDING = -1
 DDL = """
 CREATE TABLE IF NOT EXISTS index_meta(
     name TEXT PRIMARY KEY REFERENCES namespaces ON DELETE CASCADE,
@@ -129,12 +131,12 @@ def measured_totals(db, name):
     ).fetchone()
 
 
-def track_size(db, name):
-    """Measure the namespace once; from then on the triggers keep its row up to date."""
+def track_size(db, name, totals=None):
+    """Measure the namespace once, unless its `totals` are known; the triggers then keep its row exact."""
     db.execute(
         """INSERT INTO namespace_sizes(name,docs,bytes) VALUES(?,?,?) ON CONFLICT(name)
         DO UPDATE SET docs=excluded.docs,bytes=excluded.bytes,rev=rev+1""",
-        (name, *measured_totals(db, name)),
+        (name, *(totals or measured_totals(db, name))),
     )
 
 

@@ -109,7 +109,7 @@ Every `REEF_*` variable the server and tools read. "Startup" means a malformed v
 | `REEF_ALLOW_WEAK_KEY` | unset | `1` accepts a shorter `REEF_API_KEY` (local experiments only) | |
 | `REEF_READ_KEY` | unset | Optional read-only bearer token for all namespaces | |
 | `REEF_ACCESS_FILE` | unset | JSON file of scoped grants (key, prefix, permissions) | startup |
-| `REEF_DB` | `data/reef.sqlite3` (`/data/reef.sqlite3` in the image) | Database path; also used by `reef.backup` and `reef.index` | |
+| `REEF_DB` | `data/reef.sqlite3` (`/data/reef.sqlite3` in the image) | Database path; also used by `reef.backup`, `reef.chunkstore`, `reef.export` and `reef.index` | |
 | `REEF_KEYS_FILE` | unset | JSON keyring of base64 AES-256 keys for encrypted namespaces | startup |
 | `REEF_REGION` | unset | Region name that `copy_from_namespace.source_region` must match | |
 | `REEF_INDEX` | `1` | `0` disables the derived vector, attribute and text indexes (scans only) | |
@@ -198,6 +198,45 @@ REEF_DB="$restore_dir/reef.sqlite3" python -m uvicorn reef.api:create_app --fact
 
 For a production restore, stop the server and point it at the verified snapshot in a fresh data directory or volume. Give the service user write access to that directory. Restart and check a known namespace before sending traffic.
 
+### Incremental and scheduled backups
+
+`python -m reef.chunkstore backup DIR` takes the same checked snapshot, cuts it into pieces of 64 KiB and writes those that no earlier backup in `DIR` has written. Pieces never change and are named by their SHA-256, so any tool that copies new files ships only the difference to object storage or another machine. On a database of 2.1 GB a backup without writes since the last one stored no piece. After writes to 1% of its documents it stored 13% (new documents), 16% (one attribute changed) or 26% (whole documents replaced at random) of the file's bytes. Each backup needs space for a staged full copy on the database volume while it runs.
+
+Run it on a schedule, for example every hour from cron, keep as many backups as you need, and copy the directory off the host. The time between two shipped backups is the most that can be lost if the disk dies.
+
+```sh
+#!/bin/sh
+# Expects in the environment: REEF_DB, BACKUPS (a directory) and REMOTE (its copy, as host:path).
+set -eu
+nice -n 19 ionice -c 3 python -m reef.chunkstore backup "$BACKUPS"
+python -m reef.chunkstore prune "$BACKUPS" --keep 48
+# Any tool that copies files. Pieces first, so that no manifest arrives before its pieces.
+rsync -a "$BACKUPS/chunks/" "$REMOTE/chunks/"
+rsync -a "$BACKUPS/manifests/" "$REMOTE/manifests/"
+```
+
+Without `nice` and `ionice` a backup slows queries that run beside it more. Commands on one directory exclude each other: a second one fails at once. Give a manifest another name, such as `before-upgrade.json`, to exempt it from pruning. Prune the remote copy with the same command there, or let the tool delete what is gone locally (manifests first).
+
+`python -m reef.chunkstore restore DIR/manifests/TIME.json --output NEW.sqlite3` checks every piece and the database's integrity and never writes over an existing file. The next backup writes a piece that was cut short again; other damage is found only by restoring, so restore a backup now and then and run `python -m reef.index check --db NEW.sqlite3` on it. Then proceed as with a whole-file snapshot above.
+
+### Export and import of a namespace
+
+`python -m reef.export dump NAME` writes one namespace as newline-delimited JSON: first a line with its schema, metric, shard count, encryption key name and number of documents, then one document per line. The file is one consistent snapshot, whatever is written meanwhile. `load` writes such a file into a namespace that does not exist yet, or that has the same settings and no documents, and builds its indexes. A dump of the loaded namespace is byte-identical.
+
+```sh
+umask 077
+python -m reef.export dump docs --output docs.ndjson
+python -m reef.export load docs-copy --input docs.ndjson
+# Compose
+docker compose exec -T search python -m reef.export dump docs > docs.ndjson
+docker compose exec -T search python -m reef.export load docs-copy < docs.ndjson
+```
+
+* Both may run beside the server. Readers see a namespace grow while it is loaded, so load into a new name and switch to it afterwards. If a load fails, delete the namespace and start again. The number of documents in the first line makes an incomplete file fail.
+* The file holds the documents of an encrypted namespace in clear text. Loading it needs the same key name in `REEF_KEYS_FILE` and fails without it. A schema with an embedding model needs that model's settings, but stored vectors are not computed again.
+* Creation time, read-only mode, pinning and the link of a branch to its parent are not in the file.
+* While a dump runs, the write-ahead log cannot be shortened. Write to a file rather than through a slow connection.
+
 ### Disk space and maintenance
 
 Check `python -m reef.maintenance stats --db "$REEF_DB"` for free disk space, reusable pages and WAL size. New databases use incremental vacuum. Deleting a namespace, or leaving more than 64 MB or a tenth of the file unused (and at least 1 MB) by any write, triggers background reclamation in steps of at most `REEF_RECLAIM_PAGES`. Smaller deletes leave space available for reuse inside the file. A delete itself needs a little free disk space for the write-ahead log.
@@ -216,7 +255,7 @@ A detected SQLite full-disk error returns HTTP 507. Even a delete can need space
 
 ### One process per database
 
-The server takes an exclusive advisory lock on `<database>.lock` before touching the schema; a second server process on the same file (including `uvicorn --workers 2`) fails at startup with "Another Reef process is using ...". The lock needs a local filesystem with `flock` support; it may not work on NFS. `reef.backup` and `reef.index check` do not take the lock and may run beside the server. `reef.index rebuild` also does not, but it holds the write lock per namespace, so run it in a quiet period.
+The server takes an exclusive advisory lock on `<database>.lock` before touching the schema; a second server process on the same file (including `uvicorn --workers 2`) fails at startup with "Another Reef process is using ...". The lock needs a local filesystem with `flock` support; it may not work on NFS. `reef.backup`, `reef.chunkstore`, `reef.export` and `reef.index check` do not take the lock and may run beside the server. `reef.index rebuild` also does not, but it holds the write lock per namespace, so run it in a quiet period.
 
 ### Monitoring and graceful shutdown
 

@@ -521,7 +521,42 @@ def _note_unknown_attributes(expr, schema):
         noted.update(dict.fromkeys(name for name in _filter_attributes(expr) if name not in known))
 
 
-def _single(source, body, schema, metric, encoding):
+class _Prepared(NamedTuple):
+    """One query part after every check that needs no document."""
+
+    body: dict
+    metric: str | None
+    max_distance: float | None
+    # The compiled filter, or None without one.
+    predicate: Callable | None
+    # None if a document can make the filter fail: that error comes before those of the plan.
+    plan: Plan | None
+
+
+def _check_ranking(rank_by, schema, metric):
+    """Raise the error that a sort, a vector search or one BM25 leaf gives whatever the documents.
+
+    Ranking no rows raises it. In a score formula an error that a document causes in one clause comes
+    before the error of the next clause, so a formula is left to the ranking.
+    """
+    simple = (
+        not isinstance(rank_by, list)
+        or not rank_by
+        or isinstance(rank_by[0], list)
+        or rank_by[1:] in (["asc"], ["desc"])
+        or rank_by[1:2] in (["ANN"], ["kNN"], ["BM25"])
+    )
+    if simple:
+        rank([], rank_by, schema, metric)
+
+
+def _prepare(body, schema, metric):
+    """The _Prepared form of a query part, or the error that comes before any a document causes.
+
+    Errors come in this order: the filter's own, one a document causes in the filter, those of the
+    plan, then those of the ranking. Without a filter, or with one that no document can make fail,
+    nothing in between depends on documents, so all of these are raised here.
+    """
     if not isinstance(body, dict):
         raise ValueError("Each query must be an object")
     fields = QUERY_FIELDS | {MAX_DISTANCE} if "max-distance" in config.extensions else QUERY_FIELDS
@@ -538,9 +573,6 @@ def _single(source, body, schema, metric, encoding):
     if ranked:
         _check_ranked_attributes(body["rank_by"], schema)
     max_distance = _parse_max_distance(body)
-    # Errors come in this order: the filter's own, one a document causes in the filter, then the
-    # plan's. Without a filter, or with one that no document can make fail, nothing in between
-    # depends on documents, so the plan comes first and an invalid query fails before they are read.
     predicate = plan = None
     filters = body.get("filters")
     if filters is not None:
@@ -550,11 +582,37 @@ def _single(source, body, schema, metric, encoding):
         _note_unknown_attributes(filters, schema)
     if filters is None or candidate_safe(filters, schema):
         plan = _plan(body, schema, ranked)
+        if ranked:
+            _check_ranking(body["rank_by"], schema, metric)
+    return _Prepared(body, metric, max_distance, predicate, plan)
+
+
+def _cannot_fail(prepared):
+    """Whether no document can make a query part fail: sorts, one BM25 leaf and plain counts."""
+    body, plan = prepared.body, prepared.plan
+    if plan is None or "compute_attributes" in body:
+        return False
+    if plan.spec is not None:
+        plain = all(isinstance(group, str) for group in body.get("group_by", []))
+        return plain and all(get is None for _, get, _, _ in plan.spec.values())
+    first, *rest = body["rank_by"]
+    return isinstance(first, list) or rest in (["asc"], ["desc"]) or rest[:1] == ["BM25"]
+
+
+def _single(source, prepared, schema, encoding):
+    """The answer of a query part."""
+    body, metric, max_distance, predicate, plan = prepared
+    ranked = "rank_by" in body
     if plan is not None and plan.spec is not None and isinstance(source, IndexedSource):
         if (counted := _index_counts(source, body, schema, plan, encoding)) is not None:
             return counted
     rows, corpus = source.select(_nonzero_limit(body) if ranked else body, schema, metric)
-    candidates = rows if predicate is None else [row for row in rows if predicate(row)]
+    if predicate is None:
+        candidates = rows
+    elif isinstance(source, IndexedSource):
+        candidates = source.passing(rows, body["filters"], predicate)
+    else:
+        candidates = [row for row in rows if predicate(row)]
     plan = plan or _plan(body, schema, ranked)
     limit, offset, per, select, spec, groups = plan
     if spec is not None:
@@ -590,7 +648,8 @@ def _single(source, body, schema, metric, encoding):
     return {"rows": output}
 
 
-def _fuse(source, results, specification, body, schema):
+def _fusion(specification, ranked):
+    """(rank constant, weights) of a rank fusion; `ranked` tells of each subquery whether it has rows."""
     if not isinstance(specification, list) or not (
         specification == ["RRF"]
         or len(specification) == 2
@@ -598,7 +657,7 @@ def _fuse(source, results, specification, body, schema):
         and isinstance(specification[1], dict)
     ):
         raise ValueError("rerank_by supports reciprocal rank fusion via ['RRF']")
-    if len(results) < 2 or any("rows" not in result for result in results):
+    if len(ranked) < 2 or not all(ranked):
         raise ValueError("RRF requires at least two ranked subqueries")
     options = specification[1] if len(specification) == 2 else {}
     if set(options) - {"rank_constant", "weights"}:
@@ -606,15 +665,19 @@ def _fuse(source, results, specification, body, schema):
     constant = options.get("rank_constant", 60)
     if type(constant) is not int or constant < 1:
         raise ValueError("RRF rank_constant must be a positive integer")
-    weights = options.get("weights", [1] * len(results))
+    weights = options.get("weights", [1] * len(ranked))
     if (
         not isinstance(weights, list)
-        or len(weights) != len(results)
+        or len(weights) != len(ranked)
         or any(
             type(weight) not in (int, float) or not 0 < weight <= float_info.max for weight in weights
         )
     ):
         raise ValueError("RRF weights require one positive number per subquery")
+    return constant, weights
+
+
+def _fuse(source, results, constant, weights, body, schema):
     scores = defaultdict(float)
     documents = {}
     for result, weight in zip(results, weights):
@@ -658,18 +721,36 @@ def _query(rows, body, schema, metric):
         _integer(consistency["max_staleness_seconds"], "consistency.max_staleness_seconds", 1, 3600)
     core = {name: value for name, value in body.items() if name not in COMMON_FIELDS}
     if "queries" not in core:
-        return _single(source, core, schema, metric, encoding)
+        return _single(source, _prepare(core, schema, metric), schema, encoding)
     if set(core) - {"queries", "rerank_by", "limit", "top_k", "offset"}:
         raise ValueError("Multi-query options belong inside each subquery")
     queries = core["queries"]
     if not isinstance(queries, list) or not 1 <= len(queries) <= 16:
         raise ValueError("queries must contain one to sixteen subqueries")
-    results = [_single(source, item, schema, metric, encoding) for item in queries]
+    # The errors of a subquery come after those that a document causes in an earlier one. Up to the
+    # first in which one can, all are checked before documents are read.
+    prepared = []
+    for item in queries:
+        prepared.append(_prepare(item, schema, metric))
+        if not _cannot_fail(prepared[-1]):
+            break
+    else:
+        _outer(core, queries)
+    results = [_single(source, part, schema, encoding) for part in prepared]
+    for item in queries[len(prepared) :]:
+        results.append(_single(source, _prepare(item, schema, metric), schema, encoding))
+    if (fusion := _outer(core, queries)) is not None:
+        return _fuse(source, results, *fusion, core, schema)
+    return {"results": results}
+
+
+def _outer(core, queries):
+    """What _fusion returns for the options beside valid `queries`, or None without a fusion."""
     if "rerank_by" in core:
-        return _fuse(source, results, core["rerank_by"], core, schema)
+        return _fusion(core["rerank_by"], ["rank_by" in part for part in queries])
     if set(core) & {"limit", "top_k", "offset"}:
         raise ValueError("An outer multi-query limit requires rerank_by")
-    return {"results": results}
+    return None
 
 
 def _attribute_type(name, schema):

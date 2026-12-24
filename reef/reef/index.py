@@ -7,6 +7,7 @@ be dropped, rebuilt and verified.
 """
 
 import logging
+import sqlite3
 import sys
 import time
 from collections import Counter
@@ -14,10 +15,11 @@ from dataclasses import dataclass, field
 from itertools import batched
 from typing import NamedTuple
 
-from . import attributes, index_meta, ivf, metrics, ordered, text_index
+from . import attributes, builder, index_meta, ivf, metrics, ordered, text_index
 from .ann import Fallback, select
 from .config import index_settings as settings
 from .index_meta import (
+    BUILDING,
     FORMAT,
     UPGRADABLE_FORMAT,
     IndexMeta,
@@ -31,6 +33,7 @@ from .index_meta import (
 )
 from .ivf import maintain
 from .layout import read_layout
+from .worker import RETRY_SECONDS, is_busy
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +58,7 @@ DDL = (
     + index_meta.TRIGGERS
     + index_meta.SIZES_DDL
     + text_index.DDL
+    + builder.DDL
 )
 # Documents decoded and indexed per step of a rebuild.
 REBUILD_BATCH_ROWS = 1000
@@ -102,6 +106,7 @@ def drop(db, name):
     """Delete every derived index row of the namespace; documents are untouched."""
     for table in (*TABLES, *ivf.LOG_TABLES):
         db.execute(f"DELETE FROM {table} WHERE name=?", (name,))
+    builder.forget(db, name)
 
 
 class IndexedWrite(NamedTuple):
@@ -145,6 +150,11 @@ def update(store, db, name, write):
         track_size(db, name)
     elif meta is None:
         return
+    elif meta.version == BUILDING:
+        # The build has yet to reach the other documents, and queues the maintenance at its end.
+        if passed := builder.follow(db, name, meta, write, accounted):
+            _maintain(store, db, name, passed)
+        return
     elif meta.version not in (FORMAT, UPGRADABLE_FORMAT) or meta.signature != signature(*write.before):
         # Never maintained for this schema: it must not become trusted by a later coincidence.
         drop(db, name)
@@ -159,15 +169,23 @@ def update(store, db, name, write):
         "UPDATE index_meta SET docs=?,signature=?,changes=0 WHERE name=?",
         (meta.docs - write.removed + len(changed), current, name),
     )
+    if meta.version == UPGRADABLE_FORMAT:
+        builder.account(db, name, accounted)
+    if _maintain(store, db, name, write):
+        request_maintenance(db, name)
+
+
+def _maintain(store, db, name, write):
+    """Update the entries of a write's documents; return whether the vectors need maintenance."""
+    schema, changed = write.schema, write.changed
     old_schema = write.before[0] if write.before else {}
     for structure in (attributes, ordered, text_index):
         structure.update(store, db, name, old_schema, schema, write.deleted, changed, write.patched)
-    vectors = columns(schema, metric)
+    vectors = columns(schema, write.metric)
     if write.patched is not None and not write.patched & vectors.keys():
         # The vectors are unchanged. The write still moves the index on, and may find training due.
         changed = {}
-    if ivf.update(db, name, vectors, write.deleted, changed, migrate=store.worker is None):
-        request_maintenance(db, name)
+    return ivf.update(db, name, vectors, write.deleted, changed, migrate=store.worker is None)
 
 
 def rebuild(store, db, name):
@@ -204,6 +222,7 @@ def upgrade(store, db, name):
     write lock. Runs in the caller's transaction, so a crash leaves the old format, which queries
     do not use and the next start upgrades again.
     """
+    builder.forget(db, name)
     # An older build that dropped or rebuilt a newer index does not know this table.
     db.execute("DELETE FROM ordered WHERE name=?", (name,))
     indexed = ordered.fields(store.info(db, name)["schema"])
@@ -233,10 +252,10 @@ def clone(store, db, source, name):
 
 
 def backfill(store, stop=None):
-    """Index every unindexed, unencrypted namespace, one write transaction (commit) each.
+    """Index every unindexed, unencrypted namespace in short write transactions.
 
-    `stop` is an optional threading.Event checked between namespaces, so shutdown loses at most
-    the namespace in progress. Each rebuild is logged with its position and duration.
+    `stop` is an optional threading.Event checked between namespaces and between the steps of a
+    build, which the next start resumes. Each build is logged with its position and duration.
     """
     if not enabled():
         return
@@ -248,7 +267,7 @@ def backfill(store, stop=None):
         if stop is not None and stop.is_set():
             logger.info("index backfill stopped after %d of %d namespaces", position - 1, len(names))
             return
-        if _backfill_one(store, name, position, len(names)):
+        if _backfill_one(store, name, position, len(names), stop):
             rebuilt += 1
     if rebuilt:
         logger.info(
@@ -259,10 +278,10 @@ def backfill(store, stop=None):
         )
 
 
-def _backfill_one(store, name, position, total):
+def _backfill_one(store, name, position, total, stop=None):
     """Rebuild or upgrade one namespace's index if it is not valid, else queue its maintenance.
 
-    Returns whether the index was not valid.
+    Returns whether the index was not valid and is now.
     """
     started = time.monotonic()
     with store.transaction(write=True) as db:
@@ -270,14 +289,18 @@ def _backfill_one(store, name, position, total):
         if not info or read_layout(db, name).encrypted:
             return False
         if valid(db, info):
+            builder.forget(db, name)  # Left by an older release that replaced the index.
             request_maintenance(db, name)
             return False
-        if valid(db, info, UPGRADABLE_FORMAT):
-            logger.info("index backfill %d of %d: upgrading namespace %s", position, total, name)
-            upgrade(store, db, name)
-        else:
-            logger.info("index backfill %d of %d: rebuilding namespace %s", position, total, name)
-            rebuild(store, db, name)
+        upgradable = valid(db, info, UPGRADABLE_FORMAT)
+        action = "upgrading" if upgradable else "rebuilding"
+        logger.info("index backfill %d of %d: %s namespace %s", position, total, action, name)
+        complete = builder.small(db, name)
+        if complete:
+            (upgrade if upgradable else rebuild)(store, db, name)
+    if not complete and not _build(store, name, stop):
+        logger.info("index backfill %d of %d: namespace %s is not complete", position, total, name)
+        return False
     metrics.inc("reef_index_rebuilds_total")
     logger.info(
         "index backfill %d of %d: namespace %s done in %.1f s",
@@ -287,6 +310,21 @@ def _backfill_one(store, name, position, total):
         time.monotonic() - started,
     )
     return True
+
+
+def _build(store, name, stop):
+    """Run a build to its end; return whether it got there.
+
+    When other writers keep the write lock for too long, it goes on after a pause.
+    """
+    while True:
+        try:
+            return builder.run(store, name, stop)
+        except sqlite3.OperationalError as error:
+            if stop is None or not is_busy(error):
+                raise
+            logger.info("index build of namespace %s found the database busy; will retry", name)
+            stop.wait(RETRY_SECONDS)
 
 
 @dataclass
@@ -434,6 +472,9 @@ def verify_clusters(db, name, expected):
 def verify(store, db, name):
     """Human-readable inconsistencies between a namespace's documents and its index."""
     info = store.info(db, name)
+    meta = read_meta(db, name)
+    if meta and meta.version == BUILDING:
+        return []  # Its rows are neither complete nor in use.
     if read_layout(db, name).encrypted or not valid(db, info):
         counts = {
             table: db.execute(f"SELECT count(*) FROM {table} WHERE name=?", (name,)).fetchone()[0]
@@ -454,7 +495,6 @@ def verify(store, db, name):
     for row in store.documents(db, name):
         expected.add(row)
     problems = []
-    meta = read_meta(db, name)
     if meta.docs != expected.docs:
         problems.append(
             f"{name}: index_meta.docs is {meta.docs}, namespace has {expected.docs} documents"
