@@ -34,7 +34,7 @@ Choose any name on the sign-in page. Everybody in the generated company has the 
 Things to try:
 
 - Open a thread, post a message, then search for a word from it. It is found right away.
-- Open the question mark in the search box. `"pressure sensor" in:support after:2025`, `calib*`, `from:me`, `has:document` and names such as `ABC-1234` all work. Sort by decisions first, show one result per thread, or export the results.
+- Open the question mark in the search box. `"pressure sensor" in:support after:2025`, `calib*`, `from:me`, `has:document` and names such as `ABC-1234` all work. A minus leaves something out: `pump -valve`, `-"alert page"`, `-report.pdf`. Sort by decisions first, show one result per thread, or export the results.
 - Edit, pin or react to a message, mark a thread as resolved, or move it to another channel. The search follows at once.
 - As an administrator, open "Channels and data" to archive or delete, and "Index" to look after Reef.
 - Search for `gateway firmware`, switch between the kinds of match and choose a channel. The panel on the right lists each request to Reef with its time.
@@ -142,7 +142,7 @@ With a neural model Shoal helps when the words do not match, or when filters may
 - **Maybe you mean.** Below the search box the closest records and documents appear, from every channel you can read and without your filters. A misspelled word is corrected there. The normal results are on screen before.
 - **Also searched for.** With a chat model, your text is also put into two to four concrete searches once you stop typing. The page shows them, and you can continue with one.
 - **Superseded.** A decision that was replaced later is marked in the results, and the help shows the current one first.
-- **Nothing close found.** The search page and the quick search say so when the results are only the nearest there are.
+- **Nothing close found.** The search page and the quick search say so when the results are only the nearest there are. With a neural model the distance decides. Without one the words do: if no result on the first page has more than a third of your main words, or not more than half and nobody ever used the others, the page says how many it found. Nothing is hidden. This warns too often rather than too rarely: of 103 questions with a known source it speaks up for 19 among messages, and for 4 of those the source is among the first ten.
 - **Ask the agent** hands the same text to the agent, from the search page, the quick search and the memory page. The agent searches by meaning before it answers, says what it took you to mean, corrects a wrong person, date or reason with its source, and asks back only when several different things fit equally well.
 
 Without a chat model the scripted agent does the same with vectors and rules. It cannot take a rambling question apart.
@@ -191,7 +191,7 @@ Messages are split by year because Reef's vector search is exact up to 100,000 v
 
 **Channels and data** is a page for administrators. Every removal first counts what would go, and is recorded with the person, the time and the numbers, never with texts:
 
-- Rename a channel, or archive it. An archived channel can still be read, but takes no posts and is not in the search. Restoring indexes it again.
+- Rename a channel, or archive it. An archived channel can still be read, but takes no posts. It is out of the search, the counts and the agent's answers as soon as the request returns, also while Reef still removes its rows. Restoring indexes it again.
 - Delete a channel, or what one person wrote in the channels that the administrator can read. People can delete all of their own messages from the menu with their name, wherever those are. Documents they shared stay.
 - Keep messages of a channel for a number of days only. A thread goes as a whole, once its last reply is old enough. The rule is applied at the start and every six hours while the app runs.
 
@@ -219,6 +219,7 @@ Private channels and direct messages can live in namespaces that Reef encrypts w
 What this costs and what it does not hide:
 
 - Reef builds no index for encrypted namespaces, neither for words nor vectors nor filters. Every search reads all their rows. That is fine for a few hundred private messages a year and slow for many thousands.
+- Reef scores each namespace by itself, so the places of open and encrypted messages cannot be compared. For people who read both, Shoal computes the scores itself. The order is then the same as without encryption.
 - Namespace names, row ids, the schema and sizes stay readable in Reef's database.
 - `data/shoal.db` holds the same messages and is not encrypted by Shoal. Use an encrypted disk for it. That is also true for its backups.
 - Old copies of Reef's database from before the change still hold the rows in the clear.
@@ -228,7 +229,7 @@ What this costs and what it does not hide:
 
 **Who is asking.** People sign in with a passphrase, of which SQLite keeps a salted hash. The session is a signed cookie that scripts of the page cannot read. It lasts seven days, until sign-out, or until the passphrase changes. The API takes the person from this cookie and from nothing else, and answers 401 without it. After five wrong passphrases a person has to wait five minutes.
 
-**What they may see.** [`scoped.ts`](apps/web/lib/scoped.ts) is the only path to a query, and checks twice. It adds `channel_id In <channels this person can read>` as a required condition. Then it compares everything that comes back with SQLite: rows of other channels are dropped, and so are counts that are not from a readable channel. Texts, names and words for spelling corrections come from SQLite and never from the index. A wrong answer from Reef therefore shows nothing of a private channel. Tests play such an answer.
+**What they may see.** [`scoped.ts`](apps/web/lib/scoped.ts) is the only path to a query, and checks twice. It adds `channel_id In <channels this person can read>` as a required condition, without archived channels, and leaves out rows whose removal or move Reef has not carried out yet. Then it compares everything that comes back with SQLite: rows of other channels and removed messages are dropped, and so are counts that are not from a readable channel. Texts, names and words for spelling corrections come from SQLite and never from the index. A wrong answer from Reef therefore shows nothing of a private channel. Tests play such an answer.
 
 **Administrators** see two more pages, the index and channels and data. They cannot read private channels they are not a member of, and cannot rename, archive or delete those. What a person wrote in such channels stays when an administrator removes their messages. The page always says that there may be some. Recent requests are their own.
 
@@ -284,13 +285,14 @@ In live mode nearly all of the wait is the model, Reef takes 40 ms of the median
 - The queue of writes belongs to one process, so run one web app per app database, and no `npm run index` beside it.
 - Two channels can have the same name if an administrator picks the name of a private channel that they cannot see. Shoal does not refuse it, because that would tell them that the channel exists. `in:` then finds both for whoever can read both.
 - A message that is sent twice, for example again after a lost connection, is two messages.
+- Excluding a word without searching for another, such as `-pump` alone, reads every text: one to two seconds for a year of 7,000 messages.
 - Another precision of the vectors takes effect with the next rebuild, because Reef cannot change it in a namespace.
 - Only Chromium was tested.
 - With 200,000 messages a hybrid search takes 0.9 s (p50) or 1.4 s (p95), because finding 2 below forces one query per channel. How many answers are correct there is to be re-measured. [eval/RESULTS-full.md](eval/RESULTS-full.md) has the times. The Reef database is then 2.6 GB.
 
 ## Reef findings
 
-[REEF-FINDINGS.md](REEF-FINDINGS.md) lists 43 problems that Shoal ran into, with requests and times for 20,000 and 200,000 messages. The five that matter most:
+[REEF-FINDINGS.md](REEF-FINDINGS.md) lists 46 problems that Shoal ran into, with requests and times for 20,000 and 200,000 messages. The five that matter most:
 
 1. Requests that overlap slow each other down. Four people together get less than a thirtieth of what one person gets, and Reef keeps working for clients that have left.
 2. A permission filter turns text search into a full scan once a query matches many rows: 1.1 s instead of 10 ms, and 10.5 s instead of 33 ms on the large set.
@@ -298,7 +300,7 @@ In live mode nearly all of the wait is the model, Reef takes 40 ms of the median
 4. Counting or sorting the messages that contain a word reads every text.
 5. One request cannot return results and their counts.
 
-Shoal works around them: it asks one year at a time and one channel at a time, cancels requests nobody waits for, drops question words, and counts the matches itself. With its own embedding model, which counts words, Reef orders the best 300 text matches of a year a second time and merges both orders with reciprocal rank fusion (`rerank_by: ["RRF"]` with weights). This finds nothing that the words did not find. Next to a neural model, which does add results by meaning, Shoal merges the lists itself, because the weight of a text match then depends on how much of the query it covers. Results were correct in all 223 comparisons with SQL and with Reef's own scans.
+Shoal works around them: it asks one year at a time and one channel at a time, cancels requests nobody waits for, drops question words, and counts the matches itself. With its own embedding model, which counts words, Reef orders the best 300 text matches of a year a second time and merges both orders with reciprocal rank fusion (`rerank_by: ["RRF"]` with weights, 1 for words and 0.05 for vectors). This finds nothing that the words did not find. Next to a neural model, which does add results by meaning, Shoal merges the lists itself, because the weight of a text match then depends on how much of the query it covers. Results were correct in all 223 comparisons with SQL and with Reef's own scans.
 
 ## Design system
 

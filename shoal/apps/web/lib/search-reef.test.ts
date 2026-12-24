@@ -72,6 +72,41 @@ test("phrases, prefixes, required words and either word", { skip }, async () => 
   assert.deepEqual(ids(await ask("turbine after:2024 in:general")), ["x10", "x8", "x9"]);
 });
 
+test("a minus leaves texts out, with or without other words, in every mode and count", { skip }, async () => {
+  for (const mode of ["hybrid", "text", "semantic"] as const) {
+    const ids = async (query: string) => (await ask(query, { mode })).hits.map(({ id }) => id).sort();
+    assert.deepEqual(await ids("turbine"), ["x10", "x11", "x8", "x9"], mode);
+    // In any form, like in a search for the word.
+    assert.deepEqual(await ids("turbine -quiet"), ["x10", "x11"], mode);
+    assert.deepEqual(await ids("turbine -blades"), ["x10", "x8", "x9"], mode);
+    assert.deepEqual(await ids("turbine -\"quiet at night\""), ["x10", "x11", "x8"], mode);
+    assert.deepEqual(await ids("turbine -is"), ["x11"], mode);
+    assert.deepEqual(await ids("alert page -ABC-1234"), ["x2"], mode);
+    assert.deepEqual(await ids("+turbine -quiet"), ["x10", "x11"], mode);
+  }
+  const all = await ask("", { limit: 100 });
+  const without = await ask("-turbine", { limit: 100 });
+  assert.equal(without.total, all.total! - 4);
+  assert.ok(without.hits.every(({ id }) => !["x8", "x9", "x10", "x11"].includes(id)));
+  const times = without.hits.map(({ ts }) => ts);
+  assert.deepEqual(times, [...times].sort().reverse(), "without words the newest come first");
+  assert.deepEqual(without.understood!.map(({ kind, text }) => [kind, text]), [["without", "without turbine"]]);
+  assert.equal(without.facets.find(({ values }) => values.length)!.values.reduce((sum, { count }) => sum + count, 0), without.total);
+  assert.match((await ask("turbine -in:support")).notices!.join(), /-in:support.* was left out/);
+});
+
+test("without distances the words say whether a result is only the nearest", { skip }, async () => {
+  const weak = await ask("wedding speech for the turbine");
+  assert.equal(weak.fit, "weak");
+  assert.equal(weak.hits.length, 4, "nothing is hidden");
+  assert.deepEqual(weak.notices, ["No result on the first page has more than 1 of the 3 main words, so they may be about something else."]);
+  // Half of the words, and nobody ever used the other one.
+  assert.equal((await ask("turbine yacht")).fit, "weak");
+  // Both words are used, only not together.
+  assert.equal((await ask("turbine calibrated")).fit, null);
+  for (const query of ["turbine", "quiet turbine", "+turbine yacht horoscope", ""]) assert.deepEqual([(await ask(query)).fit, (await ask(query)).notices], [null, []], query);
+});
+
 test("Reef marks words, prefixes, near misses and Chinese text", { skip }, async () => {
   const marked = async (query: string) => { const { hits, highlightedBy } = await ask(query); assert.equal(highlightedBy, "reef", query); return hits[0]!.snippet; };
   assert.match(await marked("barom*"), /All <mark>barometers<\/mark> were/);

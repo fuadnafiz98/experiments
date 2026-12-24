@@ -32,12 +32,18 @@ export function understand(db: DatabaseSync, viewer: Viewer, original: SearchReq
     if (!both.length) impossible = true;
   };
 
+  const archived = store.archivedChannels(db, viewer.personId);
+  const sayArchived = ({ name }: { name: string }) => { notices.push(`${name} is archived. Search leaves archived channels out.`); };
+  archived.filter(({ id }) => original.channelIds?.includes(id)).forEach(sayArchived);
+
   if (parsed.in.length) {
     const names = store.channelNames(db);
     const ids = parsed.in.flatMap(typed => {
       const name = typed.replace(/^#/, "").toLowerCase();
       const found = viewer.channelIds.filter(id => names.get(id)?.toLowerCase() === name);
+      const old = archived.filter(channel => channel.name.toLowerCase() === name);
       if (found.length) say("in", `in ${names.get(found[0]!)}`);
+      else if (old.length) sayArchived(old[0]!);
       else notices.push(`There is no channel named ${quoted(name)} that you can read.`);
       return found;
     });
@@ -71,12 +77,13 @@ export function understand(db: DatabaseSync, viewer: Viewer, original: SearchReq
     else if (original.scope === "messages") { request.hasDocument = true; say("has", "with a document"); }
     else if (original.scope !== "documents") notices.push("has:document only works for messages and was left out.");
   }
+  for (const typed of parsed.refused) notices.push(`${quoted(typed)} was left out. A minus works before words, phrases and names, not before ${typed.slice(1, typed.indexOf(":") + 1)}.`);
   if (request.from && request.to && new Date(request.from).toISOString() >= dayAfter(request.to)) impossible = true;
 
   sayConditions(parsed, say);
   if (hasConditions(parsed)) {
-    const { phrases, prefixes, all, any, patterns } = parsed;
-    request.conditions = { phrases, prefixes, all, any, patterns };
+    const { phrases, prefixes, all, any, patterns, without } = parsed;
+    request.conditions = { phrases, prefixes, all, any, patterns, without };
   }
   return { request, understood, notices, impossible };
 }
@@ -94,6 +101,8 @@ function sayConditions(parsed: ParsedQuery, say: (kind: UnderstoodPart["kind"], 
   if (parsed.all.length) say("all", `must contain ${parsed.all.join(" and ")}`);
   for (const group of parsed.any) say("any", group.join(" or "));
   for (const { typed, shape } of parsed.patterns) say("name", `${shape === "wildcard" ? "names like" : "exactly"} ${typed}`);
+  const { words, phrases, patterns } = parsed.without;
+  for (const left of [...words, ...phrases.map(quoted), ...patterns.map(({ typed }) => typed)]) say("without", `without ${left}`);
 }
 
 /** Without the names that were only recognised by their shape, for when nothing contains them. Null when there are none. */

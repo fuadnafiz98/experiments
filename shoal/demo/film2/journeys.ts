@@ -1,0 +1,87 @@
+/**
+ * Storyboard of the realistic journeys: turns the scenarios of a set into scenes. Who, what and when it is right all come from the set.
+ * The film types the texts, and scripts/hard2-judge.ts decides, exactly as in the measurement. There is no rule of its own here.
+ */
+import type { SearchResponse } from "../../apps/web/lib/contract";
+import { agentProblems, type Answer, cannotBeTyped, listedIn, lookProblems, rowsRead, takenFrom, typedText } from "../../scripts/hard2-judge";
+import type { PrivateText } from "../../scripts/hard2-private";
+import { type AgentAnswerWanted, type FindScenario, type Look, looksAt } from "../../scripts/hard2-types";
+import type { Facts } from "../facts";
+import type { Film, Scene } from "./film";
+import { textOf } from "./scenario-file";
+
+const short = (text: string, length: number) => text.length > length ? `${text.slice(0, length - 1).trimEnd()}…` : text;
+
+/** The rule for a text in words, for the strip. */
+export function describeLook({ find }: Look, facts: Pick<Facts, "all">): string {
+  if (find === "nothing") return "Passes if the search gives no result, no count and no other spelling";
+  const names = find.map(id => `"${short(facts.all<{ title: string }>("SELECT title FROM documents WHERE id = ?", id)[0]?.title ?? textOf(facts as Facts, id) ?? id, find.length > 1 ? 45 : 80)}"`);
+  return `Passes if the first ${looksAt} results have ${names.join(" and ")}`;
+}
+
+export function describeAnswer(wanted: AgentAnswerWanted | "nothing"): string {
+  if (wanted === "nothing") return "Passes if it says that there is nothing, offers nothing instead and cites nothing";
+  const { says, mentions, saysAsEarlier, notAsCurrent, cites, most } = wanted;
+  const parts = [...(says.length ? [`says ${says.join(", ")}`] : []), ...(mentions.length ? [`mentions ${mentions.join(", ")}`] : []), ...(saysAsEarlier.length ? [`gives ${saysAsEarlier.join(", ")} as what held before`] : []), ...(notAsCurrent.length ? [`does not say ${notAsCurrent.join(" or ")}`] : []),
+    `cites ${cites.length === 1 ? "the very source" : `all ${cites.length} sources`} and nothing else, at most ${most}`];
+  return short(`Passes if the answer ${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]}`, 190);
+}
+
+/** Lines of a stream and whole responses, read as JSON where they are. */
+const parsed = (body: string): unknown[] => body.split("\n").map(line => { try { return JSON.parse(line.replace(/^data: /, "")) as unknown; } catch { return line; } });
+
+/** What reached the browser of this person although only others may know it. The same rule holds for every response in the measurement. */
+async function shownInPrivate(film: Film, { asker }: FindScenario, since: number, typed: string[], secrets: PrivateText): Promise<string[]> {
+  const received = (await film.shoal.received()).slice(since);
+  const typedAll = [...typed, ...received.map(({ path, sent }) => `${path} ${sent}`)].join("\n");
+  return [...new Set(received.flatMap(({ body }) => {
+    return parsed(body).flatMap(part => [...secrets.leaks(part, asker.id, typedAll), ...(asker.administrator ? [] : rowsRead(part))]);
+  }))];
+}
+
+export const journeyScenes = (scenarios: FindScenario[], facts: Pick<Facts, "all">, secrets: PrivateText): Scene[] => scenarios.flatMap((scenario): Scene[] => {
+  const { id, kind, title, asker, pass, looks, question, answer } = scenario;
+  const people = facts.all<{ id: string; name: string; handle: string }>("SELECT id, name, handle FROM people");
+  return [{
+    id, kind, chapter: "Search page", title, who: asker.name, caption: pass, rule: describeLook(looks[0]!, facts), apis: [], ...(looks.length > 1 ? { whole: `Passes if all ${looks.length} searches are right at the first try` } : {}),
+    async play(film) {
+      const since = (await film.shoal.received()).length;
+      const known: Record<string, string | undefined> = {};
+      const typed: string[] = [];
+      let found = "";
+      for (const [index, look] of looks.entries()) {
+        const about = (problem: string) => looks.length > 1 ? `Search ${index + 1}: ${problem}` : problem;
+        if (index) {
+          await film.strip.verdict(null, "");
+          await film.strip.typed("");
+          await film.strip.rule(`Search ${index + 1} of ${looks.length}. ${describeLook(look, facts)}`);
+        }
+        const text = typedText(look, known);
+        if (text === null) { film.expect(false, about(cannotBeTyped)); continue; }
+        typed.push(text);
+        // As the runner sends it: hybrid, best first, twenty results, with the counts beside them.
+        const { response } = !index || look.scope !== looks[index - 1]!.scope ? await film.shoal.search(text, { scope: look.scope, filtersFirst: true }) : await film.shoal.retype(text);
+        const received: Answer = { status: 200, body: response, ...listedIn(response) };
+        const problems = lookProblems(received, look);
+        for (const problem of problems) film.expect(false, about(problem));
+        if (!problems.length) Object.assign(known, takenFrom(look, response as SearchResponse, people));
+        found = look.find === "nothing" ? "Nothing found, as it should be" : `Found, number ${look.find.map(target => received.ids.indexOf(target) + 1).join(" and ")}`;
+        if (index < looks.length - 1) {
+          await film.strip.verdict(!problems.length, problems[0] ?? found);
+          await film.rest(3_000);
+        }
+      }
+      for (const problem of await shownInPrivate(film, scenario, since, typed, secrets)) film.leaked(problem);
+      return found;
+    },
+  }, {
+    id: `${id}-agent`, kind, isAgent: true, chapter: "Agent", title, who: asker.name, caption: "The question goes to the agent once. It is judged apart from the search.", rule: describeAnswer(answer), apis: [],
+    async play(film) {
+      const since = (await film.shoal.received()).length;
+      const { answer: said } = await film.shoal.ask(question);
+      for (const problem of agentProblems({ status: 200, body: said, ids: [], conversations: [] }, answer, question)) film.expect(false, `It ${problem}`);
+      for (const problem of await shownInPrivate(film, scenario, since, [question], secrets)) film.leaked(problem);
+      return answer === "nothing" ? "It says that it found nothing, and cites nothing" : `Says ${[...answer.says, ...answer.mentions].join(", ")} with ${answer.cites.length === 1 ? "its source" : "all sources"}`;
+    },
+  }];
+});

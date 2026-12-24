@@ -85,7 +85,8 @@ export interface Why {
 export interface Facet { field: "channel" | "author" | "year" | "month" | "kind"; values: { value: string; label: string; count: number }[] }
 /**
  * How well the best hits fit: "words" when one contains every word of the query, "meaning" when one says something close to it,
- * "weak" when neither is true. Null when it was not measured, for example without a query or without a neural model.
+ * "weak" when neither is true. Without distances, for example with Reef's own model, "weak" means that the first results share little more
+ * than common words with the query, and null that nothing speaks against them. Null also without a query.
  */
 export type Fit = "words" | "meaning" | "weak" | null;
 /**
@@ -103,7 +104,7 @@ export interface SearchResponse {
   highlightedBy?: "reef" | "app" | null; // who marked the matches. "app" when Reef could not
   rerankMs?: number | null; // what reranking added
 }
-export interface UnderstoodPart { kind: "phrase" | "prefix" | "all" | "any" | "name" | "from" | "in" | "before" | "after" | "has"; text: string }
+export interface UnderstoodPart { kind: "phrase" | "prefix" | "all" | "any" | "name" | "without" | "from" | "in" | "before" | "after" | "has"; text: string }
 /** One line of an export. */
 export interface ExportRow { type: SearchScope; id: Id; date: string; channel: string; author: string; kind: string; title: string; text: string; threadId: string }
 

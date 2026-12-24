@@ -1,16 +1,26 @@
 /** Works Shoal's interface the way a person does and times what that person waits for. */
 import type { AgentAnswer, IndexStatus, ReefCall, SearchHelp, SearchResponse, SearchScope, SignInOptions } from "../apps/web/lib/contract";
 import { signIn } from "../scripts/sign-in.mjs";
-import type { Overlay } from "./overlay";
 
 /** Playwright is installed globally and has no types here. */
 type Page = any;
 type Frame = any;
 type Locator = any;
 
+/** What a recording shows around the app. overlay.ts and film2/strip.tsx have one each. */
+export interface Surround {
+  /** Opens the page that surrounds the app and returns the frame that the app runs in. */
+  mount(page: any, base: string): Promise<any>;
+  typed(text: string): Promise<void>; start(action: string): unknown; run(): unknown; stop(timing: Timing): unknown;
+  /** Who is signed in now, null for nobody. */
+  signedIn?(name: string | null): Promise<void>;
+}
+
 /** One wait: from the last key or click until the first and the last piece of the answer were on screen. */
 export interface Timing {
   action: string; firstMs: number; doneMs: number; reefMs: number; reef: ReefCall[];
+  /** The last key or click, in milliseconds since 1970. */
+  startedAt?: number;
   /** Only for help on the search page: which model wrote which searches. */
   help?: { model: string | null; modelMs: number; searches: string[] };
   /** Only for answers of the agent. The model is null when the scripted agent answered. */
@@ -22,7 +32,7 @@ export interface Results { hits: Hit[]; status: string; total: number | null; fa
 export interface Answer { text: string; answer: AgentAnswer; onScreen: string }
 
 export interface SearchOptions {
-  scope?: SearchScope; mode?: "Hybrid" | "Text" | "Semantic"; sort?: "Most relevant" | "Newest first" | "Oldest first";
+  scope?: SearchScope; mode?: "Hybrid" | "Text" | "Semantic"; sort?: "Most relevant" | "Relevant, recent first" | "Relevant, decisions first" | "Newest first" | "Oldest first";
   channels?: string[]; authors?: string[]; kinds?: string[]; year?: string; from?: string; to?: string;
   /** Sets the filters before typing, like somebody who is sure about them. */
   filtersFirst?: boolean;
@@ -68,18 +78,20 @@ export class Shoal {
   /** Who is signed in in the browser. */
   private viewer = "";
 
-  private constructor(readonly page: Page, private readonly frame: Frame, readonly base: string, private readonly overlay: Overlay | null) {}
+  private constructor(readonly page: Page, private readonly frame: Frame, readonly base: string, private readonly overlay: Surround | null, private readonly onSignInPage: boolean) {}
 
-  static async open(page: Page, base: string, overlay: Overlay | null): Promise<Shoal> {
+  /** `onSignInPage` signs people in and out with the pages of the app. Otherwise a script does it, which is faster. */
+  static async open(page: Page, base: string, overlay: Surround | null, { onSignInPage = false } = {}): Promise<Shoal> {
     await page.addInitScript(instrument);
     const frame = overlay ? await overlay.mount(page, base) : page.mainFrame();
-    const shoal = new Shoal(page, frame, base, overlay);
+    const shoal = new Shoal(page, frame, base, overlay, onSignInPage);
     page.on("response", (response: any) => {
       const path = new URL(response.url()).pathname;
       if (!path.startsWith("/api/")) return;
       shoal.answers.push({ path, sent: response.request().postData() ?? "", body: response.text().catch(() => "") });
     });
-    await shoal.enter();
+    if (onSignInPage) await frame.goto(`${base}/sign-in`);
+    else await shoal.enter();
     return shoal;
   }
 
@@ -105,13 +117,14 @@ export class Shoal {
     await locator.first().click();
   }
 
-  private async type(locator: Locator, text: string): Promise<void> {
+  async type(locator: Locator, text: string): Promise<void> {
     // Long texts are pasted, as a person would.
     if (this.overlay && text.length < 200) {
       await locator.fill("");
       for (let end = 1; end <= text.length; end++) {
         await locator.pressSequentially(text[end - 1]);
-        await this.overlay.typed(text.slice(0, end));
+        // Not awaited, so that it does not slow the typing down. The app searches when somebody pauses.
+        void this.overlay.typed(text.slice(0, end));
         await this.page.waitForTimeout(24);
       }
     } else {
@@ -125,8 +138,51 @@ export class Shoal {
     if (this.viewer !== name) await this.enter(name);
   }
 
+  /** Signs out with the menu of the account. */
+  async signOut(): Promise<void> {
+    await this.click(this.by("button", { name: /^Signed in as / }));
+    await this.click(this.by("menuitem", { name: "Sign out" }));
+    // The strip says so as soon as the page changes, not only when the form is there.
+    await this.frame.waitForURL("**/sign-in**", { waitUntil: "commit" });
+    this.viewer = "";
+    await this.overlay?.signedIn?.(null);
+    await this.visible(this.by("button", { name: "Sign in" }));
+  }
+
+  /** Fills in the sign-in page. A wrong passphrase leaves the person there. */
+  async fillSignIn(name: string, passphrase: string): Promise<void> {
+    await this.by("combobox", { name: "Person" }).selectOption({ label: name });
+    await this.look(400);
+    // It is not shown in the strip, as the page does not show it either.
+    await this.locator("#passphrase").fill("");
+    await this.locator("#passphrase").pressSequentially(passphrase, { delay: this.overlay ? 40 : 0 });
+    await this.click(this.by("button", { name: "Sign in" }));
+  }
+
+  private async enterOnPage(name: string): Promise<void> {
+    if (this.viewer) await this.signOut();
+    await this.fillSignIn(name, process.env.SHOAL_PASSPHRASE ?? "shoal-sample");
+    await this.arrived(name);
+  }
+
+  /** Waits until the app itself says who is signed in. */
+  async arrived(name: string): Promise<void> {
+    await this.visible(this.by("button", { name: `Signed in as ${name}. Account` }));
+    await this.frame.waitForURL("**/c/*");
+    this.viewer = name;
+    await this.overlay?.signedIn?.(name);
+  }
+
+  /** The name in the app, not the one that this class remembers. Null on the sign-in page. */
+  async shownViewer(): Promise<string | null> {
+    const account = this.by("button", { name: /^Signed in as / });
+    if (!await account.count()) return null;
+    return (await account.first().getAttribute("aria-label")).match(/^Signed in as (.+)\. Account$/)?.[1] ?? null;
+  }
+
   /** Signs in as this person, or as the first one there is, and opens the app. */
   private async enter(name?: string): Promise<void> {
+    if (this.onSignInPage && name) return this.enterOnPage(name);
     const { people } = await fetch(`${this.base}/api/session`).then(response => response.json()) as SignInOptions;
     const session = await signIn(this.base, name ?? people[0]!.id);
     await this.page.context().addCookies([session.cookie]);
@@ -172,9 +228,20 @@ export class Shoal {
     const first = wait(`answered && (${begun ?? shown})`);
     const done = wait(`answered && (${shown})`);
     const [firstMs, doneMs] = await Promise.all([first, done]);
-    const timing: Timing = { action, firstMs, doneMs, reefMs: 0, reef: [] };
+    const startedAt = await this.frame.evaluate("performance.timeOrigin + window.shoalDemo.actedAt") as number;
+    const timing: Timing = { action, firstMs, doneMs, startedAt, reefMs: 0, reef: [] };
     this.timings.push(timing);
     return timing;
+  }
+
+  /** Any other request of the app: does `act`, waits for the answer of `path` (or its end) and returns it. */
+  async step<T>(action: string, path: string, act: () => Promise<void>, options: { shown?: string; timeout?: number; sent?: string } = {}): Promise<T> {
+    const timing = await this.timed(action, path, act, options);
+    const body = await this.answers.findLast(answer => answer.path.endsWith(path) && answer.sent.includes(options.sent ?? ""))?.body ?? "";
+    let answer: T & { reef?: ReefCall[] };
+    try { answer = JSON.parse(body); } catch { answer = body as T & { reef?: ReefCall[] }; }
+    this.finish(timing, Array.isArray(answer?.reef) ? answer.reef : []);
+    return answer;
   }
 
   private async lastAnswer(path: string, sent = ""): Promise<string> {
@@ -196,7 +263,7 @@ export class Shoal {
     return / in /.test(status) || (status !== 'Searching…' && document.querySelector('[aria-label="Result list"] [role=alert]') !== null);
   })()`;
 
-  private async searched(action: string, act: () => Promise<void>, sent = ""): Promise<Results> {
+  async searched(action: string, act: () => Promise<void>, sent = ""): Promise<Results> {
     const timing = await this.timed(action, "/api/search", act, { shown: this.searchDrawn, sent });
     const response = JSON.parse(await this.lastAnswer("/api/search", sent)) as SearchResponse;
     this.finish(timing, response.reef);
@@ -259,12 +326,12 @@ export class Shoal {
     if (!await region.count()) return { hits: [], text: "" };
     // The wait began with the last search. Help is on screen after its first part, and complete when nothing is loading.
     const started = performance.now();
-    const before = this.timings.at(-1)?.doneMs ?? 0;
+    const { doneMs: before = 0, startedAt } = this.timings.at(-1) ?? {};
     const state = (condition: string) => this.frame.waitForFunction(`(() => { const help = document.querySelector('section[aria-label="Search help"]'); return !help || ${condition}; })()`, null, { polling: "raf", timeout: 60_000 }).then(() => performance.now() - started);
     const [firstMs, doneMs] = await Promise.all([state("!help.querySelector('[data-slot=skeleton]')"), state("help.getAttribute('aria-busy') === 'false'")]);
     const parts = await Promise.all(this.answers.filter(answer => answer.path === "/api/search/help").map(answer => answer.body));
     const last = parts.map(part => { try { return JSON.parse(part) as SearchHelp; } catch { return null; } }).findLast(part => part?.reef);
-    this.timings.push({ action: "Search help", firstMs: before + firstMs, doneMs: before + doneMs, reefMs: reefTime(last?.reef ?? []), reef: last?.reef ?? [], help: { model: last?.model ?? null, modelMs: last?.modelMs ?? 0, searches: last?.searches.map(({ query }) => query) ?? [] } });
+    this.timings.push({ action: "Search help", firstMs: before + firstMs, doneMs: before + doneMs, startedAt, reefMs: reefTime(last?.reef ?? []), reef: last?.reef ?? [], help: { model: last?.model ?? null, modelMs: last?.modelMs ?? 0, searches: last?.searches.map(({ query }) => query) ?? [] } });
     this.overlay?.stop(this.timings.at(-1)!);
     if (!await region.count()) return { hits: [], text: "" };
     return { hits: await this.linksIn(region), text: await region.innerText() };
@@ -475,6 +542,9 @@ export class Shoal {
     this.finish(timing);
     return { status: JSON.parse(await this.lastAnswer("/api/index/status")) as IndexStatus, onScreen: await this.by("region", { name: "Index status" }).innerText() };
   }
+
+  /** Every request of the app since the scenario began, with its answer. */
+  received = (): Promise<{ path: string; sent: string; body: string }[]> => Promise.all(this.answers.map(async ({ path, sent, body }) => ({ path, sent, body: await body })));
 
   /** Everything the server sent to the browser since the scenario began, to look for leaks. */
   async everythingReceived(): Promise<string> {

@@ -3,7 +3,7 @@ import { APIError } from "@turbopuffer/turbopuffer";
 import type { ReefCall, SearchScope } from "./contract";
 import { differsInOneLetter, markRanges, queryWords, type Range, stem, wordRanges } from "./highlight";
 import { textAttribute, timeAttribute } from "./namespaces";
-import { hasConditions, namesIn, rankedText, type TextConditions, wildcardParts } from "./query-syntax";
+import { namesIn, rankedText, requiresText, type TextConditions, wildcardParts } from "./query-syntax";
 import { scopedHighlights, type Viewer } from "./scoped";
 
 /** Sentences of one text that Reef looks at. */
@@ -78,7 +78,7 @@ export function withoutCuts(text: string, ranges: Range[], cuts: Range[]): { tex
 
 /** Marks without a request to Reef. */
 export const appMarker = (words: string, conditions?: TextConditions): Marker => ({
-  by: words || hasConditions(conditions) ? "app" : null,
+  by: words || requiresText(conditions) ? "app" : null,
   snippet: (_, text, cuts = []) => { const shown = withoutCuts(text, [], cuts).text; return markRanges(shown, appRanges(shown, words, conditions)); },
 });
 

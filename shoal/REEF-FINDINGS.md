@@ -6,7 +6,7 @@ What Shoal needs from Reef and does not get, ordered by how much it matters to t
 
 **How to repeat it.** `npm run findings` for 1 to 4, 6, 8 to 10, 12 and 14. `node --import tsx scripts/<file>` for the rest: `reef-probes.ts` (90 reading requests), `reef-probes-load.ts` (people searching together), `reef-probes-writes.ts` (works on a copy of a namespace), `reef-probes-errors.ts` and `reef-probes-correctness.ts`. Every finding is measured unless it says *read in code*. Two parts of Shoal were built meanwhile, the agent and the scenario suite, and both sets of findings are merged here. Where Shoal now avoids a problem, the finding says how, because the detour costs requests and code that a fix in Reef would remove.
 
-**What is new.** Since Shoal got neural vectors and help for unsure searches, findings 27 and 29 were added, and 1, 2, 6, 8, 22 and 25 have measurements marked *new*. Findings 30 to 43 came with the round that uses the write, schema and maintenance requests and more of the search. Playing 54 journeys with a paid chat model added the parts marked *new, with a chat model* in 8, 12, 19 and 29. The numbers are names, not ranks: 27 and 29 to 43 stand where they belong by impact.
+**What is new.** Since Shoal got neural vectors and help for unsure searches, findings 27 and 29 were added, and 1, 2, 6, 8, 22 and 25 have measurements marked *new*. Findings 44 to 46 came with exclusion in the search box and a closer look at encrypted channels. Findings 30 to 43 came with the round that uses the write, schema and maintenance requests and more of the search. Playing 54 journeys with a paid chat model added the parts marked *new, with a chat model* in 8, 12, 19 and 29. The numbers are names, not ranks: 27 and 29 to 46 stand where they belong by impact.
 
 **What is right.** Results were correct wherever they could be checked. 223 comparisons found no difference: counts, monthly groups, newest 50 and BM25 match sets against SQL over the app database, and BM25, offset, `limit.per` and vector results against a second Reef with `REEF_INDEX=0`. At full scale, 108 comparisons against SQL found none either. A written message is found by the next search (write 14 to 17 ms, search 7 to 9 ms). Reef answers 0.5 s after a start with the full database, and the first searches take 0.1 to 0.7 s.
 
@@ -379,6 +379,37 @@ Every plan says `SQLite snapshot scan (N rows) -> Filter -> Exact ranking -> Pro
 ### 43. Missing types in the SDK (new)
 
 `embed.dtype` is not in `AttributeEmbedConfig`, and the limit of a fused multi-query has only `total`, although `{total, per}` works. Both need a cast.
+
+### 44. BM25 scores of two namespaces cannot be compared (new)
+
+`{"rank_by": ["text", "BM25", "budget"], "limit": 1}` for the same text, "The budget is approved.":
+
+| Namespace | Score |
+| --- | --- |
+| 2 rows | 0.69 |
+| 1,001 rows | 8.18 |
+
+Rows of private channels need a namespace of their own, because encryption belongs to a namespace (finding 35). Merged by score, they sank below weaker public messages. `rerank_by: ["RRF"]` does not help either: it fuses inside one namespace, so each has a first place (finding 19). Nothing in the answer tells how many rows contain a word or how long the texts are. Shoal asks for each word by itself and computes BM25 again with texts from its own database. The order is then the same as in one namespace. Direction: accept the row count, mean length and document frequencies with a query, or report them, or rank over several namespaces in one request.
+
+### 45. Leaving a word out reads every text (new)
+
+6,703 messages of one year, median of five:
+
+| Request | Time |
+| --- | --- |
+| `{"aggregate_by": {"n": ["Count"]}}` | 5 ms |
+| The same with `"filters": ["Not", ["text", "ContainsAnyToken", "gateway"]]` | 1.2 s |
+| The same with `["Not", ["text", "ContainsTokenSequence", "gateway firmware"]]` | 1.7 s |
+| `{"rank_by": ["ts", "desc"], "limit": 20}` | 12 ms |
+| The same with `["Not", ["text", "ContainsAnyToken", "gateway"]]` | 1.9 s |
+| `{"rank_by": ["text", "BM25", "gateway"], "limit": 100}` | 8 ms |
+| The same with `["Not", ["text", "ContainsAnyToken", "firmware"]]` | 35 ms |
+
+It is finding 4 from the other side: the text index knows the 87 rows with the word, and all others are the answer. Next to other words Shoal checks the exclusion only on their matches. Direction: subtract the posting list.
+
+### 46. A long `NotIn` on ids is slow (new)
+
+`{"aggregate_by": {"n": ["Count"]}, "filters": ["id", "NotIn", [...]]}` on the same 6,703 rows takes 56 ms with 20 ids and 6.9 s with 5,000. Shoal needs it while removed rows wait to be deleted. It writes `Not` around the condition of the removal where there is one, and lists ids only for single messages. Direction: look ids up in a set.
 
 ## The interface on top
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { conditionFilters, identifierPattern, isAnchored, namesIn, parseQuery, periodOf, rankedText } from "./query-syntax";
+import { conditionFilters, identifierPattern, isAnchored, leavesOut, namesIn, parseQuery, periodOf, rankedText, requiresText } from "./query-syntax";
 
 test("operators are taken out of the words", () => {
   const parsed = parseQuery("budget \"alert page\" barom* +pump +valve red|blue from:\"Quill Coppergate\" in:#general before:2025-03 after:2024 has:document plan");
@@ -23,6 +23,18 @@ test("names are recognised by their shape", () => {
   const ticket = new RegExp(identifierPattern("ABC-1234")!.value.replace("(?i)", ""), "i");
   assert.deepEqual(["see abc-1234.", "ABC-12345", "XABC-1234"].map(text => ticket.test(text)), [true, false, false]);
   assert.deepEqual(parseQuery("(see ABC-1234, please)").patterns.map(({ typed }) => typed), ["ABC-1234"]);
+});
+
+test("a minus leaves out words, phrases and names", () => {
+  const { words, phrases, prefixes, without } = parseQuery("pump -valve -\"alert page\" -well-known -report.pdf -deploy-*.yaml \"river gauge\"");
+  assert.deepEqual([words, phrases, prefixes, without.words, without.phrases, without.patterns.map(({ typed }) => typed)], ["pump", ["river gauge"], [], ["valve"], ["alert page", "well known"], ["report.pdf", "deploy-*.yaml"]]);
+  for (const text of ["minus -40 degrees", "a - b", "a -- b", "git push --force", "a well-known valve", "2024-2025", "semi-\"quoted\""]) assert.equal(leavesOut(parseQuery(text)), false, text);
+  assert.deepEqual(parseQuery("pump -in:support -from:\"Some One\"").refused, ["-in:support", "-from:\"Some One\""]);
+  assert.deepEqual(conditionFilters("text", parseQuery("pump -valve -the -red -\"alert page\" -ABC-1234")), [
+    ["Not", ["text", "Regex", "(?i)\\bABC-1234\\b"]], ["Not", ["text", "Regex", "(?i)\\bthe\\b"]], ["Not", ["text", "ContainsAnyToken", "valve red"]], ["Not", ["text", "ContainsTokenSequence", "alert page"]],
+  ]);
+  assert.equal(rankedText("pump", parseQuery("pump -valve")), "pump");
+  assert.deepEqual([requiresText(parseQuery("pump -valve")), requiresText(parseQuery("+pump -valve"))], [false, true]);
 });
 
 test("a star inside a name stands for the rest of it", () => {

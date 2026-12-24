@@ -12,7 +12,7 @@ import { enqueue, flush, type Request } from "./queue";
 import { RequestError } from "./route";
 import { closeSandboxIfEmpty } from "./sandbox";
 import { scopedQuery, viewerFor, within } from "./scoped";
-import { canRead, isAdministrator, publicChannelIds } from "./store";
+import { canRead, isAdministrator, publicChannelIds, readableChannelIds } from "./store";
 
 /** Administrators manage the channels that they can read. A direct message belongs to the people in it. */
 export function managedChannel(db: DatabaseSync, personId: Id, channelId: Id): ChannelSettings {
@@ -90,7 +90,7 @@ function select(db: DatabaseSync, personId: Id, rule: RemovalRule): Selection {
   if (rule.kind === "channel") return { messages: all(db, `${columns} channel_id = ?`, rule.channelId), cutoff: "" };
   if (rule.kind === "person") {
     const written = all<Selection["messages"][number]>(db, `${columns} author_id = ? AND removed_ts IS NULL`, rule.personId);
-    const readable = new Set(viewerFor(db, personId).channelIds);
+    const readable = new Set(readableChannelIds(db, personId));
     return { messages: onlyReadable(personId, rule) ? written.filter(({ channelId }) => readable.has(channelId)) : written, cutoff: new Date().toISOString() };
   }
   const cutoff = cutoffOf(rule.days);
@@ -111,7 +111,7 @@ const idsPerFilter = 500;
 export async function previewRemoval(db: DatabaseSync, personId: Id, rule: RemovalRule): Promise<RemovalPreview> {
   requireMayRemove(db, personId, rule);
   const viewer = rule.kind === "person" ? viewerFor(db, personId) : within(viewerFor(db, personId), [rule.channelId]);
-  const readable = new Set(viewer.channelIds);
+  const readable = new Set(readableChannelIds(db, personId));
   const { messages, cutoff } = select(db, personId, rule);
   const ids = JSON.stringify(messages.map(({ id }) => id));
   const count = (sql: string, ...values: (string | number)[]) => all<{ n: number }>(db, sql, ...values)[0]!.n;
@@ -177,7 +177,7 @@ function removalFilters(db: DatabaseSync, personId: Id, rule: RemovalRule, messa
   if (rule.kind === "channel") return wholeChannel(db, rule.channelId, asker);
   const perMonth = (months: string[], filter: Filter) => months.map((month): Request => ({ lane: messageNamespace(month), work: { type: "delete", filter: allOf(["month", "Eq", month], filter) }, asker, background: true }));
   if (rule.kind === "person") {
-    const readable: Filter[] = onlyReadable(personId, rule) ? [["channel_id", "In", viewerFor(db, personId).channelIds]] : [];
+    const readable: Filter[] = onlyReadable(personId, rule) ? [["channel_id", "In", readableChannelIds(db, personId)]] : [];
     return perMonth(monthsOf(db, "id IN (SELECT value FROM json_each(?))", JSON.stringify(messages.map(({ id }) => id))), allOf(["author_id", "Eq", rule.personId], ["ts", "Lte", cutoff], ...readable));
   }
   const own: Filter = ["channel_id", "Eq", rule.channelId];

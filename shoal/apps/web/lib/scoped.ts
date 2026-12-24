@@ -8,27 +8,44 @@ import type { NamespaceMultiQueryParams, NamespaceMultiQueryResponse } from "@tu
 import type { DatabaseSync } from "node:sqlite";
 import type { Id, ReefCall, SearchScope } from "./contract";
 import { scopeOf } from "./namespaces";
+import { withoutOutdated } from "./outdated";
 import { measured, queryBackoff, withBackoff } from "./reef";
 import type { Range } from "./highlight";
 import { mergeByScore, type Ranked } from "./rank";
-import { indexedFacts, indexedTexts, isAdministrator, readableChannelIds } from "./store";
+import { indexedFacts, indexedTexts, isAdministrator, searchedChannelIds } from "./store";
 
-/** Who asks, what they may read, and a signal that ends when they stop waiting. */
+/** Who asks, the channels they may read and search, and a signal that ends when they stop waiting. Archived channels are not among them. */
 export interface Viewer { db: DatabaseSync; personId: Id; isAdministrator: boolean; channelIds: Id[]; signal?: AbortSignal }
 export type Query = NamespaceMultiQueryParams.Query;
 export type Result = NamespaceMultiQueryResponse.Result;
 
-export const viewerFor = (db: DatabaseSync, personId: Id, signal?: AbortSignal): Viewer => ({ db, personId, isAdministrator: isAdministrator(db, personId), channelIds: readableChannelIds(db, personId), signal });
+export const viewerFor = (db: DatabaseSync, personId: Id, signal?: AbortSignal): Viewer => ({ db, personId, isAdministrator: isAdministrator(db, personId), channelIds: searchedChannelIds(db, personId), signal });
+
+/**
+ * The channels of a viewer that they may still read. An answer of the agent takes a while, and somebody can leave a channel or
+ * archive it meanwhile.
+ */
+export function readableNow(viewer: Viewer): Set<Id> {
+  const now = new Set(searchedChannelIds(viewer.db, viewer.personId));
+  return new Set(viewer.channelIds.filter(id => now.has(id)));
+}
 
 /** The same person, limited to some of the channels they may read. */
 export const within = (viewer: Viewer, channelIds: Id[] | undefined): Viewer =>
   channelIds?.length ? { ...viewer, channelIds: viewer.channelIds.filter(id => channelIds.includes(id)) } : viewer;
 
-/** With `channels`, each query reads only the channel at its position. */
+/**
+ * With `channels`, each query reads only the channel at its position. Reef is not asked about rows that wait for their removal, except
+ * in rankings by words: those load all matches, of which the second check drops the same rows, and another condition makes them slow.
+ */
 export async function scopedQuery(calls: ReefCall[], viewer: Viewer, namespace: string, queries: Query[], channels?: Id[]): Promise<Result[]> {
-  const scoped = queries.map((query, index) => ({ ...query, filters: withViewer(channels ? [channels[index]] : viewer.channelIds, query.filters as Filter | undefined) }));
+  if (!viewer.channelIds.length) return queries.map(query => query.rank_by ? { rows: [] } : { aggregation_groups: [] });
+  const permitted = queries.map((query, index) => ({ ...query, filters: withViewer(channels ? [channels[index]] : viewer.channelIds, query.filters as Filter | undefined) }));
+  const outdated = withoutOutdated(viewer.db, namespace);
+  const scoped = outdated.length ? permitted.map(query => isByWords(query) ? query : { ...query, filters: ["And", [query.filters, ...outdated]] as Filter }) : permitted;
+  // What waits can be in channels that this person cannot read, so it is not part of the description.
   const description = channels ? `${describeQuery(queries[0])} in each of ${channels.length} channels`
-    : [queries.map(describeQuery).join(" + "), `filters ${describeFilter(scoped[0].filters)}`].join(", ");
+    : [queries.map(describeQuery).join(" + "), `filters ${describeFilter(permitted[0].filters)}`].join(", ");
   const person = { id: viewer.personId, showsWork: viewer.isAdministrator };
   const read = (results: Result[]) => checked(viewer, namespace, results);
   if (scoped.length === 1) {
@@ -36,6 +53,8 @@ export async function scopedQuery(calls: ReefCall[], viewer: Viewer, namespace: 
   }
   return withBackoff(() => measured(calls, { namespace, operation: "multi_query", description }, ns => ns.multiQuery({ queries: scoped }, { signal: viewer.signal }), result => read(result.results), person), queryBackoff);
 }
+
+const isByWords = ({ rank_by: rank }: Query): boolean => Array.isArray(rank) && rank[1] === "BM25";
 
 function checked(viewer: Viewer, namespace: string, results: Result[]) {
   const value = readableOnly(viewer, scopeOf(namespace), results);
@@ -129,7 +148,7 @@ export const viewerFilter = (viewer: Viewer): Filter => withViewer(viewer.channe
  * it, and a count without groups cannot be checked at all, so it is dropped.
  */
 function readableOnly(viewer: Viewer, scope: SearchScope, results: Result[]): Result[] {
-  const readable = new Set(viewer.channelIds);
+  const readable = readableNow(viewer);
   const facts = indexedFacts(viewer.db, scope, [...new Set(results.flatMap(({ rows = [] }) => rows.map(row => String(row.id))))]);
   return results.map(({ rows, aggregation_groups: groups }) => ({
     ...(rows ? { rows: rows.flatMap(row => {

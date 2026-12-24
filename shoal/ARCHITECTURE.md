@@ -63,7 +63,9 @@ A half-made successor is deleted by a job that was saved before it was started. 
 `text_hash` matches then get their attributes only. One transaction switches all names, and the old namespaces are deleted a minute later.
 
 With `SHOAL_PRIVATE_KEY_NAME` each name has a second, encrypted namespace ending in `-private` for the rows of private channels. `parts.ts` sends a
-query to both and merges the answers by score or order, so nothing above it knows of the two.
+query to both and merges the answers by order or distance. BM25 scores of the two cannot be merged, because each counts its own rows. If a
+person reads from both parts, `common-scale.ts` asks Reef for each word by itself and computes BM25 over everything that this person can read,
+with the number and length of texts from the app database (kept for a minute). Shoal then fuses words and vectors itself, for all years.
 
 Drafts of the agent live in `shoal-sandbox`, a branch of `shoal-decisions` that exists while there are drafts (`sandbox.ts`). No search reads
 it except the one that shows similar known records next to a draft, which goes through `scoped.ts` like all others.
@@ -84,7 +86,7 @@ only administrators may name somebody else.
 
 Every query passes `scopedQuery` in `scoped.ts`, which checks twice:
 
-1. The query gets `channel_id In <channels the viewer may read>`, or `Eq` for one of them. Reef never sees a query without it.
+1. The query gets `channel_id In <channels the viewer may read>` without archived ones, or `Eq` for one of them. Reef never sees a query without it.
 2. Of each row that comes back only the id and the score are used. Channel, author, time, kind and status are read from the app
    database, and rows of other channels are dropped. Facets, totals, dates and hits are derived from what is left.
 
@@ -105,6 +107,20 @@ Reef uses that one, or refuses the write if the index was built with another.
 
 Scripts act as a person through `scripts/sign-in.mjs`, which signs in like the page does and returns the cookie for `fetch` and Playwright.
 
+### Changes that Reef has not heard of
+
+Writes wait in the queue, and a request that archives a channel returns after three seconds at the latest, done or not. Search does not depend on it:
+
+| Change | Why search is right at once |
+|---|---|
+| Channel archived, somebody left or was removed from a channel | `viewerFor` lists the channels to search from the app database, and the second check reads the list again for every answer |
+| Message removed, with or without a kept place for replies | The second check only knows messages that are not removed |
+| Thread moved to another channel | The second check takes the channel from the app database |
+| Counts, groups and lists by time or distance of all of these | `outdated.ts` turns the waiting and failed jobs into `Not` conditions, because a count has no rows to check |
+
+Rankings by words get no such condition, because it would slow them down. They load every match, and the second check drops the same rows.
+`search-freshness.test.ts` holds all writes back and asks in every mode, count and export.
+
 ## How a search runs
 
 1. Each namespace ranks its rows with BM25 and ANN. Messages do this in every year the date filter touches,
@@ -112,7 +128,7 @@ Scripts act as a person through `scripts/sign-in.mjs`, which signs in like the p
    A text of several words is asked once per readable channel, 16 per request, because Reef then avoids reading the whole
    namespace. Rows and scores are the same. When the browser leaves, the remaining requests are not sent.
 2. Scores of one method are comparable across years, so the years merge by score. The two methods merge with
-   reciprocal rank fusion inside Reef, in one multi-query per year. Next to a neural model Shoal merges them, see below.
+   reciprocal rank fusion inside Reef, in one multi-query per year. Next to a neural model or encrypted parts Shoal merges them, see below.
 3. Facets and the total are counted in the app from the matches, with attributes from the app database. Reef cannot count the
    matches of a text query in the same request. Without a text, facets are Reef aggregations over the filters. A field with a
    chosen value is counted once more without that choice, so that another value can be added.
@@ -125,6 +141,7 @@ Further parts, each in its own file:
 
 - `query-syntax.ts` reads operators, `search-box.ts` turns names of people and channels into filters and says what it understood. A channel that
   the viewer cannot read is answered like one that does not exist. Names such as ticket numbers become `Regex`, `IGlob` or `Glob` filters.
+  What follows a minus becomes `Not` around the same filters. It takes away from the matches and adds none.
 - `boosts.ts` writes the `Sum` for "recent first" and "decisions first". The match gives at most 10 points. Boosts are added to it, and "Why this
   result" shows them. The scores of a first search go into the sum as `Product(score, id In ids)`, because BM25 inside a `Sum` reads every row.
 - One result per thread is `limit.per` on `conversation_id`, which every message has. Reef puts all rows without a value into one group.
@@ -137,10 +154,25 @@ Further parts, each in its own file:
 
 These need `conversation_id` and the regex and glob indexes. An index from before needs `npm run index -- --rebuild`.
 
-With Reef's local embedding model, ANN only ranks the best 300 BM25 matches of a year and has a low weight in the fusion, so the fusion
+With Reef's local embedding model, ANN only ranks the best 300 BM25 matches of a year and has a weight of 0.05 in the fusion, so the fusion
 changes their order and adds none. Reef returns only the fused score, and "Why this result" calculates the second place from it. That model counts
 words, so it finds nothing BM25 does not, and rows without a shared word would all tie at the largest distance. With a
 neural model both run over the whole namespace.
+
+The weight was 0.3 before. The fusion compares places, which are close together, so 0.3 was worth about twenty places in the list by words, and a
+short text with one of two words came before the texts with both. Measured on 20,000 messages, 103 questions, source among the first 1 / 5 / 10:
+
+| Messages, local vectors | Hit@1 / 5 / 10 |
+|---|---|
+| Words only | 35 / 57 / 70 |
+| Weight 0.3 | 33 / 51 / 61 |
+| Weight 0.1 | 34 / 56 / 68 |
+| Weight 0.05 | 37 / 57 / 69 |
+| Weight 0.02 | 35 / 57 / 70 |
+
+Whether a result is close is decided by the distance of a neural model. Without distances `sharesLittle` in `search.ts` compares words: the first
+ten results share at most a third of the query's main words, or at most half while no match has the others. The response then has `fit: "weak"`
+and a notice with the numbers. Both shares were chosen on the texts they are measured on: 24 unrelated texts and the 103 questions.
 
 Next to a neural model, a text match counts as much as it covers the query: its part of the fusion is multiplied by (words found / words
 asked) to the power of three. Someone who describes a thing in other words shares only the filler with a hundred messages, and with equal

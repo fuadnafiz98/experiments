@@ -40,7 +40,7 @@ const written = (part: string) => fake.queries.filter(({ query }) => JSON.string
 
 test("Reef fuses both rankings, and each result says its places", async () => {
   const { hits } = await ask();
-  assert.deepEqual(fake.fusions, [{ namespace: "shoal-messages-2025", rerank_by: ["RRF", { weights: [1, 0.3] }], limit: 300 }]);
+  assert.deepEqual(fake.fusions, [{ namespace: "shoal-messages-2025", rerank_by: ["RRF", { weights: [1, 0.05] }], limit: 300 }]);
   assert.deepEqual(hits.map(({ id }) => id), sample.map(({ id }) => id));
   assert.deepEqual(hits.map(({ why }) => [why!.wordPlace, why!.meaningPlace, why!.fusedBy]), sample.map((_, index) => [index + 1, index + 1, "reef"]));
 });
@@ -165,8 +165,8 @@ test("the quick search asks for nothing but results", async () => {
 test("years are joined by their best heads and keep their own order", () => {
   const value: Record<string, number> = { a: 5, b: 9, c: 8, d: 1 };
   assert.deepEqual(interleave([["a", "b"], ["c", "d"]], id => value[id]!), ["c", "a", "b", "d"]);
-  assert.equal(secondPlace(1 / 63 + 0.3 / 72, 3, [1, 0.3]), 12);
-  assert.equal(secondPlace(1 / 63 + 0.3 / 72, 5, [1, 0.3]), null);
+  assert.equal(secondPlace(1 / 63 + 0.05 / 72, 3, [1, 0.05]), 12);
+  assert.equal(secondPlace(1 / 63 + 0.05 / 72, 5, [1, 0.05]), null);
 });
 
 test("neighbouring Chinese characters are one mark, and a text without spaces is cut near the match", () => {

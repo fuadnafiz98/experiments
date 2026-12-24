@@ -9,6 +9,7 @@ const rows: [typed: string, meaning: string][] = [
   ["calib*", "words that begin like this"],
   ["+pump +valve", "all of these words"],
   ["red|blue", "one of these words"],
+  ["-pump -\"alert page\"", "none of these words or phrases"],
   ["from:name", "written by a person, or by you with from:me"],
   ["in:support", "in a channel"],
   ["after:2025-03", "later than a day, month or year"],

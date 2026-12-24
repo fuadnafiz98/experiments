@@ -1,6 +1,6 @@
 /**
- * What somebody can type into the search box besides words: "exact phrase", prefix*, +required, either|or, from:, in:, before:,
- * after: and has:document. Ticket numbers, file names and error codes are recognised by their shape and have to occur as typed.
+ * What somebody can type into the search box besides words: "exact phrase", prefix*, +required, either|or, -without, from:, in:,
+ * before:, after: and has:document. Ticket numbers, file names and error codes are recognised by their shape and have to occur as typed.
  */
 import type { Filter } from "@turbopuffer/turbopuffer/resources/custom";
 import { ignoresWord, queryWords } from "./highlight";
@@ -8,7 +8,7 @@ import { ignoresWord, queryWords } from "./highlight";
 export type Shape = "ticket" | "file" | "code" | "wildcard";
 export interface Pattern { operator: "Regex" | "Glob" | "IGlob"; value: string; typed: string; shape: Shape }
 
-/** Conditions that a text has to meet, apart from how well it matches. */
+/** Conditions that a text has to meet, apart from how well it matches. None of what is under `without` may be in it. */
 export interface TextConditions {
   phrases?: string[];
   prefixes?: string[];
@@ -17,6 +17,7 @@ export interface TextConditions {
   /** At least one word of each group. */
   any?: string[][];
   patterns?: Pattern[];
+  without?: { words: string[]; phrases: string[]; patterns: Pattern[] };
 }
 
 export interface ParsedQuery extends Required<TextConditions> {
@@ -24,9 +25,11 @@ export interface ParsedQuery extends Required<TextConditions> {
   words: string;
   from: string[]; in: string[]; before: string[]; after: string[];
   has: string[];
+  /** Fields with a minus in front of them, which is not supported. */
+  refused: string[];
 }
 
-const token = /(from|in|before|after|has):(?:"([^"]*)"|([^\s"]+))|\+?"([^"]+)"|(\S+)/giu;
+const token = /(-?)(from|in|before|after|has):(?:"([^"]*)"|([^\s"]+))|([+-]?)"([^"]+)"|(\S+)/giu;
 const word = String.raw`[\p{L}\p{N}]+`;
 const escaped = (text: string) => text.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
 
@@ -59,19 +62,32 @@ export function wildcardParts(typed: string): string[] {
   return parts;
 }
 
+/** Reads -word, -well-known, -calib* and -ABC-1234. A minus before a number stays one, because people write about -40 degrees. */
+function leaveOut(plain: string, without: ParsedQuery["without"]): boolean {
+  const typed = plain.startsWith("-") ? plain.slice(1) : "";
+  const pattern = typed.includes("*") ? wildcardPattern(typed) : identifierPattern(typed);
+  if (pattern) without.patterns.push(pattern);
+  else if (new RegExp(`^(?=\\p{L})${word}$`, "u").test(typed)) without.words.push(typed);
+  else if (new RegExp(`^(?=\\p{L})${word}(?:[-'’._/&]${word})+$`, "u").test(typed)) without.phrases.push(typed.replace(/[-_/&]/g, " "));
+  else return false;
+  return true;
+}
+
 export function parseQuery(raw: string): ParsedQuery {
-  const parsed: ParsedQuery = { words: "", from: [], in: [], before: [], after: [], has: [], phrases: [], prefixes: [], all: [], any: [], patterns: [] };
+  const parsed: ParsedQuery = { words: "", from: [], in: [], before: [], after: [], has: [], refused: [], phrases: [], prefixes: [], all: [], any: [], patterns: [], without: { words: [], phrases: [], patterns: [] } };
   const words: string[] = [];
   for (const match of raw.replace(/[“”„]/g, "\"").matchAll(token)) {
-    const [whole, field, quoted, value, phrase] = match;
-    if (field) {
+    const [whole, minus, field, quoted, value, sign, phrase] = match;
+    if (field && minus) parsed.refused.push(whole);
+    else if (field) {
       const given = (quoted ?? value ?? "").replace(/[,;]+$/, "").trim();
       if (given) parsed[field.toLowerCase() as "from" | "in" | "before" | "after" | "has"].push(given);
     } else if (phrase !== undefined) {
-      if (/[\p{L}\p{N}]/u.test(phrase)) parsed.phrases.push(phrase.trim());
+      if (/[\p{L}\p{N}]/u.test(phrase)) (sign === "-" ? parsed.without : parsed).phrases.push(phrase.trim());
       else words.push(whole);
     } else {
       const plain = whole.replace(/^["'(<[]+|["')>\],;:!?]+$|\.+$/gu, "");
+      if (leaveOut(plain, parsed.without)) continue;
       const wildcard = plain.includes("*") && !new RegExp(`^${word}\\*$`, "u").test(plain) ? wildcardPattern(plain) : null;
       const pattern = wildcard ?? identifierPattern(plain);
       if (pattern) parsed.patterns.push(pattern);
@@ -85,8 +101,15 @@ export function parseQuery(raw: string): ParsedQuery {
   return parsed;
 }
 
-export const hasConditions = (conditions: TextConditions | undefined): conditions is TextConditions =>
+/** Whether a text has to contain something. */
+export const requiresText = (conditions: TextConditions | undefined): conditions is TextConditions =>
   Boolean(conditions && (conditions.phrases?.length || conditions.prefixes?.length || conditions.all?.length || conditions.any?.length || conditions.patterns?.length));
+
+/** Whether a text must not contain something. */
+export const leavesOut = (conditions: TextConditions | undefined): conditions is TextConditions =>
+  Boolean(conditions?.without && Object.values(conditions.without).some(list => list.length > 0));
+
+export const hasConditions = (conditions: TextConditions | undefined): conditions is TextConditions => requiresText(conditions) || leavesOut(conditions);
 
 /** All words that a ranking can use, required ones and names included. */
 export const rankedText = (words: string, { phrases = [], all = [], any = [], patterns = [] }: TextConditions = {}): string =>
@@ -103,7 +126,7 @@ export const isAnchored = ({ phrases = [], all = [], any = [] }: TextConditions)
   phrases.some(phrase => queryWords(phrase).length > 0) || all.some(one => !ignoresWord(one)) || any.some(group => !group.some(ignoresWord));
 
 /** The conditions as filters, cheap ones first: Reef stops at the first that fails, and splitting a text into words is slow. */
-export function conditionFilters(attribute: string, { phrases = [], prefixes = [], all = [], any = [], patterns = [] }: TextConditions): Filter[] {
+export function conditionFilters(attribute: string, { phrases = [], prefixes = [], all = [], any = [], patterns = [], without }: TextConditions): Filter[] {
   const filters: unknown[] = patterns.map(({ operator, value }) => [attribute, operator, value]);
   for (const prefix of prefixes) {
     // The index folds accents and the expression does not, so texts with other letters go on to the next filter.
@@ -115,12 +138,23 @@ export function conditionFilters(attribute: string, { phrases = [], prefixes = [
   const required = all.filter(one => !ignoresWord(one));
   if (required.length) filters.push([attribute, "ContainsAllTokens", required.join(" ")]);
   for (const group of any) filters.push([attribute, "ContainsAnyToken", group.join(" ")]);
-  for (const phrase of phrases) {
-    // The index leaves words like "to" and "be" out, so a phrase of nothing else is compared as text.
-    if (queryWords(phrase).length) filters.push([attribute, "ContainsTokenSequence", phrase]);
-    else filters.push([attribute, "Regex", `(?i)${phrase.trim().split(/\s+/).map(escaped).join("\\s+")}`]);
-  }
-  return filters as Filter[];
+  filters.push(...phrases.map(phrase => phraseFilter(attribute, phrase)));
+  return [...filters, ...without ? exclusionFilters(attribute, without) : []] as Filter[];
+}
+
+/** The index leaves words like "to" and "be" out, so a phrase of nothing else is compared as text. */
+const phraseFilter = (attribute: string, phrase: string): unknown[] => queryWords(phrase).length ? [attribute, "ContainsTokenSequence", phrase]
+  : [attribute, "Regex", `(?i)${phrase.trim().split(/\s+/).map(escaped).join("\\s+")}`];
+
+/** What must not be in a text, again the cheap ones first. A word counts in every form, like in a search for it. */
+export function exclusionFilters(attribute: string, { words, phrases, patterns }: NonNullable<TextConditions["without"]>): Filter[] {
+  const indexed = words.filter(one => !ignoresWord(one));
+  return [
+    ...patterns.map(({ operator, value }) => [attribute, operator, value]),
+    ...words.filter(ignoresWord).map(one => [attribute, "Regex", `(?i)\\b${escaped(one)}\\b`]),
+    ...(indexed.length ? [[attribute, "ContainsAnyToken", indexed.join(" ")]] : []),
+    ...phrases.map(phrase => phraseFilter(attribute, phrase)),
+  ].map(filter => ["Not", filter]) as Filter[];
 }
 
 /** 2025, 2025-03 or 2025-03-14 as the time it begins and ends. */

@@ -6,7 +6,7 @@ import { memoryKinds } from "../extract";
 import { documentChunks, singleNamespace } from "../namespaces";
 import { identifierPattern, type Pattern, type TextConditions } from "../query-syntax";
 import { type CountGroup, countMessages, farness, measuresMeaning, search, type SearchFilters } from "../search";
-import { scopedQuery, type Viewer } from "../scoped";
+import { readableNow, scopedQuery, type Viewer } from "../scoped";
 import * as store from "../store";
 import type { Evidence } from "./evidence";
 import { orderByRelevance } from "./plan";
@@ -73,6 +73,7 @@ function resolveFilters({ db, viewer }: AgentContext, input: { channel?: string;
     const name = input.channel.replace(/^#/, "").toLowerCase();
     const names = store.channelNames(db);
     const id = viewer.channelIds.find(channelId => names.get(channelId)?.toLowerCase() === name);
+    if (!id && store.archivedChannels(db, viewer.personId).some(channel => channel.name.toLowerCase() === name)) throw new ToolInputError(`${name} is archived. Search leaves archived channels out.`);
     if (!id) throw new ToolInputError(`There is no channel named "${name}" that this person can read.`);
     filters.channelIds = [id];
   }
@@ -145,11 +146,12 @@ async function recordsOfTopics({ db, viewer }: AgentContext, topics: string[], c
   const [found] = await scopedQuery(calls, viewer, singleNamespace.memory, [{ rank_by: ["ts", "desc"], limit: 50, filters: ["topic", "In", topics], include_attributes: false }]);
   const ids = (found.rows ?? []).map(row => String(row.id));
   const records = store.memoryByIds(db, ids);
-  return ids.flatMap(id => records.get(id) ?? []).filter(record => viewer.channelIds.includes(record.channelId));
+  const readable = readableNow(viewer);
+  return ids.flatMap(id => records.get(id) ?? []).filter(record => readable.has(record.channelId));
 }
 
 function requireReadable({ viewer }: AgentContext, channelId: Id | undefined, what: string): void {
-  if (!channelId || !viewer.channelIds.includes(channelId)) throw new ToolInputError(`There is no ${what} with this id that this person can read.`);
+  if (!channelId || !readableNow(viewer).has(channelId)) throw new ToolInputError(`There is no ${what} with this id that this person can read.`);
 }
 
 const searchInput = z.object({ query: z.string().trim().max(500).default("").describe("Leave out to list the newest"), match, ...filterInputs, ...textInputs, sort, limit });

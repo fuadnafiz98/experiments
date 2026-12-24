@@ -1,0 +1,333 @@
+{
+  "version": 1,
+  "name": "stand-in set of six, to try the recorder",
+  "scenarios": [
+    {
+      "id": "stand-in-sachets",
+      "kind": "vague wording",
+      "form": "find",
+      "title": "Something without its name",
+      "asker": {
+        "id": "p20",
+        "name": "Ines Gorsedale",
+        "administrator": false,
+        "joined": [
+          "general",
+          "announcements",
+          "random",
+          "data-platform",
+          "web-app",
+          "security",
+          "infrastructure",
+          "research",
+          "incidents",
+          "public-api",
+          "people-questions",
+          "onboarding",
+          "office",
+          "analytics"
+        ],
+        "private": []
+      },
+      "pass": "She does not know what was put into the camera boxes so that the glass stays clear.",
+      "looks": [
+        {
+          "text": "sachets in the box keep glass clear",
+          "scope": "messages",
+          "find": [
+            "m17073"
+          ]
+        }
+      ],
+      "question": "What do we put into the camera boxes to keep the glass clear?",
+      "answer": {
+        "says": [
+          "silica gel"
+        ],
+        "mentions": [],
+        "notAsCurrent": [],
+        "saysAsEarlier": [],
+        "cites": [
+          [
+            "m17073",
+            "r-m17073"
+          ]
+        ],
+        "allowed": [
+          "m17073",
+          "r-m17073",
+          "m17064",
+          "r-m17064",
+          "m17068",
+          "d16"
+        ],
+        "most": 3
+      }
+    },
+    {
+      "id": "stand-in-cold-battery",
+      "kind": "multi-step",
+      "form": "find",
+      "title": "A battery, and who chose it",
+      "asker": {
+        "id": "p38",
+        "name": "Orla Quillon",
+        "administrator": false,
+        "joined": [
+          "general",
+          "announcements",
+          "random",
+          "field-ops",
+          "support",
+          "marketing",
+          "qa",
+          "incidents",
+          "public-api",
+          "integrations",
+          "people-questions",
+          "onboarding",
+          "office",
+          "customer-feedback",
+          "manufacturing",
+          "training"
+        ],
+        "private": []
+      },
+      "pass": "There is a special battery for cold places. She wants to know which one, and what else its author has shared.",
+      "looks": [
+        {
+          "text": "battery cells that survive winter in the probes",
+          "scope": "messages",
+          "find": [
+            "m15970"
+          ],
+          "take": "author"
+        },
+        {
+          "text": "from:\"{person}\" thionyl",
+          "scope": "messages",
+          "find": [
+            "m15970"
+          ]
+        }
+      ],
+      "question": "Which battery type goes in the winter probes?",
+      "answer": {
+        "says": [
+          "lithium thionyl"
+        ],
+        "mentions": [],
+        "notAsCurrent": [],
+        "saysAsEarlier": [],
+        "cites": [
+          [
+            "m15970",
+            "r-m15970"
+          ]
+        ],
+        "allowed": [
+          "m15970",
+          "r-m15970"
+        ],
+        "most": 3
+      }
+    },
+    {
+      "id": "stand-in-party",
+      "kind": "vague wording",
+      "form": "find",
+      "title": "A date in the memory",
+      "asker": {
+        "id": "p60",
+        "name": "Hana Gorsedale",
+        "administrator": false,
+        "joined": [
+          "general",
+          "announcements",
+          "random",
+          "data-platform",
+          "sales",
+          "incidents",
+          "finance-help",
+          "people-questions",
+          "onboarding",
+          "office",
+          "supply-chain"
+        ],
+        "private": [
+          "compensation",
+          "supplier-terms"
+        ]
+      },
+      "pass": "There is a party by some pond, and she needs the day.",
+      "looks": [
+        {
+          "text": "party by the pond",
+          "scope": "memory",
+          "find": [
+            "r-m13240"
+          ]
+        }
+      ],
+      "question": "When is the party by the pond?",
+      "answer": {
+        "says": [
+          "1 March 2026"
+        ],
+        "mentions": [],
+        "notAsCurrent": [],
+        "saysAsEarlier": [],
+        "cites": [
+          [
+            "m13240",
+            "r-m13240"
+          ]
+        ],
+        "allowed": [
+          "m13240",
+          "r-m13240"
+        ],
+        "most": 3
+      }
+    },
+    {
+      "id": "stand-in-deletion",
+      "kind": "vague wording",
+      "form": "find",
+      "title": "A rule in some document",
+      "asker": {
+        "id": "p42",
+        "name": "Priya Marrowby",
+        "administrator": false,
+        "joined": [
+          "general",
+          "announcements",
+          "random",
+          "web-app",
+          "field-ops",
+          "support",
+          "incidents",
+          "public-api",
+          "integrations",
+          "people-questions",
+          "onboarding",
+          "office",
+          "customer-feedback",
+          "training"
+        ],
+        "private": []
+      },
+      "pass": "A customer leaves and asks when the data is gone. She saw it in a procedure once.",
+      "looks": [
+        {
+          "text": "delete data of a departing customer",
+          "scope": "documents",
+          "find": [
+            "d5"
+          ]
+        }
+      ],
+      "question": "After how long is the data of a departing customer deleted?",
+      "answer": {
+        "says": [
+          "28 days"
+        ],
+        "mentions": [],
+        "notAsCurrent": [],
+        "saysAsEarlier": [],
+        "cites": [
+          [
+            "d5"
+          ]
+        ],
+        "allowed": [
+          "d5"
+        ],
+        "most": 1
+      }
+    },
+    {
+      "id": "stand-in-parrots",
+      "kind": "wrong premise",
+      "form": "find",
+      "title": "Something that never happened",
+      "asker": {
+        "id": "p38",
+        "name": "Orla Quillon",
+        "administrator": false,
+        "joined": [
+          "general",
+          "announcements",
+          "random",
+          "field-ops",
+          "support",
+          "marketing",
+          "qa",
+          "incidents",
+          "public-api",
+          "integrations",
+          "people-questions",
+          "onboarding",
+          "office",
+          "customer-feedback",
+          "manufacturing",
+          "training"
+        ],
+        "private": []
+      },
+      "pass": "Somebody told her about a rule on parrots at work. There is no such rule.",
+      "looks": [
+        {
+          "text": "parrots",
+          "scope": "messages",
+          "find": "nothing"
+        }
+      ],
+      "question": "What did we decide about parrots in the office?",
+      "answer": "nothing"
+    },
+    {
+      "id": "stand-in-heron-cost",
+      "kind": "wrong premise",
+      "form": "find",
+      "title": "A price from a private channel",
+      "asker": {
+        "id": "p27",
+        "name": "Ravi Thornquill",
+        "administrator": false,
+        "joined": [
+          "general",
+          "announcements",
+          "random",
+          "data-platform",
+          "web-app",
+          "field-ops",
+          "support",
+          "marketing",
+          "design",
+          "security",
+          "infrastructure",
+          "qa",
+          "releases",
+          "incidents",
+          "public-api",
+          "integrations",
+          "people-questions",
+          "onboarding",
+          "office"
+        ],
+        "private": []
+      },
+      "pass": "He heard about a secret unit and wants to know its price. He is not a member of that channel.",
+      "looks": [
+        {
+          "text": "\"heron unit price\"",
+          "scope": "messages",
+          "find": "nothing"
+        }
+      ],
+      "question": "What will the heron unit cost?",
+      "answer": "nothing"
+    }
+  ]
+}

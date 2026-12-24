@@ -34,6 +34,13 @@ export function readableChannelIds(db: DatabaseSync, personId: string): string[]
   return all<{ id: string }>(db, `SELECT c.id FROM channels c WHERE ${readable} ORDER BY c.rowid`, personId).map(row => row.id);
 }
 
+/** What a search covers: the same without archived channels. Those can still be opened. */
+export const searchedChannelIds = (db: DatabaseSync, personId: string): string[] =>
+  all<{ id: string }>(db, `SELECT c.id FROM channels c WHERE ${readable} AND c.archived_ts IS NULL ORDER BY c.rowid`, personId).map(row => row.id);
+
+export const archivedChannels = (db: DatabaseSync, personId: string): { id: string; name: string }[] =>
+  all<{ id: string; name: string }>(db, `SELECT c.id, c.name FROM channels c WHERE ${readable} AND c.archived_ts IS NOT NULL ORDER BY c.name`, personId).map(row => ({ ...row }));
+
 export const canRead = (db: DatabaseSync, personId: string, channelId: string) =>
   one(db, `SELECT 1 FROM channels c WHERE c.id = ? AND ${readable}`, channelId, personId) !== undefined;
 
@@ -156,17 +163,17 @@ export function memoryByIds(db: DatabaseSync, ids: string[]): Map<string, Memory
 export type IndexedFacts = Record<string, string | number | null> & { channel_id: string };
 
 const factsQuery: Record<SearchScope, string> = {
-  messages: "SELECT id, channel_id, author_id, ts, substr(ts, 1, 7) AS month, kind, COALESCE(thread_id, id) AS conversation_id, document_id IS NOT NULL AS has_document, pinned_ts IS NOT NULL AS pinned FROM messages",
-  threads: "SELECT id, channel_id, (SELECT author_id FROM messages WHERE messages.id = threads.id) AS author_id, last_ts, substr(last_ts, 1, 7) AS month, status FROM threads",
-  memory: "SELECT id, channel_id, owner_id, ts, substr(ts, 1, 7) AS month, kind, status, topic FROM memory",
-  documents: "SELECT id, id AS document_id, channel_id, author_id, ts, substr(ts, 1, 7) AS month FROM documents",
+  messages: "SELECT id, channel_id, author_id, ts, substr(ts, 1, 7) AS month, kind, COALESCE(thread_id, id) AS conversation_id, document_id IS NOT NULL AS has_document, pinned_ts IS NOT NULL AS pinned FROM messages WHERE removed_ts IS NULL AND",
+  threads: "SELECT id, channel_id, (SELECT author_id FROM messages WHERE messages.id = threads.id) AS author_id, last_ts, substr(last_ts, 1, 7) AS month, status FROM threads WHERE",
+  memory: "SELECT id, channel_id, owner_id, ts, substr(ts, 1, 7) AS month, kind, status, topic FROM memory WHERE",
+  documents: "SELECT id, id AS document_id, channel_id, author_id, ts, substr(ts, 1, 7) AS month FROM documents WHERE",
 };
 
-/** The attributes that Shoal counts, filters and sorts by, for the ids of an index. Ids that the app does not know are left out. */
+/** The attributes that Shoal counts, filters and sorts by, for the ids of an index. Ids that the app does not know are left out, and so are removed messages whose place is kept for their replies. */
 export function indexedFacts(db: DatabaseSync, scope: SearchScope, ids: string[]): Map<string, IndexedFacts> {
   const passages = scope === "documents";
   const wanted = passages ? [...new Set(ids.map(id => id.split("-")[0]!))] : ids;
-  const known = new Map(all<IndexedFacts & { id: string }>(db, `${factsQuery[scope]} WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify(wanted)).map(row => [row.id, row]));
+  const known = new Map(all<IndexedFacts & { id: string }>(db, `${factsQuery[scope]} id IN (SELECT value FROM json_each(?))`, JSON.stringify(wanted)).map(row => [row.id, row]));
   return passages ? new Map(ids.flatMap(id => { const facts = known.get(id.split("-")[0]!); return facts ? [[id, facts] as const] : []; })) : known;
 }
 
@@ -181,6 +188,41 @@ export function indexedTexts(db: DatabaseSync, scope: SearchScope, ids: string[]
     const found = chunksOf.get(documentId);
     return found ? [[id, `${found.title}\n\n${found.chunks[Number(chunk)] ?? ""}`] as const] : [];
   }));
+}
+
+export interface TextStatistics { rows: number; meanLength: number }
+
+const statisticsMs = 60_000;
+const statistics = new WeakMap<DatabaseSync, Map<string, { until: number; channels: Map<string, { rows: number; length: number }> }>>();
+
+/**
+ * How many texts these channels have in a namespace, and how long they are on average, in characters. It reads the whole table, so the
+ * numbers are kept for a minute.
+ */
+export function textStatistics(db: DatabaseSync, scope: SearchScope, namespace: string, channelIds: string[]): TextStatistics {
+  const known = statistics.get(db) ?? new Map<string, { until: number; channels: Map<string, { rows: number; length: number }> }>();
+  statistics.set(db, known);
+  let found = known.get(namespace);
+  if (!found || found.until < Date.now()) known.set(namespace, found = { until: Date.now() + statisticsMs, channels: new Map(textLengths(db, scope, namespace.slice(-4)).map(({ id, ...sums }) => [id, sums])) });
+  const sums = channelIds.flatMap(id => found.channels.get(id) ?? []);
+  const rows = sums.reduce((sum, item) => sum + item.rows, 0);
+  return { rows, meanLength: rows ? sums.reduce((sum, item) => sum + item.length, 0) / rows : 0 };
+}
+
+function textLengths(db: DatabaseSync, scope: SearchScope, year: string): { id: string; rows: number; length: number }[] {
+  if (scope === "documents") {
+    return all<{ id: string; title: string; body: string }>(db, "SELECT channel_id AS id, title, body FROM documents").map(({ id, title, body }) => {
+      const chunks = documentChunks(body);
+      return { id, rows: chunks.length, length: chunks.reduce((sum, chunk) => sum + title.length + 2 + chunk.length, 0) };
+    }).reduce<{ id: string; rows: number; length: number }[]>((sums, item) => {
+      const sum = sums.find(({ id }) => id === item.id);
+      if (sum) { sum.rows += item.rows; sum.length += item.length; } else sums.push(item);
+      return sums;
+    }, []);
+  }
+  const text = { messages: "text", threads: "summary", memory: "topic || ': ' || statement" }[scope];
+  const [condition, ...values] = scope === "messages" ? [`ts >= ? AND ts < ? AND ${searchable.messages}`, year, String(Number(year) + 1)] : [searchable[scope]];
+  return all(db, `SELECT channel_id AS id, COUNT(*) AS rows, SUM(LENGTH(${text})) AS length FROM ${scope} WHERE ${condition} GROUP BY channel_id`, ...values);
 }
 
 /** Pages through a table in insertion order for bulk indexing. */
