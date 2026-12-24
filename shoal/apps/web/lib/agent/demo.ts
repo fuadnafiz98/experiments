@@ -4,7 +4,7 @@ import type { MemoryKind } from "../extract";
 import * as store from "../store";
 import { measuresMeaning } from "../search";
 import { asksForEarlier, bestSentence, coverage, orderByRelevance, peopleIn, type Plan, planQuestion, refersBack, splitQuestions, wholeQuestion, yearsIn } from "./plan";
-import { type AgentContext, clip, type FoundRecord, runTool, type Subject, ToolInputError } from "./tools";
+import { type AgentContext, clip, type FoundItem, type FoundRecord, runTool, type Subject, ToolInputError } from "./tools";
 
 /** Below this share of matching words a result is treated as unrelated to the question. */
 const relatedCoverage = 0.3;
@@ -44,6 +44,8 @@ const filtersOf = ({ channel, from, to }: Plan) => ({ channel, from, to });
 const hedged = (score: number, answer: string) => score < confidentCoverage ? `I am not sure this answers your question. The closest match I found:\n${answer}` : answer;
 const sentence = (text: string) => /[.!?]$/.test(text) ? text : `${text}.`;
 
+const describeMessage = ({ author, date, text, citation, moreInThread }: FoundItem) => `- ${author}, ${date}: ${text} [${citation}]${moreInThread ? ` ${moreInThread} more in this thread.` : ""}`;
+
 /** A record together with what else was found on its topic, because a problem and its fix use different words. */
 const topicText = (records: FoundRecord[], topic: string) => `${topic} ${records.filter(record => record.topic === topic).map(record => record.statement).join(" ")}`;
 
@@ -69,6 +71,10 @@ const strategies: Record<Plan["intent"], (context: AgentContext, plan: Plan) => 
     const best = closest(plan, records);
     const recordScore = best?.score ?? 0;
     if (best && recordScore >= certainCoverage) return describeRecord(context, records, best.record);
+    if (plan.exact.length) {
+      const quoted = await runTool(context, "search_messages", { exact: plan.exact, ...filtersOf(plan), onePerThread: true, limit: 5 });
+      if (quoted.length) return [`These messages contain ${plan.exact.join(" and ")}:`, ...quoted.map(describeMessage)].join("\n");
+    }
     if (measuresMeaning()) return byMeaning(context, plan);
 
     const documents = await runTool(context, "search_documents", { query: plan.query, ...filtersOf(plan), limit: 5 });
@@ -83,7 +89,7 @@ const strategies: Record<Plan["intent"], (context: AgentContext, plan: Plan) => 
     const messages = await runTool(context, "search_messages", { query: plan.query, ...filtersOf(plan), limit: 5 });
     const related = messages.filter(message => coverage(plan.query, message.text) >= 0.6).slice(0, 3);
     if (!related.length) return notFound;
-    return ["I found no recorded decision or document, but these messages are related:", ...related.map(message => `- ${message.author}, ${message.date}: ${message.text} [${message.citation}]`)].join("\n");
+    return ["I found no recorded decision or document, but these messages are related:", ...related.map(describeMessage)].join("\n");
   },
 
   async owner(context, plan) {
@@ -142,9 +148,9 @@ const strategies: Record<Plan["intent"], (context: AgentContext, plan: Plan) => 
 
   async count(context, plan) {
     const { total, groups } = await runTool(context, "count_messages", {
-      groupBy: plan.groupBy, channel: plan.channel, author: plan.author, from: plan.from, to: plan.to, query: plan.query || undefined, kinds: plan.kind ? [plan.kind] : undefined,
+      groupBy: plan.groupBy, channel: plan.channel, author: plan.author, from: plan.from, to: plan.to, query: plan.query || undefined, exact: plan.exact.length ? plan.exact : undefined, kinds: plan.kind ? [plan.kind] : undefined,
     });
-    const scope = [plan.author && `by ${plan.author}`, plan.channel && `in ${plan.channel}`, plan.from && `from ${plan.from}`, plan.to && `to ${plan.to}`, plan.query && `about ${plan.query}`].filter(Boolean).join(" ");
+    const scope = [plan.author && `by ${plan.author}`, plan.channel && `in ${plan.channel}`, plan.from && `from ${plan.from}`, plan.to && `to ${plan.to}`, plan.query && `about ${plan.query}`, plan.exact.length && `with ${plan.exact.map(text => `"${text}"`).join(" and ")}`].filter(Boolean).join(" ");
     const noun = plan.kind ? `${plan.kind}s` : "messages";
     const lines = [`${total} ${noun}${scope ? ` ${scope}` : ""}, in the channels you can read.`];
     if (groups.length > 1) lines.push(`Split by ${plan.groupBy}:`, ...groups.slice(0, 12).map(group => `- ${group[plan.groupBy]}: ${group.count}`));

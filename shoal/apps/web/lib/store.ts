@@ -9,7 +9,10 @@ const one = <T>(db: DatabaseSync, sql: string, ...values: SQLInputValue[]) => db
 
 const messageColumns = "id, channel_id AS channelId, author_id AS authorId, ts, text, thread_id AS threadId, is_root AS isRoot, reply_count AS replyCount, kind, topic, document_id AS documentId";
 const threadColumns = "id, channel_id AS channelId, started_ts AS startedTs, last_ts AS lastTs, message_count AS messageCount, participants, summary, status";
-const memoryColumns = "id, kind, statement, status, channel_id AS channelId, thread_id AS threadId, owner_id AS ownerId, ts, topic, source_message_id AS sourceMessageId";
+const memoryColumns = "id, kind, statement, status, channel_id AS channelId, thread_id AS threadId, owner_id AS ownerId, ts, topic, source_message_id AS sourceMessageId, revision";
+/** Rows that search may find: nothing removed, nothing of an archived channel, and no drafts of the agent. */
+const inActiveChannel = "channel_id NOT IN (SELECT id FROM channels WHERE archived_ts IS NOT NULL)";
+export const searchable = { messages: `removed_ts IS NULL AND ${inActiveChannel}`, threads: inActiveChannel, memory: `drafted_by IS NULL AND ${inActiveChannel}`, documents: inActiveChannel };
 const documentColumns = "id, channel_id AS channelId, author_id AS authorId, ts, title, body";
 
 type MessageRecord = Omit<MarkedMessage, "isRoot"> & { isRoot: number };
@@ -35,7 +38,7 @@ export const canRead = (db: DatabaseSync, personId: string, channelId: string) =
   one(db, `SELECT 1 FROM channels c WHERE c.id = ? AND ${readable}`, channelId, personId) !== undefined;
 
 export function channels(db: DatabaseSync, personId: string): Channel[] {
-  return all<Channel>(db, `SELECT c.id, c.name, c.kind, c.topic,
+  return all<Channel>(db, `SELECT c.id, c.name, c.kind, c.topic, c.archived_ts AS archivedTs, c.retention_days AS retentionDays,
       (SELECT COUNT(*) FROM memberships m WHERE m.channel_id = c.id) AS memberCount,
       (SELECT COUNT(*) FROM messages x WHERE x.channel_id = c.id) AS messageCount,
       COALESCE((SELECT MAX(ts) FROM messages x WHERE x.channel_id = c.id), '') AS lastTs
@@ -45,6 +48,9 @@ export function channels(db: DatabaseSync, personId: string): Channel[] {
 export function channelNames(db: DatabaseSync): Map<string, string> {
   return new Map(all<{ id: string; name: string }>(db, "SELECT id, name FROM channels").map(row => [row.id, row.name]));
 }
+
+/** The channels somebody joined. They can read more: every public one. */
+export const joinedChannelIds = (db: DatabaseSync, personId: string): string[] => all<{ id: string }>(db, "SELECT channel_id AS id FROM memberships WHERE person_id = ?", personId).map(row => row.id);
 
 /** Channels that everybody may read. All others count as private, direct messages included. */
 export const publicChannelIds = (db: DatabaseSync): Set<string> => new Set(all<{ id: string }>(db, "SELECT id FROM channels WHERE kind = 'public'").map(row => row.id));
@@ -122,11 +128,11 @@ export function insertMessage(db: DatabaseSync, m: MarkedMessage): void {
 }
 
 export function markMessage(db: DatabaseSync, id: string, kind: Message["kind"], topic: string | null): void {
-  db.prepare("UPDATE messages SET kind = ?, topic = ? WHERE id = ?").run(kind, topic, id);
+  db.prepare("UPDATE messages SET kind = ?, topic = ?, revision = revision + 1 WHERE id = ? AND (kind IS NOT ? OR topic IS NOT ?)").run(kind, topic, id, kind, topic);
 }
 
 export function countReply(db: DatabaseSync, rootId: string): void {
-  db.prepare("UPDATE messages SET thread_id = id, is_root = 1, reply_count = (SELECT COUNT(*) FROM messages r WHERE r.thread_id = ? AND r.id <> ?) WHERE id = ?").run(rootId, rootId, rootId);
+  db.prepare("UPDATE messages SET thread_id = id, is_root = 1, reply_count = (SELECT COUNT(*) FROM messages r WHERE r.thread_id = ? AND r.id <> ?), revision = revision + 1 WHERE id = ?").run(rootId, rootId, rootId);
 }
 
 export function saveThread(db: DatabaseSync, t: Omit<StoredThread, "rootAuthorId">): void {
@@ -136,7 +142,9 @@ export function saveThread(db: DatabaseSync, t: Omit<StoredThread, "rootAuthorId
 }
 
 export function saveMemory(db: DatabaseSync, r: MemoryRecord): void {
-  db.prepare(`INSERT OR REPLACE INTO memory (id, kind, statement, status, channel_id, thread_id, owner_id, ts, topic, source_message_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+  db.prepare(`INSERT INTO memory (id, kind, statement, status, channel_id, thread_id, owner_id, ts, topic, source_message_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, statement = excluded.statement, status = excluded.status, channel_id = excluded.channel_id, thread_id = excluded.thread_id,
+      owner_id = excluded.owner_id, ts = excluded.ts, topic = excluded.topic, source_message_id = excluded.source_message_id, drafted_by = NULL, revision = revision + 1`)
     .run(r.id, r.kind, r.statement, r.status, r.channelId, r.threadId, r.ownerId, r.ts, r.topic, r.sourceMessageId);
 }
 
@@ -145,10 +153,10 @@ export function memoryByIds(db: DatabaseSync, ids: string[]): Map<string, Memory
 }
 
 /** What the app database knows about an indexed row, under the names of the index's attributes. */
-export type IndexedFacts = Record<string, string | null> & { channel_id: string };
+export type IndexedFacts = Record<string, string | number | null> & { channel_id: string };
 
 const factsQuery: Record<SearchScope, string> = {
-  messages: "SELECT id, channel_id, author_id, ts, substr(ts, 1, 7) AS month, kind FROM messages",
+  messages: "SELECT id, channel_id, author_id, ts, substr(ts, 1, 7) AS month, kind, COALESCE(thread_id, id) AS conversation_id, document_id IS NOT NULL AS has_document, pinned_ts IS NOT NULL AS pinned FROM messages",
   threads: "SELECT id, channel_id, (SELECT author_id FROM messages WHERE messages.id = threads.id) AS author_id, last_ts, substr(last_ts, 1, 7) AS month, status FROM threads",
   memory: "SELECT id, channel_id, owner_id, ts, substr(ts, 1, 7) AS month, kind, status, topic FROM memory",
   documents: "SELECT id, id AS document_id, channel_id, author_id, ts, substr(ts, 1, 7) AS month FROM documents",
@@ -177,15 +185,18 @@ export function indexedTexts(db: DatabaseSync, scope: SearchScope, ids: string[]
 
 /** Pages through a table in insertion order for bulk indexing. */
 export const pages = {
-  years: (db: DatabaseSync) => all<{ year: string }>(db, "SELECT DISTINCT substr(ts, 1, 4) AS year FROM messages ORDER BY year").map(row => row.year),
+  /** The years that have a namespace. Every search asks for them, so it looks for one message of each year and does not read them all. */
+  years: (db: DatabaseSync) => all<{ year: string }>(db, `WITH RECURSIVE years (year) AS (
+      SELECT CAST(substr(MIN(ts), 1, 4) AS INTEGER) FROM messages UNION ALL SELECT year + 1 FROM years WHERE year < (SELECT CAST(substr(MAX(ts), 1, 4) AS INTEGER) FROM messages))
+    SELECT CAST(year AS TEXT) AS year FROM years WHERE EXISTS (SELECT 1 FROM messages WHERE ts >= CAST(years.year AS TEXT) AND ts < CAST(years.year + 1 AS TEXT) AND ${searchable.messages})`).map(row => row.year),
   messages: (db: DatabaseSync, year: string, after: number, limit: number) =>
-    all<MessageRecord & { position: number }>(db, `SELECT rowid AS position, ${messageColumns} FROM messages WHERE rowid > ? AND ts >= ? AND ts < ? ORDER BY rowid LIMIT ?`, after, year, String(Number(year) + 1), limit)
+    all<MessageRecord & { position: number }>(db, `SELECT rowid AS position, ${messageColumns} FROM messages WHERE rowid > ? AND ts >= ? AND ts < ? AND ${searchable.messages} ORDER BY rowid LIMIT ?`, after, year, String(Number(year) + 1), limit)
       .map(({ position, ...row }) => ({ position, item: toMarked(row) })),
   threads: (db: DatabaseSync, after: number, limit: number) =>
-    all<Omit<StoredThread, "participants"> & { participants: string; position: number }>(db, `SELECT rowid AS position, ${threadColumns}, (SELECT author_id FROM messages WHERE messages.id = threads.id) AS rootAuthorId FROM threads WHERE rowid > ? ORDER BY rowid LIMIT ?`, after, limit)
+    all<Omit<StoredThread, "participants"> & { participants: string; position: number }>(db, `SELECT rowid AS position, ${threadColumns}, (SELECT author_id FROM messages WHERE messages.id = threads.id) AS rootAuthorId FROM threads WHERE rowid > ? AND ${searchable.threads} ORDER BY rowid LIMIT ?`, after, limit)
       .map(({ position, participants, ...row }) => ({ position, item: { ...row, participants: JSON.parse(participants) as string[] } })),
   memory: (db: DatabaseSync, after: number, limit: number) =>
-    all<MemoryRecord & { position: number }>(db, `SELECT rowid AS position, ${memoryColumns} FROM memory WHERE rowid > ? ORDER BY rowid LIMIT ?`, after, limit).map(({ position, ...item }) => ({ position, item })),
+    all<MemoryRecord & { position: number }>(db, `SELECT rowid AS position, ${memoryColumns} FROM memory WHERE rowid > ? AND ${searchable.memory} ORDER BY rowid LIMIT ?`, after, limit).map(({ position, ...item }) => ({ position, item })),
   documents: (db: DatabaseSync, after: number, limit: number) =>
-    all<SharedDocument & { position: number }>(db, `SELECT rowid AS position, ${documentColumns} FROM documents WHERE rowid > ? ORDER BY rowid LIMIT ?`, after, limit).map(({ position, ...item }) => ({ position, item })),
+    all<SharedDocument & { position: number }>(db, `SELECT rowid AS position, ${documentColumns} FROM documents WHERE rowid > ? AND ${searchable.documents} ORDER BY rowid LIMIT ?`, after, limit).map(({ position, ...item }) => ({ position, item })),
 };

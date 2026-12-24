@@ -30,7 +30,7 @@ function Palette({ close }: { close: () => void }) {
   const query = useDebounced(text.trim(), 150);
   const viewerId = session?.viewer.id;
   const { data, previous, error, loading } = useResource(viewerId && query ? `${viewerId}:${query}` : null,
-    (signal) => search({ query, scope: "messages", mode: "hybrid", sort: "relevance", limit: 6, facets: false }, signal), viewerId);
+    (signal) => search({ query, scope: "messages", mode: "hybrid", sort: "relevance", limit: 6, quick: true }, signal), viewerId);
   const results = data ?? (loading ? previous : undefined);
   const typed = text.trim();
   const channels = (session?.channels ?? []).filter((item) => item.name.toLowerCase().includes(typed.replace(/^#/, "").toLowerCase())).slice(0, 5);

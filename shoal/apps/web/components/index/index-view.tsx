@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@workspace/ui/components/alert";
 import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
 import { BoltIcon, LayersIcon, RefreshIcon, TriangleAlertIcon } from "@workspace/ui/components/icons";
 import { Skeleton } from "@workspace/ui/components/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@workspace/ui/components/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@workspace/ui/components/tabs";
 import { getIndexStatus } from "../../lib/api";
 import type { IndexStatus } from "../../lib/contract";
 import { formatBytes, formatDateTime, formatMs, formatNumber } from "../format";
@@ -14,7 +15,11 @@ import { PageHeader } from "../page-header";
 import { EmptyState, ErrorState, LoadingRows } from "../states";
 import { useResource } from "../use-resource";
 import { useWorkspace } from "../workspace-provider";
+import { AttributeList } from "./attribute-list";
+import { IndexWork } from "./index-work";
 import { LatencyChart } from "./latency-chart";
+import { NamespaceList } from "./namespace-list";
+import { SearchPlan } from "./search-plan";
 
 const REFRESH_MS = 5000;
 
@@ -22,6 +27,7 @@ export function IndexView() {
   const { session, error: sessionError, reload: reloadSession } = useWorkspace();
   const allowed = session?.isAdministrator;
   const { data, error: statusError, reload } = useResource(allowed ? "index" : null, getIndexStatus);
+  const [tab, setTab] = useState("status");
   const error = sessionError ?? statusError;
   useEffect(() => {
     const timer = setInterval(() => { if (document.visibilityState === "visible") reload(); }, REFRESH_MS);
@@ -36,7 +42,15 @@ export function IndexView() {
       <div tabIndex={0} role="region" aria-label="Index status" className="flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto p-4 outline-none sm:p-6">
         {error ? <ErrorState title="Index status did not load" message={error} onRetry={sessionError ? reloadSession : reload} />
           : allowed === false ? <EmptyState icon={LayersIcon} title="Only administrators can see this page" description="It shows how the whole search index is doing." />
-            : !data ? <LoadingStatus /> : <Status status={data} />}
+            : !data ? <LoadingStatus /> : (
+              <Tabs value={tab} onValueChange={(value) => setTab(String(value))} className="gap-6">
+                <TabsList aria-label="About the index" className="max-w-full overflow-x-auto"><TabsTrigger value="status">Status</TabsTrigger><TabsTrigger value="namespaces">Namespaces</TabsTrigger><TabsTrigger value="attributes">Attributes</TabsTrigger><TabsTrigger value="plan">Explain a search</TabsTrigger></TabsList>
+                <TabsContent value="status" className="flex flex-col gap-8"><Status status={data} onChanged={reload} /></TabsContent>
+                <TabsContent value="namespaces"><NamespaceList /></TabsContent>
+                <TabsContent value="attributes"><AttributeList /></TabsContent>
+                <TabsContent value="plan"><SearchPlan /></TabsContent>
+              </Tabs>
+            )}
       </div>
     </>
   );
@@ -51,7 +65,7 @@ function LoadingStatus() {
   );
 }
 
-function Status({ status }: { status: IndexStatus }) {
+function Status({ status, onChanged }: { status: IndexStatus; onChanged: () => void }) {
   const documents = status.namespaces.reduce((sum, namespace) => sum + namespace.documents, 0);
   const bytes = status.namespaces.reduce((sum, namespace) => sum + namespace.bytes, 0);
   return (
@@ -90,6 +104,7 @@ function Status({ status }: { status: IndexStatus }) {
           </Table>
         )}
       </section>
+      {status.reachable && <IndexWork status={status} onChanged={onChanged} />}
       <section aria-labelledby="recent" className="flex flex-col gap-2">
         <h2 id="recent" className="text-sm">Your recent requests</h2>
         {!status.recent.length ? <EmptyState icon={BoltIcon} title="No requests yet" description="Search or open Memory to send requests to Reef." /> : (

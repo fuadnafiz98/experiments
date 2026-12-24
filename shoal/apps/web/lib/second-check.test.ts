@@ -8,7 +8,8 @@ import type { MarkedMessage } from "./extract";
 import { listMemory } from "./memory";
 import { recentCalls } from "./reef";
 import { viewerFor } from "./scoped";
-import { countMessages, respelled, search } from "./search";
+import { countMessages, respelled, search, searchTyped } from "./search";
+import { exportSearch, toCsv, toJson } from "./search-export";
 import { searchHelp } from "./search-help";
 import * as store from "./store";
 import { testDatabase } from "./testing/company";
@@ -38,18 +39,20 @@ const ids: Record<string, { hidden: string; open: string[] }> = {
 };
 const idsOf = (namespace: string) => ids[namespace] ?? { hidden: planted.id, open: namespace.endsWith("2025") ? readableMessages.map(({ id }) => id) : [] };
 /** The attributes are wrong as well: also rows that may be read claim to be from the hidden channel. */
-const lies = { channel_id: hidden.id, author_id: hiddenWord, owner_id: hiddenWord, kind: hiddenWord, status: hiddenWord, month: hiddenWord, topic: hiddenWord, document_id: hiddenWord, text: planted.text, summary: planted.text, statement: planted.text, ts: planted.ts, last_ts: planted.ts };
+const lies = { channel_id: hidden.id, author_id: hiddenWord, owner_id: hiddenWord, kind: hiddenWord, status: hiddenWord, month: hiddenWord, topic: hiddenWord, document_id: hiddenWord, conversation_id: planted.id, pinned: true, has_document: true, text: planted.text, summary: planted.text, statement: planted.text, ts: planted.ts, last_ts: planted.ts };
 const rows = ({ namespace }: RecordedQuery) => {
   const { hidden: wrong, open } = idsOf(namespace);
-  return [wrong, ...open].map((id, index) => ({ ...lies, id, $dist: 0.1 + index / 10 }));
+  // It also sends the hidden text as a match to be marked, for every row.
+  const highlight = [{ text: planted.text, fragment_range: [0, planted.text.length], match_ranges: [[0, 40]], array_index: 0 }];
+  return [wrong, ...open].map((id, index) => ({ ...lies, id, $dist: 0.1 + index / 10, words: highlight, similar: highlight }));
 };
 const groups = ({ query }: RecordedQuery) => {
   const group = (values: Record<string, string>, count: number) => ({ ...Object.fromEntries(query.group_by!.map(field => [field, values[field]])), count });
   return [
-    group({ channel_id: hidden.id, author_id: member, owner_id: member, month: "2025-05", kind: "decision", status: "resolved" }, hiddenCount),
+    group({ channel_id: hidden.id, author_id: member, owner_id: member, month: "2025-05", kind: "decision", status: "resolved", conversation_id: planted.id }, hiddenCount),
     { author_id: member, owner_id: member, month: "2025-05", kind: "decision", status: "resolved", count: hiddenCount },
     group({ channel_id: "c1", author_id: hiddenWord, owner_id: hiddenWord, month: hiddenWord, kind: hiddenWord, status: hiddenWord }, hiddenCount),
-    group({ channel_id: "c1", author_id: "p2", owner_id: "p2", month: "2025-01", kind: "message", status: "open" }, 2),
+    group({ channel_id: "c1", author_id: "p2", owner_id: "p2", month: "2025-01", kind: "message", status: "open", conversation_id: readableMessages[0]!.id }, 2),
   ];
 };
 
@@ -79,6 +82,50 @@ test("results, counts, totals and measurements contain nothing of a hidden chann
       }
     }
   }
+});
+
+/** Every feature of the search page, each with a query that Reef answers with rows of the hidden channel. */
+const typed: Partial<SearchRequest>[] = [
+  { query: "budget" }, { query: "budget", sort: "recent" }, { query: "budget", sort: "decisions" }, { query: "", sort: "decisions" }, { query: "budget", onePerThread: true }, { query: "", onePerThread: true },
+  { query: "budget", rerank: true }, { query: "\"budget is approved\"" }, { query: "budg*" }, { query: "+budget +approved" }, { query: "budget|approved" }, { query: "ABC-1234 budget" }, { query: "report.pdf" }, { query: "E1042" }, { query: "deploy-*.yaml" }, { query: "bu*g*t" },
+  { query: `budget in:${hidden.name}` }, { query: "budget in:general" }, { query: `from:${store.person(db, member)!.handle}` }, { query: "has:document" }, { query: "after:2025-04 before:2025-06" }, { query: "budget", threadId: planted.id }, { query: "", threadId: planted.id },
+];
+
+test("no feature of the search page shows anything of a hidden channel", async () => {
+  const viewer = viewerFor(db, outsider);
+  for (const setUp of [() => {}, neural]) {
+    setUp();
+    for (const scope of scopes) for (const change of typed) for (const mode of ["hybrid", "semantic"] as const) {
+      const request: SearchRequest = { query: "", scope, mode, sort: "relevance", ...change };
+      const what = `${scope} ${mode} ${JSON.stringify(change)}`;
+      const answer = await searchTyped(db, viewer, request, { facets: true, correct: true, wordsInstead: true, forPage: true });
+      // What somebody typed comes back to them and tells nothing.
+      const { notices, ...rest } = answer;
+      assertNothingHidden(change.query?.includes("in:") ? rest : { ...rest, notices }, what);
+      if (answer.nextCursor) assertNothingHidden(Buffer.from(answer.nextCursor, "base64url").toString(), `the cursor of ${what}`);
+    }
+  }
+});
+
+test("a file of results has nothing of a hidden channel", async () => {
+  for (const scope of scopes) for (const change of typed) {
+    if (change.query?.includes("in:")) continue;
+    const found = await exportSearch(db, outsider, { query: "", scope, mode: "hybrid", sort: "relevance", ...change });
+    assertNothingHidden([toCsv(found.rows), toJson(found)], `the file for ${scope} ${JSON.stringify(change)}`);
+  }
+});
+
+test("a file ends where a membership ends, also while it is written", async () => {
+  const request: SearchRequest = { query: "", scope: "messages", mode: "hybrid", sort: "newest", from: "2025-01-01", to: "2025-12-31" };
+  assert.ok((await exportSearch(db, member, request)).rows.some(({ id }) => id === planted.id));
+  const kept = fake.queries.length;
+  const leave = db.prepare("DELETE FROM memberships WHERE channel_id = ? AND person_id = ?");
+  const running = exportSearch(db, member, request);
+  leave.run(hidden.id, member);
+  try {
+    assertNothingHidden((await running).rows, "the file");
+    assert.ok(fake.queries.length > kept);
+  } finally { db.prepare("INSERT INTO memberships (channel_id, person_id) VALUES (?, ?)").run(hidden.id, member); }
 });
 
 test("counts of a text search are counts of the rows that may be read", async () => {
@@ -132,10 +179,14 @@ test("no agent tool returns anything of a hidden channel, not even in its steps"
     search_by_meaning: { query: "budget" }, search_messages: { query: "budget" }, search_threads: { query: "budget" }, search_documents: { query: "budget" },
     search_memory: { query: "budget", relatedOnly: true }, who_knows: { topic: "budget" }, timeline: { topic: "budget" }, count_messages: { groupBy: "author", query: "budget" },
   };
+  const further: [ToolName, object][] = [
+    ["search_messages", { query: "budget", exact: ["budget is approved"], onePerThread: true, sort: "decisions" }], ["search_messages", { exact: ["ABC-1234"], hasDocument: true }], ["search_messages", { query: "", onePerThread: true, sort: "recent" }],
+    ["search_documents", { allWords: ["budget", "approved"] }], ["search_threads", { exact: ["report.pdf"] }], ["count_messages", { groupBy: "channel", exact: ["budget is approved"] }], ["count_messages", { groupBy: "month", hasDocument: true }],
+  ];
   for (const setUp of [() => {}, neural]) {
     setUp();
     const context: AgentContext = { db, viewer: viewerFor(db, outsider), evidence: new Evidence(), steps: [] };
-    for (const [name, input] of Object.entries(inputs)) assertNothingHidden(await runTool(context, name as ToolName, input as never), name);
+    for (const [name, input] of [...Object.entries(inputs), ...further]) assertNothingHidden(await runTool(context, name as ToolName, input as never), name);
     assertNothingHidden(context.steps, "the steps");
   }
 });

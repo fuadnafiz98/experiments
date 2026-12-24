@@ -2,6 +2,7 @@
 import type { AgentRequest, MemoryRecord } from "../contract";
 import { type MemoryKind, memoryKinds } from "../extract";
 import { queryWords, stem } from "../highlight";
+import { parseQuery } from "../query-syntax";
 import type { CountGroup } from "../search";
 
 export type Intent = "count" | "list" | "experts" | "timeline" | "recent" | "problem" | "owner" | "lookup";
@@ -19,6 +20,14 @@ export interface Plan {
   kind?: MemoryKind;
   status?: MemoryRecord["status"];
   groupBy: CountGroup;
+  /** Quotations, ticket numbers, file names and error codes, which have to occur as written. */
+  exact: string[];
+}
+
+/** Things in a question that stand for themselves. A star is no wildcard in a question. */
+function exactIn(question: string): string[] {
+  const { phrases, patterns } = parseQuery(question);
+  return [...phrases, ...patterns.filter(({ shape }) => shape !== "wildcard").map(({ typed }) => typed)].filter(text => text.length > 1 && text.length <= 120).slice(0, 5);
 }
 
 const patterns: [Intent, RegExp][] = [
@@ -73,7 +82,7 @@ const countGroups: [CountGroup, RegExp][] = [
 
 export function planQuestion(question: string, people: { name: string }[], channels: string[]): Plan {
   let text = question.trim().replace(/^in ([^:]{1,60}):\s*/i, (_, channel: string) => `#${channel.replace(/^#/, "")} `);
-  const plan: Plan = { intent: patterns.find(([, pattern]) => pattern.test(text))?.[0] ?? "lookup", question, query: "", groupBy: "channel" };
+  const plan: Plan = { intent: patterns.find(([, pattern]) => pattern.test(text))?.[0] ?? "lookup", question, query: "", groupBy: "channel", exact: exactIn(question) };
   const take = (pattern: RegExp, use: (match: RegExpMatchArray) => void) => {
     const match = text.match(pattern);
     if (!match) return;
@@ -103,6 +112,8 @@ export function planQuestion(question: string, people: { name: string }[], chann
     plan.groupBy = countGroups.find(([, pattern]) => pattern.test(text))![0];
     take(groupPhrase, () => {});
     take(/\babout (.+?)\??$/i, ([, subject]) => { plan.query = subject.trim(); });
+    // What has to occur exactly is counted as such and not once more as words.
+    for (const text of plan.exact) plan.query = plan.query.replace(text, " ").replace(/["“”]/g, " ").replace(/\s+/g, " ").trim();
     return plan;
   }
   // The measure asked for is rarely repeated in the answer: "how long" is answered by "90 days".

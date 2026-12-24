@@ -6,7 +6,7 @@ What Shoal needs from Reef and does not get, ordered by how much it matters to t
 
 **How to repeat it.** `npm run findings` for 1 to 4, 6, 8 to 10, 12 and 14. `node --import tsx scripts/<file>` for the rest: `reef-probes.ts` (90 reading requests), `reef-probes-load.ts` (people searching together), `reef-probes-writes.ts` (works on a copy of a namespace), `reef-probes-errors.ts` and `reef-probes-correctness.ts`. Every finding is measured unless it says *read in code*. Two parts of Shoal were built meanwhile, the agent and the scenario suite, and both sets of findings are merged here. Where Shoal now avoids a problem, the finding says how, because the detour costs requests and code that a fix in Reef would remove.
 
-**What is new.** Since Shoal got neural vectors and help for unsure searches, findings 27 and 29 were added, and 1, 2, 6, 8, 22 and 25 have measurements marked *new*. Playing 54 journeys with a paid chat model added the parts marked *new, with a chat model* in 8, 12, 19 and 29. The numbers are names, not ranks: 27 and 29 stand where they belong by impact.
+**What is new.** Since Shoal got neural vectors and help for unsure searches, findings 27 and 29 were added, and 1, 2, 6, 8, 22 and 25 have measurements marked *new*. Findings 30 to 43 came with the round that uses the write, schema and maintenance requests and more of the search. Playing 54 journeys with a paid chat model added the parts marked *new, with a chat model* in 8, 12, 19 and 29. The numbers are names, not ranks: 27 and 29 to 43 stand where they belong by impact.
 
 **What is right.** Results were correct wherever they could be checked. 223 comparisons found no difference: counts, monthly groups, newest 50 and BM25 match sets against SQL over the app database, and BM25, offset, `limit.per` and vector results against a second Reef with `REEF_INDEX=0`. At full scale, 108 comparisons against SQL found none either. A written message is found by the next search (write 14 to 17 ms, search 7 to 9 ms). Reef answers 0.5 s after a start with the full database, and the first searches take 0.1 to 0.7 s.
 
@@ -221,6 +221,37 @@ Measured against a stand-in for the provider that fails on purpose, and with `op
 
 **What Shoal does now.** `npm run embedding-relay` stands between Reef and the provider. It uses the proxy, repeats failed parts within Reef's 15 s, remembers 5,000 vectors and logs the provider's message. With the real provider, none of the 102 writes of either index run failed, and one of about 3,000 later requests did and was repeated.
 
+### 30. Patching a row takes as long as embedding it again (new)
+
+6,750 rows, 250 per request, `local/hash-v1`, on a busy machine, so only the proportions count:
+
+| Request | Time |
+| --- | --- |
+| `{"patch_rows": [{"id": "m10000", "revision": 2}, …]}` | 183 to 264 ms |
+| `patch_rows` with nine attributes, without the text | 185 to 253 ms |
+| `upsert_rows` with the text, so with new vectors | 212 to 214 ms |
+| `patch_rows`, 500 rows | 356 to 405 ms |
+
+A rebuild that kept all 24,475 vectors took 113 s, with comparing and searches beside it, and a fresh index of the same rows 29 s. Keeping vectors saves the calls to a paid model, not time. Making a branch of 6,750 rows took 673 and 791 ms, and deleting it 709 and 879 ms. Direction: write only the changed attributes of a row.
+
+### 31. Reading on after a row, and long lists of ids (new)
+
+- A page by time goes on after the last row with `["Or", [["ts", "Lt", t], ["And", [["ts", "Eq", t], ["id", "Gt", i]]]]]`. With `In 34` that takes 101 ms, and `["ts", "Lte", t]` alone 30 ms. Shoal puts the second in front of the first. Direction: take the range from an `Or` whose parts are on the same attribute.
+- `["id", "In", ids]` reads the namespace from 1,025 ids on, or when the ids are more than a quarter of the rows. Shoal sends at most 1,000.
+
+### 32. What the detours around findings 4, 8, 9 and 11 cost (new)
+
+Search has boosts, phrases, prefixes and highlights since. Medians of three on 6,750 rows, `In 34`:
+
+| Wanted | In one request | What Shoal sends instead |
+| --- | --- | --- |
+| `Sum` of BM25 and a boost for decisions | 1,156 ms (BM25 alone 27 ms) | The scores of a first search as `Product(score, id In …)`, 54 ms |
+| `ContainsTokenSequence` | 990 ms | The same on 300 ids that match by words, 72 ms |
+| `ContainsAllTokens` with `last_as_prefix` | 1,014 to 1,204 ms | A `Regex` in front of it in the same `And`, 88 to 131 ms |
+| `Highlight` for 20 known rows | 99 to 127 ms, and 71 ms for one row | One request for each namespace of the page |
+
+The last line differs from finding 9, which measured 1.2 s for 20 known ids. That a `Regex` makes a token filter ten times faster shows that the order of the conditions matters and the cheaper one is not tried first.
+
 ## Missing
 
 ### 16. The text of a message cannot be changed with a patch
@@ -256,6 +287,34 @@ Shoal combines words and meaning, and with a neural model it has to decide when 
 **New, with a chat model: a distance limit cannot tell a model when to go on searching.** For a question about a report on blind people using the app, six hits were within the limit, all unrelated, and the report was not among them. A question about the weather got one such hit, one about a secret device three. The model took the first list as the whole truth and gave up, so Shoal now makes it search again before it may say no. That costs a round trip when the first no was right.
 
 - Direction: a `max_distance` for vector queries.
+
+### 33. A copy cannot be filtered (new)
+
+`{"copy_from_namespace": "Y", "delete_by_filter": […]}` answers `400 Expected a standalone copy request`. When somebody adds a key for private channels, the rebuild copies a whole year into the encrypted namespace and then deletes the public rows. An export of single channels was built this way and removed again: until the second step was done, the copy held all channels of the year, and it stayed like that when the app stopped in between.
+
+### 34. Recall does not know generated vectors, and is slow through the SDK (new)
+
+- `POST …/_debug/recall {"num": 5, "top_k": 10}` samples only an attribute named `vector`. With vectors from `embed` it answers `400 No vectors to sample`. With `rank_by`, `num` must be 1, and `["embed_text", "ANN", ["Embed", "text"]]` answers `400 expected finite number`. Shoal reads ten vectors of each namespace and sends a request for each.
+- The SDK asks for an operation, gets `202` in 6 ms, looks at once and a second later. A call takes 1,027 ms, of which Reef works 18 ms. Measuring 22 rows in six namespaces took 23.7 s. With `headers: { prefer: null }` Reef answers in the same request, and 11 rows take 0.12 s. A copy has the same wait, about a second for each namespace.
+
+Direction: sample any vector attribute, and wait a few milliseconds for the result before answering `202`.
+
+### 35. What is decided when a namespace is made stays (new)
+
+- **Precision.** `embed: {"dtype": "f16"}` on an attribute with 32 bits answers `400 Cannot change attribute embed_text type from [512]f32 to [512]f16`. A branch does not help, so all texts are embedded again. `i8` is refused for generated vectors and allowed for others.
+- **Encryption.** On a namespace that exists: `400 Set layout on creation or copy into a new namespace`. `create_namespace: true` without rows needs the vector attribute and `id` in the schema, otherwise `400 Vector attributes must be configured at namespace creation`. A copy with `dest_encryption` keeps the vectors, and Shoal uses it.
+
+### 36. No request for a backup (new)
+
+`python -m reef.backup --output FILE` works only on the machine with the database file, and no answer tells when the last backup was made. The button in Shoal therefore works only there.
+
+### 37. Merging by places hides the places (new)
+
+Next to what finding 29 says about `RRF`: its `weights` are per list, not per row, so Shoal cannot weigh a text match by how much of the query it covers. `$dist` is the fused score, and the place of a row in each list is not in the answer. To tell people why a result is where it is, Shoal computes the second place back from the score. Rows that are ordered by an attribute have no score at all, so two namespaces can only be merged if the ordering attributes are requested too.
+
+### 38. Reranking sends every text to the client (new)
+
+`rerank_by: {model, query, attribute}` answers `400 Reranking requires projecting the scoring attribute in every query` unless the text is in `include_attributes`. Shoal requests it and drops it. The model itself is fast, 8 ms for 50 rows. Direction: read the text without returning it.
 
 ## Awkward
 
@@ -296,6 +355,30 @@ Reef used 390 to 440 MB at small scale under load and 830 to 1,050 MB at full sc
 ### 28. The SDK
 
 The types cover everything the probes send except the month unit. `namespace.write` retries six times even with `maxRetries: 0` on the client (found while building the app), so a failing write takes long to surface.
+
+### 39. Highlights that miss or cut words (new)
+
+| Case | Result | What Shoal does |
+| --- | --- | --- |
+| Query "resume deja", text "résumé déjà vu" | Only "déjà" is marked, although both words match | Nothing |
+| `Fuzzy` "barometr", text "barometers" | The letters "baromete" are marked | Widens it to the whole word |
+| `["text", "Glob", "*x*"]` or `Regex` in `rank_fragments_by` | 400 | Marks these itself |
+
+### 40. A prefix is stemmed like a whole word (new)
+
+`["text", "ContainsAllTokens", "story", {"last_as_prefix": true}]` does not find "storyboard", because "story" becomes "stori". The unfinished last word should stay as it was typed. Shoal leaves a final y away.
+
+### 41. `limit.per` treats rows without the attribute as one group (new)
+
+One result for each `thread_id` returned one of 4,273 messages that are in no thread. Shoal stores `conversation_id`, which is never empty. Direction: say so in the documentation, or count each such row on its own.
+
+### 42. `explain_query` always describes a scan (new)
+
+Every plan says `SQLite snapshot scan (N rows) -> Filter -> Exact ranking -> Project`, for BM25 and vectors alike, also when an index answered. It is the place where a developer would look for what finding 23 misses.
+
+### 43. Missing types in the SDK (new)
+
+`embed.dtype` is not in `AttributeEmbedConfig`, and the limit of a fused multi-query has only `total`, although `{total, per}` works. Both need a cast.
 
 ## The interface on top
 

@@ -46,7 +46,46 @@ CREATE TABLE IF NOT EXISTS ground_truth (
   id TEXT PRIMARY KEY, category TEXT NOT NULL, question TEXT NOT NULL, viewer_id TEXT NOT NULL,
   expected TEXT NOT NULL, forbidden TEXT NOT NULL, sources TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS reactions (
+  message_id TEXT NOT NULL, person_id TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY (message_id, name, person_id)
+) WITHOUT ROWID;
+-- Who removed, archived or changed what. It holds counts and never texts.
+CREATE TABLE IF NOT EXISTS audit (
+  id INTEGER PRIMARY KEY, ts TEXT NOT NULL, person_id TEXT NOT NULL, action TEXT NOT NULL, channel_id TEXT, channel_name TEXT, channel_kind TEXT, detail TEXT NOT NULL
+);
+-- What Reef still has to be told, see queue.ts. A row goes when its write has landed.
+CREATE TABLE IF NOT EXISTS index_jobs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, lane TEXT NOT NULL, priority INTEGER NOT NULL, work TEXT NOT NULL, person_id TEXT, channel_id TEXT,
+  created INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_attempt INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0, error TEXT
+);
+CREATE INDEX IF NOT EXISTS index_jobs_lane ON index_jobs(lane, priority, id);
+-- Which namespaces in Reef hold a namespace of Shoal: the open one and, with a key, the encrypted one for private channels.
+CREATE TABLE IF NOT EXISTS index_namespaces (name TEXT PRIMARY KEY, open TEXT NOT NULL, sealed TEXT) WITHOUT ROWID;
+-- The copies that a rebuild fills while searches still read the old ones.
+CREATE TABLE IF NOT EXISTS index_builds (name TEXT PRIMARY KEY, open TEXT NOT NULL, sealed TEXT, branched INTEGER NOT NULL, position INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS index_options (scope TEXT NOT NULL, attribute TEXT NOT NULL, options TEXT NOT NULL, PRIMARY KEY (scope, attribute)) WITHOUT ROWID;
+-- Long work for administrators, with its progress.
+CREATE TABLE IF NOT EXISTS operations (
+  id INTEGER PRIMARY KEY, kind TEXT NOT NULL, label TEXT NOT NULL, person_id TEXT, state TEXT NOT NULL, stage TEXT NOT NULL DEFAULT '', done INTEGER NOT NULL DEFAULT 0,
+  total INTEGER NOT NULL DEFAULT 0, started INTEGER NOT NULL, finished INTEGER, error TEXT, result TEXT
+);
 `;
+
+/** Columns that a database from an earlier version does not have yet. `version` counts edits of the text, `revision` every change that the index has to follow. */
+const addedColumns: [table: string, column: string, definition: string][] = [
+  ["channels", "archived_ts", "TEXT"], ["channels", "retention_days", "INTEGER"],
+  ["messages", "version", "INTEGER NOT NULL DEFAULT 1"], ["messages", "revision", "INTEGER NOT NULL DEFAULT 1"], ["messages", "edited_ts", "TEXT"],
+  ["messages", "removed_ts", "TEXT"], ["messages", "pinned_ts", "TEXT"],
+  ["threads", "chosen_status", "TEXT"],
+  ["memory", "revision", "INTEGER NOT NULL DEFAULT 1"], ["memory", "drafted_by", "TEXT"],
+];
+
+function addColumns(db: DatabaseSync): void {
+  const missing = () => addedColumns.filter(([table, column]) => !(db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some(({ name }) => name === column));
+  if (!missing().length) return;
+  // Another process may have opened the same file at the same time, so look again inside the transaction.
+  transaction(db, () => { for (const [table, column, definition] of missing()) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`); });
+}
 
 export function databasePath(): string {
   if (process.env.SHOAL_DB) return path.resolve(process.env.SHOAL_DB);
@@ -59,16 +98,22 @@ export function openDatabase(file = databasePath()): DatabaseSync {
   const db = new DatabaseSync(file);
   db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;");
   db.exec(schema);
+  addColumns(db);
+  if (file !== ":memory:") opened.shoalDatabase ??= db;
   return db;
 }
 
-let shared: DatabaseSync | undefined;
+/** On the global object, because Next.js loads this module once per bundle, and the queue of index writes must exist once per process. */
+const opened = globalThis as { shoalDatabase?: DatabaseSync };
 
 /** The process-wide connection used by API routes and the page guard. */
-export function database(): DatabaseSync {
-  shared ??= openDatabase();
-  return shared;
-}
+export const database = (): DatabaseSync => opened.shoalDatabase ?? openDatabase();
+
+/** The connection of this process if there is one. Requests to Reef look up in it where a namespace is. */
+export const openedDatabase = (): DatabaseSync | undefined => opened.shoalDatabase?.isOpen ? opened.shoalDatabase : undefined;
+
+/** Lets tests use a database in memory as the one of the process. */
+export const useDatabase = (db: DatabaseSync | undefined): void => { opened.shoalDatabase = db; };
 
 export function transaction<T>(db: DatabaseSync, work: () => T): T {
   db.exec("BEGIN IMMEDIATE");

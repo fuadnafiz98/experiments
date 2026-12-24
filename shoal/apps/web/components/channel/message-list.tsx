@@ -12,9 +12,9 @@ import type { Id, Message } from "../../lib/contract";
 import { formatDay } from "../format";
 import { EmptyState } from "../states";
 import { useWorkspace } from "../workspace-provider";
-import { MessageRow } from "./message-row";
+import { type MessageHandlers, MessageRow } from "./message-row";
 
-interface MessageListProps {
+interface MessageListProps extends MessageHandlers {
   messages: Message[]; hasMore: boolean; hasNewer: boolean; olderError: string | undefined; target: Id | null;
   onLoadOlder: () => void; onShowLatest: () => void; onOpenThread: (id: Id) => void; onOpenDocument: (id: Id) => void;
 }
@@ -33,7 +33,7 @@ export function MessageList(props: MessageListProps) {
   );
 }
 
-function Messages({ messages, hasMore, olderError, target, onLoadOlder, onOpenThread, onOpenDocument }: MessageListProps) {
+function Messages({ messages, hasMore, olderError, target, onLoadOlder, onOpenThread, onOpenDocument, onChanged, onRemoved }: MessageListProps) {
   const { person } = useWorkspace();
   const { scrollToMessage } = useMessageScroller();
   const top = useRef<HTMLDivElement>(null);
@@ -65,7 +65,7 @@ function Messages({ messages, hasMore, olderError, target, onLoadOlder, onOpenTh
           return (
             <MessageScrollerItem key={message.id} messageId={message.id}>
               {(!previous || formatDay(previous.ts) !== day) && <Marker variant="separator" className="px-3 py-3"><MarkerContent className="text-xs font-medium">{day}</MarkerContent></Marker>}
-              <MessageRow message={message} author={person(message.authorId)} highlighted={message.id === target} onOpenThread={onOpenThread} onOpenDocument={onOpenDocument} />
+              <MessageRow message={message} author={person(message.authorId)} highlighted={message.id === target} onOpenThread={onOpenThread} onOpenDocument={onOpenDocument} onChanged={onChanged} onRemoved={onRemoved} />
             </MessageScrollerItem>
           );
         })}

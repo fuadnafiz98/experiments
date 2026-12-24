@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getMessages } from "../../lib/api";
+import { getMessage } from "../../lib/api-actions";
 import type { Id, Message } from "../../lib/contract";
 import { errorText } from "../use-resource";
 
@@ -75,5 +76,14 @@ export function useChannelMessages(channelId: Id, viewerId: Id | undefined, anch
     });
   }, []);
 
-  return { loaded, error, olderError, loadOlder, add, showLatest: () => load(null), retry: () => load(anchor) };
+  const change = useCallback((message: Message) => {
+    setLoaded((state) => state && { ...state, messages: state.messages.map((item) => item.id === message.id ? message : item) });
+  }, []);
+
+  /** Asks for the current state. A removed message leaves the list, unless replies keep its place. */
+  const refresh = useCallback((id: Id) => {
+    getMessage(id).then(({ message }) => change(message), () => setLoaded((state) => state && { ...state, messages: state.messages.filter((item) => item.id !== id) }));
+  }, [change]);
+
+  return { loaded, error, olderError, loadOlder, add, change, refresh, showLatest: () => load(null), retry: () => load(anchor) };
 }

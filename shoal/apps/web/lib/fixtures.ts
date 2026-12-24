@@ -233,7 +233,7 @@ export const fixtureApi = {
       && (!request.kinds?.length || (hit.kind !== null && request.kinds.includes(hit.kind)))
       && (!request.from || hit.ts >= request.from) && (!request.to || hit.ts <= `${request.to}T23:59:59Z`))
       .sort((a, b) => request.sort === "oldest" ? a.ts.localeCompare(b.ts) : b.ts.localeCompare(a.ts));
-    const offset = request.offset ?? 0;
+    const offset = Number(request.cursor ?? request.offset ?? 0);
     const page = hits.slice(offset, offset + (request.limit ?? 20)).map((hit, index) => ({ ...hit, snippet: mark(hit.snippet, request.query), score: 1 / (60 + index) }));
     const ranking = { hybrid: "BM25(text) + ANN(embed_text)", text: "BM25(text)", semantic: "ANN(embed_text)" }[request.mode];
     const namespaces = request.scope === "messages" ? ["shoal-messages-2026", "shoal-messages-2025", "shoal-messages-2024"] : [`shoal-${request.scope === "memory" ? "decisions" : request.scope}`];
@@ -243,11 +243,12 @@ export const fixtureApi = {
     }));
     return {
       hits: page, total: hits.length, reef, tookMs: 21.4,
-      correctedQuery: null, fit: null, degraded: null,
+      correctedQuery: null, fit: null, degraded: null, highlightedBy: request.query ? "reef" : null, nextCursor: offset + page.length < hits.length ? String(offset + page.length) : null,
       facets: [
         facet("channel", matched.map((hit) => hit.channelId), channelName),
         facet("author", matched.flatMap((hit) => hit.authorId ?? []), personName),
         facet("year", matched.map((hit) => hit.ts.slice(0, 4)), (value) => value),
+        { field: "month", values: facet("year", hits.map((hit) => hit.ts.slice(0, 7)), (value) => value).values.sort((a, b) => a.value.localeCompare(b.value)) },
         facet("kind", matched.flatMap((hit) => hit.kind ?? []), (value) => value),
       ],
     };
@@ -292,6 +293,7 @@ export const fixtureApi = {
       for (let index = 0; index < 18; index += 1) reefCall({ namespace: `shoal-messages-${2024 + (index % 3)}`, operation: index % 6 ? "multi_query" : "write", description: `hybrid: BM25(text) + ANN(embed_text)${" ".repeat(index % 5)}`, rows: 10 + index * 2, exhaustiveSearchCount: 900 * (index % 4) });
     }
     return {
+      queue: { waiting: 0, failed: 0, oldestMs: null, nextAttemptMs: null, problem: null }, warmedMs: Date.parse("2026-12-18T06:58:00Z"), lastBackupMs: null, canBackUp: true,
       reefUrl: "http://127.0.0.1:8787", reachable: state === "normal", mode: "demo", embedModel: "reef-local",
       namespaces: state === "empty" ? [] : [
         { namespace: "shoal-messages-2024", documents: 18420, bytes: 41_203_000, indexStatus: "up-to-date", lastWriteMs: Date.parse("2026-12-18T07:00:00Z") },

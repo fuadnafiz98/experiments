@@ -27,7 +27,7 @@ const prefixes: [RegExp, MemoryKind][] = [
 
 const fillerWords = new Set("a an the we will to of for and in on is are be from with our it that this now".split(" "));
 
-function topicOf(text: string): string {
+export function topicOf(text: string): string {
   const words = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   return words.filter(word => !fillerWords.has(word)).slice(0, 4).join(" ") || "untitled";
 }

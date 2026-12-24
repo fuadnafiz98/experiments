@@ -9,8 +9,9 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Id, ReefCall, SearchScope } from "./contract";
 import { scopeOf } from "./namespaces";
 import { measured, queryBackoff, withBackoff } from "./reef";
+import type { Range } from "./highlight";
 import { mergeByScore, type Ranked } from "./rank";
-import { indexedFacts, isAdministrator, readableChannelIds } from "./store";
+import { indexedFacts, indexedTexts, isAdministrator, readableChannelIds } from "./store";
 
 /** Who asks, what they may read, and a signal that ends when they stop waiting. */
 export interface Viewer { db: DatabaseSync; personId: Id; isAdministrator: boolean; channelIds: Id[]; signal?: AbortSignal }
@@ -29,15 +30,99 @@ export async function scopedQuery(calls: ReefCall[], viewer: Viewer, namespace: 
   const description = channels ? `${describeQuery(queries[0])} in each of ${channels.length} channels`
     : [queries.map(describeQuery).join(" + "), `filters ${describeFilter(scoped[0].filters)}`].join(", ");
   const person = { id: viewer.personId, showsWork: viewer.isAdministrator };
-  const read = (results: Result[]) => {
-    const value = readableOnly(viewer, scopeOf(namespace), results);
-    return { value, rows: value.reduce((sum, result) => sum + (result.rows?.length ?? result.aggregation_groups?.length ?? 0), 0) };
-  };
+  const read = (results: Result[]) => checked(viewer, namespace, results);
   if (scoped.length === 1) {
     return withBackoff(() => measured(calls, { namespace, operation: "query", description }, ns => ns.query(scoped[0], { signal: viewer.signal }), result => read([result]), person), queryBackoff);
   }
   return withBackoff(() => measured(calls, { namespace, operation: "multi_query", description }, ns => ns.multiQuery({ queries: scoped }, { signal: viewer.signal }), result => read(result.results), person), queryBackoff);
 }
+
+function checked(viewer: Viewer, namespace: string, results: Result[]) {
+  const value = readableOnly(viewer, scopeOf(namespace), results);
+  return { value, rows: value.reduce((sum, result) => sum + (result.rows?.length ?? result.aggregation_groups?.length ?? 0), 0) };
+}
+
+export interface Fusion {
+  /** How much the place in each list counts. */
+  weights: number[];
+  limit: number;
+  /** At most one row for each value of this attribute. */
+  onePer?: string;
+}
+
+/** Several rankings that Reef merges into one by the places of a row in them (reciprocal rank fusion). The score is the fused one. */
+export async function scopedFusion(calls: ReefCall[], viewer: Viewer, namespace: string, queries: Query[], { weights, limit, onePer }: Fusion): Promise<Match[]> {
+  const scoped = queries.map(query => ({ ...query, filters: withViewer(viewer.channelIds, query.filters as Filter | undefined) }));
+  const description = `${queries.map(describeQuery).join(" + ")}, fused by Reef (RRF, weights ${weights.join(" and ")})${onePer ? `, one per ${onePer}` : ""}, filters ${describeFilter(scoped[0].filters)}`;
+  // Reef limits per attribute after the fusion as well. The SDK's type only knows the total.
+  const total = (onePer ? { total: limit, per: { attributes: [onePer], limit: 1 } } : limit) as NamespaceMultiQueryParams["limit"];
+  return matchesOf(await withBackoff(() => measured(calls, { namespace, operation: "multi_query", description },
+    ns => ns.multiQuery({ queries: scoped, rerank_by: ["RRF", { weights }], limit: total }, { signal: viewer.signal }),
+    result => checked(viewer, namespace, result.results), { id: viewer.personId, showsWork: viewer.isAdministrator }), queryBackoff));
+}
+
+interface Fragment { text?: unknown; fragment_range?: unknown; match_ranges?: unknown }
+
+const isRange = (value: unknown, length: number): value is Range =>
+  Array.isArray(value) && value.length === 2 && value.every(Number.isInteger) && value[0] >= 0 && value[0] <= value[1] && value[1] <= length;
+
+/**
+ * Where Reef found the words, for each name in `highlights`. Reef sends the matched sentences along. They are only compared: a row
+ * counts if it may be read and the app database has the same sentence at the same place, and what goes further are positions in the
+ * app's own text. Rows whose text differs are left out.
+ */
+export async function scopedHighlights(calls: ReefCall[], viewer: Viewer, namespace: string, query: Query, highlights: Record<string, unknown[]>): Promise<Map<Id, { text: string; ranges: Record<string, Range[]> }>> {
+  const filters = withViewer(viewer.channelIds, query.filters as Filter | undefined);
+  const scope = scopeOf(namespace);
+  const found = await withBackoff(() => measured(calls, { namespace, operation: "query", description: `mark matches with Highlight, filters ${describeFilter(filters)}` },
+    ns => ns.query({ ...query, filters, include_attributes: false, compute_attributes: highlights as Query["compute_attributes"] }, { signal: viewer.signal }),
+    result => {
+      const allowed = new Set(matchesOf(readableOnly(viewer, scope, [result])).map(({ id }) => id));
+      const texts = indexedTexts(viewer.db, scope, [...allowed]);
+      const value = new Map((result.rows ?? []).flatMap(row => {
+        const id = String(row.id);
+        const text = allowed.has(id) ? texts.get(id) : undefined;
+        if (text === undefined) return [];
+        const ranges: Record<string, Range[]> = {};
+        for (const name of Object.keys(highlights)) {
+          ranges[name] = [];
+          for (const { text: sentence, fragment_range: at, match_ranges: inside } of (Array.isArray(row[name]) ? row[name] : []) as Fragment[]) {
+            if (!isRange(at, text.length) || text.slice(...at) !== sentence || !Array.isArray(inside)) return [];
+            ranges[name].push(...inside.filter((range): range is Range => isRange(range, text.length)));
+          }
+        }
+        return [[id, { text, ranges }] as const];
+      }));
+      return { value, rows: value.size };
+    }, { id: viewer.personId, showsWork: viewer.isAdministrator }), queryBackoff);
+  return found;
+}
+
+/** The rows of a query with the scores that a reranking model gives them for the text. Reef needs the text in the answer for it, and it is dropped here. */
+export async function scopedRerank(calls: ReefCall[], viewer: Viewer, namespace: string, query: Query, rerank: { model: string; query: string; attribute: string }): Promise<Match[]> {
+  const filters = withViewer(viewer.channelIds, query.filters as Filter | undefined);
+  return matchesOf(await withBackoff(() => measured(calls, { namespace, operation: "query", description: `rerank ${query.limit} rows with ${rerank.model}, filters ${describeFilter(filters)}` },
+    ns => ns.query({ ...query, filters, include_attributes: [rerank.attribute], rerank_by: rerank }, { signal: viewer.signal }),
+    result => checked(viewer, namespace, [result]), { id: viewer.personId, showsWork: viewer.isAdministrator }), queryBackoff));
+}
+
+/**
+ * Vectors of some rows, to measure searches with. A vector says something about its text, so only those of rows that pass the second
+ * check go further, and without the ids.
+ */
+export async function scopedVectors(calls: ReefCall[], viewer: Viewer, namespace: string, attribute: string, limit: number): Promise<number[][]> {
+  const filters = withViewer(viewer.channelIds, undefined);
+  return withBackoff(() => measured(calls, { namespace, operation: "query", description: `${limit} vectors to compare, filters ${describeFilter(filters)}` },
+    ns => ns.query({ rank_by: ["id", "desc"], limit, filters, include_attributes: [attribute] }, { signal: viewer.signal }),
+    result => {
+      const allowed = new Set(matchesOf(readableOnly(viewer, scopeOf(namespace), [result])).map(({ id }) => id));
+      const value = (result.rows ?? []).filter(row => allowed.has(String(row.id)) && Array.isArray(row[attribute])).map(row => row[attribute] as number[]);
+      return { value, rows: value.length };
+    }, { id: viewer.personId, showsWork: viewer.isAdministrator }), queryBackoff);
+}
+
+/** The filter of every search of this person, for requests about a search that answer without any row. */
+export const viewerFilter = (viewer: Viewer): Filter => withViewer(viewer.channelIds, undefined);
 
 /**
  * The second check. Rows get the attributes that the app database has for their id. A group counts only with a readable channel in
@@ -86,11 +171,14 @@ function withViewer(channelIds: Id[], filter: Filter | undefined): Filter {
 function describeQuery(query: Query): string {
   if (query.group_by) return `count by ${[query.group_by].flat().join(", ")}`;
   if (query.aggregate_by) return "count";
+  const [first] = query.rank_by as unknown[];
+  if (first === "Sum") return "order by match and boosts";
+  if (Array.isArray(first)) return `order by ${(query.rank_by as [string, string][]).map(([field, direction]) => `${field} ${direction}`).join(", ")}`;
   const [field, method] = query.rank_by as [string, string];
   return method === "ANN" || method === "BM25" ? `${method}(${field})` : `order by ${field} ${method}`;
 }
 
-const operators: Record<string, string> = { Eq: "=", NotEq: "!=", Gte: ">=", Lt: "<" };
+const operators: Record<string, string> = { Eq: "=", NotEq: "!=", Gte: ">=", Lt: "<", Gt: ">" };
 
 /** Descriptions of requests end up in pictures and logs, so values that say what or whom somebody looked up are only counted. */
 const shownFields = new Set(["ts", "last_ts", "month", "kind", "status"]);

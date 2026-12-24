@@ -8,11 +8,12 @@ import { formatDate, recordHref } from "../format";
 import { KindBadge, StatusBadge } from "../kind-badge";
 import { InlineText } from "../rich-text";
 import { useWorkspace } from "../workspace-provider";
+import { ReplaceDecision } from "./replace-decision";
 import { ReplacementLink, type RecordListProps } from "./replacement-link";
 
 const month = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" });
 
-export function RecordTimeline({ records, replacements, linked }: RecordListProps) {
+export function RecordTimeline({ records, replacements, linked, onReplaced }: RecordListProps) {
   const { channel, person } = useWorkspace();
   const months = new Map<string, MemoryRecord[]>();
   for (const record of [...records].sort((a, b) => b.ts.localeCompare(a.ts))) {
@@ -35,7 +36,7 @@ export function RecordTimeline({ records, replacements, linked }: RecordListProp
                 <ReplacementLink record={record} records={records} replacements={replacements} />
                 <p className="text-xs text-muted-foreground">{person(record.ownerId)?.name ?? "No owner"} in {channelLabel(channel(record.channelId))}</p>
               </ItemContent>
-              <ItemActions><Button variant="outline" size="sm" nativeButton={false} aria-label={`Open the conversation for: ${record.statement}`} render={<Link href={recordHref(record)} />}>View source</Button></ItemActions>
+              <ItemActions><ReplaceDecision record={record} onReplaced={onReplaced} /><Button variant="outline" size="sm" nativeButton={false} aria-label={`Open the conversation for: ${record.statement}`} render={<Link href={recordHref(record)} />}>View source</Button></ItemActions>
             </Item>
           ))}
         </section>

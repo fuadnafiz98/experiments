@@ -40,7 +40,7 @@ export function initials(name: string): string {
   return name.split(/\s+/).map((part) => part[0] ?? "").slice(0, 2).join("").toUpperCase();
 }
 
-export type ChannelPane = { thread: Id } | { document: Id; quote?: string } | { ask: true } | null;
+export type ChannelPane = { thread: Id } | { document: Id; quote?: string } | { ask: true } | { pins: true } | null;
 
 export function channelHref(channelId: Id, pane: ChannelPane = null, messageId: Id | null = null): string {
   const query = new URLSearchParams();
@@ -51,6 +51,7 @@ export function channelHref(channelId: Id, pane: ChannelPane = null, messageId: 
     if (pane.quote) query.set("quote", pane.quote);
   }
   if (pane && "ask" in pane) query.set("ask", "1");
+  if (pane && "pins" in pane) query.set("pins", "1");
   return `/c/${encodeURIComponent(channelId)}${query.size ? `?${query}` : ""}`;
 }
 

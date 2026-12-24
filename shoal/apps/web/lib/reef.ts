@@ -2,6 +2,9 @@
 import { APIConnectionError, Turbopuffer } from "@turbopuffer/turbopuffer";
 import type { Namespace } from "@turbopuffer/turbopuffer/resources/namespaces";
 import type { Id, ReefCall } from "./contract";
+import { openedDatabase } from "./db";
+import { emptyWhileWaiting, readParts } from "./parts";
+import { routeOf } from "./routing";
 
 const recentLimit = 50;
 /** By person, because the requests of one say what they looked for. Requests of scripts belong to nobody and are not kept. */
@@ -20,6 +23,15 @@ export const recentCalls = (personId: Id): ReefCall[] => [...recent.get(personId
 
 interface Outcome { performance?: { server_total_ms?: number; exhaustive_search_count?: number; embedding_ms?: number } }
 
+/** Where to read a namespace of Shoal. A rebuild may have moved it, and private channels can have an encrypted part of their own. */
+function namespaceToRead(name: string): Namespace {
+  const db = openedDatabase();
+  if (!db) return reef().namespace(name);
+  const { open, sealed } = routeOf(db, name);
+  const namespace = sealed ? readParts(db, reef().namespace(open), reef().namespace(sealed)) : reef().namespace(open);
+  return emptyWhileWaiting(namespace, () => db.prepare("SELECT 1 FROM index_jobs WHERE lane = ?").get(name) !== undefined);
+}
+
 /** Runs one SDK call and appends its description and timing to `calls`. `read` turns the answer into what the caller may use, and counts that. */
 export async function measured<T, Value>(
   calls: ReefCall[],
@@ -30,7 +42,7 @@ export async function measured<T, Value>(
   person?: { id: Id; showsWork: boolean },
 ): Promise<Value> {
   const started = performance.now();
-  const result = await run(reef().namespace(call.namespace));
+  const result = await run(namespaceToRead(call.namespace));
   const clientMs = Math.round((performance.now() - started) * 10) / 10;
   const timing = (result as Outcome).performance;
   const { value, rows } = read(result);

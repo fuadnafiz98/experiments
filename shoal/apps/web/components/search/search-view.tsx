@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
 import { BoltIcon, FilterIcon, SearchIcon, XIcon } from "@workspace/ui/components/icons";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@workspace/ui/components/input-group";
@@ -10,7 +11,7 @@ import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@workspace/ui/com
 import { Tabs, TabsList, TabsTrigger } from "@workspace/ui/components/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@workspace/ui/components/toggle-group";
 import { search } from "../../lib/api";
-import type { SearchHit, SearchResponse } from "../../lib/contract";
+import type { SearchHit, SearchRequest, SearchResponse } from "../../lib/contract";
 import { formatMs, plural } from "../format";
 import { PageHeader } from "../page-header";
 import { ReefCallList } from "../reef-calls";
@@ -20,9 +21,12 @@ import { useWorkspace } from "../workspace-provider";
 import { DegradedNotice } from "./degraded-notice";
 import { FilterRail } from "./filter-rail";
 import { AskAgentButton } from "./ask-agent";
-import { ResultItem } from "./result-item";
+import { ActivityStrip } from "./activity-strip";
+import { QueryHelp } from "./query-help";
+import { ExportMenu, SearchOptions } from "./search-options";
+import { SearchResult } from "./search-result";
 import { SearchHelp, useSearchHelp } from "./search-help";
-import { activeFilterCount, modes, noFilters, scopes, sorts, useFilters, type Filters } from "./use-filters";
+import { activeFilterCount, modes, noFilters, scopes, sortsFor, useFilters, type Filters } from "./use-filters";
 
 const PAGE = 20;
 
@@ -30,10 +34,12 @@ export function SearchView() {
   const { session, error: sessionError, reload: reloadSession } = useWorkspace();
   const { filters, update } = useFilters();
   const viewerId = session?.viewer.id;
-  const request = {
+  const request: SearchRequest = {
     query: filters.query, scope: filters.scope, mode: filters.mode, sort: filters.sort, channelIds: filters.channel, authorIds: filters.author,
     kinds: filters.kind, from: filters.from || undefined, to: filters.to || undefined, limit: PAGE,
+    onePerThread: filters.perThread || undefined, rerank: filters.rerank || undefined,
   };
+  const [exported, setExported] = useState<{ key: string; text: string; failed: boolean }>();
   const { data, previous, error, loading, reload } = useResource(viewerId ? JSON.stringify({ viewerId, ...request }) : null,
     (signal) => search(request, signal), viewerId);
   // While the next answer loads, the last one stays in place so nothing jumps.
@@ -62,11 +68,13 @@ export function SearchView() {
               <ToggleGroup aria-label="How to match" size="sm" variant="outline" spacing={0} value={[filters.mode]} onValueChange={([mode]) => { if (mode) update({ mode: mode as Filters["mode"] }); }}>
                 {modes.map(({ value, label }) => <ToggleGroupItem key={value} value={value}>{label}</ToggleGroupItem>)}
               </ToggleGroup>
-              <div className="flex shrink-0 items-center gap-1">
+              <div className="flex flex-wrap items-center gap-1">
                 <PanelSheet className="lg:hidden" title="Filters" icon={<FilterIcon />} label={chosen ? `Filters (${chosen})` : "Filters"}>{filterRail}</PanelSheet>
                 <PanelSheet className="xl:hidden" title="How Reef answered" icon={<BoltIcon />} label="Reef">{reefCalls}</PanelSheet>
+                <SearchOptions filters={filters} update={update} />
+                {response && response.hits.length > 0 && <ExportMenu request={request} onNotice={(text, failed = false) => setExported({ key: resultsKey, text, failed })} />}
                 <NativeSelect size="sm" aria-label="Sort results" value={filters.sort} onChange={(event) => update({ sort: event.target.value as Filters["sort"] })}>
-                  {sorts.map(({ value, label }) => <NativeSelectOption key={value} value={value}>{label}</NativeSelectOption>)}
+                  {sortsFor(filters.scope).map(({ value, label }) => <NativeSelectOption key={value} value={value}>{label}</NativeSelectOption>)}
                 </NativeSelect>
               </div>
             </div>
@@ -76,12 +84,19 @@ export function SearchView() {
               </p>
               {filters.query && <AskAgentButton question={filters.query} />}
             </div>
+            {response?.understood && response.understood.length > 0 && (
+              <ul aria-label="Conditions" className="flex flex-wrap gap-1.5">{response.understood.map(({ kind, text }) => <li key={`${kind}-${text}`} className="min-w-0"><Badge variant="secondary" className="max-w-full"><span className="truncate">{text}</span></Badge></li>)}</ul>
+            )}
+            {response?.notices?.map((notice) => <p key={notice} className="text-xs text-muted-foreground">{notice}</p>)}
+            {exported && exported.key === resultsKey && exported.text && <p role={exported.failed ? "alert" : "status"} className={exported.failed ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>{exported.text}</p>}
           </div>
           <div tabIndex={0} role="region" aria-label="Result list" className="flex min-h-0 flex-1 flex-col overflow-y-auto outline-none">
             {response?.degraded && <div className="p-3 pb-0"><DegradedNotice degraded={response.degraded} /></div>}
             {response && !response.degraded && filters.mode === "semantic" && session?.comparesPrivateMeaning === false && (
               <p className="px-4 pt-3 text-xs text-muted-foreground">Private channels and direct messages are not part of semantic search. Choose Text or Hybrid to search them by words.</p>
             )}
+            {response && <ActivityStrip facet={response.facets.find(({ field }) => field === "month")} filters={filters} update={update} />}
+            {response?.highlightedBy === "app" && response.hits.length > 0 && <p className="px-4 pt-3 text-xs text-muted-foreground">Shoal marked the matching words itself, because Reef could not mark all of them.</p>}
             {unsure && <SearchHelp {...help} onSearch={(query) => update({ query, ...noFilters })} />}
             {sessionError ? <ErrorState title="Shoal did not load" message={sessionError} onRetry={reloadSession} />
                 : error ? <ErrorState title="Search failed" message={error} onRetry={reload} />
@@ -90,8 +105,7 @@ export function SearchView() {
                       <EmptyState icon={SearchIcon} title="Nothing found" description={chosen ? "No result matches these filters." : "Try other words, or another kind of match."}>
                         {chosen > 0 && <Button variant="outline" size="sm" onClick={() => update(noFilters)}>Clear filters</Button>}
                       </EmptyState>
-                    ) : <Results key={resultsKey} first={response.hits} total={response.total}
-                          loadMore={(offset) => search({ ...request, offset, facets: false }).then(({ hits }) => hits)} />}
+                    ) : <Results key={resultsKey} first={response} request={request} />}
           </div>
         </section>
         <aside aria-label="How Reef answered" tabIndex={0} className="hidden w-72 shrink-0 flex-col gap-3 overflow-y-auto border-l p-4 outline-none xl:flex">
@@ -103,10 +117,11 @@ export function SearchView() {
   );
 }
 
-function describeResults({ hits, total, fit, correctedQuery, tookMs }: SearchResponse): string {
-  const count = total === null ? `Best ${hits.length} results` : plural(total, "result");
+function describeResults({ hits, total, threads, fit, correctedQuery, tookMs, rerankMs }: SearchResponse): string {
+  // Messages without replies count as a thread of one.
+  const count = total === null ? `Best ${hits.length} results` : `${plural(total, "result")}${threads ? ` in ${plural(threads, "thread")}` : ""}`;
   if (fit === "weak" && hits.length) return `Nothing close found. The nearest ${hits.length} in ${formatMs(tookMs)}`;
-  return `${count}${correctedQuery ? ` for “${correctedQuery}”` : ""} in ${formatMs(tookMs)}`;
+  return `${count}${correctedQuery ? ` for “${correctedQuery}”` : ""} in ${formatMs(tookMs)}${typeof rerankMs === "number" ? `, reranking took ${formatMs(rerankMs)} of it` : ""}`;
 }
 
 function QueryInput({ query, onChange }: { query: string; onChange: (query: string) => void }) {
@@ -130,24 +145,29 @@ function QueryInput({ query, onChange }: { query: string; onChange: (query: stri
     <InputGroup>
       <InputGroupAddon><SearchIcon /></InputGroupAddon>
       <InputGroupInput type="search" autoFocus aria-label="Search the workspace" placeholder="Search the workspace" value={text} onChange={(event) => setText(event.target.value)} className="[&::-webkit-search-cancel-button]:hidden" />
-      {text && <InputGroupAddon align="inline-end"><InputGroupButton size="icon-xs" aria-label="Clear search" onClick={() => setText("")}><XIcon /></InputGroupButton></InputGroupAddon>}
+      <InputGroupAddon align="inline-end">
+        {text && <InputGroupButton size="icon-xs" aria-label="Clear search" onClick={() => setText("")}><XIcon /></InputGroupButton>}
+        <QueryHelp />
+      </InputGroupAddon>
     </InputGroup>
   );
 }
 
-function Results({ first, total, loadMore }: { first: SearchHit[]; total: number | null; loadMore: (offset: number) => Promise<SearchHit[]> }) {
+/** The next page begins where the last one ended, also when new messages arrive in between. */
+function Results({ first, request }: { first: SearchResponse; request: SearchRequest }) {
   const [more, setMore] = useState<SearchHit[]>([]);
-  const [ended, setEnded] = useState(false);
+  const [cursor, setCursor] = useState(first.nextCursor ?? null);
   const [state, setState] = useState<{ loading: boolean; error?: string }>({ loading: false });
-  const hits = [...first, ...more];
-  const complete = ended || first.length < PAGE || (total !== null && hits.length >= total);
+  const seen = new Set(first.hits.map(({ id }) => id));
+  const hits = [...first.hits, ...more.filter(({ id }) => !seen.has(id) && seen.add(id))];
 
   async function load() {
+    if (!cursor) return;
     setState({ loading: true });
     try {
-      const next = await loadMore(hits.length);
-      setMore([...more, ...next]);
-      setEnded(next.length < PAGE);
+      const next = await search({ ...request, cursor, facets: false });
+      setMore([...more, ...next.hits]);
+      setCursor(next.nextCursor ?? null);
       setState({ loading: false });
     } catch (reason) {
       setState({ loading: false, error: errorText(reason) });
@@ -156,9 +176,9 @@ function Results({ first, total, loadMore }: { first: SearchHit[]; total: number
 
   return (
     <div className="flex flex-col items-center gap-3 p-2 pb-6">
-      <ItemGroup className="gap-1">{hits.map((hit) => <div key={`${hit.scope}-${hit.id}`} role="listitem"><ResultItem hit={hit} /></div>)}</ItemGroup>
+      <ItemGroup className="gap-1">{hits.map((hit) => <div key={`${hit.scope}-${hit.id}`} role="listitem"><SearchResult hit={hit} request={request} /></div>)}</ItemGroup>
       {state.error && <p role="alert" className="text-sm text-destructive">More results did not load. {state.error}</p>}
-      {!complete && <Button variant="outline" size="sm" disabled={state.loading} onClick={() => void load()}>{state.loading ? "Loading…" : "Show more results"}</Button>}
+      {cursor && <Button variant="outline" size="sm" disabled={state.loading} onClick={() => void load()}>{state.loading ? "Loading…" : "Show more results"}</Button>}
     </div>
   );
 }

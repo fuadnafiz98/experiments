@@ -1,0 +1,69 @@
+"use client";
+
+import { useState } from "react";
+import { Button } from "@workspace/ui/components/button";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@workspace/ui/components/input-group";
+import { SearchIcon } from "@workspace/ui/components/icons";
+import { NativeSelect, NativeSelectOption } from "@workspace/ui/components/native-select";
+import { Spinner } from "@workspace/ui/components/spinner";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@workspace/ui/components/table";
+import { explainQuery } from "../../lib/api-actions";
+import type { QueryExplanation, SearchScope } from "../../lib/contract";
+import { formatMs, formatNumber } from "../format";
+import { errorText } from "../use-resource";
+
+/** For a search that somebody calls slow: what Reef plans to do, and what it did when the search ran again. */
+export function SearchPlan() {
+  const [query, setQuery] = useState("");
+  const [scope, setScope] = useState<SearchScope>("messages");
+  const [busy, setBusy] = useState(false);
+  const [answer, setAnswer] = useState<QueryExplanation>();
+  const [problem, setProblem] = useState<string>();
+
+  async function explain() {
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      setAnswer(await explainQuery({ query, scope }));
+    } catch (reason) {
+      setAnswer(undefined);
+      setProblem(errorText(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section aria-label="Explain a search" className="flex flex-col gap-4">
+      <p className="text-sm text-muted-foreground">Paste a search that was slow or found the wrong things. It runs with the channels that you can read.</p>
+      <form className="flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); void explain(); }}>
+        <InputGroup className="w-full sm:w-96"><InputGroupAddon><SearchIcon /></InputGroupAddon><InputGroupInput aria-label="Search to explain" placeholder="Search to explain" value={query} onChange={(event) => setQuery(event.target.value)} /></InputGroup>
+        <NativeSelect aria-label="Search in" value={scope} onChange={(event) => setScope(event.target.value as SearchScope)}>
+          <NativeSelectOption value="messages">Messages</NativeSelectOption><NativeSelectOption value="threads">Threads</NativeSelectOption><NativeSelectOption value="memory">Memory</NativeSelectOption><NativeSelectOption value="documents">Documents</NativeSelectOption>
+        </NativeSelect>
+        <Button type="submit" disabled={busy || !query.trim()}>{busy && <Spinner />}Explain</Button>
+      </form>
+      {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
+      {answer && (
+        <>
+          <div className="flex flex-col gap-2">
+            <h2 className="text-sm">What happened, in {formatMs(answer.tookMs)}</h2>
+            <Table>
+              <TableHeader><TableRow><TableHead>Namespace</TableHead><TableHead>Request</TableHead><TableHead className="text-right">Rows found</TableHead><TableHead className="text-right">Rows compared one by one</TableHead><TableHead className="text-right">Reef</TableHead></TableRow></TableHeader>
+              <TableBody>{answer.reef.map((call, index) => (
+                <TableRow key={index}><TableCell><code>{call.namespace}</code></TableCell><TableCell className="max-w-md truncate" title={call.description}>{call.description}</TableCell><TableCell className="text-right">{formatNumber(call.rows)}</TableCell><TableCell className="text-right">{call.exhaustiveSearchCount === null ? "" : formatNumber(call.exhaustiveSearchCount)}</TableCell><TableCell className="text-right">{formatMs(call.serverMs)}</TableCell></TableRow>
+              ))}</TableBody>
+            </Table>
+          </div>
+          <div className="flex flex-col gap-2">
+            <h2 className="text-sm">What Reef plans</h2>
+            <Table>
+              <TableHeader><TableRow><TableHead>Namespace</TableHead><TableHead>By</TableHead><TableHead>Plan</TableHead></TableRow></TableHeader>
+              <TableBody>{answer.plans.map((plan, index) => <TableRow key={index}><TableCell><code>{plan.namespace}</code></TableCell><TableCell>{plan.request}</TableCell><TableCell className="whitespace-pre-wrap"><code>{plan.plan}</code></TableCell></TableRow>)}</TableBody>
+            </Table>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

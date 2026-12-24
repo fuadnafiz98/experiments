@@ -1,5 +1,6 @@
 /** Schemas for request bodies and query strings. None names the person who asks, that is the session's part. */
 import { z } from "zod";
+import { isCursor } from "./cursor";
 import type { AgentQuestion, SearchRequest } from "./contract";
 import { memoryKinds } from "./extract";
 
@@ -17,14 +18,20 @@ const searchFields = {
   from: dateSchema.optional(),
   to: dateSchema.optional(),
   kinds: z.array(z.string().max(20)).max(10).optional(),
-  sort: z.enum(["relevance", "newest", "oldest"]),
+  sort: z.enum(["relevance", "recent", "decisions", "newest", "oldest"]),
   limit: z.number().int().min(1).max(100).optional(),
   offset: z.number().int().min(0).max(800).optional(),
   facets: z.boolean().optional(),
+  cursor: z.string().max(400).refine(isCursor, "This page of results does not exist.").optional(),
+  quick: z.boolean().optional(),
+  onePerThread: z.boolean().optional(),
+  threadId: idSchema.optional(),
+  rerank: z.boolean().optional(),
 };
 export const searchSchema: z.ZodType<SearchRequest> = z.object(searchFields);
 /** `rewrite` lets a chat model put the query into other words. */
 export const searchHelpSchema: z.ZodType<SearchRequest & { rewrite?: boolean }> = z.object({ ...searchFields, query: searchText.trim().min(1), rewrite: z.boolean().optional() });
+export const searchExportSchema: z.ZodType<SearchRequest & { format: "csv" | "json" }> = z.object({ ...searchFields, format: z.enum(["csv", "json"]) });
 
 export const postMessageSchema = z.object({ text: z.string().trim().min(1).max(8_000), threadId: idSchema.optional() });
 

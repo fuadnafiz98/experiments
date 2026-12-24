@@ -26,6 +26,7 @@ const cases: [question: string, intent: Intent, expected?: Partial<Plan>][] = [
   ["How many messages about gateways per channel?", "count", { groupBy: "channel", query: "gateways" }],
   ["How many messages were posted in #secret-plans in 2025?", "count", { channel: "secret-plans" }],
   ["What happened with the gateway radio between 2024-01-01 and 2024-12-31?", "recent", { from: "2024-01-01", to: "2024-12-31", query: "What happened with the gateway radio ?" }],
+  ["How many messages say \"alert page\" per month?", "count", { groupBy: "month", query: "" }],
   ["In #support: which languages come first?", "lookup", { channel: "support", query: "which languages come first?" }],
 ];
 
@@ -36,6 +37,12 @@ for (const [question, intent, expected = {}] of cases) {
     for (const [key, value] of Object.entries(expected)) assert.equal(plan[key as keyof Plan], value, key);
   });
 }
+
+test("quotations and names of things have to occur as written", () => {
+  assert.deepEqual(planQuestion("How many messages say \"alert page\"?", people, channels).exact, ["alert page"]);
+  assert.deepEqual(planQuestion("What do we know about ABC-1234 and report.pdf?", people, channels).exact, ["ABC-1234", "report.pdf"]);
+  assert.deepEqual(planQuestion("Which office is going to close?", people, channels).exact, []);
+});
 
 test("coverage ignores word endings and filler", () => {
   assert.equal(coverage("How are the readings stored?", "we store each reading"), 1);

@@ -53,7 +53,7 @@ export async function searchHelp(db: DatabaseSync, viewer: Viewer, request: Sear
   const withoutFilters = hasFilters(request);
   const help: SearchHelp = { hits: [], searches: [], withoutFilters, modelAvailable: rewriter !== null, model: null, modelMs: 0, reef: [], tookMs: 0 };
   // Without a neural model nothing tells close from far.
-  if (!measuresMeaning()) return help;
+  if (!text || !measuresMeaning()) return help;
 
   const near = async (query: string, scope: SearchScope): Promise<SearchHit[]> => {
     const { hits, reef } = await search(db, viewer, { query, scope, mode: "semantic", sort: "relevance", limit: perScope }, { facets: false, correct: false });

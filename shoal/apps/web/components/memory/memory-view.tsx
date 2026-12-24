@@ -19,6 +19,7 @@ import { useDebounced, useResource } from "../use-resource";
 import { AskAgentButton } from "../search/ask-agent";
 import { DegradedNotice } from "../search/degraded-notice";
 import { useWorkspace } from "../workspace-provider";
+import { DraftList } from "./draft-list";
 import { linkReplacements } from "./replacements";
 import { RecordTable } from "./record-table";
 import { RecordTimeline } from "./record-timeline";
@@ -62,7 +63,8 @@ export function MemoryView() {
 
   const change = (values: Partial<RecordFilters>) => { setFilters({ ...filters, ...values }); setShown(SHOWN); };
   const reset = () => { setFilters(anything); setKind("all"); setText(""); };
-  const list = { records: visible, replacements, linked };
+  const reloadAll = () => { every.reload(); narrowed.reload(); decisions.reload(); };
+  const list = { records: visible, replacements, linked, onReplaced: reloadAll };
   const counts = new Map(every.response?.facets.find((facet) => facet.field === "kind")?.values.map(({ value, count }) => [value, count]));
   const countAll = [...counts.values()].reduce((sum, count) => sum + count, 0);
 
@@ -103,6 +105,7 @@ export function MemoryView() {
         </p>
       </div>
       <div tabIndex={0} role="region" aria-label="Records" className="flex min-h-0 flex-1 flex-col overflow-y-auto outline-none">
+        {viewerId && <DraftList viewerId={viewerId} onAccepted={reloadAll} />}
         {response?.degraded && <div className="shrink-0 p-3 pb-0"><DegradedNotice degraded={response.degraded} /></div>}
         {sessionError ? <ErrorState title="Shoal did not load" message={sessionError} onRetry={reloadSession} />
           : error ? <ErrorState title="Memory did not load" message={error} onRetry={reload} />

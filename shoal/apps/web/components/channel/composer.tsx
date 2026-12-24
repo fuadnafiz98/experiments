@@ -12,7 +12,8 @@ import { useWorkspace } from "../workspace-provider";
 
 type Outcome = { kind: "indexed"; text: string } | { kind: "failed"; text: string } | null;
 
-function describeIndexing(calls: ReefCall[]): string {
+function describeIndexing(message: Message, calls: ReefCall[]): string {
+  if (message.state?.indexing) return "Saved, indexing. Everybody can read it, and search finds it in a moment.";
   const writes = calls.filter((call) => call.operation === "write");
   if (!writes.length) return "Posted. Reef has not indexed this message yet.";
   const total = writes.reduce((sum, call) => sum + call.clientMs, 0);
@@ -34,7 +35,7 @@ export function Composer({ channelId, threadId, label, onPosted }: { channelId: 
     try {
       const { message, reef } = await postMessage(channelId, { text: text.trim(), threadId });
       setText("");
-      setOutcome({ kind: "indexed", text: describeIndexing(reef) });
+      setOutcome({ kind: "indexed", text: describeIndexing(message, reef) });
       onPosted(message);
     } catch (reason) {
       setOutcome({ kind: "failed", text: `Message not sent. ${errorText(reason)}` });

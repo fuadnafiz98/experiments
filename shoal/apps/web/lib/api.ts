@@ -13,6 +13,11 @@ export interface MemoryResponse { records: MemoryRecord[]; facets: Facet[]; degr
 
 const fixtures = async () => (await import("./fixtures")).fixtureApi;
 
+/** A failed request whose status says more than its text: 409 means that somebody else was faster. */
+export class StatusError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
 /** Leaves the page, so that nothing of the last person stays in memory. */
 export function goToSignIn(): void {
   if (window.location.pathname === "/sign-in") return;
@@ -20,7 +25,7 @@ export function goToSignIn(): void {
   window.location.assign(here === "/" ? "/sign-in" : `/sign-in?next=${encodeURIComponent(here)}`);
 }
 
-async function request<T>(path: string, params: Record<string, string | number | null | undefined>, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, params: Record<string, string | number | null | undefined>, init?: RequestInit): Promise<T> {
   const query = new URLSearchParams();
   for (const [name, value] of Object.entries(params)) if (value !== undefined && value !== null && value !== "") query.set(name, String(value));
   const response = await fetch(query.size ? `${path}?${query}` : path, { cache: "no-store", ...init });
@@ -28,12 +33,12 @@ async function request<T>(path: string, params: Record<string, string | number |
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const reason = body && typeof body === "object" && "error" in body && typeof body.error === "string" ? body.error : null;
-    throw new Error(reason ?? `The server answered with status ${response.status}.`);
+    throw new StatusError(reason ?? `The server answered with status ${response.status}.`, response.status);
   }
   return body as T;
 }
 
-const post = (body: unknown, signal?: AbortSignal): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
+export const post = (body: unknown, signal?: AbortSignal): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
 
 export async function getSignInOptions(signal?: AbortSignal): Promise<SignInOptions> {
   return usesFixtures ? (await fixtures()).signInOptions() : request("/api/session", {}, { signal });
@@ -69,6 +74,22 @@ export async function getDocument(id: Id, signal?: AbortSignal): Promise<SharedD
 
 export async function search(body: SearchRequest, signal?: AbortSignal): Promise<SearchResponse> {
   return usesFixtures ? (await fixtures()).search(body) : request("/api/search", {}, post(body, signal));
+}
+
+/** All results of a search as a file. */
+export async function exportSearch(body: SearchRequest & { format: "csv" | "json" }): Promise<{ file: Blob; name: string; rows: number; truncated: boolean }> {
+  if (usesFixtures) {
+    const { hits } = await (await fixtures()).search(body);
+    return { file: new Blob([JSON.stringify(hits, null, 2)]), name: "shoal-search.json", rows: hits.length, truncated: false };
+  }
+  const response = await fetch("/api/search/export", post(body));
+  if (response.status === 401) goToSignIn();
+  if (!response.ok) {
+    const { error } = await response.json().catch(() => ({})) as { error?: string };
+    throw new Error(error ?? `The server answered with status ${response.status}.`);
+  }
+  const name = response.headers.get("content-disposition")?.match(/filename="([^"]+)"/)?.[1] ?? `shoal-search.${body.format}`;
+  return { file: await response.blob(), name, rows: Number(response.headers.get("x-shoal-rows")), truncated: response.headers.get("x-shoal-truncated") === "true" };
 }
 
 export async function searchHelp(body: SearchRequest & { rewrite?: boolean }, signal?: AbortSignal): Promise<SearchHelp> {

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { BookmarkIcon, BotIcon, ChevronsUpDownIcon, LayersIcon, LogOutIcon, SearchIcon } from "@workspace/ui/components/icons";
+import { BookmarkIcon, BotIcon, ChevronsUpDownIcon, LayersIcon, LogOutIcon, SearchIcon, Settings2Icon, Trash2Icon } from "@workspace/ui/components/icons";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from "@workspace/ui/components/dropdown-menu";
@@ -15,6 +15,7 @@ import {
 import { Skeleton } from "@workspace/ui/components/skeleton";
 import { signOut } from "../lib/api";
 import type { Channel } from "../lib/contract";
+import { RemovalDialog } from "./admin/removal-dialog";
 import { ChannelMark } from "./channel-name";
 import { channelHref, formatCompact, formatNumber } from "./format";
 import { PersonAvatar } from "./person-avatar";
@@ -26,12 +27,14 @@ const pages = [
   { href: "/memory", label: "Memory", icon: BookmarkIcon, administratorsOnly: false },
   { href: "/agent", label: "Agent", icon: BotIcon, administratorsOnly: false },
   { href: "/index-status", label: "Index", icon: LayersIcon, administratorsOnly: true },
+  { href: "/admin", label: "Channels and data", icon: Settings2Icon, administratorsOnly: true },
 ];
 
-const groups: { kind: Channel["kind"]; label: string }[] = [
-  { kind: "public", label: "Channels" },
-  { kind: "private", label: "Private channels" },
-  { kind: "dm", label: "Direct messages" },
+const groups: { label: string; holds: (channel: Channel) => boolean }[] = [
+  { label: "Channels", holds: ({ kind, archivedTs }) => kind === "public" && !archivedTs },
+  { label: "Private channels", holds: ({ kind, archivedTs }) => kind === "private" && !archivedTs },
+  { label: "Direct messages", holds: ({ kind }) => kind === "dm" },
+  { label: "Archived channels", holds: ({ archivedTs }) => Boolean(archivedTs) },
 ];
 
 export function AppSidebar({ onSearch }: { onSearch: () => void }) {
@@ -76,11 +79,11 @@ export function AppSidebar({ onSearch }: { onSearch: () => void }) {
               {[0, 1, 2, 3, 4, 5].map((row) => <Skeleton key={row} className="my-1.5 h-5" />)}
             </SidebarGroup>
           )}
-          {session && groups.map(({ kind, label }) => {
-            const channels = session.channels.filter((channel) => channel.kind === kind);
+          {session && groups.map(({ label, holds }) => {
+            const channels = session.channels.filter(holds);
             if (!channels.length) return null;
             return (
-              <SidebarGroup key={kind}>
+              <SidebarGroup key={label}>
                 <SidebarGroupLabel>{label}</SidebarGroupLabel>
                 <SidebarGroupContent>
                   <SidebarMenu>
@@ -112,6 +115,7 @@ export function AppSidebar({ onSearch }: { onSearch: () => void }) {
 
 function AccountMenu() {
   const { session } = useWorkspace();
+  const [removing, setRemoving] = useState(false);
   const [problem, setProblem] = useState<string>();
   if (!session) return <Skeleton className="h-12 w-full" />;
   const { viewer } = session;
@@ -139,9 +143,12 @@ function AccountMenu() {
             <ChevronsUpDownIcon />
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top">
+            <DropdownMenuItem onClick={() => setRemoving(true)}><Trash2Icon />Delete my messages</DropdownMenuItem>
             <DropdownMenuItem onClick={() => void leave()}><LogOutIcon />Sign out</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        {removing && <RemovalDialog rule={{ kind: "person" }} title="Delete all your messages?" note="Everything you wrote goes, in all channels and direct messages, with the records of the memory that came from it. Documents that you shared stay, and so do copies in earlier backups."
+          onClose={() => setRemoving(false)} onRemoved={() => window.location.reload()} />}
         {problem && <p role="alert" className="px-2 text-xs text-destructive">You are still signed in. {problem}</p>}
       </SidebarMenuItem>
     </SidebarMenu>

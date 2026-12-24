@@ -6,12 +6,22 @@ export interface Person { id: Id; name: string; handle: string; title: string; t
 export interface Channel {
   id: Id; name: string; kind: "public" | "private" | "dm"; topic: string;
   memberCount: number; messageCount: number; lastTs: string;
+  archivedTs?: string | null; retentionDays?: number | null;
 }
 export interface Message {
   id: Id; channelId: Id; authorId: Id; ts: string; text: string;
   threadId: Id | null; isRoot: boolean; replyCount: number;
   kind: "message" | "decision" | "problem" | "solution" | "question" | "idea";
   documentId: Id | null;
+  state?: MessageState; // left out where only the text matters, for example in citations
+}
+export const reactionNames = ["agree", "love", "looking", "done"] as const;
+export type ReactionName = typeof reactionNames[number];
+export interface MessageState {
+  version: number; // of the text. An edit names the one it started from
+  editedTs: string | null; pinned: boolean; removed: boolean;
+  reactions: { name: ReactionName; personIds: Id[] }[];
+  indexing: boolean; // saved, but Reef does not have the latest change yet
 }
 export interface Thread { id: Id; channelId: Id; root: Message; replies: Message[]; summary: string; status: "open" | "resolved" }
 export interface SharedDocument { id: Id; channelId: Id; authorId: Id; ts: string; title: string; body: string }
@@ -19,6 +29,7 @@ export interface MemoryRecord {
   id: Id; kind: "decision" | "problem" | "solution" | "question" | "idea";
   statement: string; status: "open" | "resolved" | "superseded";
   channelId: Id; threadId: Id | null; ownerId: Id | null; ts: string; topic: string; sourceMessageId: Id;
+  revision?: number; // counts changes. Whoever replaces a decision names the one they saw
 }
 
 /** One request Shoal made to Reef, shown in the UI next to results. */
@@ -40,9 +51,15 @@ export interface SearchRequest {
   mode: "hybrid" | "text" | "semantic";
   channelIds?: Id[]; authorIds?: Id[];
   from?: string; to?: string; // ISO dates
-  kinds?: string[]; sort: "relevance" | "newest" | "oldest";
+  /** "recent" and "decisions" still rank by how well a text matches, and lift new messages or decisions and pinned messages. */
+  kinds?: string[]; sort: "relevance" | "recent" | "decisions" | "newest" | "oldest";
   limit?: number; offset?: number;
+  cursor?: string; // `nextCursor` of the page before. It replaces `offset`
   facets?: boolean; // false leaves out the counts, which cost requests of their own
+  onePerThread?: boolean; // messages: the best match of each thread, and how many more it has
+  threadId?: Id; // messages: only this thread
+  quick?: boolean; // for the quick search: only the results, without counts, marks from Reef and explanations
+  rerank?: boolean; // orders the first results again with a reranking model
 }
 export interface SearchHit {
   scope: SearchScope; id: Id; score: number;
@@ -52,8 +69,20 @@ export interface SearchHit {
   distance: number | null; // cosine distance between query and text, null when only words matched. Tells how close a hit is, score does not
   passage?: number; // which passage of a document matched
   replaced?: true; // a decision that a later one on the same topic replaced
+  moreInThread?: number; // further matches in the same thread that are not in the list
+  why?: Why;
 }
-export interface Facet { field: "channel" | "author" | "year" | "kind"; values: { value: string; label: string; count: number }[] }
+/** Why a result is where it is. Places count from 1. */
+export interface Why {
+  words: string[]; // words of the query that the text contains
+  wordPlace: number | null; // among the matches by words, within `within`
+  meaningPlace: number | null; // by vector distance. With Reef's own model, among the best matches by words
+  within: string | null; // the year whose messages were ranked together. Null when everything was
+  fusedBy: "reef" | "app" | null; // who combined the two places
+  points: { label: string; points: number }[]; // what the match and each boost added, when the order has boosts
+  reranked: { from: number; score: number } | null; // the place before reranking
+}
+export interface Facet { field: "channel" | "author" | "year" | "month" | "kind"; values: { value: string; label: string; count: number }[] }
 /**
  * How well the best hits fit: "words" when one contains every word of the query, "meaning" when one says something close to it,
  * "weak" when neither is true. Null when it was not measured, for example without a query or without a neural model.
@@ -65,7 +94,18 @@ export type Fit = "words" | "meaning" | "weak" | null;
  */
 export interface Degraded { reason: "embedding_failed" | "embedding_busy" | "index_busy" | "private_channels" }
 /** `correctedQuery` is set when nothing matched the words as they were typed, and the hits are for similar ones. */
-export interface SearchResponse { hits: SearchHit[]; total: number | null; facets: Facet[]; correctedQuery: string | null; fit: Fit; degraded: Degraded | null; reef: ReefCall[]; tookMs: number }
+export interface SearchResponse {
+  hits: SearchHit[]; total: number | null; facets: Facet[]; correctedQuery: string | null; fit: Fit; degraded: Degraded | null; reef: ReefCall[]; tookMs: number;
+  threads?: number | null; // how many threads and single messages the total is in, when the list has one result for each
+  nextCursor?: string | null;
+  understood?: UnderstoodPart[]; // operators and names found in the text of the query
+  notices?: string[]; // what could not be understood
+  highlightedBy?: "reef" | "app" | null; // who marked the matches. "app" when Reef could not
+  rerankMs?: number | null; // what reranking added
+}
+export interface UnderstoodPart { kind: "phrase" | "prefix" | "all" | "any" | "name" | "from" | "in" | "before" | "after" | "has"; text: string }
+/** One line of an export. */
+export interface ExportRow { type: SearchScope; id: Id; date: string; channel: string; author: string; kind: string; title: string; text: string; threadId: string }
 
 /** A search that help ran besides the one that was typed. */
 export interface FurtherSearch { query: string; by: "spelling" | "model" }
@@ -105,7 +145,47 @@ export interface Session {
 }
 
 export interface NamespaceStatus { namespace: string; documents: number; bytes: number; indexStatus: string; lastWriteMs: number | null }
-export interface IndexStatus { reefUrl: string; reachable: boolean; mode: "demo" | "live"; embedModel: string; namespaces: NamespaceStatus[]; recent: ReefCall[] } // the requests of the person who asks
+export interface IndexStatus { reefUrl: string; reachable: boolean; mode: "demo" | "live"; embedModel: string; namespaces: NamespaceStatus[]; recent: ReefCall[]; // the requests of the person who asks
+  queue: { waiting: number; failed: number; oldestMs: number | null; nextAttemptMs: number | null; problem: string | null };
+  warmedMs: number | null; lastBackupMs: number | null; canBackUp: boolean }
+
+/** Something that removes many messages. "person" is everything one person wrote, "expired" what is older than the channel keeps. */
+export type RemovalRule = { kind: "channel"; channelId: Id } | { kind: "expired"; channelId: Id; days: number } | { kind: "person"; personId: Id };
+/** What a removal would delete. Nothing is deleted by asking, and nothing goes that is not counted. */
+export interface RemovalPreview {
+  messages: number; threads: number; records: number; documents: number;
+  channels: { id: Id; name: string; messages: number }[]; // those that the asker can read. Own messages can be in others too
+  indexed: number; // messages that Reef finds with the same conditions in these channels
+  elsewhere: boolean; // messages in channels that the asker cannot read would stay. Said whether or not there are any
+  reef: ReefCall[];
+}
+export interface AuditEntry {
+  id: number; ts: string; personId: Id; action: string; channel: { id: Id; name: string } | null;
+  hidden: boolean; // it happened in a private channel that the viewer cannot read
+  detail: Record<string, string | number | boolean | null>;
+}
+/** A record that the agent proposes. It is in a copy of the memory until somebody accepts it. */
+export interface Draft { record: MemoryRecord; draftedBy: Id; similar: MemoryRecord[] }
+export interface DraftList { drafts: Draft[]; reef: ReefCall[] }
+/** Long work for administrators. */
+export interface Operation {
+  id: number; kind: string; label: string; state: "running" | "done" | "failed" | "interrupted"; stage: string; done: number; total: number;
+  startedMs: number; finishedMs: number | null; error: string | null; result: Record<string, unknown> | null;
+}
+export interface StoredNamespace extends NamespaceStatus {
+  use: "live" | "live, encrypted" | "being built" | "sandbox" | "replaced" | "unknown";
+  holds: string; // the namespace of Shoal that it is
+  parent: string | null; // the namespace it was branched from
+}
+export interface NamespacePage { namespaces: StoredNamespace[]; nextCursor: string | null }
+export interface AttributeView {
+  scope: SearchScope; name: string; type: string;
+  options: { filterable: boolean; fuzzy: boolean; regex: boolean; glob: boolean; search: boolean; language: string | null; stemming: boolean; precision: string | null };
+  changeable: string[]; // the options that can be changed here
+  needsRebuild: boolean; // chosen, but only a rebuild can apply it
+}
+export interface SchemaView { attributes: AttributeView[]; languages: string[]; encryption: { configured: boolean; active: boolean } }
+export interface QueryExplanation { plans: { namespace: string; request: string; plan: string }[]; reef: ReefCall[]; tookMs: number }
 
 /**
  * Routes (all JSON). The person is always the one of the session cookie. Every route but /api/session answers 401 without one.
@@ -118,8 +198,22 @@ export interface IndexStatus { reefUrl: string; reachable: boolean; mode: "demo"
  * POST /api/channels/:id/messages  { text, threadId? } -> { message: Message; reef: ReefCall[] }
  * GET  /api/documents/:id                   -> SharedDocument
  * POST /api/search   SearchRequest           -> SearchResponse
+ * POST /api/search/export SearchRequest & { format } -> the results as a CSV or JSON file
  * POST /api/search/help  SearchRequest & { rewrite? } -> SearchHelp
  * GET  /api/memory?kind=&status=&channelId=&q= -> { records: MemoryRecord[]; facets: Facet[]; reef: ReefCall[] }
  * POST /api/agent    AgentQuestion          -> AgentAnswer   (streaming variant: /api/agent/stream, AI SDK UI message stream)
  * GET  /api/index/status                    -> IndexStatus, for administrators
+ *
+ * PATCH  /api/messages/:id  { text, version } -> { message, reef }. 409 when somebody changed it since that version
+ * DELETE /api/messages/:id                  -> { removed, reef }. GET answers the message with its state
+ * PUT  /api/messages/:id/reaction { name, on }, /api/messages/:id/pin { pinned } -> { message, reef }
+ * PATCH  /api/threads/:id  { status } or { channelId } -> { reef }
+ * POST /api/threads/:id/drafts              -> { drafted, reef }: the agent proposes records from the thread
+ * GET  /api/channels/:id/pins               -> { messages }
+ * PATCH  /api/channels/:id  { name?, topic?, archived?, retentionDays? } -> { reef }
+ * GET  /api/drafts                          -> DraftList;   POST /api/drafts/:id { accept, revision } -> { reef }
+ * POST /api/memory/:id/replacement { text, revision } -> { message, reef }. 409 when it was replaced meanwhile
+ * POST /api/removals/preview rule           -> RemovalPreview, where { kind: "person" } is oneself and administrators can add ofPersonId;   POST /api/removals { rule, messages } -> { messages, reef }
+ * For administrators: GET /api/audit, GET /api/index/namespaces?prefix=&cursor=,
+ * GET|POST /api/index/schema, POST /api/index/explain { query, scope }, GET|POST /api/index/operations
  */

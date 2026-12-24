@@ -1,4 +1,5 @@
 import { after } from "next/server";
+import { withState } from "../../../../../lib/changes";
 import { database } from "../../../../../lib/db";
 import { postMessage, readWithModel } from "../../../../../lib/post";
 import { messagePageSchema, postMessageSchema, queryOf } from "../../../../../lib/requests";
@@ -12,7 +13,8 @@ export const GET = (request: Request, { params }: Context) => respond(async () =
   const { id } = await params;
   const { before, around, limit } = messagePageSchema.parse(queryOf(request));
   requireChannel(viewer.id, id, "channel");
-  return around ? channelMessagesAround(database(), id, around, limit) : channelMessages(database(), id, before ?? null, limit);
+  const page = around ? channelMessagesAround(database(), id, around, limit) : channelMessages(database(), id, before ?? null, limit);
+  return { ...page, messages: withState(database(), page.messages) };
 });
 
 export const POST = (request: Request, { params }: Context) => respond(async () => {

@@ -12,8 +12,12 @@ export const modes: { value: SearchRequest["mode"]; label: string }[] = [
   { value: "hybrid", label: "Hybrid" }, { value: "text", label: "Text" }, { value: "semantic", label: "Semantic" },
 ];
 export const sorts: { value: SearchRequest["sort"]; label: string }[] = [
-  { value: "relevance", label: "Most relevant" }, { value: "newest", label: "Newest first" }, { value: "oldest", label: "Oldest first" },
+  { value: "relevance", label: "Most relevant" }, { value: "recent", label: "Relevant, recent first" }, { value: "decisions", label: "Relevant, decisions first" },
+  { value: "newest", label: "Newest first" }, { value: "oldest", label: "Oldest first" },
 ];
+
+/** Threads and documents are no decisions. */
+export const sortsFor = (scope: SearchScope) => sorts.filter(({ value }) => value !== "decisions" || scope === "messages" || scope === "memory");
 
 function oneOf<T extends string>(options: { value: T }[], value: string | null): T {
   return options.find((option) => option.value === value)?.value ?? options[0]!.value;
@@ -24,18 +28,23 @@ export type ListFilter = "channel" | "author" | "kind";
 export interface Filters {
   query: string; scope: SearchScope; mode: SearchRequest["mode"]; sort: SearchRequest["sort"];
   channel: string[]; author: string[]; kind: string[]; from: string; to: string;
+  perThread: boolean; rerank: boolean;
 }
 
 /** Search settings live in the address, so a search can be shared, reloaded and stepped back through. */
 export function useFilters() {
   const router = useRouter();
   const params = useSearchParams();
-  const filters = useMemo<Filters>(() => ({
+  const filters = useMemo<Filters>(() => {
+    const scope = oneOf(scopes, params.get("scope"));
+    return {
     query: params.get("q") ?? "",
-    scope: oneOf(scopes, params.get("scope")), mode: oneOf(modes, params.get("mode")), sort: oneOf(sorts, params.get("sort")),
+    scope, mode: oneOf(modes, params.get("mode")), sort: oneOf(sortsFor(scope), params.get("sort")),
     channel: params.getAll("channel"), author: params.getAll("author"), kind: params.getAll("kind"),
     from: params.get("from") ?? "", to: params.get("to") ?? "",
-  }), [params]);
+    perThread: scope === "messages" && params.get("threads") === "1", rerank: params.get("rerank") === "1",
+    };
+  }, [params]);
 
   const update = useCallback((change: Partial<Filters>) => {
     const next = { ...filters, ...change };
@@ -47,6 +56,8 @@ export function useFilters() {
     for (const name of ["channel", "author", "kind"] as const) for (const value of next[name]) query.append(name, value);
     if (next.from) query.set("from", next.from);
     if (next.to) query.set("to", next.to);
+    if (next.perThread) query.set("threads", "1");
+    if (next.rerank) query.set("rerank", "1");
     router.replace(query.size ? `/search?${query}` : "/search", { scroll: false });
   }, [filters, router]);
 

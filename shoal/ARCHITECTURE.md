@@ -13,7 +13,10 @@ turbopuffer plays for chat products: search and long-term memory over years of c
 | Reef client | `apps/web/lib/reef.ts`, `scoped.ts` | The official `@turbopuffer/turbopuffer` SDK pointed at Reef, plus timing capture. `scoped.ts` is the only path to a query and holds both permission checks |
 | Sign-in | `apps/web/lib/session.ts`, `route.ts`, `apps/web/proxy.ts`, `apps/web/app/api/session` | Passphrases, signed sessions, and the person of each request |
 | Providers | `apps/web/lib/providers.ts` | Which channels a chat or embedding model may see |
-| Indexer | `apps/web/lib/indexer.ts`, `scripts/index.ts` | Writes app rows into Reef namespaces; incremental on new messages |
+| Indexer | `apps/web/lib/indexer.ts`, `index-writes.ts`, `scripts/index.ts` | Writes app rows into Reef namespaces; incremental on new messages |
+| Queue | `apps/web/lib/queue.ts` | Every write to Reef that follows a change in the app, with its repetitions |
+| Changes | `apps/web/lib/post.ts`, `channels.ts`, `drafts.ts`, `audit.ts` | Edits, reactions, pins, moves, removals, proposed records, and the record of them |
+| Maintenance | `apps/web/lib/rebuild.ts`, `index-schema.ts`, `index-admin.ts`, `maintenance.ts`, `operations.ts` | The work behind the Index page, and what runs at the start and every six hours |
 | Search | `apps/web/lib/search.ts`, `apps/web/app/api/search` | Hybrid search with filters, facets and permission checks |
 | Agent | `apps/web/lib/agent/`, `apps/web/app/api/agent` | Tool-calling agent over Reef-backed tools; OpenRouter when a key is set, a scripted planner otherwise |
 | Generator | `scripts/generate.ts`, `scripts/company/` | Deterministic synthetic company history with planted facts |
@@ -26,7 +29,7 @@ Vector search in Reef is exact up to 100,000 vectors per namespace, so messages 
 
 | Namespace | One document per | Text indexed | Filterable attributes |
 |---|---|---|---|
-| `shoal-messages-<year>` | message | `text` (BM25 + embedding) | `channel_id`, `author_id`, `thread_id`, `ts` (datetime), `month`, `kind`, `is_root`, `has_document`, `reply_count` |
+| `shoal-messages-<year>` | message | `text` (BM25 + embedding) | `channel_id`, `author_id`, `thread_id`, `ts` (datetime), `month`, `kind`, `is_root`, `has_document`, `reply_count`, `conversation_id`, `channel_name`, `pinned`, `reactions` ([]string), `reaction_count`, `revision` |
 | `shoal-threads` | thread | `summary` (BM25 + embedding) | `channel_id`, `author_id`, `started_ts`, `last_ts`, `month`, `message_count`, `participants` ([]string), `status` |
 | `shoal-decisions` | extracted record | `statement` (BM25 + embedding) | `kind` (decision, problem, solution, question, idea), `status`, `channel_id`, `thread_id`, `owner_id`, `ts`, `month`, `topic` |
 | `shoal-documents` | document chunk | `text` (BM25 + embedding) | `document_id`, `channel_id`, `author_id`, `ts`, `month`, `chunk` |
@@ -38,10 +41,38 @@ which repeats failed requests and remembers vectors. Shoal never computes vector
 `month` ("2025-03") exists because the API truncates dates to days at most, and facets count by year.
 Memory text starts with the record's topic and document chunks start with the title, so both can be found by name.
 
+## Writes
+
+A change and the writes that follow from it are saved in one SQLite transaction, the writes as rows of `index_jobs`. `queue.ts` then sends
+them. Jobs of one namespace run in order, those of different namespaces do not wait for each other. A job says which rows to write and not
+what is in them: the rows are read from SQLite when it runs, so a repeated or late job writes the present state.
+
+- 429, 502, 503, 507 and lost connections are repeated after the time in `retry-after-ms` or `Retry-After`, or after a growing pause without
+  one. Other errors mark the job as failed. The Index page shows failed jobs with a button to try again.
+- Rows of messages and records carry a `revision`. An upsert has the condition that the stored one is not newer.
+- A message has a `version` too, which counts edits of its text. The editor sends the one it started from, and SQLite decides who was first.
+- Reactions, pins and states are sent as `patch_rows`, a channel's name and a moved thread as `patch_by_filter`. Neither has the text, so
+  Reef does not embed it again.
+- A removal deletes exactly the messages that its preview counted: those the asker can read, or all of one's own. Another number is refused.
+- Removals use `delete_by_filter` where one filter describes them, and ids for the threads and records that change with them.
+
+`routing.ts` maps the names above to the namespaces that exist in Reef. A rebuild makes a successor for each, and `index_builds` lists them, so
+that new writes go to both. The successor starts as a branch if the model and precision are still the same. If a key was added since, its encrypted
+part starts as a copy (`copy_from_namespace` with `dest_encryption`), and the rows that do not belong into a part are deleted before the switch.
+A half-made successor is deleted by a job that was saved before it was started. Rows whose
+`text_hash` matches then get their attributes only. One transaction switches all names, and the old namespaces are deleted a minute later.
+
+With `SHOAL_PRIVATE_KEY_NAME` each name has a second, encrypted namespace ending in `-private` for the rows of private channels. `parts.ts` sends a
+query to both and merges the answers by score or order, so nothing above it knows of the two.
+
+Drafts of the agent live in `shoal-sandbox`, a branch of `shoal-decisions` that exists while there are drafts (`sandbox.ts`). No search reads
+it except the one that shows similar known records next to a draft, which goes through `scoped.ts` like all others.
+
 ## Permissions
 
 The person of a request comes from the session cookie only. `requireViewer(request)` in `route.ts` is the first line of every route, and
-no schema in `requests.ts` has a field for a person.
+no schema in `requests.ts` or `action-requests.ts` has a field for the person who asks. `ofPersonId` in a removal names whose messages go, and
+only administrators may name somebody else.
 
 - The cookie holds the person's id, a session id and the time it expires, with an HMAC-SHA256 over them and the person's stored hash.
   A new passphrase therefore ends all sessions. Sign-out stores the session id until it would have expired.
@@ -80,8 +111,8 @@ Scripts act as a person through `scripts/sign-in.mjs`, which signs in like the p
    one after the other by default (`SHOAL_FAN_OUT`), because concurrent scans slow each other down in a single Reef process.
    A text of several words is asked once per readable channel, 16 per request, because Reef then avoids reading the whole
    namespace. Rows and scores are the same. When the browser leaves, the remaining requests are not sent.
-2. Scores of one method are comparable across years, so the years merge by score. The two methods then merge with
-   reciprocal rank fusion.
+2. Scores of one method are comparable across years, so the years merge by score. The two methods merge with
+   reciprocal rank fusion inside Reef, in one multi-query per year. Next to a neural model Shoal merges them, see below.
 3. Facets and the total are counted in the app from the matches, with attributes from the app database. Reef cannot count the
    matches of a text query in the same request. Without a text, facets are Reef aggregations over the filters. A field with a
    chosen value is counted once more without that choice, so that another value can be added.
@@ -90,7 +121,24 @@ Scripts act as a person through `scripts/sign-in.mjs`, which signs in like the p
 5. When nothing matches, a `Fuzzy` filter finds similar words in the newest year, and the search runs again with them. The
    status line says which words were used.
 
-With Reef's local embedding model, ANN only ranks the BM25 matches and has a low weight in the fusion. That model counts
+Further parts, each in its own file:
+
+- `query-syntax.ts` reads operators, `search-box.ts` turns names of people and channels into filters and says what it understood. A channel that
+  the viewer cannot read is answered like one that does not exist. Names such as ticket numbers become `Regex`, `IGlob` or `Glob` filters.
+- `boosts.ts` writes the `Sum` for "recent first" and "decisions first". The match gives at most 10 points. Boosts are added to it, and "Why this
+  result" shows them. The scores of a first search go into the sum as `Product(score, id In ids)`, because BM25 inside a `Sum` reads every row.
+- One result per thread is `limit.per` on `conversation_id`, which every message has. Reef puts all rows without a value into one group.
+- `marks.ts` places Reef's highlights into the text from the app database, and only if Reef marked the same text. Otherwise Shoal marks the
+  words itself, and the page says so.
+- `cursor.ts` continues lists by time after the last row, and ranked lists at a place. `search-export.ts` reads on in the same way, at most to the
+  limit that the file names, and checks membership again for every row it writes. The record of
+  changes that administrators see has no entry for it.
+- Reranking sends the best 50 results through Reef's `local/lexical-v1`. No external reranker is used, so no text leaves for it.
+
+These need `conversation_id` and the regex and glob indexes. An index from before needs `npm run index -- --rebuild`.
+
+With Reef's local embedding model, ANN only ranks the best 300 BM25 matches of a year and has a low weight in the fusion, so the fusion
+changes their order and adds none. Reef returns only the fused score, and "Why this result" calculates the second place from it. That model counts
 words, so it finds nothing BM25 does not, and rows without a shared word would all tie at the largest distance. With a
 neural model both run over the whole namespace.
 
@@ -146,7 +194,7 @@ namespaces were queried, how, and how long each call took.
 
 Beyond the contract, `GET /api/channels/:id/messages?around=<message id>` returns the page around a message with `hasNewer`,
 and channel messages, threads and documents answer 404 for anything that the signed-in person cannot read. `GET /api/index/status`
-is for administrators and answers 403 to others. A thread's id is the id of its first message.
+`/api/audit` and the other routes below `/api/index` are for administrators and answer 403 to others. A thread's id is the id of its first message.
 
 ## Run it
 

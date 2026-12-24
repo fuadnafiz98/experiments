@@ -19,3 +19,27 @@ export function fuse(lists: Ranked[][], weights: Weight[] = lists.map(() => 1), 
   });
   return mergeByScore([[...scores].map(([id, score]) => ({ id, score }))], "highest");
 }
+
+/**
+ * Merges lists that are each in the right order already, but whose places cannot be compared, for example of years that Reef fused
+ * one by one. Again and again the best first item of all lists comes next, so no list changes its own order.
+ */
+export function interleave<Item>(lists: Item[][], valueOf: (item: Item) => number): Item[] {
+  const next = lists.map(() => 0);
+  const result: Item[] = [];
+  for (let left = lists.reduce((sum, list) => sum + list.length, 0); left > 0; left--) {
+    let best = -1;
+    for (let i = 0; i < lists.length; i++) {
+      if (next[i]! < lists[i]!.length && (best < 0 || valueOf(lists[i]![next[i]!]!) > valueOf(lists[best]![next[best]!]!))) best = i;
+    }
+    result.push(lists[best]![next[best]!++]!);
+  }
+  return result;
+}
+
+/** The place in the second of two fused lists, from the fused score and the place in the first. Null when the two do not fit together. */
+export function secondPlace(fused: number, first: number, weights: [number, number], constant = 60): number | null {
+  const rest = fused - weights[0] / (constant + first);
+  const place = weights[1] / rest - constant;
+  return rest > 1e-9 && Math.abs(place - Math.round(place)) < 0.05 ? Math.round(place) : null;
+}

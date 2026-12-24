@@ -29,6 +29,7 @@
     "embedding-relay": "NODE_USE_ENV_PROXY=1 node --import tsx scripts/embedding-relay.ts",
     "findings": "node --disable-warning=ExperimentalWarning --import tsx scripts/reef-findings.ts",
     "e2e": "node apps/web/scripts/e2e.mjs",
+    "e2e:writes": "node apps/web/scripts/e2e-writes.mjs",
     "demo": "node --disable-warning=ExperimentalWarning demo/run.mjs"
   },
   "devDependencies": {

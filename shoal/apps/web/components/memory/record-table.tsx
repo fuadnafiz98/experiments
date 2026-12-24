@@ -7,9 +7,10 @@ import { formatDate, recordHref } from "../format";
 import { KindBadge, StatusBadge } from "../kind-badge";
 import { InlineText } from "../rich-text";
 import { useWorkspace } from "../workspace-provider";
+import { ReplaceDecision } from "./replace-decision";
 import { ReplacementLink, type RecordListProps } from "./replacement-link";
 
-export function RecordTable({ records, replacements, linked }: RecordListProps) {
+export function RecordTable({ records, replacements, linked, onReplaced }: RecordListProps) {
   const { channel, person } = useWorkspace();
   return (
     <Table>
@@ -40,6 +41,7 @@ export function RecordTable({ records, replacements, linked }: RecordListProps) 
             <TableCell className="hidden lg:table-cell">{person(record.ownerId)?.name ?? "No owner"}</TableCell>
             <TableCell className="hidden tabular-nums sm:table-cell">{formatDate(record.ts)}</TableCell>
             <TableCell className="pr-4 text-right">
+              <ReplaceDecision record={record} onReplaced={onReplaced} />
               <Button variant="ghost" size="icon-sm" nativeButton={false} aria-label={`Open the conversation for: ${record.statement}`} render={<Link href={recordHref(record)} />}><ArrowRightIcon /></Button>
             </TableCell>
           </TableRow>

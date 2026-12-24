@@ -6,7 +6,8 @@ import { type AgentContext, runTool, type ToolName, ToolInputError } from "./age
 import type { SearchRequest } from "./contract";
 import { listMemory } from "./memory";
 import { viewerFor } from "./scoped";
-import { search } from "./search";
+import { searchTyped } from "./search";
+import { exportSearch } from "./search-export";
 import * as store from "./store";
 import { testDatabase } from "./testing/company";
 import { type RecordedQuery, startFakeReef } from "./testing/fake-reef";
@@ -46,16 +47,20 @@ test("every search query carries the viewer's channels, and unreadable rows neve
   for (let i = 0; i < 150; i++) {
     const viewer = viewerFor(db, random.pick(company.people).id);
     const request: SearchRequest = {
-      query: random.pick(["", "salary band", "Which office is going to close?", "x", "gateway \" ] }"]),
-      scope: random.pick(["messages", "threads", "memory", "documents"]), mode: random.pick(["hybrid", "text", "semantic"]), sort: random.pick(["relevance", "newest", "oldest"]),
+      query: random.pick(["", "salary band", "Which office is going to close?", "x", "gateway \" ] }", "\"salary band\"", "sala*", "+salary +band", "salary|band", "ABC-1234", "report.pdf", "has:document", "budget after:2024 before:2026-02"]),
+      scope: random.pick(["messages", "threads", "memory", "documents"]), mode: random.pick(["hybrid", "text", "semantic"]), sort: random.pick(["relevance", "recent", "decisions", "newest", "oldest"]), onePerThread: random.chance(0.3), rerank: random.chance(0.3),
       // Any channel may be requested, readable or not.
       channelIds: maybe(() => random.sample(company.channels, 3).map(channel => channel.id)), authorIds: maybe(() => [random.pick(company.people).id]),
       from: maybe(() => "2024-06-01"), to: maybe(() => "2025-06-30"), kinds: maybe(() => ["decision"]), limit: random.int(1, 50), offset: random.int(0, 5),
     };
-    const { hits } = await search(db, viewer, request, { facets: true, correct: true });
+    const { hits } = await searchTyped(db, viewer, request, { facets: true, correct: true, forPage: true });
     // A search in channels that nobody may read asks nothing.
     if (!request.channelIds || request.channelIds.some(id => viewer.channelIds.includes(id))) assertScoped(viewer.personId);
     assert.ok(hits.every(hit => viewer.channelIds.includes(hit.channelId)));
+    if (i % 10) continue;
+    const names = new Set(viewer.channelIds.map(id => store.channelNames(db).get(id)));
+    assert.ok((await exportSearch(db, viewer.personId, request)).rows.every(row => names.has(row.channel)));
+    fake.queries.length = 0;
   }
 });
 

@@ -1,9 +1,10 @@
 /** The agent's tools. Both the scripted planner and the model call them, always as one viewer. */
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import type { Id, MemoryRecord, ReefCall, SearchHit, SearchScope, ToolStep } from "../contract";
+import type { Id, MemoryRecord, ReefCall, SearchHit, SearchRequest, SearchScope, ToolStep } from "../contract";
 import { memoryKinds } from "../extract";
 import { documentChunks, singleNamespace } from "../namespaces";
+import { identifierPattern, type Pattern, type TextConditions } from "../query-syntax";
 import { type CountGroup, countMessages, farness, measuresMeaning, search, type SearchFilters } from "../search";
 import { scopedQuery, type Viewer } from "../scoped";
 import * as store from "../store";
@@ -31,7 +32,7 @@ const defineTool = <Input extends z.ZodType, Result>(tool: Tool<Input, Result>) 
 
 /** How well a hit fits by its meaning. "close" ones say something like the query, "loose" ones are only the nearest there are. */
 export type Closeness = "close" | "loose";
-export interface FoundItem { citation: number; id: Id; closeness?: Closeness; title?: string; channel: string; author: string | null; date: string; text: string; threadId: Id | null; kind: string | null }
+export interface FoundItem { citation: number; id: Id; closeness?: Closeness; title?: string; channel: string; author: string | null; date: string; text: string; threadId: Id | null; kind: string | null; moreInThread?: number }
 export interface FoundRecord { citation: number; closeness?: Closeness; kind: MemoryRecord["kind"]; status: MemoryRecord["status"]; statement: string; topic: string; owner: string | null; channel: string; date: string; threadId: Id | null }
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "must be a date like 2025-03-31").refine(value => !Number.isNaN(Date.parse(value)), "is not a real date");
@@ -42,8 +43,15 @@ const filterInputs = {
   from: day.optional().describe("First day, inclusive"),
   to: day.optional().describe("Last day, inclusive"),
 };
+/** What a text has to contain, apart from being about the query. */
+const textInputs = {
+  exact: z.array(z.string().trim().min(2).max(120)).max(5).optional().describe("Phrases, ticket numbers, file names or error codes that have to occur exactly as written, for example ABC-1234"),
+  allWords: z.array(z.string().trim().min(2).max(40).regex(/^[\p{L}\p{N}]+$/u, "must be single words")).max(8).optional().describe("Words that all have to occur, in any order and form"),
+};
+const hasDocument = z.boolean().optional().describe("Only messages that share a document");
 const limit = z.number().int().min(1).max(20).default(8);
 const sort = z.enum(["relevance", "newest", "oldest"]).default("relevance");
+const messageSort = z.enum(["relevance", "recent", "decisions", "newest", "oldest"]).default("relevance").describe("recent and decisions still rank by relevance, but lift new messages or decisions and pinned messages");
 const match = z.enum(["both", "meaning", "words"]).default("both").describe("meaning finds other words for the same thing, words finds exact names and numbers");
 const modeOf = { both: "hybrid", meaning: "semantic", words: "text" } as const;
 
@@ -51,6 +59,12 @@ const closenessOf = (hit: Pick<SearchHit, "scope" | "distance">): { closeness?: 
   const far = farness(hit);
   return far === null ? {} : { closeness: far <= 0 ? "close" : "loose" };
 };
+
+function conditionsOf({ exact = [], allWords = [] }: { exact?: string[]; allWords?: string[] }): TextConditions | undefined {
+  if (!exact.length && !allWords.length) return undefined;
+  const patterns = exact.map(identifierPattern).filter((pattern): pattern is Pattern => pattern !== null);
+  return { phrases: exact.filter(text => !identifierPattern(text)), all: allWords, patterns };
+}
 
 /** Channels the viewer cannot read are reported exactly like channels that do not exist. */
 function resolveFilters({ db, viewer }: AgentContext, input: { channel?: string; author?: string; from?: string; to?: string }): SearchFilters {
@@ -86,11 +100,12 @@ function describe({ db }: AgentContext) {
   };
 }
 
-async function find(context: AgentContext, scope: Exclude<SearchScope, "memory">, input: { query: string; match?: keyof typeof modeOf; sort: "relevance" | "newest" | "oldest"; limit: number; channel?: string; author?: string; from?: string; to?: string }): Promise<Outcome<FoundItem[]>> {
-  const response = await search(context.db, context.viewer, { ...resolveFilters(context, input), query: input.query, scope, mode: modeOf[input.match ?? "both"], sort: input.sort, limit: input.limit }, { facets: false, correct: false });
+async function find(context: AgentContext, scope: Exclude<SearchScope, "memory">, input: { query: string; match?: keyof typeof modeOf; sort: SearchRequest["sort"]; limit: number; channel?: string; author?: string; from?: string; to?: string; exact?: string[]; allWords?: string[]; hasDocument?: boolean; onePerThread?: boolean }): Promise<Outcome<FoundItem[]>> {
+  const response = await search(context.db, context.viewer, { ...resolveFilters(context, input), conditions: conditionsOf(input), hasDocument: input.hasDocument, onePerThread: input.onePerThread, query: input.query, scope, mode: modeOf[input.match ?? "both"], sort: input.sort, limit: input.limit }, { facets: false, correct: false });
   const names = describe(context);
   const result = response.hits.map(hit => foundItem(context, hit, input.query, names));
-  return { summary: input.query ? `${result.length} ${scope} for "${clip(input.query, 60)}"` : `${result.length} newest ${scope}`, result, reef: response.reef };
+  const asked = [input.query, ...input.exact ?? [], ...input.allWords ?? []].filter(Boolean).join(" ");
+  return { summary: asked ? `${result.length} ${scope} for "${clip(asked, 60)}"` : `${result.length} newest ${scope}`, result, reef: response.reef };
 }
 
 function foundItem(context: AgentContext, hit: SearchHit, query: string, names: ReturnType<typeof describe>): FoundItem {
@@ -99,7 +114,7 @@ function foundItem(context: AgentContext, hit: SearchHit, query: string, names: 
   return {
     citation: context.evidence.add({ scope, id: hit.id, channelId: hit.channelId, threadId: hit.threadId, ts: hit.ts, label, quote: clip(plain(hit.snippet), 240) }),
     id: hit.id, ...closenessOf(hit), ...(scope === "documents" ? { title: hit.title } : {}), channel: names.channel(hit.channelId), author: names.person(hit.authorId), date: hit.ts.slice(0, 10),
-    text: names.mentions(fullText(context, hit, query)), threadId: hit.threadId, kind: hit.kind,
+    text: names.mentions(fullText(context, hit, query)), threadId: hit.threadId, kind: hit.kind, ...(hit.moreInThread ? { moreInThread: hit.moreInThread } : {}),
   };
 }
 
@@ -137,7 +152,7 @@ function requireReadable({ viewer }: AgentContext, channelId: Id | undefined, wh
   if (!channelId || !viewer.channelIds.includes(channelId)) throw new ToolInputError(`There is no ${what} with this id that this person can read.`);
 }
 
-const searchInput = z.object({ query: z.string().trim().max(500).default("").describe("Leave out to list the newest"), match, ...filterInputs, sort, limit });
+const searchInput = z.object({ query: z.string().trim().max(500).default("").describe("Leave out to list the newest"), match, ...filterInputs, ...textInputs, sort, limit });
 
 /** One thing that a question may be about: a topic of the memory with all its records, a document or a message. */
 export interface Subject {
@@ -228,8 +243,8 @@ export const tools = {
     run: subjectsNear,
   }),
   search_messages: defineTool({
-    description: "Search single chat messages by meaning and words. Good for details, numbers and remarks that never became a decision. A hit is one message; its threadId leads to the rest of the conversation.",
-    input: searchInput,
+    description: "Search single chat messages by meaning and words. Good for details, numbers and remarks that never became a decision. A hit is one message; its threadId leads to the rest of the conversation. For ticket numbers, file names, error codes and quotations use exact.",
+    input: searchInput.extend({ sort: messageSort, hasDocument, onePerThread: z.boolean().optional().describe("Only the best message of each thread, with the number of further matches in it. Good for an overview") }),
     run: (context, input) => find(context, "messages", input),
   }),
   search_threads: defineTool({
@@ -284,10 +299,10 @@ export const tools = {
     },
   }),
   count_messages: defineTool({
-    description: "Count messages, grouped by channel, author, month, year or kind. Exact when no query is given. Set kinds to count decisions, problems, solutions, questions or ideas.",
-    input: z.object({ groupBy: z.enum(["channel", "author", "month", "year", "kind"]), query: query.optional(), kinds: z.array(z.enum(["message", ...memoryKinds])).max(6).optional(), ...filterInputs }),
-    async run(context, { groupBy, query: text, kinds, ...input }) {
-      const { counts, reef } = await countMessages(context.db, context.viewer, groupBy, { ...resolveFilters(context, input), kinds }, text);
+    description: "Count messages, grouped by channel, author, month, year or kind. Exact when no query is given. Set kinds to count decisions, problems, solutions, questions or ideas. exact and allWords count messages that contain something.",
+    input: z.object({ groupBy: z.enum(["channel", "author", "month", "year", "kind"]), query: query.optional(), kinds: z.array(z.enum(["message", ...memoryKinds])).max(6).optional(), hasDocument, ...textInputs, ...filterInputs }),
+    async run(context, { groupBy, query: text, kinds, hasDocument: withDocument, ...input }) {
+      const { counts, reef } = await countMessages(context.db, context.viewer, groupBy, { ...resolveFilters(context, input), kinds, conditions: conditionsOf(input), hasDocument: withDocument }, text);
       const result = { total: counts.reduce((sum, item) => sum + item.count, 0), groups: labelled(context, groupBy, counts).slice(0, 40) };
       return { summary: `${result.total} messages by ${groupBy}`, result, reef };
     },
