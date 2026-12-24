@@ -1,7 +1,6 @@
 """Maintain BM25 postings and plan bounded, exact full-text queries."""
 
 from collections import Counter
-from contextlib import closing
 from heapq import merge
 from itertools import batched, count, groupby, islice
 from operator import itemgetter
@@ -13,7 +12,6 @@ from . import attributes, bulk
 from .attributes import (
     candidate_cap,
     delete_keys,
-    fields_to_backfill,
     filter_keys,
     insert_rows,
     needs_corpus,
@@ -58,6 +56,11 @@ POSTING = "key", "tf", "len"
 TERM = "postings WHERE name=? AND field=? AND term=?"
 # Conditions that analyse the text of a document.
 WORD_OPERATORS = {"ContainsAllTokens", "ContainsAnyToken", "ContainsTokenSequence"}
+# Keys in the settings of an attribute of an effective schema (index_meta.effective). No request can
+# set a key that begins with $. STORED holds the value of the column `field` in the tables below, if
+# it is not the name of the attribute. UNBUILT marks an attribute whose entries are still being built.
+STORED = "$text_stored"
+UNBUILT = "$text_unbuilt"
 TABLES = {
     "postings": "field,term,key,tf,len",
     "text_lengths": "field,key,len",
@@ -84,12 +87,29 @@ CREATE TABLE IF NOT EXISTS text_totals(
 
 
 def fields(schema):
-    """Fields with full-text search enabled, mapped to their tokenizer configuration."""
+    """Fields with full-text search enabled and built, mapped to their tokenizer configuration."""
     return {
         field: config
         for field, spec in schema.items()
-        if isinstance(spec, dict) and (config := spec.get("full_text_search")) not in (None, False)
+        if isinstance(spec, dict)
+        and (config := spec.get("full_text_search")) not in (None, False)
+        and UNBUILT not in spec
     }
+
+
+def stored_names(schema):
+    """{field: value of the column `field`} of the fields stored under another name than their own."""
+    return {
+        field: spec[STORED]
+        for field, spec in schema.items()
+        if isinstance(spec, dict) and STORED in spec
+    }
+
+
+def stored_field(source, field):
+    """The value of the column `field` in the rows of a full-text field of an IndexedSource."""
+    spec = source.info["schema"].get(field)
+    return spec.get(STORED, field) if isinstance(spec, dict) else field
 
 
 def entries(row, indexed):
@@ -110,16 +130,18 @@ def _totals(db, name, totals):
     db.execute("DELETE FROM text_totals WHERE name=? AND len=0", (name,))
 
 
-def insert(db, name, indexed, rows):
-    """Add BM25 postings, lengths and totals for `rows`."""
+def insert(db, name, indexed, rows, stored=None):
+    """Add BM25 postings, lengths and totals for `rows`; `stored` are the stored_names of the fields."""
     if not indexed:
         return
+    stored = stored or {}
     lengths = []
     totals = Counter()
 
     def postings():
         for row in rows:
             for field, key, words, length in entries(row, indexed):
+                field = stored.get(field, field)
                 lengths.append((name, field, key, length))
                 totals[field] += length
                 for term, frequency in words.items():
@@ -131,33 +153,45 @@ def insert(db, name, indexed, rows):
         _totals(db, name, totals)
 
 
-def update(store, db, name, old_schema, schema, deleted, changed, patched=None):
-    """Maintain BM25 postings for one write; `old_schema` and `patched` are those of attributes.update."""
-    old, indexed = fields(old_schema), fields(schema)
+def update(db, name, old, indexed, deleted, changed, patched=None, stored=None):
+    """Maintain BM25 postings for one write; the arguments are those of attributes.update and insert."""
+    stored = stored or {}
     if old:
-        reset = [(name, field) for field, config in old.items() if indexed.get(field) != config]
+        dropped = [(name, stored.get(field, field)) for field in old.keys() - indexed]
         for table in TABLES:
-            db.executemany(f"DELETE FROM {table} WHERE name=? AND field=?", reset)
+            db.executemany(f"DELETE FROM {table} WHERE name=? AND field=?", dropped)
         totals = Counter()
-        for lengths_of in outdated("text_lengths", name, old, deleted, changed, patched):
-            for field, length in select_keys(db, "field,sum(len)", *lengths_of, " GROUP BY field"):
-                totals[field] -= length
-            delete_keys(db, *lengths_of)
-        for postings_of in outdated("postings", name, old, deleted, changed, patched):
+        for lengths_of in outdated("text_lengths", name, old, deleted, changed, patched, stored):
+            totals.subtract(delete_lengths(db, *lengths_of))
+        for postings_of in outdated("postings", name, old, deleted, changed, patched, stored):
             delete_keys(db, *postings_of)
         if totals:
             _totals(db, name, totals)
-    populate = fields_to_backfill(old, indexed, old_schema)
-    insert(db, name, to_index(indexed, populate, patched), changed.values())
-    if populate:
-        # Closed here, also when a statement fails: SQLite refuses it on any other thread.
-        with closing(store.documents(db, name)) as rows:
-            insert(db, name, populate, (row for row in rows if row["id"] not in changed))
+    insert(db, name, to_index(indexed, patched), changed.values(), stored)
+
+
+def delete_lengths(db, source, args, keys):
+    """Delete the text_lengths rows of `source`; return the {stored field: tokens} they counted."""
+    totals = Counter()
+    for field, length in select_keys(db, "field,sum(len)", source, args, keys, " GROUP BY field"):
+        totals[field] += length
+    delete_keys(db, source, args, keys)
+    return totals
+
+
+def remove(db, name, stored, keys):
+    """Delete the entries of some documents in the rows stored under one value of the column `field`."""
+    where = "INDEXED BY {0}_keys WHERE name=? AND field=?"
+    delete_keys(db, "postings " + where.format("postings"), (name, stored), keys)
+    lengths = "text_lengths " + where.format("text_lengths")
+    removed = delete_lengths(db, lengths, (name, stored), keys)
+    _totals(db, name, {field: -length for field, length in removed.items()})
 
 
 # Reasons for a scan that plan.declined cannot see in a request.
 MANY_TERMS = "the text query has too many different words"
 MANY_POSTINGS = "the words of the text query occur too often"
+UNFINISHED = "the text index of an attribute is still being built"
 
 
 class _Fallback(Exception):
@@ -195,7 +229,7 @@ def _leaves(expr, depth=0):
 
 def _lookup(source, field, term, budget, filtered):
     db = source.db
-    args = (source.name, field, term)
+    args = (source.name, stored_field(source, field), term)
     if filtered is None:
         rows = []
         for page in bulk.pages(db, TERM, args, POSTING, limit=budget + 1):
@@ -203,44 +237,50 @@ def _lookup(source, field, term, budget, filtered):
         if len(rows) > budget:
             raise _Fallback
         return rows, len(rows), budget - len(rows)
-    frequency = _frequency(db, *args)
+    frequency = _frequency(source, field, term)
     rows = []
     for keys in checked(batched(filtered, KEY_BATCH), interval=1):
-        rows.extend(zip(*_postings_by_key(db, *args, keys), strict=True))
+        rows.extend(zip(*_postings_by_key(source, field, term, keys), strict=True))
     budget -= len(filtered if "term-budget" in index_settings.disabled else rows)
     if budget < 0:
         raise _Fallback
     return rows, frequency, budget
 
 
-def _over_budget(db, name, field, terms, budget):
+def _over_budget(source, field, terms, budget):
     """Whether the terms have more than ``budget`` postings together, reading at most one more."""
+    stored = stored_field(source, field)
     for term in checked(terms, interval=1):
-        budget -= db.execute(
+        budget -= source.db.execute(
             "SELECT count(*) FROM (SELECT 1 FROM postings WHERE name=? AND field=? AND term=? LIMIT ?)",
-            (name, field, term, budget + 1),
+            (source.name, stored, term, budget + 1),
         ).fetchone()[0]
         if budget < 0:
             return True
     return False
 
 
-def _postings_by_key(db, name, field, term, keys):
+def _postings_by_key(source, field, term, keys):
     """(keys, term frequencies, lengths) of one term's postings for at most KEY_BATCH keys."""
     placeholders = ",".join("?" for _ in keys)
     sql = f"SELECT key,tf,len FROM {TERM} AND key IN ({placeholders})"
-    return bulk.columns(db, sql, (name, field, term, *keys), POSTING)
+    values = source.name, stored_field(source, field), term, *keys
+    return bulk.columns(source.db, sql, values, POSTING)
 
 
-def _frequency(db, name, field, term):
-    return db.execute(
-        "SELECT count(*) FROM postings WHERE name=? AND field=? AND term=?", (name, field, term)
+def _frequency(source, field, term):
+    return source.db.execute(
+        "SELECT count(*) FROM postings WHERE name=? AND field=? AND term=?",
+        (source.name, stored_field(source, field), term),
     ).fetchone()[0]
 
 
-def _total(db, name, field):
-    stored = db.execute("SELECT len FROM text_totals WHERE name=? AND field=?", (name, field)).fetchone()
-    return stored[0] if stored is not None else 0
+def _total(source, field):
+    total = source.db.execute(
+        "SELECT len FROM text_totals WHERE name=? AND field=?",
+        (source.name, stored_field(source, field)),
+    ).fetchone()
+    return total[0] if total is not None else 0
 
 
 def _load(source, words, schema, budget, filtered):
@@ -248,7 +288,7 @@ def _load(source, words, schema, budget, filtered):
     ids = set()
     numeric = type_of(schema.get("id")) == "uint"
     for field, (exact, _) in words.items():
-        stats[field] = field_stats = BM25Field(_total(source.db, source.name, field), Counter(), {}, {})
+        stats[field] = field_stats = BM25Field(_total(source, field), Counter(), {}, {})
         for term in checked(exact, interval=1):
             rows, frequency, budget = _lookup(source, field, term, budget, filtered)
             field_stats.frequencies[term] = frequency
@@ -260,12 +300,13 @@ def _load(source, words, schema, budget, filtered):
     return ids, BM25Corpus(source.count, stats)
 
 
-def _documents(db, name, field, terms):
+def _documents(source, field, terms):
     # The merge holds a page of every term, so together they are as large as one page.
     size = max(1, bulk.PAGE // len(terms))
 
     def postings(term):
-        for page in bulk.pages(db, TERM, (name, field, term), POSTING, size=size):
+        args = source.name, stored_field(source, field), term
+        for page in bulk.pages(source.db, TERM, args, POSTING, size=size):
             for key, tf, length in zip(*page, strict=True):
                 yield key, term, tf, length
 
@@ -277,12 +318,12 @@ def _documents(db, name, field, terms):
         yield key, words, length
 
 
-def _filtered_documents(db, name, field, terms, filtered):
+def _filtered_documents(source, field, terms, filtered):
     for keys in checked(batched(filtered, KEY_BATCH), interval=1):
         documents = {}
         lengths = {}
         for term in terms:
-            for key, tf, length in zip(*_postings_by_key(db, name, field, term, keys), strict=True):
+            for key, tf, length in zip(*_postings_by_key(source, field, term, keys), strict=True):
                 documents.setdefault(key, Counter())[term] = tf
                 lengths[key] = length
         yield from ((key, words, lengths[key]) for key, words in documents.items())
@@ -303,7 +344,7 @@ def _page_candidates(scores, needed):
     return nonzero
 
 
-def _single_term_winners(db, name, expr, term, corpus, schema, numeric, needed):
+def _single_term_winners(source, expr, term, corpus, schema, numeric, needed):
     """The first `needed` (key, score, tf, length) of one term's postings in rank() order.
 
     rank() orders nonzero scores by descending score, then typed ID. Scores are computed in
@@ -311,7 +352,7 @@ def _single_term_winners(db, name, expr, term, corpus, schema, numeric, needed):
     candidates of each batch (see _page_candidates) are compared in Python.
     """
     best = []
-    for keys, frequencies, lengths in _term_batches(db, name, expr[0], term):
+    for keys, frequencies, lengths in _term_batches(source, expr[0], term):
         check()
         scores = bm25_term_scores(
             np.array(frequencies, dtype=np.float64),
@@ -328,23 +369,24 @@ def _single_term_winners(db, name, expr, term, corpus, schema, numeric, needed):
     return [(key, -negative, tf, length) for negative, key, tf, length in best]
 
 
-def _term_batches(db, name, field, term):
+def _term_batches(source, field, term):
     """(keys, term frequencies, lengths) of one term's postings, VECTOR_BATCH at a time."""
-    for page in bulk.pages(db, TERM, (name, field, term), POSTING):
+    args = source.name, stored_field(source, field), term
+    for page in bulk.pages(source.db, TERM, args, POSTING):
         for start in range(0, len(page[0]), VECTOR_BATCH):
             yield [column[start : start + VECTOR_BATCH] for column in page]
 
 
-def _posting_batches(db, name, field, terms, filtered):
+def _posting_batches(source, field, terms, filtered):
     """(term, posting columns) batches that present each document's terms in the order of ``terms``."""
     if filtered is None:
         for term in terms:
-            for batch in _term_batches(db, name, field, term):
+            for batch in _term_batches(source, field, term):
                 yield term, batch
         return
     for keys in batched(filtered, KEY_BATCH):
         for term in terms:
-            batch = _postings_by_key(db, name, field, term, keys)
+            batch = _postings_by_key(source, field, term, keys)
             if batch[0]:
                 yield term, batch
 
@@ -359,7 +401,7 @@ class _Scored(NamedTuple):
     parts: list
 
 
-def _score_union(db, name, expr, corpus, schema, filtered=None):
+def _score_union(source, expr, corpus, schema, filtered=None):
     """The _Scored documents of a leaf, of the ``filtered`` keys only if given.
 
     Every posting of every term is added to its document's score, so each matching document is
@@ -373,7 +415,7 @@ def _score_union(db, name, expr, corpus, schema, filtered=None):
     slot_of = {}
     keys = []
     parts = []
-    for term, batch in _posting_batches(db, name, field, union.terms, filtered):
+    for term, batch in _posting_batches(source, field, union.terms, filtered):
         check()
         batch_keys, batch_frequencies, batch_lengths = batch
         slots = np.fromiter(
@@ -410,11 +452,11 @@ def _winners(scored, best):
     return [(key, -negative, words[slot], int(scored.lengths[slot])) for negative, key, slot in best]
 
 
-def _union_winners(db, name, expr, corpus, schema, numeric, needed, filtered):
+def _union_winners(source, expr, corpus, schema, numeric, needed, filtered):
     """The first ``needed`` (key, score, words, length) of a leaf's documents in rank() order."""
     if not corpus.fields[expr[0]].frequencies.total():
         return []
-    scored = _score_union(db, name, expr, corpus, schema, filtered)
+    scored = _score_union(source, expr, corpus, schema, filtered)
     return _winners(scored, next(_in_rank_order(scored, numeric, needed), [])[:needed])
 
 
@@ -430,14 +472,14 @@ def _words_by_slot(parts, wanted, used):
     return words
 
 
-def _merged_winners(db, name, expr, terms, stats, corpus, schema, metric, numeric, needed, filtered):
+def _merged_winners(source, expr, terms, stats, corpus, schema, metric, numeric, needed, filtered):
     """Like _union_winners, but document by document in bounded memory, for any posting count."""
     field = expr[0]
     if filtered is None:
         # An ordered cursor per term avoids sorting all postings into a temporary table.
-        docs = _documents(db, name, field, terms)
+        docs = _documents(source, field, terms)
     else:
-        docs = _filtered_documents(db, name, field, terms, filtered)
+        docs = _filtered_documents(source, field, terms, filtered)
     documents = ((int(key) if numeric else key, words, length) for key, words, length in docs)
     winners = []
 
@@ -461,9 +503,8 @@ def _merged_winners(db, name, expr, terms, stats, corpus, schema, metric, numeri
 
 def _leaf_corpus(source, field, terms):
     """The statistics that one exact-term BM25 leaf needs, without any document."""
-    db, name = source.db, source.name
-    frequencies = Counter({term: _frequency(db, name, field, term) for term in terms})
-    return BM25Corpus(source.count, {field: BM25Field(_total(db, name, field), frequencies, {}, {})})
+    frequencies = Counter({term: _frequency(source, field, term) for term in terms})
+    return BM25Corpus(source.count, {field: BM25Field(_total(source, field), frequencies, {}, {})})
 
 
 def _page_of(winners, corpus, field):
@@ -485,7 +526,6 @@ def _stream(source, expr, terms, schema, metric, needed, filtered=None, selected
     Predicate; the postings may then be MAX_UNION_POSTINGS at most.
     """
     field = expr[0]
-    db, name = source.db, source.name
     corpus = _leaf_corpus(source, field, terms)
     stats = corpus.fields[field]
     numeric = type_of(schema.get("id")) == "uint"
@@ -496,14 +536,14 @@ def _stream(source, expr, terms, schema, metric, needed, filtered=None, selected
         winners = [
             (key, score, Counter({term: tf}), length)
             for key, score, tf, length in _single_term_winners(
-                db, name, expr, term, corpus, schema, numeric, needed
+                source, expr, term, corpus, schema, numeric, needed
             )
         ]
     elif stats.frequencies.total() <= MAX_UNION_POSTINGS:
-        winners = _union_winners(db, name, expr, corpus, schema, numeric, needed, filtered)
+        winners = _union_winners(source, expr, corpus, schema, numeric, needed, filtered)
     else:
         winners = _merged_winners(
-            db, name, expr, terms, stats, corpus, schema, metric, numeric, needed, filtered
+            source, expr, terms, stats, corpus, schema, metric, numeric, needed, filtered
         )
     return _page_of(winners, corpus, field)
 
@@ -584,7 +624,7 @@ def _selected_winners(source, expr, corpus, schema, needed, selected, kept=set):
     if not corpus.fields[expr[0]].frequencies.total():
         return []
     numeric = type_of(schema.get("id")) == "uint"
-    scored = _score_union(source.db, source.name, expr, corpus, schema)
+    scored = _score_union(source, expr, corpus, schema)
     size = max(MIN_TESTED_KEYS, needed)
     best = None
     if needed <= MAX_TESTED_PAGE and not selective(selected, source.count):
@@ -610,14 +650,16 @@ class _Words(NamedTuple):
 
 
 def _words(leaves, schema):
-    """{field: _Words} of BM25 leaves; ValueError if one is invalid."""
-    words = {}
+    """{field: _Words} of BM25 leaves; ValueError if one is invalid, _Fallback if one has no index."""
+    words, built = {}, fields(schema)
     for field, _, query, *options in leaves:
         _, terms, prefix, *_ = _bm25_query(field, query, schema, *options)
         found = words.setdefault(field, _Words(set(), set()))
         found.terms.update(terms)
         if prefix is not None:
             found.prefixes.add(prefix)
+    if words.keys() - built:
+        raise _Fallback(UNFINISHED)
     return words
 
 
@@ -641,13 +683,13 @@ def _postings_of(source, words):
     budget = MAX_UNION_POSTINGS
     for field, _, among, operands in checked(ranges, interval=1):
         sql = f"SELECT count(*) FROM (SELECT 1 FROM {table}{among} LIMIT ?)"
-        values = (source.name, field, *operands, budget + 1)
+        values = (source.name, stored_field(source, field), *operands, budget + 1)
         budget -= source.db.execute(sql, values).fetchone()[0]
         if budget < 0:
             raise _Fallback(MANY_POSTINGS)
     found = []
     for field, exact, among, operands in ranges:
-        args = (source.name, field)
+        args = (source.name, stored_field(source, field))
         options = {"order": ("term", "key"), "rest": among, "rest_params": operands}
         found += [(field, exact, *page) for page in bulk.pages(source.db, table, args, names, **options)]
     return found
@@ -662,9 +704,7 @@ def _corpus_of(source, words, schema, selected=None):
     if selected is not None:
         accepted = _accepted(source, selected, [key for _, _, _, keys, _, _ in postings for key in keys])
     numeric = type_of(schema.get("id")) == "uint"
-    fields = {
-        field: BM25Field(_total(source.db, source.name, field), Counter(), {}, {}) for field in words
-    }
+    fields = {field: BM25Field(_total(source, field), Counter(), {}, {}) for field in words}
     for field, exact, terms, *columns in postings:
         stats = fields[field]
         if exact:
@@ -851,7 +891,7 @@ def _listed(source, filters, schema, field, terms):
         return None
     if attributes.fields(schema).get(expr[0], "[]").startswith("[]"):
         return None
-    if _over_budget(source.db, source.name, field, terms, MAX_UNION_POSTINGS):
+    if _over_budget(source, field, terms, MAX_UNION_POSTINGS):
         return None
     selected = source._predicate(filters, schema)
     return selected if selected is not None and selected.residual is None else None
@@ -903,7 +943,7 @@ def _select_keys(source, part, schema, metric, budget, attribute_cap):
 def _select_unfiltered(source, query, schema, metric, budget):
     """The page of exact words without a filter: a stream for many postings, else from all of them."""
     expr, words, needed, leaf_terms = query
-    if leaf_terms is not None and _over_budget(source.db, source.name, expr[0], leaf_terms, budget):
+    if leaf_terms is not None and _over_budget(source, expr[0], leaf_terms, budget):
         return _stream(source, expr, leaf_terms, schema, metric, needed)
     ids, corpus = _load(source, words, schema, budget, None)
     if leaf_terms is not None:

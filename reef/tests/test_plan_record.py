@@ -50,13 +50,17 @@ def planned(answer):
 
 
 def undecided(body, expected, taken):
-    """Whether two plans agree up to a filtered vector search whose nearest rows held no full page.
+    """Whether two plans agree up to a part whose first rows held no full page.
 
-    Only the documents tell that. The query then reads what a query without the vector index reads.
+    Only the documents tell that, for a filtered vector search and for groups that the index does not
+    hold. The query then reads what a query without that path reads.
     """
     parts = body.get("queries", [body])
     changed = next(i for i, paths in enumerate(zip(expected, taken, strict=True)) if len({*paths}) > 1)
     nearest = expected[changed].startswith("vector") and taken[changed] in ("candidates", plan.SCAN)
+    limit = parts[changed].get("limit")
+    if isinstance(limit, dict) and "per" in limit and taken[changed] == plan.SCAN:
+        return True
     return nearest and parts[changed].get("filters") is not None
 
 
@@ -143,6 +147,9 @@ ANSWERED = [
     ({"aggregate_by": {"d": ["CountDistinct", "cat"]}, "filters": ["n", "Gt", 3]}, "count-index"),
     (COUNT | {"group_by": ["cat", "u"], "filters": ["n", "Gt", 3]}, "group-index"),
     (NEWEST | {"filters": ["text", "ContainsTokenSequence", "coral 7"]}, "candidates"),
+    (NEWEST | {"limit": {"total": 3, "per": {"attributes": ["cat"], "limit": 1}}}, "ordered-walk"),
+    (BM25 | {"limit": {"total": 3, "per": {"attributes": ["cat"], "limit": 1}}}, "bm25-stream"),
+    (NEAR | {"limit": {"total": 3, "per": {"attributes": ["cat"], "limit": 1}}}, "vector-exact"),
     ({"queries": [NEWEST, COUNT, BM25]}, "ordered-walk,count-index,bm25-stream"),
 ]
 CONDITION = "the filter has a condition the index cannot answer: "
@@ -154,7 +161,7 @@ SCANNED = [
     (NEWEST | {"filters": ["Or", [["n", "Gt", 1], ["cat", "Eq", None]]]}, CONDITION + "Eq"),
     (NEWEST | {"filters": ["Or", [["n", "Gt", 1], ["cat", "Eq", "x" * 300]]]}, CONDITION + "Eq"),
     (COUNT | {"filters": ["tags", "NotEq", ["t"]]}, CONDITION + "NotEq"),
-    (NEWEST | {"limit": {"total": 3, "per": {"attributes": ["cat"], "limit": 1}}}, "limit.per"),
+    (NEWEST | {"limit": {"total": 3, "per": {"attributes": ["vector"], "limit": 1}}}, "limit.per"),
     ({"rank_by": [["n", "asc"], ["cat", "asc"]], "limit": 3}, "sorting by more than one attribute"),
     ({"rank_by": [["n", "asc"], ["m", "asc"], ["u", "asc"]], "limit": 3},)
     + ("sorting by more than one attribute",),
@@ -164,7 +171,7 @@ SCANNED = [
     (BM25 | GLOB, CONDITION + "Glob"),
     (PREFIX | GLOB, CONDITION + "Glob"),
     (LONG | GLOB, CONDITION + "Glob"),
-    (BM25 | {"limit": {"total": 3, "per": {"attributes": ["cat"], "limit": 1}}}, "limit.per"),
+    (BM25 | {"limit": {"total": 3, "per": {"attributes": ["vector"], "limit": 1}}}, "limit.per"),
     (BM25 | {"rank_by": ["Sum", [BM25["rank_by"], ["Attribute", "u"]]]}, "ranking formula"),
     (BM25 | {"compute_attributes": {"s": ["text", "BM25", "red"]}},)
     + ("a computed attribute that reads more than the documents of the page",),

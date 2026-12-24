@@ -9,12 +9,14 @@ import sqlite3
 import threading
 import time
 
-from . import metrics
+from . import deadline, metrics
 
 logger = logging.getLogger(__name__)
 
 # Kinds of jobs: drain and train a namespace's vector index; return free pages to the file system.
 MAINTAIN, RECLAIM = "maintain", "reclaim"
+# The kind of the job that every worker has: check an answered query again; see sampler.py.
+SAMPLE = "sample"
 # How long a job that found the database busy waits before it runs again.
 RETRY_SECONDS = 1.0
 # How long one step of a job aims to hold the write lock.
@@ -28,15 +30,16 @@ def is_busy(exc):
     return code is not None and code & 0xFF == sqlite3.SQLITE_BUSY
 
 
-def next_size(kind, size, held, most, least=1):
+def next_size(kind, size, held, most, least=1, target=None):
     """Items for the step after one of `size` items that held the write lock for `held` seconds.
 
+    `target` is how long a step aims to hold it, if not STEP_SECONDS.
     Never fewer than `least` (or `most`, if that is smaller), however long the step took: part of
     the time does not depend on the size. Also records `held` for /metrics.
     """
     metrics.REGISTRY.observe("reef_worker_step_seconds", held, kind=kind)
     # At most twice or half as many, so that one slow commit does not decide.
-    factor = min(2.0, max(0.5, STEP_SECONDS / max(held, 1e-6)))
+    factor = min(2.0, max(0.5, (target or STEP_SECONDS) / max(held, 1e-6)))
     return min(most, max(least, round(size * factor)))
 
 
@@ -49,7 +52,9 @@ class Worker:
 
     def __init__(self, store, jobs):
         self.store = store
-        self._jobs = jobs
+        self._jobs = dict(jobs)
+        # The sampler.Sampler that takes samples of answered queries, once the worker has started.
+        self.sampler = None
         self._changed = threading.Condition()
         self._stop = threading.Event()
         # Waiting jobs, as (kind, namespace), and the time from which each may run.
@@ -60,6 +65,10 @@ class Worker:
     def start(self):
         """Start the thread unless it runs and take over the maintenance of the store."""
         if self._thread is None:
+            from .sampler import Sampler
+
+            self.sampler = Sampler(self.store, self.submit)
+            self._jobs[SAMPLE] = self.sampler.run
             self._stop.clear()
             self._thread = threading.Thread(target=self._run, name="reef-worker", daemon=True)
             self._thread.start()
@@ -78,7 +87,7 @@ class Worker:
 
     def cancel(self):
         """Ask the running job to stop after its current step, and start no other."""
-        self._stop.set()
+        deadline.client_left(self._stop)
         with self._changed:
             self._changed.notify_all()
 
@@ -100,6 +109,7 @@ class Worker:
         return [
             ("reef_worker_jobs_waiting", "Background jobs waiting to run", waiting),
             ("reef_worker_jobs_running", "Background jobs running now", running),
+            *(self.sampler.gauges() if self.sampler is not None else ()),
         ]
 
     def _next(self):

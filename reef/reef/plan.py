@@ -123,6 +123,9 @@ def describe(body, records, documents, budget):
                 "reads those that can match, or, unless the index can test the filter, every one, "
                 f"if the page is not settled by the nearest {budget}"
             )
+        elif record.path != "candidates" and isinstance(part.get("limit"), dict):
+            if "per" in part["limit"]:
+                notes.append(f"or every one, if its first {min(budget, 10_000)} rows hold no full page")
         steps = [
             f"{record.path} ({'; '.join(notes)})",
             "Filter" if part.get("filters") is not None else None,

@@ -182,20 +182,13 @@ async def payload(request: Request):
     return body
 
 
-def index_status(db, info, rows, size):
-    """Metadata index status: 'updating' while a namespace that should be indexed is not yet."""
-    if not index.enabled() or index.valid(db, info) or read_layout(db, info["name"]).encrypted:
-        return {"status": "up-to-date"}
-    return {"status": "updating", "unindexed_bytes": size, "unindexed_rows": rows}
-
-
 def metadata(db, info, v1=False, cache=None):
     count, size = payload_totals(db, info["name"])
     result = {
-        "schema": public_schema(info["schema"], info["metric"], metadata=True),
+        "schema": public_schema(info["wanted_schema"], info["metric"], metadata=True),
         "created_at": info["created"],
         "updated_at": info["updated"],
-        "index": index_status(db, info, count, size),
+        "index": index.status(db, info, count, size),
         "encryption": {"sse": False} if v1 else {"mode": "default"},
     }
     shards, key, _ = read_layout(db, info["name"])
@@ -744,14 +737,11 @@ def create_app(path=None, key=None):
     def get_schema(name: str):
         with store.transaction() as db:
             info = store.info(db, name)
-            return public_schema(info["schema"], info["metric"])
+            return public_schema(info["wanted_schema"], info["metric"])
 
     @app.post(V1 + "/schema")
     def update_schema(name: str, body=Depends(payload)):
-        with store.transaction(write=True) as db:
-            store.write(db, name, {"schema": body, "create_namespace": False})
-            info = store.info(db, name)
-            return public_schema(info["schema"], info["metric"])
+        return public_schema(*store.update_schema(name, body))
 
     @app.get(V1 + "/hint_cache_warm", status_code=202)
     async def warm(name: str):

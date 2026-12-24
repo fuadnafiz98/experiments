@@ -20,7 +20,7 @@ from .aggregate_expr import INTEGER_RANGES, NUMERIC, compile_expression
 from .deadline import checked, query_deadline
 from .filters import candidate_safe, compile_filter
 from .highlight import highlight
-from .ranking import rank
+from .ranking import _bm25_query, rank
 from .schema import embedding_aliases, is_vector_type, type_of
 from .source import IndexedSource, ListSource, mentioned
 
@@ -533,21 +533,29 @@ class _Prepared(NamedTuple):
     plan: Plan | None
 
 
+# Names that begin a score formula and not a BM25 leaf on an attribute of that name.
+FORMULAS = {"Sum", "Max", "Product", "Dist", "Saturate", "Decay", "Attribute"}
+
+
+def _is_bm25(rank_by):
+    """Whether a ranking with a string in front is one BM25 leaf."""
+    return len(rank_by) in (3, 4) and rank_by[1] == "BM25" and rank_by[0] not in FORMULAS
+
+
 def _check_ranking(rank_by, schema, metric):
     """Raise the error that a sort, a vector search or one BM25 leaf gives whatever the documents.
 
-    Ranking no rows raises it. In a score formula an error that a document causes in one clause comes
-    before the error of the next clause, so a formula is left to the ranking.
+    Ranking no rows raises those of the first two. In a score formula an error that a document
+    causes in one clause comes before the error of the next clause, so a formula is left to the
+    ranking.
     """
-    simple = (
-        not isinstance(rank_by, list)
-        or not rank_by
-        or isinstance(rank_by[0], list)
-        or rank_by[1:] in (["asc"], ["desc"])
-        or rank_by[1:2] in (["ANN"], ["kNN"], ["BM25"])
-    )
-    if simple:
+    if not isinstance(rank_by, list) or not rank_by or not isinstance(rank_by[0], str):
         rank([], rank_by, schema, metric)
+    elif rank_by[1:] in (["asc"], ["desc"]) or rank_by[1:2] in (["ANN"], ["kNN"]):
+        rank([], rank_by, schema, metric)
+    elif _is_bm25(rank_by):
+        field, _, query, *options = rank_by
+        _bm25_query(field, query, schema, *options)
 
 
 def _prepare(body, schema, metric):
@@ -588,7 +596,10 @@ def _prepare(body, schema, metric):
 
 
 def _cannot_fail(prepared):
-    """Whether no document can make a query part fail: sorts, one BM25 leaf and plain counts."""
+    """Whether no document can make a query part fail.
+
+    For sorts, one BM25 leaf without parameters (large ones overflow for some texts) and plain counts.
+    """
     body, plan = prepared.body, prepared.plan
     if plan is None or "compute_attributes" in body:
         return False
@@ -596,7 +607,9 @@ def _cannot_fail(prepared):
         plain = all(isinstance(group, str) for group in body.get("group_by", []))
         return plain and all(get is None for _, get, _, _ in plan.spec.values())
     first, *rest = body["rank_by"]
-    return isinstance(first, list) or rest in (["asc"], ["desc"]) or rest[:1] == ["BM25"]
+    if isinstance(first, list) or rest in (["asc"], ["desc"]):
+        return True
+    return isinstance(first, str) and len(rest) == 2 and _is_bm25(body["rank_by"])
 
 
 def _single(source, prepared, schema, encoding):

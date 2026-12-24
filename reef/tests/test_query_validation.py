@@ -10,6 +10,7 @@ from reef.layout import KeyUnavailable
 from reef.metrics import REGISTRY
 from reef.query import query
 from reef.ranking import rank
+from reef.source import IndexedSource
 from reef.store import Store, WriteBusy
 
 
@@ -158,6 +159,58 @@ def test_invalid_limit_is_rejected_before_documents_are_read(client, monkeypatch
     # A filter is still validated first, so its error wins over the limit's.
     response = client.post(url + "/query", json={"rank_by": ["id", "asc"], "top_k": -1, "filters": "x"})
     assert (response.status_code, response.json()["error"]) == (400, "Invalid filter expression")
+
+
+NEWEST = {"rank_by": ["n", "desc"], "limit": 2}
+COUNT = {"aggregate_by": {"c": ["Count"]}}
+WORD = {"rank_by": ["t", "BM25", "coral"], "limit": 2}
+# (request, whether it is refused before any part of it is planned)
+REFUSED = [
+    ({"rank_by": ["n", "desc"], "top_k": -1}, True),
+    ({"rank_by": ["n", "desc"], "top_k": -1, "filters": ["s", "Glob", "a*"]}, True),
+    ({"rank_by": ["tags", "asc"], "limit": 2}, True),
+    ({"rank_by": ["s", "up"], "limit": 2}, False),
+    ({"rank_by": ["v", "ANN", [1]], "limit": 2, "filters": ["s", "Glob", "a*"]}, True),
+    ({"rank_by": ["s", "BM25", "coral"], "limit": 2}, True),
+    ({"rank_by": {"n": "desc"}, "limit": 2}, True),
+    ({"queries": [NEWEST, COUNT, WORD, NEWEST | {"limit": -1}]}, True),
+    ({"queries": [NEWEST, COUNT | {"group_by": ["s"]}], "rerank_by": ["RRF"]}, True),
+    ({"queries": [NEWEST, WORD], "rerank_by": ["RRF", {"weights": [1]}]}, True),
+    ({"queries": [NEWEST, WORD], "limit": 2}, True),
+    # A document could make the first part fail, and its error would come first.
+    ({"queries": [{"aggregate_by": {"m": ["Sum", "n"]}}, NEWEST | {"limit": -1}]}, False),
+    ({"rank_by": ["n", "desc"], "top_k": -1, "filters": ["tags", "Lt", ["x", None]]}, False),
+]
+
+
+@pytest.mark.parametrize(("body", "unplanned"), REFUSED)
+def test_an_invalid_query_is_refused_before_it_is_planned(client, monkeypatch, body, unplanned):
+    schema = {
+        "t": {"type": "string", "full_text_search": True},
+        "s": "string",
+        "n": "int",
+        "tags": "[]string",
+        "v": {"type": "[3]f32", "ann": True},
+    }
+    rows = [{"id": i, "t": "coral", "s": "a", "n": i, "tags": ["w"], "v": [1, i, 0]} for i in range(9)]
+    url = "/v2/namespaces/docs"
+    write = {"schema": schema, "distance_metric": "cosine_distance", "upsert_rows": rows}
+    assert client.post(url, json=write).is_success
+    records = []
+
+    def recorded(name):
+        original = getattr(IndexedSource, name)
+        return lambda self, text: records.append(text) or original(self, text)
+
+    for name in ("_planned", "_declined"):
+        monkeypatch.setattr(IndexedSource, name, recorded(name))
+    answers = []
+    for enabled in "01":
+        monkeypatch.setenv("REEF_INDEX", enabled)
+        answers.append(client.post(url + "/query", json=body))
+    assert [answer.status_code for answer in answers] == [400, 400]
+    assert answers[0].json() == answers[1].json()
+    assert bool(records) != unplanned
 
 
 MESSAGES = {

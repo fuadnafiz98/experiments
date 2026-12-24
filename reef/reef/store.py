@@ -16,13 +16,19 @@ from pathlib import Path
 from threading import Event, Lock
 from typing import NamedTuple
 
-from . import attributes, index, index_meta, metrics
+from . import attributes, builder, index, index_meta, metrics
 from .admission import QueryGate, QueryLimit, slots
 from .config import env_int
 from .deadline import checked, query_deadline
-from .layout import Codec, create_layout, load_keys, read_layout, shard
+from .layout import Codec, KeyUnavailable, create_layout, load_keys, read_layout, shard
 from .models import Stale, auto_embed, embed_sources
-from .schema import is_vector_type, merge_schema, type_of, validate_filterable_strings
+from .schema import (
+    _FILTERABLE_STRING_LIMIT,
+    is_vector_type,
+    merge_schema,
+    type_of,
+    validate_filterable_strings,
+)
 from .source import unread_vectors, without_members
 from .worker import MAINTAIN, RECLAIM
 from .writes import (
@@ -329,7 +335,8 @@ class MergedSchema(NamedTuple):
 class _Connection(sqlite3.Connection):
     """Connection of one transaction.
 
-    `index_work` holds the namespaces whose index needs post-commit maintenance, `lock_wait` the
+    `index_work` holds the namespaces whose index needs post-commit maintenance, `build_work` those
+    with attributes whose index entries have to be built or deleted after the commit, `lock_wait` the
     seconds a write transaction waited for the write lock, `lock_held` those until its commit ended.
     """
 
@@ -631,7 +638,7 @@ class Store:
         connection = self._connect(write)
         with closing(connection) as db:
             db.row_factory = sqlite3.Row
-            db.index_work = set()
+            db.index_work, db.build_work = set(), set()
             db.execute("PRAGMA foreign_keys=ON")
             if write:
                 # The commit returns only after its WAL frames are flushed to the disk, so an
@@ -657,12 +664,24 @@ class Store:
             self.checkpoint_wal()
         if wasteful:
             worker.submit(RECLAIM)
+        for name in db.build_work:
+            if self.worker is not None and self.builds_later():
+                self.worker.submit(builder.BUILD, name)
+            else:
+                builder.finish_sets(self, name)
         for name in db.index_work:
             if worker is not None:
                 worker.submit(MAINTAIN, name)
             else:
                 metrics.inc("reef_index_maintenance_runs_total")
                 index.maintain(self, name)
+
+    def builds_later(self):
+        """Whether index entries that a schema change asks for are built after its commit.
+
+        That is so without a worker, and with one that has a job for it.
+        """
+        return self.worker is None or builder.BUILD in self.worker._jobs
 
     @contextmanager
     def _write_lock(self, db):
@@ -735,7 +754,11 @@ class Store:
 
     @staticmethod
     def info(db, name, optional=False):
-        """The namespace record with its parsed schema; None (if optional) or Missing when absent."""
+        """The namespace record with its parsed schema; None (if optional) or Missing when absent.
+
+        `schema` is what queries follow. It differs from `wanted_schema`, the one clients asked for,
+        while index entries for a change are being built; see index_meta.effective.
+        """
         check_name(name)
         record = db.execute("SELECT * FROM namespaces WHERE name=?", (name,)).fetchone()
         if record is None:
@@ -743,7 +766,9 @@ class Store:
                 return None
             raise Missing(f"Namespace {name} not found")
         info = dict(record)
-        info["schema"] = json.loads(info.pop("schema_json"))
+        info["schema"] = info["wanted_schema"] = json.loads(info.pop("schema_json"))
+        if index_meta.enabled() and (sets := index_meta.field_sets(db, name)):
+            info["schema"] = index_meta.effective(info["wanted_schema"], sets)
         return info
 
     def scan(self, db, name, partition=None):
@@ -864,7 +889,7 @@ class Store:
             VALUES(?,?,?,?,?,?,?)""",
             (
                 name,
-                json.dumps(info["schema"]),
+                json.dumps(info["wanted_schema"]),
                 info["metric"],
                 stamp,
                 stamp,
@@ -905,7 +930,7 @@ class Store:
         for row in self.documents(db, source):
             self.insert(db, name, codec, row["id"], encode(row))
             count += 1
-            size += logical_size(row, info["schema"], discounted=True)
+            size += logical_size(row, info["wanted_schema"], discounted=True)
         index.clone(self, db, source, name)
         return {
             "status": "OK",
@@ -931,7 +956,7 @@ class Store:
     @staticmethod
     def merged_schema(info, body):
         """The MergedSchema a write would produce; raises ValueError for metric or vector changes."""
-        old = info["schema"] if info else {}
+        old = info["wanted_schema"] if info else {}
         previous = info["metric"] if info else None
         metric = body.get("distance_metric", previous)
         if (
@@ -976,11 +1001,22 @@ class Store:
             return None
         return docs, schema, embed_signature(schema)
 
+    def update_schema(self, name, body):
+        """Change the settings of attributes; return the (schema, distance metric) asked for since then."""
+        request = {"schema": body, "create_namespace": False}
+        with self.transaction() as db:
+            fitting = self._stored_strings_fit(db, name, request)
+        with self.transaction(write=True) as db:
+            self.write(db, name, request, fitting=fitting)
+            info = self.info(db, name)
+            return info["wanted_schema"], info["metric"]
+
     def submit(self, name, body):
         """Write one request, calling embedding providers before taking the write lock."""
         for _ in range(EMBEDDING_WRITE_ATTEMPTS):
             with self.transaction() as db:
                 plan = self.prepare(db, name, body)
+                fitting = self._stored_strings_fit(db, name, body)
             request, prepared = body, Prepared(None, {}, None)
             if plan:
                 docs, schema, signature = plan
@@ -993,7 +1029,9 @@ class Store:
                 snapshot = self._evaluate_filters(name, request, prepared)
                 with self.transaction(write=True) as db:
                     waited = db.lock_wait
-                    result = self.write(db, name, request, prepared=prepared, snapshot=snapshot)
+                    result = self.write(
+                        db, name, request, prepared=prepared, snapshot=snapshot, fitting=fitting
+                    )
             except Stale:
                 continue
             result.setdefault("performance", {})["lock_wait_ms"] = round(1000 * waited)
@@ -1037,9 +1075,10 @@ class Store:
                 changed[key] = row
         return changed
 
-    def _check_tightened_strings(self, db, name, old, schema, upserts, deletes):
-        """Validate kept documents against string attributes that this write makes filterable again."""
-        tightened = [
+    @staticmethod
+    def _tightened(old, schema):
+        """The string attributes that a schema change makes filterable again."""
+        return [
             field
             for field in old.keys() & schema.keys()
             if type_of(schema[field]) in {"string", "[]string"}
@@ -1047,11 +1086,43 @@ class Store:
             and isinstance(old[field], dict)
             and old[field].get("filterable") is False
         ]
-        if tightened:
-            replaced = {row["id"] for row in upserts} | set(deletes)
-            for row in self.documents(db, name):
+
+    def _stored_strings_fit(self, db, name, body):
+        """The state of the namespace if its strings are short enough for the filters a write enables.
+
+        That takes reading every document, which no other writer has to wait for here: the write
+        need not check documents of the same state again. None if there is nothing to check, or if
+        the write has to find out itself what is wrong.
+        """
+        settings = body.get("schema") if isinstance(body, dict) else None
+        if not isinstance(settings, dict) or not any(
+            isinstance(spec, dict) and spec.get("filterable") is True for spec in settings.values()
+        ):
+            return None
+        try:
+            info = self.info(db, name, optional=True)
+            merged = self.merged_schema(info, body)
+            stamp = index_meta.state_stamp(db, name)
+            if stamp and (tightened := self._tightened(merged.old, merged.schema)):
+                self._check_strings(db, name, tightened)
+                return stamp
+        except (ValueError, KeyUnavailable):
+            pass
+        return None
+
+    def _check_strings(self, db, name, fields, replaced=()):
+        """Raise ValueError if a string of `fields` is too long in a document not among the `replaced`."""
+        info = self.info(db, name)
+        vectors = tuple(unread_vectors({}, info["wanted_schema"]).values())
+        codec = Codec(read_layout(db, name), self.keys)
+        sql = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name=?"
+        for key, body in checked(db.execute(sql, (name,))):
+            data = without_members(codec.open(key, body), vectors)
+            # No string is longer than the text it is in, and most documents are short.
+            if len(data) > _FILTERABLE_STRING_LIMIT:
+                row = json.loads(data)
                 if row["id"] not in replaced:
-                    validate_filterable_strings(row, tightened)
+                    validate_filterable_strings(row, fields)
 
     @staticmethod
     def _save_namespace(db, name, schema, metric, data_changed):
@@ -1085,24 +1156,27 @@ class Store:
             raise ValueError("Set layout on creation or copy into a new namespace")
         return info
 
-    def write(self, db, name, body, *, prepared=None, snapshot=None):
+    def write(self, db, name, body, *, prepared=None, snapshot=None, fitting=None):
         """Apply one write request inside the caller's write transaction; return the write response.
 
         With the Snapshot of an earlier read, its filters are not evaluated on every row again: its
         plan is stored as it is if the namespace has not changed since, and otherwise the request is
-        applied to the rows that the filters found then.
+        applied to the rows that the filters found then. `fitting` is what _stored_strings_fit
+        returned.
         """
         info = self._check_request(db, name, body)
         if body.keys() & COPY_FIELDS:
             return self.copy(db, name, body)
         window = self.window(db, name, body)
-        if snapshot and snapshot.stamp == index_meta.state_stamp(db, name):
+        stamp = index_meta.state_stamp(db, name) if snapshot or fitting else None
+        if snapshot and snapshot.stamp == stamp:
             plan = snapshot.plan
         else:
             merged = self.merged_schema(info, body)
             rows = self._rows(db, name, info, merged, body, snapshot)
             selection = snapshot.selection if snapshot and info else None
-            plan, _ = self._plan(db, name, info, merged, rows, body, prepared, selection)
+            fits = fitting is not None and fitting == stamp
+            plan, _ = self._plan(db, name, info, merged, rows, body, prepared, fits, selection)
         self._persist(db, name, body, plan)
         if self.byte_limit:
             started, used = window
@@ -1125,8 +1199,11 @@ class Store:
             return FilterRows(db, name, codec, body, merged.schema)
         return Rows(db, name, codec)
 
-    def _plan(self, db, name, info, merged, rows, body, prepared, selection=None):
-        """(Plan, ids selected by each filter operation) of a request; nothing is stored."""
+    def _plan(self, db, name, info, merged, rows, body, prepared, fits=False, selection=None):
+        """(Plan, ids selected by each filter operation) of a request; nothing is stored.
+
+        `fits` says that the stored strings fit the filters that the request enables.
+        """
         old, previous, metric, schema = merged
         if prepared and prepared.signature not in (None, embed_signature(schema)):
             raise Stale
@@ -1149,7 +1226,8 @@ class Store:
             for s in schema.values()
         ):
             raise ValueError("Vector writes require distance_metric")
-        self._check_tightened_strings(db, name, old, schema, upserts, deletes)
+        if not fits and (tightened := self._tightened(old, schema)):
+            self._check_strings(db, name, tightened, {row["id"] for row in upserts} | set(deletes))
         changed.update((row["id"], row) for row in upserts)
         for key in deletes:
             changed.pop(key, None)

@@ -2,6 +2,8 @@
 
 import math
 import os
+import sqlite3
+from contextvars import ContextVar
 from dataclasses import dataclass
 from itertools import batched
 from typing import NamedTuple
@@ -46,6 +48,14 @@ DEFAULT_EXACT_BELOW = 100_000
 # set larger than this share of the column is therefore slower than the exact scan, and ANN
 # scans exactly instead. Measurements: benchmarks/results/r3-gaussian-100k-sweep.json.
 EXACT_PROBE_FRACTION = 0.25
+# Columns whose clusters sampler.py probes in another number than the default: `probes` of `clusters`,
+# the size of the newest generation when the number was chosen. Created with the first row, and
+# unknown to older builds, which probe the default.
+TUNING_DDL = """CREATE TABLE IF NOT EXISTS ann_tuning(
+    name TEXT REFERENCES namespaces ON DELETE CASCADE, col TEXT NOT NULL,
+    probes INTEGER NOT NULL, clusters INTEGER NOT NULL, updated TEXT NOT NULL,
+    PRIMARY KEY(name, col)
+) WITHOUT ROWID"""
 JOINED = """SELECT ivf.key, vec FROM ivf JOIN vectors USING(name, col, key)
 WHERE ivf.name=? AND ivf.col=? AND ivf.gen=?"""
 
@@ -53,6 +63,10 @@ WHERE ivf.name=? AND ivf.col=? AND ivf.gen=?"""
 # Reasons for a scan that plan.declined cannot see in a request.
 HUGE_QUERY = "a component of the query vector is too large for the vector index"
 UNSAFE_FILTER = "the filter fails for some documents, and only reading them tells which"
+
+
+# Whether the searches of the current context may be sampled; not so for those that measure others.
+sampled = ContextVar("reef_ann_sampled", default=True)
 
 
 class Fallback(Exception):
@@ -92,14 +106,47 @@ def probe_override():
         return None
 
 
-def probes(k):
+class Tuning(NamedTuple):
+    """Clusters to probe of a column whose newest generation has `clusters` of them."""
+
+    probes: int
+    clusters: int
+
+    def of(self, k):
+        """The same share of k clusters.
+
+        A share so large that the column is scanned instead holds only until the column is trained
+        again: then the largest share that is still probed is tried.
+        """
+        if k == self.clusters:
+            return self.probes
+        return min(math.ceil(self.probes * k / self.clusters), int(EXACT_PROBE_FRACTION * k))
+
+
+def tuning(db, name, col):
+    """The Tuning of a column, or None if it is probed by default."""
+    if "recall-loop" in settings.disabled:
+        return None
+    try:
+        row = db.execute(
+            "SELECT probes,clusters FROM ann_tuning WHERE name=? AND col=?", (name, col)
+        ).fetchone()
+    except sqlite3.OperationalError as error:
+        if "no such table" not in str(error):
+            raise
+        return None
+    return row and Tuning(*row)
+
+
+def probes(k, tuned=None):
     """Clusters to probe per generation of k clusters (REEF_ANN_PROBES: a count or `all`)."""
     override = probe_override()
     if override == "all":
         return k
     count = override
     if count is None:
-        count = max(settings.min_probes, math.ceil(settings.probe_fraction * k))
+        share = math.ceil(settings.probe_fraction * k) if tuned is None else tuned.of(k)
+        count = max(settings.min_probes, share)
     return max(1, min(k, count))
 
 
@@ -112,18 +159,46 @@ def exact_planned(db, name, col):
     """Whether an ANN query on the column uses the exact scan instead of probing IVF clusters.
 
     REEF_ANN_PROBES, when set, always probes. Otherwise a column of at most REEF_ANN_EXACT_BELOW
-    vectors is scanned, and so is a column whose default probe set would load more than
-    EXACT_PROBE_FRACTION of it (an untrained column loads all of it).
+    vectors is scanned, and so is a column whose probe set, by default or by its Tuning, would load
+    more than EXACT_PROBE_FRACTION of it (an untrained column loads all of it).
     """
     if probe_override() is not None:
         return False
     limit = exact_below()
     if limit and stored_count(db, name, col) <= limit:
         return True
+    k = newest_clusters(db, name, col)
+    return k is None or probes(k, tuning(db, name, col)) > EXACT_PROBE_FRACTION * k
+
+
+def tuned_columns(db, name=None):
+    """((namespace, column), clusters to probe, whether that makes queries scan the column instead).
+
+    For every column with a Tuning, of one namespace or of all, the latest first.
+    """
+    if "recall-loop" in settings.disabled or probe_override() is not None:
+        return []
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='ann_tuning'").fetchone():
+        return []
+    rows = db.execute(
+        """SELECT name,col,probes,clusters FROM ann_tuning WHERE name=coalesce(?,name)
+        ORDER BY updated DESC""",
+        (name,),
+    ).fetchall()
+    found = []
+    for one, col, count, clusters in rows:
+        if (k := newest_clusters(db, one, col)) is not None:
+            count = probes(k, Tuning(count, clusters))
+            found.append(((one, col), count, count > EXACT_PROBE_FRACTION * k))
+    return found
+
+
+def newest_clusters(db, name, col):
+    """The number of clusters in the newest generation of a column, or None before its training."""
     newest = db.execute(
         "SELECT k FROM centroids WHERE name=? AND col=? ORDER BY gen DESC LIMIT 1", (name, col)
     ).fetchone()
-    return newest is None or probes(newest[0]) > EXACT_PROBE_FRACTION * newest[0]
+    return newest and newest[0]
 
 
 @dataclass
@@ -138,8 +213,11 @@ class _Probing:
 class Candidates:
     """Distances from one query vector to a column's stored vectors, loaded cluster by cluster."""
 
-    def __init__(self, source, planned, exact, keep=None):
-        """Score the exact scan or the first probes; with `keep`, hold only that many nearest."""
+    def __init__(self, source, planned, exact, keep=None, cached=True):
+        """Score the exact scan or the first probes; with `keep`, hold only that many nearest.
+
+        Unless `cached`, a scan does not leave the column in memory for later queries.
+        """
         self.db, self.name, self.col = source.db, source.name, planned.column
         self.dims, self.metric, self.query = planned.dims, planned.metric, planned.query
         self.keep = keep
@@ -147,9 +225,11 @@ class Candidates:
         self.plans = []
         # The column in memory, if this query scans it and it is there.
         self.view = None
+        self.tuned = None
         if exact:
-            self.first = self._scan(source)
+            self.first = self._scan(source, cached)
             return
+        self.tuned = tuning(self.db, self.name, self.col)
         parts = [self._load(JOINED, (self.name, self.col, 0))]
         for gen, k, data in self.db.execute(
             "SELECT gen,k,data FROM centroids WHERE name=? AND col=? ORDER BY gen",
@@ -159,17 +239,19 @@ class Candidates:
             centroids = np.frombuffer(data, dtype="<f4").reshape(k, self.dims).astype(np.float64)
             distances = dense_distances(centroids, self.query, self.metric)
             order = np.argsort(distances, kind="stable").tolist()
-            count = probes(k)
+            count = probes(k, self.tuned)
             self.plans.append(_Probing(gen, order, count))
             parts.append(self._clusters(gen, order[:count]))
         self.first = self._join(parts)
 
-    def _scan(self, source):
+    def _scan(self, source, cached):
         """Keys and distances of the whole column in key order, from memory if it is there."""
         # A wider column would not be scored alike in batches of other sizes.
         if self.dims > STABLE_DIMS:
             return self._load(SCAN, (self.name, self.col))
         self.view = vector_cache.view(source, self.col)
+        if self.view is None and not cached:
+            return self._load(SCAN, (self.name, self.col))
         if self.view is None:
             with vector_cache.loading(source, self.col, self.dims) as collected:
                 return self._load(SCAN, (self.name, self.col), collected)
@@ -308,16 +390,18 @@ def prepare(part, schema, metric):
     return planned, test
 
 
-def select(source, part, schema, metric):
+def select(source, part, schema, metric, cached=True):
     """Candidate rows that contain the exact answer for the probed vectors, or raise Fallback.
 
-    They may lack attributes; IndexedSource.complete adds those that are returned.
+    They may lack attributes; IndexedSource.complete adds those that are returned. Unless `cached`,
+    an exact scan does not leave the column in memory for later queries.
     """
     planned, test = prepare(part, schema, metric)
     needed = planned.needed
     exact = planned.exact or exact_planned(source.db, source.name, planned.column)
     # A filtered walk needs every distance; otherwise only the nearest `needed` can be returned.
-    candidates = Candidates(source, planned, exact, keep=needed if test is None else None)
+    keep = needed if test is None else None
+    candidates = Candidates(source, planned, exact, keep, cached)
     try:
         keys, distances = candidates.first
         if test is None:
@@ -327,8 +411,10 @@ def select(source, part, schema, metric):
             if "vector-stubs" in settings.disabled:
                 return list(source.fetch(keys).values())
             source.bill_stored(keys)
-            identity = _identity(schema)
+            identity = identity_type(schema)
             page = _page_keys(planned, keys, distances, identity)
+            if not exact:
+                _offer_sample(source, part, planned, page, candidates.tuned)
             vectors = candidates.vectors(page)
             return [Stub({"id": identity(key), planned.column: vectors[key].tolist()}) for key in page]
         if "vector-membership" in settings.disabled:
@@ -340,10 +426,19 @@ def select(source, part, schema, metric):
         keys, distances = _walk(candidates, keys, distances, needed, tester)
         if "vector-stubs" in settings.disabled:
             return list(source.fetch(keys).values())
-        page = _page_keys(planned, keys, np.array(distances), _identity(schema))
+        page = _page_keys(planned, keys, np.array(distances), identity_type(schema))
+        if not exact:
+            _offer_sample(source, part, planned, page, candidates.tuned)
         return _with_vectors(source, schema, planned, page, candidates.vectors(page))
     finally:
         source.vectors += candidates.loaded
+
+
+def _offer_sample(source, part, planned, page, tuned):
+    """Hand the answer of a search that probed clusters to the sampler of a running server."""
+    sampler = getattr(source.store.worker, "sampler", None)
+    if sampler is not None and sampled.get():
+        sampler.searched(source, part, planned, page, tuned)
 
 
 def rank_few(source, part, schema, metric, keys):
@@ -368,11 +463,11 @@ def rank_few(source, part, schema, metric, keys):
     distances = dense_distances(matrix, planned.query, planned.metric)
     if not np.isfinite(distances).all():
         return None
-    page = _page_keys(planned, [*vectors], distances, _identity(schema))
+    page = _page_keys(planned, [*vectors], distances, identity_type(schema))
     return _with_vectors(source, schema, planned, page, vectors)
 
 
-def _identity(schema):
+def identity_type(schema):
     """The type of the document IDs, which turns a key into the ID."""
     return int if type_of(schema.get("id")) == "uint" else str
 

@@ -7,8 +7,8 @@ import pytest
 from conftest import settle
 from fastapi.testclient import TestClient
 
-from reef import api, index, worker
-from reef.store import Store
+from reef import api, builder, index, worker
+from reef.store import Store, WriteBusy
 
 KEY = "operability-admin-key"
 HEADERS = {"Authorization": f"Bearer {KEY}"}
@@ -85,6 +85,59 @@ def test_backfill_logs_progress_and_stops_between_namespaces(tmp_path, monkeypat
     assert any("stopped after 1 of 3" in m for m in messages)
 
 
+def test_a_stopped_backfill_goes_on_with_the_next_start(tmp_path, monkeypatch, caplog):
+    """A stop takes effect between two steps of a build, and queries scan until it is complete."""
+    path = tmp_path / "old.db"
+    seed(path)
+    advance, starts = builder._advance, []
+    monkeypatch.setattr(builder, "FIRST_WORK_MS", 0)
+    monkeypatch.setattr(builder, "MAX_WORK_MS", 0)
+    app = api.create_app(path, KEY)
+    startup = app.state.startup
+
+    def advance_then_stop(db, info, build, until):
+        starts.append(build.docs)
+        if len(starts) == 3:
+            startup._stop.set()
+        return advance(db, info, build, until)
+
+    monkeypatch.setattr(builder, "_advance", advance_then_stop)
+    with caplog.at_level("INFO", logger="reef.index"), TestClient(app, headers=HEADERS) as client:
+        assert startup.wait(WAIT)
+        assert client.get("/v2/namespaces/ns/metadata").json()["index"]["status"] == "updating"
+        scanned = client.post("/v2/namespaces/ns/query", json=TAG_QUERY).json()
+        assert scanned["performance"]["exhaustive_search_count"] == DOCS
+    assert starts == [0, 20, 40]
+    assert any("ns is not complete" in record.getMessage() for record in caplog.records)
+    with TestClient(app, headers=HEADERS) as client:
+        assert startup.wait(WAIT)
+        assert client.get("/v2/namespaces/ns/metadata").json()["index"] == {"status": "up-to-date"}
+        indexed = client.post("/v2/namespaces/ns/query", json=TAG_QUERY).json()
+        assert indexed["rows"] == scanned["rows"]
+        text = client.get("/metrics").text
+    assert starts[3] == 60 and starts[3:] == sorted(starts[3:])
+    assert 'reef_worker_step_seconds_count{kind="build"}' in text
+
+
+def test_a_build_waits_while_other_writers_keep_the_database(tmp_path, monkeypatch):
+    path = tmp_path / "old.db"
+    store = seed(path)
+    advance, calls = builder._advance, []
+
+    def busy_once(*args):
+        calls.append(1)
+        if len(calls) == 1:
+            raise WriteBusy(1.0)
+        return advance(*args)
+
+    monkeypatch.setattr(builder, "_advance", busy_once)
+    monkeypatch.setattr(index, "RETRY_SECONDS", 0)
+    index.backfill(store, threading.Event())
+    with store.transaction() as db:
+        assert index.valid(db, store.info(db, "ns"))
+    assert len(calls) > 1
+
+
 def test_recovery_stops_between_operations(tmp_path):
     from reef import operations
 
@@ -104,9 +157,9 @@ def test_shutdown_stops_startup_work(tmp_path, monkeypatch):
     seen = []
     backfill_one = index._backfill_one
 
-    def slow_one(store, name, position, total):
+    def slow_one(store, name, *args):
         seen.append(name)
-        return backfill_one(store, name, position, total)
+        return backfill_one(store, name, *args)
 
     monkeypatch.setattr(index, "_backfill_one", slow_one)
     release = blocked_backfill(monkeypatch)

@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 from conftest import verified, write
 
-from reef import attributes, index, ivf
+from reef import attributes, builder, index, ivf
 from reef.filters import UnknownOperator, compile_filter
 from reef.layout import Codec, read_layout
 from reef.models import search
@@ -1157,3 +1157,238 @@ def test_the_only_row_of_a_wide_cosine_query_has_the_distance_of_the_scan(tmp_pa
             patch.setattr(index.settings, "disabled", {"wide-vector"})
             changed += both(store, "docs", body)[0] != exhaustive
     assert changed
+
+
+# Every way an attribute can be indexed, and vectors.
+BUILT_SCHEMA = {
+    "id": "uint",
+    "text": {"type": "string", "full_text_search": True},
+    "tag": "string",
+    "tags": "[]string",
+    "n": "int",
+    "f": "float",
+    "at": "datetime",
+    "v": {"type": "[2]f32", "ann": True},
+}
+
+
+def built_row(rng, row_id):
+    row = {
+        "id": row_id,
+        "text": " ".join(rng.choices(["reef", "coral", "kelp", "tide", ""], k=4)),
+        "tag": rng.choice("abc"),
+        "tags": rng.choices("xyz", k=rng.randrange(3)),
+        "n": rng.randrange(-4, 9),
+        "f": rng.choice([0.5, -0.0, 0.30000000000000004]),
+        "at": f"2024-01-0{rng.randrange(1, 9)}T00:00:00Z",
+        "v": [rng.randrange(5), 1.0],
+    }
+    for name in rng.sample(sorted(row.keys() - {"id", "v"}), 2):
+        row[name] = None
+    return row
+
+
+def random_write(rng, step):
+    """A write to any documents, or one that changes how stored documents are indexed."""
+    ids = rng.sample(range(150), rng.randrange(1, 9))
+    kind = rng.choice(["upsert", "patch", "delete", "filter", "mixed", "new", "schema"])
+    if kind == "upsert":
+        return {"upsert_rows": [built_row(rng, row_id) for row_id in ids]}
+    if kind == "patch":
+        return {"patch_rows": [{"id": row_id, "tag": "p", "text": "tide"} for row_id in ids]}
+    if kind == "delete":
+        return {"deletes": ids}
+    if kind == "filter":
+        return {"delete_by_filter": ["And", [["n", "Eq", 3], ["id", "Lt", 60]]]}
+    if kind == "mixed":
+        gone = set(ids[:3])
+        rows = [built_row(rng, row_id) for row_id in set(ids) - gone]
+        return {"upsert_rows": rows or [built_row(rng, 200)], "deletes": list(gone)}
+    if kind == "new":
+        return {"upsert_rows": [{**built_row(rng, ids[0]), f"extra{step}": step}]}
+    if rng.random() < 0.7:
+        return {"deletes": ids}
+    return {
+        "schema": rng.choice(
+            [
+                {"text": {"type": "string", "full_text_search": {"stemming": rng.random() < 0.5}}},
+                {"f": {"type": "float", "filterable": rng.random() < 0.5}},
+                {"tag": {"type": "string", "filterable": True, "full_text_search": rng.random() < 0.5}},
+            ]
+        )
+    }
+
+
+def between_steps(monkeypatch, action):
+    """Let every step of a build do as little as it can, and run `action(step)` after each."""
+    for name, value in (("FIRST_WORK_MS", 0), ("GROUP_ROWS", 3), ("CLEAR_ROWS", 40)):
+        monkeypatch.setattr(builder, name, value)
+    steps = []
+
+    def next_size(*args, **options):
+        steps.append(args)
+        action(len(steps))
+        return 0
+
+    monkeypatch.setattr(builder, "next_size", next_size)
+    return steps
+
+
+def built_store(tmp_path, version, count=120):
+    """A store with a namespace whose index has the given format version."""
+    store, rng = Store(tmp_path / "x.db"), random.Random(count)
+    body = {"schema": BUILT_SCHEMA, "distance_metric": "euclidean_squared"}
+    write(store, "ns", body | {"upsert_rows": [built_row(rng, i) for i in range(count)]})
+    with store.transaction(write=True) as db:
+        db.execute("UPDATE index_meta SET version=?", (version,))
+        if version == index.UPGRADABLE_FORMAT:
+            # The release that wrote this format had neither.
+            db.execute("DELETE FROM ordered")
+            db.execute("DELETE FROM namespace_sizes")
+    return store
+
+
+def index_rows(store, name):
+    """Every row of the derived index but what differs between two builds of it."""
+    with store.transaction() as db:
+        found = {
+            table: sorted(
+                map(repr, map(tuple, db.execute(f"SELECT {columns} FROM {table} WHERE name=?", (name,))))
+            )
+            for table, columns in index.TABLES.items()
+            if table != "index_meta"
+        }
+        for table, columns in (
+            ("index_meta", "version,docs,signature,changes"),
+            ("namespace_sizes", "docs,bytes"),
+        ):
+            found[table] = tuple(
+                db.execute(f"SELECT {columns} FROM {table} WHERE name=?", (name,)).fetchone()
+            )
+        return found
+
+
+def test_a_build_from_nothing_empties_every_index_table(tmp_path):
+    with Store(tmp_path / "x.db").transaction() as db:
+        found = {
+            table: ",".join(
+                row["name"]
+                for row in sorted(db.execute(f"PRAGMA table_info({table})"), key=lambda row: row["pk"])
+                if row["pk"] and row["name"] != "name"
+            )
+            for table in (*index.TABLES, *ivf.LOG_TABLES)
+            if table != "index_meta"
+        }
+    assert found == builder.PRIMARY_KEYS
+
+
+@pytest.mark.parametrize("version", [1, index.UPGRADABLE_FORMAT])
+@pytest.mark.parametrize("seed", range(6))
+def test_a_build_in_steps_equals_a_rebuild_whatever_is_written_meanwhile(
+    tmp_path, monkeypatch, seed, version
+):
+    rng = random.Random(seed)
+    store = built_store(tmp_path, version)
+    upgrading = version == index.UPGRADABLE_FORMAT
+    served = []
+
+    def act(step):
+        # Seldom enough that the build gets to its end.
+        if rng.random() < 0.6 and step < 150:
+            write(store, "ns", random_write(rng, step))
+        with store.transaction() as db:
+            info = store.info(db, "ns")
+            served.append(index.indexed(db, info))
+            assert not index.current(db, info)
+        body = {"rank_by": ["n", "asc"], "limit": 20, "filters": ["tag", "Eq", "a"]}
+        indexed, exhaustive = both(store, "ns", body)
+        assert json.loads(indexed)["rows"] == json.loads(exhaustive)["rows"]
+
+    steps = between_steps(monkeypatch, act)
+    index.backfill(store)
+    assert len(steps) > 30
+    # An index of the format before keeps answering; one built from nothing is not trusted.
+    assert set(served) == {upgrading}
+    assert verified(store, "ns") == []
+    before = index_rows(store, "ns")
+    with store.transaction(write=True) as db:
+        assert index.current(db, store.info(db, "ns"))
+        assert builder.read(db, "ns") is None
+        index.rebuild(store, db, "ns")
+    assert index_rows(store, "ns") == before
+
+
+@pytest.mark.parametrize("version", [1, index.UPGRADABLE_FORMAT])
+def test_a_build_starts_again_after_a_write_that_skipped_the_index(tmp_path, monkeypatch, version):
+    """An older release does not know the build. The one before format 6 even clears its counter."""
+    store = built_store(tmp_path, version)
+    seen = []
+
+    def act(step):
+        with store.transaction(write=True) as db:
+            build = builder.read(db, "ns")
+            seen.append(build and build.docs)
+            if (build and build.docs) == 60 and seen.count(60) == 1:
+                db.execute("DELETE FROM docs WHERE name='ns' AND key='0'")
+                codec = Codec(read_layout(db, "ns"), store.keys)
+                store.insert(db, "ns", codec, 0, encode({"id": 0, "n": 77}))
+                if version == index.UPGRADABLE_FORMAT:
+                    db.execute("DELETE FROM attrs WHERE name='ns' AND key='0'")
+                    db.execute("INSERT INTO attrs VALUES('ns','n','77','0'),('ns','id','0','0')")
+                    for table in ("postings", "text_lengths", "vectors", "ivf"):
+                        db.execute(f"DELETE FROM {table} WHERE name='ns' AND key='0'")
+                    db.execute(
+                        "UPDATE text_totals SET len=(SELECT sum(len) FROM text_lengths) WHERE name='ns'"
+                    )
+                    db.execute("UPDATE ivf_state SET count=(SELECT count(*) FROM vectors)")
+                    db.execute("UPDATE index_meta SET changes=0")
+
+    between_steps(monkeypatch, act)
+    index.backfill(store)
+    assert seen.count(60) == 2
+    assert verified(store, "ns") == []
+
+
+@pytest.mark.parametrize("version", [1, index.UPGRADABLE_FORMAT])
+@pytest.mark.parametrize(
+    "change", ["delete", "recreate", "encrypt", "drop", "disable", "copy", "branch"]
+)
+def test_a_namespace_replaced_or_copied_during_a_build(tmp_path, monkeypatch, version, change):
+    if change == "encrypt":
+        keys = tmp_path / "keys.json"
+        keys.write_text(json.dumps({"k": base64.b64encode(bytes(32)).decode()}))
+        monkeypatch.setenv("REEF_KEYS_FILE", str(keys))
+    store = built_store(tmp_path, version)
+
+    def act(step):
+        if step != 30:
+            return
+        if change in ("copy", "branch"):
+            write(store, "twin", {f"{change}_from_namespace": "ns"})
+        elif change == "drop":
+            with store.transaction(write=True) as db:
+                index.drop(db, "ns")
+        elif change == "disable":
+            with monkeypatch.context() as patch:
+                patch.setenv("REEF_INDEX", "0")
+                write(store, "ns", {"deletes": [3]})
+        else:
+            with store.transaction(write=True) as db:
+                db.execute("DELETE FROM namespaces WHERE name='ns'")
+            if change != "delete":
+                layout = {"encryption": {"mode": "customer-managed", "key_name": "k"}}
+                body = {"upsert_rows": [{"id": 1, "n": 1}]}
+                write(store, "ns", body | (layout if change == "encrypt" else {}))
+
+    steps = between_steps(monkeypatch, act)
+    index.backfill(store)
+    names = {"copy": ["ns", "twin"], "branch": ["ns", "twin"], "delete": []}.get(change, ["ns"])
+    # What was dropped on purpose stays dropped until the next start.
+    trusted = change not in ("encrypt", "drop", "disable")
+    assert len(steps) > 30 if len(names) == 2 else len(steps) == 30
+    with store.transaction() as db:
+        assert [row[0] for row in db.execute("SELECT name FROM namespaces ORDER BY name")] == names
+        assert db.execute("SELECT count(*) FROM index_builds").fetchone()[0] == 0
+        for name in names:
+            assert index.valid(db, store.info(db, name)) == trusted
+            assert index.verify(store, db, name) == []

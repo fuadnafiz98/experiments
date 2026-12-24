@@ -28,7 +28,7 @@ FILE_MODE = 0o600
 def _describe(db, name):
     """The first line of a namespace's file. A layout is named only if it is not the default."""
     info, layout = Store.info(db, name), read_layout(db, name)
-    header = {"schema": info["schema"], "distance_metric": info["metric"], "format": FORMAT}
+    header = {"schema": info["wanted_schema"], "distance_metric": info["metric"], "format": FORMAT}
     if layout.shards != 1:
         header["sharding"] = {"num_shards": layout.shards}
     if layout.encrypted:

@@ -12,16 +12,16 @@ import subprocess
 import sys
 import threading
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from conftest import verified, write
 
-from reef import attributes, backup, index, index_cli, ivf, worker
+from reef import attributes, backup, builder, index, index_cli, ivf, worker
 from reef import store as store_module
-from reef.maintenance import Startup, storage_stats
+from reef.maintenance import Startup, reclaim_steps, storage_stats
 from reef.models import search
 from reef.source import IndexedSource, ListSource
 from reef.store import Store
@@ -328,6 +328,62 @@ def test_index_rebuild_cli_still_rebuilds(tmp_path, capsys):
     assert index_cli.main(["rebuild", "--db", str(path), "--namespace", "absent"]) == 1
     assert "main: rebuilt" in capsys.readouterr().out
     assert verified(store, "main") == []
+
+
+def test_index_rebuild_cli_works_beside_a_writer(tmp_path, monkeypatch, capsys):
+    """Another process writes between the steps, and its rows are in the finished index."""
+    path = tmp_path / "reef.sqlite"
+    store = Store(path)
+    write(store, "main", {"distance_metric": "cosine_distance", "upsert_rows": vectors(0, 100)})
+    write(store, "small", {"upsert_rows": [{"id": 1}]})
+    monkeypatch.setattr(builder, "FIRST_WORK_MS", 0)
+    monkeypatch.setattr(builder, "MAX_WORK_MS", 0)
+    clear, steps = builder._clear, []
+
+    def clear_after_a_write(*args):
+        steps.append(args)
+        return clear(*args)
+
+    def write_between(kind, size, *args, **options):
+        write(
+            store, "main", {"upsert_rows": vectors(200 + len(steps), 201 + len(steps)), "deletes": [7]}
+        )
+        return 0
+
+    monkeypatch.setattr(builder, "_clear", clear_after_a_write)
+    monkeypatch.setattr(builder, "next_size", write_between)
+    assert index_cli.main(["rebuild", "--db", str(path)]) == 0
+    assert capsys.readouterr().out == "main: rebuilt\nsmall: rebuilt\n"
+    assert steps and verified(store, "main") == [] == verified(store, "small")
+    monkeypatch.setenv("REEF_INDEX", "0")
+    assert index_cli.main(["rebuild", "--db", str(path), "--namespace", "small"]) == 0
+    assert "small: not indexed" in capsys.readouterr().out
+
+
+def test_reclaim_leaves_the_checkpoint_out_of_its_turns(tmp_path):
+    """Copying the log into the database takes long, and writers wait for a turn, not between two."""
+    path = tmp_path / "reef.sqlite"
+    store = Store(path)
+    rows = [{"id": i, "text": f"{i:04}" * 1000} for i in range(3000)]
+    schema = {"text": {"type": "string", "filterable": False}}
+    # The file can only shrink by moving the pages of the second namespace forward.
+    for name in ("main", "kept"):
+        write(store, name, {"schema": schema, "upsert_rows": rows})
+    with store.transaction(write=True) as db:
+        db.execute("DELETE FROM namespaces WHERE name='main'")
+    sizes = []
+
+    @contextmanager
+    def turn():
+        before = path.stat().st_size
+        yield
+        sizes.append((before, path.stat().st_size))
+
+    with closing(sqlite3.connect(path)) as other:
+        other.execute("SELECT count(*) FROM docs").fetchone()
+        assert reclaim_steps(path, 1024, turn) > 3000
+    assert len(sizes) > 2 and all(before == after for before, after in sizes)
+    assert path.stat().st_size < sizes[0][0] * 0.7
 
 
 DEAD_PID = 2**30  # above Linux pid_max, so no process can have it

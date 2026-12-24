@@ -273,6 +273,8 @@ def test_other_rankings_that_read_every_document_do_too(text_docs, monkeypatch, 
     ]
     expected = [scanned(text_docs, monkeypatch, body) for body in bodies]
     corpora.clear()
+    # Too few rows to look for the page of the last one in the index.
+    monkeypatch.setattr(index_settings, "filter_budget", 8)
     assert [ask(text_docs, body) for body in bodies] == expected
     assert (len(scans), corpora) == (3, {ranking.BM25Corpus})
 

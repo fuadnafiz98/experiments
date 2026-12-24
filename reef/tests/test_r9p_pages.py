@@ -148,7 +148,10 @@ def test_deep_pages_parse_only_the_returned_documents(docs, monkeypatch, parsed,
             parsed.clear()
             rows, billed, examined = ask(docs, page)
         assert rows == expected, page
-        assert parsed == order[offset : offset + limit]
+        # A page of IDs and scores needs no document.
+        included = projection.get("include_attributes", "exclude_attributes" in projection)
+        shown = included if isinstance(included, bool) else {*included} - {"id"}
+        assert parsed == (order[offset : offset + limit] if shown else [])
         # As if every document up to the end of the page had been read.
         billable = order[: offset + limit]
         assert (billed, examined) == (sum(map(sizes.get, billable)), len(billable)), page

@@ -87,6 +87,8 @@ SHRUNK_CONSTANTS = {
     (ordered, "MAX_CONDITIONS"): (1, 100),
     (source, "WALKED_PER_READ"): (1, 16, 100_000),
     (source, "SCAN_COST"): (0, 4, 100_000),
+    (source, "PER_DEPTH"): (1, 4),
+    (source, "PER_GROWTH"): (2, 4),
     (text_index, "KEY_BATCH"): (3, 7),
     (text_index, "MIN_STREAM_BATCH"): (1, 3),
     (text_index, "VECTOR_BATCH"): (3, 7),
@@ -882,6 +884,7 @@ CHANGES_PLAN |= {
     "bm25-filter-composite",
     "bm25-prefix",
     "vector-membership",
+    "per-deepen",
 }
 
 
@@ -1034,7 +1037,7 @@ class Harness:
             if not rows:
                 return
             row = rng.choice(rows) | {"f": -12345}
-            layout = info["schema"], info["metric"]
+            layout = info["wanted_schema"], info["metric"]
             self.store._persist(
                 db, name, {}, Plan(layout, *layout, {row["id"]: row}, [], {}, True, None)
             )

@@ -21,7 +21,7 @@ from contextlib import closing, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from . import index, ivf, metrics, operations
+from . import builder, index, ivf, metrics, operations
 from .config import db_path, env_int
 from .store import AUTO_VACUUM_INCREMENTAL
 from .worker import MAINTAIN, RECLAIM, Worker, next_size
@@ -63,14 +63,15 @@ def storage_stats(path):
 
 
 class Startup:
-    """Recovery and backfill on a background thread, stoppable between namespaces and operations.
+    """Recovery and backfill on a background thread, stoppable between operations and build steps.
 
     `worker` runs the background jobs of the store from the start to the stop.
     """
 
     def __init__(self, store):
         self.store = store
-        self.worker = Worker(store, {MAINTAIN: self._maintain, RECLAIM: self._reclaim})
+        jobs = {MAINTAIN: self._maintain, RECLAIM: self._reclaim, builder.BUILD: self._build}
+        self.worker = Worker(store, jobs)
         self._stop = threading.Event()
         self._done = threading.Event()
         self._thread = None
@@ -106,7 +107,7 @@ class Startup:
         return self._done.wait(timeout)
 
     def stop(self, timeout):
-        """Ask the work to stop after the current namespace and wait up to `timeout` seconds."""
+        """Ask the work to stop after its current step and wait up to `timeout` seconds."""
         deadline = time.monotonic() + timeout
         self._stop.set()
         self.worker.cancel()
@@ -121,6 +122,9 @@ class Startup:
     def _maintain(self, name, stop):
         metrics.inc("reef_index_maintenance_runs_total")
         ivf.run_maintenance(self.store, name, stop)
+
+    def _build(self, name, stop):
+        builder.run_sets(self.store, name, stop)
 
     def _reclaim(self, name, stop):
         """Return the free pages of the whole database; the job names no namespace."""
@@ -161,6 +165,8 @@ def reclaim_steps(path, pages, turn=nullcontext, stop=None):
         with closing(sqlite3.connect(path, timeout=RECLAIM_LOCK_TIMEOUT_SECONDS)) as db:
             if db.execute("PRAGMA auto_vacuum").fetchone()[0] != AUTO_VACUUM_INCREMENTAL:
                 return 0
+            # Not in the commit of a step, where writers would wait for it, but between two steps.
+            db.execute("PRAGMA wal_autocheckpoint=0").fetchall()
             while (free := db.execute("PRAGMA freelist_count").fetchone()[0]) > 0:
                 if stop is not None and stop.is_set():
                     break
@@ -171,10 +177,9 @@ def reclaim_steps(path, pages, turn=nullcontext, stop=None):
                 # Not the change of the free page count: other writers free pages meanwhile.
                 freed += min(size, free)
                 size = next_size(RECLAIM, size, held, least=MIN_RECLAIM_PAGES, most=pages)
-                time.sleep(RECLAIM_PAUSE_SECONDS)
-            if freed:
                 # The file itself shrinks when the write-ahead log is copied into it.
                 db.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchall()
+                time.sleep(RECLAIM_PAUSE_SECONDS)
     finally:
         _reclaiming.release()
     return freed

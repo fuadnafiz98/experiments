@@ -6,7 +6,6 @@ query engine does. A document without a value, or with null, has no entry.
 """
 
 from collections.abc import Callable
-from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from heapq import nsmallest
 from itertools import groupby
@@ -15,7 +14,7 @@ from typing import NamedTuple
 
 from . import bulk
 from .aggregate_expr import _wire_datetime
-from .attributes import delete_keys, fields_to_backfill, insert_rows, outdated, to_index
+from .attributes import delete_keys, filterable, insert_rows, outdated, to_index
 from .deadline import checked
 from .filters import _datetime
 from .schema import _scalar, type_of
@@ -46,8 +45,7 @@ def fields(schema):
     return {
         name: kind
         for name, spec in schema.items()
-        if (kind := type_of(spec)) in _KINDS
-        and (not isinstance(spec, dict) or spec.get("filterable") is not False)
+        if (kind := type_of(spec)) in _KINDS and filterable(spec)
     }
 
 
@@ -298,17 +296,12 @@ def insert(db, name, indexed, rows):
         )
 
 
-def update(store, db, name, old_schema, schema, deleted, changed, patched=None):
-    """Maintain the index for one write; `old_schema` and `patched` are those of attributes.update."""
-    old, indexed = fields(old_schema), fields(schema)
+def update(db, name, old, indexed, deleted, changed, patched=None):
+    """Maintain the index for one write; the arguments are those of attributes.update."""
     db.executemany(
         "DELETE FROM ordered WHERE name=? AND field=?",
-        ((name, field) for field, kind in old.items() if indexed.get(field) != kind),
+        [(name, field) for field in old.keys() - indexed],
     )
-    if populate := fields_to_backfill(old, indexed, old_schema):
-        # Closed here, also when a statement fails: SQLite refuses it on any other thread.
-        with closing(store.documents(db, name)) as rows:
-            insert(db, name, populate, (row for row in rows if row["id"] not in changed))
     for entries_of in outdated("ordered", name, old, deleted, changed, patched):
         delete_keys(db, *entries_of)
-    insert(db, name, to_index(indexed, populate, patched), changed.values())
+    insert(db, name, to_index(indexed, patched), changed.values())

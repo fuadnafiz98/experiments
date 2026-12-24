@@ -416,10 +416,13 @@ class IndexedSource:
         return found if found is not None and found.residual is None else None
 
     def _with_known_keys(self, selected, expr):
-        """The exact Predicate of a filter, its keys read once instead of by each statement."""
+        """The exact Predicate of a filter, its keys read once instead of by each statement.
+
+        Only of a selective filter: statements for others test entries, not start from the keys.
+        """
         if "filter-memo" in index_settings.disabled or not bulk.AVAILABLE:
             return selected
-        if selected.estimate > index_settings.filter_budget:
+        if not walk.selective(selected, self.count):
             return selected
 
         def compute():
@@ -921,11 +924,11 @@ class IndexedSource:
         """`rows` with every attribute that `wanted(name)` selects.
 
         They are read again if they may lack such a vector (`omitted`) or if one is a stub, a row
-        that has only its ID (text_index.select) or also the ranked vector (ann.Stub). A document
-        without other attributes looks like a stub too; reading it again returns the same row and is
-        not billed twice.
+        that has only its ID (text_index.select) or besides it what ranking needed (ann.Stub). A
+        document without other attributes looks like a stub too; reading it again returns the same
+        row and is not billed twice.
         """
-        if not any(map(wanted, self.info["schema"])):
+        if not any(map(wanted, self.info["schema"].keys() - {"id"})):
             # The page shows IDs and scores only.
             return rows
         whole = all(len(row) > 1 and not isinstance(row, ann.Stub) for row in rows)
@@ -978,8 +981,8 @@ class PlannedSource(IndexedSource):
     """Plans a query as an IndexedSource does, but finds no documents: its `plans` explain a query.
 
     It stays in the state that reading the documents would leave, on which the plan of a later part
-    can depend. What only the documents can tell is left open: a vector search with a filter may
-    turn out to need every document.
+    can depend. What only the documents can tell is left open: a vector search with a filter, or a
+    page with limit.per, may turn out to need every document.
     """
 
     def __init__(self, store, db, info, pinned=False):

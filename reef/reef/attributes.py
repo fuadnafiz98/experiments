@@ -2,7 +2,6 @@
 
 import json
 import os
-from contextlib import closing
 from itertools import batched, chain
 
 from . import bulk
@@ -29,6 +28,9 @@ WRITE_BATCH = 500
 # REEF_WRITE_BATCH=0 writes row by row and indexes a patched row like a new one, as releases before
 # this setting did. The stored rows are the same.
 BATCHED_WRITES = os.environ.get("REEF_WRITE_BATCH") != "0"
+# Key in the settings of an attribute of an effective schema (index_meta.effective): the entries for
+# its filters are still being built. No request can set a key that begins with $.
+UNBUILT = "$filters_unbuilt"
 # Longer values (chunk text, long URLs) are not posted: a filter on one falls back to the scan.
 MAX_POSTING_BYTES = env_int("REEF_ATTRIBUTE_POSTING_MAX_BYTES", 256, minimum=1)
 # Bytes of the longest encoded value other than a string: a UUID in quotes.
@@ -74,11 +76,12 @@ def delete_keys(db, source, args, keys):
     )
 
 
-def outdated(table, name, old, deleted, changed, patched):
+def outdated(table, name, old, deleted, changed, patched, stored=None):
     """(source, args, keys) for delete_keys of the entries that a write removes or replaces.
 
     `old` are the fields the table held before the write. If `patched` is not None, only those
-    attributes may differ in the changed rows, and the entries of their other fields stay.
+    attributes may differ in the changed rows, and the entries of their other fields stay. `stored`
+    maps the fields that the table knows under another name to that name.
     """
     # SQLite otherwise sometimes reads all entries of a namespace for each key.
     source = f"{table} INDEXED BY {table}_keys WHERE name=?"
@@ -88,18 +91,15 @@ def outdated(table, name, old, deleted, changed, patched):
         yield source, (name,), [str(key) for key in (*deleted, *changed)]
         return
     yield source, (name,), [str(key) for key in deleted]
-    if fields := old.keys() & patched:
+    if fields := [(stored or {}).get(field, field) for field in old.keys() & patched]:
         yield f"{source} AND field IN ({_marks(fields)})", (name, *fields), [str(key) for key in changed]
 
 
-def to_index(indexed, populate, patched):
-    """The fields to index again for the changed rows of a write (see outdated).
-
-    A field in `populate` lost the entries of every document.
-    """
+def to_index(indexed, patched):
+    """The fields to index again for the changed rows of a write (see outdated)."""
     if patched is None:
         return indexed
-    return {field: kind for field, kind in indexed.items() if field in patched or field in populate}
+    return {field: kind for field, kind in indexed.items() if field in patched}
 
 
 def candidate_cap(attribute_cap, count):
@@ -112,10 +112,13 @@ def fields(schema):
     return {
         name: kind
         for name, spec in schema.items()
-        if (kind := type_of(spec))
-        and kind.removeprefix("[]") in _KINDS
-        and (not isinstance(spec, dict) or spec.get("filterable") is not False)
+        if (kind := type_of(spec)) and kind.removeprefix("[]") in _KINDS and filterable(spec)
     }
+
+
+def filterable(spec):
+    """Whether the settings of an attribute allow filters on it and its entries for them are built."""
+    return not isinstance(spec, dict) or spec.get("filterable") is not False and UNBUILT not in spec
 
 
 def _value(value):
@@ -155,36 +158,18 @@ def insert(db, name, indexed, rows):
         )
 
 
-def fields_to_backfill(old_fields, new_fields, old_schema):
-    """Indexed fields whose postings must be rebuilt for documents the write did not touch.
+def update(db, name, old, indexed, deleted, changed, patched=None):
+    """Maintain attribute postings for one write; `old` and `indexed` are the fields before and after it.
 
-    Newly declared fields have no non-null values in prior documents; a changed indexing
-    configuration of an existing field does.
+    A field that only `indexed` has is new: no stored document has a value for it. `patched` names
+    the attributes that may differ in the changed rows, or is None if all may.
     """
-    return {
-        field: config
-        for field, config in new_fields.items()
-        if field in old_schema and old_fields.get(field) != config
-    }
-
-
-def update(store, db, name, old_schema, schema, deleted, changed, patched=None):
-    """Maintain attribute postings for one write; `old_schema` is {} when the write created the namespace.
-
-    `patched` names the attributes that may differ in the changed rows, or is None if all may.
-    """
-    old, indexed = fields(old_schema), fields(schema)
     db.executemany(
-        "DELETE FROM attrs WHERE name=? AND field=?",
-        ((name, field) for field, kind in old.items() if indexed.get(field) != kind),
+        "DELETE FROM attrs WHERE name=? AND field=?", [(name, field) for field in old.keys() - indexed]
     )
-    if populate := fields_to_backfill(old, indexed, old_schema):
-        # Closed here, also when a statement fails: SQLite refuses it on any other thread.
-        with closing(store.documents(db, name)) as rows:
-            insert(db, name, populate, (row for row in rows if row["id"] not in changed))
     for entries_of in outdated("attrs", name, old, deleted, changed, patched):
         delete_keys(db, *entries_of)
-    insert(db, name, to_index(indexed, populate, patched), changed.values())
+    insert(db, name, to_index(indexed, patched), changed.values())
 
 
 def _uses_corpus(expr):

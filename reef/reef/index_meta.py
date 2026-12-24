@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import sqlite3
 from typing import NamedTuple
 
 from . import attributes, text_index
@@ -23,6 +24,26 @@ CREATE TABLE IF NOT EXISTS index_meta(
     changes INTEGER NOT NULL DEFAULT 0, identity BLOB NOT NULL
 );
 """
+# Sets of entries of single attributes that a schema change set in motion: the full-text entries of an
+# attribute (postings, text_lengths, text_totals) or the entries for its filters (attrs, ordered). A
+# set that is complete and stored under the name of its attribute has no row.
+#
+# `stored` is the value of the column `field` in those tables. `config` is the full-text configuration
+# of the set. A building set has the documents up to `cursor`, the key of the last one; without a
+# cursor, rows of an earlier set may still have to be deleted. `target` is the identity of the index:
+# with another one the row is void, left behind by a release that does not know this table.
+FIELD_SETS_DDL = """
+CREATE TABLE IF NOT EXISTS field_sets(
+    name TEXT REFERENCES namespaces ON DELETE CASCADE,
+    kind TEXT NOT NULL, stored TEXT NOT NULL, field TEXT NOT NULL, config TEXT,
+    state TEXT NOT NULL, cursor TEXT, target BLOB NOT NULL,
+    PRIMARY KEY(name, kind, stored)
+) WITHOUT ROWID;
+"""
+# Kinds of sets.
+TEXT, FILTERS = "text", "filters"
+# States of a set: queries use it, documents are being added to it, its rows are being deleted.
+SERVING, BUILDING_SET, LEAVING = "serving", "building", "leaving"
 # Count document changes made by any build, so writes that skipped index maintenance are detected.
 TRIGGERS = """
 CREATE TRIGGER IF NOT EXISTS index_insert AFTER INSERT ON docs BEGIN
@@ -70,6 +91,17 @@ class IndexMeta(NamedTuple):
     changes: int
 
 
+class FieldSet(NamedTuple):
+    """One field_sets row."""
+
+    kind: str
+    stored: str
+    field: str
+    config: dict | bool | None
+    state: str
+    cursor: str | None
+
+
 class Column(NamedTuple):
     """An indexed vector column: its declared type, dimensions and effective distance metric."""
 
@@ -101,18 +133,71 @@ def columns(schema, metric):
 
 
 def signature(schema, metric):
-    """Canonical description of everything the index covers; any change requires a rebuild."""
-    return json.dumps(
-        {
-            "vectors": columns(schema, metric),
-            "attrs": attributes.fields(schema),
-            # Changing the limit changes which postings exist, so the index must be rebuilt.
-            "attr_max_bytes": attributes.MAX_POSTING_BYTES,
-            "text": text_index.fields(schema),
-        },
-        sort_keys=True,
-        separators=(",", ":"),
-    )
+    """Canonical description of everything the index covers, given the effective schema.
+
+    Any change that no index update made requires a rebuild.
+    """
+    described = {
+        "vectors": columns(schema, metric),
+        "attrs": attributes.fields(schema),
+        # Changing the limit changes which postings exist, so the index must be rebuilt.
+        "attr_max_bytes": attributes.MAX_POSTING_BYTES,
+        "text": text_index.fields(schema),
+    }
+    # Unknown to the releases before field_sets, which therefore do not trust such an index.
+    if stored := text_index.stored_names(schema):
+        described["stored"] = stored
+    if unbuilt := sorted(name for name, spec in schema.items() if _unbuilt(spec)):
+        described["unbuilt"] = unbuilt
+    return json.dumps(described, sort_keys=True, separators=(",", ":"))
+
+
+def _unbuilt(spec):
+    return isinstance(spec, dict) and (attributes.UNBUILT in spec or text_index.UNBUILT in spec)
+
+
+def field_sets(db, name):
+    """The FieldSets of the namespace's present index."""
+    try:
+        rows = db.execute(
+            """SELECT kind,stored,field,config,state,cursor FROM field_sets JOIN index_meta USING(name)
+            WHERE name=? AND target=identity""",
+            (name,),
+        ).fetchall()
+    except sqlite3.OperationalError as error:
+        if "no such table" not in str(error):
+            raise
+        return []  # Written by an older release and opened read-only.
+    return [
+        FieldSet(kind, stored, field, config and json.loads(config), state, cursor)
+        for kind, stored, field, config, state, cursor in rows
+    ]
+
+
+def effective(schema, sets):
+    """The schema that queries follow until the FieldSets are built, given the one clients asked for.
+
+    An attribute whose full-text options changed keeps the ones its complete set was built with. The
+    other attributes that wait for a set are marked, so that no planner looks for their entries:
+    attributes.fields, ordered.fields and text_index.fields leave them out.
+    """
+    found = dict(schema)
+    serving = {one.field for one in sets if one.kind == TEXT and one.state == SERVING}
+    for one in sets:
+        if one.state == LEAVING or one.field not in schema:
+            continue
+        marks = {}
+        if one.state == SERVING:
+            marks["full_text_search"] = one.config
+            if one.stored != one.field:
+                marks[text_index.STORED] = one.stored
+        elif one.kind == FILTERS:
+            marks[attributes.UNBUILT] = True
+        elif one.field not in serving:
+            marks[text_index.UNBUILT] = True
+        spec = found[one.field]
+        found[one.field] = {**(spec if isinstance(spec, dict) else {"type": spec}), **marks}
+    return found
 
 
 def read_meta(db, name):

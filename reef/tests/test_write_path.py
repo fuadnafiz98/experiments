@@ -644,7 +644,8 @@ def tables(store, but=()):
         names = db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
         for (table,) in names:
             rows = db.execute(f"SELECT * FROM {table}").fetchall()
-            hidden = clocks | ({"identity"} if table == "index_meta" else set()) | set(but)
+            random_ids = {"index_meta": {"identity"}, "field_sets": {"target"}}
+            hidden = clocks | random_ids.get(table, set()) | set(but)
             found[table] = sorted(
                 repr([(name, row[name]) for name in row.keys() if name not in hidden]) for row in rows
             )

@@ -20,11 +20,17 @@ from .ann import Fallback, select
 from .config import index_settings as settings
 from .index_meta import (
     BUILDING,
+    BUILDING_SET,
+    FILTERS,
     FORMAT,
+    LEAVING,
+    TEXT,
     UPGRADABLE_FORMAT,
     IndexMeta,
     columns,
+    effective,
     enabled,
+    field_sets,
     measured_totals,
     read_meta,
     signature,
@@ -59,6 +65,7 @@ DDL = (
     + index_meta.SIZES_DDL
     + text_index.DDL
     + builder.DDL
+    + index_meta.FIELD_SETS_DDL
 )
 # Documents decoded and indexed per step of a rebuild.
 REBUILD_BATCH_ROWS = 1000
@@ -107,13 +114,15 @@ def drop(db, name):
     for table in (*TABLES, *ivf.LOG_TABLES):
         db.execute(f"DELETE FROM {table} WHERE name=?", (name,))
     builder.forget(db, name)
+    builder.forget_sets(db, name)
 
 
 class IndexedWrite(NamedTuple):
     """One write as index maintenance sees it, after its documents were stored."""
 
     encrypted: bool
-    # (schema, metric) before the write, or None when the write created the namespace.
+    # (schema, metric) before the write, or None when the write created the namespace. The schemas
+    # are the ones that clients asked for, not the effective ones.
     before: tuple | None
     schema: dict
     metric: str | None
@@ -124,6 +133,12 @@ class IndexedWrite(NamedTuple):
     removed: int
     # The only attributes that may differ in the changed rows, if the write patched them, else None.
     patched: frozenset | None
+
+
+def request_sets(db, name):
+    """Queue the building of FieldSets after the commit, if any is unfinished."""
+    if builder.unfinished_sets(db, name):
+        db.build_work.add(name)
 
 
 def request_maintenance(db, name):
@@ -141,9 +156,13 @@ def update(store, db, name, write):
     schema, metric, changed = write.schema, write.metric, write.changed
     # Every write's document changes are counted by the triggers; maintenance accounts for them.
     accounted = write.removed + len(changed)
-    current = signature(schema, metric)
+    sets, before = [], None
+    if write.before is not None:
+        sets = field_sets(db, name)
+        before = effective(write.before[0], sets), write.before[1]
     if write.before is None:
         drop(db, name)
+        current = signature(schema, metric)
         db.execute("INSERT INTO index_meta VALUES(?,?,0,?,0,randomblob(16))", (name, FORMAT, current))
         # A new namespace: its documents are all in this write, so the change count matches.
         meta = IndexMeta(FORMAT, docs=0, signature=current, changes=accounted)
@@ -153,35 +172,53 @@ def update(store, db, name, write):
     elif meta.version == BUILDING:
         # The build has yet to reach the other documents, and queues the maintenance at its end.
         if passed := builder.follow(db, name, meta, write, accounted):
-            _maintain(store, db, name, passed)
+            _maintain(store, db, name, passed, sets)
         return
-    elif meta.version not in (FORMAT, UPGRADABLE_FORMAT) or meta.signature != signature(*write.before):
+    elif meta.version not in (FORMAT, UPGRADABLE_FORMAT) or meta.signature != signature(*before):
         # Never maintained for this schema: it must not become trusted by a later coincidence.
         drop(db, name)
         return
     elif meta.changes != accounted or (
-        meta.signature != current and columns(*write.before) != columns(schema, metric)
+        write.before != (schema, metric) and columns(*write.before) != columns(schema, metric)
     ):
         # Vector representation changed, or documents changed without index maintenance.
         rebuild(store, db, name)
         return
     db.execute(
-        "UPDATE index_meta SET docs=?,signature=?,changes=0 WHERE name=?",
-        (meta.docs - write.removed + len(changed), current, name),
+        "UPDATE index_meta SET docs=?,changes=0 WHERE name=?",
+        (meta.docs - write.removed + len(changed), name),
     )
     if meta.version == UPGRADABLE_FORMAT:
         builder.account(db, name, accounted)
-    if _maintain(store, db, name, write):
+    if _maintain(store, db, name, write, sets):
         request_maintenance(db, name)
+    if write.before is not None and write.before != (schema, metric):
+        # A few documents, or an index that an upgrade works on, are brought up to date at once.
+        later = meta.version == FORMAT and store.builds_later() and not builder.small(db, name)
+        builder.change_sets(store, db, name, write.before[0], schema, later)
+        sets = field_sets(db, name)
+        described = signature(effective(schema, sets), metric)
+        db.execute("UPDATE index_meta SET signature=? WHERE name=?", (described, name))
+    if sets:
+        request_sets(db, name)
 
 
-def _maintain(store, db, name, write):
-    """Update the entries of a write's documents; return whether the vectors need maintenance."""
-    schema, changed = write.schema, write.changed
-    old_schema = write.before[0] if write.before else {}
-    for structure in (attributes, ordered, text_index):
-        structure.update(store, db, name, old_schema, schema, write.deleted, changed, write.patched)
-    vectors = columns(schema, write.metric)
+def _maintain(store, db, name, write, sets):
+    """Update the entries of a write's documents; return whether the vectors need maintenance.
+
+    The FieldSets are those before the write. What it changes about the indexing of an attribute that
+    documents already had is left to builder.change_sets.
+    """
+    changed = write.changed
+    before = effective(write.before[0], sets) if write.before else {}
+    after = {field: before.get(field, spec) for field, spec in write.schema.items()}
+    rows = write.deleted, changed, write.patched
+    for structure in (attributes, ordered):
+        structure.update(db, name, structure.fields(before), structure.fields(after), *rows)
+    stored = text_index.stored_names(before)
+    text_index.update(db, name, text_index.fields(before), text_index.fields(after), *rows, stored)
+    builder.follow_sets(db, name, sets, write)
+    vectors = columns(write.schema, write.metric)
     if write.patched is not None and not write.patched & vectors.keys():
         # The vectors are unchanged. The write still moves the index on, and may find training due.
         changed = {}
@@ -233,6 +270,30 @@ def upgrade(store, db, name):
     request_maintenance(db, name)
 
 
+def status(db, info, rows, size):
+    """The index status that metadata shows, for a namespace of `rows` documents of `size` bytes.
+
+    'updating' while a namespace that should have an index has none, or its queries wait for the
+    entries that a schema change asked for. What is unindexed then is estimated from the share of
+    the documents.
+    """
+    if not enabled() or read_layout(db, info["name"]).encrypted:
+        return {"status": "up-to-date"}
+    left = rows
+    if valid(db, info):
+        cursors = [one.cursor for one in field_sets(db, info["name"]) if one.state == BUILDING_SET]
+        if not cursors:
+            return {"status": "up-to-date"}
+        if None not in cursors:
+            after = "SELECT count(*) FROM docs WHERE name=? AND key>?"
+            left = db.execute(after, (info["name"], min(cursors))).fetchone()[0]
+    return {
+        "status": "updating",
+        "unindexed_bytes": size * left // max(rows, 1),
+        "unindexed_rows": left,
+    }
+
+
 def clone(store, db, source, name):
     """Leave an unencrypted copy or branch destination indexed, sharing the source's training."""
     if not enabled() or read_layout(db, name).encrypted:
@@ -246,6 +307,14 @@ def clone(store, db, source, name):
             (name, source),
         )
     db.execute("UPDATE index_meta SET identity=randomblob(16) WHERE name=?", (name,))
+    fields = "kind,stored,field,config,state,cursor"
+    db.execute(
+        f"""INSERT INTO field_sets(name,{fields},target)
+        SELECT ?,{fields},(SELECT identity FROM index_meta WHERE name=?) FROM field_sets
+        JOIN index_meta USING(name) WHERE name=? AND target=identity""",
+        (name, name, source),
+    )
+    request_sets(db, name)
     # A copy encodes its documents again, so their size is measured rather than assumed equal.
     track_size(db, name)
     request_maintenance(db, name)
@@ -290,6 +359,8 @@ def _backfill_one(store, name, position, total, stop=None):
             return False
         if valid(db, info):
             builder.forget(db, name)  # Left by an older release that replaced the index.
+            builder.forget_void_sets(db, name)
+            request_sets(db, name)
             request_maintenance(db, name)
             return False
         upgradable = valid(db, info, UPGRADABLE_FORMAT)
@@ -331,10 +402,15 @@ def _build(store, name, stop):
 class _Expected:
     """What the derived structures should hold, collected in one pass over the documents."""
 
+    # The one that clients asked for.
+    schema: dict
     found: dict
     attribute_fields: dict
     ordered_fields: dict
     text_fields: dict
+    # text_index.stored_names of these fields, and the FieldSets that lack some documents.
+    stored: dict
+    building: list
     docs: int = 0
     vectors: dict = field(default_factory=dict)
     attrs: set = field(default_factory=set)
@@ -346,20 +422,48 @@ class _Expected:
     def add(self, row):
         """Account for one stored document."""
         self.docs += 1
-        self.attrs.update(attributes.entries(row, self.attribute_fields))
-        self.ordered.update(ordered.entries(row, self.ordered_fields))
-        for name, key, words, length in text_index.entries(row, self.text_fields):
-            self.postings.update((name, term, key, tf, length) for term, tf in words.items())
-            self.lengths.add((name, key, length))
-            self.totals[name] += length
+        self._add_filters(row, self.attribute_fields, self.ordered_fields)
+        self._add_texts(row, self.text_fields, self.stored)
+        for one in self.building:
+            if one.cursor is None or str(row["id"]) > one.cursor:
+                continue
+            if one.kind == TEXT:
+                self._add_texts(row, {one.field: one.config}, {one.field: one.stored})
+            else:
+                only = {one.field: self.schema[one.field]}
+                self._add_filters(row, attributes.fields(only), ordered.fields(only))
         for col in self.found:
             if row.get(col) is not None:
                 self.vectors[col, str(row["id"])] = ivf.vector_blob(row[col])
+
+    def _add_filters(self, row, posted, numeric):
+        self.attrs.update(attributes.entries(row, posted))
+        self.ordered.update(ordered.entries(row, numeric))
+
+    def _add_texts(self, row, indexed, stored):
+        for name, key, words, length in text_index.entries(row, indexed):
+            name = stored.get(name, name)
+            self.postings.update((name, term, key, tf, length) for term, tf in words.items())
+            self.lengths.add((name, key, length))
+            self.totals[name] += length
 
 
 def _differences(name, label, items):
     """One problem line for a non-empty collection of mismatches, else nothing."""
     return [f"{name}: {len(items)} {label}, e.g. {sorted(items)[:3]}"] if items else []
+
+
+def _entries(db, name, table):
+    """The index rows of a table with entries of attributes, without those of sets being deleted."""
+    kind = TEXT if table in builder.SET_TABLES[TEXT] else FILTERS
+    ignored = {
+        one.stored
+        for one in field_sets(db, name)
+        if one.kind == kind
+        and (one.state == LEAVING or one.state == BUILDING_SET and one.cursor is None)
+    }
+    rows = db.execute(f"SELECT {TABLES[table]} FROM {table} WHERE name=?", (name,))
+    return {tuple(row) for row in rows if row[0] not in ignored}
 
 
 def _stored_vectors(db, name):
@@ -382,8 +486,7 @@ def verify_vectors(db, name, expected):
 
 def verify_attributes(db, name, expected):
     """Problems with the attribute postings compared with the documents."""
-    rows = db.execute("SELECT field,value,key FROM attrs WHERE name=?", (name,))
-    actual = {tuple(row) for row in rows}
+    actual = _entries(db, name, "attrs")
     return [
         *_differences(name, "attribute postings missing", expected.attrs - actual),
         *_differences(name, "unexpected attribute postings", actual - expected.attrs),
@@ -392,8 +495,7 @@ def verify_attributes(db, name, expected):
 
 def verify_ordered(db, name, expected):
     """Problems with the ordered attribute index compared with the documents."""
-    rows = db.execute("SELECT field,value,key FROM ordered WHERE name=?", (name,))
-    actual = {tuple(row) for row in rows}
+    actual = _entries(db, name, "ordered")
     return [
         *_differences(name, "ordered entries missing", expected.ordered - actual),
         *_differences(name, "unexpected ordered entries", actual - expected.ordered),
@@ -417,8 +519,7 @@ def verify_text(db, name, expected):
         ("text_lengths", expected.lengths),
         ("text_totals", set(expected.totals.items())),
     ):
-        rows = db.execute(f"SELECT {TABLES[table]} FROM {table} WHERE name=?", (name,))
-        actual = {tuple(row) for row in rows}
+        actual = _entries(db, name, table)
         problems += _differences(name, f"{table} entries missing", wanted - actual)
         problems += _differences(name, f"unexpected {table} entries", actual - wanted)
     return problems
@@ -487,10 +588,13 @@ def verify(store, db, name):
         ]
     schema, metric = info["schema"], info["metric"]
     expected = _Expected(
+        info["wanted_schema"],
         columns(schema, metric),
         attributes.fields(schema),
         ordered.fields(schema),
         text_index.fields(schema),
+        text_index.stored_names(schema),
+        [one for one in field_sets(db, name) if one.state == BUILDING_SET],
     )
     for row in store.documents(db, name):
         expected.add(row)

@@ -61,7 +61,8 @@ def documents():
             "vec": rng.choice([[1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1]]),
             "other": [i % 3, 1],
         }
-        rows.append({name: value for name, value in row.items() if rng.random() < 0.95 or name == "id"})
+        kept = ("id", "vec", "other")
+        rows.append({name: row[name] for name in row if name in kept or rng.random() < 0.95})
     return rows
 
 
@@ -183,7 +184,7 @@ def test_a_computed_attribute_and_a_projection_read_the_page(docs, scans):
 
 
 FILTER = ["And", [["n", "Gte", 1], ["text", "ContainsAnyToken", "coral"]]]
-UNINDEXED = ["hidden", "Glob", "x*"]
+UNINDEXED = ["group", "Glob", "g*"]
 COUNT = {"aggregate_by": {"n": ["Count"]}}
 PARTS = [
     COUNT | {"filters": FILTER},
@@ -247,8 +248,11 @@ def test_parts_with_one_filter_share_its_keys_and_rows(docs, scans, monkeypatch)
     asked = {"queries": [COUNT | {"filters": FILTER}] * 4}
     assert ask(docs, asked)[2] == ",".join(["count-index"] * 4)
     assert len(counted) == 1
-    facets = [COUNT | {"filters": UNINDEXED, "group_by": [name]} for name in ("group", "same", "n")]
+    facets = [
+        COUNT | {"filters": UNINDEXED, "group_by": [name, "hidden"]} for name in ("group", "same", "f")
+    ]
     once = ask(docs, {"queries": facets})
+    assert once[0] == 200, once
     assert scans == ["_scan_partial"] and len(tested) == SIZE
     with replaced((index_settings, "disabled", {"filter-memo"})):
         assert ask(docs, {"queries": facets}) == once

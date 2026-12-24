@@ -204,7 +204,7 @@ class _Compiler:
     """Translates the conditions of one filter that compile_filter accepted."""
 
     def __init__(self, source, schema):
-        self.name = source.name
+        self.source, self.name = source, source.name
         self.ranges = source.ranges
         self.posted = attributes.fields(schema)
         self.texts = text_index.fields(schema)
@@ -334,11 +334,13 @@ class _Compiler:
         """The condition that a text has one of the words."""
         self._count()
         where = f"leaf.field=? AND leaf.term IN ({','.join('?' * len(words))})"
-        return _lookup("postings", self.name, where, (field, *words), repeats=len(words) > 1)
+        params = text_index.stored_field(self.source, field), *words
+        return _lookup("postings", self.name, where, params, repeats=len(words) > 1)
 
     def _prefix(self, field, prefix):
         self._count()
-        where, params = "leaf.field=? AND leaf.term>=?", (field, prefix)
+        params = text_index.stored_field(self.source, field), prefix
+        where = "leaf.field=? AND leaf.term>=?"
         if (end := _after(prefix)) is not None:
             where, params = where + " AND leaf.term<?", (*params, end)
         return _lookup("postings", self.name, where, params, repeats=True)

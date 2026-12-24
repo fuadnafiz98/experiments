@@ -51,6 +51,7 @@ The owner wants to run existing turbopuffer clients against a self-hosted servic
 | `ann.py` | ANN/kNN candidate planning and the filtered IVF walk |
 | `attributes.py`, `ordered.py`, `text_index.py` | Attribute postings for selective filters; attributes in value order for ranges, sorts and aggregates; BM25 postings and statistics |
 | `bulk.py` | Passes many keys and integers between Python and SQLite as one JSON value |
+| `builder.py` | Builds and upgrades of a namespace's index in short, resumable write transactions |
 | `index_cli.py` | `python -m reef.index check|rebuild` (check is read-only) |
 | `readers.py`, `layout.py` | Pinned reader pools; shard layout and payload encryption |
 | `models.py`, `provider.py` | Embedding and reranking, `search()` entry point; the HTTP client for their providers and the memory of their vectors |

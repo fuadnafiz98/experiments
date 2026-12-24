@@ -62,6 +62,14 @@ def validate(body):
 
 def evaluate(store, db, name, body):
     """Average recall of the namespace's ANN answers against exhaustive kNN, as the recall endpoint returns it."""
+    token = ann.sampled.set(False)
+    try:
+        return _evaluate(store, db, name, body)
+    finally:
+        ann.sampled.reset(token)
+
+
+def _evaluate(store, db, name, body):
     info = store.info(db, name)
     num, top_k = validate(body)
     rank = body.get("rank_by")
@@ -167,8 +175,20 @@ def _sidecar_sample(db, name, num):
     ]
 
 
-def _sidecar_truth(store, db, info, knn):
+def exact_ids(store, db, info, part):
+    """The IDs of the exact answer to a vector search, or None when only its documents can tell.
+
+    For part = {rank_by, limit} and possibly filters. Leaves no column in memory: the columns that
+    queries do not scan are the large ones, and would push out those they do.
+    """
+    found = _sidecar_truth(store, db, info, part, whole=False)
+    return None if found is None else [row["id"] for row in found]
+
+
+def _sidecar_truth(store, db, info, knn, whole=True):
     """Exact kNN rows from the bounded sidecar scan, or None when that scan cannot answer.
+
+    Unless `whole`, for a query that returns no attribute, and the column is not cached.
 
     The scan never reads the IVF clusters, so the ground truth stays independent of the ANN
     answer being measured; only documents the filter or the result needs are fetched.
@@ -176,9 +196,10 @@ def _sidecar_truth(store, db, info, knn):
     schema, metric = info["schema"], info["metric"]
     source = IndexedSource(store, db, info)
     try:
-        candidates = ann.select(source, knn, schema, metric)
+        candidates = ann.select(source, knn, schema, metric, cached=whole)
     except ann.Fallback:
         return None
     # Below, the engine runs on plain rows, which have to hold the vectors it returns.
-    candidates = source.complete(candidates, lambda name: True)
+    if whole:
+        candidates = source.complete(candidates, lambda name: True)
     return query(candidates, knn, schema, metric)["rows"]
