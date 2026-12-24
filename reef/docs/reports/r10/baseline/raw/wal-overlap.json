@@ -1,0 +1,42 @@
+[
+  {
+    "threshold_bytes": 0,
+    "held_snapshot": false,
+    "writes": 120,
+    "read_snapshots": 35,
+    "wal_peak_bytes": 18572992,
+    "wal_bytes_at_last_write": 18572992,
+    "median_write_ms": 2.69,
+    "max_write_ms": 3.79
+  },
+  {
+    "threshold_bytes": 262144,
+    "held_snapshot": false,
+    "writes": 120,
+    "read_snapshots": 386,
+    "wal_peak_bytes": 391432,
+    "wal_bytes_at_last_write": 0,
+    "median_write_ms": 3.55,
+    "max_write_ms": 84.4
+  },
+  {
+    "threshold_bytes": 0,
+    "held_snapshot": true,
+    "writes": 120,
+    "read_snapshots": 23,
+    "wal_peak_bytes": 18572992,
+    "wal_bytes_at_last_write": 18572992,
+    "median_write_ms": 2.65,
+    "max_write_ms": 3.66
+  },
+  {
+    "threshold_bytes": 262144,
+    "held_snapshot": true,
+    "writes": 120,
+    "read_snapshots": 30,
+    "wal_peak_bytes": 18572992,
+    "wal_bytes_at_last_write": 18572992,
+    "median_write_ms": 2.66,
+    "max_write_ms": 103.37
+  }
+]

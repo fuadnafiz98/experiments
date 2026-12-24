@@ -16,7 +16,7 @@ import pytest
 from conftest import verified, write
 
 from reef import attributes, index, ivf
-from reef.filters import compile_filter
+from reef.filters import UnknownOperator, compile_filter
 from reef.layout import Codec, read_layout
 from reef.models import search
 from reef.source import IndexedSource, ListSource
@@ -36,7 +36,11 @@ TABLES = [
 
 
 def both(store, name, body):
-    """Search through IndexedSource and through the full scan; return (indexed, exhaustive)."""
+    """Search through IndexedSource and through the full scan; return (indexed, exhaustive).
+
+    An answer is its text. A refused query is the status and message the API would send; any other
+    exception is a fault, and equal faults on both paths must not look like agreement.
+    """
     outcomes = []
     with store.transaction() as db:
         info = store.info(db, name)
@@ -46,8 +50,8 @@ def both(store, name, body):
                 outcomes.append(
                     json.dumps(search(source, copy.deepcopy(body), info["schema"], info["metric"])[0])
                 )
-            except Exception as error:
-                outcomes.append((type(error), str(error)))
+            except ValueError as error:
+                outcomes.append((422 if isinstance(error, UnknownOperator) else 400, str(error)))
     return outcomes
 
 
@@ -132,12 +136,15 @@ def test_indexed_source_equals_scan(tmp_path, monkeypatch, small, seed, metric):
     with store.transaction() as db:
         assert db.execute("SELECT count(*) FROM centroids").fetchone()[0] >= 3
     mismatches = []
+    answered = 0
     for _ in range(60):
         body = _query(rng, rows)
         indexed, exhaustive = both(store, "ns", body)
+        answered += isinstance(exhaustive, str)
         if indexed != exhaustive:
             mismatches.append((body, indexed, exhaustive))
     assert not mismatches, mismatches[:2]
+    assert answered >= 40
 
 
 def test_float32_sidecar_is_lossless(tmp_path):

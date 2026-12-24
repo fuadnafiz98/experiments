@@ -15,6 +15,14 @@ on:
         description: Build and smoke-test the indexed Docker deployment
         type: boolean
         default: false
+      read_performance:
+        description: Compare read latency with another revision
+        type: boolean
+        default: false
+      performance_base:
+        description: Revision to compare read latency with (empty for the default branch)
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -55,7 +63,7 @@ jobs:
         run: scripts/verify.sh
 
   read-performance:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.read_performance)
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     env:
@@ -73,7 +81,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.event.pull_request.base.sha || inputs.performance_base || github.event.repository.default_branch }}
           path: .perf-base
           sparse-checkout: reef/reef
           persist-credentials: false
@@ -114,6 +122,92 @@ jobs:
           if [[ "$base" == 0 ]]; then
             python -m benchmarks.read_perf.compare "$RUNNER_TEMP/base" "$RUNNER_TEMP/candidate"
           fi
+
+  docker-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: reef
+        shell: bash
+    env:
+      URL: http://127.0.0.1:8787
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Create a key for this run
+        run: |
+          key=$(openssl rand -hex 32)
+          echo "::add-mask::$key"
+          echo "REEF_API_KEY=$key" >> "$GITHUB_ENV"
+      - name: Build the image and wait until it is healthy
+        run: docker compose up --build --wait --wait-timeout 120
+      - name: Write and query
+        run: |
+          auth="Authorization: Bearer $REEF_API_KEY"
+          test "$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "$URL/v1/namespaces")" = 401
+          curl --fail --silent --show-error -H "$auth" \
+            --json '{"distance_metric":"cosine_distance","schema":{"title":{"type":"string","full_text_search":true}},"upsert_rows":[{"id":1,"vector":[1,0],"title":"ocean"},{"id":2,"vector":[0,1],"title":"mountains"}]}' \
+            "$URL/v2/namespaces/smoke" |
+            python3 -c 'import json, sys; assert json.load(sys.stdin)["rows_affected"] == 2'
+          cat > "$RUNNER_TEMP/query.sh" <<'QUERY'
+          curl --fail --silent --show-error -H "Authorization: Bearer $REEF_API_KEY" \
+            --json '{"queries":[{"rank_by":["vector","ANN",[0,1]],"top_k":1},{"rank_by":["title","BM25","ocean"],"top_k":1}]}' \
+            "$URL/v2/namespaces/smoke/query" |
+            python3 -c 'import json, sys; assert [result["rows"][0]["id"] for result in json.load(sys.stdin)["results"]] == [2, 1]'
+          QUERY
+          bash -euo pipefail "$RUNNER_TEMP/query.sh"
+      - name: Stop within the grace period and leave no write-ahead log
+        run: |
+          container=$(docker compose ps --quiet search)
+          image=$(docker inspect --format '{{.Image}}' "$container")
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          started=$SECONDS
+          docker compose stop
+          echo "stopped after $((SECONDS - started)) s"
+          # 137 is SIGKILL: the grace period ended before the server did.
+          code=$(docker inspect --format '{{.State.ExitCode}}' "$container")
+          echo "exit code $code"
+          [[ "$code" == 0 || "$code" == 143 ]]
+          docker run --rm --volumes-from "$container" "$image" python -c '
+          import pathlib
+          assert pathlib.Path("/data/reef.sqlite3").stat().st_size
+          log = pathlib.Path("/data/reef.sqlite3-wal")
+          size = log.stat().st_size if log.exists() else 0
+          assert size == 0, f"{size} bytes left in the write-ahead log"
+          '
+      - name: Start again and read the data
+        run: |
+          docker compose up --wait --wait-timeout 120
+          bash -euo pipefail "$RUNNER_TEMP/query.sh"
+      - name: Report how the image's SQLite hands keys over as JSON
+        run: |
+          docker run --rm "$IMAGE" python -c '
+          import json, sqlite3
+          keys = ["a\x00b", "\"\\", "\ud7ff\ue000", "\U0001f41f"]
+          db = sqlite3.connect(":memory:")
+          db.execute("CREATE TABLE k(key TEXT)")
+          db.executemany("INSERT INTO k VALUES(?)", [(key,) for key in keys])
+          found = json.loads(db.execute("SELECT json_group_array(key) FROM k").fetchone()[0])
+          print("SQLite", sqlite3.sqlite_version, "keeps every key:", sorted(found) == sorted(keys))
+          '
+      - name: Run the API tests against the packages in the image
+        run: |
+          docker run --rm --user 0:0 --volume "$PWD:/checkout:ro" --env PYTHONPATH=/app --workdir /tmp "$IMAGE" sh -euc '
+          python -m pip install --quiet --no-cache-dir --root-user-action=ignore -r /checkout/requirements-dev.txt
+          mkdir checks
+          cp -R /checkout/tests checks/tests
+          cd checks
+          python -c "import reef; assert reef.__path__[0] == \"/app/reef\", reef.__path__"
+          python -m pytest -q -p no:cacheprovider tests/test_api.py
+          '
+      - name: Show the server log
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Remove the containers and the volume
+        if: always()
+        run: docker compose down --volumes
 
   indexed-smoke:
     if: github.event_name == 'workflow_dispatch' && inputs.indexed_smoke

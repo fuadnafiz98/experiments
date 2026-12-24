@@ -51,4 +51,6 @@ index_settings = SimpleNamespace(
     filter_budget=20_000,
     attribute_cap=1024,
     posting_budget=20_000,
+    # Names of read paths to skip: a request then takes the path it took before that one existed.
+    disabled=set(),
 )

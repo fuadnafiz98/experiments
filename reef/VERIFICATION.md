@@ -49,6 +49,24 @@ The test design draws on [TigerBeetle's VOPR](https://github.com/tigerbeetle/tig
 | [Shards and encryption](tests/test_layout.py) | Compare partitioned top-k with exhaustive results after resharding and branching. Reject tampered ciphertext and wrong keys. |
 | [Models and pressure](tests/test_models.py) | Check embedding generation, externally supplied vectors, invalid provider output rollback and deterministic write windows using an injected clock. |
 
+## Fuzz campaigns
+
+Two fuzzers run whole request histories. Their short defaults are part of the normal suite.
+
+[Request sequences](tests/test_sequence_fuzz.py) sends one seeded history to the HTTP application: writes of every kind (some mutated), copies, branches, schema changes, deletes, restarts, and the queries of `tests/differential.py`. A dictionary model written for the test predicts each accepted write. After every request it checks the status and response shape, that a read or a refused request left every stored table as it was, that no other namespace changed, that the scan and the index return the same documents and answers, that pages, subqueries, counts and `limit.per` agree with each other, and that the index verifier is clean. A failure prints the reduced requests and a JSON object; save that object to a file and set `REEF_SEQ_REPLAY` to its path to run it again.
+
+[Concurrency](tests/test_concurrency_fuzz.py) runs clients against one application and records the state each write leaves, in commit order. Every answer must be the exhaustive evaluation of its query over one state between the newest acknowledged before the request and the newest recorded after it. Half of the rounds interrupt SQL statements at random; some clients leave before their answer. At the end nothing may be lost, open or half done. The seed fixes the requests, not the interleaving chosen by the operating system, so a failure may need several runs to come back. The held-snapshot test interleaves in one thread and repeats exactly. A round that hangs prints all stacks and ends the process with status 86.
+
+```sh
+REEF_SEQ_SEED=1,2 REEF_SEQ_STEPS=4000 python -m pytest -q -s tests/test_sequence_fuzz.py
+REEF_CONC_SEED=1,2 REEF_CONC_ROUNDS=40 REEF_CONC_STEPS=80 python -m pytest -q -s tests/test_concurrency_fuzz.py
+scripts/fuzz_campaign.sh 1000 8 /tmp/reef-campaign
+```
+
+The campaign script takes the first seed, the number of seeds and an output directory. It runs both fuzzers, the API mutations and the state machine one after another at the lowest priority, continues after a failure, and writes `summary.md` beside one log per run. Its status is nonzero if a run did not pass. `CAMPAIGN_FUZZERS` selects among `sequence concurrency wire simulation`; `CAMPAIGN_SEQUENCE_STEPS`, `CAMPAIGN_CONCURRENCY_ROUNDS`, `CAMPAIGN_CONCURRENCY_STEPS`, `CAMPAIGN_WIRE_STEPS` and `CAMPAIGN_SIMULATION_STEPS` set the length per seed, and `CAMPAIGN_RUN_SECONDS` the time limit of one run.
+
+Neither fuzzer covers embedding and reranking providers, write backpressure, access keys other than the administrator's, approximate recall (every cluster is probed), or more than a few dozen documents per namespace. The sequence model does not tell an empty array from a missing attribute. Billing is compared by the differential tests, not here.
+
 ## Lean specification and executable comparison
 
 [Reef.lean](proofs/Reef.lean) contains 12 theorems over a partial map of integer document IDs to versions, an ownership relation and partition ranks. They cover batch rejection, rollback, read-after-write, untouched keys, commuting independent writes, monotonic and order-independent conditional updates, survival of shared references, and why a global top-k candidate survives a shard-local cut given the same deterministic total order.

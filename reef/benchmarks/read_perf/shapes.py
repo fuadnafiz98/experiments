@@ -5,6 +5,8 @@ Run from a checkout's ``reef/`` directory so that checkout's ``reef`` package is
     python -m benchmarks.read_perf.shapes seed <db>
     python -m benchmarks.read_perf.shapes measure <db> <out.json> --port <port>
     python -m benchmarks.read_perf.shapes ingest <workdir> <out.json> --port <port>
+    python -m benchmarks.read_perf.shapes seed <db> --corpus chat --scale full
+    python -m benchmarks.read_perf.shapes measure <db> <out.json> --port <port> --corpus chat
     python -m benchmarks.read_perf.shapes summary <results dir>
 
 ``seed`` writes one namespace ``big`` of 50,000 documents (Zipf text over 5,000 terms, five
@@ -18,6 +20,11 @@ by the shapes in ``GZIP``; ``wire_bytes`` is the body size as sent, and decompre
 ``--no-index`` serves with ``REEF_INDEX=0``. ``summary`` prints, from ``shapes/{base,candidate}-N.json``
 and ``ingest/{base,candidate}-N.json`` of a results directory, the median over rounds of each
 shape's p50 and p95 and of the ingest rate, and whether every round returned the same body.
+
+``--corpus chat`` uses the chat messages of ``benchmarks.generate.ChatCorpus`` instead: ``--scale
+full`` is 67,764 messages and ``small`` 6,750, in the namespaces ``chat`` and ``chat-ties``, with
+the shapes of ``CHAT_SHAPES``. Those shapes may answer 503 when the query time limit ends them; the
+output counts such answers in ``timeouts`` and their latency is included. ``n`` is at least 3 there.
 """
 
 import argparse
@@ -32,6 +39,15 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+from benchmarks.generate import (
+    CHAT_DOCS,
+    CHAT_READABLE,
+    CHAT_SCHEMA,
+    ChatCorpus,
+    text_vector,
+    word_count_vector,
+)
 
 ADMIN = "local-shapes-benchmark-admin"
 NAMESPACE = "big"
@@ -142,9 +158,133 @@ SHAPES |= {
 SHAPES |= {f"{name}_gzip": SHAPES[name] for name in ("page_1000_vectors", "page_1000_plain")}
 GZIP = {"page_1000_vectors_gzip", "page_1000_plain_gzip"}
 REJECTED = {"invalid_limit"}
+# Shapes of the chat corpus, one per measured row of the improvement plan's findings. IN34 is the
+# permission filter an application adds to every request; it keeps about 86% of the messages.
+CHAT = "chat"
+CHAT_TIES = "chat-ties"
+IN34 = ["channel_id", "In", CHAT_READABLE]
+SENTENCE = "can you send the photos of the harbor survey to the customer today"
+BM25_SENTENCE = ["text", "BM25", SENTENCE]
+BM25_WORD = ["text", "BM25", "photos"]
+NEWEST = {"rank_by": ["ts", "desc"], "limit": 20}
+AUTHOR = ["author_id", "Eq", "p1"]
+WORD = ["text", "ContainsAllTokens", "photos"]
+WORD_IN34 = ["And", [IN34, WORD]]
+FUZZY = ["text", "Fuzzy", "barometar", {"max_edit_distance": [{"min_query_chars": 6, "distance": 1}]}]
+PHRASE = ["text", "ContainsTokenSequence", "relay mast"]
+NEAREST = {"rank_by": ["vector", "ANN", [round(x, 6) for x in text_vector(SENTENCE).tolist()]]}
+# Most texts lack this word, so in the chat-ties namespace they are all equally far from it.
+NEAREST_WORD = {"rank_by": ["vector", "ANN", word_count_vector("password").tolist()]}
+RECENT = ["Decay", ["Dist", ["Attribute", "ts"], "2026-01-01T00:00:00Z"], {"midpoint": "30d"}]
+CHAT_SHAPES = {
+    "newest_in34": {**NEWEST, "filters": IN34},
+    "bm25_word": {"rank_by": BM25_WORD, "limit": 20},
+    "bm25_word_in34": {"rank_by": BM25_WORD, "limit": 20, "filters": IN34},
+    # In about one text of 60: few enough postings for a filtered search to load.
+    "bm25_selective_word_in34": {"rank_by": ["text", "BM25", "harbor"], "limit": 20, "filters": IN34},
+    "bm25_word_all_matches": {"rank_by": BM25_WORD, "limit": 10000},
+    "bm25_sentence": {"rank_by": BM25_SENTENCE, "limit": 20},
+    "bm25_sentence_in34": {"rank_by": BM25_SENTENCE, "limit": 20, "filters": IN34},
+    "bm25_two_common_in34": {
+        "rank_by": ["text", "BM25", "photos customer"],
+        "limit": 20,
+        "filters": IN34,
+    },
+    "bm25_single_eq": {"rank_by": BM25_SENTENCE, "limit": 20, "filters": AUTHOR},
+    "bm25_and_single_eq": {"rank_by": BM25_SENTENCE, "limit": 20, "filters": ["And", [AUTHOR]]},
+    "bm25_and_two_eq": {
+        "rank_by": BM25_SENTENCE,
+        "limit": 20,
+        "filters": ["And", [AUTHOR, ["month", "Eq", "2025-06"]]],
+    },
+    "word_newest_in34": {**NEWEST, "filters": WORD_IN34},
+    "word_rare_newest_in34": {
+        **NEWEST,
+        "filters": ["And", [IN34, ["text", "ContainsAllTokens", "heliograph"]]],
+    },
+    "phrase_newest_in34": {**NEWEST, "filters": ["And", [IN34, PHRASE]]},
+    "word_count_in34": {**COUNT, "filters": WORD_IN34},
+    "word_count_per_channel": {**COUNT, "group_by": ["channel_id"], "filters": WORD_IN34},
+    "word_count_distinct": {
+        "aggregate_by": {"n": ["CountDistinct", "thread_id"]},
+        "filters": WORD_IN34,
+    },
+    "bm25_prefix": {"rank_by": ["text", "BM25", "barome", {"last_as_prefix": True}], "limit": 20},
+    "fuzzy_filter": {**NEWEST, "filters": FUZZY},
+    # Reads every document for the cheapest filter without an index: the floor of the scanning shapes.
+    "scan_floor": {**NEWEST, "filters": ["kind", "Glob", "deci*"]},
+    "bm25_highlight": {
+        "rank_by": BM25_WORD,
+        "limit": 20,
+        "compute_attributes": {"snippet": ["Highlight", "text"]},
+    },
+    "bm25_per_thread": {
+        "rank_by": BM25_WORD,
+        "limit": {"total": 20, "per": {"attributes": ["thread_id"], "limit": 1}},
+    },
+    "bm25_decay_in34": {
+        "rank_by": ["Sum", [BM25_WORD, ["Product", 2, RECENT]]],
+        "limit": 20,
+        "filters": IN34,
+    },
+    "bm25_boost_in34": {
+        "rank_by": ["Sum", [BM25_WORD, ["Product", 3, ["kind", "Eq", "decision"]]]],
+        "limit": 20,
+        "filters": IN34,
+    },
+    "bm25_phrase_boost_in34": {
+        "rank_by": ["Sum", [["text", "BM25", "relay mast"], ["Product", 3, PHRASE]]],
+        "limit": 20,
+        "filters": IN34,
+    },
+    "bm25_fuzzy_in34": {
+        "rank_by": ["Sum", [["text", "BM25", "barometar"], FUZZY]],
+        "limit": 20,
+        "filters": IN34,
+    },
+    "multi_four_counts": {
+        "queries": [
+            {**COUNT, "group_by": [name], "filters": WORD_IN34}
+            for name in ("channel_id", "author_id", "kind", "month")
+        ]
+    },
+    "group_person_in34": {**COUNT, "group_by": ["author_id"], "filters": IN34},
+    "group_person_month_in34": {**COUNT, "group_by": ["author_id", "month"], "filters": IN34},
+    "group_day_in34": {
+        **COUNT,
+        "group_by": [{"day": ["DateTrunc", "day", "ts"]}],
+        "filters": IN34,
+    },
+    "count_distinct_in34": {
+        "aggregate_by": {"n": ["CountDistinct", "author_id"]},
+        "filters": IN34,
+    },
+    "group_array_in34": {
+        **COUNT,
+        "group_by": [{"person": ["ForEachUnique", "participants"]}],
+        "filters": IN34,
+    },
+    "newest_notcontains": {
+        **NEWEST,
+        "filters": ["And", [IN34, ["participants", "NotContains", "p1"]]],
+    },
+    "order_two_keys": {
+        "rank_by": [["reply_count", "desc"], ["ts", "desc"]],
+        "limit": 20,
+        "filters": IN34,
+    },
+    "ann_10": {**NEAREST, "limit": 10},
+    "ann_10_in34": {**NEAREST, "limit": 10, "filters": IN34},
+    "ann_100_in34": {**NEAREST, "limit": 100, "filters": IN34},
+    "ann_100_ties": {**NEAREST_WORD, "limit": 100, "filters": IN34},
+    "ann_20_one_channel": {**NEAREST, "limit": 20, "filters": ["channel_id", "Eq", "c01"]},
+}
+CHAT_TIES_SHAPES = {"ann_100_ties"}
 # Fewest timed requests of a shape that runs into --max-seconds; its warm-up is cut to 2 requests.
 MIN_REQUESTS = 5
 MIN_WARMUP = 2
+CHAT_MIN_REQUESTS = 3
+CHAT_MIN_WARMUP = 1
 
 
 def documents(start, stop, rng):
@@ -180,6 +320,21 @@ def seed(db, count=50000):
         store.submit(NAMESPACE, write_body(documents(start, min(start + 2000, count), rng), start == 0))
 
 
+def seed_chat(db, docs):
+    """Write ``docs`` messages of each kind of chat corpus to a new database through the store."""
+    from reef.store import Store
+
+    store = Store(db)
+    for name, kind in ((CHAT, "distinct"), (CHAT_TIES, "ties")):
+        for rows in ChatCorpus(docs, kind=kind).batches():
+            store.submit(name, chat_write(rows))
+
+
+def chat_write(rows):
+    """An upsert request for the chat corpus."""
+    return {"upsert_rows": rows, "distance_metric": "cosine_distance", "schema": CHAT_SCHEMA}
+
+
 def percentile(values, fraction):
     """Linear-interpolated percentile of ``values``."""
     ordered = sorted(values)
@@ -192,13 +347,15 @@ def percentile(values, fraction):
 class Server:
     """A Uvicorn process serving ``db`` on ``port``, stopped on exit."""
 
-    def __init__(self, db, port, log, no_index=False):
+    def __init__(self, db, port, log, no_index=False, settings=None, app="reef.api:create_app"):
+        """``settings`` are extra environment variables; ``app`` is the application factory."""
         self.port = port
         env = {key: value for key, value in os.environ.items() if not key.startswith("REEF_")}
         env.update(REEF_DB=str(db), REEF_API_KEY=ADMIN)
         if no_index:
             env["REEF_INDEX"] = "0"
-        command = [sys.executable, "-m", "uvicorn", "reef.api:create_app", "--factory"]
+        env.update(settings or {})
+        command = [sys.executable, "-m", "uvicorn", app, "--factory"]
         command += ["--host", "127.0.0.1", "--port", str(port), "--no-access-log"]
         self.process = subprocess.Popen(command, env=env, stderr=log)
 
@@ -218,15 +375,23 @@ class Server:
         self.process.terminate()
         self.process.wait(timeout=60)
 
+    @staticmethod
+    def headers(encoding="identity"):
+        """Headers of an authorized JSON request."""
+        return {
+            "Authorization": f"Bearer {ADMIN}",
+            "Accept-Encoding": encoding,
+            "Content-Type": "application/json",
+        }
+
     def request(self, method, path, body=None, connection=None, encoding="identity"):
         """(status, headers, body bytes as sent) of one request, on ``connection`` when given."""
         own = connection is None
         connection = connection or http.client.HTTPConnection("127.0.0.1", self.port, timeout=600)
-        headers = {"Authorization": f"Bearer {ADMIN}", "Accept-Encoding": encoding}
+        headers = self.headers(encoding)
         payload = None
         if body is not None:
             payload = json.dumps(body).encode()
-            headers["Content-Type"] = "application/json"
         # http.client sends headers and body in one send(), avoiding a Nagle/delayed-ACK stall.
         connection.request(method, path, body=payload, headers=headers)
         response = connection.getresponse()
@@ -257,25 +422,38 @@ def timed(send, count, max_seconds, minimum):
     return latencies
 
 
-def measure(server, requests, warmup, only, max_seconds):
+def chat_path(name):
+    """The query route of a chat shape."""
+    return f"/v2/namespaces/{CHAT_TIES if name in CHAT_TIES_SHAPES else CHAT}/query"
+
+
+def measure(server, requests, warmup, only, max_seconds, chat=False):
     """Client latency summary per shape."""
     result = {}
-    path = f"/v2/namespaces/{NAMESPACE}/query"
     connection = http.client.HTTPConnection("127.0.0.1", server.port, timeout=600)
-    for name, body in SHAPES.items():
+    least_requests = CHAT_MIN_REQUESTS if chat else MIN_REQUESTS
+    least_warmup = CHAT_MIN_WARMUP if chat else MIN_WARMUP
+    for name, body in (CHAT_SHAPES if chat else SHAPES).items():
         if only and name not in only:
             continue
+        path = chat_path(name) if chat else f"/v2/namespaces/{NAMESPACE}/query"
+        statuses = []
         encoding = "gzip" if name in GZIP else "identity"
         wanted = 400 if name in REJECTED else 200
 
-        def send(name=name, body=body, encoding=encoding, wanted=wanted):
+        def send(name=name, body=body, encoding=encoding, wanted=wanted, path=path, statuses=statuses):
             status, headers, data = server.request("POST", path, body, connection, encoding)
+            statuses.append(status)
+            if chat and status == 503:
+                return data
             if status != wanted or headers.get("content-encoding", "identity") != encoding:
                 raise RuntimeError(f"{name}: {status} {headers} {data[:300]}")
             return data
 
-        timed(send, warmup, max_seconds / 5, min(warmup, MIN_WARMUP))
-        latencies = timed(send, requests, max_seconds, min(requests, MIN_REQUESTS))
+        timed(send, warmup, max_seconds / 5, min(warmup, least_warmup))
+        statuses.clear()
+        latencies = timed(send, requests, max_seconds, min(requests, least_requests))
+        timeouts = statuses.count(503)
         data = send()
         result[name] = {
             "p50": round(percentile(latencies, 0.5), 2),
@@ -285,6 +463,8 @@ def measure(server, requests, warmup, only, max_seconds):
             "digest": digest(gzip.decompress(data) if name in GZIP else data),
             "wire_bytes": len(data),
         }
+        if chat:
+            result[name]["timeouts"] = timeouts
         print(name, result[name], flush=True)
     connection.close()
     return result
@@ -363,9 +543,15 @@ def main():
     parser.add_argument("--max-seconds", type=float, default=600, help="cap per shape (measure)")
     parser.add_argument("--no-index", action="store_true", help="serve with REEF_INDEX=0 (measure)")
     parser.add_argument("--only", default="", help="comma-separated shape names")
+    parser.add_argument("--corpus", choices=["big", "chat"], default="big", help="seed and measure")
+    parser.add_argument("--scale", choices=list(CHAT_DOCS), default="full", help="size of --corpus chat")
     args = parser.parse_args()
+    chat = args.corpus == "chat"
     if args.command == "seed":
-        seed(args.path)
+        if chat:
+            seed_chat(args.path, CHAT_DOCS[args.scale])
+        else:
+            seed(args.path)
         return
     if args.command == "summary":
         print("\n".join(summary(args.path)))
@@ -377,7 +563,7 @@ def main():
         if args.command == "measure":
             with Server(args.path, args.port, log, args.no_index) as server:
                 only = set(filter(None, args.only.split(",")))
-                result = measure(server, args.requests, args.warmup, only, args.max_seconds)
+                result = measure(server, args.requests, args.warmup, only, args.max_seconds, chat)
         else:
             args.path.mkdir(parents=True, exist_ok=True)
             with Server(args.path / "ingest.db", args.port, log) as server:

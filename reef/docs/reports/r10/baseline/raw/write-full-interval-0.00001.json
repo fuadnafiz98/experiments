@@ -1,0 +1,200 @@
+[
+ {
+  "repeat": 0,
+  "probe": "batches",
+  "searching": false,
+  "rows": 5120,
+  "seconds": 9.109,
+  "rows_per_second": 562.1,
+  "batches": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 425.7,
+   "p95_ms": 506.5,
+   "slowest_ms": 909.9
+  },
+  "searches_during": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "phases": {
+   "wait_lock": 0.0,
+   "apply": 0.333,
+   "index_attributes": 0.389,
+   "index_ordered": 0.058,
+   "index_text": 2.015,
+   "index_vectors": 0.263,
+   "index": 2.729,
+   "commit": 1.889,
+   "locked": 6.02
+  }
+ },
+ {
+  "repeat": 0,
+  "probe": "batches",
+  "searching": true,
+  "rows": 5120,
+  "seconds": 16.423,
+  "rows_per_second": 311.8,
+  "batches": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 787.9,
+   "p95_ms": 914.2,
+   "slowest_ms": 1283.2
+  },
+  "searches_during": {
+   "answered": 61,
+   "failed": [],
+   "median_ms": 291.3,
+   "p95_ms": 450.5,
+   "slowest_ms": 609.7
+  },
+  "phases": {
+   "wait_lock": 0.001,
+   "apply": 0.623,
+   "index_attributes": 1.701,
+   "index_ordered": 0.284,
+   "index_text": 6.487,
+   "index_vectors": 0.756,
+   "index": 9.237,
+   "commit": 0.679,
+   "locked": 12.521
+  }
+ },
+ {
+  "repeat": 1,
+  "probe": "batches",
+  "searching": false,
+  "rows": 5120,
+  "seconds": 8.866,
+  "rows_per_second": 577.5,
+  "batches": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 414.4,
+   "p95_ms": 461.4,
+   "slowest_ms": 962.5
+  },
+  "searches_during": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "phases": {
+   "wait_lock": 0.0,
+   "apply": 0.34,
+   "index_attributes": 0.389,
+   "index_ordered": 0.062,
+   "index_text": 1.996,
+   "index_vectors": 0.251,
+   "index": 2.701,
+   "commit": 1.84,
+   "locked": 5.95
+  }
+ },
+ {
+  "repeat": 1,
+  "probe": "batches",
+  "searching": true,
+  "rows": 5120,
+  "seconds": 16.117,
+  "rows_per_second": 317.7,
+  "batches": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 793.4,
+   "p95_ms": 856.0,
+   "slowest_ms": 1178.8
+  },
+  "searches_during": {
+   "answered": 62,
+   "failed": [],
+   "median_ms": 280.9,
+   "p95_ms": 437.0,
+   "slowest_ms": 613.4
+  },
+  "phases": {
+   "wait_lock": 0.001,
+   "apply": 0.585,
+   "index_attributes": 1.737,
+   "index_ordered": 0.29,
+   "index_text": 6.325,
+   "index_vectors": 0.699,
+   "index": 9.061,
+   "commit": 0.799,
+   "locked": 12.365
+  }
+ },
+ {
+  "repeat": 2,
+  "probe": "batches",
+  "searching": false,
+  "rows": 5120,
+  "seconds": 8.884,
+  "rows_per_second": 576.3,
+  "batches": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 417.8,
+   "p95_ms": 493.2,
+   "slowest_ms": 912.6
+  },
+  "searches_during": {
+   "answered": 0,
+   "failed": [],
+   "median_ms": null,
+   "p95_ms": null,
+   "slowest_ms": null
+  },
+  "phases": {
+   "wait_lock": 0.0,
+   "apply": 0.341,
+   "index_attributes": 0.386,
+   "index_ordered": 0.064,
+   "index_text": 2.018,
+   "index_vectors": 0.246,
+   "index": 2.714,
+   "commit": 1.819,
+   "locked": 5.956
+  }
+ },
+ {
+  "repeat": 2,
+  "probe": "batches",
+  "searching": true,
+  "rows": 5120,
+  "seconds": 15.927,
+  "rows_per_second": 321.5,
+  "batches": {
+   "answered": 20,
+   "failed": [],
+   "median_ms": 770.8,
+   "p95_ms": 881.3,
+   "slowest_ms": 1179.1
+  },
+  "searches_during": {
+   "answered": 57,
+   "failed": [],
+   "median_ms": 298.0,
+   "p95_ms": 447.2,
+   "slowest_ms": 580.6
+  },
+  "phases": {
+   "wait_lock": 0.002,
+   "apply": 0.61,
+   "index_attributes": 1.716,
+   "index_ordered": 0.286,
+   "index_text": 6.35,
+   "index_vectors": 0.683,
+   "index": 9.043,
+   "commit": 0.663,
+   "locked": 12.219
+  }
+ }
+]

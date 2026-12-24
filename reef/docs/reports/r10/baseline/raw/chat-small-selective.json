@@ -1,0 +1,11 @@
+{
+  "bm25_selective_word_in34": {
+    "p50": 5.56,
+    "p95": 7.02,
+    "mean": 5.81,
+    "n": 30,
+    "digest": "2dc80d6d090cc9b9",
+    "wire_bytes": 1202,
+    "timeouts": 0
+  }
+}
