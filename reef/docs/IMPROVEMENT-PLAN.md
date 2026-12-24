@@ -1,8 +1,22 @@
 # Reef improvement plan
 
-Status: proposal for approval, corrected after an adversarial review against the code (section 7 lists every defect the review found and where the plan now handles it). Nothing in this plan has been implemented. Base: branch `reef-improvement-plan` at `08db7a8`.
+Status (2026-12-24): approved and largely implemented. The text below is the plan as it was approved, corrected after an adversarial review against the code (section 7 lists every defect the review found and where the plan now handles it). Words such as "today" mean the release `08db7a8`, and line numbers refer to it.
 
-Owner decisions, recorded 2026-12-23. (1) Concurrent filter-based writes follow the reference API: Read Committed, as package P15 proposes; the setting that keeps today's serializable behaviour stays available but is not the default. (2) Package P45 may propose a pool of reader processes if its measurement shows the one-core limit still hurts. (3) The one-way storage format of package P51 is accepted, with its rewrite command. Implementation has not started and waits for the owner's word.
+| Round | Implemented | Open |
+| --- | --- | --- |
+| 0 | P01, P02 | |
+| 1 | P11, P12, P13, P14, P15, P16, P70, P71 | |
+| 2 | P21, P22, P23, P24 | |
+| 3 | P31, P32, P72 | |
+| 4 | P41, P42, P43, P44, P73 in part | P73: the server hands no query to the shadow comparison, and the metadata do not name columns compared exactly because of measured recall. P45: measured; a pool of reader processes is proposed and waits for the owner ([report](reports/r10/round-4/reader-processes.md)) |
+| 5 | P52, P74 | P51 |
+| 6 and 7 to 12 | | none started |
+
+The gate of section 4 has not been run over the final tree. The missed targets are listed in [README](../README.md#targets-that-were-missed), the open review findings in [HANDOFF](../HANDOFF.md#open-review-findings), and every change that clients see in [COMPATIBILITY](../COMPATIBILITY.md#what-changed-for-clients-since-the-release).
+
+Three settings named below do not exist in the code, because their packages are not built: `REEF_READ_PROCESSES` (P45), `REEF_BODY_FORMAT` (P51) and `REEF_FILTER_WRITE_CHUNK_ROWS` (P62).
+
+Owner decisions, recorded 2026-12-23. (1) Concurrent filter-based writes follow the reference API: Read Committed, as package P15 proposes; the setting that keeps today's serializable behaviour stays available but is not the default. (2) Package P45 may propose a pool of reader processes if its measurement shows the one-core limit still hurts. (3) The one-way storage format of package P51 is accepted, with its rewrite command. Implementation started on 2026-12-23.
 
 How to read it. Section 1 is the one-page summary. Section 2 maps every known finding to a work package or to a stated reason for leaving it. Section 3 holds the work packages in the order they are executed. Section 4 gives the verification gate of each round. Section 5 lists what must be measured before a decision. Section 6 is the end-to-end acceptance test: what the Shoal application removes once the plan is done. Section 7 is the review of this plan.
 
@@ -257,7 +271,7 @@ Conventions for every package.
 - **Switch.** Every new read path is guarded by a name in `index_settings.disabled` (a set in `reef/config.py`, empty by default, added by P02). With its name in the set, the path is skipped and the request takes exactly the path it takes today. The differential tests use this.
 - **Fallback rule.** A new path either answers completely or declines before it has changed any state or accounting; a declined request takes today's path. A path never "tries and patches up". Every decline records its reason in the plan record (P21).
 - **Entry rule.** A new read path is entered only after today's code for the same request has declined (returned `None` or raised its fallback). It is never placed in front of, or instead of, a branch that answers some requests today: that branch runs first and unchanged, and the new path is its `except`. This keeps the path and the accounting of every request that is fast today.
-- **Thresholds are settings.** Every numeric threshold of a new path (chunk sizes, tie bands, estimates, paging sizes, the 2% overlay) is a member of `index_settings`, as the existing ones are (`reef/config.py:37-54`), so the differential tests can shrink them until namespaces of a few hundred documents cross every boundary.
+- **Thresholds are settings.** Every numeric threshold of a new path (chunk sizes, tie bands, estimates, paging sizes, the 2% overlay) is a member of `index_settings`, as the existing ones are (`reef/config.py:37-54`), so the differential tests can shrink them until namespaces of a few hundred documents cross every boundary. *As built:* the thresholds of the new paths are constants of their modules (`walk.py`, `counts.py`, `predicate.py`, `source.py`, `text_index.py`, `vector_cache.py`), and `tests/differential.py` shrinks them there, all but `source.READ_COST`, `predicate.MAX_PARAMETERS` and `vector_cache.LOAD_ROWS`. Moving them into `index_settings` is open (finding M1).
 - **Accounting rule.** `billing.billable_logical_bytes_queried` and `performance.exhaustive_search_count` come from `IndexedSource.size` and `.examined`. A request keeps the accounting of the path that answers it today: a request that scans today calls `account_scan()` (`reef/source.py:367-371` (re-opened)) on its new path, and a request that is billed by the documents it fetched keeps being billed for exactly those documents. This keeps the 207 locked responses in `benchmarks/read_perf/responses.json` byte-identical. Whether a query scanned is told by the plan record, not by these counters. Two consequences the review made explicit. (1) `_few_candidates` (`reef/source.py:257-268`) is never extended: its candidates are billed one by one, which is why ranges are kept out of it today (`reef/attributes.py:213-222`); new candidate sources go into `_matching` (`reef/source.py:335-350`), which is billed as a scan. (2) The only requests whose accounting changes are those that P12 rewrites into a request that is already answered from the index today (a single-child `And` becomes its child; an `In` list takes the stream of an `Eq`; a filter with many terms takes the existing filtered path): they take the accounting of that existing path. They are listed in P02's table of differences, and none of them is among the locked shapes (`benchmarks/read_perf/shapes.py` has no single-child `And` and no BM25 with `In`; checked by reading, the lock itself holds only hashes).
 - **Proof of equality.** For each new path: the argument why it returns what the scan returns, then the differential test (P02) with the listed adversarial inputs. A package is not done while any differential run differs.
 - **Size.** S is up to 2 working days, M 3 to 6, L 7 to 12, for one implementer including tests.
@@ -714,6 +728,8 @@ Lane A: P43, then P44, then the decision P45. Lane B: P41, then P42.
 
 #### P45 (lane A). Decision: reader processes
 
+*Status:* measured, threshold missed on three of five shapes, pool proposed and not built. `REEF_READ_PROCESSES` is read by no code.
+
 Not a build package. After P44, run `benchmarks/read_perf/sweep.py` on an idle four-core host. If four clients get at least 1.5 times the answers per second of one client on all five shapes, record the numbers, set the default of `REEF_MAX_CONCURRENT_QUERIES` to the best value of the sweep, and close the question. Otherwise propose, as its own round, a pool of reader processes on the same write-ahead-log database: the parent keeps HTTP, authentication, body parsing, admission (the gate the Lean model checks stays in one process), writes, the vector cache and the provider calls (already outside the query since P43); `REEF_READ_PROCESSES` spawned workers each open the database read-only (`reef/store.py:296-316`, `:369-376`, which does not take the single-server lock, `:318-319`), run what `search_admitted` runs, and return the encoded answer. Strong consistency holds: a reader sees every commit that finished before its transaction started, across processes. This leaves the "one process" model, costs one worker's memory each (estimate 60 to 120 MB, not verified), and needs the owner's approval; target then: four clients get at least 2.5 times one client.
 
 ### Round 5: storage size
@@ -721,6 +737,8 @@ Not a build package. After P44, run `benchmarks/read_perf/sweep.py` on an idle f
 Lane A: P51. Lane B: P52.
 
 #### P51 (lane A). Vectors in binary inside the document body
+
+*Status:* not started. `REEF_BODY_FORMAT` is read by no code.
 
 *Goal and acceptance.* On the application's 512-dimension database: documents shrink from about 10.3 KB to about 4 KB each (247 MB to about 96 MB; the file from 416 MB to about 265 MB), measured with `python -m reef.maintenance stats`. Every response, billing fields included, is byte-identical between body format 1 and 2 across the whole test suite.
 
@@ -752,7 +770,7 @@ Lane A: P51. Lane B: P52.
 
 ### Round 6: only on request or on evidence
 
-Each of these is listed so that nothing is lost; none is scheduled. The trigger is what would have to be observed first.
+Each of these is listed so that nothing is lost; none is scheduled or built (`REEF_FILTER_WRITE_CHUNK_ROWS` of P62 is read by no code). The trigger is what would have to be observed first.
 
 | Package | What | Trigger |
 | --- | --- | --- |
@@ -956,7 +974,7 @@ Checked: with P16 added, no file is owned by both lanes in any round (Round 1 la
 
 ## Additions from turbopuffer research
 
-Added 2026-12-23. No existing package text, number, lane or file list above is changed by this section. The full designs, the table of every technique with its verdict, the limits of a single instance and the open owner decisions are in [`SINGLE-INSTANCE-ROADMAP.md`](SINGLE-INSTANCE-ROADMAP.md); the parameter-by-parameter comparison with the current documentation is in [`FEATURE-GAPS.md`](FEATURE-GAPS.md). The new packages are numbered from P70 so they cannot collide with P01 to P68. Nothing here has been implemented or measured.
+Added 2026-12-23. No existing package text, number, lane or file list above is changed by this section. The full designs, the table of every technique with its verdict, the limits of a single instance and the open owner decisions are in [`SINGLE-INSTANCE-ROADMAP.md`](SINGLE-INSTANCE-ROADMAP.md); the parameter-by-parameter comparison with the current documentation is in [`FEATURE-GAPS.md`](FEATURE-GAPS.md). The new packages are numbered from P70 so they cannot collide with P01 to P68. P70 to P74 have since been implemented (P73 in part, see the status at the top); P75 to P94 have not.
 
 Packages that join an existing round. Each comes last in its lane and touches only files that lane already owns in that round, or new files.
 

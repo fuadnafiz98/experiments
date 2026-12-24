@@ -1,6 +1,8 @@
 # Reef work plan and live status
 
-## Current priority
+> This file is history. The current plan is the [improvement plan](docs/IMPROVEMENT-PLAN.md) with its [roadmap](docs/SINGLE-INSTANCE-ROADMAP.md). Which packages are done, which targets were missed, which findings are open and what to do first is in [HANDOFF.md](HANDOFF.md#state-2026-12-24-commit-37b8b9d). The performance work that this file defers was done in 2026-12 by packages P11 to P74.
+
+## Priority before the improvement plan (2026-12-19)
 
 Keep the service in Python. Use [the current compatibility audit](COMPATIBILITY.md) and [the replay corpus](docs/PYTHON-CONTRACT.md) for future changes. Defer performance work, the Rust migration and distributed replication. The highest-value remaining evidence is a comparison against authorized hosted responses for CJK analysis, null datetime scoring, vector column packing, metadata and query validation. Keep the local single-instance behavior explicit where cloud services are unavailable.
 
@@ -31,7 +33,7 @@ Cause: every query, and every patch/delete/conditional write, scans and JSON-dec
 | S1b | `Source` abstraction through query/models/api | done |
 | S2 | Persistent vector index (`reef/index.py`, `IndexedSource`) | done. 10k x 384 over HTTP, p50: ANN 1,225 -> 25 ms, kNN 1,162 -> 35 ms, restart first query 1,518 -> 36 ms. Costs and gaps below |
 | S0 | Review findings | The initial ten fixes were followed by fixes for filtering long strings, undeclared null fields, pin preservation and v1 wire handling. See [original findings](docs/REVIEW-FINDINGS.md) and [index review](docs/INDEX-REVIEW.md) for the historical reports. |
-| S5 | [Compatibility audit](COMPATIBILITY.md) and migration fixtures | 251 verified, 10 partial, 2 missing. Verification includes three Lean models and replay comparison. |
+| S5 | [Compatibility audit](COMPATIBILITY.md) and migration fixtures | 251 verified, 10 partial, 2 missing at that time; 253, 9 and 2 now. Verification includes three Lean models and replay comparison. |
 | P1 | Blowfish built and smoke-tested natively (auth, write, ANN, BM25, restart) | [Local comparison, hybrid, Python SDK smoke and restore measured](benchmarks/results/single-instance.md). Full SDK parity remains unverified. |
 | R | Code review | 5 of 6 reviewers finished; the `tests` reviewer and 3 verifiers never ran |
 | S3 | Attribute index for selective filters | [Implemented and measured](benchmarks/results/s3-10k-384.md). Tenant recall@10 reached 1.00 on the 10k sample. |
@@ -129,4 +131,4 @@ No object storage, replication or multi-node. Tokenizer parity: turbopuffer publ
 
 The initial text index at `da3217d` incurred a namespace scan on each document replacement. The fix at `1da22d1` selects the two existing key indexes directly. The [comparison](benchmarks/results/s4-10k-384.md) includes the original scan implementation, the first postings implementation and the fix. The [verification guide](VERIFICATION.md) covers correctness and the SQLite instruction-count regression.
 
-[Single-instance results](benchmarks/results/single-instance.md) cover 10k and 100k, native Blowfish, writer contention and the common-term BM25 fixes. Prioritize as listed in [HANDOFF.md](HANDOFF.md#remaining-work-in-priority-order): exact vector memory, startup and maintenance work off the request path, ANN recall on non-clustered data (including category-filtered recall@100), write-side budgets and text-index fallbacks. Repeat on persistent storage with application queries before sizing a deployment. Distributed replication is outside the current scope.
+[Single-instance results](benchmarks/results/single-instance.md) cover 10k and 100k, native Blowfish, writer contention and the common-term BM25 fixes. Prioritize as listed in [HANDOFF.md](HANDOFF.md#older-open-work): exact vector memory, startup and maintenance work off the request path, ANN recall on non-clustered data (including category-filtered recall@100), write-side budgets and text-index fallbacks. Repeat on persistent storage with application queries before sizing a deployment. Distributed replication is outside the current scope.

@@ -51,7 +51,7 @@ HELP = {
     "reef_ann_recall_samples_total": "Sampled approximate vector searches by what became of the sample",
     "reef_ann_tunings_total": "Changes of the number of clusters that a vector column probes",
     "reef_shadow_samples_total": "Sampled queries for REEF_SHADOW_PATHS by what became of the sample",
-    "reef_shadow_compared_total": "Sampled queries answered again without the path and compared",
+    "reef_shadow_compared_total": "Sampled queries that came to the switch of the path, answered again without it",
     "reef_shadow_mismatch_total": "Sampled queries that had another answer without the path",
     "reef_index_maintenance_runs_total": "Post-commit vector index maintenance runs (drain and training)",
 }

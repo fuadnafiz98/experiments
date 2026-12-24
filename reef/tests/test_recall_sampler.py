@@ -7,9 +7,11 @@ import threading
 
 import numpy as np
 import pytest
-from conftest import write
+from conftest import API_KEY, settle, write
+from fastapi.testclient import TestClient
 
-from reef import ann, metrics, recall, sampler, vector_cache
+from reef import ann, index, ivf, metrics, recall, sampler, vector_cache
+from reef.api import create_app
 from reef.config import index_settings as settings
 from reef.models import search
 from reef.source import IndexedSource, PlannedSource
@@ -291,6 +293,20 @@ def test_a_failed_check_does_not_hold_up_the_next(served, monkeypatch):
     assert counted.samples() == {"measured": 1}
 
 
+@pytest.mark.parametrize("kind", ["ann_recall", "shadow"])
+def test_a_failed_check_is_counted(shadowed, monkeypatch, kind):
+    shadowed.start()
+    name = f"reef_{kind}_samples_total"
+    before = metrics.REGISTRY.counter(name, result="failed")
+    monkeypatch.setattr(sampler, "exact_ids" if kind == "ann_recall" else "search", lambda *args: 1 / 0)
+    if kind == "ann_recall":
+        shadowed.nearest(0)
+    else:
+        shadowed.ask(count_request([1]))
+    shadowed.settle()
+    assert metrics.REGISTRY.counter(name, result="failed") - before == 1
+
+
 def test_columns_beyond_the_named_ones_are_reported_together(served, monkeypatch):
     monkeypatch.setattr(sampler, "NAMED_COLUMNS", 1)
     taker = served.start()
@@ -396,6 +412,27 @@ def test_low_recall_leads_to_more_clusters_or_a_scan(served, monkeypatch):
     with again.transaction(write=True) as db:
         db.execute("DELETE FROM namespaces WHERE name='ns'")
         assert db.execute("SELECT count(*) FROM ann_tuning").fetchone()[0] == 0
+
+
+def test_a_scanned_column_is_probed_again_once_its_tuning_is_deleted(served):
+    with served.store.transaction() as db:
+        k = ann.newest_clusters(db, "ns", "v")
+    with served.store.transaction(write=True) as db:
+        db.execute(ann.TUNING_DDL)
+        db.execute("INSERT INTO ann_tuning VALUES('ns','v',?,?,'')", (k, k))
+        # A rebuild trains as many clusters for as many vectors, and so keeps the scan.
+        index.rebuild(served.store, db, "ns")
+    ivf.maintain(served.store, "ns")
+    served.start()
+    counted = Counted()
+    assert served.nearest(0) == served.right(0)
+    served.settle()
+    assert served.tunings() == [(("ns", "v"), k, True)] and counted.samples() == {}
+    with served.store.transaction(write=True) as db:
+        db.execute("DELETE FROM ann_tuning WHERE name='ns' AND col='v'")
+    served.nearest(0)
+    served.settle()
+    assert served.tunings() == [] and counted.samples() == {"measured": 1}
 
 
 def test_ample_recall_leads_to_fewer_clusters(served, monkeypatch):
@@ -535,3 +572,36 @@ def test_a_path_is_switched_off_for_its_own_context_only(shadowed):
 def test_the_worker_has_a_job_for_samples(served):
     assert served.start() is served.worker.sampler
     assert SAMPLE in served.worker._jobs
+
+
+# Through the server.
+
+
+@pytest.fixture
+def server(served):
+    app = create_app(served.store.path, API_KEY)
+    with TestClient(app, headers={"Authorization": f"Bearer {API_KEY}"}) as client:
+        settle(client)
+        yield client
+
+
+def test_metadata_names_a_column_that_is_scanned_instead(served, server):
+    metadata = server.get("/v2/namespaces/ns/metadata").json()
+    assert "exact_vector_columns" not in metadata
+    for number in range(200):
+        body = {"rank_by": ["v", "ANN", served.queries[number]], "limit": 10}
+        path = server.post("/v2/namespaces/ns/query", json=body).headers["x-reef-plan"]
+        settle(server)
+    assert path == "vector-exact"
+    assert server.get("/v2/namespaces/ns/metadata").json() == metadata | {"exact_vector_columns": ["v"]}
+    assert 'reef_ann_exact_by_recall{namespace="ns",column="v"} 1' in server.get("/metrics").text
+
+
+def test_the_server_offers_queries_for_comparison(shadowed, server, monkeypatch):
+    monkeypatch.setattr(IndexedSource, "_count_filtered", planted)
+    counted = Counted()
+    for _ in range(3):
+        answer = server.post("/v2/namespaces/ns/query", json=count_request([1, 2]))
+        assert answer.json()["aggregations"] == {"n": 479}
+    settle(server)
+    assert counted.since("reef_shadow_mismatch_total", "path", "planted") == 3

@@ -4,7 +4,8 @@ Decision: **the threshold is not met, so a pool of reader processes is proposed 
 
 - The plan closes the question if four clients get at least 1.5 times the answers per second of one client on all five shapes. Three of the five (`newest_in34`, `bm25_word`, `bm25_sentence_in34`) stayed between 0.60 and 1.14 times in all three sweeps, at every query limit, also while a processor core was free. `group_person_in34` and `ann_10` can pass 1.5.
 - The collapse of the old release is gone. Four overlapping clients used to get 0.7 answers per second for `newest_in34` at the default limit; they now get about 130. What is left is a ceiling of about one core, not a loss.
-- A prototype with four readers gave 1.7 to 2.3 times the answers of the threads on those three shapes, with other programs using about two of the four cores. The plan's target for the pool, 2.5 times one client, was **not reached** in these runs. CPU times per answer say that four free cores allow it; that is a calculation, not a measurement.
+- A prototype with four readers gave 1.7 to 2.3 times the answers of the threads on those three shapes, with other programs using about two of the four cores.
+- **The plan's target for the pool, four clients at 2.5 times one client on every shape, was not reached.** With about three cores free, four readers came to 2.45 to 2.58 times on four of the five shapes, with single rounds between 1.9 and 3.1, and to 1.83 times on `newest_in34`. There a core stayed idle, so more cores should not help much. The owner has to say whether the pool is still wanted if `newest_in34` misses the target.
 - `REEF_MAX_CONCURRENT_QUERIES` stays at 8. No other value is better on all shapes.
 
 ## Conditions, and how far to trust the numbers
@@ -13,7 +14,18 @@ Four cores, Python 3.12.3, SQLite 3.45.1, numpy 2.3.5, `OPENBLAS_NUM_THREADS=1`,
 
 **The runs do not agree.** Of the 80 cells of the sweep, 31 lie within 15 percent over three runs and 49 do not. A repetition on the later tree was stopped after one and a half sweeps because the load average had passed 13. (Under that load ratios scatter more: one of its pairs has `newest_in34` at 1.75, others have the text shapes at 0.6.) So the absolute rates below are rough. The decision rests on two things that depend little on the load: the ratios of cells in which a core stayed free, and CPU time per answer.
 
-The three sweeps and the paired runs used the tree after P44. The stopped repetition, the CPU times per answer and the checks of the prototype used the tree with P41 and P42 as well, except where a check says otherwise.
+The three sweeps and the paired runs used the tree after P44. The stopped repetition, the runs with three free cores and the checks of the prototype used commit `6eb7559`, which has P41 and P42 as well.
+
+Scripts, prototype and raw results are in [`reader-processes/`](reader-processes/). To repeat a run, apply `prototype.patch` to a copy of that commit and seed `full.db` and `small.db` as [the baseline](../baseline/run.sh) does. Then run in the copy, with `PYTHONPATH=.:<this directory>`:
+
+| Command | Writes | Tables below |
+| --- | --- | --- |
+| `cells.py full.db sweep-1.json` (needs no patch) | `sweep-1` to `-3`, and `sweep-later-1` and `-2` of the stopped repetition | The sweep, Was it the other load? |
+| `paired.py full.db paired.json 3 4` | `paired.json`, `memory.json` | The default, The prototype, Memory |
+| `cpu.py full.db cpu-3.json 7` | `cpu-1` to `-4` | Four clients with about three free cores, CPU time per answer |
+| `checks.py small.db <scratch directory>` | `checks.txt` | Checks of the prototype |
+
+`table.py` prints the figures from `raw/`. `sweep-*.json` and `paired.json` come from the scripts before they were tidied, `cpu-1` and `-2` from a `cpu.py` without the two readers; what they measure did not change. `checks.txt` is the last run; the ranges below also cover earlier runs, whose output was not kept.
 
 ## The sweep
 
@@ -89,9 +101,17 @@ Answers per second, medians of three rounds of 4 s; servers of all variants ran 
 | `bm25_sentence_in34` | 8 | 13.9 | 28.1 | 24.3 | 1.90 (1.72 to 3.24) |
 | `group_person_in34` | 4 | 22.1 | 24.1 | 25.9 | 1.21 (1.17 to 1.31) |
 | `group_person_in34` | 8 | 31.8 | 20.0 | 29.1 | 1.04 (0.66 to 1.32) |
+| `ann_10`, readers without a vector cache | 1 | 8.9 | 3.0 | 2.7 | 0.30 (0.29 to 0.35) |
 | `ann_10`, readers without a vector cache | 4 | 12.0 | 4.9 | 5.0 | 0.44 (0.42 to 0.45) |
+| `ann_10`, readers without a vector cache | 8 | 10.3 | 5.4 | 6.0 | 0.58 (0.47 to 0.74) |
+| `ann_10`, vector searches left in the parent | 1 | 8.9 | | 9.0 | 1.01 (0.88 to 1.14) |
 | `ann_10`, vector searches left in the parent | 4 | 12.0 | | 12.6 | 1.05 (0.95 to 1.57) |
+| `ann_10`, vector searches left in the parent | 8 | 10.3 | | 8.7 | 0.84 (0.63 to 0.98) |
+| `ann_10`, each reader with its own vector cache | 1 | 8.9 | | 8.9 | 1.00 (0.99 to 1.09) |
 | `ann_10`, each reader with its own vector cache | 4 | 12.0 | | 17.1 | 1.54 (1.43 to 1.99) |
+| `ann_10`, each reader with its own vector cache | 8 | 10.3 | | 17.0 | 1.88 (1.66 to 2.97) |
+
+**These runs do not tell four readers from two.** Two readers and the other programs already used the four cores, so most cells of the two variants overlap, and for `newest_in34` and `bm25_word` with four clients the median of two readers is the higher one. The next two tables separate them.
 
 One client of `newest_in34` beside three of `bm25_sentence_in34`, answers per second of the first and its median latency, and answers of the other three:
 
@@ -101,50 +121,72 @@ One client of `newest_in34` beside three of `bm25_sentence_in34`, answers per se
 | 2 readers | 14.2 | 68 ms | 28.0 |
 | 4 readers | 67.8 | 14 ms | 23.8 |
 
-Three things follow.
+### Four clients with about three free cores
 
-1. **Two readers are too few.** Long queries hold both, and a short query then waits longer than it does today.
-2. **The vector cache cannot simply stay in the parent**, as the plan has it. Readers that lack it are more than twice as slow as today, and leaving vector searches in the parent gains nothing. (A reader has no cache by itself: `vector_cache._state` refuses read-only stores.)
+A later run on a quieter host: other programs used about one core. Eleven rounds of 4 s; every variant was measured in every round, and each reader had its own vector cache. The ratio is four clients of the pool against one client of the threads in the same round, which is what the plan's target compares. The rounds do not agree within 15 percent either; the ranges are in brackets.
+
+| Shape | Threads, 1 client | 2 readers, 4 clients | 4 readers, 4 clients | Ratio, 2 readers | Ratio, 4 readers |
+| --- | --- | --- | --- | --- | --- |
+| `newest_in34` | 155 | 323 | 285 | 2.05 (1.81 to 2.24) | 1.83 (1.63 to 2.23) |
+| `bm25_word` | 40.3 | 86.5 | 99.0 | 2.02 (1.89 to 2.42) | 2.45 (2.15 to 2.63) |
+| `bm25_sentence_in34` | 17.6 | 34.4 | 46.4 | 2.04 (1.71 to 2.34) | 2.58 (2.08 to 2.88) |
+| `group_person_in34` | 13.3 | 25.9 | 33.9 | 1.96 (1.80 to 2.09) | 2.54 (2.11 to 3.01) |
+| `ann_10` | 8.5 | 16.1 | 21.2 | 1.85 (1.46 to 2.16) | 2.50 (1.89 to 3.06) |
+
+- Four readers beat two on four shapes, where they used all the free cores. A fourth free core may add to them; that was not measured.
+- On `newest_in34` four readers are no better than two, although about one core was idle. Processor time is not its limit. What is was not looked into.
+- In an earlier run three pairs met a host on which other programs used less than half a core: `bm25_word` 2.67, `bm25_word_all_matches` 2.72 and `newest_in34` 2.09 times. One pair each proves little, but it fits the table.
+
+### What follows
+
+1. **Two readers are too few** for a mixed load: long queries hold both, and a short query then waits longer than it does today. For throughput two more readers add 14 to 35 percent on the other four shapes and nothing to `newest_in34`. Three readers were not tried.
+2. **The vector cache cannot simply stay in the parent**, as the plan has it. Readers that lack it need about three times as long as today for one client. Leaving vector searches in the parent gains nothing with four clients and loses about 16 percent with eight, in all three rounds. (A reader has no cache by itself: `vector_cache._state` refuses read-only stores.)
 3. **For one client the hop costs nothing that can be seen** in the noise.
 
 ### CPU time per answer
 
-Medians of three runs of each at load average 9 to 12. They agree within 15 percent for `newest_in34`, `bm25_sentence_in34` and `group_person_in34`; they do not for `bm25_word` (up to 21 percent), for `ann_10` with readers (62 percent) and for `bm25_word_all_matches`, a page of 10,000 ids (44 percent). Readers had their own vector cache; four clients.
+From the same eleven rounds, medians in milliseconds. The load average was 1.6 to 4.5. The clients took another 0.3 to 1.5 ms per answer.
 
-| Shape | Threads, one client | Pool: parent | Pool: readers | Most answers per second on four free cores |
-| --- | --- | --- | --- | --- |
-| `newest_in34` | 6.2 ms | 2.0 ms | 5.4 ms | about 490 (the parent) |
-| `bm25_word` | 23 ms | 2.8 ms | 31 ms | about 115 |
-| `bm25_sentence_in34` | 66 ms | 2.9 ms | 73 ms | about 53 |
-| `group_person_in34` | 85 ms | 2.7 ms | 92 ms | about 42 |
-| `ann_10` | 103 ms | 3.7 ms | 134 ms | about 29 |
-| `bm25_word_all_matches` | 120 ms | 3.3 ms | 146 ms | about 27 |
+| Shape | Threads, 1 client | Pool, 1 client: parent + readers | Pool, 4 clients: parent + readers | Ceiling on four free cores | Ceiling against 1 client |
+| --- | --- | --- | --- | --- | --- |
+| `newest_in34` | 6.0 | 2.0 + 4.2 | 1.8 + 4.9 | about 550 (the parent) | 3.5 |
+| `bm25_word` | 23.8 | 2.9 + 20.3 | 2.3 + 24.6 | about 147 | 3.6 |
+| `bm25_sentence_in34` | 55.6 | 2.9 + 50.7 | 2.7 + 59.9 | about 63 | 3.6 |
+| `group_person_in34` | 72.7 | 3.0 + 69.8 | 2.8 + 78.1 | about 49 | 3.6 |
+| `ann_10` | 115.7 | 3.4 + 108.6 | 3.9 + 131.0 | about 29 | 3.4 |
+| `bm25_word_all_matches` | 125.9 | 3.6 + 115.0 | 3.5 + 138.8 | about 28 | 3.5 |
 
-The last column is 4,000 ms divided by the sum of both, or 1,000 ms divided by the parent's share if that is less; the clients' own processor time comes off it. Against one client of the sweep it is 2.4 to 3.3 times. So 2.5 times is within reach on four free cores, with little to spare for `bm25_word`, and the parent, not the readers, is the next limit, at about 350 to 490 answers per second.
+The ceiling is 4,000 ms divided by the time of parent, readers and clients together, or 1,000 ms divided by the parent's share if that is less.
+
+- **It is an upper bound, not a forecast.** It takes every core as busy without a pause. `newest_in34` measured little more than half of its ceiling.
+- **It must be compared with one client of the same runs.** An answer costs more CPU on a busy host: at load average 5 to 12 (`cpu-1.json`) `bm25_word` took 30 ms instead of 24 in the threads and 35 instead of 27 in the pool. A ceiling from such a run (about 113) against the 48.3 answers of one client in the sweep would give 2.3 times, below the target, and says nothing about the pool.
+- **A reader costs no more CPU than a thread while it works alone:** parent and reader together are within 7 percent of the thread. With four at work an answer costs 8 to 21 percent more than for one client of the pool, probably because the cores share caches and memory. Threads pay more for overlap: 35 against 22 ms for `bm25_word` in the sweep.
+- The parent is the next limit, at about 260 to 550 answers per second.
 
 ### Memory
 
-Private memory (`Private_Dirty`) after the paired runs:
+After the paired runs. `Private_Dirty` is what a process adds to the host; the resident size (`Rss`), which the plan names, also counts pages that the processes share.
 
-| Variant | Parent | Each reader | All |
+| Variant | Parent, private | Each reader, private | All, private |
 | --- | --- | --- | --- |
 | Threads (the vector column is cached) | | | 283 MB |
 | 4 readers, no vector cache | 46 MB | 40 to 42 MB | 214 MB with the helper process of `multiprocessing` (6 MB) |
 | 4 readers, a vector cache each | 46 MB | 172 to 176 MB | 745 MB |
 
-A reader costs about 40 MB, less than the plan's estimate of 60 to 120 MB. The vector cache decides: with the default `REEF_VECTOR_CACHE_BYTES` of 512 MB in every reader, four readers can reach 2.3 GB of the 4 GB in `compose.yaml`, before the 75 MB per exact scan.
+A reader without a vector cache has a resident size of 65 to 66 MB, inside the plan's estimate of 60 to 120 MB, and adds about 40 MB to the host. With a vector cache of its own it is 197 to 201 MB, and 172 to 176 MB of it private. The vector cache decides: with the default `REEF_VECTOR_CACHE_BYTES` of 512 MB in every reader, four readers can reach 2.3 GB of the 4 GB in `compose.yaml`, before the 75 MB per exact scan.
 
 ### Checks of the prototype
 
 - All 39 chat shapes give the answer (without `billing` and `performance`) and the plan of the threads, on the small corpus (both trees) and on the full one (tree after P44).
-- 300 acknowledged writes, each read back at once through all four readers: 1,200 of 1,200 answers had the write.
-- Start of a reader to its first answer: 0.41 to 0.53 s at load average 12.
-- A reader killed with SIGKILL during a query: the parent sees the closed pipe after 14 to 21 ms, the next write is accepted, and `PRAGMA quick_check` finds nothing.
-- One message to a process and back: 0.02 ms for 10 kB, 3 ms for 1 MB.
+- 300 acknowledged writes, each followed at once by four searches in all four readers: 4,800 of 4,800 answers had the write. The searches took `vector-exact` with the reader's vector cache on, `bm25-stream`, `ordered-walk` and `count-index`. The namespace had 500 to 800 rows, and nothing else ran in it.
+- Start of a reader to its first answer: 0.24 to 0.53 s at load average 9 to 12.
+- Four readers killed with SIGKILL during a query: the parent sees the closed pipes after 10 to 21 ms, the next write is accepted, and `PRAGMA quick_check` finds nothing.
+- A checkpoint empties a write-ahead log of 4.2 MB while four idle readers wait for work. Not tried with readers in the middle of a query.
+- One message to a process and back: 0.02 ms for 10 kB, 1.5 to 3 ms for 1 MB.
 
 ## Proposed design
 
-One new setting, `REEF_READ_PROCESSES`, read at startup. Default 0: no process is started and every request takes exactly the path of today. Recommended value: the number of cores, and not below 4.
+One new setting, `REEF_READ_PROCESSES`, read at startup. Default 0: no process is started and every request takes exactly the path of today. Recommended value: 4 on four cores. Two let long queries block short ones; other numbers and larger hosts were not measured.
 
 **What a reader answers.** The indexed branch of `search_admitted` for namespaces that are neither pinned nor encrypted. The reader decides in its own snapshot. If the namespace is not its business (pinned, encrypted, not indexed yet, a reader may not hold keys), it answers "declined" before it has searched, and the parent continues with today's code. Recall, `explain_query`, export, samples and all writes stay in the parent. A multi-query goes to one reader as a whole, because its parts share a snapshot.
 
@@ -152,7 +194,11 @@ One new setting, `REEF_READ_PROCESSES`, read at startup. Default 0: no process i
 
 **Consistency.** A reader begins its read transaction after the request was admitted. SQLite's write-ahead log gives that transaction every commit that ended before, whichever process made it. Nothing else changes: no snapshot is reused, and the reader opens a connection per request as threads do.
 
-**Messages.** To the reader: namespace, body, resolved vectors, the monotonic time of the deadline (the same clock in all processes of a Linux host). Back: the encoded rows; size, count, examined, plan paths, model fields, write time, unknown attributes and the reader's search time; samples for `reef/sampler.py`, which the parent puts into its queue; or an error as class name, text, headers and reason, from a fixed list of classes. The parent writes `billing`, `performance`, headers and metrics as today, so no counter lives in a reader.
+**Messages.** To the reader: namespace, body, resolved vectors, the monotonic time of the deadline (the same clock in all processes of a Linux host), the names in `disabled`, and whether the request is sampled. Back: the encoded rows; size, count, examined, plan paths, model fields, write time, unknown attributes and the reader's search time; samples for `reef/sampler.py`, which the parent puts into its queue; or an error as class name, text, headers and reason, from a fixed list of classes. The parent writes `billing`, `performance`, headers and metrics as today, so no counter lives in a reader.
+
+**Settings.** Readers are spawned, so they read the same environment as the parent and need nothing more in production. What is changed inside the process does not reach them: `index_settings` is a plain object in `reef/config.py` that tests change in place, and `reef/sampler.py` replaces its set `disabled`. So the parent hands its `index_settings` to each reader at the start, and the names in `disabled` with every message, as a plain set. A test that changes another setting starts the pool after the change. Without this the differential tests would compare a reader with itself.
+
+**Samples.** Both comparisons of `reef/sampler.py` stay in the parent's background worker, which has the tuning and the counters. A reader has no worker, so `ann.py` and `Sampler.answered` find no sampler there: the parent decides which request is sampled and says so in the message, and the reader returns what `_Search` and `_Query` hold (the index stamp, the keys found, the digest of the result). For `REEF_SHADOW_PATHS` the worker answers again in the parent, without the path, at the same stamp. The comparison then covers the hop as well: a reader that answers differently from the parent shows as a mismatch.
 
 **Stopping a query.** The reader applies the deadline itself with `query_deadline` and `watch`. While the parent waits for a reply it looks at the client's event every 50 ms, as `readers.py` does, and sends "cancel"; a small thread in the reader sets the event that `check()` and the watchdog already obey. A reader that does not answer within a second after the deadline is killed.
 
@@ -176,9 +222,9 @@ One new setting, `REEF_READ_PROCESSES`, read at startup. Default 0: no process i
 
 ### Order, gates and when to stop
 
-1. An idle four-core host, or a rented one. Repeat the paired run there. **Stop if four readers give less than 2 times one client on three of the five shapes.** This costs a day and comes first, because the present numbers leave the target open.
-2. The pool without vectors (vector searches stay in the parent), then the shared vectors. If the shared copy is not at least 1.4 times today's `ann_10`, vector searches stay in the parent.
-3. Gates: every differential family with the pool against `REEF_INDEX=0`; the 207 locked responses with the pool on; an acknowledged write in every later answer, 10,000 times; readers killed under load, then the parent killed, with no process left and a log that shrinks; an abandoned request stops within 100 ms; a timeout gives today's 503. Speed on the idle host: four clients at least 2.5 times one client, one client at most 5 percent slower, `newest_in34` beside three sentences no slower than today.
+1. An idle four-core host, or a rented one. Repeat `cpu.py` there, with three readers added. **Stop if four clients of the pool get less than 2.5 times one client of the threads on any of the five shapes.** This is the target of the plan and the final gate of step 3, so nothing is built that cannot pass it. By the present numbers `newest_in34` misses it and the other four are close to it. If the owner wants the pool for the longer queries and for short queries beside long ones, the target of `newest_in34` has to be lowered before the build, not after it. This step costs a day.
+2. The pool without vectors (vector searches stay in the parent), then the shared vectors. If the shared copy is not at least 1.4 times today's `ann_10`, the pool is not switched on for namespaces with vector searches: left in the parent, they were 0.84 times as fast as today with eight clients.
+3. Gates: every differential family with the pool against `REEF_INDEX=0`; the 207 locked responses with the pool on; an acknowledged write in every later answer, 10,000 times, on every path that keeps something between queries (the shared vectors with changed and with replaced rows, and after a rebuild of the index), with writers and maintenance running; the same through a changed `disabled` and with `REEF_SHADOW_PATHS` set; readers killed under load, then the parent killed, with no process left and a log that shrinks; an abandoned request stops within 100 ms; a timeout gives today's 503. Speed on the idle host: four clients at least 2.5 times one client (or what the owner set in step 1), one client at most 5 percent slower, `newest_in34` beside three sentences no slower than today.
 
 ### Alternatives
 

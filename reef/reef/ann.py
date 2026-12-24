@@ -115,8 +115,8 @@ class Tuning(NamedTuple):
     def of(self, k):
         """The same share of k clusters.
 
-        A share so large that the column is scanned instead holds only until the column is trained
-        again: then the largest share that is still probed is tried.
+        A share so large that the column is scanned instead holds for as long as the number of
+        clusters stays the same. After that, the largest share that is still probed is tried.
         """
         if k == self.clusters:
             return self.probes

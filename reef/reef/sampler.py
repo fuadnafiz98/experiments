@@ -4,8 +4,15 @@ A sampled approximate vector search is compared with the exact answer. The share
 each column are reported in /metrics, and decide how many clusters its searches probe: more while they
 find too little, down to a scan of the whole column, and fewer while they find nearly everything.
 
+A column that is scanned for this reason is not sampled any more. It stays so until a training makes
+another number of clusters. Neither replacing its documents nor rebuilding the index for as many
+vectors does, and at ivf.MAX_CLUSTERS no growth does. Deleting its row of ann_tuning makes it probe
+the default number again, from the next search on.
+
 For the read paths named in REEF_SHADOW_PATHS, a sampled query of any kind is answered again without
-the path, and both answers have to be equal.
+the path, and both answers have to be equal. This is done for queries that came to the switch of the
+path. Whether the path then answered them is not known here, so equal answers do not show that it was
+used: for that, compare queries that are known to take it.
 
 Taking a sample copies references and returns, so it cannot change an answer.
 """
@@ -287,6 +294,9 @@ class Sampler:
             result = "overrun"
         except QueryCancelled:
             return
+        except Exception:
+            self._count(sample, "failed")
+            raise
         self._count(sample, result)
 
     @contextmanager

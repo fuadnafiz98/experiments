@@ -16,7 +16,50 @@ scripts/verify.sh
 
 The runner checks lint and formatting, runs pytest and the Lean comparisons, verifies the versioned replay corpus against its checked-in gzip contents, and runs the SDK suites. It fetches the pinned Blowfish revision by default. Pass a local checkout with `scripts/verify.sh /path/to/blowfish`. The TypeScript checks require Node and npm and install their dependencies through npm.
 
-At `ca24308`, this run passed 994 tests, 12 subtests, 16,384 simulation steps, 3,000 wire fuzz steps, 121 SDK fixtures, both seven-case model runs, four retry cases and both TypeScript checks. Starlette issued one AnyIO deprecation warning.
+**The full run over the final tree has not happened yet.** The packages of the [improvement plan](docs/IMPROVEMENT-PLAN.md) were checked one by one, with the tests of the files they touched, and whole-suite runs exist only for earlier states. The last complete gate is that of Round 1. `scripts/verify.sh` passed, with 1,593 tests, 1 skipped (the replay test, which needs a file) and the Python and TypeScript SDK checks. The 207 locked responses were identical. Three differential seeds with 5,000 requests for each family and profile (the plan asks for 20,000), two seeds of the fuzz campaign, and two runs in which the release and the new build took turns on one file found no difference. At `37b8b9d`, only the Lean comparison has been run in full, and all its counts below agreed.
+
+## The gates
+
+| Gate | What it shows | Command | Part of `verify.sh` |
+| --- | --- | --- | --- |
+| Suite | Every test, with short default lengths of all fuzzers below | `python -m pytest -q` | yes |
+| [Differential test](#differential-test) | The index gives the answers of the scan | `python -m pytest -q tests/test_differential.py` | short |
+| [Locked responses](#locked-responses) | 207 recorded requests still give the same bytes | `python -m benchmarks.read_perf.run --out DIR` | no |
+| Simulation | Random writes, branches, restarts and aborts against a dictionary | `REEF_TEST_SEEDS=42 REEF_TEST_STEPS=2048 python -m pytest -q tests/test_simulation.py` | short |
+| Wire fuzz | Mutated requests give no unexpected status and no exception | `REEF_WIRE_SEED=82 REEF_WIRE_STEPS=3000 python -m pytest -q tests/test_wire_fuzz.py` | short |
+| [Sequence and concurrency fuzzers](#fuzz-campaigns) | Whole request histories, and clients that overlap | `scripts/fuzz_campaign.sh 1000 8 DIR` | short |
+| [Durability](#durability) | An acknowledged write survives `kill -9` | `REEF_DURABILITY_KILLS=100 python -m pytest -q tests/test_durability.py` | short |
+| [Independent oracle](#independent-oracle) | Index and scan give the answers of a second implementation | `python -m pytest -q tests/test_oracle.py tests/test_oracle_http.py tests/test_oracle_edges.py` | yes |
+| [Lean](#lean-specification-and-executable-comparison) | Theorems, and traces of the model against the code | `python -m scripts.check_refinement` | yes |
+| [Official SDKs](#official-sdk-comparison) | Recorded client scenarios | `python scripts/compat.py CHECKOUT` | yes |
+
+"Short" means that the suite runs it with a small default length. Raise the variables for a gate.
+
+## Differential test
+
+[tests/differential.py](tests/differential.py) generates namespaces and requests, and [test_differential.py](tests/test_differential.py) sends every request three times: with the scan (`REEF_INDEX=0`), with the index but all newer read paths switched off, and with all paths on. Rows, scores, errors and, where it is defined, billing must be equal. There are 13 request families: sorts, counts, groups, BM25, BM25 with a filter, word filters, prefixes, formulas, vectors, vectors with a filter, one result per group, highlights and multi-queries. Each runs under two profiles: the thresholds of the product, and thresholds shrunk until a namespace of a few hundred documents crosses them. One more test ends queries at random moments and expects the whole answer or none, and one compares filter writes. Planted faults prove that the harness notices a wrong path.
+
+```sh
+REEF_DIFF_SEED=1 REEF_DIFF_QUERIES=20000 python -m pytest -q tests/test_differential.py
+```
+
+`REEF_DIFF_QUERIES` is the number of requests for each family and profile (default 300), `REEF_DIFF_SEED` the seed (default 1). The switches are names in `index_settings.disabled` (`reef/config.py`), which no environment variable sets; every newer read path skips itself if its name is in the set. The exceptions, where billing or the plan may differ between the runs, are the tables `DIFFERS_TODAY`, `DIFFERS_WHEN_ENABLED` and `CHANGES_PLAN` in `tests/differential.py`.
+
+Limits: it never switches off one path alone, never queries a pinned namespace or one with extensions, and sends no request between two writes or during an index build. A few hand-written tests cover these cases, and the review ran scripts for them that found no difference. Three thresholds are not shrunk: `source.READ_COST`, `predicate.MAX_PARAMETERS` and `vector_cache.LOAD_ROWS`.
+
+## Locked responses
+
+`benchmarks/read_perf/responses.json` holds status, content type and a hash of the body for 207 fixed requests. `python -m benchmarks.read_perf.run --out DIR` starts a server on a generated database, compares all of them and fails on a difference; then it measures latency with `k6`, which must be installed for that second part. `--lock report` lists the differences instead. An entry may change only in a commit that says which and why. No package has changed or added one.
+
+## Durability
+
+[tests/test_durability.py](tests/test_durability.py) starts a real server, lets four clients write, kills the process at a random moment and opens the database again. Every acknowledged write must be there. `REEF_DURABILITY_KILLS` (default 3) and `REEF_DURABILITY_SEED` (default 7) set the length and the seed. P70 ran 100 kills with 13,855 acknowledged writes and lost none. Killing a process does not lose what the operating system holds in memory, so this does not test a power failure. A separate test checks that every write asks SQLite for the flush (`synchronous=FULL`).
+
+## Independent oracle
+
+`tests/oracle/` is a second, simple implementation of the query semantics. It takes only the output of Reef's tokenizer from Reef. [test_oracle_http.py](tests/test_oracle_http.py) builds random namespaces over HTTP and compares the answers from the index and from the scan with it; [test_oracle_edges.py](tests/test_oracle_edges.py) checks the oracle by hand-worked cases, and Reef at the edges. Scores must agree within 1e-9, everything else exactly, except the order of documents whose equal scores were computed from different values. `REEF_ORACLE_SEEDS=200,201` chooses the seeds (default `0,1,2`, which are 936 requests). A run of 30 more seeds, 9,360 requests, found no difference. Three small faults that it found at the edges are fixed (`IGlob`, `Dist` on dates, `last_as_prefix`).
+
+Not covered: `ApproxPercentile`, `Highlight`, extensions, vector searches that probe clusters, encrypted and pinned namespaces, and billing. Sharded namespaces are covered only by [test_oracle.py](tests/test_oracle.py).
 
 ## BM25 index checks
 
@@ -71,11 +114,17 @@ Neither fuzzer covers embedding and reranking providers, write backpressure, acc
 
 [Reef.lean](proofs/Reef.lean) contains 12 theorems over a partial map of integer document IDs to versions, an ownership relation and partition ranks. They cover batch rejection, rollback, read-after-write, untouched keys, commuting independent writes, monotonic and order-independent conditional updates, survival of shared references, and why a global top-k candidate survives a shard-local cut given the same deterministic total order.
 
-The [comparison runner](scripts/check_refinement.py) compiles and runs the Lean file with warnings treated as errors. It evaluates all four-operation sequences over seven operations from three initial states. These are two ordinary puts, two conditional puts, two erases and a rejected write. For each of the 7,203 traces it runs production writes under a SQLite savepoint and compares acceptance plus both final values with Lean. Changing the alphabet requires updating both implementations.
+The [comparison runner](scripts/check_refinement.py), about one minute long, compiles and runs the Lean files with warnings treated as errors. It evaluates all four-operation sequences over seven operations from three initial states. These are two ordinary puts, two conditional puts, two erases and a rejected write. For each of the 7,203 traces it runs production writes under a SQLite savepoint and compares acceptance plus both final values with Lean. Changing the alphabet requires updating both implementations.
 
-[Admission.lean](proofs/Admission.lean) adds eight theorems covering the 16-slot invariant, release at any position, immediate restoration, and namespace isolation. The same command checks 2,187 three-operation schedules (nine operations, three initial occupancies) against the production Python gate. It compares each decision and both namespace totals, then checks cleanup. Run `python -m pytest -q tests/test_admission.py` for HTTP routing, barrier-controlled overlap, waiter wakeup and exception cleanup. The Lean model receives a slot weight. HTTP parsing, the operating system scheduler, wall-clock timeouts and fairness are outside its scope, and so is the process-wide `QueryLimit` added in 851e6fd (covered by tests/test_request_limits.py only).
+[Admission.lean](proofs/Admission.lean) adds eight theorems covering the 16-slot invariant, release at any position, immediate restoration, and namespace isolation. The same command checks 2,187 three-operation schedules (nine operations, three initial occupancies) against the production Python gate. It compares each decision and both namespace totals, then checks cleanup. Run `python -m pytest -q tests/test_admission.py` for HTTP routing, barrier-controlled overlap, waiter wakeup and exception cleanup. The Lean model receives a slot weight. HTTP parsing, the operating system scheduler and wall-clock timeouts are outside its scope, and so is the process-wide `QueryLimit` added in 851e6fd (covered by tests/test_request_limits.py only).
 
 [AggregateInt.lean](proofs/AggregateInt.lean) adds eight theorems about checked integer results, bounds, nulls, signs and division. The 1,248 comparisons cover six operators with signed and unsigned 64-bit inputs. The nested expression parser, datetime operations, casts and floating-point results rely on executable tests.
+
+[ReadPaths.lean](proofs/ReadPaths.lean) adds 33 theorems about answers from the index. Filtering a superset of the matches equals filtering every document, and so does the first page in a total order, ties included. The planners that split a filter into index conditions and a residual select such a superset, or precisely the matches, for any nesting of And, Or and Not. A page with `limit.per` found by deepening equals the page of the whole ranking. The command compares 20,000 filter traces (three documents in ten states each, 20 filters) with the candidate planner, the predicate and the pages of the query engine, and 4,560 rankings with `IndexedSource._deepened`. The model takes from Python which single conditions the index answers. BM25 and vector scores, billing, SQL generation for other operators and the budgets are outside its scope.
+
+[WorkerStep.lean](proofs/WorkerStep.lean) adds ten theorems about a background step that reads rows without the write lock and applies them later only if they have not changed: for every interleaving with one writer, an index without older entries is that of a full rebuild. It covers the vector drain of `reef/ivf.py`. Index builds work under the lock and are not two-phase. [ArrivalOrder.lean](proofs/ArrivalOrder.lean) adds 31 theorems about the queue of the query gate: if running requests finish, every accepted request gets its slots or gives up by itself, at the latest after as many finished requests as there are slots and queue places. The command checks both files but does not compare them with Python. The wait for an executing slot in `QueryLimit` has no order, and no theorem covers it.
+
+The six files have 102 theorems, helper lemmas included, without `sorry` or axioms beyond Lean's `propext`, `Quot.sound` and `Classical.choice`. The replay corpus holds the traces of the first three files only.
 
 See the [Python reference review](docs/PYTHON-CONTRACT.md) for what a future implementation must preserve.
 
