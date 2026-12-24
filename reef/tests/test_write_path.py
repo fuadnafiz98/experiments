@@ -3,19 +3,23 @@
 import base64
 import json
 import random
+import re
 import sqlite3
 import threading
+from collections import Counter
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
 import pytest
+from conftest import verified, write
 from fastapi.testclient import TestClient
 
+from reef import attributes, index
 from reef.api import create_app
 from reef.layout import Codec, read_layout, shard
 from reef.models import ModelUnavailable
-from reef.store import Backpressure, Rows, Store, encode
+from reef.store import Backpressure, Plan, Rows, Store, encode
 
 
 def traced_write(store, name, body):
@@ -524,3 +528,291 @@ def test_http_embedding_errors(provider, tmp_path, monkeypatch):
             "/v2/namespaces/h/query", json={"rank_by": ["id", "asc"], "top_k": 10}
         ).json()["rows"]
         assert [row["id"] for row in rows] == [1, 5]
+
+
+TEXT = {"type": "string", "full_text_search": True, "filterable": True}
+MAIL = {
+    "distance_metric": "cosine_distance",
+    "schema": {
+        "id": "string",
+        "vector": "[2]f32",
+        "title": TEXT,
+        "body": {"type": "string", "full_text_search": {"stemming": True}},
+        "channel": "string",
+        "tags": "[]string",
+        "rank": "int",
+        "size": "uint",
+        "score": "float",
+        "at": "datetime",
+    },
+}
+# Ids that a query built from text, or a pattern, would misread.
+IDS = [
+    "it's",
+    'say "x"',
+    "100%",
+    "a_b",
+    "back\\slash",
+    "new\nline",
+    "é",
+    "e\u0301",
+    "10",
+    "9",
+    "nul\x00end",
+]
+IDS += [f"m{n}" for n in range(60)]
+
+
+def mail_value(rng, name):
+    """A random value of one attribute of MAIL; often null, and from few values, so it repeats."""
+    if rng.random() < 0.15:
+        return None
+    if name in ("title", "body"):
+        return " ".join(rng.choices(["boat", "Boats", "mast", "café", "it's", ""], k=rng.randrange(7)))
+    return rng.choice(
+        {
+            "channel": ["c1", "c2", "c3", "x" * 300],
+            "tags": [[], ["a"], ["a", "b"], ["b", "b"]],
+            "rank": [-1, 0, 7],
+            "size": [0, 5, 2**64 - 1],
+            "score": [0.30000000000000004, -0.0, 2.5],
+            "at": ["2026-01-01T00:00:00Z", "2026-01-01T02:00:00.123456+01:00"],
+        }[name]
+    )
+
+
+def mail_values(rng):
+    names = ["title", "body", "channel", "tags", "rank", "size", "score", "at"]
+    return {name: mail_value(rng, name) for name in rng.sample(names, rng.randrange(5))}
+
+
+def mail_write(rng):
+    """A random write to a namespace created with MAIL; some are refused."""
+    ids = rng.sample(IDS, len(IDS))
+
+    def take(most):
+        return [ids.pop() for _ in range(rng.randrange(1, most))]
+
+    def row(row_id):
+        vector = [float(rng.randrange(3)), float(rng.randrange(1, 4))]
+        return {"id": row_id, "vector": vector, **mail_values(rng)}
+
+    body = {}
+    kinds = ["upsert_rows", "upsert_columns", "patch_rows", "patch_columns", "patch_by_filter"]
+    for kind in rng.choices([*kinds, "deletes", "delete_by_filter"], k=rng.choice([1, 1, 2, 3])):
+        if kind == "upsert_rows":
+            body[kind] = [row(row_id) for row_id in take(20)]
+        elif kind == "upsert_columns":
+            rows = [row(row_id) for row_id in take(5)]
+            body[kind] = {name: [one.get(name) for one in rows] for name in ("id", "vector", "rank")}
+        elif kind == "patch_rows":
+            body[kind] = [{"id": row_id, **mail_values(rng)} for row_id in take(20)]
+        elif kind == "patch_columns":
+            found, name = take(9), rng.choice(["channel", "title", "rank"])
+            body[kind] = {"id": found, name: [mail_value(rng, name) for _ in found]}
+        elif kind == "patch_by_filter":
+            filters = ["channel", "Eq", rng.choice(["c1", "c2"])]
+            body[kind] = {"filters": filters, "patch": mail_values(rng)}
+        elif kind == "deletes":
+            body[kind] = take(6)
+        else:
+            body[kind] = ["And", [["rank", "Eq", 7], ["channel", "Eq", rng.choice(["c1", "c3"])]]]
+    if rng.random() < 0.1:
+        body["patch_condition"] = ["rank", "Gte", 0]
+    if rng.random() < 0.1:
+        # Indexes, or stops indexing, an attribute of rows that the same write may patch.
+        body["schema"] = rng.choice(
+            [
+                {"channel": {"type": "string", "filterable": rng.random() < 0.5}},
+                {"rank": {"type": "int", "filterable": rng.random() < 0.5}},
+                {"title": {**TEXT, "full_text_search": rng.random() < 0.5}},
+                {"title": {**TEXT, "full_text_search": {"case_sensitive": rng.random() < 0.5}}},
+                {"score": {"drop": True}},
+                {"extra": "string"},
+            ]
+        )
+    if rng.random() < 0.05:
+        body.setdefault("deletes", []).append(7)
+    return body
+
+
+def tables(store, but=()):
+    """The rows of every table, without what differs between any two runs of the same writes."""
+    clocks = {"created", "updated", "last_write_at"}
+    found = {}
+    with store.transaction() as db:
+        names = db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+        for (table,) in names:
+            rows = db.execute(f"SELECT * FROM {table}").fetchall()
+            hidden = clocks | ({"identity"} if table == "index_meta" else set()) | set(but)
+            found[table] = sorted(
+                repr([(name, row[name]) for name in row.keys() if name not in hidden]) for row in rows
+            )
+    return found
+
+
+@contextmanager
+def row_by_row():
+    """Writes as they were before statements covered many rows and patches only what they change."""
+    with patch.object(attributes, "BATCHED_WRITES", False):
+        yield
+
+
+@pytest.mark.parametrize("size", [3, 500])
+@pytest.mark.parametrize("seed", [5, 23])
+def test_batched_writes_store_what_row_by_row_writes_store(tmp_path, monkeypatch, small, seed, size):
+    monkeypatch.setattr(attributes, "WRITE_BATCH", size)
+    rng = random.Random(seed)
+    batched, single = Store(tmp_path / "batched.db"), Store(tmp_path / "single.db")
+    answered = 0
+    for step in range(120):
+        if step % 40 == 0:
+            for store in (batched, single):
+                with store.transaction(write=True) as db:
+                    db.execute("DELETE FROM namespaces WHERE name='ns'")
+            rows = [{"id": row_id, "vector": [1.0, 2.0], **mail_values(rng)} for row_id in IDS]
+            body = {**MAIL, "upsert_rows": rows}
+        else:
+            body = mail_write(rng)
+        with row_by_row():
+            expected = outcome(single, body)
+        assert outcome(batched, body) == expected, (step, body)
+        answered += isinstance(expected, dict)
+        assert tables(batched) == tables(single), (step, body)
+        assert verified(batched, "ns") == [], (step, body)
+    assert answered > 80
+
+
+def test_patches_leave_the_index_of_a_rebuilt_copy(tmp_path):
+    rng = random.Random(41)
+    store = Store(tmp_path / "patched.db")
+    rows = [{"id": row_id, "vector": [1.0, 2.0], **mail_values(rng)} for row_id in IDS]
+    write(store, "ns", {**MAIL, "upsert_rows": rows})
+    for _ in range(40):
+        write(store, "ns", {"patch_rows": [{"id": i, **mail_values(rng)} for i in rng.sample(IDS, 9)]})
+    # The two counters say how the state was reached, not what it is.
+    counters = ("rev", "changes")
+    before = tables(store, but=counters)
+    with store.transaction(write=True) as db:
+        index.rebuild(store, db, "ns")
+    assert tables(store, but=counters) == before
+
+
+def index_statements(store, body):
+    """SQL of a write that touches the derived index, without its values."""
+    statements = []
+    with store.transaction(write=True) as db:
+        db.set_trace_callback(statements.append)
+        store.write(db, "ns", body)
+    targets = [re.match(r"(?:INSERT|DELETE).*? (?:INTO|FROM) (\w+)", sql) for sql in statements]
+    written = Counter(found[1] for found in targets if found)
+    return {
+        table: written[table] for table in ("payloads", "attrs", "ordered", "postings", "vectors", "ivf")
+    }
+
+
+def test_a_batch_takes_one_statement_per_table(tmp_path):
+    store = Store(tmp_path / "batch.db")
+
+    def rows(first):
+        return [
+            {"id": f"r{first + n}", "vector": [1.0, float(first + n)], "title": "mast", "rank": n}
+            for n in range(200)
+        ]
+
+    write(store, "ns", {**MAIL, "upsert_rows": rows(0)})
+    counts = index_statements(store, {"upsert_rows": rows(1000)})
+    assert counts["payloads"] == counts["vectors"] == counts["ivf"] == 1
+    # One INSERT, and one DELETE of entries the new rows might replace; attrs has 600 rows.
+    assert counts["postings"] == counts["ordered"] == 2 and counts["attrs"] == 3
+
+
+def test_a_patch_touches_only_the_index_of_its_attributes(tmp_path):
+    store = Store(tmp_path / "patch.db")
+    rows = [{"id": f"r{n}", "vector": [1.0, float(n)], "title": "mast", "rank": n} for n in range(20)]
+    plain = {name: kind for name, kind in MAIL["schema"].items() if name not in ("score", "at")}
+    write(store, "ns", {**MAIL, "schema": plain, "upsert_rows": rows})
+    everything = {"filters": ["rank", "Gte", 0], "patch": {"channel": "c1"}}
+    counts = index_statements(store, {"patch_by_filter": everything})
+    assert counts == {"payloads": 1, "attrs": 2, "ordered": 0, "postings": 0, "vectors": 0, "ivf": 0}
+    counts = index_statements(store, {"patch_rows": [{"id": "r1", "rank": 5}]})
+    assert counts["ordered"] == counts["attrs"] == 2 and counts["postings"] == 0
+    assert index_statements(store, {"patch_rows": [{"id": "r1"}]})["attrs"] == 0
+    # A row that is written whole keeps its vector's place if the vector is the same.
+    counts = index_statements(store, {"upsert_rows": rows[2:5]})
+    assert counts["postings"] == 2 and counts["vectors"] == counts["ivf"] == 0
+    # Its other attributes are all indexed again, whatever else the write does.
+    counts = index_statements(
+        store, {"upsert_rows": [{**rows[2], "title": "sail"}], "patch_rows": [{"id": "r1", "rank": 6}]}
+    )
+    assert counts["postings"] == 2
+    assert verified(store, "ns") == []
+
+
+def test_a_patch_indexes_what_validation_rewrites_in_the_rest_of_the_row(tmp_path):
+    """Documents written past the API may hold values in another form than validation gives them."""
+    store = Store(tmp_path / "forms.db")
+    kinds = {"id": "uint", "f": "float", "d": "datetime", "g": "uuid", "gs": "[]uuid", "v": "[2]f16"}
+    uuid = "ABCDEF00-0000-0000-0000-000000000000"
+    odd = {"id": 1, "tag": "a", "f": 3, "d": "2026-01-01", "g": uuid, "gs": [uuid], "v": [0.1, 1.0]}
+    with store.transaction(write=True) as db:
+        first = {"id": 1, "v": [1.0, 1.0], "tag": "a"}
+        store.write(
+            db, "ns", {"distance_metric": "cosine_distance", "schema": kinds, "upsert_rows": [first]}
+        )
+        info = store.info(db, "ns")
+        layout = info["schema"], info["metric"]
+        store._persist(db, "ns", {}, Plan(layout, *layout, {1: odd}, [], {}, True))
+    assert verified(store, "ns") == []
+    write(store, "ns", {"patch_rows": [{"id": 1, "tag": "b"}]})
+    assert state(store, "ns")[2][0]["g"] == uuid.lower()
+    assert verified(store, "ns") == []
+
+
+@pytest.mark.parametrize("rows", [499, 500, 501, 1000, 1203])
+def test_batches_around_the_statement_size(tmp_path, rows):
+    store = Store(tmp_path / "large.db")
+    docs = [{"id": n, "vector": [1.0, float(n)], "tag": f"t{n % 3}"} for n in range(rows)]
+    write(store, "ns", {"distance_metric": "cosine_distance", "upsert_rows": docs})
+    write(store, "ns", {"patch_columns": {"id": list(range(rows)), "tag": ["new"] * rows}})
+    assert verified(store, "ns") == []
+    with store.transaction() as db:
+        assert db.execute("SELECT count(*),count(DISTINCT pid) FROM docs").fetchone()[:] == (rows, rows)
+        assert [row[0] for row in db.execute("SELECT DISTINCT value FROM attrs WHERE field='tag'")] == [
+            '"new"'
+        ]
+    assert write(store, "ns", {"deletes": list(range(rows + 5))})["rows_deleted"] == rows
+    with store.transaction() as db:
+        for table in ("docs", "payloads", "attrs", "vectors", "ivf"):
+            assert db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("table", ["payloads", "docs", "attrs", "postings", "ivf"])
+def test_a_batch_that_fails_in_its_last_row_stores_nothing(tmp_path, table):
+    store = Store(tmp_path / "failing.db")
+    row = {"vector": [1.0, 2.0], "title": "mast", "channel": "c1"}
+    write(store, "ns", {**MAIL, "upsert_rows": [{"id": "kept", **row}]})
+    column, value = {"payloads": ("body", "last")}.get(table, ("key", "last"))
+    condition = f"instr(new.{column},'{value}')" if table == "payloads" else f"new.{column}='{value}'"
+    with store.transaction(write=True) as db:
+        db.execute(
+            f"CREATE TRIGGER fail BEFORE INSERT ON {table} WHEN {condition} "
+            "BEGIN SELECT RAISE(ABORT,'refused'); END"
+        )
+    before = tables(store)
+    docs = [{"id": f"d{n}", **row} for n in range(700)] + [{"id": "last", **row}]
+    with pytest.raises(sqlite3.IntegrityError, match="refused"):
+        write(store, "ns", {"upsert_rows": docs})
+    assert tables(store) == before
+    assert verified(store, "ns") == []
+
+
+def test_duplicate_ids_are_rejected_before_any_statement(tmp_path):
+    store = Store(tmp_path / "duplicates.db")
+    write(store, "ns", {"upsert_rows": [{"id": 1, "v": 1}]})
+    with store.transaction(write=True) as db:
+        statements = []
+        db.set_trace_callback(statements.append)
+        with pytest.raises(ValueError, match="duplicate document ID"):
+            store.write(db, "ns", {"upsert_rows": [{"id": 2, "v": 1}, {"id": 2, "v": 2}]})
+    assert not [sql for sql in statements if sql.startswith(("INSERT", "DELETE", "UPDATE"))]

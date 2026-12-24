@@ -16,11 +16,15 @@ import os
 import sqlite3
 import sys
 
+from reef import attributes
 from reef.store import Store
 
 path, point, mutation, exit_code = sys.argv[1:]
 store = Store(path)
 payload_inserts = 0
+if point == "second-payload":
+    # One row per statement, so that the crash falls between two rows.
+    attributes.WRITE_BATCH = 1
 
 def crash():
     os._exit(int(exit_code))
@@ -31,6 +35,8 @@ def trace(sql):
         payload_inserts += 1
         if payload_inserts == 2 and point == "second-payload":
             crash()
+    if sql.startswith("INSERT INTO docs") and point == "after-payloads":
+        crash()
     if sql == "COMMIT" and point == "before-commit":
         crash()
 
@@ -47,7 +53,7 @@ raise AssertionError(f"Missed crash point: {point}")
 """
 
 
-@pytest.mark.parametrize("point", ["second-payload", "before-commit", "after-commit"])
+@pytest.mark.parametrize("point", ["second-payload", "after-payloads", "before-commit", "after-commit"])
 def test_wal_recovery_after_writer_crash(tmp_path, point):
     path = tmp_path / "reef.sqlite"
     store = Store(path)

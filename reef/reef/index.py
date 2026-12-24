@@ -115,6 +115,8 @@ class IndexedWrite(NamedTuple):
     changed: dict
     # How many stored documents the write deleted or replaced.
     removed: int
+    # The only attributes that may differ in the changed rows, if the write patched them, else None.
+    patched: frozenset | None
 
 
 def request_maintenance(db, name):
@@ -156,10 +158,13 @@ def update(store, db, name, write):
         (meta.docs - write.removed + len(changed), current, name),
     )
     old_schema = write.before[0] if write.before else {}
-    attributes.update(store, db, name, old_schema, schema, write.deleted, changed)
-    ordered.update(store, db, name, old_schema, schema, write.deleted, changed)
-    text_index.update(store, db, name, old_schema, schema, write.deleted, changed)
-    if ivf.update(db, name, columns(schema, metric), write.deleted, changed):
+    for structure in (attributes, ordered, text_index):
+        structure.update(store, db, name, old_schema, schema, write.deleted, changed, write.patched)
+    vectors = columns(schema, metric)
+    if write.patched is not None and not write.patched & vectors.keys():
+        # The vectors are unchanged. The write still moves the index on, and may find training due.
+        changed = {}
+    if ivf.update(db, name, vectors, write.deleted, changed, migrate=store.worker is None):
         request_maintenance(db, name)
 
 

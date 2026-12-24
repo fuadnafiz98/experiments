@@ -290,7 +290,8 @@ MAX_GROUP_COMBINATIONS = 10_000
 MAX_GROUP_MEMBERSHIPS = 10_000_000
 
 
-def _group_aggregates(rows, spec, groups, offset, limit, encoding):
+def _grouped(rows, groups):
+    """({group: its rows}, {group: its values before _freeze}) of validated groups."""
     grouped = defaultdict(list)
     originals = {}
     budget = MAX_GROUP_MEMBERSHIPS
@@ -314,16 +315,25 @@ def _group_aggregates(rows, spec, groups, offset, limit, encoding):
             key = tuple(_freeze(value) for value in combination)
             originals[key] = combination
             grouped[key].append(row)
-    keys = sorted(grouped, key=lambda group: tuple((value is not None, value) for value in group))
-    group_types = [(alias, kind) for alias, kind, _, _ in groups]
-    return [
-        {
-            alias: _wire_value(value, kind, encoding)
-            for (alias, kind), value in zip(group_types, originals[key], strict=True)
-        }
-        | _aggregates(grouped[key], spec)
-        for key in keys[offset : offset + limit]
-    ]
+    return grouped, originals
+
+
+def _group_page(aggregates, originals, plan, encoding):
+    """The answer of a grouped query: its page of the groups in `originals`, in their order.
+
+    `aggregates` returns the aggregations of a group. `originals` holds the values of each.
+    """
+    keys = sorted(originals, key=lambda group: tuple((value is not None, value) for value in group))
+    return {
+        "aggregation_groups": [
+            {
+                alias: _wire_value(value, kind, encoding)
+                for (alias, kind, _, _), value in zip(plan.groups, originals[key], strict=True)
+            }
+            | aggregates(key)
+            for key in keys[plan.offset : plan.offset + plan.limit]
+        ]
+    }
 
 
 def _project_attributes(body, schema):
@@ -420,28 +430,33 @@ def _plan(body, schema, ranked):
 
 
 def _index_counts(source, body, schema, plan, encoding):
-    """The answer to a pure row count, or one per value of an attribute, if the index holds it."""
-    if any(get is not None for _, get, _, _ in plan.spec.values()):
+    """The answer to row counts and distinct counts, in total or per group, if the index holds it."""
+    if all(get is None for _, get, _, _ in plan.spec.values()):
+        if plan.groups is None:
+            matches = source.count_matches(body, schema)
+            return None if matches is None else {"aggregations": dict.fromkeys(plan.spec, matches)}
+        if len(plan.groups) == 1 and body.get("filters") is None:
+            (group,) = body["group_by"]
+            field = group if isinstance(group, str) else next(iter(group.values()))
+            counts = source.count_values(field, schema) if isinstance(field, str) else None
+            if counts is not None:
+                values = {(value,): (value,) for value in counts}
+                return _group_page(
+                    lambda key: dict.fromkeys(plan.spec, counts[key[0]]), values, plan, encoding
+                )
+    if (found := source.count_groups(body, schema)) is None:
         return None
+    counted, rows = found
     if plan.groups is None:
-        matches = source.count_matches(body, schema)
-        return None if matches is None else {"aggregations": dict.fromkeys(plan.spec, matches)}
-    if len(plan.groups) != 1 or body.get("filters") is not None:
-        return None
-    (group,) = body["group_by"]
-    field = group if isinstance(group, str) else next(iter(group.values()))
-    counts = source.count_values(field, schema) if isinstance(field, str) else None
-    if counts is None:
-        return None
-    ((alias, kind, _, _),) = plan.groups
-    # The order and page of _group_aggregates.
-    values = sorted(counts, key=lambda value: (value is not None, value))
-    return {
-        "aggregation_groups": [
-            {alias: _wire_value(value, kind, encoding)} | dict.fromkeys(plan.spec, counts[value])
-            for value in values[plan.offset : plan.offset + plan.limit]
-        ]
-    }
+        return {"aggregations": counted[()]}
+    # No counted group has any of these rows.
+    others, originals = _grouped(rows, plan.groups)
+    return _group_page(
+        lambda key: counted[key] if key in counted else _aggregates(others[key], plan.spec),
+        originals | {key: key for key in counted},
+        plan,
+        encoding,
+    )
 
 
 def _filter_attributes(expr):
@@ -491,13 +506,13 @@ def _single(source, body, schema, metric, encoding):
             return counted
     rows, corpus = source.select(_nonzero_limit(body) if ranked else body, schema, metric)
     candidates = rows if predicate is None else [row for row in rows if predicate(row)]
-    limit, offset, per, select, spec, groups = plan or _plan(body, schema, ranked)
+    plan = plan or _plan(body, schema, ranked)
+    limit, offset, per, select, spec, groups = plan
     if spec is not None:
         if groups is None:
             return {"aggregations": _aggregates(candidates, spec)}
-        return {
-            "aggregation_groups": _group_aggregates(candidates, spec, groups, offset, limit, encoding)
-        }
+        grouped, originals = _grouped(candidates, groups)
+        return _group_page(lambda key: _aggregates(grouped[key], spec), originals, plan, encoding)
     output = []
     page = _page(rank(candidates, body["rank_by"], schema, metric, corpus=corpus), limit, offset, per)
     rows = [row for row, _ in page]

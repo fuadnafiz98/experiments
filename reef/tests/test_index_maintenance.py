@@ -5,6 +5,7 @@ import gc
 import io
 import json
 import os
+import random
 import signal
 import sqlite3
 import subprocess
@@ -13,12 +14,14 @@ import threading
 import time
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from conftest import verified, write
 
-from reef import attributes, backup, index, index_cli, ivf
+from reef import attributes, backup, index, index_cli, ivf, worker
 from reef import store as store_module
+from reef.maintenance import Startup, storage_stats
 from reef.models import search
 from reef.source import IndexedSource, ListSource
 from reef.store import Store
@@ -451,3 +454,224 @@ def test_process_lock_is_released_when_the_last_server_store_is_collected(tmp_pa
         timeout=30,
     )
     assert probe.returncode == 0, probe.stderr
+
+
+WAIT = 30
+
+
+@pytest.fixture
+def served(tmp_path, small):
+    """A store whose index maintenance runs on the worker, as in the server."""
+    store = Store(tmp_path / "reef.sqlite")
+    startup = Startup(store)
+    startup.start()
+    assert startup.wait(WAIT)
+    yield store
+    startup.stop(WAIT)
+
+
+def queued_only(store):
+    """Give the store a worker that never runs a job; return the list of its jobs."""
+    jobs = []
+    store.worker = SimpleNamespace(submit=lambda *job: jobs.append(job))
+    return jobs
+
+
+def backlog(store, name="main"):
+    """How many rows are not in the newest generation."""
+    with store.transaction() as db:
+        newest = db.execute("SELECT max(gen) FROM centroids WHERE name=?", (name,)).fetchone()[0]
+    return sum(count for gen, count in generations(store, name).items() if gen < newest)
+
+
+def test_a_write_does_not_wait_for_the_training_it_causes(served, monkeypatch):
+    kmeans, started, release = ivf._kmeans, threading.Event(), threading.Event()
+
+    def blocked(data, k, metric):
+        started.set()
+        assert release.wait(WAIT)
+        return kmeans(data, k, metric)
+
+    monkeypatch.setattr(ivf, "_kmeans", blocked)
+    try:
+        write(served, "main", {"distance_metric": "cosine_distance", "upsert_rows": vectors(0, 40)})
+        assert started.wait(WAIT)
+        # Writes to the same namespace and to another one pass, and do not void the run.
+        write(served, "main", {"upsert_rows": vectors(40, 45), "deletes": [3]})
+        write(served, "other", {"upsert_rows": [{"id": 1}]})
+        assert generations(served, "main") == {0: 44}
+        assert verified(served, "main") == []
+        assert not served.worker.wait_idle(0)
+    finally:
+        release.set()
+    assert served.worker.wait_idle(WAIT)
+    assert generations(served, "main") == {1: 44}
+    assert verified(served, "main") == []
+
+
+def test_a_write_leaves_older_generations_to_the_worker(tmp_path, small):
+    store = Store(tmp_path / "reef.sqlite")
+    write(store, "main", {"distance_metric": "cosine_distance", "upsert_rows": vectors(0, 40)})
+    write(store, "main", {"upsert_rows": vectors(40, 170)})
+    old = generations(store, "main")[1]
+    jobs = queued_only(store)
+    write(store, "main", {"upsert_rows": vectors(170, 171)})
+    assert generations(store, "main")[1] == old and jobs == [(worker.MAINTAIN, "main")]
+    # The write that removes the last row of a generation also removes its centroids.
+    with store.transaction() as db:
+        rows = db.execute("SELECT key FROM ivf WHERE name='main' AND gen=1").fetchall()
+    write(store, "main", {"deletes": [int(key) for (key,) in rows]})
+    assert list(generations(store, "main")) == [2]
+    assert verified(store, "main") == []
+    # Without a worker the writes move the rows themselves.
+    store.worker = None
+    write(store, "main", {"upsert_rows": vectors(1000, 1700)})
+    left = backlog(store)
+    assert left > 0
+    write(store, "main", {"upsert_rows": vectors(0, 1)})
+    assert backlog(store) < left
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_writes_and_worker_steps_interleave(served, monkeypatch, seed):
+    """After every write the index is consistent and probing every cluster answers like the scan."""
+    monkeypatch.setenv("REEF_ANN_PROBES", "all")
+    rng = random.Random(seed)
+    monkeypatch.setattr(ivf, "_pause_between_chunks", lambda held: time.sleep(rng.random() / 200))
+    live = set()
+    write(served, "main", {"distance_metric": "euclidean_squared", "upsert_rows": vectors(0, 2)})
+    mixed = 0
+    for batch in range(60):
+        rows = [
+            {"id": batch * 100 + i, "vector": [rng.gauss(0, 1), rng.gauss(0, 1)]}
+            for i in range(rng.randint(1, 30))
+        ]
+        live.update(row["id"] for row in rows)
+        write(served, "main", {"upsert_rows": rows})
+        gone = rng.sample(sorted(live), min(len(live), rng.randint(0, 6)))
+        live.difference_update(gone)
+        write(served, "main", {"deletes": gone})
+        assert verified(served, "main") == []
+        mixed += len(generations(served, "main")) > 1
+        body = {"rank_by": ["vector", "ANN", [0.1, 0.2]], "top_k": 15}
+        indexed, exhaustive = both(served, "main", body)
+        assert indexed == exhaustive
+    assert mixed
+    assert served.worker.wait_idle(WAIT)
+    assert len(generations(served, "main")) == 1
+    assert verified(served, "main") == []
+
+
+def test_a_stop_in_the_middle_of_a_drain_is_resumed_by_the_next_start(tmp_path, monkeypatch, small):
+    path = tmp_path / "reef.sqlite"
+    store = Store(path)
+    startup = Startup(store)
+    startup.start()
+    assert startup.wait(WAIT)
+    steps = []
+
+    def cancel_after_two_steps(held):
+        steps.append(held)
+        if len(steps) == 2:
+            startup.worker.cancel()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ivf, "_pause_between_chunks", cancel_after_two_steps)
+        write(store, "main", {"distance_metric": "cosine_distance", "upsert_rows": vectors(0, 100)})
+        startup.worker._thread.join(WAIT)
+        startup.stop(WAIT)
+    assert len(steps) == 2 and backlog(store) > 0
+    assert store.worker is None and verified(store, "main") == []
+    restarted = Store(path)
+    startup = Startup(restarted)
+    startup.start()
+    try:
+        assert startup.wait(WAIT) and startup.worker.wait_idle(WAIT)
+        assert backlog(restarted) == 0
+        assert verified(restarted, "main") == []
+    finally:
+        startup.stop(WAIT)
+
+
+def test_a_busy_database_puts_the_maintenance_back_in_the_queue(served, monkeypatch):
+    monkeypatch.setattr(worker, "RETRY_SECONDS", 0.05)
+    migrate, calls = ivf._migrate, []
+
+    def busy_once(*args):
+        calls.append(args)
+        if len(calls) == 1:
+            raise store_module.WriteBusy(0.0)
+        return migrate(*args)
+
+    monkeypatch.setattr(ivf, "_migrate", busy_once)
+    write(served, "main", {"distance_metric": "cosine_distance", "upsert_rows": vectors(0, 40)})
+    assert served.worker.wait_idle(WAIT)
+    assert len(calls) > 1 and generations(served, "main") == {1: 40}
+
+
+def test_a_failed_job_does_not_end_the_worker(served, monkeypatch, caplog):
+    with monkeypatch.context() as patch:
+        patch.setattr(ivf, "_kmeans", lambda *args: 1 / 0)
+        write(served, "main", {"distance_metric": "cosine_distance", "upsert_rows": vectors(0, 40)})
+        assert served.worker.wait_idle(WAIT)
+    assert "background job maintain main failed" in caplog.text
+    write(served, "main", {"upsert_rows": vectors(40, 41)})
+    assert served.worker.wait_idle(WAIT)
+    assert generations(served, "main") == {1: 41}
+
+
+def test_equal_waiting_jobs_run_once_in_the_order_of_arrival():
+    done, release = [], threading.Event()
+
+    def run(name, stop):
+        assert release.wait(WAIT)
+        done.append(name)
+
+    store = SimpleNamespace(worker=None)
+    background = worker.Worker(store, {worker.MAINTAIN: run})
+    for name in ("a", "b", "a", "c", "b"):
+        background.submit(worker.MAINTAIN, name)
+    waiting = {name: value for name, _, value in background.gauges()}
+    assert waiting == {"reef_worker_jobs_waiting": 3, "reef_worker_jobs_running": 0}
+    background.start()
+    assert store.worker is background
+    release.set()
+    assert background.wait_idle(WAIT)
+    assert done == ["a", "b", "c"]
+    background.stop(WAIT)
+    assert store.worker is None
+
+
+def test_steps_grow_and_shrink_towards_the_time_they_may_take():
+    def after(held, size=200):
+        return worker.next_size(worker.MAINTAIN, size, held, most=2000)
+
+    assert after(worker.STEP_SECONDS) == 200
+    assert after(worker.STEP_SECONDS / 1.5) == 300
+    assert after(0.0) == 400 and after(10.0) == 100
+    assert after(0.0, 1500) == 2000 and after(10.0, 1) == 1
+
+
+def test_the_log_shrinks_again_after_a_reader_outlived_many_worker_steps(tmp_path, monkeypatch, small):
+    """Every step appends to the write-ahead log, which cannot be reused while the reader is open."""
+    limit = 64 * 1024
+    monkeypatch.setenv("REEF_WAL_CHECKPOINT_BYTES", str(limit))
+    monkeypatch.setattr(store_module, "WAL_CHECKPOINT_RETRY_SECONDS", 0.0)
+    path = tmp_path / "reef.sqlite"
+    store = Store(path)
+    startup = Startup(store)
+    startup.start()
+    try:
+        write(store, "other", {"upsert_rows": [{"id": 1}]})
+        with closing(sqlite3.connect(path)) as reader:
+            reader.execute("BEGIN")
+            reader.execute("SELECT count(*) FROM docs").fetchone()
+            write(store, "main", {"distance_metric": "cosine_distance", "upsert_rows": vectors(0, 300)})
+            assert startup.worker.wait_idle(WAIT)
+            assert storage_stats(path)["wal_bytes"] > limit
+            assert reader.execute("SELECT count(*) FROM docs").fetchone() == (1,)
+        assert generations(store, "main") == {1: 300}
+        write(store, "other", {"upsert_rows": [{"id": 2}]})
+        assert storage_stats(path)["wal_bytes"] <= limit
+    finally:
+        startup.stop(WAIT)

@@ -1,0 +1,328 @@
+"""The plan that explain_query reports is the one the query takes, and a scan says why it is one."""
+
+import base64
+import json
+import os
+import sqlite3
+from contextlib import contextmanager
+
+import pytest
+from conftest import write
+
+from reef import deadline, models, plan
+from reef.source import IndexedSource
+from reef.store import Store
+from tests import differential
+
+SEED = int(os.getenv("REEF_DIFF_SEED", "1"))
+QUERIES = max(50, int(os.getenv("REEF_DIFF_QUERIES", "300")) // 3)
+URL = "/v2/namespaces/docs"
+
+
+@pytest.fixture(scope="module")
+def harness(tmp_path_factory):
+    path = tmp_path_factory.mktemp("plans")
+    keys = path / "keys.json"
+    keys.write_text(json.dumps({"k": base64.b64encode(bytes(32)).decode()}))
+    with differential.environment(REEF_KEYS_FILE=str(keys)):
+        shared = differential.Harness(path, SEED)
+        yield shared
+        shared.close()
+
+
+@contextmanager
+def no_documents():
+    """Fail a request that reads the body of a document."""
+
+    def read(*args):
+        raise AssertionError("a document was read")
+
+    with differential.replaced((IndexedSource, "_body", read), (Store, "scan", read)):
+        yield
+
+
+def planned(answer):
+    """The path of every part in an answer of explain_query."""
+    lines = json.loads(answer.text)["plan_text"].splitlines()
+    return [line.split(" ")[0] for line in lines if line not in ("RRF", "Model reranking")]
+
+
+def undecided(body, expected, taken):
+    """Whether two plans agree up to a filtered vector search whose nearest rows held no full page.
+
+    Only the documents tell that. The query then reads what a query without the vector index reads.
+    """
+    parts = body.get("queries", [body])
+    changed = next(i for i, paths in enumerate(zip(expected, taken, strict=True)) if len({*paths}) > 1)
+    nearest = expected[changed].startswith("vector") and taken[changed] in ("candidates", plan.SCAN)
+    return nearest and parts[changed].get("filters") is not None
+
+
+@pytest.mark.parametrize("family", differential.FAMILIES)
+@pytest.mark.parametrize("profile", differential.PROFILES)
+def test_explain_query_reports_the_plan_the_query_takes(harness, profile, family):
+    async def compare():
+        same = 0
+        async for number, _, namespace, body in harness.cases(profile, family, 0, QUERIES):
+            place = f"seed={SEED} profile={profile} family={family} index={number} {json.dumps(body)}"
+            with no_documents():
+                explained = await harness.send("POST", f"/v2/namespaces/{namespace}/explain_query", body)
+            answer = await harness.ask(namespace, body)
+            assert 500 not in (explained.status, answer.status), (place, explained.text, answer.text)
+            if explained.status != 200:
+                # Another part can fail first on a document, with a message of its own.
+                assert explained.status == answer.status in (400, 422), (
+                    place,
+                    explained.text,
+                    answer.text,
+                )
+            if answer.status != 200:
+                # The explanation leaves out only the errors that documents cause.
+                assert answer.plan is None, place
+                continue
+            expected, taken = planned(explained), answer.plan.split(",")
+            assert set(expected + taken) <= set(plan.PATHS), place
+            assert expected == taken or undecided(body, expected, taken), (place, expected, taken)
+            same += expected == taken
+        return same
+
+    assert harness.run(compare()) >= QUERIES / 4
+
+
+# --------------------------------------------------------------------------------------------------
+# One namespace, chosen requests.
+
+SCHEMA = {
+    "text": {"type": "string", "full_text_search": True, "filterable": True, "glob": True},
+    "cat": "string",
+    "tags": "[]string",
+    "n": "int",
+    "m": "int",
+    "u": "uint",
+    "vector": {"type": "[2]f32", "ann": True},
+}
+ROWS = [
+    {"id": i, "text": f"red coral {i}", "cat": "ab"[i % 2], "tags": ["t"], "n": i, "m": -i, "u": i}
+    | {"vector": [i, 1]}
+    for i in range(40)
+]
+DOCS = {"schema": SCHEMA, "distance_metric": "cosine_distance", "upsert_rows": ROWS}
+BM25 = {"rank_by": ["text", "BM25", "coral"], "limit": 3}
+NEWEST = {"rank_by": ["n", "desc"], "limit": 3}
+COUNT = {"aggregate_by": {"n": ["Count"]}}
+NEAR = {"rank_by": ["vector", "ANN", [1, 0]], "limit": 3}
+GLOB = {"filters": ["text", "Glob", "red*"]}
+FIRST = {"filters": ["cat", "Eq", "a"]}
+ANSWERED = [
+    (NEWEST, "ordered-walk"),
+    (NEWEST | FIRST, "ordered-walk"),
+    ({"rank_by": ["id", "asc"], "limit": 3, "filters": ["id", "In", [1, 2]]}, "candidates"),
+    (COUNT, "count-index"),
+    (COUNT | FIRST, "count-index"),
+    (COUNT | {"group_by": ["cat"]}, "group-index"),
+    ({"aggregate_by": {"s": ["Sum", "n"]}}, "count-index"),
+    (COUNT | GLOB, "count-index"),
+    (BM25, "bm25-stream"),
+    (BM25 | FIRST, "bm25-filtered"),
+    (NEAR, "vector-exact"),
+    (NEAR | {"rank_by": ["vector", "kNN", [1, 0]]} | FIRST, "vector-exact"),
+    (NEWEST | {"filters": ["Not", FIRST["filters"]]}, "ordered-walk"),
+    (NEWEST | {"filters": ["And", [["n", "Gt", 1], ["text", "ContainsAnyToken", "red"]]]},)
+    + ("ordered-walk",),
+    (COUNT | {"filters": ["tags", "NotContains", "t"]}, "count-index"),
+    ({"rank_by": [["n", "asc"], ["m", "asc"]], "limit": 3}, "ordered-walk"),
+    ({"aggregate_by": {"d": ["CountDistinct", "cat"]}, "filters": ["n", "Gt", 3]}, "count-index"),
+    (COUNT | {"group_by": ["cat", "u"], "filters": ["n", "Gt", 3]}, "group-index"),
+    (NEWEST | {"filters": ["text", "ContainsTokenSequence", "coral 7"]}, "candidates"),
+    ({"queries": [NEWEST, COUNT, BM25]}, "ordered-walk,count-index,bm25-stream"),
+]
+CONDITION = "the filter has a condition the index cannot answer: "
+SCANNED = [
+    (NEWEST | GLOB, CONDITION + "Glob"),
+    (NEWEST | {"filters": ["Not", GLOB["filters"]]}, CONDITION + "Not"),
+    (NEWEST | {"filters": ["And", [["n", "Gt", 1], ["text", "ContainsTokenSequence", "red coral"]]]},)
+    + (CONDITION + "ContainsTokenSequence",),
+    (NEWEST | {"filters": ["Or", [["n", "Gt", 1], ["cat", "Eq", None]]]}, CONDITION + "Eq"),
+    (NEWEST | {"filters": ["Or", [["n", "Gt", 1], ["cat", "Eq", "x" * 300]]]}, CONDITION + "Eq"),
+    (COUNT | {"filters": ["tags", "NotEq", ["t"]]}, CONDITION + "NotEq"),
+    (NEWEST | {"limit": {"total": 3, "per": {"attributes": ["cat"], "limit": 1}}}, "limit.per"),
+    ({"rank_by": [["n", "asc"], ["cat", "asc"]], "limit": 3}, "sorting by more than one attribute"),
+    (NEWEST | {"rank_by": ["cat", "asc"]},)
+    + ("sorting by an attribute that is not in the ordered index",),
+    (BM25 | {"rank_by": ["text", "BM25", "cor", {"last_as_prefix": True}]},)
+    + ("the last word of a text query is a prefix",),
+    (BM25 | {"rank_by": ["Sum", [BM25["rank_by"], ["Attribute", "u"]]]}, "ranking formula"),
+    (BM25 | {"rank_by": ["text", "BM25", " ".join(map(str, range(300)))]} | GLOB,)
+    + ("more than 256 query terms",),
+    (BM25 | {"compute_attributes": {"s": ["text", "BM25", "red"]}},)
+    + ("a computed attribute that reads more than the documents of the page",),
+    (COUNT | {"group_by": [{"t": ["ForEachUnique", "tags"]}]}, plan.AGGREGATION),
+    (NEWEST | {"limit": 100}, "reading in order does not pay off for this page and filter"),
+]
+
+
+@pytest.fixture
+def docs(client):
+    assert client.post(URL, json=DOCS).is_success
+    assert client.app.state.startup.wait(10)
+    return client
+
+
+def ask(client, body):
+    """(plan header of the query, plan text of explain_query)."""
+    explained = client.post(URL + "/explain_query", json=body)
+    answer = client.post(URL + "/query", json=body)
+    assert (explained.status_code, answer.status_code) == (200, 200), (explained.text, answer.text)
+    assert explained.json().keys() == {"plan_text"}
+    return answer.headers["x-reef-plan"], explained.json()["plan_text"]
+
+
+@pytest.mark.parametrize(("body", "paths"), ANSWERED)
+def test_paths_that_use_the_index(docs, body, paths):
+    header, text = ask(docs, body)
+    assert header == paths
+    assert [line.split(" ")[0] for line in text.splitlines()] == paths.split(",")
+    assert "reads every one" not in text
+
+
+@pytest.mark.parametrize(("body", "reason"), SCANNED)
+def test_a_scan_names_its_reason(docs, body, reason):
+    header, text = ask(docs, body)
+    assert header == "scan"
+    assert text.startswith(f"scan (40 documents; reads every one: {reason}) -> ")
+
+
+def test_later_parts_of_a_request_use_the_documents_an_earlier_one_read(docs):
+    header, text = ask(docs, {"queries": [NEWEST | GLOB, NEWEST], "rerank_by": ["RRF"], "limit": 2})
+    assert header == "scan,scan"
+    first, second, fusion = text.splitlines()
+    assert "Glob" in first and plan.ALREADY_READ in second and fusion == "RRF"
+
+
+def test_a_filtered_vector_search_says_that_it_may_need_every_document(docs):
+    header, text = ask(docs, NEAR | GLOB)
+    assert header == "vector-exact"
+    assert "every one, if the page is not settled by the nearest 20000" in text
+
+
+def test_a_namespace_without_an_index_in_use_says_so(docs, monkeypatch):
+    assert docs.patch("/v1/namespaces/docs/metadata", json={"pinning": True}).is_success
+    header, text = ask(docs, NEWEST)
+    assert header == "scan" and plan.PINNED in text
+    assert docs.patch("/v1/namespaces/docs/metadata", json={"pinning": None}).is_success
+    monkeypatch.setenv("REEF_INDEX", "0")
+    header, text = ask(docs, {"queries": [NEWEST, COUNT]})
+    assert header == "scan,scan" and plan.NOT_IN_USE in text
+    monkeypatch.delenv("REEF_INDEX")
+    assert docs.delete("/v1/namespaces/docs/index").is_success
+    header, text = ask(docs, NEWEST)
+    assert header == "scan" and plan.NOT_BUILT in text
+
+
+INVALID = [
+    {"rank_by": rank, "limit": 3} | rest
+    for rank in (5, "n", {}, [], [[]], [["n"]], [5, "asc"], [["n", "asc"], 5], [{}, "ANN", 1], ["n", {}])
+    for rest in ({}, GLOB, {"filters": ["Not", ["cat", "Eq", None]]})
+]
+
+
+@pytest.mark.parametrize("body", INVALID)
+def test_an_invalid_ranking_fails_as_it_does_without_the_index(docs, body, monkeypatch):
+    """Finding the reason of a scan comes before the ranking is checked."""
+    indexed = docs.post(URL + "/query", json=body)
+    monkeypatch.setenv("REEF_INDEX", "0")
+    assert (indexed.status_code, indexed.text) == (400, docs.post(URL + "/query", json=body).text)
+    assert "x-reef-plan" not in indexed.headers
+
+
+def test_explain_query_refuses_what_the_query_refuses(docs):
+    for body in ({}, {"rank_by": ["n", "asc"]}, NEWEST | {"filters": ["n", "Near", 1]}, {"queries": []}):
+        explained, answer = (docs.post(URL + path, json=body) for path in ("/explain_query", "/query"))
+        assert (explained.status_code, explained.text) == (answer.status_code, answer.text)
+        assert answer.status_code in (400, 422)
+
+
+def test_explain_query_calls_no_model(docs, monkeypatch):
+    def call(*args, **options):
+        raise AssertionError("a model was called")
+
+    monkeypatch.setattr(models, "embed", call)
+    monkeypatch.setattr(models, "_post", call)
+    embedded = {"rank_by": ["vector", "ANN", ["Embed", "red coral", {"model": models.HASH}]], "limit": 3}
+    reranked = {"rerank_by": {"model": models.LEXICAL, "query": "red", "attribute": "text"}}
+    for body in (embedded, {"queries": [embedded, NEWEST]}, embedded | reranked):
+        explained = docs.post(URL + "/explain_query", json=body)
+        assert explained.is_success, explained.text
+        assert explained.json()["plan_text"].startswith("vector-exact")
+    empty = {"rank_by": ["vector", "ANN", ["Embed", " ", {"model": models.HASH}]], "limit": 3}
+    assert docs.post(URL + "/explain_query", json=empty).status_code == 400
+
+
+def test_explain_query_waits_for_a_slot_like_a_query(docs, monkeypatch):
+    limit = docs.app.state.query_limit
+    monkeypatch.setattr(limit, "executing", 0)
+    monkeypatch.setattr(limit, "waiting", 0)
+    assert docs.post(URL + "/explain_query", json=NEWEST).status_code == 429
+
+
+# --------------------------------------------------------------------------------------------------
+# Timeouts.
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr(deadline, "monotonic", lambda: now[0])
+    monkeypatch.setenv("REEF_QUERY_TIMEOUT_SECONDS", "1")
+    return now
+
+
+@pytest.mark.parametrize(
+    ("body", "method", "tail"),
+    [
+        (NEWEST | GLOB, "_scan_partial", f" (it does: {CONDITION}Glob)"),
+        (NEWEST | FIRST, "_read_scanned", ""),
+    ],
+)
+def test_a_timeout_says_why_the_query_read_every_document(docs, monkeypatch, clock, body, method, tail):
+    read = getattr(IndexedSource, method)
+
+    def slow(*args):
+        clock[0] += 2
+        return read(*args)
+
+    monkeypatch.setattr(IndexedSource, method, slow)
+    response = docs.post(URL + "/query", json=body)
+    assert (response.status_code, response.json()["error"]) == (503, deadline.TIMEOUT_MESSAGE + tail)
+    # The reason belongs to that query only.
+    with pytest.raises(deadline.QueryTimeout) as expired, deadline.query_deadline(1):
+        clock[0] += 2
+        deadline.check()
+    assert str(expired.value) == deadline.TIMEOUT_MESSAGE
+
+
+def test_an_interrupted_statement_gives_the_reason_too():
+    interrupted = sqlite3.OperationalError("interrupted")
+    interrupted.sqlite_errorcode = sqlite3.SQLITE_INTERRUPT
+    with pytest.raises(deadline.QueryTimeout) as expired, deadline.interruptible():
+        with deadline.query_deadline(60):
+            deadline.scanning("limit.per")
+            raise interrupted
+    assert str(expired.value) == deadline.TIMEOUT_MESSAGE + " (it does: limit.per)"
+
+
+def test_the_records_of_a_source_follow_its_parts(tmp_path):
+    store = Store(tmp_path / "records.db")
+    write(store, "docs", DOCS)
+    with store.transaction() as db:
+        info = store.info(db, "docs")
+        source = IndexedSource(store, db, info)
+        models.search(source, {"queries": [COUNT, NEWEST | GLOB]}, info["schema"], info["metric"])
+    assert source.plans == [("count-index", None), ("scan", CONDITION + "Glob")]
+
+
+def test_a_condition_that_matches_nothing_spares_the_scan(docs):
+    """Also next to one the index cannot answer, whether that is found first or not."""
+    nothing = ["And", [["cat", "Eq", "none"], GLOB["filters"]]]
+    assert ask(docs, NEWEST | {"filters": nothing})[0] == "candidates"
+    assert ask(docs, NEWEST | {"filters": ["Or", [["n", "Gt", 1], nothing]]})[0] == "ordered-walk"

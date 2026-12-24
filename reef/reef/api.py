@@ -24,8 +24,9 @@ from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
 
-from . import access, index, legacy, metrics, operations, readers, recall
+from . import access, index, legacy, metrics, operations, plan, readers, recall
 from .admission import QueryBusy, env_count, is_knn
+from .config import index_settings
 from .deadline import (
     QueryCancelled,
     QueryTimeout,
@@ -39,11 +40,11 @@ from .deadline import (
 from .filters import UnknownOperator
 from .layout import KeyUnavailable, read_layout
 from .maintenance import RUNNING, Startup, reclaim, reclaim_pages, storage_stats
-from .models import ModelRateLimited, ModelUnavailable
+from .models import ModelRateLimited, ModelUnavailable, _resolve, _with_vectors
 from .models import search as run_search
 from .query import DuplicateField, accept_order_by, unknown_attributes
-from .schema import public_schema
-from .source import IndexedSource, ListSource, payload_totals
+from .schema import embedding_aliases, public_schema
+from .source import IndexedSource, ListSource, PlannedSource, mentioned, payload_totals
 from .store import Backpressure, Missing, Store, check_name, encode, is_full
 
 logger = logging.getLogger("reef")
@@ -241,6 +242,39 @@ def attribute_warnings(names):
         for name in islice(names, MAX_WARNINGS)
     ]
     return {WARNINGS_HEADER: ", ".join(f"unknown-attribute={quote(name, safe='')}" for name in shown)}
+
+
+# The path that answered each part of a query, one of plan.PATHS, in the order of the parts.
+PLAN_HEADER = "x-reef-plan"
+
+
+def without_embedding(body, schema):
+    """A query with a placeholder for the vector of each text to embed, so that no model is called.
+
+    A query that is invalid is returned as it is, and running it raises its error before any call.
+    """
+    parts = body.get("queries", [body])
+    if "Embed" not in mentioned(body) or not isinstance(parts, list):
+        return body
+    aliases, requests = embedding_aliases(schema), {}
+
+    def resolved(part):
+        part = part.copy()
+        if "rank_by" in part:
+            part["rank_by"] = _resolve(part["rank_by"], schema, aliases, requests)
+        if isinstance(computed := part.get("compute_attributes"), dict):
+            part["compute_attributes"] = {
+                name: _resolve(expr, schema, aliases, requests) for name, expr in computed.items()
+            }
+        return part
+
+    try:
+        parts = [resolved(part) for part in parts]
+    except (AttributeError, ValueError):
+        return body
+    multi = "queries" in body
+    placeholders = {wanted: [1.0] * wanted.dims for wanted in requests}
+    return _with_vectors(body | {"queries": parts} if multi else parts[0], multi, placeholders)
 
 
 HEALTH_CACHE_SECONDS = 1.0
@@ -700,8 +734,11 @@ def create_app(path=None, key=None):
                 with watch(db):
                     result, model_stats = run_search(source, body, info["schema"], info["metric"])
                 total, examined, size, hit = source.count, source.examined, source.size, False
+                paths = [record.path for record in source.plans]
             elif split is None:
                 rows, size, hit, future = search_loaded(db, info, body)
+        if not on_demand:
+            paths = [plan.SCAN] * len(body.get("queries", [body]))
         if on_demand:
             pass  # Searched above, inside the read transaction the source reads from lazily.
         elif split is None and future:
@@ -733,29 +770,28 @@ def create_app(path=None, key=None):
         }
         # The answer is never empty, so its text can be extended instead of encoding the rows twice.
         accounts = encode({"billing": billing, "performance": performance})
-        headers = None
+        headers = {PLAN_HEADER: ",".join(paths)}
         if unknown:
             metrics.inc("reef_queries_unknown_attribute_total")
-            headers = attribute_warnings(unknown)
+            headers |= attribute_warnings(unknown)
         return Response(
             answer[:-1] + b"," + accounts[1:], media_type="application/json", headers=headers
         )
 
     @app.post(V2 + "/explain_query")
-    def explain(name: str, body=Depends(payload)):
-        with store.transaction() as db:
+    async def explain(name: str, body=Depends(payload)):
+        return await run_query(explain_admitted, name, body, body)
+
+    def explain_admitted(name, body):
+        """The plan of a query. The planners run up to the first document that the query would read."""
+        with interruptible(), store.transaction() as db, watch(db):
             info = store.info(db, name)
-            count = metadata(db, info)["approx_row_count"]
-        operations = [
-            "Filter" if "filters" in body else None,
-            "Aggregate" if "aggregate_by" in body else "Exact ranking",
-            "RRF" if "rerank_by" in body else None,
-            "Project",
-        ]
-        return {
-            "plan_text": f"SQLite snapshot scan ({count} rows) -> "
-            + " -> ".join(filter(None, operations))
-        }
+            pinned = db.execute("SELECT 1 FROM pins WHERE name=?", (name,)).fetchone() is not None
+            source = PlannedSource(store, db, info, pinned)
+            body = without_embedding(body, info["schema"])
+            run_search(source, body, info["schema"], info["metric"])
+            documents, _ = payload_totals(db, name)
+        return {"plan_text": plan.describe(body, source.plans, documents, index_settings.filter_budget)}
 
     async def run_recall_operation(token):
         await to_thread.run_sync(operations.run, store, token, limiter=query_workers)

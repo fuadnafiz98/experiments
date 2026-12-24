@@ -40,3 +40,8 @@ def verified(store, name):
     """Index inconsistencies of a namespace (an empty list when the index is consistent)."""
     with store.transaction() as db:
         return index.verify(store, db, name)
+
+
+def settle(client, timeout=30):
+    """Wait until the server of a started test client has no background job left."""
+    assert client.app.state.startup.worker.wait_idle(timeout)

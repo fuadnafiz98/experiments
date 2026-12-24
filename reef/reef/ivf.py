@@ -3,14 +3,16 @@
 import logging
 import math
 import time
-from itertools import islice
+from itertools import batched, islice
 from threading import Lock
 from typing import NamedTuple
 
 import numpy as np
 
+from .attributes import delete_keys, insert_rows, select_keys, write_batch
 from .config import index_settings as settings
 from .index_meta import Column, columns, enabled, valid
+from .worker import MAINTAIN, next_size
 
 logger = logging.getLogger(__name__)
 # Rows x centroids scored per block when assigning clusters, so memory stays bounded.
@@ -19,6 +21,8 @@ NEAREST_BLOCK_ELEMENTS = 4_000_000
 MIN_CLUSTERS = 16
 MAX_CLUSTERS = 4096
 CLUSTERS_PER_ROOT = 2
+# Rows moved by the first step of a drain; later steps are sized by the time it took.
+DRAIN_ROWS = 200
 DDL = """
 CREATE TABLE IF NOT EXISTS vectors(
     name TEXT REFERENCES namespaces ON DELETE CASCADE, col TEXT NOT NULL, key TEXT NOT NULL,
@@ -44,6 +48,9 @@ TABLES = {
     "centroids": "col,gen,k,trained,data",
     "ivf_state": "col,count",
 }
+# One column's vectors and cluster entries, as sources for attributes.delete_keys.
+VECTORS = "vectors WHERE name=? AND col=?"
+PLACES = "ivf INDEXED BY ivf_keys WHERE name=? AND col=?"
 # Namespaces (per database file) whose maintenance is running, so it never runs twice at once.
 _training_lock = Lock()
 _training = set()
@@ -139,39 +146,33 @@ def _apply(db, name, col, dims, metric, gone, changed):
             removed.append(str(key))
         else:
             pending.append((str(key), vector_blob(row[col])))
-    delta = -db.executemany(
-        "DELETE FROM vectors WHERE name=? AND col=? AND key=?", ((name, col, key) for key in removed)
-    ).rowcount
-    db.executemany(
-        "DELETE FROM ivf WHERE name=? AND col=? AND key=?", ((name, col, key) for key in removed)
-    )
+    delta = -delete_keys(db, VECTORS, (name, col), removed)
+    delete_keys(db, PLACES, (name, col), removed)
     fresh = []
     replaced = []
-    for key, blob in pending:
-        old = db.execute(
-            "SELECT vec FROM vectors WHERE name=? AND col=? AND key=?", (name, col, key)
-        ).fetchone()
-        if old is None:
-            fresh.append((key, blob))
-        elif old[0] != blob:
-            replaced.append((key, blob))
+    # In groups, so that the stored vectors of only one group are in memory.
+    for group in batched(pending, write_batch()):
+        stored = dict(select_keys(db, "key,vec", VECTORS, (name, col), [key for key, _ in group]))
+        for key, blob in group:
+            if key not in stored:
+                fresh.append((key, blob))
+            elif stored[key] != blob:
+                replaced.append((key, blob))
     if fresh or replaced:
-        db.executemany(
-            "INSERT OR REPLACE INTO vectors VALUES(?,?,?,?)",
-            ((name, col, key, blob) for key, blob in fresh + replaced),
-        )
-        db.executemany(
-            "DELETE FROM ivf WHERE name=? AND col=? AND key=?", ((name, col, key) for key, _ in replaced)
-        )
         moved = fresh + replaced
+        insert_rows(
+            db, "vectors", ((name, col, key, blob) for key, blob in moved), verb="INSERT OR REPLACE"
+        )
+        delete_keys(db, PLACES, (name, col), [key for key, _ in replaced])
         newest = _newest(db, name, col)
         if newest is None:
             gen, labels = 0, [0] * len(moved)
         else:
             matrix = _matrix([blob for _, blob in moved], dims)
             gen, labels = newest.gen, _nearest(matrix, _centroids(newest, dims), metric).tolist()
-        db.executemany(
-            "INSERT INTO ivf VALUES(?,?,?,?,?)",
+        insert_rows(
+            db,
+            "ivf",
             ((name, col, gen, label, key) for (key, _), label in zip(moved, labels, strict=True)),
         )
         delta += len(fresh)
@@ -194,19 +195,35 @@ def insert(db, name, found, rows):
         _apply(db, name, col, column.dims, column.metric, [], {row["id"]: row for row in rows})
 
 
-def update(db, name, found, deleted, changed):
-    """Apply one write to every indexed column; True when post-commit maintenance is due."""
+def update(db, name, found, deleted, changed, migrate=True):
+    """Apply one write to every indexed column; True when post-commit maintenance is due.
+
+    With `migrate`, the write also moves a chunk of rows out of older generations. Without, a
+    worker moves all of them.
+    """
     gone = [str(key) for key in deleted]
     due = False
     for col, column in found.items():
         _apply(db, name, col, column.dims, column.metric, gone, changed)
-        newest = _newest(db, name, col)
-        if newest:
-            _migrate(db, name, col, column.dims, column.metric, newest)
+        gen, trained = _newest_training(db, name, col)
+        if gen:
+            if migrate:
+                _migrate(db, name, col, column.dims, column.metric, _newest(db, name, col))
+            else:
+                _drop_drained(db, name, col, gen)
             # Resume a drain that failed or was interrupted after the centroids were published.
-            due |= _has_generation_zero(db, name, col)
-        due |= _training_due(stored_count(db, name, col), newest.trained if newest else 0)
+            due |= _has_rows_before(db, name, col, 1 if migrate else gen)
+        due |= _training_due(stored_count(db, name, col), trained)
     return due
+
+
+def _newest_training(db, name, col):
+    """(generation, row count at training) of the column's newest centroids, (0, 0) without any."""
+    newest = db.execute(
+        "SELECT gen,trained FROM centroids WHERE name=? AND col=? ORDER BY gen DESC LIMIT 1",
+        (name, col),
+    ).fetchone()
+    return tuple(newest) if newest else (0, 0)
 
 
 def _training_state(store, db, name, col):
@@ -217,17 +234,11 @@ def _training_state(store, db, name, col):
     column = columns(info["schema"], info["metric"]).get(col)
     if column is None:
         return None
-    newest = db.execute(
-        "SELECT gen,trained FROM centroids WHERE name=? AND col=? ORDER BY gen DESC LIMIT 1",
-        (name, col),
-    ).fetchone()
-    gen, trained = newest if newest else (0, 0)
+    gen, trained = _newest_training(db, name, col)
     count = stored_count(db, name, col)
     if not _training_due(count, trained):
         return None
-    if db.execute(
-        "SELECT 1 FROM ivf WHERE name=? AND col=? AND gen<? LIMIT 1", (name, col, gen)
-    ).fetchone():
+    if _has_rows_before(db, name, col, gen):
         return None
     identity = db.execute("SELECT identity FROM index_meta WHERE name=?", (name,)).fetchone()[0]
     return TrainingState(identity, info["schema"], info["metric"], column, gen, count)
@@ -238,7 +249,7 @@ def _publication_key(state):
     return state.identity, state.metric, state.column, state.gen
 
 
-def _train(store, name, col):
+def _train(store, name, col, stop):
     """Sample, run k-means outside any transaction, and publish the next generation.
 
     Rows written by other writers during k-means do not void the run: they stay in the current
@@ -263,7 +274,7 @@ def _train(store, name, col):
             for (key,) in islice(keys, 0, size * step, step)
         ]
     k = min(k, len(blobs))
-    if not k:
+    if not k or _stopped(stop):
         return
     centers = _kmeans(_matrix(blobs, dims), k, metric).astype("<f4").tobytes()
     with store.transaction(write=True) as db:
@@ -275,25 +286,28 @@ def _train(store, name, col):
             )
 
 
-def _migrate(db, name, col, dims, metric, newest):
-    """Move one chunk to the newest generation, dropping drained centroids."""
+def _migrate(db, name, col, dims, metric, newest, limit=None):
+    """Move up to `limit` rows to the newest generation, dropping drained centroids."""
     gen = newest.gen
     moving = db.execute(
-        """SELECT ivf.gen, ivf.cluster, ivf.key, vec FROM ivf JOIN vectors USING(name, col, key)
+        """SELECT ivf.key, vec FROM ivf JOIN vectors USING(name, col, key)
         WHERE ivf.name=? AND ivf.col=? AND ivf.gen<? LIMIT ?""",
-        (name, col, gen, settings.migrate),
+        (name, col, gen, limit or settings.migrate),
     ).fetchall()
     if moving:
-        vectors = _matrix([vec for _, _, _, vec in moving], dims)
+        vectors = _matrix([vec for _, vec in moving], dims)
         labels = _nearest(vectors, _centroids(newest, dims), metric)
-        db.executemany(
-            "DELETE FROM ivf WHERE name=? AND col=? AND gen=? AND cluster=? AND key=?",
-            ((name, col, old, cluster, key) for old, cluster, key, _ in moving),
+        delete_keys(db, f"{PLACES} AND gen<?", (name, col, gen), [key for key, _ in moving])
+        insert_rows(
+            db,
+            "ivf",
+            ((name, col, gen, label, key) for (key, _), label in zip(moving, labels.tolist())),
         )
-        db.executemany(
-            "INSERT INTO ivf VALUES(?,?,?,?,?)",
-            ((name, col, gen, label, key) for (_, _, key, _), label in zip(moving, labels.tolist())),
-        )
+    _drop_drained(db, name, col, gen)
+
+
+def _drop_drained(db, name, col, gen):
+    """Delete the centroids of generations before `gen` that hold no rows any more."""
     db.execute(
         """DELETE FROM centroids WHERE name=? AND col=? AND gen<? AND NOT EXISTS
         (SELECT 1 FROM ivf WHERE ivf.name=centroids.name AND ivf.col=centroids.col
@@ -309,59 +323,72 @@ def _pause_between_chunks(held):
         time.sleep(pause)
 
 
-def _has_generation_zero(db, name, col):
-    """Whether any vector of the column still waits in the untrained generation zero."""
-    query = "SELECT 1 FROM ivf WHERE name=? AND col=? AND gen=0 LIMIT 1"
-    return db.execute(query, (name, col)).fetchone() is not None
+def _has_rows_before(db, name, col, gen):
+    """Whether any vector of the column is still placed in a generation before `gen`."""
+    query = "SELECT 1 FROM ivf WHERE name=? AND col=? AND gen<? LIMIT 1"
+    return db.execute(query, (name, col, gen)).fetchone() is not None
 
 
-def _drain_initial(store, name, col):
-    """Finish generation zero in bounded write transactions, yielding the lock between them.
+def _stopped(stop):
+    return stop is not None and stop.is_set()
 
-    An interrupted drain is resumed by the next write to the namespace or by startup backfill.
+
+def _drain(store, name, col, stop):
+    """Move the rows of older generations to the newest in short write transactions.
+
+    Other writers get the lock between two steps. Without a worker only generation zero is
+    drained, and the writes themselves move the rows of later generations. An interrupted drain is
+    resumed by the next write to the namespace or by startup backfill.
     """
-    while True:
+    rows = min(DRAIN_ROWS, settings.migrate)
+    while not _stopped(stop):
         with store.transaction() as db:
-            pending = _has_generation_zero(db, name, col)
-            trained = db.execute(
-                "SELECT 1 FROM centroids WHERE name=? AND col=? LIMIT 1", (name, col)
-            ).fetchone()
-            if not pending or not trained:
+            gen, _ = _newest_training(db, name, col)
+            if not _has_rows_before(db, name, col, gen if store.worker else min(gen, 1)):
                 return
-        started = time.monotonic()
         with store.transaction(write=True) as db:
             info = store.info(db, name, optional=True)
             if not info or not valid(db, info):
                 return
             column = columns(info["schema"], info["metric"]).get(col)
             newest = _newest(db, name, col)
-            if not column or not newest or not _has_generation_zero(db, name, col):
+            if not column or not newest:
                 return
-            _migrate(db, name, col, column.dims, column.metric, newest)
-        _pause_between_chunks(time.monotonic() - started)
+            _migrate(db, name, col, column.dims, column.metric, newest, rows)
+        rows = next_size(MAINTAIN, rows, db.lock_held, most=settings.migrate)
+        _pause_between_chunks(db.lock_held)
+
+
+def run_maintenance(store, name, stop=None):
+    """Drain and train the vector columns of a namespace, unless another thread is doing it.
+
+    `stop` is an optional threading.Event checked between steps. A training run that has begun
+    clustering is not interrupted.
+    """
+    if not enabled():
+        return
+    key = store.path.resolve(), name
+    with _training_lock:
+        if key in _training:
+            return
+        _training.add(key)
+    try:
+        with store.transaction() as db:
+            info = store.info(db, name, optional=True)
+            if not info or not valid(db, info):
+                return
+        for col in columns(info["schema"], info["metric"]):
+            _drain(store, name, col, stop)
+            _train(store, name, col, stop)
+            _drain(store, name, col, stop)
+    finally:
+        with _training_lock:
+            _training.remove(key)
 
 
 def maintain(store, name):
     """Run best-effort maintenance once per namespace after the writer releases SQLite."""
     try:
-        if not enabled():
-            return
-        key = store.path.resolve(), name
-        with _training_lock:
-            if key in _training:
-                return
-            _training.add(key)
-        try:
-            with store.transaction() as db:
-                info = store.info(db, name, optional=True)
-                if not info or not valid(db, info):
-                    return
-            for col in columns(info["schema"], info["metric"]):
-                _drain_initial(store, name, col)
-                _train(store, name, col)
-                _drain_initial(store, name, col)
-        finally:
-            with _training_lock:
-                _training.remove(key)
+        run_maintenance(store, name)
     except Exception:
         logger.exception("Vector index maintenance failed for namespace %s", name)

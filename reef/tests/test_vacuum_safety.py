@@ -1,11 +1,14 @@
 """Offline maintenance must preserve committed data and unrelated files."""
 
 import sqlite3
+import threading
 from contextlib import closing
 
 import pytest
+from conftest import settle, verified, write
 
-from reef import maintenance
+from reef import maintenance, worker
+from reef import store as store_module
 from reef.store import Store
 
 
@@ -61,3 +64,114 @@ def test_vacuum_refuses_busy_wal_and_preserves_both_snapshots(tmp_path):
         assert len(store.snapshot("docs")[1]) == 2
     maintenance.vacuum(path)
     assert len(store.snapshot("docs")[1]) == 2
+
+
+WAIT = 30
+ROWS = 3000
+
+
+def unused_pages(path):
+    with closing(sqlite3.connect(path)) as db:
+        return db.execute("PRAGMA freelist_count").fetchone()[0]
+
+
+def fill(store, name="docs"):
+    write(store, name, {"upsert_rows": [{"id": i, "text": "y" * 1000} for i in range(ROWS)]})
+
+
+def test_the_file_shrinks_after_a_large_filter_delete(client):
+    store = client.app.state.startup.store
+    fill(store)
+    settle(client)
+    store.final_checkpoint()
+    before = store.path.stat().st_size
+    body = {"delete_by_filter": ["id", "Gte", ROWS // 10]}
+    assert client.post("/v2/namespaces/docs", json=body).json()["rows_deleted"] == ROWS * 9 // 10
+    settle(client)
+    assert unused_pages(store.path) == 0
+    assert store.path.stat().st_size < before / 2
+    assert verified(store, "docs") == []
+    assert len(store.snapshot("docs")[1]) == ROWS // 10
+
+
+def test_few_unused_pages_are_kept_for_the_next_writes(tmp_path, monkeypatch):
+    store = Store(tmp_path / "reef.db")
+    fill(store)
+    write(store, "docs", {"delete_by_filter": ["id", "Lt", ROWS // 2]})
+
+    def worth_it():
+        with store.transaction() as db:
+            return store_module.worth_reclaiming(db)
+
+    free = unused_pages(store.path)
+    assert free > store_module.RECLAIM_MIN_PAGES and worth_it()
+    monkeypatch.setattr(store_module, "RECLAIM_MIN_PAGES", free + 1)
+    assert not worth_it()
+
+
+def test_a_reclaim_that_meets_a_busy_lock_is_queued_again(tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(maintenance, "RECLAIM_LOCK_TIMEOUT_SECONDS", 0.01)
+    monkeypatch.setattr(worker, "RETRY_SECONDS", 0.05)
+    caplog.set_level("INFO", logger="reef.worker")
+    store = Store(tmp_path / "reef.db")
+    fill(store)
+    write(store, "docs", {"delete_by_filter": ["id", "Lt", ROWS // 2]})
+    startup = maintenance.Startup(store)
+    # The commits of the start must not queue the job already.
+    monkeypatch.setattr(store_module, "worth_reclaiming", lambda db: False)
+    startup.start()
+    try:
+        assert startup.wait(WAIT) and startup.worker.wait_idle(WAIT)
+        free = unused_pages(store.path)
+        assert free > 0
+        with closing(sqlite3.connect(store.path)) as other:
+            other.execute("BEGIN IMMEDIATE")
+            startup.worker.submit(worker.RECLAIM)
+            assert not startup.worker.wait_idle(0.5)
+            assert unused_pages(store.path) == free
+        assert startup.worker.wait_idle(WAIT)
+        assert unused_pages(store.path) == 0
+        assert "found the database busy" in caplog.text
+    finally:
+        startup.stop(WAIT)
+
+
+def test_a_reclaim_waits_for_its_turn_among_the_writers_and_stops_when_asked(tmp_path):
+    store = Store(tmp_path / "reef.db")
+    fill(store)
+    write(store, "docs", {"delete_by_filter": ["id", "Lt", ROWS // 2]})
+    free, stop, turn = unused_pages(store.path), threading.Event(), store.write_queue.turn
+    freed = []
+
+    def reclaim():
+        freed.append(maintenance.reclaim_steps(store.path, 10, turn, stop))
+
+    with turn():
+        thread = threading.Thread(target=reclaim)
+        thread.start()
+        thread.join(0.2)
+        assert thread.is_alive() and unused_pages(store.path) == free
+        stop.set()
+    thread.join(WAIT)
+    assert freed == [10] and unused_pages(store.path) == free - 10
+
+
+def test_a_database_without_auto_vacuum_is_left_alone(tmp_path):
+    path = tmp_path / "old.db"
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("CREATE TABLE legacy(x)")
+        db.commit()
+    store = Store(path)
+    startup = maintenance.Startup(store)
+    startup.start()
+    try:
+        fill(store)
+        write(store, "docs", {"delete_by_filter": ["id", "Lt", ROWS // 2]})
+        assert startup.wait(WAIT) and startup.worker.wait_idle(0.5)
+        free = unused_pages(path)
+        assert free > store_module.RECLAIM_MIN_PAGES
+        startup.worker.submit(worker.RECLAIM)
+        assert startup.worker.wait_idle(WAIT)
+        assert unused_pages(path) == free
+    finally:
+        startup.stop(WAIT)

@@ -11,10 +11,15 @@ import numpy as np
 from . import bulk
 from .attributes import (
     candidate_cap,
+    delete_keys,
     fields_to_backfill,
     filter_keys,
+    insert_rows,
     needs_corpus,
+    outdated,
     scalar_equality_keys,
+    select_keys,
+    to_index,
 )
 from .config import index_settings
 from .deadline import check, checked
@@ -110,34 +115,31 @@ def insert(db, name, indexed, rows):
                 for term, frequency in words.items():
                     yield name, field, term, key, frequency, length
 
-    db.executemany("INSERT INTO postings VALUES(?,?,?,?,?,?)", postings())
-    db.executemany("INSERT INTO text_lengths VALUES(?,?,?,?)", lengths)
+    insert_rows(db, "postings", postings())
+    insert_rows(db, "text_lengths", lengths)
     if totals:
         _totals(db, name, totals)
 
 
-def update(store, db, name, old_schema, schema, deleted, changed):
-    """Maintain BM25 postings for one write; `old_schema` is {} when the write created the namespace."""
+def update(store, db, name, old_schema, schema, deleted, changed, patched=None):
+    """Maintain BM25 postings for one write; `old_schema` and `patched` are those of attributes.update."""
     old, indexed = fields(old_schema), fields(schema)
     if old:
         reset = [(name, field) for field, config in old.items() if indexed.get(field) != config]
         for table in TABLES:
             db.executemany(f"DELETE FROM {table} WHERE name=? AND field=?", reset)
         totals = Counter()
-        for key in (*deleted, *changed):
-            args = (name, str(key))
-            for field, length in db.execute(
-                """DELETE FROM text_lengths INDEXED BY text_lengths_keys
-                WHERE name=? AND key=? RETURNING field,len""",
-                args,
-            ):
+        for lengths_of in outdated("text_lengths", name, old, deleted, changed, patched):
+            for field, length in select_keys(db, "field,sum(len)", *lengths_of, " GROUP BY field"):
                 totals[field] -= length
-            # SQLite otherwise sometimes scans all postings in a namespace for each key.
-            db.execute("DELETE FROM postings INDEXED BY postings_keys WHERE name=? AND key=?", args)
+            delete_keys(db, *lengths_of)
+        for postings_of in outdated("postings", name, old, deleted, changed, patched):
+            delete_keys(db, *postings_of)
         if totals:
             _totals(db, name, totals)
-    insert(db, name, indexed, changed.values())
-    if populate := fields_to_backfill(old, indexed, old_schema):
+    populate = fields_to_backfill(old, indexed, old_schema)
+    insert(db, name, to_index(indexed, populate, patched), changed.values())
+    if populate:
         # Closed here, also when a statement fails: SQLite refuses it on any other thread.
         with closing(store.documents(db, name)) as rows:
             insert(db, name, populate, (row for row in rows if row["id"] not in changed))

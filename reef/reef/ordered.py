@@ -15,7 +15,7 @@ from typing import NamedTuple
 
 from . import bulk
 from .aggregate_expr import _wire_datetime
-from .attributes import fields_to_backfill
+from .attributes import delete_keys, fields_to_backfill, insert_rows, outdated, to_index
 from .deadline import checked
 from .filters import _datetime
 from .schema import _scalar, type_of
@@ -291,14 +291,15 @@ class Reader:
 def insert(db, name, indexed, rows):
     """Add the entries of `rows` for the `indexed` fields."""
     if indexed:
-        db.executemany(
-            "INSERT INTO ordered(name,field,value,key) VALUES(?,?,?,?)",
+        insert_rows(
+            db,
+            "ordered(name,field,value,key)",
             ((name, *entry) for row in rows for entry in entries(row, indexed)),
         )
 
 
-def update(store, db, name, old_schema, schema, deleted, changed):
-    """Maintain the index for one write; `old_schema` is {} when the write created the namespace."""
+def update(store, db, name, old_schema, schema, deleted, changed, patched=None):
+    """Maintain the index for one write; `old_schema` and `patched` are those of attributes.update."""
     old, indexed = fields(old_schema), fields(schema)
     db.executemany(
         "DELETE FROM ordered WHERE name=? AND field=?",
@@ -308,9 +309,6 @@ def update(store, db, name, old_schema, schema, deleted, changed):
         # Closed here, also when a statement fails: SQLite refuses it on any other thread.
         with closing(store.documents(db, name)) as rows:
             insert(db, name, populate, (row for row in rows if row["id"] not in changed))
-    if old:
-        db.executemany(
-            "DELETE FROM ordered WHERE name=? AND key=?",
-            ((name, str(key)) for key in (*deleted, *changed)),
-        )
-    insert(db, name, indexed, changed.values())
+    for entries_of in outdated("ordered", name, old, deleted, changed, patched):
+        delete_keys(db, *entries_of)
+    insert(db, name, to_index(indexed, populate, patched), changed.values())

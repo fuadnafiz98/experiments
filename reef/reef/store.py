@@ -11,11 +11,12 @@ import weakref
 from collections import deque, namedtuple
 from contextlib import closing, contextmanager, suppress
 from datetime import UTC, datetime
+from itertools import batched
 from pathlib import Path
 from threading import Event, Lock
 from typing import NamedTuple
 
-from . import index, index_meta, metrics
+from . import attributes, index, index_meta, metrics
 from .admission import QueryGate, QueryLimit, slots
 from .config import env_int
 from .deadline import checked, query_deadline
@@ -23,9 +24,11 @@ from .layout import Codec, create_layout, load_keys, read_layout, shard
 from .models import Stale, auto_embed, embed_sources
 from .schema import is_vector_type, merge_schema, type_of, validate_filterable_strings
 from .source import unread_vectors, without_members
+from .worker import MAINTAIN, RECLAIM
 from .writes import (
     CONDITIONS,
     FILTER_FIELDS,
+    PATCH_FIELDS,
     UPSERT_FIELDS,
     Selection,
     _documents,
@@ -102,6 +105,9 @@ copy_from_namespace branch_from_namespace sharding encryption
 )
 
 
+# Types of which one value has several valid forms: validation may store another than it was given.
+REWRITTEN_TYPES = {"float", "datetime", "uuid"}
+
 COPY_FIELDS = {"copy_from_namespace", "branch_from_namespace"}
 
 logger = logging.getLogger(__name__)
@@ -131,11 +137,27 @@ FINAL_CHECKPOINT_TIMEOUT_SECONDS = 2.0
 NEW_DATABASE_MODE = 0o600
 # PRAGMA auto_vacuum value of new databases: deleted pages can be returned with incremental_vacuum.
 AUTO_VACUUM_INCREMENTAL = 2
+# Free pages are returned to the disk once they exceed this many bytes, or a tenth of a database.
+RECLAIM_BYTES = 64 * 1024 * 1024
+# Fewer free pages than this are left for the next writes, however small the database is.
+RECLAIM_MIN_PAGES = 256
 
 
 def is_full(exc):
     """Whether a SQLite error means the database or its disk is full (SQLITE_FULL)."""
     return getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL
+
+
+def worth_reclaiming(db):
+    """Whether so many pages of the database are unused that they should be returned to the disk."""
+
+    def pragma(name):
+        return db.execute(f"PRAGMA {name}").fetchone()[0]
+
+    free = pragma("freelist_count")
+    if free < RECLAIM_MIN_PAGES or pragma("auto_vacuum") != AUTO_VACUUM_INCREMENTAL:
+        return False
+    return free * pragma("page_size") > RECLAIM_BYTES or free > pragma("page_count") / 10
 
 
 # Lock files this process holds, by resolved database path: [open file, number of stores].
@@ -193,6 +215,7 @@ class WriteBusy(sqlite3.OperationalError):
 
     def __init__(self, held):
         super().__init__("Timed out waiting for other writes to finish")
+        self.sqlite_errorcode = sqlite3.SQLITE_BUSY
         delay = max(MIN_WRITE_RETRY_MS, round(held * 1000))
         self.headers = {"retry-after-ms": str(delay), "x-should-retry": "true"}
 
@@ -300,7 +323,7 @@ class _Connection(sqlite3.Connection):
     """Connection of one transaction.
 
     `index_work` holds the namespaces whose index needs post-commit maintenance, `lock_wait` the
-    seconds a write transaction waited for the write lock.
+    seconds a write transaction waited for the write lock, `lock_held` those until its commit ended.
     """
 
 
@@ -340,6 +363,24 @@ def vector_columns(schema):
     return {name for name, field in schema.items() if is_vector_type(type_of(field))}
 
 
+def patched_attributes(body, schema):
+    """Names of the attributes that may change in the rows a valid write patches.
+
+    None if the write also changes rows in another way. Validation gives the whole patched row the
+    form values have today, so attributes of the types that it may rewrite are always included.
+    """
+    if body.keys() & UPSERT_FIELDS or not body.keys() & (PATCH_FIELDS | FILTER_FIELDS):
+        return None
+    names = set(body.get("patch_columns", ())).union(*body.get("patch_rows", ()))
+    if "patch_by_filter" in body:
+        names.update(body["patch_by_filter"]["patch"])
+    for name, field in schema.items():
+        kind = type_of(field)
+        if kind.removeprefix("[]") in REWRITTEN_TYPES or kind.endswith("f16"):
+            names.add(name)
+    return frozenset(names - {"id"})
+
+
 def embed_signature(schema):
     """Canonical description of the schema's embedding sources."""
     return json.dumps(sorted(embed_sources(schema)), sort_keys=True)
@@ -361,6 +402,8 @@ class Plan(NamedTuple):
     deletes: list
     response: dict
     data_changed: bool
+    # See index.IndexedWrite.
+    patched: frozenset | None = None
 
 
 class Snapshot(NamedTuple):
@@ -532,6 +575,8 @@ class Store:
             raise ValueError("REEF_FILTER_WRITES must be snapshot or locked")
         # Only the process that holds the database's lock file sees every change of a pin.
         self._pins = PinMemory() if exclusive else None
+        # The worker.Worker that maintains the indexes, while the server runs one.
+        self.worker = None
         self._checkpoint_lock = Lock()
         self._next_checkpoint = 0.0
         # Set when a write failed with SQLITE_FULL; cleared by the next committed write.
@@ -571,7 +616,11 @@ class Store:
 
     @contextmanager
     def transaction(self, write=False):
-        """A connection in one read or write transaction; queued index maintenance runs after commit."""
+        """A connection in one read or write transaction.
+
+        Queued index maintenance runs after the commit: here, or on the worker if there is one.
+        """
+        worker, wasteful = self.worker, False
         connection = self._connect(write)
         with closing(connection) as db:
             db.row_factory = sqlite3.Row
@@ -587,6 +636,7 @@ class Store:
             if write:
                 with self._write_lock(db):
                     yield db
+                    wasteful = worker is not None and worth_reclaiming(db)
             else:
                 with db:
                     db.execute("BEGIN")
@@ -598,9 +648,14 @@ class Store:
             if self._pins is not None:
                 self._pins.forget()
             self.checkpoint_wal()
+        if wasteful:
+            worker.submit(RECLAIM)
         for name in db.index_work:
-            metrics.inc("reef_index_maintenance_runs_total")
-            index.maintain(self, name)
+            if worker is not None:
+                worker.submit(MAINTAIN, name)
+            else:
+                metrics.inc("reef_index_maintenance_runs_total")
+                index.maintain(self, name)
 
     @contextmanager
     def _write_lock(self, db):
@@ -617,7 +672,8 @@ class Store:
             finally:
                 if begun is not None:
                     metrics.REGISTRY.observe("reef_write_lock_wait_seconds", begun - asked)
-                    metrics.REGISTRY.observe("reef_write_lock_held_seconds", time.monotonic() - begun)
+                    db.lock_held = time.monotonic() - begun
+                    metrics.REGISTRY.observe("reef_write_lock_held_seconds", db.lock_held)
 
     def _connect(self, write):
         """New connection for one transaction; read-only stores open the file with mode=ro."""
@@ -707,6 +763,23 @@ class Store:
             "INSERT INTO docs(name,key,pid,shard) VALUES(?,?,?,?)",
             (name, str(key), pid, shard(key, codec.count)),
         )
+
+    @staticmethod
+    def insert_all(db, name, codec, rows):
+        """Store (id, encoded document) pairs like insert, many in one statement."""
+        # What SQLite would assign: no other writer runs meanwhile.
+        pid = db.execute("SELECT coalesce(max(pid),0)+1 FROM payloads").fetchone()[0]
+        for group in batched(rows, attributes.write_batch()):
+            stored = [(pid + position, key, raw) for position, (key, raw) in enumerate(group)]
+            attributes.insert_rows(
+                db, "payloads(pid,body)", ((pid, codec.seal(key, raw)) for pid, key, raw in stored)
+            )
+            attributes.insert_rows(
+                db,
+                "docs(name,key,pid,shard)",
+                ((name, str(key), pid, shard(key, codec.count)) for pid, key, _ in stored),
+            )
+            pid += len(group)
 
     def snapshot(self, name):
         """(info, documents) read in one transaction."""
@@ -1075,7 +1148,10 @@ class Store:
             changed.pop(key, None)
         before = (old, previous) if info else None
         data_changed = bool(upserts or deletes)
-        return Plan(before, schema, metric, changed, deletes, response, data_changed), selected
+        narrow = attributes.BATCHED_WRITES and not dropped
+        patched = patched_attributes(body, schema) if narrow else None
+        plan = Plan(before, schema, metric, changed, deletes, response, data_changed, patched)
+        return plan, selected
 
     def _persist(self, db, name, body, plan):
         """Store a plan: the namespace record, the documents and their index."""
@@ -1083,14 +1159,18 @@ class Store:
             self._save_namespace(db, name, plan.schema, plan.metric, plan.data_changed)
         layout = read_layout(db, name) if plan.before else create_layout(db, name, body, self.keys)
         codec = Codec(layout, self.keys)
-        removed = db.executemany(
-            "DELETE FROM docs WHERE name=? AND key=?",
-            ((name, str(key)) for key in [*plan.changed, *plan.deletes]),
-        ).rowcount
-        for key, row in plan.changed.items():
-            self.insert(db, name, codec, key, encode(row))
+        keys = [str(key) for key in (*plan.changed, *plan.deletes)]
+        removed = attributes.delete_keys(db, "docs WHERE name=?", (name,), keys)
+        self.insert_all(db, name, codec, ((key, encode(row)) for key, row in plan.changed.items()))
         encrypted = codec.cipher is not None
         write = index.IndexedWrite(
-            encrypted, plan.before, plan.schema, plan.metric, plan.deletes, plan.changed, removed
+            encrypted,
+            plan.before,
+            plan.schema,
+            plan.metric,
+            plan.deletes,
+            plan.changed,
+            removed,
+            plan.patched,
         )
         index.update(self, db, name, write)

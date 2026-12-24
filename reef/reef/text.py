@@ -121,13 +121,15 @@ def _raw_spans(part, tokenizer):
     if tokenizer == "whitespace":
         yield from (match.span() for match in _NON_WHITESPACE.finditer(part))
     elif tokenizer in {"word_v3", "word_v4"}:
+        # The regex module gives up the interpreter lock in every match unless told not to. Beside a busy
+        # query that made tokenizing ten times slower.
         start = 0
-        for boundary in _WORD_BOUNDARY.finditer(part):
+        for boundary in _WORD_BOUNDARY.finditer(part, concurrent=False):
             end = boundary.start()
-            if _WORD_LIKE.search(part, start, end):
+            if _WORD_LIKE.search(part, start, end, concurrent=False):
                 yield start, end
             start = end
-        if _WORD_LIKE.search(part, start):
+        if _WORD_LIKE.search(part, start, concurrent=False):
             yield start, len(part)
     elif tokenizer in {"word_v0", "word_v1", "word_v2"}:
         yield from _legacy_spans(part, tokenizer)

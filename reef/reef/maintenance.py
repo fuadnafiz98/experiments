@@ -1,7 +1,7 @@
 """Background startup work and offline space maintenance.
 
 `Startup` runs pending-operation recovery and index backfill on one daemon thread after the
-server starts listening. The command line reclaims space and prints storage statistics:
+server starts listening, and starts the worker that maintains the indexes from then on. The command line reclaims space and prints storage statistics:
 
     python -m reef.maintenance stats [--db PATH]
     python -m reef.maintenance vacuum [--db PATH]
@@ -16,13 +16,14 @@ import sqlite3
 import sys
 import threading
 import time
-from contextlib import closing
+from contextlib import closing, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from . import index, operations
+from . import index, ivf, metrics, operations
 from .config import db_path, env_int
 from .store import AUTO_VACUUM_INCREMENTAL
+from .worker import MAINTAIN, RECLAIM, Worker, next_size
 
 logger = logging.getLogger(__name__)
 
@@ -61,10 +62,14 @@ def storage_stats(path):
 
 
 class Startup:
-    """Recovery and backfill on a background thread, stoppable between namespaces and operations."""
+    """Recovery and backfill on a background thread, stoppable between namespaces and operations.
+
+    `worker` runs the background jobs of the store from the start to the stop.
+    """
 
     def __init__(self, store):
         self.store = store
+        self.worker = Worker(store, {MAINTAIN: self._maintain, RECLAIM: self._reclaim})
         self._stop = threading.Event()
         self._done = threading.Event()
         self._thread = None
@@ -75,7 +80,8 @@ class Startup:
         return DONE if self._done.is_set() else RUNNING
 
     def start(self):
-        """Start the background thread (once)."""
+        """Start the worker and the background thread (once)."""
+        self.worker.start()
         if self._thread is None:
             self._thread = threading.Thread(target=self._run, name="reef-startup", daemon=True)
             self._thread.start()
@@ -98,14 +104,29 @@ class Startup:
 
     def stop(self, timeout):
         """Ask the work to stop after the current namespace and wait up to `timeout` seconds."""
+        deadline = time.monotonic() + timeout
         self._stop.set()
+        self.worker.cancel()
         if self._thread is not None:
             self._thread.join(timeout)
             if self._thread.is_alive():
                 logger.warning("startup work still running after %.1f s; abandoning it", timeout)
+        self.worker.stop(max(0.0, deadline - time.monotonic()))
+
+    def _maintain(self, name, stop):
+        metrics.inc("reef_index_maintenance_runs_total")
+        ivf.run_maintenance(self.store, name, stop)
+
+    def _reclaim(self, name, stop):
+        """Return the free pages of the whole database; the job names no namespace."""
+        freed = reclaim_steps(self.store.path, reclaim_pages(), self.store.write_queue.turn, stop)
+        if freed:
+            logger.info("returned %d free pages of %s to the file system", freed, self.store.path)
 
 
-# Free pages released per incremental_vacuum step after a namespace or index is deleted.
+# Free pages released by the first incremental_vacuum step; later steps are sized by the time it took.
+FIRST_RECLAIM_PAGES = 512
+# The most free pages released per step.
 DEFAULT_RECLAIM_PAGES = 2048
 # Pause between reclaim steps so writers waiting for the SQLite lock can take it.
 RECLAIM_PAUSE_SECONDS = 0.01
@@ -115,33 +136,49 @@ _reclaiming = threading.Lock()
 
 
 def reclaim_pages():
-    """Pages per reclaim step from REEF_RECLAIM_PAGES (default DEFAULT_RECLAIM_PAGES)."""
+    """Most pages per reclaim step, from REEF_RECLAIM_PAGES (default DEFAULT_RECLAIM_PAGES)."""
     return env_int("REEF_RECLAIM_PAGES", DEFAULT_RECLAIM_PAGES, minimum=1)
 
 
-def reclaim(path, pages=None):
-    """Return free pages to the file system in bounded incremental_vacuum steps; return pages freed.
+def reclaim_steps(path, pages, turn=nullcontext, stop=None):
+    """Return free pages to the file system, at most `pages` per step; return pages freed.
 
     Only databases created with auto_vacuum=INCREMENTAL (new databases, or after `vacuum`) can
-    shrink this way; for others this does nothing. Each step is its own short write transaction.
+    shrink this way; for others this does nothing. Each step is its own short write transaction,
+    inside `turn()`. Raises sqlite3.Error when a step fails or finds the write lock taken.
     """
-    pages = pages or reclaim_pages()
     if not _reclaiming.acquire(blocking=False):
         return 0  # Another reclaim is running and will continue to an empty freelist.
-    freed = 0
+    freed, size = 0, min(FIRST_RECLAIM_PAGES, pages)
     try:
         with closing(sqlite3.connect(path, timeout=RECLAIM_LOCK_TIMEOUT_SECONDS)) as db:
             if db.execute("PRAGMA auto_vacuum").fetchone()[0] != AUTO_VACUUM_INCREMENTAL:
                 return 0
             while (free := db.execute("PRAGMA freelist_count").fetchone()[0]) > 0:
-                db.execute(f"PRAGMA incremental_vacuum({pages})").fetchall()
+                if stop is not None and stop.is_set():
+                    break
+                with turn():
+                    started = time.monotonic()
+                    db.execute(f"PRAGMA incremental_vacuum({size})").fetchall()
+                    held = time.monotonic() - started
+                size = next_size(RECLAIM, size, held, most=pages)
                 freed += free - db.execute("PRAGMA freelist_count").fetchone()[0]
                 time.sleep(RECLAIM_PAUSE_SECONDS)
-    except sqlite3.Error:
-        logger.warning("reclaiming free pages of %s stopped after %d pages", path, freed, exc_info=True)
+            if freed:
+                # The file itself shrinks when the write-ahead log is copied into it.
+                db.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchall()
     finally:
         _reclaiming.release()
     return freed
+
+
+def reclaim(path, pages=None):
+    """Return free pages like reclaim_steps, but log an error and give up until the next delete."""
+    try:
+        return reclaim_steps(path, pages or reclaim_pages())
+    except sqlite3.Error:
+        logger.warning("reclaiming free pages of %s stopped", path, exc_info=True)
+        return 0
 
 
 def namespace_counts(db):

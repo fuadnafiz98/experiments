@@ -4,7 +4,8 @@
 REEF_INDEX=0 (the scan, which is the oracle), with the index but every path that has a name in
 `index_settings.disabled` switched off, and with everything on. The three response texts must be
 equal, errors included, but for the times, the state of the reader cache, and the billing of the
-shapes in DIFFERS_TODAY.
+shapes in DIFFERS_TODAY. The last two must also report the same plan, unless the request passed a
+switch in CHANGES_PLAN.
 
 Worlds (namespaces) and requests depend only on the seed, the profile, the family and the index that
 a failure prints, so `differential(profile, family, 1, first=index)` repeats it alone.
@@ -26,8 +27,22 @@ from itertools import count as numbers
 from sys import float_info
 from uuid import UUID
 
-from reef import ann, attributes, bulk, deadline, index, ordered, source, text, text_index, writes
-from reef.api import create_app
+from reef import (
+    ann,
+    attributes,
+    bulk,
+    counts,
+    deadline,
+    index,
+    ordered,
+    predicate,
+    source,
+    text,
+    text_index,
+    walk,
+    writes,
+)
+from reef.api import PLAN_HEADER, create_app
 from reef.config import index_settings
 from reef.layout import read_layout
 from reef.store import Plan
@@ -61,6 +76,7 @@ OTHER_SETTINGS = {
     "disabled",
 }
 SHRUNK_CONSTANTS = {
+    (attributes, "WRITE_BATCH"): (3, 7),
     (attributes, "CANDIDATE_FRACTION"): (1, 4),
     (attributes, "MATCHING_KEY_BUDGET"): (3, 40, 500_000),
     (attributes, "MAX_POSTING_BYTES"): (6, 40, 256),
@@ -80,6 +96,11 @@ SHRUNK_CONSTANTS = {
     (ann, "MIN_FETCH_CHUNK"): (1, 3),
     (ann, "FETCH_CHUNK_PER_NEEDED"): (1, 4),
     (ann, "STABLE_DIMS"): (2, 8192),
+    (predicate, "MAX_NODES"): (3, 500),
+    (predicate, "MAX_DEPTH"): (1, 16),
+    (walk, "SELECTIVE"): (0, 2, 8),
+    (counts, "MAX_GROUPS"): (3, 10_000),
+    (counts, "MAX_MEMBERSHIPS"): (20, 10_000_000),
 }
 
 
@@ -95,10 +116,12 @@ def draw_thresholds(rng, profile):
 class Everything(set):
     """A set that contains every name, so no path has to be registered to be switched off."""
 
-    asked = False
+    def __init__(self):
+        # The names that were looked up.
+        self.asked = set()
 
     def __contains__(self, name):
-        self.asked = True
+        self.asked.add(name)
         return True
 
 
@@ -490,6 +513,10 @@ def ordered_request(rng, world):
     ]
     if _chance(rng, 0.2):
         pairs[1:] = [["id", rng.choice(["asc", "asc", "desc"])]]
+    elif _chance(rng, 0.15):
+        # Two attributes of the ordered index.
+        pairs = [[name, rng.choice(["asc", "desc"])] for name in rng.sample(["u", "n", "f", "d"], 2)]
+        pairs += rng.choice([[], [["id", "asc"]]])
     body = _maybe_filtered(rng, world, {"rank_by": pairs[0] if len(pairs) == 1 else pairs})
     if pairs[0][0] in SCALARS and _chance(rng, 0.15):
         body["filters"] = _interval(rng, world, pairs[0][0])
@@ -497,6 +524,10 @@ def ordered_request(rng, world):
 
 
 def _aggregates(rng, simple):
+    if not simple and _chance(rng, 0.3):
+        # What the index counts without a row per document.
+        distinct = {f"d{i}": ["CountDistinct", rng.choice([*SCALARS, "id"])] for i in range(2)}
+        return {"n": ["Count"], **distinct} if _chance(rng, 0.5) else {"d": distinct["d0"]}
     choices = [["Count"], ["Count", rng.choice([*FILTERABLE, "id"])]]
     if not simple:
         number = rng.choice(["u", "n", "f"])
@@ -831,6 +862,12 @@ DIFFERS_WHEN_ENABLED = {
 }
 
 
+# Paths in index_settings.disabled that choose among the paths of the plan or move a limit of one.
+CHANGES_PLAN = {"computed-page", "normalise", "in-stream", "term-budget", "wide-vector"}
+CHANGES_PLAN |= {"walk-predicate", "walk-two-keys", "count-predicate", "group-predicate"}
+CHANGES_PLAN |= {"matching-predicate"}
+
+
 def accounting_differs(body, shapes=DIFFERS_TODAY):
     """Whether any part of a request is one of the `shapes`. Computed attributes always scan."""
     parts = body.get("queries", [body])
@@ -855,10 +892,10 @@ class Difference(AssertionError):
 
 
 class Answer:
-    """Status and text of one response, split into the result and its accounts."""
+    """Status, text and plan of one response, the text split into the result and its accounts."""
 
-    def __init__(self, status, text):
-        self.status, self.text = status, text
+    def __init__(self, status, text, plan=None):
+        self.status, self.text, self.plan = status, text, plan
         self.result, mark, accounts = text.rpartition(b',"billing":')
         if not mark:
             self.result, accounts = text, b""
@@ -944,7 +981,9 @@ class Harness:
         except Exception:
             # What a server would answer; `differs` accepts it from no path.
             return Answer(500, traceback.format_exc(limit=-4).encode())
-        return Answer(sent[0]["status"], b"".join(message.get("body", b"") for message in sent))
+        plan = dict(sent[0]["headers"]).get(PLAN_HEADER.encode())
+        text = b"".join(message.get("body", b"") for message in sent)
+        return Answer(sent[0]["status"], text, plan and plan.decode())
 
     async def write(self, namespace, body):
         """Apply a write that has to succeed."""
@@ -979,7 +1018,9 @@ class Harness:
                 return
             row = rng.choice(rows) | {"f": -12345}
             layout = info["schema"], info["metric"]
-            self.store._persist(db, name, {}, Plan(layout, *layout, {row["id"]: row}, [], {}, True))
+            self.store._persist(
+                db, name, {}, Plan(layout, *layout, {row["id"]: row}, [], {}, True, None)
+            )
             unsortable = "SELECT count(*) FROM ordered WHERE name=? AND field='f' AND value=?"
             assert db.execute(unsortable, (name, ordered.UNSORTABLE)).fetchone()[0] == 1
 
@@ -1014,6 +1055,8 @@ class Harness:
             return f"{found} (scan against today's index paths)", answers
         if found := enabled.differs(today, accounting_differs(body, DIFFERS_WHEN_ENABLED), scan):
             return f"{found} (new paths disabled against enabled)", answers
+        if enabled.plan != today.plan and not everything.asked & CHANGES_PLAN:
+            return f"plan {today.plan} {enabled.plan} (new paths disabled against enabled)", answers
         return None
 
     async def cases(self, profile, family, first, count):

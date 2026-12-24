@@ -53,7 +53,7 @@ FOREIGN = {
     "at": [None, 0, -1, 1709164800001, 10**30, -(10**30)],
 }
 RANGES = ("Lt", "Lte", "Gt", "Gte")
-PATHS = ("_first_ordered", "_aggregate_rows", "count_matches", "count_values")
+PATHS = ("_first_ordered", "_aggregate_rows", "count_matches", "count_values", "count_groups")
 COUNT = {"aggregate_by": {"n": ["Count"]}}
 
 
@@ -352,12 +352,19 @@ def test_ranges_do_not_narrow_what_few_candidates_bill(store):
             assert source.examined == 200 and source.accounted
 
 
-def test_groups_with_values_too_long_for_postings(store, taken):
+def test_groups_with_values_too_long_for_postings(store, taken, monkeypatch):
+    monkeypatch.setattr(index_settings, "disabled", set())
     rows = [{"id": i, "long": None if i % 9 == 0 else "xy"[i % 2] * (i % 5 * 100)} for i in range(90)]
     write(store, "ns", {"upsert_rows": rows})
     bodies = [COUNT | {"group_by": ["long"], "limit": 3, "offset": o} for o in range(8)]
-    compare(store, bodies + [body | {"filters": ["id", "Lt", 60]} for body in bodies])
+    filtered = [body | {"filters": ["id", "Lt", 60]} for body in bodies]
+    compare(store, bodies + filtered)
+    assert taken == ["count_values"] * 8 + ["count_groups"] * 8
+    taken.clear()
+    index_settings.disabled.add("group-predicate")
+    compare(store, bodies + filtered)
     assert taken == ["count_values"] * 8 + ["_aggregate_rows"] * 8
+    index_settings.disabled.clear()
     # Too many to look at: the query scans.
     attributes.CANDIDATE_FRACTION = 4
     taken.clear()
@@ -420,7 +427,7 @@ def test_upgrade_adds_only_what_format_4_lacks(tmp_path, monkeypatch, taken):
         codec = Codec(read_layout(db, "stale"), upgraded.keys)
         upgraded.insert(db, "stale", codec, 2, encode({"id": 2, "n": 2}))
     rng = random.Random(6)
-    bodies = [part(rng) for _ in range(60)]
+    bodies = [part(rng) for _ in range(120)]
     compare(upgraded, bodies, scans=False)
     assert taken == []  # Not trusted before the backfill.
     rebuilt = []
@@ -455,8 +462,15 @@ def test_sort_of_few_matches_reads_them_instead_of_walking(store, monkeypatch, t
     write(store, "ns", {"upsert_rows": rows})
     for expr, walked in ((["cat", "Eq", "b"], False), (["cat", "Eq", "a"], True)):
         taken.clear()
-        compare(store, [{"rank_by": ["n", "desc"], "limit": 9, "filters": expr}])
+        body = {"rank_by": ["n", "desc"], "limit": 9, "filters": expr}
+        with monkeypatch.context() as patch:
+            patch.setattr(index_settings, "disabled", {"walk-predicate"})
+            compare(store, [body])
         assert taken == ["_first_ordered"] * walked
+        # A predicate sorts the few keys itself, so only the page is read.
+        taken.clear()
+        compare(store, [body])
+        assert taken == ["_first_ordered"]
 
 
 def test_aggregations_use_columns_only_where_they_cost_less(store):
@@ -544,7 +558,7 @@ def test_a_format_4_index_serves_and_follows_writes_until_it_is_upgraded(tmp_pat
         source = IndexedSource(old, db, info)
         assert source.indexed and not source.covered and source.ranges is None
     rng = random.Random(8)
-    bodies = [part(rng) for _ in range(60)]
+    bodies = [part(rng) for _ in range(120)]
     compare(old, bodies, scans=False)
     assert taken == []  # Nothing reads the structures that format 4 lacks.
     rebuilt = []

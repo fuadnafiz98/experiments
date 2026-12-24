@@ -4,6 +4,7 @@ import sqlite3
 import threading
 
 import pytest
+from conftest import settle
 from fastapi.testclient import TestClient
 
 from reef import api, index
@@ -348,6 +349,52 @@ def test_full_database_returns_507_reports_unwritable_and_delete_frees_space(
         assert client.get("/healthz").headers["x-reef-writable"] == "true"
 
 
+@pytest.fixture
+def small_volume(tmp_path):
+    """An empty 24 MB file system on a loop device; skips where the tests may not mount one."""
+    import os
+    import subprocess
+
+    image, volume = tmp_path / "volume.img", tmp_path / "volume"
+    volume.mkdir()
+    with open(image, "wb") as file:
+        file.truncate(24 * 1024 * 1024)
+    sudo = [] if os.geteuid() == 0 else ["sudo", "-n"]
+    owner = f"root_owner={os.geteuid()}:{os.getegid()}"
+    try:
+        subprocess.run(["mkfs.ext4", "-q", "-m", "0", "-E", owner, image], check=True)
+        subprocess.run([*sudo, "mount", "-o", "loop", image, volume], check=True)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        pytest.skip(f"cannot mount a small volume: {exc}")
+    yield volume
+    # Lazily: the application keeps its lock file open until it is garbage collected.
+    subprocess.run([*sudo, "umount", "-l", volume], check=True)
+
+
+def test_a_full_volume_recovers_once_a_little_room_lets_a_delete_through(small_volume):
+    """A delete appends to the write-ahead log before it frees anything, so it needs some room too."""
+    path, ballast = small_volume / "full.db", small_volume / "ballast"
+    ballast.write_bytes(bytes(8 * 1024 * 1024))
+    with TestClient(api.create_app(path, KEY), headers=HEADERS) as client:
+        full = fill(client)
+        assert full.status_code == 507 and full.headers["x-should-retry"] == "false"
+        kept = client.get("/v2/namespaces/fill1/metadata").json()["approx_row_count"]
+        assert client.delete("/v2/namespaces/fill0").status_code == 507
+        assert client.get("/healthz").headers["x-reef-writable"] == "false"
+        ballast.unlink()
+        assert client.delete("/v2/namespaces/fill0").status_code == 200
+        settle(client)
+        rows = {"upsert_rows": [{"id": 10**6 + i, "s": "x" * 500} for i in range(1000)]}
+        assert client.post("/v2/namespaces/fill1", json=rows).status_code == 200
+        assert client.get("/healthz").headers["x-reef-writable"] == "true"
+        assert pages(path)[1] == 0
+    with TestClient(api.create_app(path, KEY), headers=HEADERS) as client:
+        assert client.app.state.startup.wait(WAIT)
+        meta = client.get("/v2/namespaces/fill1/metadata").json()
+        assert meta["approx_row_count"] == kept + 1000
+        assert client.post("/v2/namespaces/fill2", json=rows).status_code == 200
+
+
 def test_dropping_an_index_returns_its_pages(tmp_path):
     path = tmp_path / "idx.db"
     with TestClient(api.create_app(path, KEY), headers=HEADERS) as client:
@@ -355,6 +402,7 @@ def test_dropping_an_index_returns_its_pages(tmp_path):
         client.post("/v2/namespaces/ns", json={"upsert_rows": rows})
         before = pages(path)[0]
         assert client.delete("/v1/namespaces/ns/index").status_code == 200
+        settle(client)  # The worker may have been quicker than the request's own reclaim.
         assert pages(path)[1] == 0 and pages(path)[0] < before
 
 

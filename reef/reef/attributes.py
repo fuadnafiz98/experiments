@@ -1,8 +1,9 @@
 """Persistent attribute postings and conservative filter candidate selection."""
 
 import json
+import os
 from contextlib import closing
-from itertools import chain
+from itertools import batched, chain
 
 from . import bulk
 from .config import env_int, index_settings
@@ -22,6 +23,12 @@ CREATE INDEX IF NOT EXISTS attrs_keys ON attrs(name, key);
 """
 
 
+# Rows written, or keys deleted, by one SQL statement of a write. After every statement the thread may
+# lose the interpreter lock to a query, so a write of one statement per row crawls beside a search.
+WRITE_BATCH = 500
+# REEF_WRITE_BATCH=0 writes row by row and indexes a patched row like a new one, as releases before
+# this setting did. The stored rows are the same.
+BATCHED_WRITES = os.environ.get("REEF_WRITE_BATCH") != "0"
 # Longer values (chunk text, long URLs) are not posted: a filter on one falls back to the scan.
 MAX_POSTING_BYTES = env_int("REEF_ATTRIBUTE_POSTING_MAX_BYTES", 256, minimum=1)
 # Bytes of the longest encoded value other than a string: a UUID in quotes.
@@ -33,6 +40,66 @@ CANDIDATE_FRACTION = 4
 MATCHING_KEY_BUDGET = 500_000
 # Most operands of an In whose matches scalar_equality_keys reads as one stream.
 MAX_STREAM_OPERANDS = 1000
+
+
+def write_batch():
+    """How many rows one statement of a write covers."""
+    return WRITE_BATCH if BATCHED_WRITES else 1
+
+
+def _marks(values):
+    return ",".join("?" for _ in values)
+
+
+def insert_rows(db, target, rows, verb="INSERT"):
+    """Insert tuples of equal length into `target`, a table with or without a column list."""
+    for group in batched(rows, write_batch()):
+        row = f"({_marks(group[0])})"
+        values = ",".join([row] * len(group))
+        db.execute(f"{verb} INTO {target} VALUES {values}", tuple(chain.from_iterable(group)))
+
+
+def select_keys(db, columns, source, args, keys, suffix=""):
+    """Rows of `source`, a table with a WHERE clause taking `args`, that have one of the keys."""
+    for group in batched(keys, write_batch()):
+        sql = f"SELECT {columns} FROM {source} AND key IN ({_marks(group)}){suffix}"
+        yield from db.execute(sql, (*args, *group))
+
+
+def delete_keys(db, source, args, keys):
+    """Delete the rows of `source` (see select_keys) that have one of the keys; return their number."""
+    return sum(
+        db.execute(f"DELETE FROM {source} AND key IN ({_marks(group)})", (*args, *group)).rowcount
+        for group in batched(keys, write_batch())
+    )
+
+
+def outdated(table, name, old, deleted, changed, patched):
+    """(source, args, keys) for delete_keys of the entries that a write removes or replaces.
+
+    `old` are the fields the table held before the write. If `patched` is not None, only those
+    attributes may differ in the changed rows, and the entries of their other fields stay.
+    """
+    # SQLite otherwise sometimes reads all entries of a namespace for each key.
+    source = f"{table} INDEXED BY {table}_keys WHERE name=?"
+    if not old:
+        return
+    if patched is None:
+        yield source, (name,), [str(key) for key in (*deleted, *changed)]
+        return
+    yield source, (name,), [str(key) for key in deleted]
+    if fields := old.keys() & patched:
+        yield f"{source} AND field IN ({_marks(fields)})", (name, *fields), [str(key) for key in changed]
+
+
+def to_index(indexed, populate, patched):
+    """The fields to index again for the changed rows of a write (see outdated).
+
+    A field in `populate` lost the entries of every document.
+    """
+    if patched is None:
+        return indexed
+    return {field: kind for field, kind in indexed.items() if field in patched or field in populate}
 
 
 def candidate_cap(attribute_cap, count):
@@ -81,8 +148,9 @@ def entries(row, indexed):
 def insert(db, name, indexed, rows):
     """Add the postings of `rows` for the `indexed` fields."""
     if indexed:
-        db.executemany(
-            "INSERT INTO attrs(name,field,value,key) VALUES(?,?,?,?)",
+        insert_rows(
+            db,
+            "attrs(name,field,value,key)",
             ((name, *entry) for row in rows for entry in entries(row, indexed)),
         )
 
@@ -100,8 +168,11 @@ def fields_to_backfill(old_fields, new_fields, old_schema):
     }
 
 
-def update(store, db, name, old_schema, schema, deleted, changed):
-    """Maintain attribute postings for one write; `old_schema` is {} when the write created the namespace."""
+def update(store, db, name, old_schema, schema, deleted, changed, patched=None):
+    """Maintain attribute postings for one write; `old_schema` is {} when the write created the namespace.
+
+    `patched` names the attributes that may differ in the changed rows, or is None if all may.
+    """
     old, indexed = fields(old_schema), fields(schema)
     db.executemany(
         "DELETE FROM attrs WHERE name=? AND field=?",
@@ -111,11 +182,9 @@ def update(store, db, name, old_schema, schema, deleted, changed):
         # Closed here, also when a statement fails: SQLite refuses it on any other thread.
         with closing(store.documents(db, name)) as rows:
             insert(db, name, populate, (row for row in rows if row["id"] not in changed))
-    db.executemany(
-        "DELETE FROM attrs WHERE name=? AND key=?",
-        ((name, str(key)) for key in (*deleted, *changed)),
-    )
-    insert(db, name, indexed, changed.values())
+    for entries_of in outdated("attrs", name, old, deleted, changed, patched):
+        delete_keys(db, *entries_of)
+    insert(db, name, to_index(indexed, populate, patched), changed.values())
 
 
 def _uses_corpus(expr):

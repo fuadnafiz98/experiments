@@ -37,6 +37,8 @@ CHECK_INTERVAL = 16
 INTERRUPT_INTERVAL_SECONDS = 0.005
 
 _deadline = ContextVar("reef_query_deadline", default=None)
+# Why the current query reads every document, or None as long as it does not.
+_scan_reason = ContextVar("reef_scan_reason", default=None)
 # The threading.Event that stops the current query when set, or None.
 _cancelled = ContextVar("reef_query_cancelled", default=None)
 # The threading.Event that AccessMiddleware sets through client_left() when the client of the
@@ -74,6 +76,8 @@ def query_deadline(seconds=None):
     """Run the enclosed query under a deadline; a nested deadline never extends an outer one."""
     seconds = configured_timeout() if seconds is None else seconds
     outer = _deadline.get()
+    if outer is None:
+        _scan_reason.set(None)
     deadline = monotonic() + seconds if seconds else None
     if outer is not None and (deadline is None or outer < deadline):
         deadline = outer
@@ -95,6 +99,19 @@ def until_client_leaves():
         _cancelled.reset(token)
 
 
+def scanning(reason):
+    """Note that the current query reads every document, for the message of a timeout.
+
+    The note outlives query_deadline(), because interruptible() may raise the timeout outside it.
+    """
+    _scan_reason.set(reason)
+
+
+def _timed_out():
+    reason = _scan_reason.get()
+    return QueryTimeout(TIMEOUT_MESSAGE if reason is None else f"{TIMEOUT_MESSAGE} (it does: {reason})")
+
+
 def client_left(event):
     """Record that the client of a request disconnected, and stop its query."""
     event.set()
@@ -113,7 +130,7 @@ def check():
         raise QueryCancelled("The client disconnected")
     deadline = _deadline.get()
     if deadline is not None and monotonic() > deadline:
-        raise QueryTimeout(TIMEOUT_MESSAGE)
+        raise _timed_out()
 
 
 def checked(items, interval=CHECK_INTERVAL):
@@ -231,5 +248,5 @@ def interruptible():
     except sqlite3.OperationalError as exc:
         if getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_INTERRUPT:
             check()
-            raise QueryTimeout(TIMEOUT_MESSAGE) from exc
+            raise _timed_out() from exc
         raise

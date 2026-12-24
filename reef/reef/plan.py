@@ -1,0 +1,141 @@
+"""Which way each part of a query is answered, and why one reads every document."""
+
+from typing import NamedTuple
+
+from . import attributes, ordered, text_index
+from .ranking import _bm25_query
+from .schema import type_of
+
+# The documents of a filter (or more), a sort read in index order, counts and aggregates from the
+# index, words ranked from their postings without and with a filter, all vectors or some clusters of
+# them compared, and every document read.
+PATHS = (
+    "candidates",
+    "ordered-walk",
+    "count-index",
+    "group-index",
+    "bm25-stream",
+    "bm25-filtered",
+    "vector-exact",
+    "vector-probe",
+    "scan",
+)
+SCAN = "scan"
+
+# Reasons for a scan that concern the namespace, not the query.
+NOT_IN_USE = "the index is switched off (REEF_INDEX=0)"
+ENCRYPTED = "an encrypted namespace has no index"
+NOT_BUILT = "the index is not built"
+PINNED = "the namespace is pinned and served from memory"
+ALREADY_READ = "an earlier query of this request read every document"
+AGGREGATION = "the aggregation needs more than the index holds or can combine"
+
+
+class Record(NamedTuple):
+    """How one part of a query was answered: one of PATHS and, for a scan, the reason."""
+
+    path: str
+    reason: str | None = None
+
+
+def declined(part, schema):
+    """Why no planner could answer a part whose filter is valid, from the part and the schema alone.
+
+    What no change to the filter would help comes before the filter.
+    """
+    if isinstance(limit := part.get("limit"), dict) and "per" in limit:
+        return "limit.per"
+    if attributes.needs_corpus(part):
+        return "a computed attribute that reads more than the documents of the page"
+    needed, general = _ranking(part["rank_by"], schema) if "rank_by" in part else (None, AGGREGATION)
+    if needed is None and (expr := part.get("filters")) is not None:
+        if (operator := unanswered(attributes.normalised(expr), schema)) is not None:
+            return f"the filter has a condition the index cannot answer: {operator}"
+    return needed or general
+
+
+def _sort(rank):
+    """The [attribute, direction] pairs of a ranking that sorts by attributes, else None."""
+    pairs = rank if isinstance(rank, list) and rank and isinstance(rank[0], list) else [rank]
+    sorts = all(
+        isinstance(pair, list)
+        and len(pair) == 2
+        and isinstance(pair[0], str)
+        and pair[1] in ("asc", "desc")
+        for pair in pairs
+    )
+    return pairs if sorts else None
+
+
+def _ranking(rank, schema):
+    """(why a ranking needs every document whatever the filter or None, the reason if nothing else is)."""
+    if isinstance(rank, list) and len(rank) == 3 and rank[1] in ("ANN", "kNN"):
+        return None, "the vector planner declined"
+    if (pairs := _sort(rank)) is not None:
+        if pairs[1:] not in ([], [["id", "asc"]]):
+            return "sorting by more than one attribute", None
+        field = pairs[0][0]
+        by_key = field == "id" and type_of(schema.get("id")) in ("string", "uuid")
+        if not by_key and field not in ordered.fields(schema):
+            return "sorting by an attribute that is not in the ordered index", None
+        return None, "reading in order does not pay off for this page and filter"
+    try:
+        queries = [
+            _bm25_query(field, query, schema, *options)
+            for field, _, query, *options in text_index._leaves(rank)
+        ]
+    except (text_index._Fallback, ValueError):
+        return "ranking formula", None
+    if any(prefix is not None for _, _, prefix, *_ in queries):
+        return "the last word of a text query is a prefix", None
+    if any(len(terms) > text_index.MAX_STREAM_TERMS for _, terms, *_ in queries):
+        return f"more than {text_index.MAX_STREAM_TERMS} query terms", None
+    return None, "the text planner declined"
+
+
+def unanswered(expr, schema):
+    """The operator of the first condition of a valid filter that no index planner answers, or None."""
+    if len(expr) == 2:
+        op, value = expr
+        if op == "Not":
+            return op
+        found = (unanswered(child, schema) for child in value)
+        return next((operator for operator in found if operator), None)
+    field, op, value = expr[:3]
+    kind = attributes.fields(schema).get(field)
+    if op in ("Lt", "Lte", "Gt", "Gte"):
+        return None if field in ordered.fields(schema) and value is not None else op
+    if kind is None or op not in ("Eq", "In", "Contains", "ContainsAny"):
+        return op
+    array = kind.startswith("[]")
+    values = value if op in ("In", "ContainsAny") or op == "Eq" and array else [value]
+    if op == "Eq" and array and not values or not array and None in values:
+        return op
+    return None if all(attributes.postable(attributes._value(item)) for item in values) else op
+
+
+def describe(body, records, documents, budget):
+    """The plan text: a line per part, each beginning with its path, and one for a fusion."""
+    lines = []
+    parts = body.get("queries", [body])
+    for part, record in zip(parts, records, strict=True):
+        notes = [f"{documents} documents"]
+        if record.path == SCAN:
+            notes.append(f"reads every one: {record.reason}")
+        elif record.path.startswith("vector") and part.get("filters") is not None:
+            notes.append(
+                "reads those that can match, or every one, if the page is not settled by the "
+                f"nearest {budget}"
+            )
+        steps = [
+            f"{record.path} ({'; '.join(notes)})",
+            "Filter" if part.get("filters") is not None else None,
+            "Aggregate" if "aggregate_by" in part else "Exact ranking",
+            "Project",
+        ]
+        lines.append(" -> ".join(filter(None, steps)))
+    if isinstance(rerank := body.get("rerank_by"), list):
+        lines.append("RRF")
+    elif rerank is not None:
+        lines.append("Model reranking")
+    return "\n".join(lines)
