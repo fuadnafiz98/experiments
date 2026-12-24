@@ -22,7 +22,7 @@ Nothing in this plan has been run yet.
 | 5. Memory return | nothing new | nothing | not needed |
 | 6. Fallback attach methods (only if stage 2 fails) | Homebrew: `nbdkit` | a socket and pool file under `~/lp/` | `brew uninstall nbdkit` |
 
-Stage 2 needs an arm64 Linux kernel of version 6.12 or later with `CONFIG_EROFS_FS_BACKED_BY_FILE=y` and `CONFIG_VIRTIO_FS=y`, plus a small initramfs. Both are built in the cloud session and copied to `~/lp/`; nothing is compiled on the Mac.
+Stage 2 needs an arm64 Linux kernel of version 6.12 or later with `CONFIG_EROFS_FS_BACKED_BY_FILE=y` and `CONFIG_VIRTIO_FS=y`, plus a small initramfs. Neither has been built yet: build both on Linux and copy them to `~/lp/`; nothing is compiled on the Mac.
 
 ## Stage 1. Baseline of the current setup (read-only)
 

@@ -4,6 +4,7 @@ Research into running Docker on macOS and Windows with disk use close to the siz
 
 ## Where things are
 
+- [Handoff](HANDOFF.md): current state, open questions and next steps. Start here.
 - [Second report](reports/Docker%20footprint%20verification%20round.md): what is now measured, what was refuted, what is still unproven, and the updated design.
 - [First report](reports/Docker%20minimal%20disk%20footprint.md): findings, proposed architecture, risks, roadmap, and the measurements still needed on real machines.
 - [Research notes](research_notes/Docker%20minimal%20disk%20footprint/): the sourced notes behind the report.
