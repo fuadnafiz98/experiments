@@ -14,7 +14,7 @@ import { conditionFilters, exclusionFilters, hasConditions, isAnchored, leavesOu
 import { fuse, interleave, mergeByScore, type Ranked, secondPlace } from "./rank";
 import { meets } from "./app-query";
 import { evidenceFor, type Rarity, sumOf, weakNotice, weightOf } from "./closeness";
-import { isWaiting, type Match, matchesOf, mostRows, type Query, readableNow, scopedFusion, scopedQuery, scopedRerank, scopedTextQuery, type Viewer, within, type WordMatches } from "./scoped";
+import { idsAtOnce, isWaiting, type Match, matchesOf, mostRows, type Query, readableNow, scopedFusion, scopedQuery, scopedRerank, scopedTextQuery, type Viewer, within, type WordMatches } from "./scoped";
 import { readingWithVectors } from "./providers";
 import { dayAfter, understand, withoutGuesses } from "./search-box";
 import * as store from "./store";
@@ -158,8 +158,9 @@ async function matchWords(calls: ReefCall[], viewer: Viewer, scope: SearchScope,
   // Leaving something out does not make other texts match.
   if (requiresText(conditions) ? isAnchored(conditions) && matches.length < textMatches : text) {
     const kept = new Set<string>();
-    for (let i = 0; i < matches.length; i += idsPerFilter) {
-      const ids = matches.slice(i, i + idsPerFilter).map(({ id }) => id);
+    const together = idsAtOnce(viewer, namespace, idsPerFilter);
+    for (let i = 0; i < matches.length; i += together) {
+      const ids = matches.slice(i, i + together).map(({ id }) => id);
       for (const { id } of matchesOf(await scopedQuery(calls, viewer, namespace, [{ rank_by: [time, "desc"], limit: ids.length, filters: allOf([onlyIds(ids), ...checks]), include_attributes: false }]))) kept.add(id);
     }
     return { matches: matches.filter(({ id }) => kept.has(id)), frequencies };
@@ -194,6 +195,7 @@ async function rankNamespace(calls: ReefCall[], viewer: Viewer, scope: SearchSco
     // Reef would fuse the open and the encrypted part apart, and the first of a small part is no better than the tenth of a large one.
     if (divided) return { BM25, ANN: matchesOf(await scopedQuery(calls, viewer, namespace, [ann(orderedAgain, [among])])) };
     if (!toFuse) return { BM25, ANN: [], fused: [] };
+    toFuse = idsAtOnce(viewer, namespace, toFuse);
     const first = matches.slice(0, toFuse);
     const candidates = onlyIds(first.map(({ id }) => id));
     const again = wordsQuery(scope, searchWords(text), text, toFuse, [candidates]);

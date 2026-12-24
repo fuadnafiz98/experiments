@@ -14,8 +14,11 @@ let shared: Turbopuffer | undefined;
 
 export const reefUrl = () => process.env.REEF_URL?.trim() || "http://127.0.0.1:8787";
 
+/** Reef's server closes a connection that was idle for five seconds. Shoal gives it up before that, so that no request goes into a closed one. */
+const idleMs = 3_000;
+
 export function reef(): Turbopuffer {
-  shared ??= new Turbopuffer({ baseURL: reefUrl(), apiKey: process.env.REEF_API_KEY?.trim() || "missing-key", timeout: 60_000, maxRetries: 0 });
+  shared ??= new Turbopuffer({ baseURL: reefUrl(), apiKey: process.env.REEF_API_KEY?.trim() || "missing-key", timeout: 60_000, maxRetries: 0, idleTimeout: idleMs });
   return shared;
 }
 
@@ -88,8 +91,14 @@ interface Backoff { attempts: number; baseMs: number; isTransient: (error: unkno
 
 const statusOf = (error: unknown) => (error as { status?: number }).status;
 
-/** Queries retry only when Reef has no free slot. A 503 means the query ran out of time and would do so again. */
-export const queryBackoff: Backoff = { attempts: 4, baseMs: 100, isTransient: error => statusOf(error) === 429 };
+/** The connection ended before an answer came, as when the server closes an idle one at the moment a request goes out. */
+function wasCutOff(error: unknown): boolean {
+  for (let cause = error; cause instanceof Error; cause = cause.cause) if (["UND_ERR_SOCKET", "ECONNRESET", "EPIPE"].includes((cause as NodeJS.ErrnoException).code ?? "")) return true;
+  return false;
+}
+
+/** Queries retry when Reef has no free slot or the connection was cut, because reading twice does no harm. A 503 means the query ran out of time and would do so again. */
+export const queryBackoff: Backoff = { attempts: 4, baseMs: 100, isTransient: error => statusOf(error) === 429 || wasCutOff(error) };
 /** Bulk writes are idempotent and nobody waits for them, so they outlast a busy or restarting Reef. */
 export const bulkBackoff: Backoff = { attempts: 8, baseMs: 250, isTransient: error => error instanceof APIConnectionError || [429, 502, 503].includes(statusOf(error) ?? 0) };
 

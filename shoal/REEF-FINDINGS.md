@@ -6,7 +6,7 @@ What Shoal needs from Reef and does not get, ordered by how much it matters to t
 
 **How to repeat it.** `npm run findings` for 1 to 4, 6, 8 to 10, 12 and 14. `node --import tsx scripts/<file>` for the rest: `reef-probes.ts` (90 reading requests), `reef-probes-load.ts` (people searching together), `reef-probes-writes.ts` (works on a copy of a namespace), `reef-probes-errors.ts` and `reef-probes-correctness.ts`. Every finding is measured unless it says *read in code*. Two parts of Shoal were built meanwhile, the agent and the scenario suite, and both sets of findings are merged here. Where Shoal now avoids a problem, the finding says how, because the detour costs requests and code that a fix in Reef would remove.
 
-**What is new.** Since Shoal got neural vectors and help for unsure searches, findings 27 and 29 were added, and 1, 2, 6, 8, 22 and 25 have measurements marked *new*. Findings 44 to 46 came with exclusion in the search box and a closer look at encrypted channels. Findings 30 to 43 came with the round that uses the write, schema and maintenance requests and more of the search. Playing 54 journeys with a paid chat model added the parts marked *new, with a chat model* in 8, 12, 19 and 29. Findings 47 to 49 came from a set of 163 scenarios with eight people at once. The numbers are names, not ranks: 27 and 29 to 49 stand where they belong by impact.
+**What is new.** Since Shoal got neural vectors and help for unsure searches, findings 27 and 29 were added, and 1, 2, 6, 8, 22 and 25 have measurements marked *new*. Findings 44 to 46 came with exclusion in the search box and a closer look at encrypted channels. Findings 30 to 43 came with the round that uses the write, schema and maintenance requests and more of the search. Playing 54 journeys with a paid chat model added the parts marked *new, with a chat model* in 8, 12, 19 and 29. Findings 47 to 50 came from a set of 163 scenarios with eight people at once and the work after it. The numbers are names, not ranks: 27 and 29 to 50 stand where they belong by impact.
 
 **What is right.** Results were correct wherever they could be checked. 223 comparisons found no difference: counts, monthly groups, newest 50 and BM25 match sets against SQL over the app database, and BM25, offset, `limit.per` and vector results against a second Reef with `REEF_INDEX=0`. At full scale, 108 comparisons against SQL found none either. A written message is found by the next search (write 14 to 17 ms, search 7 to 9 ms). Reef answers 0.5 s after a start with the full database, and the first searches take 0.1 to 0.7 s.
 
@@ -76,6 +76,16 @@ The scan starts between 7 and 150 matching passages of 577, so a small namespace
 **What Shoal does now.** It searches several words this way and applies the other conditions itself. 48 searches with filters returned the same rows, totals and order as one Reef query with those filters, at both scales. The slowest waits of the scenario suite fell from 39.1 s to 3.8 s. The price is three requests for each year where one should do, and searches that were fast before are slower: the median hybrid message search over three years went from 93 to 215 ms at small scale and from 260 to 895 ms at full scale.
 
 **New: one word per query is faster still.** Reef answers a single word with `In` from its index alone, so Shoal now sends one query per word in one multi-query and adds the scores up. Totals and facets of 60 searches were the same as with one query per channel. A year with more than 10,000 readable rows still goes channel by channel, because a list ends at row 10,000 (finding 20).
+
+**New: where the scan begins.** Next to `In`, a word that is in more than a quarter of the rows of a namespace makes Reef read all of them (*read in code:* `candidate_cap`, `CANDIDATE_FRACTION = 4`), and so does a list of ids longer than a quarter. Messages are short, and no word is in more than 9% of a year. Passages of documents are long. Best of two, `shoal-documents` with 1,324 rows, limit 10,000, load average 4.2:
+
+| Word | Rows | With `In` and 33 channels | Rows read | Without a filter | `Eq`, 33 channels, 8 in a request |
+| --- | --- | --- | --- | --- | --- |
+| week | 195 | 19 ms | 195 | 12 ms | 47 ms |
+| crews | 477 | 2,510 ms | 1,324 | 18 ms | 46 ms |
+| site | 665 | 1,614 ms | 1,324 | 25 ms | 72 ms |
+
+A document search with "crews" in it took 4.8 s this way. Shoal asks documents once per channel again, which takes 0.3 s, and lists at most a quarter of the ids. Direction: the filter is one attribute, so check it on the postings.
 
 **Before that,** counted on the wire, 180 searches of one person in 30 channels (60 each with words, meaning and both), 15 requests for help and 5 questions to the agent sent 5,592 BM25 queries to Reef, against 248 for vectors, because each text search is split by channel.
 
@@ -387,6 +397,10 @@ BM25 counts texts per namespace, and Shoal has one for each year. The first mess
 ### 49. Vectors for one text cannot be asked for once and used in several namespaces (new)
 
 A search by meaning over three years sends the same text with three requests, and Reef embeds it for each. Within one multi-query it does so once (finding 12), but a multi-query has one namespace. With `local/hash-v1` this costs nothing. With a provider it is three calls, unless the relay of Shoal remembers the vector. The search takes a vector instead of a text, but no request returns the vector of a text. Direction: an endpoint for it, or a cache inside Reef.
+
+### 50. An idle connection is closed after five seconds without a word (new)
+
+Reef's server closes a connection after five idle seconds (the default of uvicorn, *read in code*: `reef.ts` sets no other) and does not say so in a `Keep-Alive` header. The SDK keeps idle connections for 60 s. Twice a request went out as its connection was closed and failed with `other side closed`: in the access log the last request on that connection may have ended at 19:44:50.096, and the failed one followed one that ended at 19:44:55.061. The timing fits, but 160 pauses of about five seconds did not bring it back. Shoal now gives up idle connections after three seconds and repeats a read whose connection was cut. Direction: `timeout_keep_alive` above a minute, or the header.
 
 ### 24. Overload gives no hint when to try again
 

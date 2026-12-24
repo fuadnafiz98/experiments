@@ -188,6 +188,18 @@ const queriesPerRequest = 16;
 /** Reef runs 16 queries of a namespace at a time and turns others away after a moment, so one search must not take all of them. */
 const channelsPerRequest = 8;
 
+/**
+ * Next to the permission filter Reef reads the whole namespace when more than this share of its rows has a word or is in a list of ids.
+ * It counts all rows, so the readable ones are a safe estimate.
+ */
+const readsAllAbove = 1 / 4;
+/** So few rows are read quickly anyway. */
+const alwaysListed = 100;
+
+/** How many of `wanted` ids one condition may list, so that Reef looks them up instead of reading everything. */
+export const idsAtOnce = (viewer: Viewer, namespace: string, wanted: number): number =>
+  Math.min(wanted, Math.max(alwaysListed, Math.floor(textStatistics(viewer.db, scopeOf(namespace), namespace, viewer.channelIds).rows * readsAllAbove)));
+
 /** Rows by words, and in how many texts that this person can read each word is, by its stem. */
 export interface WordMatches { matches: Match[]; frequencies: Map<string, number> }
 
@@ -213,17 +225,19 @@ export const frequenciesOf = (lists: { word: string; found: Match[] }[]): Map<st
  * that Reef gives for all words together. `keep` applies the other conditions to the rows.
  *
  * A list ends at 10,000 rows. In a namespace with more readable rows than that, the words are asked together and once per channel,
- * where the conditions of Reef hold and a list is less likely to be cut.
+ * where the conditions of Reef hold and a list is less likely to be cut. So are documents: a passage is long, so a plain word is in a
+ * third of them, which makes Reef read them all (`readsAllAbove`). With one channel in the condition it never does.
  */
 export async function scopedTextQuery(calls: ReefCall[], viewer: Viewer, namespace: string, words: string[], queryFor: (words: string[]) => Query, keep: (row: Match["row"]) => boolean): Promise<WordMatches> {
-  if (textStatistics(viewer.db, scopeOf(namespace), namespace, viewer.channelIds).rows <= mostRows) {
+  const areLong = scopeOf(namespace) === "documents";
+  if (!areLong && textStatistics(viewer.db, scopeOf(namespace), namespace, viewer.channelIds).rows <= mostRows) {
     const lists = await scopedWordQueries(calls, viewer, namespace, words, word => queryFor([word]));
     const sums = new Map<Id, Match>();
     for (const { found } of lists) for (const match of found) sums.set(match.id, { ...match, score: match.score + (sums.get(match.id)?.score ?? 0) });
     return { matches: mergeByScore([[...sums.values()].filter(({ row }) => keep(row))], "highest"), frequencies: frequenciesOf(lists) };
   }
   const query = queryFor(words);
-  if (words.length < 2) {
+  if (words.length < 2 && !areLong) {
     const matches = matchesOf(await scopedQuery(calls, viewer, namespace, [query]));
     return { matches, frequencies: new Map(words.map(word => [stem(word.toLowerCase()), matches.length])) };
   }

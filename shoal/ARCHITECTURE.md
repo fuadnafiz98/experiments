@@ -136,7 +136,8 @@ compares the answers with those after the writes.
    A text of several words is asked with one query per word, all in one request. BM25 adds up what each word is worth, so the sum is the score
    of all words together, and Reef answers a single word from its index alone. The lists also say in how many readable texts each word is.
    In a namespace with more than 10,000 readable rows a list could be cut, so there the text is asked once per readable channel, eight per
-   request. When the browser leaves, the remaining requests are not sent.
+   request. So are documents, whatever their number: next to `In` Reef reads the whole namespace when a word is in more than a quarter of its rows,
+   and in long passages plain words are. No list of ids is longer than a quarter either (`idsAtOnce`). When the browser leaves, the remaining requests are not sent.
 2. BM25 counts how rare a word is in its own namespace. A year with fewer than 1,000
    readable messages gets its scores weighed again with the rarity over all years. Otherwise the best match in the first weeks of a year would come after
    everything older. Then the years merge by score. The two methods merge with
@@ -193,8 +194,8 @@ never happened, and measured on the other (`apps/web/scripts/tune-closeness.ts`,
 
 | Notice, all with the same examples | Half for tuning | Held-out half |
 |---|---|---|
-| Shown although the target is among the first five | 1 of 34 | 2 of 36 |
-| Shown when it is not | 3 of 8 | 3 of 6 |
+| Shown although the target is among the first five | 1 of 34 | 3 of 37 |
+| Shown when it is not | 3 of 8 | 2 of 5 |
 | Shown for things that never happened | 23 of 28 | 18 of 28 |
 
 The rule before, which counted words without their weight, was wrong for 4 of 35 and 4 of 36, and right about 23 and 19 of 28.
@@ -245,7 +246,10 @@ words of the question nothing has and a search for them. A citation is dropped f
 sentence before it.
 
 Strictness costs answers to questions that use other words than the company. On 142 questions of the demo company the scripted agent is right in
-113 (112 before). It now says "not found" for 12 of 13 private facts (3 before), and misses more facts that are asked for in other words. On
+114 (112 before), but the total hides a trade. It now says "not found" for 12 of 13 private facts (3 before), and it answers 102 of the 129 questions that
+have an answer (109 before). Eight were lost and one was won. Six of the eight had been shown as "the closest match", unsure. Now it says for seven that it found nothing, and
+for one it quotes an unrelated document.
+Accepting other forms of a word and judging a whole passage instead of the quoted sentence was tried: one more right answer, three fewer correct "not found". On
 56 questions about things that never happened it answers 5 (32 before), and on 84 about real topics it cites the right source for 66 (73 before).
 All of these are our own examples, and the rules were adjusted while looking at them.
 
