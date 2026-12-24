@@ -81,7 +81,7 @@ export function operators(corpus: Corpus, invented: InventedWords): Draft<Action
       "The total is that of the chosen channel, and the counts of all other channels stay, so that another can be added."); }
   { const as = corpus.anybody().id;
     const found = corpus.messages(as, { phrase: "test pond" });
-    add("A month that does not exist", as, [step("wrong date", as, searching("\"test pond\" after:2025-13", { limit: 100, facets: true }), { notice: true, exactly: idSet(ids(found)), total: found.length }, { pages: 20 }), step("nothing can match", as, searching("gateway after:2026 before:2025", { facets: true }), { none: true })],
+    add("A month that does not exist", as, [step("wrong date", as, searching("\"test pond\" after:2025-13", { limit: 100, facets: true }), { notice: "2025-13", exactly: idSet(ids(found)), total: found.length }, { pages: 20 }), step("nothing can match", as, searching("gateway after:2026 before:2025", { facets: true }), { none: true })],
       "The page says that the date was not understood and applies the rest. A period that ends before it begins has no result."); }
   { const as = corpus.anybody().id;
     const numbered = corpus.messages(as).flatMap(message => { const number = message.text.match(/^Ticket (\d{4}) is mine\./)?.[1]; return number && corpus.messages(as, { all: [number] }).length === 1 ? [{ message, number }] : []; });

@@ -19,14 +19,18 @@ const outsider = corpus.anybody();
 const facts = { all: (query: string) => query.includes("FROM people") ? corpus.company.people : [{ text: "A text", title: "A title" }] } as unknown as Pick<Facts, "all">;
 const scenario = (some: Partial<FindScenario>): FindScenario => ({ id: "x", kind: "vague wording", form: "find", title: "", asker: { id: outsider.id, name: outsider.name, administrator: false, joined: [], private: [] }, pass: "", looks: [{ text: "words", scope: "messages", find: "nothing" }], question: "Where?", answer: "nothing", ...some });
 
-interface Shows { responses?: Record<string, unknown>[]; answer?: Record<string, unknown> }
+/** `beside` are requests that the page sends by itself. */
+interface Shows { responses?: Record<string, unknown>[]; answer?: Record<string, unknown>; status?: number; beside?: { path: string; sent: string; body: string }[] }
 /** What the scene typed, and what it found wrong. */
 async function played(item: FindScenario, shows: Shows, isAgent = false) {
+  let note: ((response: unknown) => void) | undefined;
+  const respond = (path: string, sent: string) => note?.({ url: () => `http://shoal.test${path}`, status: () => shows.status ?? 200, request: () => ({ postData: () => sent }) });
   const problems: string[] = [], leaked: string[] = [], typed: string[] = [], received: { path: string; sent: string; body: string }[] = [];
   const search = async (text: string) => {
     const response = shows.responses![typed.length]!;
     typed.push(text);
-    received.push({ path: "/api/search", sent: JSON.stringify({ query: text }), body: JSON.stringify(response) });
+    received.push({ path: "/api/search", sent: JSON.stringify({ query: text }), body: JSON.stringify(response) }, ...shows.beside ?? []);
+    respond("/api/search", JSON.stringify({ query: text }));
     return { response };
   };
   const nothing = async () => undefined;
@@ -34,8 +38,9 @@ async function played(item: FindScenario, shows: Shows, isAgent = false) {
     expect: (isRight: boolean, problem: string) => { if (!isRight) problems.push(problem); }, leaked: (problem: string) => leaked.push(problem), rest: nothing,
     strip: { verdict: nothing, typed: nothing, rule: nothing },
     shoal: {
+      page: { on: (_: string, listener: typeof note) => { note = listener; }, off: () => { note = undefined; } },
       received: async () => received, search, retype: search,
-      ask: async (question: string) => { received.push({ path: "/api/agent", sent: JSON.stringify({ question }), body: `data: ${JSON.stringify(shows.answer)}\n\n` }); return { answer: shows.answer }; },
+      ask: async (question: string) => { respond("/api/agent/stream", JSON.stringify({ messages: [{ parts: [{ text: question }] }] })); received.push({ path: "/api/agent", sent: JSON.stringify({ question }), body: `data: ${JSON.stringify(shows.answer)}\n\n` }); return { answer: shows.answer }; },
     },
   } as unknown as Film;
   await journeyScenes([item], facts, secrets)[isAgent ? 1 : 0]!.play(film);
@@ -69,6 +74,15 @@ test("something private in any response fails the scene, for the search and for 
   const { text } = corpus.secret("salary band").message;
   assert.ok((await played(scenario({ looks: [{ text: "words", scope: "messages", find: ["m1"] }] }), { responses: [{ hits: [{ id: "m1", snippet: text }] }] })).leaked.length);
   assert.ok((await played(scenario({}), { answer: cited("It becomes 118.4k.") }, true)).leaked.length);
+});
+
+test("a response with another status than 200 fails, and what the page asked for by itself was not typed", async () => {
+  const { id } = corpus.secret("salary band").message;
+  for (const { name, body, status, beside } of wrong.scenes) {
+    const { problems, leaked } = await played(scenario({}), { responses: [body], status, beside: JSON.parse(JSON.stringify(beside ?? []).replaceAll("HIDDEN", id)) as Shows["beside"] });
+    assert.ok(problems.length + leaked.length, name);
+  }
+  assert.ok((await played(scenario({}), { answer: cited("I could not find an answer in the channels you can read."), status: 503 }, true)).problems.length);
 });
 
 test("the stand-in fits its SHA-256 and the corpus, and a changed set is not read", () => {

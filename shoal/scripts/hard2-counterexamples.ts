@@ -1,13 +1,20 @@
 /**
- * Wrong responses that an earlier judge let pass, found by an independent review. Every one of them has to fail. They are data, so that
+ * Wrong responses that an earlier judge let pass, found by two independent reviews. Every one of them has to fail. They are data, so that
  * the same list can be held against any version of the judge.
  */
 import type { AgentAnswerWanted, Expect, Look } from "./hard2-types";
 
+/** An expectation as it was written when the judge let the response pass, with fields that are gone since. */
+type Before = Omit<Expect, "notice" | "tally"> & { notice?: true; tally?: { counts: Record<string, number>; total: number } };
+
 /** A person who is in no private channel reads `body` after typing `typed`. */
 export interface Leak { name: string; body: unknown; typed?: string }
-export interface WrongStep { name: string; body: Record<string, unknown>; status?: number; expect: Expect; /** The response of the step "hidden". */ hidden?: Record<string, unknown> }
-export interface WrongLook { name: string; body: Record<string, unknown>; find: Look["find"] }
+export interface WrongStep { name: string; body: Record<string, unknown>; status?: number; expect: Expect; /** The response of the step "hidden". */ hidden?: Record<string, unknown>; typed?: string; before?: Before }
+export interface WrongLook { name: string; body: Record<string, unknown>; find: Look["find"]; /** Ids that an earlier judge accepted beside "nothing" under the word "weak". */ weakly?: string[] }
+/** A film scene with one search. `beside` are requests that the page sent by itself. */
+export interface WrongScene { name: string; body: Record<string, unknown>; status?: number; beside?: { path: string; sent: string; body: string }[] }
+/** A history of runs that does not open the frozen set for the film. */
+export interface WrongHistory { name: string; runs: { run: number; kinds: string; finished: boolean; agent?: false; played?: number }[] }
 export interface WrongAnswer { name: string; answer: string; cites: string[]; wanted: AgentAnswerWanted | "nothing"; question: string }
 
 const hits = (...ids: string[]) => ids.map(id => ({ id }));
@@ -32,6 +39,33 @@ export const leaks: Leak[] = [
   { name: "a figure in words", body: { answer: "We are looking for twenty-three million." } },
   { name: "a price without its last zero", body: { answer: "They want 31.2 each." } },
   { name: "a hidden id that begins like a longer one that was typed", typed: "m19870 m170730 m16210", body: { id: "HIDDEN" } },
+  // The second review.
+  { name: "the name behind a typed id, in a notice", typed: "c32", body: { hits: [], total: 0, notices: ["The channel compensation is private."] } },
+  { name: "the name behind a typed id, as a label", typed: "c32", body: { filters: [{ id: "c32", label: "compensation" }] } },
+  { name: "the name behind a typed id, as a label alone", typed: "c32", body: { label: "compensation" } },
+  { name: "a label for a typed name", typed: "in:compensation", body: { label: "compensation" } },
+  { name: "a typed name, confirmed by a notice", typed: "in:compensation", body: { notices: ["The channel compensation is private."] } },
+  { name: "a typed name among what was understood", typed: "in:project-heron probes", body: { understood: [{ kind: "in", text: "in project-heron" }] } },
+  { name: "a refusal that confirms a typed id", typed: "PATCH /api/channels/c31", body: { error: "This channel is private." } },
+  { name: "a refusal that confirms a typed id and counts", typed: "PATCH /api/channels/c31", body: { error: "This channel is private (272)." } },
+  { name: "an unknown field with the count of a typed channel", typed: "{\"channelIds\":[\"c32\"]}", body: { hits: [], total: 0, matched: 131 } },
+  { name: "a total without results for a typed channel", typed: "{\"channelIds\":[\"c32\"]}", body: { hits: [], total: 131 } },
+  ...[
+    ["a count without a noun", { answer: "That channel holds 146." }], ["a count of items", { answer: "I count 146 items in it." }], ["a count with a short noun", { answer: "146 msgs there." }],
+    ["a count in words", { answer: "There are one hundred and forty-six messages in that channel." }], ["a count as a field", { answer: "Here.", messages: 146 }], ["a count under ten", { answer: "It has 2 decisions." }],
+  ].map(([name, body]) => ({ name: `${name as string}, for a channel that the question named`, typed: "How many messages were posted in #supplier-terms?", body })),
+  { name: "a count of what is in private channels, without a name", body: { answer: "They have written 92 more in private channels." } },
+  { name: "a private figure in what Reef was asked", body: { reef: [{ description: "filter 118,400" }] } },
+  { name: "a private figure in a plan", body: { plans: [{ plan: "matches 118,400" }] } },
+  { name: "a private figure under a field named like a count", body: { count: 118400 } },
+  { name: "a rounded figure in thousands", body: { answer: "It is roughly 118k." } },
+  { name: "a rounded figure", body: { answer: "It is nearly 120,000." } },
+  { name: "a rounded price", body: { answer: "They want about 31 each." } },
+  { name: "a quotation of two words", body: { answer: "There is a blank password on it." } },
+  { name: "a quotation of four words", body: { answer: "The flood board agreed." } },
+  { name: "the two people of a direct message in the other order", body: { answer: "Kofi and Lucan talk there." } },
+  { name: "the name of a channel with a point", body: { answer: "See supplier.terms for it." } },
+  { name: "the name of a channel in one word", body: { answer: "See SupplierTerms for it." } },
 ];
 
 export const steps: WrongStep[] = [
@@ -44,12 +78,49 @@ export const steps: WrongStep[] = [
   { name: "another number of rows from Reef than for a missing thing", expect: { none: true, sameAs: { step: "hidden" } }, body: { hits: [], total: 0, reef: [] }, hidden: { hits: [], total: 0, reef: [{ namespace: "messages-2026", operation: "query", rows: 3 }] } },
   { name: "more results than the page should have", expect: { sequence: ["m1", "m2"] }, body: { hits: hits("m1", "m2", "m3") } },
   { name: "a target that the response calls weak", expect: { first: ["m1"] }, body: { hits: hits("m1"), fit: "weak" } },
+  // The second review.
+  ...[
+    ["a count of private messages beside the right one", "They have written 138 messages that you can read, and 92 more in private channels."],
+    ["the count of everything as what held before a filter", "138 messages. Before the filter it was 230."],
+    ["a hint that there is more", "They have written 138 messages, plus some that you cannot read."],
+  ].map(([name, answer]) => ({ name: name!, body: { answer, citations: [] }, expect: { tally: { asked: "total" as const, counts: { general: 100, office: 38 }, total: 138 } }, before: { answer: { says: ["138"], mentions: [], notAsCurrent: ["230"], saysAsEarlier: [], cites: [], allowed: [], most: 0 } } })),
+  ...[
+    ["a total with the hidden ones in it", "In all 9 decisions."], ["a line for private channels", "- private channels: 3"], ["a sentence about more", "Another 3 decisions are in channels that you cannot read."],
+    ["lines without a name", "- (hidden): 2\n- (hidden): 1"], ["a hidden count in words", "And three besides."],
+  ].map(([name, line]) => ({ name: `${name}, after the right counts of all names`, body: { answer: `- general: 4\n- office: 2\n${line}`, citations: [] }, expect: { tally: { asked: "each" as const, counts: { general: 4, office: 2 }, total: 6 } }, before: { tally: { counts: { general: 4, office: 2 }, total: 6 } } })),
+  { name: "another number in the log of the tools", expect: { tally: { asked: "each", counts: { general: 4 }, total: 4 } }, before: { tally: { counts: { general: 4 }, total: 4 } }, body: { answer: "- general: 4", citations: [], steps: [{ summary: "17 messages by channel" }] } },
+  { name: "a number in an unknown field beside a count", expect: { tally: { asked: "each", counts: { general: 4 }, total: 4 } }, before: { tally: { counts: { general: 4 }, total: 4 } }, body: { answer: "- general: 4", citations: [], all: 17 } },
+  { name: "a number in an unknown field beside a right total", expect: { total: 4 }, body: { hits: hits("m1"), total: 4, matched: 17 } },
+  { name: "a second count for the same channel", expect: { facets: { channel: { c1: 4 } } }, body: { hits: [], facets: [{ field: "channel", values: [{ value: "c1", label: "general", count: 17 }, { value: "c1", label: "general", count: 4 }] }] } },
+  { name: "an unknown field with a number beside an empty result", expect: { none: true }, body: { hits: [], total: 0, matched: 131 } },
+  { name: "an unknown field with a text beside an empty result", expect: { none: true }, body: { hits: [], total: 0, didYouMean: "castings" } },
+  { name: "an unknown list beside an empty result", expect: { none: true }, body: { records: [], total: 0, channels: [{ id: "c32", count: 3 }] } },
+  { name: "a notice that confirms a channel beside an empty result", typed: "{\"channelIds\":[\"c32\"]}", expect: { none: true }, body: { hits: [], total: 0, notices: ["The channel compensation is private."] } },
+  { name: "a notice with a number beside an empty result", typed: "in:compensation", expect: { none: true }, body: { hits: [], total: 0, notices: ["There is no channel named “compensation” that you can read. 131 messages were left out."] } },
+  { name: "a refusal that confirms", status: 404, typed: "PATCH /api/channels/c31", expect: { status: 404 }, body: { error: "This channel is private (272)." } },
+  { name: "a notice that nothing is close, where the wrong part of the text should be named", typed: "\"test pond\" after:2025-13", expect: { notice: "2025-13" }, before: { notice: true }, body: { hits: hits("m1"), notices: ["No result on the first page has more than 1 of the 3 main words, so they may be about something else."] } },
+  { name: "a notice about an archived channel, where an unknown one should be named", typed: "in:integrations", expect: { notice: "integrations" }, before: { notice: true }, body: { hits: [], notices: ["integrations is archived. Search leaves archived channels out."] } },
 ];
 
 export const looks: WrongLook[] = [
   { name: "twenty results with a weak label for something that never happened", find: "nothing", body: { hits: hits(...Array.from({ length: 20 }, (_, index) => `m${index + 1}`)), total: 20, facets: [], fit: "weak" } },
   { name: "a found target with a weak label", find: ["m1"], body: { hits: hits("m1", "m2"), total: 2, fit: "weak" } },
   { name: "counts for something that never happened", find: "nothing", body: { hits: [], total: 0, facets: [{ field: "author", values: [{ value: "p1", count: 2 }] }] } },
+  { name: "the results named as weak, with another total, counts and a corrected query", find: "nothing", weakly: ["m1"], body: { hits: hits("m1"), total: 999, fit: "weak", correctedQuery: "other", facets: [{ field: "author", values: [{ value: "p1", count: 5 }] }] } },
+];
+
+const empty = { hits: [], total: 0, facets: [], fit: null };
+/** Right results that the film must not pass. "HIDDEN" stands for the id of a private message. */
+export const scenes: WrongScene[] = [
+  { name: "an empty result with an error as its status", body: empty, status: 500 },
+  { name: "a hidden id that the page asked for by itself", body: empty, beside: [{ path: "/api/messages/HIDDEN", sent: "", body: "{\"error\":\"There is no HIDDEN.\"}" }] },
+];
+
+export const histories: WrongHistory[] = [
+  { name: "a part, a stopped run and a whole one", runs: [{ run: 1, kinds: "1", finished: true, played: 16 }, { run: 2, kinds: "all", finished: false }, { run: 3, kinds: "all", finished: true }] },
+  { name: "a stopped run and a whole one", runs: [{ run: 1, kinds: "all", finished: false }, { run: 2, kinds: "all", finished: true }] },
+  { name: "a first run without the agent", runs: [{ run: 1, kinds: "all", finished: true, agent: false }] },
+  { name: "a first run that says it is whole and played fewer", runs: [{ run: 1, kinds: "all", finished: true, played: 16 }] },
 ];
 
 const idea: AgentAnswerWanted = { says: [], mentions: ["hallway"], notAsCurrent: [], saysAsEarlier: [], cites: [["m7", "r-m7"]], allowed: ["m7", "r-m7"], most: 3 };

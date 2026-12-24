@@ -39,10 +39,13 @@ export class InventedWords {
 /** What the corpus says often enough to be searched for as a phrase. */
 export const phrases = ["shows odd values", "needs another look", "mounted upside down", "missing a label", "needs a clean", "finally passes", "status page", "relay mast", "rain gauge", "parts order", "solar panel", "test pond", "price sheet", "camera box", "map view", "sync worker"];
 
+/** Others for the smoke set, so that it never types what the frozen set types. */
+export const smokePhrases = ["next delivery", "quick update", "units checked", "second pair", "alert page", "before lunch", "took minutes", "good catch"];
+
 /** A phrase in a channel and a year that fits on one page. */
-export function smallSearch(corpus: Corpus, personId: string, most = 60): { text: string; ids: string[] } {
+export function smallSearch(corpus: Corpus, personId: string, from = phrases, most = 60): { text: string; ids: string[] } {
   for (;;) {
-    const phrase = corpus.random.pick(phrases);
+    const phrase = corpus.random.pick(from);
     const channel = corpus.random.pick(corpus.company.channels.filter(({ kind }) => kind === "public")).name;
     const year = corpus.random.pick(["2024", "2025"]);
     const found = corpus.messages(personId, { phrase, channel, from: `${Number(year) + 1}-01-01` });

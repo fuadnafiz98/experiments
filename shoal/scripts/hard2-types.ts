@@ -23,8 +23,6 @@ export type ScopedId = { scope: SearchScope; id: string };
  */
 export interface Look {
   text: string; scope: SearchScope; find: string[] | "nothing";
-  /** Only beside "nothing": exactly these results may be listed after all, when the response says that none of them is close. */
-  weakly?: string[];
   /** What the person reads off the found result for the next look: who wrote it, whom it mentions, or the title it quotes. */
   take?: "author" | "mentioned" | "title";
 }
@@ -47,8 +45,11 @@ export interface AgentAnswerWanted {
   most: number;
 }
 
-/** Counts by name in an answer of the agent. Each figure beside a name has to be right, and either all names or the total have to be there. */
-export interface Tally { counts: Record<string, number>; total: number }
+/**
+ * Counts by name in an answer of the agent. No other number may be in the answer or in the log of its tools. Asked for "each", it has to
+ * give all names or some with the total. Asked for the "total" it has to give that, and may split it.
+ */
+export interface Tally { asked: "each" | "total"; counts: Record<string, number>; total: number }
 
 interface Base {
   id: string; kind: Kind; title: string; asker: Asker;
@@ -81,16 +82,17 @@ export interface Expect {
   total?: number;
   threads?: number;
   /**
-   * Nothing at all: no result, a total of zero, no corrected text, no suggestion and no value to filter by. The counts of a field ignore
-   * the choice made in that field, so what then stands beside an empty result has to be stated in `facets`.
+   * Nothing at all: no result, a total of zero, no corrected text, no suggestion, no value to filter by, and no field that the contract
+   * does not have. A notice may only say what was not understood of the text. The counts of a field ignore the choice made in that field,
+   * so what then stands beside an empty result has to be stated in `facets`.
    */
   none?: true;
   /** None of the results is one of these. */
   absent?: string[];
   /** Exactly these values and counts of a facet. */
   facets?: Partial<Record<"channel" | "author" | "year" | "month" | "kind", Record<string, number>>>;
-  /** The page says that it did not understand something. */
-  notice?: true;
+  /** A notice says that it did not understand this part of the text. Another notice, such as "nothing close", does not count. */
+  notice?: string;
   /** The same response as an earlier step of the scenario, after `swap[0]` is replaced by `swap[1]` in both. Shows that something hidden is answered like something that does not exist. */
   sameAs?: { step: string; swap?: [string, string][] };
   /** An answer of the agent, or a corrected spelling, that says nothing was found and gives nothing instead. */
@@ -102,6 +104,11 @@ export interface Expect {
   lists?: Record<string, IdSet>;
   /** Values at paths of the response, for example { "message.state.version": 2 }. */
   values?: Record<string, unknown>;
+  /**
+   * Exactly these numbers and no others in the whole response, by path, with the id of a thing in a list for its place: "channels.c1.messages".
+   * Times and what Reef was asked are left out.
+   */
+  amounts?: Record<string, number>;
   /** Number of rows in an exported file, and what the file says about being complete. */
   rows?: number;
   truncated?: boolean;

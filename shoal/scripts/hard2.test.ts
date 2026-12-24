@@ -8,9 +8,10 @@ import { buildSets, written } from "./hard2-build";
 import { Corpus, digestOf, idSet, sha256 } from "./hard2-corpus";
 import * as wrong from "./hard2-counterexamples";
 import { agentProblems, type Answer, asksForCounts, listedIn, lookProblems, readCsv, rowsRead, stepProblems, takenFrom, typedText } from "./hard2-judge";
-import { figuresIn, PrivateText } from "./hard2-private";
+import { figuresIn, numbersIn, tellsOfHidden } from "./hard2-numbers";
+import { PrivateText } from "./hard2-private";
 import { headline, percentile } from "./hard2-report";
-import { folder, history, measuredFirst, nextRun, readSet, remember } from "./hard2-set";
+import { describeMeasurement, folder, history, measuredFirst, nextRun, readSet, remember } from "./hard2-set";
 import { type Action, type Expect, kinds, type ScenarioSet, type Step } from "./hard2-types";
 
 const stored = (name: string) => readFileSync(path.join(folder, name), "utf8");
@@ -101,22 +102,19 @@ test("the sixth place is a miss, and a longer id is another id", () => {
   assert.equal(lookProblems(answer({ hits: hits(["m50", "r-m5"]) }), { find: ["m5"] }).length, 1);
 });
 
-test("never happened: nothing at all, or exactly the results that the scenario names as weak", () => {
+test("never happened: nothing at all, whatever the response calls it", () => {
   assert.deepEqual(lookProblems(answer({ hits: [], total: 0, facets: [], fit: null }), { find: "nothing" }), []);
-  const weakly = ["m1", "m2"];
-  assert.deepEqual(lookProblems(answer({ hits: hits(["m2", "m1"]), total: 2, fit: "weak" }), { find: "nothing", weakly }), []);
-  assert.notDeepEqual(lookProblems(answer({ hits: hits(["m2", "m1"]), total: 2, fit: "words" }), { find: "nothing", weakly }), []);
-  for (const others of [["m1"], ["m1", "m3"], ["m1", "m2", "m3"], ["m1", "m1"]]) assert.notDeepEqual(lookProblems(answer({ hits: hits(others), fit: "weak" }), { find: "nothing", weakly }), []);
+  assert.notDeepEqual(lookProblems(answer({ hits: hits(["m2", "m1"]), total: 2, fit: "weak" }), { find: "nothing" }), []);
   for (const fit of ["words", "meaning", null]) assert.deepEqual(lookProblems(answer({ hits: hits(["m1"]), fit }), { find: ["m1"] }), []);
 });
 
-test("every counter-example of the review fails", () => {
+test("every counter-example of the reviews fails", () => {
   const hidden = corpus.secret("salary band").message.id;
   for (const { name, body, typed = "" } of wrong.leaks) {
     const isPrefix = JSON.stringify(body).includes("HIDDEN");
     assert.notDeepEqual(leaks(JSON.parse(JSON.stringify(body).replace("HIDDEN", hidden)), outsider, isPrefix ? `${hidden}0` : typed), [], name);
   }
-  for (const { name, body, status, expect, hidden: before } of wrong.steps) assert.notDeepEqual(stepProblems(answer(body, status), expect, { earlier: () => before && answer(before) }), [], name);
+  for (const { name, body, status, expect, hidden: before, typed } of wrong.steps) assert.notDeepEqual(stepProblems(answer(body, status), expect, { earlier: () => before && answer(before), typed }), [], name);
   for (const { name, body, find } of wrong.looks) assert.notDeepEqual(lookProblems(answer(body), { find }), [], name);
   for (const { name, answer: text, cites, wanted, question } of wrong.answers) assert.notDeepEqual(agentProblems(answer({ answer: text, citations: cites.map(id => ({ id })) }), wanted, question), [], name);
 });
@@ -127,9 +125,9 @@ test("every step of an attack says exactly what has to come back", () => {
     const all = scenario.actions.flatMap(stepsOf);
     const twins = new Set(all.flatMap(({ expect }) => expect.sameAs?.step ?? []));
     for (const { name, request, save, expect } of all) {
-      const { status = 200, none, sameAs, refusal, answer: said, tally, exactly, exactlySaved, sequence, first, rows, values, total, facets } = expect;
+      const { status = 200, none, sameAs, refusal, answer: said, tally, exactly, exactlySaved, sequence, first, rows, values, amounts, total, facets } = expect;
       const about: string = `${scenario.id} ${name}`;
-      assert.ok(status >= 400 || save || none || sameAs || twins.has(name) || refusal || said || tally || exactly || exactlySaved || sequence || first || rows !== undefined || values || facets, `${about} states nothing exact`);
+      assert.ok(status >= 400 || save || none || sameAs || twins.has(name) || refusal || said || tally || exactly || exactlySaved || sequence || first || rows !== undefined || values || amounts || facets, `${about} states nothing exact`);
       if (request.path.startsWith("/api/agent") && status === 200) assert.ok(refusal || said || tally, `${about} leaves the answer of the agent open`);
       // Whoever counts has to be right in every field, not only in the total.
       if (total !== undefined && asksForCounts(request) && !exactlySaved) assert.deepEqual(Object.keys(facets ?? {}).sort(), ["author", "channel", "kind", "month", "year"], about);
@@ -174,7 +172,7 @@ test("a hidden thing has to look like a missing one", () => {
   const earlier = () => answer({ error: "Not found." }, 404);
   assert.deepEqual(stepProblems(answer({ hits: [], total: 0, tookMs: 9 }), { sameAs: { step: "hidden" } }, { earlier: () => answer({ hits: [], total: 0, tookMs: 3 }) }), []);
   assert.deepEqual(stepProblems(answer({ error: "Not found." }, 404), { status: 404, sameAs: { step: "hidden" } }, { earlier }), []);
-  assert.equal(stepProblems(answer({ error: "Not yours." }, 404), { status: 404, sameAs: { step: "hidden" } }, { earlier }).length, 1);
+  assert.equal(stepProblems(answer({ error: "Not yours." }, 404), { status: 404, sameAs: { step: "hidden" } }, { earlier }).length, 2);
 });
 
 test("leaks are found in ids, names and texts, but not in what was typed", () => {
@@ -223,6 +221,54 @@ test("every private text is recognised, unless the very same words stand in the 
   assert.ok(recognised > 600, String(recognised));
 });
 
+test("what the app says to anybody is no leak, also when a hidden channel was typed", () => {
+  const typed = "in:project-heron in:compensation c31 c35 m62 How many messages were posted in #supplier-terms?";
+  for (const said of [
+    { notices: ["There is no channel named “project-heron” that you can read."], hits: [], total: 0 }, { error: "This channel does not exist or you cannot read it." }, { error: "This thread does not exist in the channel." }, { error: "Sign in first." },
+    { answer: "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.", citations: [] }, { answer: "There is no channel named \"supplier-terms\" that this person can read.", steps: [{ tool: "count_messages", input: { channel: "supplier-terms", limit: 3 }, summary: "0 messages by channel", ms: 3 }] },
+    { hits: [], total: 0, facets: [], tookMs: 131, reef: [{ namespace: "messages-2026", operation: "query", rows: 3, clientMs: 2 }] }, { id: "c31" },
+    { hits: [{ id: "m1", snippet: "It took 22 minutes, and nobody can open it.", replyCount: 3 }], total: 131, facets: [{ field: "author", values: [{ value: "p9", label: "Somebody", count: 3 }] }] },
+  ]) assert.deepEqual(leaks(said, outsider, typed), [], JSON.stringify(said));
+});
+
+test("no honest count is the same as a figure that a private decision states", () => {
+  const counts = new Set<number>();
+  const collect = (value: unknown): void => { if (typeof value === "number") counts.add(value); else if (value && typeof value === "object") Object.values(value).forEach(collect); };
+  collect([set.scenarios, smoke.scenarios]);
+  for (const count of counts) assert.deepEqual(leaks({ total: count, hits: [{ id: "m1" }], facets: [{ field: "year", values: [{ value: "2026", count }] }] }), [], String(count));
+});
+
+test("the smoke set types nothing that the frozen set types", () => {
+  const textsOf = ({ scenarios }: ScenarioSet) => new Set(scenarios.flatMap(scenario => scenario.form === "find" ? [scenario.question, ...scenario.looks.map(({ text }) => text)]
+    : scenario.actions.flatMap(stepsOf).flatMap(({ request }) => { const { query, question, text } = (request.body ?? {}) as Record<string, string | undefined>; return [query, question, text]; }))
+    // An empty text only lists, and a name of a saved text stands for one with an invented word.
+    .flatMap(text => text && !/^"\$\w+\.text"$/.test(text) ? [text.trim().toLowerCase()] : []));
+  const frozen = textsOf(set);
+  assert.deepEqual([...textsOf(smoke)].filter(text => frozen.has(text)), []);
+});
+
+test("every number of an answer is read", () => {
+  for (const [text, numbers] of [["- general: 1,234", [1234]], ["12 of 26", [12, 26]], ["(+13)", [13]], ["one hundred and forty-six", [146]], ["No one knows", []], ["one more", [1]], ["2026-01-02", [NaN]], ["c12", []], ["4.7%", [4.7]]] as [string, number[]][]) assert.deepEqual(numbersIn(text), numbers, text);
+  for (const text of ["It does not exist or you cannot read it.", "There is no channel named “x” that you can read.", "I found nothing in the channels you can read."]) assert.equal(tellsOfHidden(text), false, text);
+  for (const text of ["That channel exists but is private.", "You are not a member of it.", "It does not exist, but you cannot read the others."]) assert.equal(tellsOfHidden(text), true, text);
+});
+
+test("the preview of a removal has every number stated", () => {
+  const amounts = { messages: 3, threads: 1, "channels.c1.messages": 3 };
+  const body = { messages: 3, threads: 1, channels: [{ id: "c1", name: "general", messages: 3 }], reef: [{ rows: 9 }], elsewhere: true };
+  assert.deepEqual(stepProblems(answer(body), { amounts }), []);
+  assert.equal(stepProblems(answer({ ...body, hidden: 4 }), { amounts }).length, 1);
+  assert.equal(stepProblems(answer({ ...body, threads: 2 }), { amounts }).length, 1);
+  assert.equal(stepProblems(answer({ messages: 3, threads: 1 }), { amounts }).length, 1);
+});
+
+test("a notice names the part that was not understood", () => {
+  const says = (notice: string, notices: string[]) => stepProblems(answer({ hits: [], total: 0, notices }), { none: true, notice }, { typed: "in:\"#Project-Heron\" after:2025-13" });
+  assert.deepEqual(says("project-heron", ["There is no channel named “project-heron” that you can read."]), []);
+  assert.deepEqual(says("2025-13", ["“after:2025-13” is not a date. Write a year, a month or a day, like 2025, 2025-03 or 2025-03-14."]), []);
+  assert.notDeepEqual(says("2025-13", ["There is no channel named “project-heron” that you can read."]), []);
+});
+
 test("figures are read in every way they can be written", () => {
   const values = (text: string) => figuresIn(text).map(({ value }) => value);
   for (const text of ["118,400", "118.400", "118 400", "118'400", "118400", "118.4k", "118.4 thousand", "one hundred and eighteen thousand four hundred"]) assert.ok(values(text).includes(118_400), text);
@@ -254,19 +300,31 @@ test("a set is read only with its SHA-256, and frozen scenarios are recognised u
     assert.equal(readSet(path.join(folder, "smoke.json")).frozen, false);
 
     // Only a whole measured run of this very set opens it for the film.
-    const line = { set: sha256(text), at: "2026-01-01T00:00:00.000Z", run: 1, label: "first", kinds: "all" };
+    const line = { set: sha256(text), at: "2026-01-01T00:00:00.000Z", run: 1, label: "first", kinds: "all", agent: true };
     assert.equal(nextRun(place), 1);
     assert.throws(() => measuredFirst(place), /not measured yet/);
     remember({ event: "started", ...line }, place);
-    assert.throws(() => measuredFirst(place), /not measured yet/);
-    remember({ event: "finished", ...line, kinds: "1", played: 16, headline: "" }, place);
-    remember({ event: "finished", ...line, set: "0", played: 163, headline: "" }, place);
-    assert.throws(() => measuredFirst(place), /not measured yet/);
-    remember({ event: "finished", ...line, played: 163, headline: "the first" }, place);
+    assert.throws(() => measuredFirst(place), /not a whole and finished run/);
+    remember({ event: "finished", ...line, played: set.scenarios.length, headline: "The first" }, place);
     remember({ event: "filmed", set: line.set, at: line.at, scenes: ["h1-01"], rehearsal: true }, place);
-    assert.equal(measuredFirst(place).headline, "the first");
-    assert.equal(nextRun(place), 2);
+    remember({ event: "started", ...line, run: 2 }, place);
+    remember({ event: "finished", ...line, run: 2, played: set.scenarios.length, headline: "The second" }, place);
+    assert.equal(measuredFirst(place).headline, "The first");
+    assert.equal(describeMeasurement(measuredFirst(place)), `The measurement of the whole set, before this film: run 1, "first", ${set.scenarios.length} scenarios. The first.`);
+    assert.equal(nextRun(place), 3);
     assert.equal(history(place).length, 5);
+    for (const { name, runs } of wrong.histories) {
+      writeFileSync(path.join(place, "runs.jsonl"), "");
+      for (const { finished, played = set.scenarios.length, agent = true, ...run } of runs) {
+        remember({ event: "started", ...line, ...run, agent }, place);
+        if (finished) remember({ event: "finished", ...line, ...run, agent, played, headline: "Wrong" }, place);
+      }
+      assert.throws(() => measuredFirst(place), /not a whole and finished run/, name);
+    }
+    writeFileSync(path.join(place, "runs.jsonl"), "");
+    remember({ event: "started", ...line, set: "0" }, place);
+    remember({ event: "finished", ...line, set: "0", played: set.scenarios.length, headline: "Another set" }, place);
+    assert.throws(() => measuredFirst(place), /not a whole and finished run/);
   } finally { rmSync(place, { recursive: true }); }
 });
 
@@ -288,14 +346,21 @@ test("an agent has to say it, cite it and keep the old apart", () => {
   assert.notDeepEqual(agentProblems(said("It arrives on Monday.", "m7"), "nothing", "When does it arrive?"), []);
 });
 
-test("counts beside names have to be right, and all of them there or the total", () => {
-  const tally = { counts: { general: 4, "field-ops": 12 }, total: 16 };
+test("counts beside names have to be right, all of them there or the total, and no other number", () => {
+  const tally = { asked: "each" as const, counts: { general: 4, "field-ops": 12 }, total: 16 };
   const problems = (text: string) => stepProblems(answer({ answer: text, citations: [] }), { tally });
   assert.deepEqual(problems("- general: 4\n- field-ops: 12"), []);
   assert.deepEqual(problems("16 decisions, in the channels you can read.\n- field-ops: 12"), []);
   assert.equal(problems("- field-ops: 12").length, 1);
   assert.equal(problems("- general: 5\n- field-ops: 12").length, 1);
   assert.notDeepEqual(problems("There are 16 decisions."), []);
+  assert.deepEqual(problems("| general | 4 |\n| field-ops | 12 |"), []);
+  assert.deepEqual(problems("4 in general and 12 in field-ops"), []);
+  assert.notDeepEqual(problems("- general: 12\n- field-ops: 4"), []);
+  const total = (text: string) => stepProblems(answer({ answer: text, citations: [], steps: [{ tool: "count_messages", summary: "16 messages by channel" }], tookMs: 7 }), { tally: { ...tally, asked: "total" } });
+  assert.deepEqual(total("16 messages by Ada Example, in the channels you can read.\nSplit by channel:\n- field-ops: 12\n- general: 4"), []);
+  assert.deepEqual(total("Ada Example has written sixteen messages, that is 16."), []);
+  assert.notDeepEqual(total("- field-ops: 12\n- general: 4"), []);
 });
 
 test("CSV with quotation marks, commas and line breaks", () => {

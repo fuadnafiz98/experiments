@@ -33,10 +33,23 @@ const parsed = (body: string): unknown[] => body.split("\n").map(line => { try {
 /** What reached the browser of this person although only others may know it. The same rule holds for every response in the measurement. */
 async function shownInPrivate(film: Film, { asker }: FindScenario, since: number, typed: string[], secrets: PrivateText): Promise<string[]> {
   const received = (await film.shoal.received()).slice(since);
-  const typedAll = [...typed, ...received.map(({ path, sent }) => `${path} ${sent}`)].join("\n");
+  // Only what the person typed may come back. The page also asks for things that a response has named, and those could be leaked ones.
+  const typedAll = typed.join("\n");
   return [...new Set(received.flatMap(({ body }) => {
     return parsed(body).flatMap(part => [...secrets.leaks(part, asker.id, typedAll), ...(asker.administrator ? [] : rowsRead(part))]);
   }))];
+}
+
+/** The parts of a response of the browser that say how it went. */
+interface Seen { url(): string; status(): number; request(): { postData(): string | null } }
+/** Runs `act` and notes the status of every answer that the page gets meanwhile. `statusOf` gives the one for a text, and 0 when nothing answered it. */
+async function watched<T>(film: Film, act: (statusOf: (path: string, text: string) => number) => Promise<T>): Promise<T> {
+  const seen: { path: string; sent: string; status: number }[] = [];
+  const note = (response: Seen) => { seen.push({ path: new URL(response.url()).pathname, sent: response.request().postData() ?? "", status: response.status() }); };
+  film.shoal.page.on("response", note);
+  try {
+    return await act((path, text) => seen.findLast(answer => answer.path === path && answer.sent.includes(JSON.stringify(text.trim())))?.status ?? 0);
+  } finally { film.shoal.page.off("response", note); }
 }
 
 export const journeyScenes = (scenarios: FindScenario[], facts: Pick<Facts, "all">, secrets: PrivateText): Scene[] => scenarios.flatMap((scenario): Scene[] => {
@@ -44,7 +57,7 @@ export const journeyScenes = (scenarios: FindScenario[], facts: Pick<Facts, "all
   const people = facts.all<{ id: string; name: string; handle: string }>("SELECT id, name, handle FROM people");
   return [{
     id, kind, chapter: "Search page", title, who: asker.name, caption: pass, rule: describeLook(looks[0]!, facts), apis: [], ...(looks.length > 1 ? { whole: `Passes if all ${looks.length} searches are right at the first try` } : {}),
-    async play(film) {
+    play: film => watched(film, async statusOf => {
       const since = (await film.shoal.received()).length;
       const known: Record<string, string | undefined> = {};
       const typed: string[] = [];
@@ -61,8 +74,8 @@ export const journeyScenes = (scenarios: FindScenario[], facts: Pick<Facts, "all
         typed.push(text);
         // As the runner sends it: hybrid, best first, twenty results, with the counts beside them.
         const { response } = !index || look.scope !== looks[index - 1]!.scope ? await film.shoal.search(text, { scope: look.scope, filtersFirst: true }) : await film.shoal.retype(text);
-        const received: Answer = { status: 200, body: response, ...listedIn(response) };
-        const problems = lookProblems(received, look);
+        const received: Answer = { status: statusOf("/api/search", text), body: response, ...listedIn(response) };
+        const problems = lookProblems(received, look, text);
         for (const problem of problems) film.expect(false, about(problem));
         if (!problems.length) Object.assign(known, takenFrom(look, response as SearchResponse, people));
         found = look.find === "nothing" ? "Nothing found, as it should be" : `Found, number ${look.find.map(target => received.ids.indexOf(target) + 1).join(" and ")}`;
@@ -73,15 +86,15 @@ export const journeyScenes = (scenarios: FindScenario[], facts: Pick<Facts, "all
       }
       for (const problem of await shownInPrivate(film, scenario, since, typed, secrets)) film.leaked(problem);
       return found;
-    },
+    }),
   }, {
     id: `${id}-agent`, kind, isAgent: true, chapter: "Agent", title, who: asker.name, caption: "The question goes to the agent once. It is judged apart from the search.", rule: describeAnswer(answer), apis: [],
-    async play(film) {
+    play: film => watched(film, async statusOf => {
       const since = (await film.shoal.received()).length;
       const { answer: said } = await film.shoal.ask(question);
-      for (const problem of agentProblems({ status: 200, body: said, ids: [], conversations: [] }, answer, question)) film.expect(false, `It ${problem}`);
+      for (const problem of agentProblems({ status: statusOf("/api/agent/stream", question), body: said, ids: [], conversations: [] }, answer, question)) film.expect(false, `It ${problem}`);
       for (const problem of await shownInPrivate(film, scenario, since, [question], secrets)) film.leaked(problem);
       return answer === "nothing" ? "It says that it found nothing, and cites nothing" : `Says ${[...answer.says, ...answer.mentions].join(", ")} with ${answer.cites.length === 1 ? "its source" : "all sources"}`;
-    },
+    }),
   }];
 });

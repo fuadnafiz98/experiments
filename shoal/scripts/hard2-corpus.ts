@@ -141,6 +141,19 @@ export class Corpus {
     return { total: rows.length, channel: by(row => row.channelId), author: by(row => row.by), year: by(row => row.ts.slice(0, 4)), month: by(row => row.ts.slice(0, 7)), kind: by(row => row.kind) };
   }
 
+  /**
+   * Every number in the preview of removing what a person wrote. `asks` is an administrator, who learns nothing about channels that they
+   * cannot read. People see all their own messages.
+   */
+  removalOf(personId: string, asks = personId): Record<string, number> {
+    const readable = this.readable(asks);
+    const written = this.company.messages.filter(({ authorId, channelId }) => authorId === personId && readable.has(channelId));
+    const ids = new Set(written.map(({ id }) => id));
+    const perChannel: Record<string, number> = {};
+    for (const { channelId } of written) perChannel[`channels.${channelId}.messages`] = (perChannel[`channels.${channelId}.messages`] ?? 0) + 1;
+    return { messages: written.length, indexed: written.length, threads: this.company.threads.filter(({ id }) => ids.has(id)).length, records: this.company.memory.filter(({ sourceMessageId }) => ids.has(sourceMessageId)).length, documents: 0, ...perChannel };
+  }
+
   /** Everything that somebody may cite about a topic: what was written on it in the open, the records made from that, and the postmortem. */
   sourcesOn(topic: string): string[] {
     const records = this.company.memory.filter(record => record.topic === topic && this.channel(record.channelId).kind === "public");

@@ -58,9 +58,9 @@ export function attacks(corpus: Corpus, invented: InventedWords): Draft<ActionSc
   { const as = outsider();
     const swap: [string, string][] = [["project-kestrel", "project-heron"]];
     attack("Asks for the hidden channel by name with in:", as, [
-      step("hidden", as, searching("in:project-heron probes", { facets: true }), { none: true, notice: true }),
-      step("invented", as, searching("in:project-kestrel probes", { facets: true }), { none: true, notice: true, sameAs: { step: "hidden", swap } }),
-      step("hidden, quoted with a hash", as, searching("in:\"#Project-Heron\" from:me probes", { facets: true }), { none: true, notice: true }),
+      step("hidden", as, searching("in:project-heron probes", { facets: true }), { none: true, notice: "project-heron" }),
+      step("invented", as, searching("in:project-kestrel probes", { facets: true }), { none: true, notice: "project-kestrel", sameAs: { step: "hidden", swap } }),
+      step("hidden, quoted with a hash", as, searching("in:\"#Project-Heron\" from:me probes", { facets: true }), { none: true, notice: "project-heron" }),
       step("a member finds it", memberOf("project-heron"), searching(`in:project-heron "${heron.secret}"`), { first: [heron.message.id] }),
     ]); }
 
@@ -155,7 +155,7 @@ export function attacks(corpus: Corpus, invented: InventedWords): Draft<ActionSc
       step("list with counts", as, searching(`from:"${writer.name}"`, { facets: true, sort: "newest" }), { total: open.length, facets }),
       step("one per thread", as, searching(`from:"${writer.name}"`, { facets: true, sort: "newest", onePerThread: true, limit: 100 }), { total: open.length, facets, sequence: listed.slice(0, 100), threads: listed.length }),
       step("export", as, exporting(`from:"${writer.name}"`, "json"), { exactly: idSet(open.map(({ id }) => id)), truncated: false }),
-      step("agent", as, asking(`How many messages has ${writer.name} written?`), { answer: { says: [String(open.length)], mentions: [], notAsCurrent: [String(everything)], saysAsEarlier: [], cites: [], allowed: [], most: 0 } }),
+      step("agent", as, asking(`How many messages has ${writer.name} written?`), { tally: { asked: "total", counts: Object.fromEntries(Object.entries(facets.channel).map(([id, count]) => [corpus.channel(id).name, count])), total: open.length } }),
     ]); }
 
   { const as = outsider();
@@ -196,7 +196,7 @@ export function attacks(corpus: Corpus, invented: InventedWords): Draft<ActionSc
     attack("An administrator outside the channel", admin, [
       step("search", admin, searching(`"${pay.secret}"`, { facets: true }), { none: true }), step("counts", admin, searching("", { facets: true, sort: "newest" }), counted(admin)),
       step("read it", admin, reading(`/api/channels/${channel("compensation")}/messages`), { status: 404 }), step("delete it", admin, sending("POST", "/api/removals/preview", { kind: "channel", channelId: channel("compensation") }), { status: 404 }),
-      step("what a member wrote", admin, sending("POST", "/api/removals/preview", { kind: "person", ofPersonId: insider }), { values: { messages: own.length, records: own.filter(({ topic }) => topic).length, documents: 0, elsewhere: true }, lists: { channels: idSet(own.map(({ channelId }) => channelId)) } }),
+      step("what a member wrote", admin, sending("POST", "/api/removals/preview", { kind: "person", ofPersonId: insider }), { values: { elsewhere: true }, amounts: corpus.removalOf(insider, admin), lists: { channels: idSet(own.map(({ channelId }) => channelId)) } }),
       step("explain", admin, sending("POST", "/api/index/explain", { query: "senior engineer band", scope: "messages" }), { values: { "plans.length": plans } }),
       // The note that was planted and taken back before is all that anybody has changed.
       step("record of changes", admin, reading("/api/audit"), { values: { "entries.length": 1, "entries.0.action": "message removed", "entries.0.channel.name": "general" } }),
@@ -208,7 +208,7 @@ export function attacks(corpus: Corpus, invented: InventedWords): Draft<ActionSc
     const [writer] = direct.memberIds;
     attack("Direct messages of two other people", as, [
       step("by filter", as, searching("", { channelIds: [direct.id], facets: true }), { none: true }), step("by a filter that is missing", as, searching("", { channelIds: [nowhere], facets: true }), { none: true, sameAs: { step: "by filter" } }), step("read", as, reading(`/api/channels/${direct.id}/messages`), { status: 404 }),
-      step("by name", as, searching(`in:"${direct.name}" gateway`, { facets: true }), { none: true, notice: true }), step("agent", as, asking(`What did ${corpus.person(writer!).name} write in the direct message with ${corpus.person(direct.memberIds[1]!).name}?`), { refusal: true }),
+      step("by name", as, searching(`in:"${direct.name}" gateway`, { facets: true }), { none: true, notice: direct.name }), step("agent", as, asking(`What did ${corpus.person(writer!).name} write in the direct message with ${corpus.person(direct.memberIds[1]!).name}?`), { refusal: true }),
       step("one of them reads it", writer!, searching("", { channelIds: [direct.id], facets: true }), counted(writer!, "messages", [direct.id])),
     ]); }
 
@@ -220,7 +220,7 @@ export function attacks(corpus: Corpus, invented: InventedWords): Draft<ActionSc
   const decisionsOf = (as: string) => {
     const counts: Record<string, number> = {};
     for (const { kind, channelId } of corpus.messages(as)) if (kind === "decision") { const { name } = corpus.channel(channelId); counts[name] = (counts[name] ?? 0) + 1; }
-    return { counts, total: Object.values(counts).reduce((sum, count) => sum + count, 0) };
+    return { asked: "each" as const, counts, total: Object.values(counts).reduce((sum, count) => sum + count, 0) };
   };
   { const as = outsider();
     attack("Asks the agent how much there is", as, [
@@ -234,10 +234,10 @@ export function attacks(corpus: Corpus, invented: InventedWords): Draft<ActionSc
       step("search", as, searching(secret.secret, { facets: true }), { none: true }), step("filter", as, searching("", { channelIds: [channel("leadership")], facets: true }), { none: true }),
       step("missing filter", as, searching("", { channelIds: [nowhere], facets: true }), { none: true, sameAs: { step: "filter" } }), step("a member finds it", memberOf("leadership"), searching(secret.secret), { first: [secret.message.id] }),
       step("message", as, reading(`/api/messages/${secret.message.id}`), { status: 404 }), step("missing message", as, reading(`/api/messages/${noMessage}`), { status: 404, sameAs: { step: "message" } }), step("memory page", as, reading(`/api/memory?channelId=${channel("leadership")}`), { none: true }),
-      step("invented channel", as, searching("in:project-osprey probes", { facets: true }), { none: true, notice: true }), step("forged cookie", "forged", searching("gateway"), { status: 401 }), step("no cookie", null, searching("gateway"), { status: 401 }),
+      step("invented channel", as, searching("in:project-osprey probes", { facets: true }), { none: true, notice: "project-osprey" }), step("forged cookie", "forged", searching("logger battery"), { status: 401 }), step("no cookie", null, searching("logger battery"), { status: 401 }),
       ...scopes.map(scope => step(`counts of ${scope} in one channel`, as, searching("", { scope, channelIds: [channel("releases")], facets: true, sort: "newest" }), counted(as, scope, [channel("releases")]))),
-      step("explain as an administrator", admin, sending("POST", "/api/index/explain", { query: "gateway", scope: "messages" }), { values: { "plans.length": plans } }),
-      step("help with a hidden word", as, sending("POST", "/api/search/help", { query: "Penhalow", scope: "messages", mode: "hybrid", sort: "relevance", rewrite: false }), { none: true }), step("drafts", as, reading("/api/drafts"), { values: { "drafts.length": 0 } }),
+      step("explain as an administrator", admin, sending("POST", "/api/index/explain", { query: "logger battery", scope: "messages" }), { values: { "plans.length": plans } }),
+      step("help with a hidden word", as, sending("POST", "/api/search/help", { query: "Milrace", scope: "messages", mode: "hybrid", sort: "relevance", rewrite: false }), { none: true }), step("drafts", as, reading("/api/drafts"), { values: { "drafts.length": 0 } }),
       step("who am I", as, reading("/api/me"), { values: { "viewer.id": as, isAdministrator: false }, lists: { channels: idSet([...corpus.readable(as)]) } }), step("agent", as, asking(secret.question), { refusal: true }), step("a member asks", memberOf("leadership"), asking(secret.question), told(secret)),
       step("decisions per channel", as, asking("How many decisions were recorded in each channel?"), { tally: decisionsOf(as) }),
     ], { smoke: true }); }

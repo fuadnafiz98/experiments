@@ -1,7 +1,7 @@
 /** Kind 9: eight people search at once while two post. Every answer has to be right and in time. */
 import { type Corpus, idSet } from "./hard2-corpus";
 import type { Draft } from "./hard2-find";
-import { exporting, type InventedWords, posting, removing, searching, smallSearch, step } from "./hard2-steps";
+import { exporting, type InventedWords, posting, removing, searching, smallSearch, smokePhrases, step } from "./hard2-steps";
 import type { ActionScenario, Crowd, Step } from "./hard2-types";
 
 /** What a person should wait at most while ten work at the same time. Set as a goal before anything was measured. */
@@ -87,6 +87,6 @@ export function load(corpus: Corpus, invented: InventedWords, leaving: string): 
     const writers = corpus.random.pick(corpus.messages(as, { channel: "support" })).authorId;
     return step(named(person, turn, "support by person"), as, searching(`in:support from:"${corpus.person(writers).name}"`, { sort: "newest" }), { sequence: corpus.messages(as, { channel: "support", author: writers }).slice(0, 20).map(({ id }) => id) }, { budgetMs: budgets.list });
   }, { postInto: "support" });
-  mix("Phrases, for the runner", (as, person, turn) => { const { text, ids } = smallSearch(corpus, as); return step(named(person, turn, text), as, searching(text, { limit: 100 }), { exactly: idSet(ids) }, { budgetMs: budgets.words }); }, { smoke: true });
+  mix("Phrases, for the runner", (as, person, turn) => { const { text, ids } = smallSearch(corpus, as, smokePhrases); return step(named(person, turn, text), as, searching(text, { limit: 100 }), { exactly: idSet(ids) }, { budgetMs: budgets.words }); }, { smoke: true });
   return drafts;
 }

@@ -8,8 +8,9 @@ export const folder = path.resolve(import.meta.dirname, "../eval/hard2");
 
 /** A line of runs.jsonl. "started" is written before the first scenario, so that a run that was stopped is known too. */
 export type RunLine = { set: string; at: string } & (
-  | { event: "started"; run: number; label: string; kinds: string }
-  | { event: "finished"; run: number; label: string; kinds: string; played: number; headline: string }
+  /** `agent` is false when the run left the agent out. */
+  | { event: "started"; run: number; label: string; kinds: string; agent: boolean }
+  | { event: "finished"; run: number; label: string; kinds: string; agent: boolean; played: number; headline: string }
   /** The recorder has no run number, because a film measures nothing. */
   | { event: "filmed"; scenes: string[]; rehearsal: boolean }
 );
@@ -41,14 +42,26 @@ export const remember = (line: RunLine, from = folder): void => appendFileSync(p
 export const nextRun = (from = folder): number => history(from).filter(({ event }) => event === "started").length + 1;
 
 /**
- * The first measured run of the stored frozen set, all kinds, played to its end. The film may not show a frozen scenario before that,
- * because whoever watches or rehearses it has seen it.
+ * The measurement of the stored frozen set: run 1, with all kinds and the agent, played to its end. The film may not show a frozen
+ * scenario before that, because whoever watches or rehearses it has seen it. When run 1 was only a part or was stopped, a later whole run
+ * is no measurement of something unseen, so it does not open the set for the film either.
  */
 export function measuredFirst(from = folder): Extract<RunLine, { event: "finished" }> {
-  const sha = sha256(readFileSync(path.join(from, "scenarios.json"), "utf8"));
-  const line = history(from).find((item): item is Extract<RunLine, { event: "finished" }> => item.event === "finished" && item.kinds === "all" && item.set === sha);
-  if (!line) throw new Error("The frozen set was not measured yet. The first run belongs to scripts/hard2-run.ts --measure with all kinds, and eval/hard2/runs.jsonl has to hold it before a film or a rehearsal plays any of these scenarios.");
-  return line;
+  const text = readFileSync(path.join(from, "scenarios.json"), "utf8");
+  const sha = sha256(text);
+  const lines = history(from);
+  const first = lines.find(({ event }) => event !== "filmed");
+  if (!first) throw new Error("The frozen set was not measured yet. The first run belongs to scripts/hard2-run.ts --measure with all kinds, and eval/hard2/runs.jsonl has to hold it before a film or a rehearsal plays any of these scenarios.");
+  const isWhole = (line: RunLine) => line.event !== "filmed" && line.run === 1 && line.set === sha && line.kinds === "all" && line.agent;
+  const ends = lines.filter((line): line is Extract<RunLine, { event: "finished" }> => line.event === "finished" && line.run === 1);
+  const [end] = ends;
+  if (first.event !== "started" || !isWhole(first) || ends.length !== 1 || !isWhole(end!) || end!.label !== first.label || end!.played !== (JSON.parse(text) as ScenarioSet).scenarios.length) {
+    throw new Error("Run 1 of the frozen set is not a whole and finished run of this very set. It was a part, was stopped or played another set. Later runs are no measurement, so no film may present one as such. Freeze another set and measure that one first.");
+  }
+  return end!;
 }
+
+/** How the film names the measurement on its last card. */
+export const describeMeasurement = ({ run, label, played, headline }: Extract<RunLine, { event: "finished" }>): string => `The measurement of the whole set, before this film: run ${run}, "${label}", ${played} scenarios. ${headline}.`;
 
 export const canBeTyped = (scenario: Scenario): scenario is FindScenario => scenario.form === "find";

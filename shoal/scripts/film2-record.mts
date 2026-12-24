@@ -3,7 +3,7 @@
  *
  *   --film walkthrough | journeys   which storyboard to play
  *   --scenarios file   the set of the journeys, see demo/film2/scenario-file.ts. Its SHA-256 has to lie beside it. Default: the stand-in of six.
- *                      The frozen set of eval/hard2 is refused until its first measured run is in runs.jsonl, and every film or rehearsal of
+ *                      The frozen set of eval/hard2 is refused until run 1 of all kinds is finished in runs.jsonl, and every film or rehearsal of
  *                      it is written there too. --check plays nothing and is always possible
  *   --only a,b         ids of scenes or scenarios, in the order of the storyboard
  *   --speed 1.3        how much faster than real time the film plays. The strip shows it, every time in it is real
@@ -35,7 +35,7 @@ import { Stack } from "../demo/film2/stack";
 import { FilmStrip, size } from "../demo/film2/strip";
 import { walkthrough } from "../demo/film2/walkthrough";
 import { headline } from "./hard2-report";
-import { measuredFirst, remember } from "./hard2-set";
+import { describeMeasurement, measuredFirst, remember } from "./hard2-set";
 import { signIn } from "./sign-in.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -139,7 +139,7 @@ async function record(): Promise<boolean> {
   }
   await context.close();
   const passed = film.outcomes.filter(outcome => outcome.passed).length;
-  writeFileSync(out.replace(/\.mp4$/, ".json"), `${JSON.stringify({ film: values.film, recordedAt: new Date().toISOString(), mode: status.mode, embedModel: status.embedModel, speed, length, scenarios: journeys?.name, setSha256: journeys?.sha, headline: journeys ? scoreOf(film.outcomes) : undefined, measured: measured?.headline, passed, leftOut: leftOut.map(({ id, needs }) => ({ id, needs })), layoutProblems: [...strip.problems], pageErrors: [...errors], outcomes: film.outcomes }, null, 1)}\n`);
+  writeFileSync(out.replace(/\.mp4$/, ".json"), `${JSON.stringify({ film: values.film, recordedAt: new Date().toISOString(), mode: status.mode, embedModel: status.embedModel, speed, length, scenarios: journeys?.name, setSha256: journeys?.sha, headline: journeys ? scoreOf(film.outcomes) : undefined, measured: measured ? { run: measured.run, label: measured.label, at: measured.at, played: measured.played, headline: measured.headline } : undefined, passed, leftOut: leftOut.map(({ id, needs }) => ({ id, needs })), layoutProblems: [...strip.problems], pageErrors: [...errors], outcomes: film.outcomes }, null, 1)}\n`);
   console.log(`${passed} of ${scenes.length} pass${leftOut.length ? `, left out: ${leftOut.map(({ id, needs }) => `${id} (${needs})`).join(", ")}` : ""}`);
   if (strip.problems.size) console.log(`The strip had problems:\n${[...strip.problems].join("\n")}`);
   if (errors.size) console.log(`Errors in the page:\n${[...errors].join("\n")}`);
@@ -162,7 +162,7 @@ async function ending(strip: FilmStrip, outcomes: Outcome[], leftOut: Scene[], s
   await strip.card(journeys ? scoreOf(outcomes) : `${outcomes.length - wrong.length} of ${outcomes.length} pass`, [
     ...(journeys ? [
       `Counted by the rules of the measurement: every target in the first 5 results of the first search, and nothing private in any response.${agents.length ? ` The agent is judged apart: ${agents.filter(({ passed }) => passed).length} of ${agents.length} first answers are right.` : ""}`,
-      measured ? `The measurement of the whole set, before this film. ${measured.headline}.` : "These scenarios are no measurement. They only try the recorder and the runner.",
+      measured ? describeMeasurement(measured) : "These scenarios are no measurement. They only try the recorder and the runner.",
     ] : []),
     ...(wrong.length ? [`Not passed: ${wrong.slice(0, 8).map(({ title }) => title).join(". ")}${wrong.length > 8 ? `. And ${wrong.length - 8} more` : ""}`] : []),
     ...(leftOut.length ? [`Left out, because they need another setting: ${leftOut.map(({ title, needs }) => `${title} (${needs})`).join(", ")}`] : []),

@@ -116,7 +116,7 @@ export function writes(corpus: Corpus, invented: InventedWords, leaving: string)
     const found = corpus.messages(a, { channel: "integrations", phrase: "sync worker" });
     add("Rename a channel", admin, "in: knows the new name at once and the old one no more. The results are the same.", [
       step("before", a, searching("in:integrations \"sync worker\"", { limit: 100 }), { exactly: idSet(found.map(({ id }) => id)) }), step("rename", admin, sending("PATCH", `/api/channels/${channel("integrations")}`, { name: "partner-links" }), { status: 200 }),
-      step("new name", a, searching("in:partner-links \"sync worker\"", { limit: 100 }), { exactly: idSet(found.map(({ id }) => id)) }), step("old name", a, searching("in:integrations \"sync worker\"", { facets: true }), { none: true, notice: true }),
+      step("new name", a, searching("in:partner-links \"sync worker\"", { limit: 100 }), { exactly: idSet(found.map(({ id }) => id)) }), step("old name", a, searching("in:integrations \"sync worker\"", { facets: true }), { none: true, notice: "integrations" }),
     ], [step("rename back", admin, sending("PATCH", `/api/channels/${channel("integrations")}`, { name: "integrations" }), {})]); }
 
   { const [a, b, c] = people(3) as [string, string, string];
@@ -160,7 +160,7 @@ export function writes(corpus: Corpus, invented: InventedWords, leaving: string)
     const rest = corpus.counts(a, "messages").total - visible;
     const rule = { kind: "person" };
     add("A person removes everything they wrote", leaving, "A removal with a wrong count is refused and removes nothing. With the right count nothing of the person is found afterwards, and nothing of others is missing.", [
-      step("before", a, searching(`from:"${name}"`, { facets: true, sort: "newest" }), { total: visible }), step("preview", leaving, sending("POST", "/api/removals/preview", rule), { status: 200, values: { messages: all } }), step("wrong count", leaving, sending("POST", "/api/removals", { rule, messages: all - 1 }), { status: 409 }),
+      step("before", a, searching(`from:"${name}"`, { facets: true, sort: "newest" }), { total: visible }), step("preview", leaving, sending("POST", "/api/removals/preview", rule), { status: 200, amounts: corpus.removalOf(leaving) }), step("wrong count", leaving, sending("POST", "/api/removals", { rule, messages: all - 1 }), { status: 409 }),
       step("nothing is missing", a, searching(`from:"${name}"`, { facets: true, sort: "newest" }), { total: visible }), step("remove", leaving, sending("POST", "/api/removals", { rule, messages: all }), { status: 200, values: { messages: all } }), step("nothing left", a, searching(`from:"${name}"`, { facets: true, sort: "newest" }), { none: true, facets: { author: without(corpus.counts(a, "messages").author, leaving) } }),
       step("nothing left with a word", a, searching(`from:"${name}" gateway`, { mode: "hybrid" }), { none: true }), step("everybody else", a, searching("", { facets: true, sort: "newest" }), { total: rest }),
     ], [], { destructive: true }); }
@@ -175,7 +175,7 @@ export function writes(corpus: Corpus, invented: InventedWords, leaving: string)
   { const [a, b, c] = people(3) as [string, string, string];
     const [first, second, third, fourth] = [invented.next(), invented.next(), invented.next(), invented.next()] as [string, string, string, string];
     const old = corpus.decision("test environment data");
-    const home = channel("manufacturing");
+    const home = channel("marketing");
     const inHome = corpus.counts(c, "messages", [home]).total;
     const own = corpus.company.messages.filter(({ authorId }) => authorId === c).length;
     add("One of everything that changes something", a, "Each kind of change is known to the next search.", [
@@ -183,12 +183,12 @@ export function writes(corpus: Corpus, invented: InventedWords, leaving: string)
       step("csv", c, exporting(first, "csv", { open: true }), { exactlySaved: ["$post", "$reply"], rows: 2, truncated: false, cell: { row: "$reply", column: "text", value: `Put felt, "thick, grey", under the ${first}.` } }),
       { name: "two edits", statuses: [200, 409], race: [edit("edit 1", a, "$post", `The ${second} is loud.`, 1), edit("edit 2", a, "$post", `The ${third} is loud.`, 1)] }, step("winner", c, now("\"$winner.text\""), { exactlySaved: ["$post"], total: 1 }), step("loser", c, now("\"$loser1.text\""), { none: true }), step("version", a, reading("/api/messages/$post"), { status: 200, values: { "message.state.version": 2 } }),
       step("resolve", a, sending("PATCH", "/api/threads/$post", { status: "resolved" }), { status: 200 }), step("resolved", c, now(first, { scope: "threads", kinds: ["resolved"] }), { none: true }), step("resolved, by its new text", c, now("is loud", { scope: "threads", kinds: ["resolved"], channelIds: [home] }), { exactlySaved: ["$post"] }),
-      step("move", a, sending("PATCH", "/api/threads/$post", { channelId: channel("sales") }), { status: 200 }), step("moved", c, now(`in:sales ${first}`), { exactlySaved: ["$reply"], total: 1 }), gone("not in the old channel", c, `in:manufacturing ${first}`, {}, { channel: { [channel("sales")]: 1 } }),
+      step("move", a, sending("PATCH", "/api/threads/$post", { channelId: channel("sales") }), { status: 200 }), step("moved", c, now(`in:sales ${first}`), { exactlySaved: ["$reply"], total: 1 }), gone("not in the old channel", c, `in:marketing ${first}`, {}, { channel: { [channel("sales")]: 1 } }),
       step("out of sight", admin, sending("PATCH", "/api/threads/$post", { channelId: channel("leadership") }), { status: 200 }), gone("out of sight for the author", b, first), step("the author opens it", a, reading("/api/threads/$post"), { status: 404 }),
-      step("archive", admin, sending("PATCH", `/api/channels/${home}`, { archived: true, topic: "Closed for now" }), { status: 200 }), step("archived", c, searching("in:manufacturing", { facets: true, sort: "newest" }), { none: true }), step("post into it", b, sending("POST", `/api/channels/${home}/messages`, { text: "Hello" }), { status: 409 }),
-      step("restore", admin, sending("PATCH", `/api/channels/${home}`, { archived: false }), { status: 200 }), step("restored", c, searching("in:manufacturing", { facets: true, sort: "newest" }), { total: inHome }),
+      step("archive", admin, sending("PATCH", `/api/channels/${home}`, { archived: true, topic: "Closed for now" }), { status: 200 }), step("archived", c, searching("in:marketing", { facets: true, sort: "newest" }), { none: true }), step("post into it", b, sending("POST", `/api/channels/${home}/messages`, { text: "Good morning" }), { status: 409 }),
+      step("restore", admin, sending("PATCH", `/api/channels/${home}`, { archived: false }), { status: 200 }), step("restored", c, searching("in:marketing", { facets: true, sort: "newest" }), { total: inHome }),
       step("replace", a, sending("POST", `/api/memory/r-${old.id}/replacement`, { text: `Decision: staging gets the ${fourth}.`, revision: 1 }), { status: 200 }, { save: "$new" }), step("replace the old one again", b, sending("POST", `/api/memory/r-${old.id}/replacement`, { text: "Decision: no.", revision: 1 }), { status: 409 }), step("record", c, now(fourth, { scope: "memory" }), { exactlySaved: ["r-$new"], total: 1 }),
-      step("removal, counted", c, sending("POST", "/api/removals/preview", { kind: "person" }), { status: 200, values: { messages: own } }), step("removal with a wrong count", c, sending("POST", "/api/removals", { rule: { kind: "person" }, messages: own - 1 }), { status: 409 }),
+      step("removal, counted", c, sending("POST", "/api/removals/preview", { kind: "person" }), { status: 200, amounts: corpus.removalOf(c) }), step("removal with a wrong count", c, sending("POST", "/api/removals", { rule: { kind: "person" }, messages: own - 1 }), { status: 409 }),
     ], [...removing(admin, "$reply", "$post"), ...removing(a, "$new"), step("restore", admin, sending("PATCH", `/api/channels/${home}`, { archived: false }), {})], { smoke: true }); }
 
   return drafts;

@@ -23,6 +23,7 @@ const { values: options } = parseArgs({ options: {
   kinds: { type: "string" }, "no-agent": { type: "boolean", default: false }, out: { type: "string" }, "allow-models": { type: "boolean", default: false },
 } });
 if (options.smoke === options.measure) throw new Error("Choose --smoke to try the runner or --measure to play the measured set.");
+if (options.measure && nextRun() === 1 && (options.kinds || options["no-agent"])) throw new Error("The first run of the frozen set is its measurement, so it plays all kinds and asks the agent. Leave out --kinds and --no-agent.");
 const base = options.base.replace(/\/$/, "");
 const out = options.out ? path.resolve(options.out) : folder;
 const label = options.label ?? (options.smoke ? "smoke" : "first");
@@ -153,7 +154,7 @@ class Play {
     try {
       const answer = await this.fetch(step);
       this.keep(step, answer);
-      this.note(step.name, stepProblems(answer, this.filled(step.expect), { earlier: name => this.answers.get(name), question: (step.request.body as { question?: string } | undefined)?.question, counted: asksForCounts(step.request) }));
+      this.note(step.name, stepProblems(answer, this.filled(step.expect), { earlier: name => this.answers.get(name), question: (step.request.body as { question?: string } | undefined)?.question, typed: JSON.stringify(this.filled(step.request)), counted: asksForCounts(step.request) }));
     } catch (error) {
       this.note(step.name, [error instanceof Error ? error.message : String(error)]);
     }
@@ -194,7 +195,7 @@ class Play {
         const { answer, timed } = await send(asker.id, request);
         this.requests.push(timed);
         this.inspect(name, asker.id, request, answer);
-        const problems = lookProblems(answer, look);
+        const problems = lookProblems(answer, look, text);
         this.note(name, problems);
         if (look.find !== "nothing") places.push(...look.find.map(id => (answer.ids.indexOf(id) + 1) || null));
         if (!problems.length) Object.assign(known, takenFrom(look, answer.body as SearchResponse, people));
@@ -273,7 +274,7 @@ for (const id of askers) await sessionOf(id);
 mkdirSync(out, { recursive: true });
 const started = new Date().toISOString();
 const run = options.measure ? nextRun() : null;
-const playing = { set: setSha, label, kinds: options.kinds ?? "all" };
+const playing = { set: setSha, label, kinds: options.kinds ?? "all", agent: !options["no-agent"] };
 // Written before the first scenario, so that a run that was stopped is known too.
 if (run) remember({ event: "started", run, at: started, ...playing });
 
