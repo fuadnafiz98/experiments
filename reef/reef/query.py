@@ -4,6 +4,7 @@ import base64
 import math
 import os
 import struct
+from bisect import bisect_right
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from contextvars import ContextVar
@@ -14,12 +15,13 @@ from typing import NamedTuple
 
 import numpy as np
 
+from . import config
 from .aggregate_expr import INTEGER_RANGES, NUMERIC, compile_expression
 from .deadline import checked, query_deadline
 from .filters import candidate_safe, compile_filter
 from .highlight import highlight
 from .ranking import rank
-from .schema import is_vector_type, type_of
+from .schema import embedding_aliases, is_vector_type, type_of
 from .source import IndexedSource, ListSource, mentioned
 
 MAX_LIMIT = 10_000
@@ -36,6 +38,8 @@ QUERY_FIELDS = {
     "top_k",
     "offset",
 }
+# The field that the extension "max-distance" adds.
+MAX_DISTANCE = "max_distance"
 COMMON_FIELDS = {"consistency", "vector_encoding"}
 # A dict whose keys collect the attributes that the filters of the current request name but the
 # namespace does not have, or None where nobody asks. Such a filter is valid and matches as if the
@@ -460,12 +464,50 @@ def _index_counts(source, body, schema, plan, encoding):
 
 
 def _filter_attributes(expr):
-    """Every attribute that a validated filter tests, in the order of the filter."""
-    if len(expr) != 2:
-        yield expr[0]
-        return
-    for child in [expr[1]] if expr[0] == "Not" else expr[1]:
-        yield from _filter_attributes(child)
+    """Every attribute that a filter tests, in the order of the filter, which need not be valid."""
+    pending = [expr]
+    while pending:
+        node = pending.pop()
+        if not isinstance(node, (list, tuple)):
+            continue
+        if len(node) > 2:
+            if isinstance(node[0], str):
+                yield node[0]
+        elif len(node) == 2 and node[0] == "Not":
+            pending.append(node[1])
+        elif len(node) == 2 and isinstance(node[1], (list, tuple)):
+            pending.extend(reversed(node[1]))
+
+
+# Most attributes that the error about an unknown one lists.
+MAX_LISTED_ATTRIBUTES = 50
+
+
+def _check_filter_attributes(expr, schema):
+    """Reject a filter on an attribute that the namespace does not have."""
+    known = schema.keys() | {"id"}
+    accepted = known | embedding_aliases(schema).keys()
+    unknown = next((name for name in _filter_attributes(expr) if name not in accepted), None)
+    if unknown is not None:
+        listed = sorted(known)
+        if len(listed) > MAX_LISTED_ATTRIBUTES:
+            listed[MAX_LISTED_ATTRIBUTES:] = ["..."]
+        raise ValueError(
+            f"Unknown attribute {unknown!r} in filters; known attributes: {', '.join(listed)}"
+        )
+
+
+def _parse_max_distance(body):
+    """The largest distance that a row of a vector search may have, or None without such a limit."""
+    if MAX_DISTANCE not in body:
+        return None
+    rank_by = body.get("rank_by")
+    if not isinstance(rank_by, list) or len(rank_by) != 3 or rank_by[1] not in ("ANN", "kNN"):
+        raise ValueError(f"{MAX_DISTANCE} requires a rank_by with ANN or kNN")
+    value = body[MAX_DISTANCE]
+    if type(value) not in (int, float) or not -float_info.max <= value <= float_info.max:
+        raise ValueError(f"{MAX_DISTANCE} must be a finite number")
+    return value
 
 
 def _note_unknown_attributes(expr, schema):
@@ -479,8 +521,9 @@ def _note_unknown_attributes(expr, schema):
 def _single(source, body, schema, metric, encoding):
     if not isinstance(body, dict):
         raise ValueError("Each query must be an object")
-    if set(body) - QUERY_FIELDS:
-        raise ValueError(f"Unsupported query option {min(set(body) - QUERY_FIELDS)!r}")
+    fields = QUERY_FIELDS | {MAX_DISTANCE} if "max-distance" in config.extensions else QUERY_FIELDS
+    if set(body) - fields:
+        raise ValueError(f"Unsupported query option {min(set(body) - fields)!r}")
     metric = body.get("distance_metric", metric)
     if metric not in (None, "cosine_distance", "euclidean_squared"):
         raise ValueError("Invalid distance_metric")
@@ -491,12 +534,15 @@ def _single(source, body, schema, metric, encoding):
         raise ValueError("rank_by must be an array")
     if ranked:
         _check_ranked_attributes(body["rank_by"], schema)
+    max_distance = _parse_max_distance(body)
     # Errors come in this order: the filter's own, one a document causes in the filter, then the
     # plan's. Without a filter, or with one that no document can make fail, nothing in between
     # depends on documents, so the plan comes first and an invalid query fails before they are read.
     predicate = plan = None
     filters = body.get("filters")
     if filters is not None:
+        if "strict-filters" in config.extensions:
+            _check_filter_attributes(filters, schema)
         predicate = compile_filter(filters, schema, allow_ref_new=False)
         _note_unknown_attributes(filters, schema)
     if filters is None or candidate_safe(filters, schema):
@@ -514,7 +560,11 @@ def _single(source, body, schema, metric, encoding):
         grouped, originals = _grouped(candidates, groups)
         return _group_page(lambda key: _aggregates(grouped[key], spec), originals, plan, encoding)
     output = []
-    page = _page(rank(candidates, body["rank_by"], schema, metric, corpus=corpus), limit, offset, per)
+    ordered = rank(candidates, body["rank_by"], schema, metric, corpus=corpus)
+    if max_distance is not None:
+        # A vector search is sorted by distance, and its candidates hold the first rows of that order.
+        del ordered[bisect_right(ordered, max_distance, key=lambda pair: pair[1]) :]
+    page = _page(ordered, limit, offset, per)
     rows = [row for row, _ in page]
     if isinstance(source, IndexedSource):
         # Its rows may lack what only the projection or the computed attributes read.

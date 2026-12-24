@@ -6,7 +6,7 @@ from operator import itemgetter
 
 import numpy as np
 
-from . import ann, index, ivf, readers
+from . import ann, ivf, readers
 from .config import env_int
 from .deadline import check, checked
 from .index_meta import columns
@@ -72,8 +72,7 @@ def evaluate(store, db, name, body):
         and rank[1] in ("ANN", "kNN", "VectorDist")
     ):
         raise ValueError("Expected a vector ranking")
-    pinned = db.execute("SELECT 1 FROM pins WHERE name=?", (name,)).fetchone()
-    indexed = not pinned and index.indexed(db, info)
+    indexed = readers.through_index(db, info, readers.pin_of(db, name))
     column = rank[0] if rank is not None else SAMPLE_COLUMN
     # Indexed columns sample and score from the float32 sidecar; others decode every document.
     sidecar = indexed and column in columns(info["schema"], info["metric"])
@@ -175,8 +174,11 @@ def _sidecar_truth(store, db, info, knn):
     answer being measured; only documents the filter or the result needs are fetched.
     """
     schema, metric = info["schema"], info["metric"]
+    source = IndexedSource(store, db, info)
     try:
-        candidates = ann.select(IndexedSource(store, db, info), knn, schema, metric)
+        candidates = ann.select(source, knn, schema, metric)
     except ann.Fallback:
         return None
+    # Below, the engine runs on plain rows, which have to hold the vectors it returns.
+    candidates = source.complete(candidates, lambda name: True)
     return query(candidates, knn, schema, metric)["rows"]

@@ -2,8 +2,9 @@
 
 import math
 import operator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
+from . import config
 from .schema import type_of
 
 NUMERIC = {"int", "uint", "float"}
@@ -17,6 +18,11 @@ _BINARY = {
     "Greatest": max,
 }
 _UNITS = ("day", "hour", "minute", "second")
+# What the extension "date-units" adds to them.
+_LONG_UNITS = {
+    "DateTrunc": ("week", "month", "quarter", "year"),
+    "DatePart": ("weekday", "month", "year"),
+}
 
 
 def _checked(value, kind):
@@ -52,6 +58,21 @@ def _datetime(value):
 
 def _wire_datetime(value):
     return value.replace(tzinfo=None).isoformat(timespec="milliseconds") + "000000Z"
+
+
+def _truncated(value, unit):
+    """The start of the unit of time that a UTC datetime lies in; a week starts on Monday."""
+    smaller = _UNITS[_UNITS.index(unit) + 1 :] if unit in _UNITS else _UNITS[1:]
+    value = value.replace(microsecond=0, **dict.fromkeys(smaller, 0))
+    if unit == "week":
+        return value - timedelta(days=value.weekday())
+    if unit == "month":
+        return value.replace(day=1)
+    if unit == "quarter":
+        return value.replace(month=value.month - (value.month - 1) % 3, day=1)
+    if unit == "year":
+        return value.replace(month=1, day=1)
+    return value
 
 
 def _binary(op, kind, a, b):
@@ -102,9 +123,13 @@ def compile_expression(expr, schema):
 
             return first, cast
         if op in ("DateTrunc", "DatePart"):
-            if first not in _UNITS:
+            units = _UNITS[::-1]
+            if "date-units" in config.extensions:
+                units += _LONG_UNITS[op]
+            if first not in units:
                 raise ValueError(
-                    f"Invalid date expression unit {first!r}: expected second, minute, hour or day"
+                    f"Invalid date expression unit {first!r}: "
+                    f"expected {', '.join(units[:-1])} or {units[-1]}"
                 )
             kind, get = compile_node(second)
             if kind != "datetime":
@@ -116,9 +141,8 @@ def compile_expression(expr, schema):
                     return None
                 parsed = _datetime(value)
                 if op == "DatePart":
-                    return getattr(parsed, first)
-                truncate = {unit: 0 for unit in _UNITS[_UNITS.index(first) + 1 :]}
-                return _wire_datetime(parsed.replace(microsecond=0, **truncate))
+                    return parsed.isoweekday() if first == "weekday" else getattr(parsed, first)
+                return _wire_datetime(_truncated(parsed, first))
 
             return ("uint" if op == "DatePart" else "datetime"), date
         if op not in _BINARY:

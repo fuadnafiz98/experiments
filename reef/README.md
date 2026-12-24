@@ -130,6 +130,7 @@ Every `REEF_*` variable the server and tools read. "Startup" means a malformed v
 | `REEF_MAX_QUERY_BODY_BYTES` | `4194304` | Decoded body limit for every other route | per request |
 | `REEF_MAX_QUERY_JSON_CONTAINERS` | `100000` | JSON arrays and objects allowed in a non-write body, counted before parsing | per request |
 | `REEF_REFERENCE_STATUS` | unset | `1` answers as the reference does where Reef differs by default: HTTP 408 instead of 503 for a query over its time limit, 413 instead of 400 for a body over its byte limit | startup |
+| `REEF_EXTENSIONS` | unset | Comma-separated additions to the reference API to switch on: `strict-filters`, `date-units`, `max-distance`; see [Reef extensions](#reef-extensions) | startup |
 | `REEF_HELP_URL` | unset | Address where you publish this README; errors about limits, access, disk space, encryption keys and model providers then carry a `help_url` to the section that explains them | per request |
 | `REEF_RECALL_MAX_ROWS` | `10000` | Largest `num * top_k` for `/_debug/recall` | per request |
 | `REEF_RECALL_MAX_RESULT_BYTES` | `4194304` | Largest encoded recall result | per request |
@@ -274,7 +275,7 @@ Each application process allows 16 query slots per unpinned namespace. Exact kNN
 
 Concurrent `patch_by_filter` and `delete_by_filter` requests are isolated as turbopuffer documents it (Read Committed): Reef finds the matching documents on a snapshot, then takes the write lock and checks the filter again on exactly those documents. A document that another write changes in between so that it no longer matches is skipped, and one that begins to match is left for the next request. `REEF_FILTER_WRITES=locked` evaluates the filter under the lock instead, which makes every other write wait for the search. Every write is applied completely or not at all, and is flushed to disk before it is acknowledged.
 
-A filter on an attribute that the namespace does not have is valid and treats the attribute as null in every document. The response to a `/v2` query then carries the header `x-reef-warnings: unknown-attribute=<name>` for up to five names, separated by commas. Characters other than letters, digits and `_.-~` are percent-encoded and names are cut at 128 bytes.
+A filter on an attribute that the namespace does not have is valid and treats the attribute as null in every document. The response to a `/v2` query then carries the header `x-reef-warnings: unknown-attribute=<name>` for up to five names, separated by commas. Characters other than letters, digits and `_.-~` are percent-encoded and names are cut at 128 bytes. The extension `strict-filters` answers such a query with an error instead; see [Reef extensions](#reef-extensions).
 
 `aggregate_by` supports sorted `Distinct`, `CountDistinct` and the older non-null `["Count", "field"]`. Numeric expressions support `Add`, `Sub`, `Mul`, `Div`, `Least`, `Greatest` and `Cast`. Use `DateTrunc` and `DatePart` for UTC grouping. Subtracting timestamps yields milliseconds. Each expression accepts at most 16 nodes. For example, to group by start hour and measure elapsed time, declare both fields as `datetime` and send
 
@@ -292,7 +293,7 @@ A packed `upsert_columns.vector` is one base64 string of little-endian float32 c
 
 See the [Python reference review](docs/PYTHON-CONTRACT.md) for the evidence and migration criteria.
 
-On GET metadata, `pinning.status` describes local worker capacity. A cold or invalidated generation reports zero ready replicas. Once the snapshot is loaded, utilization is the number of actively executing tasks divided by configured worker capacity. A single database permits at most 256 pinned namespaces.
+On GET metadata, `pinning.status` describes local worker capacity. A cold or invalidated generation reports zero ready replicas. Once a query has read the generation, utilization is the number of actively executing tasks divided by configured worker capacity. A single database permits at most 256 pinned namespaces.
 
 The default query API permits unfiltered exact kNN. Set `REEF_REQUIRE_KNN_FILTERS=1` to require filters on public kNN queries. The internal exhaustive recall comparison remains available. A positive offset requires the combined limit and offset to be below 10,000. The standalone maximum stays 10,000. BM25 accepts up to 8,192 query characters. Missing datetime values in `Dist` use the Unix epoch, an assumption without a hosted comparison.
 
@@ -306,13 +307,13 @@ The planner limits candidate sets to 1,024 keys and roughly one quarter of the n
 
 Reef stores term frequencies, document lengths and field totals transactionally for fields with `full_text_search`. Simple BM25 and combinations of BM25 leaves using Sum, Max and nonnegative Product weights can read postings directly. A selective attribute filter can reduce the documents fetched while scores still use term frequencies and average lengths across the whole namespace. For other filters, rare terms can narrow the candidates through a bounded postings lookup. Reef applies the complete filter before taking the requested page.
 
-Simple BM25 can stream common terms beyond the posting budget, including broad scalar equality filters. Prefix search, computed attributes such as highlights, per-group limits and unsupported ranking expressions can fall back to a scan. See [the 100k measurements](benchmarks/results/single-instance.md). Pinned namespaces query decoded snapshots. Encrypted namespaces keep document contents out of the index tables. The current text index stores no token positions, so phrase matching still uses the analyzer.
+Simple BM25 can stream common terms beyond the posting budget, including broad scalar equality filters. Prefix search, computed attributes such as highlights, per-group limits and unsupported ranking expressions can fall back to a scan. See [the 100k measurements](benchmarks/results/single-instance.md). Encrypted namespaces keep document contents out of the index tables. The current text index stores no token positions, so phrase matching still uses the analyzer.
 
 See the [10k query and ingestion measurements](benchmarks/results/s4-10k-384.md) for the read and write tradeoff. Index format 3 added text tables, format 4 dropped postings for long filterable values and format 6 (current) added the attribute index in value order. Indexes older than format 4 rebuild from document payloads in the background. Queries can use scans while backfill runs. Follow the [upgrade procedure](#upgrades).
 
 ### Index operation
 
-Unpinned, unencrypted namespaces can use the persistent vector index. ANN scans exactly by default through 100,000 vectors per column. For larger columns, use kNN when exact ranking is required. `REEF_ANN_PROBES` overrides automatic ANN selection. `REEF_INDEX=0` selects scans and writes in that mode can remove derived indexes. Startup rebuilds missing or outdated indexes when indexing is enabled. Allow time and disk space for backfill before sending traffic.
+Unencrypted namespaces, pinned or not, can use the persistent vector index. ANN scans exactly by default through 100,000 vectors per column. For larger columns, use kNN when exact ranking is required. `REEF_ANN_PROBES` overrides automatic ANN selection. `REEF_INDEX=0` selects scans and writes in that mode can remove derived indexes. Startup rebuilds missing or outdated indexes when indexing is enabled. Allow time and disk space for backfill before sending traffic.
 
 Use `python -m reef.index check --db PATH` on an existing database. To regenerate derived data after taking a backup, use `python -m reef.index rebuild --db PATH --namespace NAME`. Use the same key configuration as the service. Document bodies are authoritative. Training runs after commit and can increase the originating request's latency. `check` opens the file read-only and never migrates it. `rebuild` holds the write lock for each namespace it rebuilds, so run it in a quiet period.
 
@@ -323,7 +324,7 @@ Use `python -m reef.index check --db PATH` on an existing database. To regenerat
 ### Operational limits
 
 * SQLite serializes writers. Reads use a committed snapshot, including requests allowing eventual consistency. Multi-query runs against one snapshot. Branches copy document references in linear time and share immutable payloads until writes diverge.
-* Pinning keeps decoded rows in memory after the first query. Each pinned namespace has a pool of 1–8 local read workers sharing that snapshot. Writes invalidate it. A request that is rejected as invalid does not load the snapshot, so the first valid query after it is the cold one. These workers share the host's CPU and memory. Run one server process per database: the server holds a lock on `<database>.lock` and a second server process fails at startup.
+* A pinned namespace is exempt from the 16 query slots and has 1–8 local read workers instead: that many queries read it at once, and others wait their turn within the query timeout. It is read through its index like any other namespace. The first query after a write reports a cold cache, later ones a hot one. A request that is rejected as invalid leaves the cache cold. A pinned namespace without an index (encrypted, `REEF_INDEX=0`, or not built yet) is decoded into memory by the first query after a write, and its workers share that snapshot. Since an indexed namespace keeps no decoded rows, a repeated query that reads documents or whole index columns, such as an order by two keys with a deep offset or an unfiltered `Sum`, costs the same as on an unpinned one. These workers share the host's CPU and memory. Run one server process per database: the server holds a lock on `<database>.lock` and a second server process fails at startup.
 * Filters and text tokenization run locally. Unicode segmentation, dictionaries, stemming, glob rules, highlights, numeric precision, limits and validation errors can differ from the hosted service. BM25 scan fallbacks recompute corpus statistics. Use your own workload to check rankings and latency.
 * Billing fields are local byte estimates. The default encryption metadata describes the API mode only. Cloud KMS, per-tenant identity management, managed model hosting, distributed indexing, cross-region replication and automatic backup scheduling remain outside the local engine. Read-only mode blocks document and schema writes. An administrator with the key can still delete a namespace.
 * Use a local filesystem with SQLite locking support. Size RAM for concurrent scans, decoded JSON, temporary vector matrices and any pinned namespaces. Monitor free space on the volume. The HTTP API is designed for trusted clients.
@@ -402,6 +403,25 @@ This works within one namespace. A search over several namespaces fuses their pa
 
 ## Additional features
 
+### Reef extensions
+
+`REEF_EXTENSIONS` switches on behavior that the reference API does not have. It is a comma-separated list, read at startup; an unknown name stops the start. Unset, it changes no answer. A client that relies on an extension does not work against turbopuffer, which may later add a feature of the same name with another meaning.
+
+* `strict-filters` answers a query with a filter on an attribute that the namespace does not have with 400, for example `Unknown attribute 'chanel_id' in filters; known attributes: channel_id, id, text`. The first 50 names are listed. It covers the `filters` of queries, subqueries, `explain_query`, recall and the `/v1` query, not filters inside `rank_by`. Write conditions, `patch_by_filter` and `delete_by_filter` are not checked, because they may name an attribute that no document has yet. The price: in a namespace whose schema does not have the attribute yet, for example one without documents, every filter on it is an error.
+* `date-units` adds the units `week`, `month`, `quarter` and `year` to `DateTrunc`, and `weekday`, `month` and `year` to `DatePart`. All are in UTC. A week starts on Monday, and `weekday` is 1 for Monday to 7 for Sunday. This counts documents per month:
+
+  ```json
+  {"group_by": [{"month": ["DateTrunc", "month", "ts"]}], "aggregate_by": {"messages": ["Count"]}}
+  ```
+
+* `max-distance` accepts `max_distance` in a query or subquery that ranks by `ANN` or `kNN`. Only rows whose `$dist` is at most that number are returned, so a search can have fewer rows than its limit, or none. The cut comes before `offset`, `limit` and `limit.per`, and before fusion or reranking. It does not make a search read less, and the billing is that of the same query without it. A useful value depends on the embedding model and the distance metric.
+
+  ```json
+  {"rank_by": ["vector", "ANN", [0.1, 0.2]], "limit": 20, "max_distance": 0.6}
+  ```
+
+  The types of the turbopuffer SDKs do not know the field; a TypeScript caller needs a cast.
+
 ### Automatic embeddings and reranking
 
 This SDK example runs offline. The built-in models use normalized hashed word counts and lexical overlap. They are deterministic baselines. For neural retrieval, configure an inference server you operate or supply your own vectors.
@@ -455,8 +475,8 @@ With `REEF_EMBED_URL` set, `REEF_EMBED_MODELS` can register named models as a JS
 * Reef refuses to start when `REEF_API_KEY` is shorter than 16 characters; set `REEF_ALLOW_WEAK_KEY=1` to allow it (for local experiments only).
 * Set `REEF_READ_KEY` to a separate bearer token for read access across all namespaces. Keep the admin key private. Both keys are service-wide.
 * Set `REEF_WRITE_BYTES_PER_SECOND` to a positive integer to enable per-namespace backpressure. Once a one-second window reaches the limit, further ordinary writes get HTTP 429 with retry headers. The first request can exceed the limit. The setting is off by default. It controls request volume, independent of indexing.
-* `REEF_MAX_CONCURRENT_QUERIES` (default 8) caps queries executing at once across all namespaces, and `REEF_MAX_QUEUED_QUERIES` (default 16) caps queries waiting for a slot; beyond that, or after the 0.8 s admission wait, queries get HTTP 429. Pinned namespaces and heavy legacy reads share this cap. `/healthz` answers from a storage probe cached for one second and reports a short write-lock check in the `x-reef-writable` header.
-* `REEF_QUERY_TIMEOUT_SECONDS` (default 30, `0` disables) starts after admission and covers reading snapshots, index candidate selection, every shard of a search, ranking, aggregation and highlighting. Row loops check the deadline, and a watchdog interrupts the running SQL statement of a query that reads from the database on demand. The query then returns HTTP 503 with `x-should-retry: false`, because the same query would take as long again.
+* `REEF_MAX_CONCURRENT_QUERIES` (default 8) caps queries executing at once across all namespaces, and `REEF_MAX_QUEUED_QUERIES` (default 16) caps queries waiting for a slot; beyond that, or after the 0.8 s admission wait, queries get HTTP 429. Pinned namespaces and heavy legacy reads share this cap. Queries that call a model provider hold no slot while they wait for it; they are limited to the same total by a count of their own. `/healthz` answers from a storage probe cached for one second and reports a short write-lock check in the `x-reef-writable` header.
+* `REEF_QUERY_TIMEOUT_SECONDS` (default 30, `0` disables) starts when a `/v2` query arrives (for the v1 API, recall and `explain_query` after admission) and covers the wait for a slot, calls to model providers, reading snapshots, index candidate selection, every shard of a search, ranking, aggregation and highlighting. Row loops check the deadline, and a watchdog interrupts the running SQL statement of a query that reads from the database on demand. The query then returns HTTP 503 with `x-should-retry: false`, because the same query would take as long again. A query that lost at least a tenth of the limit (and 0.05 seconds) waiting for other queries says so in its error and carries no such header.
 * Decoded request bodies are limited to `REEF_MAX_WRITE_BODY_BYTES` (default 512,000,000) on namespace writes and `REEF_MAX_QUERY_BODY_BYTES` (default 4 MiB) on every other route, where `REEF_MAX_QUERY_JSON_CONTAINERS` (default 100,000) also caps JSON arrays and objects before parsing.
 * `/_debug/recall` accepts only `num`, `top_k`, `filters`, `rank_by` and `include_ground_truth`, with `num * top_k` up to `REEF_RECALL_MAX_ROWS` (default 10,000) and results up to `REEF_RECALL_MAX_RESULT_BYTES` (default 4 MiB); `REEF_MAX_PENDING_RECALLS` (default 4) caps queued asynchronous recalls per namespace.
 * On creation, use `"sharding":{"num_shards":4}` for stable local hash partitions. Unpinned dense vector searches with simple numeric limits can scan one shard at a time and merge the nearest candidates. Other queries use the full snapshot. Copies can change shard count. All partitions share a host and database.

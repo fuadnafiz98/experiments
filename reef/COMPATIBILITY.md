@@ -54,6 +54,16 @@ Behavior that clients can see and that differs from the entries of 2026-12-19. T
 
 Status counts: the `index` status row moved from partial to verified.
 
+### Reef extensions (opt-in)
+
+`REEF_EXTENSIONS` is a comma-separated list of additions that the reference does not have, read at startup. It is unset by default, and then every request is answered as the rows of this matrix say. The matrix, the SDK suite and the locked responses are checked with it unset.
+
+| Name | What it changes | Implemented in | Evidence |
+| --- | --- | --- | --- |
+| `strict-filters` | A query filter on an attribute that is neither `id`, nor in the schema, nor an embedding alias returns 400 `Unknown attribute ... in filters` instead of 200 with a warning. Also for `explain_query`, recall and the `/v1` query. Write conditions, filter writes and filters inside `rank_by` are unchanged. | query.py:_check_filter_attributes | t:test_local_extensions.py::test_strict_filters_refuse_an_unknown_attribute, t:test_local_extensions.py::test_strict_filters_do_not_apply_to_writes |
+| `date-units` | `DateTrunc` also accepts `week` (from Monday), `month`, `quarter` and `year`; `DatePart` also `weekday` (1 for Monday to 7), `month` and `year`. In UTC. | aggregate_expr.py:_truncated | t:test_aggregate_expr.py::test_long_date_units_follow_the_calendar |
+| `max-distance` | `max_distance` on a query part that ranks by `ANN` or `kNN` returns only rows whose `$dist` is at most that value, cut before paging. 400 for any other part. | query.py:_parse_max_distance, _single | t:test_local_extensions.py::test_max_distance_cuts_the_order_before_the_page |
+
 ### Historical findings from 24d8221
 
 Use the tables below for updated results. The list records the original discrepancies.
@@ -241,7 +251,7 @@ Abbreviations: `f:` = fixture in `compat/fixtures/` (Python SDK harness), `t:` =
 | Branch into a non-empty namespace fails | §4.3 | store.py:Store.copy | f:m7_branch (`nonempty_status`) | verified | |
 | Metadata `branching: {"parent", "depth"}` | §7.1 | api.py:metadata | f:m7_branch | verified | |
 | Branch does not inherit pinning | §4.1 | store.py | t:test_compat_coverage.py::test_branch_of_pinned_namespace_starts_unpinned | verified | probe: a branch of a pinned namespace has no `pinning` field in its metadata. |
-| `pinning: {"replicas": n}` / `true` / `false` / `null` | §7.2 | readers.py:configure | t:test_pinning_status.py | partial | One to eight local worker slots and up to 256 pinned namespaces. No independent machines. |
+| `pinning: {"replicas": n}` / `true` / `false` / `null` | §7.2 | readers.py:configure | t:test_pinning_status.py | partial | One to eight local worker slots and up to 256 pinned namespaces, read through the index when there is one. No independent machines. |
 
 ## 8. Query request fields (§5.1)
 

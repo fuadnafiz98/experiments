@@ -395,7 +395,7 @@ def test_unfiltered_ann_reads_no_full_scan(tmp_path, monkeypatch):
             source, {"rank_by": ["v", "ANN", [1] * 8], "top_k": 10}, info["schema"], info["metric"]
         )[0]
     assert len(result["rows"]) == 10 and not scans and source.examined <= 64
-    assert not [s for s in statements if "FROM docs" in s and " AND key=" not in s]
+    assert not [s for s in statements if "FROM docs" in s and " AND key" not in s]
 
 
 def test_indexed_recall_uses_the_index(tmp_path, monkeypatch):

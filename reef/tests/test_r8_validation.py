@@ -183,7 +183,9 @@ def test_invalid_queries_fail_first(app, loads, monkeypatch, enabled, name):
     check_invalid(app, loads, name)
 
 
-def test_invalid_queries_fail_first_on_a_cold_pin(app, loads):
+@pytest.mark.parametrize("enabled", ["0", "1"])
+def test_invalid_queries_fail_first_on_a_cold_pin(app, loads, monkeypatch, enabled):
+    monkeypatch.setenv("REEF_INDEX", enabled)
     check_invalid(app, loads, "pinned", before=lambda: repin(app))
 
 
@@ -244,7 +246,9 @@ def test_embedding_queries_call_the_model_once(app, loads, monkeypatch):
         assert len(calls) == 1
 
 
-def test_an_invalid_query_leaves_a_cold_pin_cold(app, loads):
+def test_an_invalid_query_leaves_a_cold_pin_cold(app, loads, monkeypatch):
+    monkeypatch.setenv("REEF_INDEX", "0")  # With an index nothing is loaded.
+
     def status():
         return app.get("/v1/namespaces/pinned/metadata").json()["pinning"]["status"]["ready_replicas"]
 

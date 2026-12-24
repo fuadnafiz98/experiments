@@ -28,10 +28,24 @@ def env_int(name, default, minimum=0):
     return value
 
 
+def env_names(name, known):
+    """The set of names in environment variable `name`, a comma-separated list; empty when unset.
+
+    Raises ValueError naming the variable when the list has a name that is not in `known`.
+    """
+    names = {item.strip() for item in os.environ.get(name, "").split(",")} - {""}
+    if unknown := names - set(known):
+        raise ValueError(f"{name} has unknown name {min(unknown)!r}; known names: {', '.join(known)}")
+    return names
+
+
 def db_path():
     """Database path from REEF_DB, or DEFAULT_DB_PATH."""
     return os.environ.get("REEF_DB", DEFAULT_DB_PATH)
 
+
+# Additions to the reference API that are switched on, read once at the start.
+extensions = env_names("REEF_EXTENSIONS", ("strict-filters", "date-units", "max-distance"))
 
 # Tunables of the derived index; tests and benchmarks change them in place.
 index_settings = SimpleNamespace(

@@ -203,6 +203,7 @@ def test_a_namespace_replaced_again_and_again_is_still_answered(docs, remote):
 
 def test_a_query_that_fails_anyway_calls_no_provider(docs, remote):
     many = {f"d{i}": ["v", "VectorDist", ["Embed", f"{i}", {"model": "remote"}]] for i in range(17)}
+    exact = {"rank_by": ["v", "kNN", ["Embed", "second", {"model": "remote"}]], "limit": 1}
     for body, status, message in (
         (embedded(limit=-1), 400, "limit must be"),
         (embedded(filters=["id", "Bogus", 1]), 422, "Unknown operator"),
@@ -210,6 +211,7 @@ def test_a_query_that_fails_anyway_calls_no_provider(docs, remote):
         (embedded(" "), 400, "nonempty text"),
         (embedded(compute_attributes=many), 400, "at most 16 distinct texts"),
         ({"queries": [embedded()] * 17}, 400, "more than 16 slots"),
+        ({"queries": [exact] * 9}, 400, "more than 16 slots"),
         (RERANKED | {"rerank_by": RERANK | {"model": "nobody"}}, 400, "Unknown reranking model"),
         (RERANKED | {"limit": -1}, 400, "limit must be"),
     ):
@@ -217,6 +219,15 @@ def test_a_query_that_fails_anyway_calls_no_provider(docs, remote):
         assert response.status_code == status and message in response.json()["error"], response.text
     missing = docs.post("/v2/namespaces/nowhere/query", json=embedded())
     assert missing.status_code == 404
+    assert remote.calls == []
+
+
+@pytest.mark.parametrize("enabled", ["0", "1"])
+def test_parts_that_are_no_list_are_refused(docs, remote, monkeypatch, enabled):
+    monkeypatch.setenv("REEF_INDEX", enabled)
+    for model in ("remote", models.HASH):
+        response = ask(docs, embedded(model=model, queries=5))
+        assert response.status_code == 400 and "one to sixteen queries" in response.json()["error"]
     assert remote.calls == []
 
 

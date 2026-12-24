@@ -243,7 +243,10 @@ def test_an_error_of_sqlite_is_not_reported_as_a_timeout(client, monkeypatch):
     assert "x-should-retry" not in response.headers
 
 
-def test_requests_sharing_a_pinned_load_survive_the_client_that_started_it(client, documents_read):
+def test_requests_sharing_a_pinned_load_survive_the_client_that_started_it(
+    client, documents_read, monkeypatch
+):
+    monkeypatch.setenv("REEF_INDEX", "0")  # With an index there is no load to share.
     seed(client, rows=300)
     pin = client.patch("/v1/namespaces/ns/metadata", json={"pinning": {"replicas": 1}})
     assert pin.status_code == 200

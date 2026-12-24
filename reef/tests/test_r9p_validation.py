@@ -99,6 +99,7 @@ SETTINGS = [
     ("plain", "1"),
     ("plain", "0"),
     ("pinned", "1"),
+    ("pinned", "0"),
     ("sharded", "0"),
     ("sealed", "1"),
     ("sealed", "0"),

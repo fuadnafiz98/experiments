@@ -27,11 +27,13 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
 
 from . import access, index, legacy, metrics, operations, plan, readers, recall
-from .admission import QueryBusy, QueryLimit, env_count, is_knn
+from .admission import LIMIT, QueryBusy, QueryLimit, env_count, is_knn, slots
 from .config import index_settings
 from .deadline import (
+    TIMEOUT_VARIABLE,
     QueryCancelled,
     QueryTimeout,
+    active,
     check,
     checked,
     configured_timeout,
@@ -259,8 +261,21 @@ def attribute_warnings(names):
 
 # The path that answered each part of a query, one of plan.PATHS, in the order of the parts.
 PLAN_HEADER = "x-reef-plan"
-# Times that a query goes back to its embedding provider because the schema changed while it was there.
-RESOLVE_REPEATS = 1
+# A timeout is put down to the wait for other queries when that took this share of the time limit, and
+# this many seconds.
+WAIT_SHARE = 0.1
+WAIT_SECONDS = 0.05
+
+
+def blame_wait(timeout):
+    """Change the QueryTimeout of a query that lost its time waiting: a repeat need not time out again."""
+    seconds = readers.waited.get()
+    if seconds >= max(WAIT_SECONDS, WAIT_SHARE * configured_timeout()):
+        timeout.args = (
+            f"Query exceeded the {TIMEOUT_VARIABLE} limit; "
+            f"it waited {seconds:.2f} seconds of that for other queries",
+        )
+        timeout.headers = {}
 
 
 def without_embedding(body, schema):
@@ -544,9 +559,17 @@ def create_app(path=None, key=None):
 
     async def run_query(function, name, body, *args, weight=None):
         def admitted():
-            with until_client_leaves(), store.query_slot(name, body, weight=weight):
-                check()  # The client may have left while its request waited for the slot.
-                return function(name, *args)
+            # Only the deadline of a request that opened it on arrival runs during the wait for the slot.
+            arrived = time.monotonic() if active() else None
+            try:
+                with until_client_leaves(), store.query_slot(name, body, weight=weight):
+                    if arrived is not None:
+                        readers.waited.set(time.monotonic() - arrived)
+                    check()  # The client may have left while its request waited for the slot.
+                    return function(name, *args)
+            except QueryTimeout as timeout:
+                blame_wait(timeout)
+                raise
 
         # Reject overflow before taking a worker. Query waiters use a separate
         # budget so configured query capacity cannot exhaust write workers.
@@ -740,14 +763,12 @@ def create_app(path=None, key=None):
             return await to_thread.run_sync(function, *args, limiter=provider_workers)
 
         resolved = Resolved()
-        await call(embed_ahead, name, body, resolved)
-        for _ in range(RESOLVE_REPEATS):
-            answered = await run_query(search_admitted, name, body, body, start, resolved, True)
+        # It goes back to the embedding provider once, if the schema changed while it was there.
+        for repeat in (True, False):
+            await call(embed_ahead, name, body, resolved)
+            answered = await run_query(search_admitted, name, body, body, start, resolved, repeat)
             if answered is not None:
                 break
-            await call(embed_ahead, name, body, resolved)
-        else:
-            answered = await run_query(search_admitted, name, body, body, start, resolved)
         return answered if isinstance(answered, Response) else await call(answered)
 
     def embed_ahead(name, body, resolved):
@@ -755,6 +776,8 @@ def create_app(path=None, key=None):
 
         Whatever makes the query fail without them is left to search_admitted, which reports it.
         """
+        if slots(body) > LIMIT:
+            return
         try:
             with store.transaction() as db:
                 info = store.info(db, name)
@@ -813,8 +836,6 @@ def create_app(path=None, key=None):
                 paths = [record.path for record in source.plans]
             elif split is None:
                 rows, size, hit, future = search_loaded(db, info, body, *args[2:])
-        if not on_demand:
-            paths = [plan.SCAN] * len(body.get("queries", [body]))
         if on_demand:
             pass  # Searched above, inside the read transaction the source reads from lazily.
         elif split is None and future:
@@ -829,6 +850,8 @@ def create_app(path=None, key=None):
             examined = total
             model_stats = {}
             hit = False
+        if not on_demand:  # The search has checked that `queries` is a list.
+            paths = [plan.SCAN] * len(body.get("queries", [body]))
 
         def respond(result):
             answer = encode(result)

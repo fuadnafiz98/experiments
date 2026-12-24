@@ -6,6 +6,7 @@ import math
 import re
 from collections import Counter
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from datetime import UTC, datetime
 
 import numpy as np
@@ -76,6 +77,8 @@ class BM25Field:
 class BM25Corpus:
     population: int
     fields: dict[str, BM25Field]
+    # {id(clause): IDs} for clauses of the rank expression that match no other documents.
+    matching: dict = dataclass_field(default_factory=dict)
 
 
 def bm25_page(ids, corpus, expr, schema, needed):
@@ -433,6 +436,8 @@ def _score(rows, expr, schema, corpus, *, depth=0, guarded=False):
     from .filters import compile_filter
 
     predicate = compile_filter(expr, schema)
+    if isinstance(corpus, BM25Corpus) and (ids := corpus.matching.get(id(expr))) is not None:
+        return [float(row["id"] in ids and predicate(row)) for row in rows]
     return [float(predicate(row)) for row in rows]
 
 

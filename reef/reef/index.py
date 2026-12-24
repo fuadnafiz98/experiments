@@ -79,6 +79,8 @@ def install(db):
         if "identity" not in fields:
             db.execute("ALTER TABLE index_meta ADD COLUMN identity BLOB")
             db.execute("UPDATE index_meta SET identity=randomblob(16)")
+        index_meta.install_revision(db)
+        ivf.restart_logs(db)
 
 
 def indexed(db, info):
@@ -98,7 +100,7 @@ def current(db, info):
 
 def drop(db, name):
     """Delete every derived index row of the namespace; documents are untouched."""
-    for table in TABLES:
+    for table in (*TABLES, *ivf.LOG_TABLES):
         db.execute(f"DELETE FROM {table} WHERE name=?", (name,))
 
 

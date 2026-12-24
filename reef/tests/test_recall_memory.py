@@ -233,6 +233,8 @@ def test_exact_scan_stops_at_an_expired_deadline(tmp_path, monkeypatch, small):
 
 def test_filtered_walk_stops_between_fetch_batches(tmp_path, monkeypatch):
     monkeypatch.setattr(ann.settings, "attribute_cap", 0)
+    # Otherwise the index tests this filter, and no document is fetched.
+    monkeypatch.setattr(ann.settings, "disabled", {"vector-membership"})
     store, queries = vector_store(tmp_path, rows=3000)
     fetches = []
 
@@ -389,6 +391,8 @@ def test_recall_falls_back_to_the_scan(tmp_path, monkeypatch, case):
     else:
         monkeypatch.setattr(ann.settings, "filter_budget", 1)
         monkeypatch.setattr(ann.settings, "attribute_cap", 0)
+        # Otherwise the index tests this filter however many vectors it takes.
+        monkeypatch.setattr(ann.settings, "disabled", {"vector-membership"})
     query_vector = np.random.default_rng(9).normal(size=8).tolist()
     filters = ["cat", "Eq", 1]
     body = {"rank_by": ["vector", "kNN", query_vector], "top_k": 5, "filters": filters}

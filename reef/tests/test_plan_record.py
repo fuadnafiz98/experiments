@@ -235,9 +235,11 @@ def test_a_filtered_vector_search_says_that_it_may_need_every_document(docs):
 def test_a_namespace_without_an_index_in_use_says_so(docs, monkeypatch):
     assert docs.patch("/v1/namespaces/docs/metadata", json={"pinning": True}).is_success
     header, text = ask(docs, NEWEST)
+    assert header == "ordered-walk" and plan.PINNED not in text
+    monkeypatch.setenv("REEF_INDEX", "0")
+    header, text = ask(docs, NEWEST)
     assert header == "scan" and plan.PINNED in text
     assert docs.patch("/v1/namespaces/docs/metadata", json={"pinning": None}).is_success
-    monkeypatch.setenv("REEF_INDEX", "0")
     header, text = ask(docs, {"queries": [NEWEST, COUNT]})
     assert header == "scan,scan" and plan.NOT_IN_USE in text
     monkeypatch.delenv("REEF_INDEX")

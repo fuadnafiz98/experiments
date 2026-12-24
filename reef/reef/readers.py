@@ -6,8 +6,9 @@ workers. Without one (encrypted, or not indexed yet) its workers share a decoded
 
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager
-from contextvars import copy_context
+from contextvars import ContextVar, copy_context
 from threading import Condition, Lock
+from time import monotonic
 from typing import NamedTuple
 
 from .config import index_settings
@@ -22,6 +23,10 @@ from .source import RowsNeeded, UnloadedSource, mentioned
 MAX_PINNED_NAMESPACES = 256
 # How often a request that waits for a worker looks whether its client has left or its time is over.
 WORKER_CHECK_SECONDS = 0.05
+
+# Seconds of its time limit that the current query spent waiting for others: for a slot, and for a
+# worker of a pinned namespace.
+waited = ContextVar("reef_waited", default=0.0)
 
 
 def configure(db, name, pin):
@@ -240,11 +245,15 @@ class Readers:
         with self.worker_freed:
             places = self.reading.setdefault(key, [])
             places.append(place)
+        arrived = monotonic()
         try:
-            with self.worker_freed:
-                while place not in places[: pin.workers]:
-                    self.worker_freed.wait(WORKER_CHECK_SECONDS)
-                    check()
+            try:
+                with self.worker_freed:
+                    while place not in places[: pin.workers]:
+                        self.worker_freed.wait(WORKER_CHECK_SECONDS)
+                        check()
+            finally:
+                waited.set(waited.get() + monotonic() - arrived)
             yield
         finally:
             with self.worker_freed:

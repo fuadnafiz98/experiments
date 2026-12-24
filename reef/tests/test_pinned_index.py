@@ -199,6 +199,7 @@ def test_waiting_for_a_worker_counts_towards_the_deadline(pinned, monkeypatch):
             late = client.post(URL + "/query", json=NEWEST | {"limit": 1})
             assert late.status_code == 503 and "REEF_QUERY_TIMEOUT_SECONDS" in late.json()["error"]
             assert time.monotonic() - started < 2
+            assert "x-should-retry" not in late.headers and "explain_query" not in late.json()["error"]
         finally:
             release.set()
         assert first.result(WAIT).is_success

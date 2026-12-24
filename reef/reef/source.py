@@ -3,11 +3,11 @@
 import json
 from collections import Counter
 from functools import cached_property
+from itertools import batched
 
 from . import ann, attributes, bulk, counts, index, ordered, plan, predicate, text_index, walk
-from .config import index_settings
-from .deadline import check, checked, scanning
-from .filters import candidate_safe
+from .config import env_int, index_settings
+from .deadline import QueryTimeout, check, checked, scanning
 from .index_meta import measured_totals
 from .layout import Codec, read_layout
 from .schema import _DENSE, type_of
@@ -90,6 +90,10 @@ def without_members(data, openings):
     return data
 
 
+# Most bytes of documents that one query may decode (0: no limit).
+MEMORY_VARIABLE = "REEF_QUERY_MEMORY_BYTES"
+# Keys whose stored sizes one statement reads.
+SIZE_BATCH = 1000
 # Index entries a sort can walk in the time it takes to read one document by key: 0.5 against 8 us.
 # With few matches it reads them all rather than walk past everything else.
 WALKED_PER_READ = 16
@@ -153,6 +157,19 @@ class ListSource:
         return len(self.rows)
 
 
+class QueryTooLarge(QueryTimeout):
+    """A query decoded more bytes of documents than REEF_QUERY_MEMORY_BYTES allows.
+
+    Like a query that takes too long it is stopped half-way, and answered the same way.
+    """
+
+    def __init__(self):
+        super().__init__(
+            f"Query exceeded the {MEMORY_VARIABLE} limit; "
+            "see explain_query for whether the query reads every document"
+        )
+
+
 class RowsNeeded(Exception):
     """Validation reached the point where evaluating the query needs documents."""
 
@@ -194,6 +211,10 @@ class IndexedSource:
         self.accounted = False
         # A plan.Record of every query part answered so far, in their order.
         self.plans = []
+        # Why the vector planner declined the current part, if the part alone does not tell.
+        self.vector_reason = None
+        # Bytes of documents that the query may still decode, or None without a limit.
+        self.memory = env_int(MEMORY_VARIABLE, 0) or None
 
     def _planned(self, path):
         """Record that the current part is answered by `path`, one of plan.PATHS but a scan."""
@@ -229,6 +250,39 @@ class IndexedSource:
         ).fetchone()
         return self.codec.open(key, found[0]) if found else None
 
+    def _spend(self, size):
+        """Count `size` bytes of documents about to be decoded, and stop a query beyond its limit."""
+        if self.memory is not None:
+            self.memory -= size
+            if self.memory < 0:
+                raise QueryTooLarge
+
+    def _decode(self, data, openings=()):
+        """The document encoded as `data`, without the vectors that start with one of `openings`."""
+        data = without_members(data, openings)
+        self._spend(len(data))
+        return json.loads(data)
+
+    def bill_stored(self, keys):
+        """Account for reading the documents stored under `keys`, without reading them.
+
+        SQLite takes the length of a body from its record header. Namespaces with an index are not
+        encrypted, so that is the length of the document.
+        """
+        if self.accounted:
+            return
+        fresh = [key for key in dict.fromkeys(keys) if key not in self.billed]
+        self.billed.update(fresh)
+        for batch in batched(fresh, SIZE_BATCH):
+            check()
+            count, size = self.db.execute(
+                f"""SELECT count(*),coalesce(sum(length(body)),0) FROM docs JOIN payloads USING(pid)
+                WHERE name=? AND key IN ({",".join("?" * len(batch))})""",
+                (self.name, *batch),
+            ).fetchone()
+            self.examined += count
+            self.size += size
+
     def bill(self, key, size):
         """Account for reading the document stored under `key` once, however often it is used."""
         if not self.accounted and key not in self.billed:
@@ -251,13 +305,14 @@ class IndexedSource:
             if key not in rows:
                 row = self.fetched.get(key)
                 if row is None and (data := self._body(key)) is not None:
-                    row = json.loads(without_members(data, openings))
+                    row = self._decode(data, openings)
                     self.bill(key, len(data))
                 rows[key] = row
         return {key: rows[key] for key in keys if rows[key] is not None}
 
     def select(self, part, schema, metric):
         """(candidate rows, rows) for a query part: index candidates when exact, else every row."""
+        self.vector_reason = None
         selected = self._indexed_rows(part, schema, metric) if self.indexed else None
         if selected is None:
             rows = self.scan(part, schema)
@@ -271,7 +326,9 @@ class IndexedSource:
         """What select() returns, from the index, or None when only a scan can tell."""
         if (keys := self._few_candidates(part, schema)) is not None:
             self._planned("candidates")
-            rows = list(self.fetch(sorted(keys)).values())
+            rows = ann.rank_few(self, part, schema, metric, sorted(keys))
+            if rows is None:
+                rows = list(self.fetch(sorted(keys)).values())
             return rows, rows
         selected = text_index.select(
             self, part, schema, metric, index_settings.posting_budget, index_settings.attribute_cap
@@ -281,7 +338,8 @@ class IndexedSource:
             return selected
         try:
             rows = self._nearest(part, schema, metric)
-        except ann.Fallback:
+        except ann.Fallback as declined:
+            self.vector_reason = declined.reason
             return None
         field, operator, _ = part["rank_by"]
         exact = operator == "kNN" or ann.exact_planned(self.db, self.name, field)
@@ -428,7 +486,7 @@ class IndexedSource:
         if rows is None:
             rows = self._matching(part, schema, unread)
         if rows is None:
-            self._declined(self._unusable() or plan.declined(part, schema))
+            self._declined(self._unusable() or self.vector_reason or plan.declined(part, schema))
             # At most one partial scan: 16 subqueries reading different vectors must not repeat it.
             rows = self._scan_partial(unread) if unread and self.partial is None else self.all()
         return rows
@@ -498,7 +556,7 @@ class IndexedSource:
         rows = []
         for key in checked(keys):
             if (row := self.fetched.get(key)) is None and (data := self._body(key)) is not None:
-                row = json.loads(without_members(data, openings))
+                row = self._decode(data, openings)
             if row is not None:
                 rows.append(row)
         return rows
@@ -612,10 +670,7 @@ class IndexedSource:
     def _read_missing(self, name, keys):
         """{key: value} of an attribute, from the documents."""
         openings = tuple(unread_vectors({}, self.info["schema"]).values())
-        return {
-            key: json.loads(without_members(self._body(key), openings)).get(name)
-            for key in checked(keys)
-        }
+        return {key: self._decode(self._body(key), openings).get(name) for key in checked(keys)}
 
     def _scan_partial(self, unread):
         """Read every document, decoding all but the `unread` vectors.
@@ -629,7 +684,7 @@ class IndexedSource:
         for key, body in checked(self.db.execute(sql, (self.name,))):
             data = self.codec.open(key, body)
             size += len(data)
-            rows.append(json.loads(without_members(data, openings)))
+            rows.append(self._decode(data, openings))
         self.partial = frozenset(unread), rows
         self.omitted |= unread.keys()
         self.examined, self.size, self.accounted = len(rows), size, True
@@ -639,10 +694,15 @@ class IndexedSource:
         """`rows` with every attribute that `wanted(name)` selects.
 
         They are read again if they may lack such a vector (`omitted`) or if one is a stub, a row
-        that has only its ID (text_index.select). A document without other attributes looks like a
-        stub too; reading it again returns the same row and is not billed twice.
+        that has only its ID (text_index.select) or also the ranked vector (ann.Stub). A document
+        without other attributes looks like a stub too; reading it again returns the same row and is
+        not billed twice.
         """
-        if not any(map(wanted, self.omitted)) and all(len(row) > 1 for row in rows):
+        whole = all(len(row) > 1 and not isinstance(row, ann.Stub) for row in rows)
+        if whole and not any(map(wanted, self.omitted)):
+            return rows
+        if "vector-stubs" not in index_settings.disabled and not any(map(wanted, self.info["schema"])):
+            # The page shows IDs and scores only.
             return rows
         vectors = unread_vectors({}, self.info["schema"])
         unwanted = {name: opening for name, opening in vectors.items() if not wanted(name)}
@@ -668,6 +728,7 @@ class IndexedSource:
             self.accounted = True
             self.examined = self.size = 0
             for row, length in self.store.scan(self.db, self.name):
+                self._spend(length)
                 self.scanned.append(row)
                 self.examined += 1
                 self.size += length
@@ -713,13 +774,7 @@ class PlannedSource(IndexedSource):
         return {}
 
     def _nearest(self, part, schema, metric):
-        filters = part.get("filters")
-        try:
-            planned = ann.plan(part, schema, metric)
-        except ValueError as exc:
-            raise ann.Fallback from exc
-        if planned is None or filters is not None and not candidate_safe(filters, schema):
-            raise ann.Fallback
+        ann.prepare(part, schema, metric)
         return []
 
     def _read_scanned(self, keys, unread):

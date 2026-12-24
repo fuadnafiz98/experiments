@@ -23,6 +23,8 @@ MAX_CLUSTERS = 4096
 CLUSTERS_PER_ROOT = 2
 # Rows moved by the first step of a drain; later steps are sized by the time it took.
 DRAIN_ROWS = 200
+# Most rows that one step of cutting a log deletes: each is a few bytes, and no index follows it.
+CUT_ROWS = 20_000
 # Later steps move at least this many, so that a drain advances even where every commit is slow.
 MIN_DRAIN_ROWS = 50
 DDL = """
@@ -43,6 +45,14 @@ CREATE TABLE IF NOT EXISTS ivf_state(
     name TEXT REFERENCES namespaces ON DELETE CASCADE, col TEXT NOT NULL,
     count INTEGER NOT NULL, PRIMARY KEY(name, col)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS vector_changes(
+    name TEXT REFERENCES namespaces ON DELETE CASCADE, col TEXT NOT NULL, rev INTEGER NOT NULL,
+    key TEXT NOT NULL, PRIMARY KEY(name, col, rev, key)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS vector_change_floor(
+    name TEXT REFERENCES namespaces ON DELETE CASCADE, col TEXT NOT NULL, rev INTEGER NOT NULL,
+    PRIMARY KEY(name, col)
+) WITHOUT ROWID;
 """
 TABLES = {
     "vectors": "col,key,vec",
@@ -50,6 +60,14 @@ TABLES = {
     "centroids": "col,gen,k,trained,data",
     "ivf_state": "col,count",
 }
+# For vector_cache.py: the keys whose vector a write inserted, replaced or removed, with the revision
+# of the namespace after it, and the revision after which that log is complete (0 without a row).
+# They describe the history of one index, so a copy of it starts without them.
+LOG_TABLES = ("vector_changes", "vector_change_floor")
+# A log with more rows than this is cut to the newest half.
+LOG_ROWS = 100_000
+# Every vector of a column in key order.
+SCAN = "SELECT key,vec FROM vectors WHERE name=? AND col=? ORDER BY key"
 # One column's vectors and cluster entries, as sources for attributes.delete_keys.
 VECTORS = "vectors WHERE name=? AND col=?"
 PLACES = "ivf INDEXED BY ivf_keys WHERE name=? AND col=?"
@@ -139,8 +157,11 @@ def stored_count(db, name, col):
     return found[0] if found else 0
 
 
-def _apply(db, name, col, dims, metric, gone, changed):
-    """Write the column's vectors for upserted rows and remove those of deleted or nulled rows."""
+def _apply(db, name, col, dims, metric, gone, changed, log=True):
+    """Write the column's vectors for upserted rows and remove those of deleted or nulled rows.
+
+    Without `log` the changes are not logged, for an index that no query can have read before.
+    """
     removed = list(gone)
     pending = []
     for key, row in changed.items():
@@ -178,6 +199,8 @@ def _apply(db, name, col, dims, metric, gone, changed):
             ((name, col, gen, label, key) for (key, _), label in zip(moved, labels, strict=True)),
         )
         delta += len(fresh)
+    if log:
+        _log(db, name, col, [*removed, *(key for key, _ in fresh), *(key for key, _ in replaced)])
     if delta:
         db.execute(
             """INSERT INTO ivf_state VALUES(?,?,?)
@@ -186,15 +209,53 @@ def _apply(db, name, col, dims, metric, gone, changed):
         )
 
 
+def _log(db, name, col, keys):
+    """Note that the vectors of `keys` changed in the namespace's present revision.
+
+    The documents of the write are stored already, so that is the revision its readers will see.
+    """
+    found = keys and db.execute("SELECT rev FROM namespace_sizes WHERE name=?", (name,)).fetchone()
+    # Without a revision nothing is cached (index_meta.state_stamp).
+    if found:
+        rows = ((name, col, found[0], key) for key in keys)
+        insert_rows(db, "vector_changes", rows, verb="INSERT OR IGNORE")
+
+
+def _log_is_long(db, name, col):
+    """Whether the column's log has more than LOG_ROWS rows."""
+    of_column = "FROM vector_changes WHERE name=? AND col=?"
+    revision = "(SELECT rev FROM namespace_sizes WHERE name=?)"
+    # Every row stands for at least one document change since the oldest, so this is usually enough.
+    changes = db.execute(f"SELECT {revision}-min(rev) {of_column}", (name, name, col)).fetchone()[0]
+    if changes is None or changes < LOG_ROWS - 1:
+        return False
+    beyond = f"SELECT 1 {of_column} LIMIT 1 OFFSET ?"
+    return db.execute(beyond, (name, col, LOG_ROWS)).fetchone() is not None
+
+
+def restart_logs(db):
+    """Empty the logs of a database that is being opened, and say so in every column's floor.
+
+    A build that knows no log may have written in between. This also stops another Store that has the
+    file open from relying on the rows that go.
+    """
+    db.execute("DELETE FROM vector_changes")
+    db.execute(
+        """INSERT OR REPLACE INTO vector_change_floor
+        SELECT name,col,rev FROM ivf_state JOIN namespace_sizes USING(name)"""
+    )
+
+
 def _training_due(count, trained):
     """Whether a column holding `count` vectors, last trained at `trained` rows, should be (re)trained."""
     return count >= settings.train_min and count >= settings.growth * trained
 
 
 def insert(db, name, found, rows):
-    """Add the vectors of freshly indexed rows to every indexed column in `found`."""
+    """Add the vectors of a rebuild's rows to every indexed column in `found`."""
     for col, column in found.items():
-        _apply(db, name, col, column.dims, column.metric, [], {row["id"]: row for row in rows})
+        added = {row["id"]: row for row in rows}
+        _apply(db, name, col, column.dims, column.metric, [], added, log=False)
 
 
 def update(db, name, found, deleted, changed, migrate=True):
@@ -217,6 +278,7 @@ def update(db, name, found, deleted, changed, migrate=True):
             # Resume a drain that failed or was interrupted after the centroids were published.
             due |= _has_rows_before(db, name, col, 1 if migrate else gen)
         due |= _training_due(stored_count(db, name, col), trained)
+        due |= _log_is_long(db, name, col)
     return due
 
 
@@ -404,8 +466,52 @@ def _drain(store, name, col, stop):
         _pause_between_chunks(db.lock_held)
 
 
+def _cut_log(store, name, col, stop):
+    """Drop the older half of a log that has grown too long, in short write transactions.
+
+    The floor rises first. Cached columns older than that are read again, so a step that never
+    comes only leaves rows behind, which count towards the next cut.
+    """
+    of_column = "vector_changes WHERE name=? AND col=?"
+    with store.transaction() as db:
+        if not _log_is_long(db, name, col):
+            return
+    with store.transaction(write=True) as db:
+        if not _log_is_long(db, name, col):
+            return
+        # All rows of one write have one revision and go together.
+        newest = f"SELECT rev FROM {of_column} ORDER BY rev DESC LIMIT 1 OFFSET ?"
+        floor = db.execute(newest, (name, col, LOG_ROWS // 2)).fetchone()[0]
+        db.execute(
+            """INSERT INTO vector_change_floor VALUES(?,?,?)
+            ON CONFLICT(name, col) DO UPDATE SET rev=max(rev,excluded.rev)""",
+            (name, col, floor),
+        )
+    rows = min(DRAIN_ROWS, settings.migrate)
+    while not _stopped(stop):
+        with store.transaction(write=True) as db:
+            # Read again: a new index has a new log, and a new namespace new revisions.
+            floor = db.execute(
+                "SELECT rev FROM vector_change_floor WHERE name=? AND col=?", (name, col)
+            ).fetchone()
+            if floor is None:
+                return
+            last = db.execute(
+                f"SELECT rev,key FROM {of_column} AND rev<=? ORDER BY rev,key LIMIT 1 OFFSET ?",
+                (name, col, floor[0], rows),
+            ).fetchone()
+            older, until = ("rev<=?", floor) if last is None else ("(rev,key)<(?,?)", last)
+            db.execute(f"DELETE FROM {of_column} AND {older}", (name, col, *until))
+        if last is None:
+            return
+        rows = next_size(MAINTAIN, rows, db.lock_held, least=MIN_DRAIN_ROWS, most=CUT_ROWS)
+        _pause_between_chunks(db.lock_held)
+
+
 def run_maintenance(store, name, stop=None):
     """Drain and train the vector columns of a namespace, unless another thread is doing it.
+
+    Also cuts their logs of changes.
 
     `stop` is an optional threading.Event checked between steps. A training run that has begun
     clustering is not interrupted.
@@ -423,7 +529,7 @@ def run_maintenance(store, name, stop=None):
             if not info or not valid(db, info):
                 return
         for col in columns(info["schema"], info["metric"]):
-            for step in (_drain, _train, _drain):
+            for step in (_drain, _train, _drain, _cut_log):
                 if _stopped(stop):
                     return
                 step(store, name, col, stop)

@@ -212,11 +212,6 @@ def test_count_on_pinned_and_unindexed_namespaces(client, monkeypatch):
     assert answers(client, url, COUNT, monkeypatch) == [expected, expected]
     meta = "/v1/namespaces/pinned/metadata"
     assert client.patch(meta, json={"pinning": {"replicas": 1}}).is_success
-
-    def unexpected_count(source):
-        pytest.fail("a pinned namespace is not read through the indexed source")
-
-    monkeypatch.setattr(IndexedSource, "count_all", unexpected_count)
     assert answers(client, url, COUNT, monkeypatch) == [expected, expected]
 
 
