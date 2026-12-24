@@ -62,6 +62,7 @@ SHRUNK_CONSTANTS = {
     (attributes, "CANDIDATE_FRACTION"): (1, 4),
     (attributes, "MATCHING_KEY_BUDGET"): (3, 40, 500_000),
     (attributes, "MAX_POSTING_BYTES"): (6, 40, 256),
+    (attributes, "MAX_STREAM_OPERANDS"): (1, 3, 1000),
     (ordered, "MAX_CONDITIONS"): (1, 100),
     (source, "WALKED_PER_READ"): (1, 16, 100_000),
     (source, "SCAN_COST"): (0, 4, 100_000),
@@ -75,6 +76,7 @@ SHRUNK_CONSTANTS = {
     (ann, "SCAN_BATCH_ROWS"): (3, 7),
     (ann, "MIN_FETCH_CHUNK"): (1, 3),
     (ann, "FETCH_CHUNK_PER_NEEDED"): (1, 4),
+    (ann, "STABLE_DIMS"): (2, 8192),
 }
 
 
@@ -801,8 +803,27 @@ DIFFERS_TODAY = {
     "ranking by exact words": lambda part: _exact_text(part.get("rank_by")),
     "nearest vectors": lambda part: _nearest(part.get("rank_by")),
 }
+
+
+def _streamed(part, op):
+    """Whether a ranking by exact words has a filter that amounts to one condition with `op`."""
+    if not (_exact_text(part.get("rank_by")) and _bounded(part.get("filters"))):
+        return False
+    return attributes.normalised(part["filters"])[1] == op
+
+
+def _single_nearest(part):
+    limit = part.get("limit", part.get("top_k"))
+    return _nearest(part.get("rank_by")) and limit == 1 and not part.get("offset")
+
+
 # The same for a request whose billing a path in index_settings.disabled changes, by path name.
-DIFFERS_WHEN_ENABLED = {}
+DIFFERS_WHEN_ENABLED = {
+    "normalise": lambda part: _streamed(part, "Eq"),
+    "in-stream": lambda part: _streamed(part, "In"),
+    "term-budget": lambda part: _exact_text(part.get("rank_by")) and _bounded(part.get("filters")),
+    "wide-vector": _single_nearest,
+}
 
 
 def accounting_differs(body, shapes=DIFFERS_TODAY):
@@ -818,7 +839,7 @@ def accounting_differs(body, shapes=DIFFERS_TODAY):
 # --------------------------------------------------------------------------------------------------
 # Running and comparing.
 
-_TIMES = re.compile(rb'"(server_total_ms|query_execution_ms)":[0-9]+')
+_TIMES = re.compile(rb'"(server_total_ms|query_execution_ms|lock_wait_ms)":[0-9]+')
 # The scan may answer from a reader pool's memory; no other path reports these two.
 _CACHE = re.compile(rb'"cache_hit_ratio":[0-9.]+,"cache_temperature":"[a-z]+"')
 _READ = re.compile(rb'"(?:billable_logical_bytes_queried|exhaustive_search_count)":([0-9]+)')
@@ -840,8 +861,11 @@ class Answer:
         self.read = [int(amount) for amount in _READ.findall(accounts)]
         self.unread = _READ.sub(b"", accounts)
 
-    def differs(self, scan, exempt):
-        """What differs from the answer of the scan, or None."""
+    def differs(self, scan, exempt, most=None):
+        """What differs from the answer of the scan, or None.
+
+        An exempt request may be billed anything up to what the answer `most` (the scan) was.
+        """
         if 500 in (self.status, scan.status):
             return "unhandled exception"
         if self.status != scan.status:
@@ -851,7 +875,8 @@ class Answer:
         if self.unread != _CACHE.sub(b'"cache_hit_ratio":0.0,"cache_temperature":"cold"', scan.unread):
             return "accounts"
         if exempt:
-            return "billed more than a scan" if any(map(int.__gt__, self.read, scan.read)) else None
+            above = any(map(int.__gt__, self.read, (most or scan).read))
+            return "billed more than a scan" if above else None
         return None if self.read == scan.read else "billing"
 
 
@@ -964,7 +989,7 @@ class Harness:
         self.statuses[scan.status] += 1
         if found := today.differs(scan, accounting_differs(body)):
             return f"{found} (scan against today's index paths)", answers
-        if found := enabled.differs(today, accounting_differs(body, DIFFERS_WHEN_ENABLED)):
+        if found := enabled.differs(today, accounting_differs(body, DIFFERS_WHEN_ENABLED), scan):
             return f"{found} (new paths disabled against enabled)", answers
         return None
 

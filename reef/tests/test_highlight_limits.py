@@ -4,7 +4,9 @@ import time
 
 import pytest
 
+from reef.config import index_settings
 from reef.highlight import _fragment_ranges, _sentence_ranges
+from reef.source import IndexedSource
 
 _OLD_SENTENCE = re.compile(r".+?(?:[.!?]+[\"'’”»\])]*(?=\s|$)|[。！？]+|$)", re.MULTILINE)
 _ALPHABET = "abcXYZ 019.!?。！？\"'’”»])([«“ \t\r\n\x0b\x0c\x1c\x85\u00a0\u2028\u3000éßİﬁ東京日本語한국어😀👍🏽\u0301-_,;:…"
@@ -101,3 +103,107 @@ def test_sentence_ranges_linear_on_pathological_input(text):
     ranges = list(_fragment_ranges(text, "sentence"))
     assert time.perf_counter() - started < 0.5
     assert ranges
+
+
+MARKED = ["Highlight", "text"]
+CORAL = ["text", "BM25", "coral"]
+NEAR = ["other", "VectorDist", [1, 0]]
+# Requests whose page the index finds, and what they compute for it.
+PAGES = [
+    {"rank_by": CORAL, "compute_attributes": {"mark": MARKED}},
+    {"rank_by": CORAL, "offset": 3, "compute_attributes": {"mark": MARKED, "far": NEAR}},
+    {"rank_by": CORAL, "filters": ["cat", "Eq", "a"], "compute_attributes": {"mark": MARKED}},
+    {"rank_by": CORAL, "filters": ["cat", "In", ["a", "b"]], "compute_attributes": {"far": NEAR}},
+    # The score reads an attribute that neither the projection nor the highlight names.
+    {
+        "rank_by": ["Sum", [CORAL, ["note", "BM25", "kelp"]]],
+        "compute_attributes": {"mark": MARKED},
+        "exclude_attributes": ["note", "text"],
+    },
+    {
+        "rank_by": ["n", "desc"],
+        "compute_attributes": {"mark": [*MARKED, {"rank_fragments_by": CORAL}], "far": NEAR},
+        "exclude_attributes": ["other"],
+    },
+    {
+        "rank_by": ["n", "asc"],
+        "filters": ["cat", "Eq", "rare"],
+        "compute_attributes": {"far": NEAR},
+        "include_attributes": ["cat"],
+    },
+    {"rank_by": ["v", "ANN", [1, 1]], "compute_attributes": {"far": NEAR}, "include_attributes": ["v"]},
+    {"rank_by": ["v", "kNN", [1, 1]], "filters": ["n", "Gt", 9], "compute_attributes": {"far": NEAR}},
+    {"rank_by": CORAL, "compute_attributes": {}},
+]
+# Computed scores need the statistics of every document, and mistakes the messages of the engine.
+SCANNED = [
+    {"rank_by": CORAL, "compute_attributes": {"mark": MARKED, "score": ["text", "BM25", "kelp"]}},
+    {"rank_by": CORAL, "compute_attributes": {"score": ["Product", 2, ["note", "BM25", "kelp"]]}},
+    {"rank_by": CORAL, "compute_attributes": {"far": ["other", "VectorDist"]}},
+    {"rank_by": CORAL, "compute_attributes": [["Highlight", "text"]]},
+    {"rank_by": CORAL, "compute_attributes": {"mark": "Highlight"}},
+]
+
+
+@pytest.fixture
+def reefs(client):
+    schema = {
+        "text": {"type": "string", "full_text_search": True},
+        "note": {"type": "string", "full_text_search": True},
+        "v": {"type": "[2]f32", "ann": True},
+        "other": {"type": "[2]f32", "ann": True},
+    }
+    rows = [
+        {
+            "id": key,
+            "text": f"Coral number {key}. " + "Kelp and coral. " * (key % 4) + "The end.",
+            "note": "kelp" if key % 3 else "coral kelp",
+            "cat": "rare" if key == 7 else "ab"[key % 2],
+            "n": key % 11,
+            "v": [key % 5, 1],
+            "other": [key % 7, 2],
+        }
+        for key in range(80)
+    ]
+    body = {"schema": schema, "distance_metric": "euclidean_squared", "upsert_rows": rows}
+    assert client.post("/v2/namespaces/docs", json=body).is_success
+    return client
+
+
+def _ask(client, monkeypatch, body, **settings):
+    """(status, answer without its times, whether it scanned)."""
+    scans = []
+    scan = IndexedSource.scan
+
+    def spy(source, *args):
+        rows = scan(source, *args)
+        # _first_ordered answers inside scan() without reading every document.
+        scans.append(source.scanned is not None or source.partial is not None)
+        return rows
+
+    with monkeypatch.context() as patch:
+        patch.setattr(IndexedSource, "scan", spy)
+        patch.setenv("REEF_INDEX", settings.get("index", "1"))
+        patch.setattr(index_settings, "disabled", settings.get("disabled", set()))
+        response = client.post("/v2/namespaces/docs/query", json=body)
+    answer = response.json()
+    if response.is_success:
+        read = answer["performance"]["exhaustive_search_count"]
+        answer = answer | {"performance": read}
+    return response.status_code, answer, any(scans)
+
+
+@pytest.mark.parametrize("body", PAGES)
+def test_attributes_computed_from_the_page_need_no_scan(reefs, monkeypatch, body):
+    body = body | {"limit": 5}
+    expected = _ask(reefs, monkeypatch, body, index="0")[:2]
+    assert expected[0] == 200, expected
+    assert _ask(reefs, monkeypatch, body) == (*expected, False)
+    assert _ask(reefs, monkeypatch, body, disabled={"computed-page"}) == (*expected, True)
+
+
+@pytest.mark.parametrize("body", SCANNED)
+def test_other_computed_attributes_still_scan(reefs, monkeypatch, body):
+    body = body | {"limit": 5}
+    expected = _ask(reefs, monkeypatch, body, index="0")[:2]
+    assert _ask(reefs, monkeypatch, body) == (*expected, True)

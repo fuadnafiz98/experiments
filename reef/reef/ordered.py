@@ -12,6 +12,7 @@ from itertools import groupby
 from operator import itemgetter
 from typing import NamedTuple
 
+from . import bulk
 from .aggregate_expr import _wire_datetime
 from .attributes import fields_to_backfill
 from .deadline import checked
@@ -123,6 +124,12 @@ def span(expr, kind_of):
     return Span(field, ((_SQL_OPERATORS[op], value),), missing=op in ("Lt", "Lte"))
 
 
+def _sql(conditions):
+    """(SQL text, operands) that add the conditions of a Span to a WHERE clause."""
+    text = "".join(f" AND value{operator}?" for operator, _ in conditions)
+    return text, [operand for _, operand in conditions]
+
+
 class Order(NamedTuple):
     """An attribute sort the index can follow; ties are in ascending ID order, as in rank()."""
 
@@ -189,12 +196,11 @@ class Reader:
         spans, others = self.spans(expr[1]) if expr[0] == "And" else ((), ())
         return spans[0] if len(spans) == 1 and not others else None
 
-    def _select(self, columns, found, suffix="", *args):
-        where = "".join(f" AND value{operator}?" for operator, _ in found.conditions)
-        operands = [operand for _, operand in found.conditions]
+    def _select(self, columns, found, suffix=""):
+        where, operands = _sql(found.conditions)
         return self.db.execute(
             f"SELECT {columns} FROM ordered WHERE name=? AND field=?{where}{suffix}",
-            (self.name, found.field, *operands, *args),
+            (self.name, found.field, *operands),
         )
 
     def absent(self, field):
@@ -205,12 +211,9 @@ class Reader:
 
     def absent_keys(self, field):
         """Keys of the documents without a value for the indexed `field`."""
-        rows = self.db.execute(
-            """SELECT key FROM docs WHERE name=? AND NOT EXISTS (SELECT 1 FROM ordered
-            WHERE ordered.name=docs.name AND ordered.key=docs.key AND field=?)""",
-            (self.name, field),
-        )
-        return {row[0] for row in checked(rows)}
+        absent = """docs WHERE name=? AND NOT EXISTS (SELECT 1 FROM ordered
+            WHERE ordered.name=docs.name AND ordered.key=docs.key AND field=?)"""
+        return set(bulk.keys(self.db, absent, (self.name, field)))
 
     def count(self, found):
         """How many documents the Span matches."""
@@ -219,8 +222,18 @@ class Reader:
 
     def keys(self, found, cap):
         """The keys the Span matches, or None if there are more than `cap`."""
-        rows = self._select("key", found, " LIMIT ?", cap + 1)
-        keys = {row[0] for row in checked(rows)}
+        where, operands = _sql(found.conditions)
+        keys = set(
+            bulk.keys(
+                self.db,
+                "ordered WHERE name=? AND field=?",
+                (self.name, found.field),
+                order=("value", "key"),
+                rest=where,
+                rest_params=operands,
+                limit=cap + 1,
+            )
+        )
         if found.missing and (absent := self.absent(found.field)):
             if len(keys) + absent > cap:
                 return None
@@ -228,7 +241,10 @@ class Reader:
         return keys if len(keys) <= cap else None
 
     def values(self, field):
-        """(key, stored value) of every document that has a value for the field."""
+        """(key, stored value) of every document that has a value for the field.
+
+        Read row by row: bulk.py cannot carry floats.
+        """
         decode = {"datetime": _stored_datetime, "uint": int}.get(self.kind(field))
         rows = self._select("key,value", Span(field))
         return ((key, decode(value)) for key, value in rows) if decode else rows

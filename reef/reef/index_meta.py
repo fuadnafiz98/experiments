@@ -32,22 +32,30 @@ END;
 """
 # Documents and stored body bytes per namespace, which every query billed as a scan reports. The
 # triggers fire for every build that writes the database, so a row is exact for as long as it exists.
-# The delete trigger runs before the row goes, while its payload still exists.
-SIZES_DDL = """
-CREATE TABLE IF NOT EXISTS namespace_sizes(
-    name TEXT PRIMARY KEY REFERENCES namespaces ON DELETE CASCADE,
-    docs INTEGER NOT NULL, bytes INTEGER NOT NULL
-);
+# The delete trigger runs before the row goes, while its payload still exists. `rev` grows with every
+# stored or deleted document and never goes back while the row exists; see state_stamp.
+SIZE_TRIGGERS = """
 CREATE TRIGGER IF NOT EXISTS size_insert AFTER INSERT ON docs BEGIN
-    UPDATE namespace_sizes SET docs=docs+1,bytes=bytes+
+    UPDATE namespace_sizes SET rev=rev+1,docs=docs+1,bytes=bytes+
         coalesce((SELECT length(body) FROM payloads WHERE pid=new.pid),0) WHERE name=new.name;
 END;
 CREATE TRIGGER IF NOT EXISTS size_delete BEFORE DELETE ON docs BEGIN
-    UPDATE namespace_sizes SET docs=docs-1,bytes=bytes-
+    UPDATE namespace_sizes SET rev=rev+1,docs=docs-1,bytes=bytes-
         coalesce((SELECT length(body) FROM payloads WHERE pid=old.pid),0) WHERE name=old.name;
 END;
 """
-TABLES = {"index_meta": "version,docs,signature,identity", "namespace_sizes": "docs,bytes"}
+SIZES_DDL = (
+    """
+CREATE TABLE IF NOT EXISTS namespace_sizes(
+    name TEXT PRIMARY KEY REFERENCES namespaces ON DELETE CASCADE,
+    docs INTEGER NOT NULL, bytes INTEGER NOT NULL, rev INTEGER NOT NULL DEFAULT 0
+);
+"""
+    + SIZE_TRIGGERS
+)
+# namespace_sizes is not among them: it describes the documents, not the index, and dropping its row
+# with an index would start the revision again.
+TABLES = {"index_meta": "version,docs,signature,identity"}
 DENSE = re.compile(r"(\[\])?\[(\d+)\](?:f16|f32|i8)")
 
 
@@ -124,9 +132,43 @@ def measured_totals(db, name):
 def track_size(db, name):
     """Measure the namespace once; from then on the triggers keep its row up to date."""
     db.execute(
-        "INSERT OR REPLACE INTO namespace_sizes(name,docs,bytes) VALUES(?,?,?)",
+        """INSERT INTO namespace_sizes(name,docs,bytes) VALUES(?,?,?) ON CONFLICT(name)
+        DO UPDATE SET docs=excluded.docs,bytes=excluded.bytes,rev=rev+1""",
         (name, *measured_totals(db, name)),
     )
+
+
+def add_column(db, table, column, declaration):
+    """Add a column to a table of an older database; return whether it was missing."""
+    if column in {row[1] for row in db.execute(f"PRAGMA table_info({table})")}:
+        return False
+    db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
+    return True
+
+
+def install_revision(db):
+    """Give a database written before namespace_sizes.rev the column and the triggers that count it."""
+    if add_column(db, "namespace_sizes", "rev", "INTEGER NOT NULL DEFAULT 0"):
+        db.execute("DROP TRIGGER size_insert")
+        db.execute("DROP TRIGGER size_delete")
+        for statement in SIZE_TRIGGERS.split("END;")[:-1]:
+            db.execute(statement + "END")
+
+
+def state_stamp(db, name):
+    """What changes whenever the documents or the schema of a namespace do, or None if unknown.
+
+    The revision counts document changes. The lifetime tells a namespace from one deleted under the
+    same name, and the index identity covers builds that start the revision again when they rebuild.
+    Encrypted namespaces, and those never indexed, have no revision.
+    """
+    row = db.execute(
+        """SELECT generation,identity,rev,schema_json,metric FROM namespaces
+        JOIN namespace_sizes USING(name) JOIN namespace_lifetimes USING(name)
+        LEFT JOIN index_meta USING(name) WHERE name=?""",
+        (name,),
+    ).fetchone()
+    return row and tuple(row)
 
 
 def valid(db, info, version=FORMAT):

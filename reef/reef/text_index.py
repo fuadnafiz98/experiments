@@ -1,13 +1,22 @@
 """Maintain BM25 postings and plan bounded, exact full-text queries."""
 
 from collections import Counter
+from contextlib import closing
 from heapq import merge
 from itertools import batched, count, groupby, islice
 from operator import itemgetter
 
 import numpy as np
 
-from .attributes import candidate_cap, fields_to_backfill, filter_keys, scalar_equality_keys
+from . import bulk
+from .attributes import (
+    candidate_cap,
+    fields_to_backfill,
+    filter_keys,
+    needs_corpus,
+    scalar_equality_keys,
+)
+from .config import index_settings
 from .deadline import check, checked
 from .filters import candidate_safe
 from .ranking import BM25Corpus, BM25Field, BM25Union, _bm25_query, bm25_page, bm25_term_scores, rank
@@ -20,9 +29,9 @@ MAX_EXPRESSION_DEPTH = 64
 KEY_BATCH = 500
 # Documents ranked per streaming step (at least the rows the page needs).
 MIN_STREAM_BATCH = 1024
-# Postings read and scored per vectorised step of a streamed query. Fewer row tuples than the 700
-# allocations that start a garbage collection: at 8,192, collections took a fifth of the query time.
-VECTOR_BATCH = 512
+# Postings scored per vectorised step of a streamed query. NumPy releases the interpreter lock in
+# every operation on more than 500 elements, so with four queries at once 512 was up to 25% slower.
+VECTOR_BATCH = 2048
 # Postings of one streamed query that may be ranked in memory; above it, documents are merged one by
 # one. Measured peak: up to 220 bytes per posting (distinct 36-character IDs: string, dictionary entry,
 # slot, array elements), so about 110 MB per query and under 1 GB for the default 8 concurrent ones.
@@ -31,6 +40,9 @@ MAX_UNION_POSTINGS = 500_000
 MAX_STREAM_TERMS = 256
 # Bound work before falling back to an equality stream or a full scan.
 MAX_FILTER_POSTINGS = 4096
+# A posting as it is read, and one term's postings as a source for bulk.pages.
+POSTING = "key", "tf", "len"
+TERM = "postings WHERE name=? AND field=? AND term=?"
 TABLES = {
     "postings": "field,term,key,tf,len",
     "text_lengths": "field,key,len",
@@ -126,9 +138,9 @@ def update(store, db, name, old_schema, schema, deleted, changed):
             _totals(db, name, totals)
     insert(db, name, indexed, changed.values())
     if populate := fields_to_backfill(old, indexed, old_schema):
-        insert(
-            db, name, populate, (row for row in store.documents(db, name) if row["id"] not in changed)
-        )
+        # Closed here, also when a statement fails: SQLite refuses it on any other thread.
+        with closing(store.documents(db, name)) as rows:
+            insert(db, name, populate, (row for row in rows if row["id"] not in changed))
 
 
 class _Fallback(Exception):
@@ -164,20 +176,19 @@ def _lookup(source, field, term, budget, filtered):
     db = source.db
     args = (source.name, field, term)
     if filtered is None:
-        rows = db.execute(
-            "SELECT key,tf,len FROM postings WHERE name=? AND field=? AND term=? LIMIT ?",
-            (*args, budget + 1),
-        ).fetchall()
+        rows = []
+        for page in bulk.pages(db, TERM, args, POSTING, limit=budget + 1):
+            rows.extend(zip(*page, strict=True))
         if len(rows) > budget:
             raise _Fallback
         return rows, len(rows), budget - len(rows)
-    budget -= len(filtered)
-    if budget < 0:
-        raise _Fallback
     frequency = _frequency(db, *args)
     rows = []
     for keys in checked(batched(filtered, KEY_BATCH), interval=1):
-        rows.extend(_postings_by_key(db, *args, keys))
+        rows.extend(zip(*_postings_by_key(db, *args, keys), strict=True))
+    budget -= len(filtered if "term-budget" in index_settings.disabled else rows)
+    if budget < 0:
+        raise _Fallback
     return rows, frequency, budget
 
 
@@ -194,11 +205,10 @@ def _over_budget(db, name, field, terms, budget):
 
 
 def _postings_by_key(db, name, field, term, keys):
+    """(keys, term frequencies, lengths) of one term's postings for at most KEY_BATCH keys."""
     placeholders = ",".join("?" for _ in keys)
-    return db.execute(
-        f"SELECT key,tf,len FROM postings WHERE name=? AND field=? AND term=? AND key IN ({placeholders})",
-        (name, field, term, *keys),
-    )
+    sql = f"SELECT key,tf,len FROM {TERM} AND key IN ({placeholders})"
+    return bulk.columns(db, sql, (name, field, term, *keys), POSTING)
 
 
 def _frequency(db, name, field, term):
@@ -230,12 +240,13 @@ def _load(source, terms, schema, budget, filtered):
 
 
 def _documents(db, name, field, terms):
+    # The merge holds a page of every term, so together they are as large as one page.
+    size = max(1, bulk.PAGE // len(terms))
+
     def postings(term):
-        for key, tf, length in db.execute(
-            "SELECT key,tf,len FROM postings WHERE name=? AND field=? AND term=? ORDER BY key",
-            (name, field, term),
-        ):
-            yield key, term, tf, length
+        for page in bulk.pages(db, TERM, (name, field, term), POSTING, size=size):
+            for key, tf, length in zip(*page, strict=True):
+                yield key, term, tf, length
 
     merged = merge(*(postings(term) for term in terms), key=itemgetter(0))
     for key, hits in groupby(merged, key=itemgetter(0)):
@@ -250,7 +261,7 @@ def _filtered_documents(db, name, field, terms, filtered):
         documents = {}
         lengths = {}
         for term in terms:
-            for key, tf, length in _postings_by_key(db, name, field, term, keys):
+            for key, tf, length in zip(*_postings_by_key(db, name, field, term, keys), strict=True):
                 documents.setdefault(key, Counter())[term] = tf
                 lengths[key] = length
         yield from ((key, words, lengths[key]) for key, words in documents.items())
@@ -278,13 +289,9 @@ def _single_term_winners(db, name, expr, term, corpus, schema, numeric, needed):
     vectorised batches by bm25_term_scores, which equals _bm25 bit for bit, and only the
     candidates of each batch (see _page_candidates) are compared in Python.
     """
-    cursor = db.execute(
-        "SELECT key,tf,len FROM postings WHERE name=? AND field=? AND term=?", (name, expr[0], term)
-    )
     best = []
-    while batch := cursor.fetchmany(VECTOR_BATCH):
+    for keys, frequencies, lengths in _term_batches(db, name, expr[0], term):
         check()
-        keys, frequencies, lengths = zip(*batch)
         scores = bm25_term_scores(
             np.array(frequencies, dtype=np.float64),
             np.array(lengths, dtype=np.float64),
@@ -300,20 +307,24 @@ def _single_term_winners(db, name, expr, term, corpus, schema, numeric, needed):
     return [(key, -negative, tf, length) for negative, key, tf, length in best]
 
 
+def _term_batches(db, name, field, term):
+    """(keys, term frequencies, lengths) of one term's postings, VECTOR_BATCH at a time."""
+    for page in bulk.pages(db, TERM, (name, field, term), POSTING):
+        for start in range(0, len(page[0]), VECTOR_BATCH):
+            yield [column[start : start + VECTOR_BATCH] for column in page]
+
+
 def _posting_batches(db, name, field, terms, filtered):
-    """(term, posting rows) batches that present each document's terms in the order of ``terms``."""
+    """(term, posting columns) batches that present each document's terms in the order of ``terms``."""
     if filtered is None:
         for term in terms:
-            cursor = db.execute(
-                "SELECT key,tf,len FROM postings WHERE name=? AND field=? AND term=?",
-                (name, field, term),
-            )
-            while batch := cursor.fetchmany(VECTOR_BATCH):
+            for batch in _term_batches(db, name, field, term):
                 yield term, batch
         return
     for keys in batched(filtered, KEY_BATCH):
         for term in terms:
-            if batch := _postings_by_key(db, name, field, term, keys).fetchall():
+            batch = _postings_by_key(db, name, field, term, keys)
+            if batch[0]:
                 yield term, batch
 
 
@@ -339,9 +350,9 @@ def _union_winners(db, name, expr, corpus, schema, numeric, needed, filtered):
     parts = []
     for term, batch in _posting_batches(db, name, field, union.terms, filtered):
         check()
-        batch_keys, batch_frequencies, batch_lengths = zip(*batch)
+        batch_keys, batch_frequencies, batch_lengths = batch
         slots = np.fromiter(
-            map(slot_of.setdefault, batch_keys, count(len(keys))), dtype=np.int64, count=len(batch)
+            map(slot_of.setdefault, batch_keys, count(len(keys))), dtype=np.int64, count=len(batch_keys)
         )
         keys.extend(batch_keys)
         frequencies = np.array(batch_frequencies, dtype=np.int64)
@@ -468,11 +479,7 @@ def select(source, part, schema, metric, budget, attribute_cap):
     """
     from .source import unread_vectors
 
-    if part.keys() & {
-        "compute_attributes",
-        "aggregate_by",
-        "group_by",
-    }:
+    if part.keys() & {"aggregate_by", "group_by"} or needs_corpus(part):
         return None
     try:
         keys, corpus = _select_keys(source, part, schema, metric, budget, attribute_cap)
@@ -508,17 +515,26 @@ def _select_keys(source, part, schema, metric, budget, attribute_cap):
         count = source.count
         filtered = filter_keys(source, filters, schema, candidate_cap(attribute_cap, count))
         if filtered is None:
-            if stream_terms is not None:
-                stream_filter = scalar_equality_keys(source, filters, schema)
-                if stream_filter is not None:
-                    return _stream(source, expr, stream_terms, schema, metric, needed, stream_filter)
-            if not candidate_safe(filters, schema):
-                raise _Fallback
-            # For rare terms, fetch only scored candidates. The query engine
-            # applies the complete filter before ranking and taking the page.
-            posting_limit = min(budget, candidate_cap(MAX_FILTER_POSTINGS, count))
-            ids, corpus = _load(source, field_terms, schema, posting_limit, None)
-            return sorted(map(str, ids)), corpus
+
+            def stream():
+                keys = scalar_equality_keys(source, filters, schema)
+                return keys and _stream(source, expr, stream_terms, schema, metric, needed, keys)
+
+            if stream_terms is not None and filters[1] == "Eq" and (selected := stream()):
+                return selected
+            try:
+                if not candidate_safe(filters, schema):
+                    raise _Fallback
+                # For rare terms, fetch only scored candidates. The query engine
+                # applies the complete filter before ranking and taking the page.
+                posting_limit = min(budget, candidate_cap(MAX_FILTER_POSTINGS, count))
+                ids, corpus = _load(source, field_terms, schema, posting_limit, None)
+                return sorted(map(str, ids)), corpus
+            except _Fallback:
+                # Filters that only amount to an Eq, and In.
+                if stream_terms is None or not (selected := stream()):
+                    raise
+                return selected
 
     if (
         filtered is None

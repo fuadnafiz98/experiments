@@ -1,33 +1,77 @@
-"""Offline lexical models, plus explicitly configured self-hosted HTTP model servers."""
+"""Offline lexical models, plus explicitly configured HTTP model servers (see provider.py)."""
 
 import hashlib
 import json
+import logging
 import math
 import os
 import re
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import dataclass
-from urllib import error, request
+from functools import cache
 
+from . import metrics
 from .deadline import query_deadline
+from .provider import CLIENTS, MEMORY, ModelUnavailable, cache_bytes
+from .provider import ModelRateLimited as ModelRateLimited
 from .query import MAX_LIMIT, _attribute_type, _page, _parse_limit, _project_attributes, query
 from .schema import embedding_aliases
 from .source import ListSource
+
+logger = logging.getLogger(__name__)
 
 HASH = "local/hash-v1"
 LEXICAL = "local/lexical-v1"
 
 
-class ModelUnavailable(RuntimeError):
-    pass
+# Shapes of the embedding models that turbopuffer documents by name, the default size last. An entry of
+# REEF_EMBED_MODELS under one of these names that states no size of its own takes them from here.
+HOSTED_DIMS = {
+    "baai/bge-m3": (1024,),
+    "cohere/embed-v4.0": (256, 512, 1024, 1536),
+    "google/embeddinggemma-2": (128, 256, 512, 768),
+    "google/gemini-embedding-001": (768, 3072, 1536),
+    "google/gemini-embedding-2": (768, 3072, 1536),
+    "google/text-embedding-005": (256, 512, 768),
+    "nvidia/nemotron-3-embed-1b": (512, 1024, 2048),
+    "nvidia/nemotron-3-embed-8b": (512, 1024, 2048, 4096),
+    "nvidia/nemotron-3.5-embed-1b": (512, 1024, 2048),
+    "nvidia/nemotron-3.5-embed-8b": (512, 1024, 2048, 4096),
+    "openai/text-embedding-3-large": (256, 512, 1024, 1536, 3072),
+    "openai/text-embedding-3-small": (256, 512, 768, 1024, 1536),
+    "openai/text-embedding-ada-002": (1536,),
+    "qwen/qwen3-embedding-0p6b": (256, 384, 512, 768, 1024),
+    "qwen/qwen3-embedding-4b": (512, 1536, 2048, 2560, 1024),
+    "qwen/qwen3-embedding-8b": (512, 1536, 2048, 3072, 4096, 1024),
+    "voyage/voyage-3-large": (256, 512, 2048, 1024),
+    "voyage/voyage-3.5": (256, 512, 2048, 1024),
+    "voyage/voyage-3.5-lite": (256, 512, 2048, 1024),
+    "voyage/voyage-4": (256, 512, 2048, 1024),
+    "voyage/voyage-4-large": (256, 512, 2048, 1024),
+    "voyage/voyage-4-lite": (256, 512, 2048, 1024),
+    "voyage/voyage-4-nano": (256, 512, 2048, 1024),
+    "voyage/voyage-code-3": (256, 512, 2048, 1024),
+    "voyage/voyage-code-4": (256, 512, 2048, 1024),
+    "zeroentropy/zembed-1": (40, 80, 160, 320, 640, 2560, 1280),
+}
 
 
-class ModelRateLimited(ModelUnavailable):
-    def __init__(self, retry_after):
-        super().__init__("Model provider rate limited the request, retry shortly")
-        self.retry_after = retry_after
+@cache
+def _log_hosted(model, alias):
+    """Say once which upstream model answers under a hosted model's name."""
+    logger.info("embedding model %s is answered by %s at REEF_EMBED_URL", model, alias)
+
+
+def _with_hosted_shape(model, config):
+    """The configuration of a named model, completed from HOSTED_DIMS when it states no size."""
+    sizes = HOSTED_DIMS.get(model)
+    if sizes is None or "dims" in config or "default_dims" in config:
+        return config
+    _log_hosted(model, str(config.get("alias", model)))
+    return {"dims": sizes, "default_dims": sizes[-1], "dtypes": ("f16", "f32")} | config
 
 
 def _embedding_config(model):
@@ -41,7 +85,7 @@ def _embedding_config(model):
             config = models[model]
             if not isinstance(config, dict):
                 raise ValueError(f"Invalid configuration for embedding model {model!r}")
-            return config
+            return _with_hosted_shape(model, config)
         if model == os.getenv("REEF_EMBED_MODEL"):
             return {"default_dims": int(os.getenv("REEF_EMBED_DIMS", "512")), "default_dtype": "f32"}
     raise ValueError(f"Unknown embedding model {model!r}")
@@ -68,33 +112,8 @@ def validate_model_shape(model, dims, dtype):
         raise ValueError(f"Model {model} does not support {dtype} precision")
 
 
-class NoRedirect(request.HTTPRedirectHandler):
-    def redirect_request(self, *args):
-        return None
-
-
 def _post(task, data):
-    # The URL and authorization are server-side configuration, never request fields.
-    url = os.environ[f"REEF_{task}_URL"]
-    headers = {"Content-Type": "application/json"}
-    if token := os.getenv(f"REEF_{task}_TOKEN"):
-        headers["Authorization"] = "Bearer " + token
-    req = request.Request(url, data=json.dumps(data).encode(), headers=headers)
-    try:
-        with request.build_opener(request.ProxyHandler({}), NoRedirect).open(req, timeout=15) as resp:
-            raw = resp.read(32 * 1024 * 1024 + 1)
-            if len(raw) > 32 * 1024 * 1024:
-                raise ModelUnavailable("Model response too large")
-            return json.loads(raw)
-    except error.HTTPError as exc:
-        if exc.code == 429:
-            retry_after = exc.headers.get("Retry-After", "")
-            if not (retry_after.isascii() and retry_after.isdecimal() and len(retry_after) <= 10):
-                retry_after = None
-            raise ModelRateLimited(retry_after) from exc
-        raise ModelUnavailable("Model request failed") from exc
-    except (error.URLError, OSError, ValueError) as exc:
-        raise ModelUnavailable("Model request failed") from exc
+    return CLIENTS[task].post(data)
 
 
 def _ordered(items, count, field):
@@ -170,13 +189,15 @@ def _remote_embeddings(texts, model, dims, dtype, document):
         int(os.getenv("REEF_EMBED_CONCURRENCY", "10")), "embedding concurrency"
     )
     inputs = [(prefix + text).encode()[:input_bytes].decode(errors="ignore") for text in texts]
-    batches = list(_embedding_batches(inputs, max_inputs, max_tokens))
+    upstream = config.get("alias", model)
+    remembered = cache_bytes()
 
     def request_batch(batch):
+        """Embed one batch and return {input: vector} and the tokens without the prefixes."""
         result = _post(
             "EMBED",
             {
-                "model": config.get("alias", model),
+                "model": upstream,
                 "input": batch,
                 "dimensions": dims,
                 "encoding_format": "float",
@@ -196,14 +217,73 @@ def _remote_embeddings(texts, model, dims, dtype, document):
         count = usage.get("prompt_tokens") if isinstance(usage, dict) else None
         if type(count) is not int or count < 0:
             count = sum(map(_estimated_tokens, batch))
+        metrics.inc("reef_embedding_tokens_sent_total", count)
+        vectors = dict(zip(batch, vectors, strict=True))
+        if remembered:
+            # Batch by batch, so that a write repeated after a failure sends only what is missing.
+            MEMORY.keep({keys[text]: vector for text, vector in vectors.items()}, remembered)
         return vectors, max(0, count - prefix_tokens * len(batch))
 
-    if len(batches) > 1 and concurrency > 1:
-        with ThreadPoolExecutor(max_workers=min(len(batches), concurrency)) as pool:
-            results = list(pool.map(request_batch, batches))
+    def send(texts):
+        """Embed texts in batches side by side."""
+        batches = list(_embedding_batches(texts, max_inputs, max_tokens))
+        if len(batches) > 1 and concurrency > 1:
+            # Each batch runs in a copy of this context, which holds the query deadline.
+            contexts = [copy_context() for _ in batches]
+            with ThreadPoolExecutor(max_workers=min(len(batches), concurrency)) as pool:
+                results = list(
+                    pool.map(lambda context, batch: context.run(request_batch, batch), contexts, batches)
+                )
+        else:
+            results = list(map(request_batch, batches))
+        vectors = {text: vector for part, _ in results for text, vector in part.items()}
+        return vectors, sum(count for _, count in results)
+
+    if remembered:
+        keys = {text: _memory_key(upstream, dims, dtype, text) for text in inputs}
+        vectors, count = _remembered(keys, send)
     else:
-        results = list(map(request_batch, batches))
-    return [vector for vectors, _ in results for vector in vectors], sum(count for _, count in results)
+        vectors, count = send(dict.fromkeys(inputs))
+    return [list(vectors[text]) for text in inputs], count
+
+
+def _memory_key(upstream, dims, dtype, text):
+    """Identify a vector by all that decides it: the endpoint, the model, its shape and the text sent.
+
+    The text includes the prompt prefix of the query or document template. The authorization is part of
+    the key so that a changed token is checked by the provider.
+    """
+    endpoint = os.environ.get("REEF_EMBED_URL"), os.environ.get("REEF_EMBED_TOKEN")
+    return hashlib.sha256(repr((*endpoint, upstream, dims, dtype, text)).encode()).digest()
+
+
+def _remembered(keys, send):
+    """Vectors for the texts in `keys` ({text: key}) and the tokens of those that had to be sent.
+
+    A text that another request is waiting for is not sent again. This request sends its own texts
+    before it waits for others, so two requests never wait for each other.
+    """
+    client = CLIENTS["EMBED"]
+    limit = client.time_limit()
+    vectors, count = {}, 0
+    while missing := {key: text for text, key in keys.items() if text not in vectors}:
+        known, claimed, others = MEMORY.claim(missing)
+        vectors |= {missing[key]: vector for key, vector in known.items()}
+        if claimed:
+            try:
+                sent, tokens = send([missing[key] for key in claimed])
+            finally:
+                MEMORY.release(claimed)
+            vectors |= sent
+            count += tokens
+        for key, future in others.items():
+            try:
+                vector = future.result(max(0, limit - time.monotonic()))
+            except TimeoutError as exc:
+                raise client.timed_out() from exc
+            if vector is not None:
+                vectors[missing[key]] = vector.tolist()
+    return vectors, count
 
 
 def _check_texts(texts):

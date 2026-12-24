@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from itertools import chain
+from typing import NamedTuple
 
 from .filters import compile_filter
 from .models import auto_embed
@@ -26,6 +27,26 @@ CONDITIONS = ("upsert_condition", "patch_condition", "delete_condition")
 UPSERT_FIELDS = {"upsert_rows", "upsert_columns"}
 PATCH_FIELDS = {"patch_rows", "patch_columns"}
 FILTER_FIELDS = {"patch_by_filter", "delete_by_filter"}
+
+
+class Selection(NamedTuple):
+    """What the filter operations of a write found in a snapshot read before the write lock."""
+
+    # Operation mapped to the ids that matched its filter.
+    ids: dict
+    rows_remaining: bool
+    # Logical bytes of every row of the snapshot, which the filters are billed for.
+    queried: int
+
+
+class Applied(NamedTuple):
+    """The outcome of one request: what to store, what to answer, and the schema it leads to."""
+
+    upserts: list
+    deletes: list
+    response: dict
+    schema: dict
+    selected: dict
 
 
 def logical_size(row, schema, *, discounted=False):
@@ -83,14 +104,20 @@ def _validate_patch(patch, schema):
         if name == "vector" or (type_of(entry) != "{}f16" and is_vector_type(type_of(entry))):
             raise ValueError(f"cannot patch vector attribute {name!r}")
         if isinstance(entry, dict) and entry.get("embed") is not None:
-            raise ValueError(f"cannot patch embedding source {name!r}")
+            raise ValueError(
+                f"cannot patch embedding source {name!r}: "
+                "upsert the whole row so that it is embedded again"
+            )
 
 
-def apply(rows, body, schema, metric, *, embedded=None):
-    """Return final upserts, physical deletes, and write response for one request.
+def apply(rows, body, schema, metric, *, embedded=None, selection=None):
+    """Return the Applied outcome of one request; `rows` and `schema` are left as they are.
 
     embedded carries stats of vectors computed before the write lock; then rows that still
     need one raise Stale rather than calling the provider under the lock.
+
+    With a Selection the filters are evaluated again, but only on the rows it names: a row that no
+    longer matches is skipped, and one that began to match is left for the next request.
     """
     for name in BOOLEAN_FIELDS:
         if name in body and not isinstance(body[name], bool):
@@ -111,7 +138,9 @@ def apply(rows, body, schema, metric, *, embedded=None):
     # or changing the input snapshot. None represents a staged deletion.
     overlay = {}
     affected = {"upserted": {}, "patched": {}, "deleted": {}}
-    read_ids = set()
+    # Ids of the stored rows that matched a filter or met a condition, with their logical size.
+    read = {}
+    selected = {}
     seen = set()
     response = {"status": "OK", "message": "documents committed successfully"}
 
@@ -122,7 +151,7 @@ def apply(rows, body, schema, metric, *, embedded=None):
         return row_id
 
     def get(row_id):
-        return overlay.get(row_id, rows.get(row_id))
+        return overlay[row_id] if row_id in overlay else rows.get(row_id)
 
     def stage(row_id, row, action, patch=None):
         overlay[row_id] = row
@@ -136,25 +165,31 @@ def apply(rows, body, schema, metric, *, embedded=None):
             raise ValueError(f"{operation} requires a filter expression")
         limit = FILTER_LIMITS[operation]
         predicate = compile_filter(expr, working_schema, allow_ref_new=False)
-        selected = []
+        found = selected[operation] = []
         if body.get(f"{operation}_allow_partial"):
-            response.setdefault("rows_remaining", False)
-        for row_id in rows:
-            row = get(row_id)
-            if row is not None and predicate(row):
-                if len(selected) == limit:
+            response.setdefault("rows_remaining", selection is not None and selection.rows_remaining)
+        candidates = rows.items() if selection is None else rows.some(selection.ids[operation])
+        for row_id, row in candidates:
+            # Before the filters run, only a filter has staged anything: the deletion of a row.
+            if row_id not in overlay and predicate(row):
+                if len(found) == limit:
                     if not body.get(f"{operation}_allow_partial"):
                         raise ValueError(f"{operation} can modify at most {limit} documents")
                     response["rows_remaining"] = True
                     break
-                selected.append(row_id)
-        read_ids.update(selected)
-        return selected
+                found.append(row_id)
+                read[row_id] = logical_size(row, schema)
+        return found
+
+    def note_read(row):
+        # A row that a filter already changed was counted as it was stored.
+        if row["id"] not in read:
+            read[row["id"]] = logical_size(row, schema)
 
     def condition_allows(op, current, new):
         if op not in conditions:
             return True
-        read_ids.add(current["id"])
+        note_read(current)
         return conditions[op](current, new=new)
 
     conditions = {}
@@ -214,7 +249,7 @@ def apply(rows, body, schema, metric, *, embedded=None):
         current = get(row_id)
         if current is None or row_id in affected["deleted"]:
             continue
-        read_ids.add(row_id)
+        note_read(current)
         row_schema = working_schema.copy() if "patch" in conditions else working_schema
         row = validate_row({**current, **patch}, row_schema, metric)
         values = {key: row[key] for key in patch}
@@ -250,21 +285,23 @@ def apply(rows, body, schema, metric, *, embedded=None):
         + sum(value_size(row_id, type_of(working_schema.get("id"))) for row_id in affected["deleted"])
     }
     if conditions or body.keys() & (PATCH_FIELDS | FILTER_FIELDS):
-        # Lazy rows bill what was read: every row after a scan, else the point lookups.
-        loaded = getattr(rows, "loaded", rows.values)()
+        if selection is not None:
+            queried = selection.queried
+        elif isinstance(rows, dict):
+            queried = sum(logical_size(row, schema) for row in rows.values())
+        else:
+            queried = rows.queried(schema)
         response["billing"]["query"] = {
-            "billable_logical_bytes_queried": sum(logical_size(row, schema) for row in loaded),
-            "billable_logical_bytes_returned": sum(
-                logical_size(row, schema) for row in map(rows.get, read_ids) if row is not None
-            ),
+            "billable_logical_bytes_queried": queried,
+            "billable_logical_bytes_returned": sum(read.values()),
         }
 
-    schema.update(working_schema)
     # Null and empty-array values cannot establish a type or reserve a stored attribute.
     final_upserts = [
         {name: value for name, value in row.items() if name in working_schema}
         for row in overlay.values()
         if row is not None
     ]
-    physical_deletes = [row_id for row_id, row in overlay.items() if row is None and row_id in rows]
-    return final_upserts, physical_deletes, response
+    # Only a stored row is ever staged as deleted.
+    physical_deletes = [row_id for row_id, row in overlay.items() if row is None]
+    return Applied(final_upserts, physical_deletes, response, working_schema, selected)

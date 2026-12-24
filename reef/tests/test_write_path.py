@@ -340,6 +340,8 @@ def provider(tmp_path, monkeypatch):
         name: {"default_dims": dims, "default_dtype": "f32"} for name, dims in (("m4", 4), ("m3", 3))
     }
     monkeypatch.setenv("REEF_EMBED_MODELS", json.dumps(models))
+    # These tests count provider calls per write; tests/test_provider.py covers the repeats.
+    monkeypatch.setenv("REEF_MODEL_RETRIES", "0")
     yield server
     server.release.set()
     server.server.shutdown()
@@ -477,6 +479,7 @@ def test_backpressure_rejects_before_embedding(provider, monkeypatch):
 
 
 def test_retries_are_bounded(provider, monkeypatch):
+    monkeypatch.setenv("REEF_EMBED_CACHE_BYTES", "0")  # Every attempt shall reach the provider.
     store = Store(provider.path)
     signatures = iter(range(100))
     monkeypatch.setattr("reef.store.embed_signature", lambda schema: str(next(signatures)))

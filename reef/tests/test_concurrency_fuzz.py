@@ -38,7 +38,7 @@ from reef.query import query
 from reef.source import IndexedSource
 from reef.store import Store
 from tests import differential
-from tests.test_sequence_fuzz import ACCOUNTS, Broken, ensure, predict, reduce
+from tests.test_sequence_fuzz import ACCOUNTS, Broken, ensure, matches, predict, reduce
 
 SEEDS = os.getenv("REEF_CONC_SEED", "1").split(",")
 ROUNDS = int(os.getenv("REEF_CONC_ROUNDS", "2"))
@@ -139,7 +139,15 @@ class Recorder:
         if source:
             rows = state[source][0]
         else:
-            rows, affected = predict(state.get(name, ({},))[0], body)
+            rows, select = state.get(name, ({},))[0], None
+            if snapshot := options.get("snapshot"):
+                # Filters read a state before the lock; only what they found there is looked at again.
+                found = {key for ids in snapshot.selection.ids.values() for key in ids}
+
+                def select(expr, rows=rows):
+                    return [key for key, row in rows.items() if key in found and matches(expr, row)]
+
+            rows, affected = predict(rows, body, select)
             for action, ids in affected.items():
                 ensure(answer.get(f"rows_{action}", 0) == len(ids), f"rows_{action}", len(ids), answer)
         info = self.store.info(db, name)

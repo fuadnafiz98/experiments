@@ -19,7 +19,7 @@ from .filters import candidate_safe, compile_filter
 from .highlight import highlight
 from .ranking import rank
 from .schema import is_vector_type, type_of
-from .source import IndexedSource, ListSource
+from .source import IndexedSource, ListSource, mentioned
 
 MAX_LIMIT = 10_000
 QUERY_FIELDS = {
@@ -441,11 +441,12 @@ def _single(source, body, schema, metric, encoding):
         }
     output = []
     page = _page(rank(candidates, body["rank_by"], schema, metric, corpus=corpus), limit, offset, per)
-    computed = _computed_attributes(body, [row for row, _ in page], schema, metric, corpus)
     rows = [row for row, _ in page]
     if isinstance(source, IndexedSource):
-        # Its rows may lack vectors that only the projection reads.
-        rows = source.complete(rows, select)
+        # Its rows may lack what only the projection or the computed attributes read.
+        named = mentioned(body) if "compute_attributes" in body else ()
+        rows = source.complete(rows, lambda name: name in named or select(name))
+    computed = _computed_attributes(body, rows, schema, metric, corpus)
     for row, (_, score) in zip(rows, page, strict=True):
         result = {"id": row["id"]}
         result.update(

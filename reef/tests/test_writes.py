@@ -10,7 +10,9 @@ class WriteTests(unittest.TestCase):
         self.rows = {}
 
     def write(self, body):
-        upserts, deletes, response = apply(self.rows, body, self.schema, "cosine_distance")
+        upserts, deletes, response, self.schema, _ = apply(
+            self.rows, body, self.schema, "cosine_distance"
+        )
         for row_id in deletes:
             del self.rows[row_id]
         self.rows.update((row["id"], row) for row in upserts)

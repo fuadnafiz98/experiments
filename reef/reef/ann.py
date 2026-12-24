@@ -7,6 +7,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from .attributes import needs_corpus
 from .config import env_int
 from .config import index_settings as settings
 from .deadline import check, checked
@@ -20,6 +21,10 @@ TIE_RELATIVE_MARGIN = 1e-9
 TIE_ABSOLUTE_MARGIN = 1e-12
 # Larger query components could make float64 distances overflow; such queries scan instead.
 MAX_QUERY_COMPONENT = 1e100
+# Above this many dimensions NumPy adds up the products of a cosine distance in several parts, and
+# rounds a matrix of one row differently from one of several. The scan ranks all matching rows
+# together, so a query for one row of a wider column plans for two.
+STABLE_DIMS = 8192
 # First payload fetch of a filtered walk: FETCH_CHUNK_PER_NEEDED rows per needed row, at least this.
 MIN_FETCH_CHUNK = 256
 FETCH_CHUNK_PER_NEEDED = 4
@@ -204,9 +209,10 @@ def plan(part, schema, metric):
     if not isinstance(part, dict) or part.keys() & {
         "aggregate_by",
         "group_by",
-        "compute_attributes",
         "distance_metric",
     }:
+        return None
+    if needs_corpus(part):
         return None
     rank = part.get("rank_by")
     if not isinstance(rank, list) or len(rank) != 3 or rank[1] not in ("ANN", "kNN"):
@@ -223,7 +229,10 @@ def plan(part, schema, metric):
     # Keeps every float64 distance finite, as the exhaustive engine requires of all rows.
     if np.abs(query.astype(np.float64)).max() > MAX_QUERY_COMPONENT:
         return None
-    return VectorPlan(rank[0], found.dims, found.metric, query, rank[1] == "kNN", limit + offset)
+    needed = limit + offset
+    if found.metric == "cosine_distance" and found.dims > STABLE_DIMS:
+        needed = max(needed, 1 if "wide-vector" in settings.disabled else 2)
+    return VectorPlan(rank[0], found.dims, found.metric, query, rank[1] == "kNN", needed)
 
 
 def select(source, part, schema, metric):

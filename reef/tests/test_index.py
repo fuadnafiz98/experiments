@@ -700,12 +700,8 @@ def test_attribute_planner_falls_back_for_corpus_unsafe_and_broad_filters(tmp_pa
             assert attributes.candidates(source, body, info["schema"], cap=10) is None
             indexed, exhaustive = both(store, "docs", body)
             assert indexed == exhaustive
-        assert (
-            attributes.candidates(
-                source, {"filters": selective, "compute_attributes": {}}, info["schema"], cap=10
-            )
-            is None
-        )
+        computed = {"filters": selective, "compute_attributes": {"s": ["content", "BM25", "coral"]}}
+        assert attributes.candidates(source, computed, info["schema"], cap=10) is None
 
 
 def test_attribute_schema_changes_and_rollback_preserve_postings(tmp_path, monkeypatch):
@@ -943,7 +939,7 @@ def test_bm25_filter_stream_rejects_non_scalar_or_non_exact_filters(tmp_path, mo
         cases = [
             (rank_by, ["tags", "Eq", ["a", "b"]]),
             (rank_by, ["category", "Eq", None]),
-            (rank_by, ["category", "In", [True]]),
+            (rank_by, ["category", "In", [True, None]]),
             (rank_by, ["weight", "Eq", 1.0]),
             (rank_by, ["And", [["category", "Eq", True], ["id", "Gt", 14]]]),
             (["Sum", [rank_by]], ["category", "Eq", True]),
@@ -1133,3 +1129,27 @@ def test_bm25_document_deletes_avoid_scanning_unrelated_postings(tmp_path):
         return samples
 
     assert patch_steps(3000) <= patch_steps(100) + 10
+
+
+def test_the_only_row_of_a_wide_cosine_query_has_the_distance_of_the_scan(tmp_path, monkeypatch):
+    """NumPy rounds the products of one wide row differently when no other row is beside it."""
+    store = Store(tmp_path / "wide.db")
+    rng = np.random.default_rng(12)
+    dims = 10_752
+    rows = [
+        {"id": key, "label": str(key % 2), "v": rng.normal(size=dims).astype("<f4").tolist()}
+        for key in range(4)
+    ]
+    schema = {"v": {"type": f"[{dims}]f32", "ann": True}}
+    write(store, "docs", {"schema": schema, "distance_metric": "cosine_distance", "upsert_rows": rows})
+    changed = 0
+    for number in range(60):
+        body = {"rank_by": ["v", "kNN", rng.normal(size=dims).tolist()], "top_k": 1}
+        if number % 2:
+            body["filters"] = ["label", "NotEq", "x"]
+        indexed, exhaustive = both(store, "docs", body)
+        assert indexed == exhaustive
+        with monkeypatch.context() as patch:
+            patch.setattr(index.settings, "disabled", {"wide-vector"})
+            changed += both(store, "docs", body)[0] != exhaustive
+    assert changed

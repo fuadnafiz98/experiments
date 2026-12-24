@@ -4,7 +4,7 @@ import json
 from collections import Counter
 from functools import cached_property
 
-from . import ann, attributes, index, ordered, text_index
+from . import ann, attributes, bulk, index, ordered, text_index
 from .config import index_settings
 from .deadline import check, checked
 from .index_meta import measured_totals
@@ -231,27 +231,29 @@ class IndexedSource:
 
     def select(self, part, schema, metric):
         """(candidate rows, rows) for a query part: index candidates when exact, else every row."""
-        if self.indexed:
-            if (keys := self._few_candidates(part, schema)) is not None:
-                rows = list(self.fetch(sorted(keys)).values())
-                return rows, rows
-            if (
-                selected := text_index.select(
-                    self,
-                    part,
-                    schema,
-                    metric,
-                    index_settings.posting_budget,
-                    index_settings.attribute_cap,
-                )
-            ) is not None:
-                return selected
-            try:
-                rows = ann.select(self, part, schema, metric)
-                return rows, rows
-            except ann.Fallback:
-                pass
-        rows = self.scan(part, schema)
+        selected = self._indexed_rows(part, schema, metric) if self.indexed else None
+        if selected is None:
+            rows = self.scan(part, schema)
+            return rows, rows
+        if "compute_attributes" in part:
+            # Such a query has always read, and been billed, every document.
+            self.account_scan()
+        return selected
+
+    def _indexed_rows(self, part, schema, metric):
+        """What select() returns, from the index, or None when only a scan can tell."""
+        if (keys := self._few_candidates(part, schema)) is not None:
+            rows = list(self.fetch(sorted(keys)).values())
+            return rows, rows
+        selected = text_index.select(
+            self, part, schema, metric, index_settings.posting_budget, index_settings.attribute_cap
+        )
+        if selected is not None:
+            return selected
+        try:
+            rows = ann.select(self, part, schema, metric)
+        except ann.Fallback:
+            return None
         return rows, rows
 
     def _few_candidates(self, part, schema):
@@ -390,7 +392,7 @@ class IndexedSource:
         rank() orders any subset the same way, so it returns the same page for them. The filter
         still runs on them and, as the index selected precisely its matches, drops none.
         """
-        if not self.covered or "compute_attributes" in part:
+        if not self.covered or attributes.needs_corpus(part):
             return None
         if (order := self.ranges.order(part.get("rank_by"))) is None:
             return None
@@ -425,8 +427,7 @@ class IndexedSource:
             return None
         keys = attributes.candidates(self, part, schema, attributes.MATCHING_KEY_BUDGET, self.ranges)
         if keys is None:
-            found = self.db.execute("SELECT key FROM docs WHERE name=?", (self.name,))
-            keys = [row[0] for row in checked(found)]
+            keys = bulk.keys(self.db, "docs WHERE name=?", (self.name,))
         if not self._columns_pay_off(len(keys), len(names)):
             return None
         keys = sorted(keys)

@@ -1,9 +1,11 @@
 """Persistent attribute postings and conservative filter candidate selection."""
 
 import json
+from contextlib import closing
 from itertools import chain
 
-from .config import env_int
+from . import bulk
+from .config import env_int, index_settings
 from .deadline import checked
 from .filters import candidate_safe, compile_filter
 from .schema import _scalar, type_of
@@ -29,6 +31,8 @@ CANDIDATE_FRACTION = 4
 # Most keys one leaf of a filter may contribute when only keys are needed, not documents. Reading a
 # key takes about 0.4 us and 60 bytes, a hundredth of what scanning its document takes.
 MATCHING_KEY_BUDGET = 500_000
+# Most operands of an In whose matches scalar_equality_keys reads as one stream.
+MAX_STREAM_OPERANDS = 1000
 
 
 def candidate_cap(attribute_cap, count):
@@ -104,9 +108,9 @@ def update(store, db, name, old_schema, schema, deleted, changed):
         ((name, field) for field, kind in old.items() if indexed.get(field) != kind),
     )
     if populate := fields_to_backfill(old, indexed, old_schema):
-        insert(
-            db, name, populate, (row for row in store.documents(db, name) if row["id"] not in changed)
-        )
+        # Closed here, also when a statement fails: SQLite refuses it on any other thread.
+        with closing(store.documents(db, name)) as rows:
+            insert(db, name, populate, (row for row in rows if row["id"] not in changed))
     db.executemany(
         "DELETE FROM attrs WHERE name=? AND key=?",
         ((name, str(key)) for key in (*deleted, *changed)),
@@ -124,6 +128,42 @@ def _uses_corpus(expr):
                 return True
             pending.extend(item for item in node if isinstance(item, (list, tuple)))
     return False
+
+
+def needs_corpus(part):
+    """Whether computing attributes for the page may read documents outside it, as BM25 does.
+
+    Highlight ranks the fragments of one document against each other, and VectorDist reads one
+    vector. Anything else, malformed expressions included, needs the scan.
+    """
+    if "compute_attributes" not in part:
+        return False
+    computed = part["compute_attributes"]
+    if "computed-page" in index_settings.disabled or not isinstance(computed, dict):
+        return True
+    return not all(
+        isinstance(expr, list)
+        and (
+            len(expr) in (2, 3) and expr[0] == "Highlight" or len(expr) == 3 and expr[1] == "VectorDist"
+        )
+        for expr in computed.values()
+    )
+
+
+def normalised(expr):
+    """An equivalent of a validated filter for planning: the engine still applies the original.
+
+    An And or Or of one condition is that condition, and an And directly inside an And joins it.
+    One without conditions is constant and stays.
+    """
+    if len(expr) != 2 or expr[0] == "Not" or "normalise" in index_settings.disabled:
+        return expr
+    op, children = expr
+    children = [normalised(child) for child in children]
+    if op == "And":
+        nested = (child[1] if len(child) == 2 and child[0] == "And" else [child] for child in children)
+        children = [child for group in nested for child in group]
+    return children[0] if len(children) == 1 else [op, children]
 
 
 class _Planner:
@@ -157,12 +197,9 @@ class _Planner:
         return result
 
     def lookup(self, field, value):
-        rows = self.db.execute(
-            "SELECT key FROM attrs WHERE name=? AND field=? AND value=? LIMIT ?",
-            (self.name, field, value, self.cap + 1),
-        )
-        keys = {row[0] for row in checked(rows)}
-        return keys if len(keys) <= self.cap else None
+        source = "attrs WHERE name=? AND field=? AND value=?"
+        keys = bulk.keys(self.db, source, (self.name, field, value), limit=self.cap + 1)
+        return set(keys) if len(keys) <= self.cap else None
 
     def conjunction(self, children):
         """Keys matching every child; the ranges of one attribute are read as one interval."""
@@ -217,7 +254,7 @@ def candidates(source, part, schema, cap, ranges=None):
     billed, so range comparisons must stay out of it.
     """
     expr = part.get("filters")
-    if expr is None or "compute_attributes" in part or _uses_corpus(part.get("rank_by")):
+    if expr is None or needs_corpus(part) or _uses_corpus(part.get("rank_by")):
         return None
     return filter_keys(source, expr, schema, cap, ranges)
 
@@ -227,7 +264,7 @@ def filter_keys(source, expr, schema, cap, ranges=None):
     compile_filter(expr, schema, allow_ref_new=False)
     if not candidate_safe(expr, schema):
         return None
-    return _Planner(source, fields(schema), cap, ranges).keys(expr)
+    return _Planner(source, fields(schema), cap, ranges).keys(normalised(expr))
 
 
 def matching_keys(source, expr, schema, ranges):
@@ -241,26 +278,43 @@ def matching_keys(source, expr, schema, ranges):
     compile_filter(expr, schema, allow_ref_new=False)
     if not candidate_safe(expr, schema):
         return None
-    return _Planner(source, fields(schema), MATCHING_KEY_BUDGET, ranges, exact=True).keys(expr)
+    planner = _Planner(source, fields(schema), MATCHING_KEY_BUDGET, ranges, exact=True)
+    return planner.keys(normalised(expr))
 
 
 def scalar_equality_keys(source, expr, schema):
-    """Stream exact matches for a validated non-null scalar equality filter."""
+    """Stream exact matches, in key order, for a validated Eq or In on a scalar attribute, or None.
+
+    A document has one value, so it has a posting under at most one operand of an In: no key comes
+    twice, and exactly the documents with such a posting match.
+    """
+    expr = normalised(expr)
     if len(expr) != 3:
         return None
     field, op, value = expr
     kind = fields(schema).get(field)
-    if op != "Eq" or kind is None or kind.startswith("[]") or value is None:
+    if kind is None or kind.startswith("[]"):
         return None
-    encoded = _value(_scalar(value, kind, False))
-    if not postable(encoded):
+    if op == "Eq":
+        operands = (value,)
+    elif op == "In" and len(value) <= MAX_STREAM_OPERANDS and "in-stream" not in index_settings.disabled:
+        operands = value
+    else:
+        return None
+    if None in operands:
+        return None
+    encoded = {_value(_scalar(operand, kind, False)) for operand in operands}
+    if not all(map(postable, encoded)):
         # Callers treat the stream as the exact match set, and long values have no postings.
         return None
-    rows = source.db.execute(
-        "SELECT key FROM attrs WHERE name=? AND field=? AND value=? ORDER BY key",
-        (source.name, field, encoded),
-    )
-    return (row[0] for row in checked(rows))
+    if op == "Eq":
+        rows = source.db.execute(
+            "SELECT key FROM attrs WHERE name=? AND field=? AND value=? ORDER BY key",
+            (source.name, field, *encoded),
+        )
+        return (row[0] for row in checked(rows))
+    matching = f"attrs WHERE name=? AND field=? AND value IN ({','.join('?' for _ in encoded)})"
+    return iter(bulk.keys(source.db, matching, (source.name, field, *encoded)))
 
 
 def value_counts(source, field):
@@ -273,22 +327,19 @@ def value_counts(source, field):
 
 def unposted_keys(source, field):
     """Keys of the documents without a posting for `field`."""
-    rows = source.db.execute(
-        """SELECT key FROM docs WHERE name=? AND NOT EXISTS (SELECT 1 FROM attrs
-        WHERE attrs.name=docs.name AND attrs.key=docs.key AND field=?)""",
-        (source.name, field),
-    )
-    return [row[0] for row in checked(rows)]
+    unposted = """docs WHERE name=? AND NOT EXISTS (SELECT 1 FROM attrs
+        WHERE attrs.name=docs.name AND attrs.key=docs.key AND field=?)"""
+    return bulk.keys(source.db, unposted, (source.name, field))
 
 
 def values(source, field):
     """(key, value) of every posting of a scalar field."""
-    rows = source.db.execute(
-        "SELECT value,key FROM attrs WHERE name=? AND field=?", (source.name, field)
-    )
+    postings = "attrs WHERE name=? AND field=?"
+    names = order = "value", "key"
     encoded = value = None
-    for text, key in rows:
-        # Equal values follow each other, so each is decoded once.
-        if text != encoded:
-            encoded, value = text, json.loads(text)
-        yield key, value
+    for texts, keys in bulk.pages(source.db, postings, (source.name, field), names, order=order):
+        for text, key in zip(texts, keys, strict=True):
+            # Equal values follow each other, so each is decoded once.
+            if text != encoded:
+                encoded, value = text, json.loads(text)
+            yield key, value

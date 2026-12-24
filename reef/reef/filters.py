@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from functools import lru_cache
 
 from . import deadline
+from .config import index_settings
 from .schema import _scalar, is_vector_type, type_of
 
 _COMPARISONS = {"Lt": operator.lt, "Lte": operator.le, "Gt": operator.gt, "Gte": operator.ge}
@@ -181,9 +182,19 @@ def _prepare(op, expected, field, options, dynamic=False):
     if op in _ARRAY_VALUES:
         values = [convert(value, operand=True) for value in _array(expected)]
 
-        def contains(value):
-            actual = convert(value)
-            return any(_equal(actual, expected) for expected in values)
+        if kind in ("string", "uuid") and "in-set" not in index_settings.disabled:
+            # The operands are strings and nulls, and only the same string or null equals one.
+            members = frozenset(values)
+
+            def contains(value):
+                actual = convert(value)
+                return (actual is None or isinstance(actual, str)) and actual in members
+
+        else:
+
+            def contains(value):
+                actual = convert(value)
+                return any(_equal(actual, expected) for expected in values)
 
         def intersects(actual):
             return any(contains(item) for item in _array(actual))
@@ -413,7 +424,24 @@ def _fuzzy_test(expected, options):
         return lambda actual: False
     fold = str if sensitive else str.casefold
     query = fold(expected)
-    return lambda actual: any(_fuzzy_substring(query, fold(text), distance) for text in _strings(actual))
+    pieces = [""] if "fuzzy-prefilter" in index_settings.disabled else _pieces(query, distance + 1)
+
+    def test(actual):
+        for text in map(fold, _strings(actual)):
+            if any(piece in text for piece in pieces) and _fuzzy_substring(query, text, distance):
+                return True
+        return False
+
+    return test
+
+
+def _pieces(query, count):
+    """`query` cut into `count` pieces, one of which any text within `count` - 1 edits contains.
+
+    The pieces do not overlap, so each edit changes at most one of them.
+    """
+    cuts = [len(query) * i // count for i in range(count + 1)]
+    return [query[start:end] for start, end in zip(cuts, cuts[1:])]
 
 
 def _fuzzy_substring(query, text, distance):

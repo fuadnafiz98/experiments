@@ -1,11 +1,12 @@
 """Full-text tokenization, normalization, and source positions."""
 
 import unicodedata
-from functools import lru_cache
+from functools import lru_cache, partial
 
 import regex
 
 from .cjk import CJK_TOKENIZERS, dictionary_tokens
+from .config import index_settings
 
 _WORD_BOUNDARY = regex.compile(r"\b", regex.WORD)
 _WORD_LIKE = regex.compile(r"[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3\u05f4]")
@@ -80,6 +81,12 @@ def _stemmer(language):
     return snowballstemmer.stemmer(language)
 
 
+@lru_cache(maxsize=65_536)
+def _stem(language, word):
+    # A new stemmer each time: it takes a hundredth of the time stemming does.
+    return _stemmer(language).stemWord(word)
+
+
 def _ascii_fold(word):
     parts = []
     for grapheme in _GRAPHEME.findall(word):
@@ -138,7 +145,11 @@ def _analyze(part, config):
         return
     language = config.get("language", "english")
     stopwords = _stopwords(language) if config.get("remove_stopwords") else ()
-    stemmer = _stemmer(language) if config.get("stemming") else None
+    stem = None
+    if config.get("stemming"):
+        stem = _stemmer(language).stemWord
+        if "stem-cache" not in index_settings.disabled:
+            stem = partial(_stem, language)
     for position, (start, end) in enumerate(_raw_spans(part, tokenizer)):
         word = part[start:end]
         if len(word.encode()) > max_length:
@@ -147,8 +158,8 @@ def _analyze(part, config):
             word = word.lower()
         if word in stopwords:
             continue
-        if stemmer is not None:
-            word = stemmer.stemWord(word)
+        if stem is not None:
+            word = stem(word)
         if config.get("ascii_folding") and not word.isascii():
             word = _ascii_fold(word)
             if not config.get("case_sensitive"):
