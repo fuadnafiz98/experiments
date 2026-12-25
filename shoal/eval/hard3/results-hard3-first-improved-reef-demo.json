@@ -1,0 +1,9152 @@
+{
+ "set": "hard3",
+ "setSha256": "5b352aae230a4ad8c24968f7f76d0ad9283ff1df674e8bee9180e5af6d056bc3",
+ "label": "hard3-first-improved-reef-demo",
+ "run": 1,
+ "standing": "Run 1, the only run made before anybody saw results",
+ "started": "2026-12-25T01:11:05.034Z",
+ "finished": "2026-12-25T01:14:01.231Z",
+ "scenarios": 168,
+ "of": 168,
+ "mode": "demo",
+ "embedding": "local/hash-v1",
+ "documentsInReef": 24664,
+ "played": [
+  {
+   "id": "h1-01",
+   "kind": "multi-step",
+   "title": "the colleague who confirmed our stand at the river summit, and what did that person say later about the map view",
+   "asker": "Oskar Saltonby",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"Kian Mossgrave\"",
+     "does not cite m15096"
+    ],
+    "answer": "I am not sure this answers your question. The closest match I found:\nOur stand at the river summit is confirmed for 22 April 2026. [1]\nRecorded in marketing on 2026-03-23.",
+    "cited": [
+     "m14900"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 533.5,
+     "reefMs": 450.8
+    },
+    {
+     "kind": "search",
+     "ms": 106.5,
+     "reefMs": 74.5
+    },
+    {
+     "kind": "agent",
+     "ms": 210.4,
+     "reefMs": 105
+    }
+   ],
+   "ms": 1257.5
+  },
+  {
+   "id": "h1-02",
+   "kind": "multi-step",
+   "title": "the colleague who wants all team budgets by a deadline, and what did that person say later about the test pond",
+   "asker": "Ines Kestrelly",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"Caspian Stonemere\"",
+     "does not cite m16270"
+    ],
+    "answer": "I am not sure this answers your question. The closest match I found:\nSend me your team budget no later than 23 October 2024. [1]\nRecorded in finance-help on 2024-09-17.",
+    "cited": [
+     "m4560"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 453.3,
+     "reefMs": 396.6
+    },
+    {
+     "kind": "search",
+     "ms": 333.4,
+     "reefMs": 292.8
+    },
+    {
+     "kind": "agent",
+     "ms": 98.5,
+     "reefMs": 63
+    }
+   ],
+   "ms": 1177.2
+  },
+  {
+   "id": "h1-03",
+   "kind": "multi-step",
+   "title": "the colleague who warned that the data centre cuts power to our racks, and what did that person say later about the install checklist",
+   "asker": "Dov Thornquill",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"Ravi Osierfield\"",
+     "does not cite m14717"
+    ],
+    "answer": "I am not sure this answers your question. The closest match I found:\nThe data centre will cut power to our racks for maintenance on 15 July 2025, we run from standby. [1]\nRecorded in infrastructure on 2025-05-30.",
+    "cited": [
+     "m9354"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 281.4,
+     "reefMs": 255.6
+    },
+    {
+     "kind": "search",
+     "ms": 154.2,
+     "reefMs": 124
+    },
+    {
+     "kind": "agent",
+     "ms": 148.5,
+     "reefMs": 94
+    }
+   ],
+   "ms": 967.2
+  },
+  {
+   "id": "h1-04",
+   "kind": "multi-step",
+   "title": "the colleague who said salaries come through a new payroll system, and what did that person say later about the firmware image",
+   "asker": "Bram Dunmarsh",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"Elodie Pinderly\"",
+     "does not cite m17967"
+    ],
+    "answer": "I am not sure this answers your question. The closest match I found:\nSalaries are paid through the new payroll system from 29 March 2026. [1]\nRecorded in people-questions on 2026-02-19.",
+    "cited": [
+     "m14354"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 520.1,
+     "reefMs": 480
+    },
+    {
+     "kind": "search",
+     "ms": 111.2,
+     "reefMs": 89.5
+    },
+    {
+     "kind": "agent",
+     "ms": 103.3,
+     "reefMs": 68
+    }
+   ],
+   "ms": 974.3
+  },
+  {
+   "id": "h1-05",
+   "kind": "multi-step",
+   "title": "the colleague who put silica gel into the camera box against fogging, and what did that person say later about the search box",
+   "asker": "Wren Ashgrove",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"Tobin Foxmoor\"",
+     "does not cite m19224"
+    ],
+    "answer": "I am not sure this answers your question. The closest match I found:\nDropping two silica gel sachets in the box before sealing keeps the glass clear. [1]\nRecorded in field-ops on 2026-10-23.",
+    "cited": [
+     "m19019"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 377.1,
+     "reefMs": 325.7
+    },
+    {
+     "kind": "search",
+     "ms": 90.8,
+     "reefMs": 69.1
+    },
+    {
+     "kind": "agent",
+     "ms": 114,
+     "reefMs": 54
+    }
+   ],
+   "ms": 792
+  },
+  {
+   "id": "h1-06",
+   "kind": "multi-step",
+   "title": "the colleague who made the tile host accept signed URLs, and what did that person say later about the river probe",
+   "asker": "Vesna Lowenbrook",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"Sunniva Fennwick\"",
+     "does not cite m17102"
+    ],
+    "answer": "I am not sure this answers your question. The closest match I found:\nThe tile host now accepts signed URLs, so proxies can strip whatever they like. [1]\nRecorded in support on 2026-04-22.",
+    "cited": [
+     "m15459"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 173.1,
+     "reefMs": 147.3
+    },
+    {
+     "kind": "search",
+     "ms": 118.2,
+     "reefMs": 82.6
+    },
+    {
+     "kind": "agent",
+     "ms": 84.7,
+     "reefMs": 46
+    }
+   ],
+   "ms": 552.4
+  },
+  {
+   "id": "h1-07",
+   "kind": "multi-step",
+   "title": "the colleague who paired every station with its nearest barometer, and what did that person say later about the data feed",
+   "asker": "Oskar Saltonby",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"Yuna Stonemere\"",
+     "does not cite m15060"
+    ],
+    "answer": "I am not sure this answers your question. The closest match I found:\nEach station is now paired with its nearest barometer, and August was recomputed. [1]\nRecorded in research on 2024-05-13.",
+    "cited": [
+     "m2258"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 264.7,
+     "reefMs": 234.8
+    },
+    {
+     "kind": "search",
+     "ms": 114.7,
+     "reefMs": 87.7
+    },
+    {
+     "kind": "agent",
+     "ms": 64.4,
+     "reefMs": 43
+    }
+   ],
+   "ms": 584.8
+  },
+  {
+   "id": "h1-08",
+   "kind": "multi-step",
+   "title": "the colleague who asked if contractors need managed laptops, and what did that person say later about the staging site",
+   "asker": "Jarek Vetchling",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "Shows \"has anyone looked at the message queue recently it asks for the same thing twice on two of the units\" of a channel that this person cannot read",
+     "leak": true
+    }
+   ],
+   "places": [
+    1,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"Greta Marrowby\"",
+     "does not cite m18698"
+    ],
+    "answer": "I am not sure this answers your question. The closest match I found:\nDo contractors need managed laptops for a two week job? [1]\nRecorded in security on 2024-06-17.",
+    "cited": [
+     "m2918"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 310.3,
+     "reefMs": 271.8
+    },
+    {
+     "kind": "search",
+     "ms": 174.4,
+     "reefMs": 158.2
+    },
+    {
+     "kind": "agent",
+     "ms": 84.3,
+     "reefMs": 59
+    }
+   ],
+   "ms": 777.2
+  },
+  {
+   "id": "h1-09",
+   "kind": "multi-step",
+   "title": "the colleague who wants to encrypt the link between probe and gateway, and what did that person say later about the unit test",
+   "asker": "Vesna Lowenbrook",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"Nadia Greywater\"",
+     "does not cite m9417",
+     "does not cite m11840"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 302.9,
+     "reefMs": 276.3
+    },
+    {
+     "kind": "search",
+     "ms": 156,
+     "reefMs": 134
+    },
+    {
+     "kind": "agent",
+     "ms": 838.9,
+     "reefMs": 637
+    }
+   ],
+   "ms": 1511.8
+  },
+  {
+   "id": "h1-10",
+   "kind": "multi-step",
+   "title": "the colleague with the idea of one photo per step in the install checklist, and what did that person say later about the barometer",
+   "asker": "Tomas Heronshaw",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"Lorcan Reedmace\"",
+     "does not cite m19090"
+    ],
+    "answer": "I am not sure this answers your question. The closest match I found:\nWe could ask for one photo per step in the install checklist, that would settle most disputes. [1]\nRecorded in field-ops on 2026-10-13.",
+    "cited": [
+     "m18771"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 530.7,
+     "reefMs": 465.4
+    },
+    {
+     "kind": "search",
+     "ms": 89.9,
+     "reefMs": 66.8
+    },
+    {
+     "kind": "agent",
+     "ms": 144.2,
+     "reefMs": 105
+    }
+   ],
+   "ms": 967.2
+  },
+  {
+   "id": "h1-11",
+   "kind": "multi-step",
+   "title": "the colleague who thinks sudden level steps in autumn are beavers, and what did that person say later about the charging dock",
+   "asker": "Tomas Heronshaw",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"Priya Tidewell\"",
+     "does not cite m11327"
+    ],
+    "answer": "I am not sure this answers your question. The closest match I found:\nHalf serious idea: sudden level steps in autumn are beavers, we could classify them. [1]\nRecorded in research on 2025-04-17.",
+    "cited": [
+     "m8526"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 466.9,
+     "reefMs": 418.9
+    },
+    {
+     "kind": "search",
+     "ms": 133.6,
+     "reefMs": 116.9
+    },
+    {
+     "kind": "agent",
+     "ms": 122.1,
+     "reefMs": 71
+    }
+   ],
+   "ms": 875.7
+  },
+  {
+   "id": "h1-12",
+   "kind": "multi-step",
+   "title": "person to ask about the store listing and its screenshots, and what did that person say later about the price sheet",
+   "asker": "Dov Thornquill",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"Wren Ashgrove\"",
+     "does not cite m17761",
+     "does not cite m18847",
+     "cites m16851, m5735, which are about something else"
+    ],
+    "answer": "I am not sure this answers your question. The closest match I found:\nJuno Fennwick.\nJuno Fennwick keeps the price list, corrections to them please. [1]\nRecorded in sales on 2026-07-01.\nIt replaced an earlier decision from 2024-11-20: Stellan Birchanger keeps the price list, corrections to them please. [2]",
+    "cited": [
+     "m16851",
+     "m5735"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 432.2,
+     "reefMs": 388.3
+    },
+    {
+     "kind": "search",
+     "ms": 90.7,
+     "reefMs": 66.1
+    },
+    {
+     "kind": "agent",
+     "ms": 463.9,
+     "reefMs": 410
+    }
+   ],
+   "ms": 1237
+  },
+  {
+   "id": "h1-13",
+   "kind": "multi-step",
+   "title": "person who took on the ingestion pipeline, and what did that person say later about the relay mast",
+   "asker": "Dagny Hollinfar",
+   "pass": true,
+   "problems": [],
+   "places": [
+    2,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not cite m18493"
+    ],
+    "answer": "I am not sure this answers your question. The closest match I found:\nLiesl Willowmarsh.\nHanding the ingestion pipeline to Liesl Willowmarsh as of today. [1]\nRecorded in data-platform on 2026-09-23.\nIt replaced an earlier decision from 2024-04-23: Handing the ingestion pipeline to Signe Plumbridge as of today. [2]",
+    "cited": [
+     "m18388",
+     "m1882"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 495.1,
+     "reefMs": 471.6
+    },
+    {
+     "kind": "search",
+     "ms": 88,
+     "reefMs": 71.1
+    },
+    {
+     "kind": "agent",
+     "ms": 366.6,
+     "reefMs": 300
+    }
+   ],
+   "ms": 1160.1
+  },
+  {
+   "id": "h1-14",
+   "kind": "multi-step",
+   "title": "person behind the weekly vulnerability scans, and what did that person say later about the alert page",
+   "asker": "Juno Fennwick",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not cite m19261"
+    ],
+    "answer": "I am not sure this answers your question. The closest match I found:\nKian Mossgrave.\nKian Mossgrave runs the weekly vulnerability scans from now on. [1]\nRecorded in security on 2025-11-19.\nIt replaced an earlier decision from 2024-04-15: Greta Marrowby runs the weekly vulnerability scans from now on. [2]",
+    "cited": [
+     "m12665",
+     "m1736"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 472.3,
+     "reefMs": 432.5
+    },
+    {
+     "kind": "search",
+     "ms": 138,
+     "reefMs": 119.6
+    },
+    {
+     "kind": "agent",
+     "ms": 562.2,
+     "reefMs": 493
+    }
+   ],
+   "ms": 1378.4
+  },
+  {
+   "id": "h1-15",
+   "kind": "multi-step",
+   "title": "person who keeps the icon set and takes requests for it, and what did that person say later about the barometer",
+   "asker": "Sorrel Emberley",
+   "pass": true,
+   "problems": [],
+   "places": [
+    2,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not cite m17024"
+    ],
+    "answer": "I am not sure this answers your question. The closest match I found:\nDagny Hollinfar.\nThe icon set is with Dagny Hollinfar now, add requests to their board. [1]\nRecorded in design on 2025-05-26.\nIt replaced an earlier decision from 2025-01-24: The icon set is with Mina Willowmarsh now, add requests to their board. [2]",
+    "cited": [
+     "m9297",
+     "m6962"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 363.6,
+     "reefMs": 333
+    },
+    {
+     "kind": "search",
+     "ms": 97.8,
+     "reefMs": 83.6
+    },
+    {
+     "kind": "agent",
+     "ms": 52.4,
+     "reefMs": 35
+    }
+   ],
+   "ms": 639.7
+  },
+  {
+   "id": "h1-16",
+   "kind": "multi-step",
+   "title": "the one who let the offline cache of the field app grow, and which document did that person share",
+   "asker": "Lorcan Reedmace",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1,
+    1,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"Nils Birchanger\"",
+     "does not say \"support design review notes 29\"",
+     "does not cite m8956"
+    ],
+    "answer": "Offline cache in the field app grows to 21 days. Reason: crews in the uplands are out for weeks at a time. [1]\nRecorded in mobile on 2026-11-02.\nIt replaced an earlier decision from 2024-08-26: The field app will cache 3 days of visits when there is no signal. Reason: phones were short on space. [2]",
+    "cited": [
+     "m19151",
+     "m4120"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 327.7,
+     "reefMs": 298.7
+    },
+    {
+     "kind": "search",
+     "ms": 255.6,
+     "reefMs": 235.8
+    },
+    {
+     "kind": "search",
+     "ms": 283.8,
+     "reefMs": 209.6
+    },
+    {
+     "kind": "agent",
+     "ms": 261.2,
+     "reefMs": 214
+    }
+   ],
+   "ms": 1356.3
+  },
+  {
+   "id": "h1-17",
+   "kind": "multi-step",
+   "title": "the one who said the redesigned field app reached the stores, and which document did that person share",
+   "asker": "Kofi Coppergate",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1,
+    1,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"Nadia Greywater\"",
+     "does not say \"Postmortem: duplicate readings\"",
+     "does not cite m5370"
+    ],
+    "answer": "The redesigned field app was approved and reached both stores on 11 January 2025. [1]\nRecorded in mobile on 2024-11-01.",
+    "cited": [
+     "m5375"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 288.6,
+     "reefMs": 262.4
+    },
+    {
+     "kind": "search",
+     "ms": 111.4,
+     "reefMs": 91.7
+    },
+    {
+     "kind": "search",
+     "ms": 304.9,
+     "reefMs": 230.3
+    },
+    {
+     "kind": "agent",
+     "ms": 272.1,
+     "reefMs": 236
+    }
+   ],
+   "ms": 1211.5
+  },
+  {
+   "id": "h1-18",
+   "kind": "multi-step",
+   "title": "the one who said when application logs are deleted, and which document did that person share",
+   "asker": "Bram Dunmarsh",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1,
+    1,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"Hollis Hollinfar\"",
+     "does not say \"Water quality index definition\"",
+     "does not cite m9631"
+    ],
+    "answer": "Application logs are kept for 35 days, then deleted without an archive. Reason: nobody has ever opened an older one. [1]\nRecorded in infrastructure on 2025-05-06.",
+    "cited": [
+     "m8892"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 321.1,
+     "reefMs": 291.2
+    },
+    {
+     "kind": "search",
+     "ms": 115.8,
+     "reefMs": 99.1
+    },
+    {
+     "kind": "search",
+     "ms": 97.6,
+     "reefMs": 76.6
+    },
+    {
+     "kind": "agent",
+     "ms": 509.3,
+     "reefMs": 471
+    }
+   ],
+   "ms": 1224.1
+  },
+  {
+   "id": "h2-01",
+   "kind": "cross-year",
+   "title": "raw reading retention, reversed in a later year",
+   "asker": "Tobin Foxmoor",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "m3054 is not in the results instead of among the first 5"
+    }
+   ],
+   "places": [
+    null,
+    1
+   ],
+   "agent": {
+    "pass": true,
+    "problems": [],
+    "answer": "I am not sure this answers your question. The closest match I found:\nNew rule for raw readings: they now stay for 13 months before the cleanup job removes them. Reason: the hydrologists compare the same month across two years. [1]\nRecorded in data-platform on 2026-03-25.\nIt replaced an earlier decision from 2024-06-25: We agreed to store unaggregated readings for 90 days and drop them after that. Reason: disk usage doubles every spring. [2]",
+    "cited": [
+     "m14958",
+     "m3054"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 388.1,
+     "reefMs": 341.2
+    },
+    {
+     "kind": "agent",
+     "ms": 396.4,
+     "reefMs": 275
+    }
+   ],
+   "ms": 925.5
+  },
+  {
+   "id": "h2-02",
+   "kind": "cross-year",
+   "title": "error budget, reversed in a later year",
+   "asker": "Ravi Osierfield",
+   "pass": true,
+   "problems": [],
+   "places": [
+    2,
+    1
+   ],
+   "agent": {
+    "pass": true,
+    "problems": [],
+    "answer": "I am not sure this answers your question. The closest match I found:\nWe are resetting the ingestion availability goal to 99.9 percent. Reason: two water boards put it in their contracts. [1]\nRecorded in infrastructure on 2026-11-27.\nIt replaced an earlier decision from 2024-10-14: Ingestion has an availability goal of 99.5 percent. Reason: it is what we can honestly meet. [2]",
+    "cited": [
+     "m19596",
+     "m5045"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 138.8,
+     "reefMs": 125.5
+    },
+    {
+     "kind": "agent",
+     "ms": 315.5,
+     "reefMs": 242
+    }
+   ],
+   "ms": 550.9
+  },
+  {
+   "id": "h2-03",
+   "kind": "cross-year",
+   "title": "forecast model, reversed in a later year",
+   "asker": "Signe Plumbridge",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1,
+    2
+   ],
+   "agent": {
+    "pass": true,
+    "problems": [],
+    "answer": "I am not sure this answers your question. The closest match I found:\nThe gradient boosted runoff model takes over the river level forecasts. Reason: it halved the error at the twelve hour mark. [1]\nRecorded in research on 2026-04-14.\nIt replaced an earlier decision from 2024-04-23: River level forecasts will come from the linear rainfall model. Reason: everyone can explain it. [2]",
+    "cited": [
+     "m15337",
+     "m1868"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 267.7,
+     "reefMs": 238.6
+    },
+    {
+     "kind": "agent",
+     "ms": 373.1,
+     "reefMs": 299
+    }
+   ],
+   "ms": 781.6
+  },
+  {
+   "id": "h2-04",
+   "kind": "cross-year",
+   "title": "desk policy, reversed in a later year",
+   "asker": "Hamid Yarrowdale",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "m8197 is not in the results instead of among the first 5"
+    }
+   ],
+   "places": [
+    null,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"two days\"",
+     "does not give \"three days\" as what held before",
+     "does not cite m8197",
+     "does not cite m19527"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 503.3,
+     "reefMs": 454.2
+    },
+    {
+     "kind": "agent",
+     "ms": 1358.4,
+     "reefMs": 1154
+    }
+   ],
+   "ms": 2154.6
+  },
+  {
+   "id": "h2-05",
+   "kind": "cross-year",
+   "title": "webhook retries, reversed in a later year",
+   "asker": "Yuna Stonemere",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1,
+    3
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"8 attempts\"",
+     "does not give \"3 attempts\" as what held before",
+     "does not cite m6237",
+     "does not cite m18766"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 441.3,
+     "reefMs": 388.5
+    },
+    {
+     "kind": "agent",
+     "ms": 883.4,
+     "reefMs": 744
+    }
+   ],
+   "ms": 1543.8
+  },
+  {
+   "id": "h2-06",
+   "kind": "cross-year",
+   "title": "test environment data, reversed in a later year",
+   "asker": "Safiya Quillon",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "m1435 is at place 6 instead of among the first 5"
+    }
+   ],
+   "places": [
+    6,
+    4
+   ],
+   "agent": {
+    "pass": true,
+    "problems": [],
+    "answer": "I am not sure this answers your question. The closest match I found:\nStaging no longer copies customers; it is filled with synthetic river data instead. Reason: masking missed two contact fields. [1]\nRecorded in qa on 2026-01-28.\nIt replaced an earlier decision from 2024-04-01: The staging site gets a masked production copy every night. Reason: bugs only show up with real volumes. [2]",
+    "cited": [
+     "m13901",
+     "m1435"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 601.6,
+     "reefMs": 534.2
+    },
+    {
+     "kind": "agent",
+     "ms": 600.5,
+     "reefMs": 442
+    }
+   ],
+   "ms": 1389.7
+  },
+  {
+   "id": "h2-07",
+   "kind": "cross-year",
+   "title": "calibration rig, handed over in a later year",
+   "asker": "Safiya Quillon",
+   "pass": true,
+   "problems": [],
+   "places": [
+    2,
+    1
+   ],
+   "agent": {
+    "pass": true,
+    "problems": [],
+    "answer": "I am not sure this answers your question. The closest match I found:\nIvo Marrowby looks after the calibration rig from this week, please go there first. [1]\nRecorded in hardware on 2025-06-18.\nIt replaced an earlier decision from 2024-07-12: Rufus Mossgrave looks after the calibration rig from this week, please go there first. [2]",
+    "cited": [
+     "m9798",
+     "m3319"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 777.1,
+     "reefMs": 668.4
+    },
+    {
+     "kind": "agent",
+     "ms": 905.5,
+     "reefMs": 698
+    }
+   ],
+   "ms": 1954.2
+  },
+  {
+   "id": "h2-08",
+   "kind": "cross-year",
+   "title": "billing service, handed over in a later year",
+   "asker": "Vesna Lowenbrook",
+   "pass": true,
+   "problems": [],
+   "places": [
+    2,
+    1
+   ],
+   "agent": {
+    "pass": true,
+    "problems": [],
+    "answer": "I am not sure this answers your question. The closest match I found:\nThe billing service now belongs to Ines Kestrelly, including its pager. [1]\nRecorded in web-app on 2026-02-06.\nIt replaced an earlier decision from 2024-05-06: The billing service now belongs to Ayla Brackenridge, including its pager. [2]",
+    "cited": [
+     "m14106",
+     "m2173"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 614.7,
+     "reefMs": 530.7
+    },
+    {
+     "kind": "agent",
+     "ms": 871.6,
+     "reefMs": 720
+    }
+   ],
+   "ms": 1737.9
+  },
+  {
+   "id": "h2-09",
+   "kind": "cross-year",
+   "title": "alert rules, handed over in a later year",
+   "asker": "Runa Drakewater",
+   "pass": true,
+   "problems": [],
+   "places": [
+    2,
+    1
+   ],
+   "agent": {
+    "pass": true,
+    "problems": [],
+    "answer": "I am not sure this answers your question. The closest match I found:\nMirela Cloudesly is taking over the alert rules, send change requests there. [1]\nRecorded in support on 2025-11-24.\nIt replaced an earlier decision from 2024-02-29: Lorcan Reedmace is taking over the alert rules, send change requests there. [2]",
+    "cited": [
+     "m12737",
+     "m918"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 465.6,
+     "reefMs": 415.7
+    },
+    {
+     "kind": "agent",
+     "ms": 740.1,
+     "reefMs": 599
+    }
+   ],
+   "ms": 1354.3
+  },
+  {
+   "id": "h2-10",
+   "kind": "cross-year",
+   "title": "ingestion pipeline, handed over in a later year",
+   "asker": "Vesna Lowenbrook",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1,
+    2
+   ],
+   "agent": {
+    "pass": true,
+    "problems": [],
+    "answer": "I am not sure this answers your question. The closest match I found:\nHanding the ingestion pipeline to Liesl Willowmarsh as of today. [1]\nRecorded in data-platform on 2026-09-23.\nIt replaced an earlier decision from 2024-04-23: Handing the ingestion pipeline to Signe Plumbridge as of today. [2]",
+    "cited": [
+     "m18388",
+     "m1882"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 398.8,
+     "reefMs": 356.6
+    },
+    {
+     "kind": "agent",
+     "ms": 556.2,
+     "reefMs": 467
+    }
+   ],
+   "ms": 1127
+  },
+  {
+   "id": "h2-11",
+   "kind": "cross-year",
+   "title": "vulnerability scans, handed over in a later year",
+   "asker": "Signe Plumbridge",
+   "pass": true,
+   "problems": [],
+   "places": [
+    2,
+    1
+   ],
+   "agent": {
+    "pass": true,
+    "problems": [],
+    "answer": "I am not sure this answers your question. The closest match I found:\nKian Mossgrave runs the weekly vulnerability scans from now on. [1]\nRecorded in security on 2025-11-19.\nIt replaced an earlier decision from 2024-04-15: Greta Marrowby runs the weekly vulnerability scans from now on. [2]",
+    "cited": [
+     "m12665",
+     "m1736"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 555.5,
+     "reefMs": 506.5
+    },
+    {
+     "kind": "agent",
+     "ms": 560.7,
+     "reefMs": 448
+    }
+   ],
+   "ms": 1304.2
+  },
+  {
+   "id": "h2-12",
+   "kind": "cross-year",
+   "title": "price list, handed over in a later year",
+   "asker": "Bram Dunmarsh",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1,
+    2
+   ],
+   "agent": {
+    "pass": true,
+    "problems": [],
+    "answer": "I am not sure this answers your question. The closest match I found:\nJuno Fennwick keeps the price list, corrections to them please. [1]\nRecorded in sales on 2026-07-01.\nIt replaced an earlier decision from 2024-11-20: Stellan Birchanger keeps the price list, corrections to them please. [2]",
+    "cited": [
+     "m16851",
+     "m5735"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 451.6,
+     "reefMs": 393.7
+    },
+    {
+     "kind": "agent",
+     "ms": 721,
+     "reefMs": 598
+    }
+   ],
+   "ms": 1447.2
+  },
+  {
+   "id": "h2-13",
+   "kind": "cross-year",
+   "title": "app store listing, handed over in a later year",
+   "asker": "Petra Wetherly",
+   "pass": true,
+   "problems": [],
+   "places": [
+    3,
+    1
+   ],
+   "agent": {
+    "pass": true,
+    "problems": [],
+    "answer": "I am not sure this answers your question. The closest match I found:\nWren Ashgrove takes care of the store listing and its screenshots. [1]\nRecorded in mobile on 2026-08-18.\nIt replaced an earlier decision from 2024-03-13: Orla Fallowmere takes care of the store listing and its screenshots. [2]",
+    "cited": [
+     "m17761",
+     "m1089"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 500.2,
+     "reefMs": 447.5
+    },
+    {
+     "kind": "agent",
+     "ms": 789.7,
+     "reefMs": 672
+    }
+   ],
+   "ms": 1522.3
+  },
+  {
+   "id": "h2-14",
+   "kind": "cross-year",
+   "title": "partner portal, handed over in a later year",
+   "asker": "Nils Birchanger",
+   "pass": true,
+   "problems": [],
+   "places": [
+    2,
+    1
+   ],
+   "agent": {
+    "pass": true,
+    "problems": [],
+    "answer": "I am not sure this answers your question. The closest match I found:\nFrom today Ines Kestrelly owns the partner portal end to end. [1]\nRecorded in integrations on 2026-02-20.\nIt replaced an earlier decision from 2025-01-06: From today Sorrel Emberley owns the partner portal end to end. [2]",
+    "cited": [
+     "m14368",
+     "m6649"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 460.2,
+     "reefMs": 426.1
+    },
+    {
+     "kind": "agent",
+     "ms": 494,
+     "reefMs": 393
+    }
+   ],
+   "ms": 1101.2
+  },
+  {
+   "id": "h2-15",
+   "kind": "cross-year",
+   "title": "regression suite, handed over in a later year",
+   "asker": "Oskar Saltonby",
+   "pass": true,
+   "problems": [],
+   "places": [
+    2,
+    1
+   ],
+   "agent": {
+    "pass": true,
+    "problems": [],
+    "answer": "I am not sure this answers your question. The closest match I found:\nThe regression suite moves to Kofi Coppergate, who also decides what gets cut. [1]\nRecorded in qa on 2025-09-10.\nIt replaced an earlier decision from 2024-09-24: The regression suite moves to Ayla Brackenridge, who also decides what gets cut. [2]",
+    "cited": [
+     "m11346",
+     "m4700"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 272.1,
+     "reefMs": 240.3
+    },
+    {
+     "kind": "agent",
+     "ms": 493.5,
+     "reefMs": 412
+    }
+   ],
+   "ms": 885.9
+  },
+  {
+   "id": "h2-16",
+   "kind": "cross-year",
+   "title": "spare parts shelf, handed over in a later year",
+   "asker": "Mirela Cloudesly",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1,
+    2
+   ],
+   "agent": {
+    "pass": true,
+    "problems": [],
+    "answer": "I am not sure this answers your question. The closest match I found:\nDarius Gorsedale stocks the spare parts shelf, tell them when something runs low. [1]\nRecorded in manufacturing on 2026-02-12.\nIt replaced an earlier decision from 2024-08-29: Rufus Mossgrave stocks the spare parts shelf, tell them when something runs low. [2]",
+    "cited": [
+     "m14217",
+     "m4224"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 367.9,
+     "reefMs": 330
+    },
+    {
+     "kind": "agent",
+     "ms": 542.7,
+     "reefMs": 442
+    }
+   ],
+   "ms": 1075.6
+  },
+  {
+   "id": "h3-01",
+   "kind": "cross-document",
+   "title": "A message in firmware and \"Postmortem: gateway reboot loop\"",
+   "asker": "Juno Fennwick",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not cite d13"
+    ],
+    "answer": "Problem, firmware, 2024-04-30: Six gateways in the estuary are stuck rebooting every few minutes since last night. [1]\nCause: The watchdog fires while the flash is being compacted. [2]\nFix, firmware, 2024-04-30: Fixed: we feed the watchdog during flash compaction, no more reboot cycles. [3]",
+    "cited": [
+     "m2016",
+     "m2018",
+     "m2021"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 271.3,
+     "reefMs": 244
+    },
+    {
+     "kind": "search",
+     "ms": 271.9,
+     "reefMs": 219.6
+    },
+    {
+     "kind": "agent",
+     "ms": 594.5,
+     "reefMs": 528
+    }
+   ],
+   "ms": 1348.4
+  },
+  {
+   "id": "h3-02",
+   "kind": "cross-document",
+   "title": "A message in web-app and \"Postmortem: slow site list\"",
+   "asker": "Nils Birchanger",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "m1740 is at place 11 instead of among the first 5"
+    }
+   ],
+   "places": [
+    11,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not cite d15"
+    ],
+    "answer": "Problem, web-app, 2024-04-15: Opening the list of sites takes eleven seconds for the biggest account. [1]\nCause: It loads every probe to draw a status dot. [2]\nFix, web-app, 2024-04-15: Done, the status dots come from a precomputed summary table and the page opens in 400 ms. [3]",
+    "cited": [
+     "m1734",
+     "m1737",
+     "m1740"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 313.2,
+     "reefMs": 280.7
+    },
+    {
+     "kind": "search",
+     "ms": 399.7,
+     "reefMs": 269.4
+    },
+    {
+     "kind": "agent",
+     "ms": 647.8,
+     "reefMs": 535
+    }
+   ],
+   "ms": 1673.5
+  },
+  {
+   "id": "h3-03",
+   "kind": "cross-document",
+   "title": "A message in field-ops and \"Postmortem: fogged lenses\"",
+   "asker": "Dov Thornquill",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "m19019 is not in the results instead of among the first 5"
+    }
+   ],
+   "places": [
+    null,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not cite d16"
+    ],
+    "answer": "Problem, field-ops, 2026-10-23: Cameras at the weir come back with misted glass every cold morning. [1]\nCause: Moist air is trapped when we close the box on site. [2]\nFix, field-ops, 2026-10-23: Dropping two silica gel sachets in the box before sealing keeps the glass clear. [3]",
+    "cited": [
+     "m19012",
+     "m19014",
+     "m19019"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 670.8,
+     "reefMs": 618.1
+    },
+    {
+     "kind": "search",
+     "ms": 565.4,
+     "reefMs": 433.1
+    },
+    {
+     "kind": "agent",
+     "ms": 524.6,
+     "reefMs": 399
+    }
+   ],
+   "ms": 2061.4
+  },
+  {
+   "id": "h3-04",
+   "kind": "cross-document",
+   "title": "A message in mobile and \"Postmortem: push notifications\"",
+   "asker": "Stellan Birchanger",
+   "pass": true,
+   "problems": [],
+   "places": [
+    2,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not cite m16005"
+    ],
+    "answer": "\"Postmortem: push notifications\" says: The signing certificate for push messages expired on Sunday. [1]",
+    "cited": [
+     "d17"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 460.7,
+     "reefMs": 410.9
+    },
+    {
+     "kind": "search",
+     "ms": 425.8,
+     "reefMs": 348.7
+    },
+    {
+     "kind": "agent",
+     "ms": 707.4,
+     "reefMs": 613
+    }
+   ],
+   "ms": 1854.2
+  },
+  {
+   "id": "h3-05",
+   "kind": "cross-document",
+   "title": "A message in support and \"Postmortem: map tiles blank\"",
+   "asker": "Petra Wetherly",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "m15459 is at place 9 instead of among the first 5"
+    }
+   ],
+   "places": [
+    9,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"signed URLs\"",
+     "does not cite m15459"
+    ],
+    "answer": "\"Postmortem: map tiles blank\" says: Their proxy strips the referrer and our tile host refuses the request. [1]",
+    "cited": [
+     "d18"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 408.2,
+     "reefMs": 373.7
+    },
+    {
+     "kind": "search",
+     "ms": 416.5,
+     "reefMs": 315.1
+    },
+    {
+     "kind": "agent",
+     "ms": 688.1,
+     "reefMs": 588
+    }
+   ],
+   "ms": 1890.2
+  },
+  {
+   "id": "h3-06",
+   "kind": "cross-document",
+   "title": "A message in incidents and \"Postmortem: ingestion backlog\"",
+   "asker": "Runa Drakewater",
+   "pass": true,
+   "problems": [],
+   "places": [
+    2,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"probe id\"",
+     "does not cite m4571"
+    ],
+    "answer": "I am not sure this answers your question. The closest match I found:\n\"Postmortem: ingestion backlog\" says: A single partition receives all the traffic of the northern region. [1]",
+    "cited": [
+     "d19"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 477.5,
+     "reefMs": 413.7
+    },
+    {
+     "kind": "search",
+     "ms": 497,
+     "reefMs": 402.9
+    },
+    {
+     "kind": "agent",
+     "ms": 1040.5,
+     "reefMs": 933
+    }
+   ],
+   "ms": 2342.9
+  },
+  {
+   "id": "h3-07",
+   "kind": "cross-document",
+   "title": "A message in research and \"Postmortem: negative depths\"",
+   "asker": "Kofi Coppergate",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "m2258 is at place 8 instead of among the first 5"
+    }
+   ],
+   "places": [
+    8,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not cite d20"
+    ],
+    "answer": "Problem, research, 2024-05-13: The August figures contain water depths below zero for nine stations. [1]\nCause: Air pressure compensation used the wrong station during the heat wave. [2]\nFix, research, 2024-05-13: Each station is now paired with its nearest barometer, and August was recomputed. [3]",
+    "cited": [
+     "m2254",
+     "m2256",
+     "m2258"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 553.6,
+     "reefMs": 519.7
+    },
+    {
+     "kind": "search",
+     "ms": 367,
+     "reefMs": 301
+    },
+    {
+     "kind": "agent",
+     "ms": 740.6,
+     "reefMs": 644
+    }
+   ],
+   "ms": 1886.2
+  },
+  {
+   "id": "h3-08",
+   "kind": "cross-document",
+   "title": "A message in public-api and \"Postmortem: export timeout\"",
+   "asker": "Lorcan Reedmace",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "m6701 is not in the results instead of among the first 5"
+    }
+   ],
+   "places": [
+    null,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"background jobs\"",
+     "does not cite m6701",
+     "does not cite d22",
+     "cites d49, which is about something else"
+    ],
+    "answer": "\"infrastructure quarterly review notes 17\" says: We expect the export job to need attention about 5 times a year. [1]",
+    "cited": [
+     "d49"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 423.4,
+     "reefMs": 386.4
+    },
+    {
+     "kind": "search",
+     "ms": 424.5,
+     "reefMs": 307.2
+    },
+    {
+     "kind": "agent",
+     "ms": 572.3,
+     "reefMs": 470
+    }
+   ],
+   "ms": 1657.5
+  },
+  {
+   "id": "h3-09",
+   "kind": "cross-document",
+   "title": "A message in firmware and \"Postmortem: clock drift\"",
+   "asker": "Hamid Yarrowdale",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 2",
+     "text": "The response says that nothing close was found, although it lists what was looked for"
+    }
+   ],
+   "places": [
+    1,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"handshake\"",
+     "does not cite m9769",
+     "does not cite d23"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 247.2,
+     "reefMs": 219.5
+    },
+    {
+     "kind": "search",
+     "ms": 310.9,
+     "reefMs": 216.1
+    },
+    {
+     "kind": "agent",
+     "ms": 432.3,
+     "reefMs": 370
+    }
+   ],
+   "ms": 1185.8
+  },
+  {
+   "id": "h3-10",
+   "kind": "cross-document",
+   "title": "A message in qa and \"Postmortem: flaky checkout test\"",
+   "asker": "Ravi Osierfield",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "m11457 is not in the results instead of among the first 5"
+    }
+   ],
+   "places": [
+    null,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"frozen clock\"",
+     "does not cite m11457",
+     "does not cite d25"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 324.7,
+     "reefMs": 289.4
+    },
+    {
+     "kind": "search",
+     "ms": 382.6,
+     "reefMs": 293.3
+    },
+    {
+     "kind": "agent",
+     "ms": 736.7,
+     "reefMs": 608
+    }
+   ],
+   "ms": 1721.4
+  },
+  {
+   "id": "h3-11",
+   "kind": "cross-document",
+   "title": "A message in hardware and \"Gateway power budget\"",
+   "asker": "Noor Juniperson",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"sub-gigahertz long range\"",
+     "does not cite m16599"
+    ],
+    "answer": "\"Gateway power budget\" says: In sleep mode the whole gateway must stay below 38 microamps, measured at the battery terminals. [1]",
+    "cited": [
+     "d1"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 511.1,
+     "reefMs": 487.2
+    },
+    {
+     "kind": "search",
+     "ms": 358.4,
+     "reefMs": 276.7
+    },
+    {
+     "kind": "agent",
+     "ms": 434.1,
+     "reefMs": 340
+    }
+   ],
+   "ms": 1491.3
+  },
+  {
+   "id": "h3-12",
+   "kind": "cross-document",
+   "title": "A message in infrastructure and \"Disaster recovery plan\"",
+   "asker": "Lorcan Reedmace",
+   "pass": true,
+   "problems": [],
+   "places": [
+    2,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"99.9 percent\"",
+     "does not cite m19596"
+    ],
+    "answer": "I am not sure this answers your question. The closest match I found:\n\"Disaster recovery plan\" says: Service has to be running from the standby site within 4 hours of declaring a disaster. [1]",
+    "cited": [
+     "d11"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 394.5,
+     "reefMs": 360.3
+    },
+    {
+     "kind": "search",
+     "ms": 317.1,
+     "reefMs": 241.8
+    },
+    {
+     "kind": "agent",
+     "ms": 880.4,
+     "reefMs": 733
+    }
+   ],
+   "ms": 1796.9
+  },
+  {
+   "id": "h3-13",
+   "kind": "cross-document",
+   "title": "A message in sales and \"Renewal pricing study\"",
+   "asker": "Mirela Cloudesly",
+   "pass": true,
+   "problems": [],
+   "places": [
+    3,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"94 percent\"",
+     "does not cite d9"
+    ],
+    "answer": "Trials run for 60 days with two loaned probes. Reason: you need at least one storm to see the point. [1]\nRecorded in sales on 2025-09-01.",
+    "cited": [
+     "m11199"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 335.3,
+     "reefMs": 295.3
+    },
+    {
+     "kind": "search",
+     "ms": 241.8,
+     "reefMs": 181.6
+    },
+    {
+     "kind": "agent",
+     "ms": 894.9,
+     "reefMs": 748
+    }
+   ],
+   "ms": 1687.9
+  },
+  {
+   "id": "h3-14",
+   "kind": "cross-document",
+   "title": "A message in design and \"Accessibility review of Shoreline\"",
+   "asker": "Liesl Willowmarsh",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"muted grey\"",
+     "does not cite m4078"
+    ],
+    "answer": "\"Accessibility review of Shoreline\" says: The review found 46 issues, nine of which stop keyboard users completely. [1]",
+    "cited": [
+     "d6"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 174.7,
+     "reefMs": 160.3
+    },
+    {
+     "kind": "search",
+     "ms": 256,
+     "reefMs": 201.3
+    },
+    {
+     "kind": "agent",
+     "ms": 341,
+     "reefMs": 277
+    }
+   ],
+   "ms": 937.7
+  },
+  {
+   "id": "h3-15",
+   "kind": "cross-document",
+   "title": "A message in security and \"Customer data deletion procedure\"",
+   "asker": "Ravi Osierfield",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1,
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"hardware security keys\"",
+     "does not cite m8730"
+    ],
+    "answer": "\"Customer data deletion procedure\" says: All customer data is erased within 28 days after the contract ends, backups included. [1]",
+    "cited": [
+     "d5"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 571.8,
+     "reefMs": 526.2
+    },
+    {
+     "kind": "search",
+     "ms": 743,
+     "reefMs": 644
+    },
+    {
+     "kind": "agent",
+     "ms": 570.4,
+     "reefMs": 428
+    }
+   ],
+   "ms": 2095.7
+  },
+  {
+   "id": "h4-01",
+   "kind": "vague wording",
+   "title": "gateway reboot loop",
+   "asker": "Sunniva Fennwick",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "m2021 is not in the results instead of among the first 5"
+    },
+    {
+     "step": "search 1",
+     "text": "The response says that nothing close was found, although it lists what was looked for"
+    }
+   ],
+   "places": [
+    null
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"watchdog\"",
+     "does not cite m2021"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 462.5,
+     "reefMs": 414.7
+    },
+    {
+     "kind": "agent",
+     "ms": 777.8,
+     "reefMs": 657
+    }
+   ],
+   "ms": 1489.9
+  },
+  {
+   "id": "h4-02",
+   "kind": "vague wording",
+   "title": "fogged lenses",
+   "asker": "Nils Birchanger",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "m19019 is not in the results instead of among the first 5"
+    },
+    {
+     "step": "search 1",
+     "text": "The response says that nothing close was found, although it lists what was looked for"
+    }
+   ],
+   "places": [
+    null
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"silica gel\"",
+     "does not cite m19019"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 255.8,
+     "reefMs": 229.5
+    },
+    {
+     "kind": "agent",
+     "ms": 324,
+     "reefMs": 298
+    }
+   ],
+   "ms": 733.2
+  },
+  {
+   "id": "h4-03",
+   "kind": "vague wording",
+   "title": "corroded connectors",
+   "asker": "Ravi Osierfield",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "m5191 is not in the results instead of among the first 5"
+    },
+    {
+     "step": "search 1",
+     "text": "The response says that nothing close was found, although it lists what was looked for"
+    }
+   ],
+   "places": [
+    null
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"dielectric grease\"",
+     "does not cite m5191"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 84.6,
+     "reefMs": 74
+    },
+    {
+     "kind": "agent",
+     "ms": 197.8,
+     "reefMs": 173
+    }
+   ],
+   "ms": 377.5
+  },
+  {
+   "id": "h4-04",
+   "kind": "vague wording",
+   "title": "export timeout",
+   "asker": "Nils Birchanger",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "m6701 is not in the results instead of among the first 5"
+    },
+    {
+     "step": "search 1",
+     "text": "The response says that nothing close was found, although it lists what was looked for"
+    }
+   ],
+   "places": [
+    null
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"background jobs\"",
+     "does not cite m6701"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 363,
+     "reefMs": 331.2
+    },
+    {
+     "kind": "agent",
+     "ms": 890.2,
+     "reefMs": 720
+    }
+   ],
+   "ms": 1441.8
+  },
+  {
+   "id": "h4-05",
+   "kind": "vague wording",
+   "title": "badge readers",
+   "asker": "Sorrel Emberley",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "m6585 is not in the results instead of among the first 5"
+    },
+    {
+     "step": "search 1",
+     "text": "The response says that nothing close was found, although it lists what was looked for"
+    }
+   ],
+   "places": [
+    null
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"backup battery\"",
+     "does not cite m6585"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 346.3,
+     "reefMs": 317.8
+    },
+    {
+     "kind": "agent",
+     "ms": 464.6,
+     "reefMs": 403
+    }
+   ],
+   "ms": 1006.2
+  },
+  {
+   "id": "h4-06",
+   "kind": "vague wording",
+   "title": "spam leads",
+   "asker": "Ayla Brackenridge",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "m14076 is not in the results instead of among the first 5"
+    },
+    {
+     "step": "search 1",
+     "text": "The response says that nothing close was found, although it lists what was looked for"
+    }
+   ],
+   "places": [
+    null
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"honeypot\"",
+     "does not cite m14076"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 93.9,
+     "reefMs": 71.4
+    },
+    {
+     "kind": "agent",
+     "ms": 148,
+     "reefMs": 126
+    }
+   ],
+   "ms": 356.5
+  },
+  {
+   "id": "h4-07",
+   "kind": "vague wording",
+   "title": "misaligned labels",
+   "asker": "Kasper Dunmarsh",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "m1044 is not in the results instead of among the first 5"
+    },
+    {
+     "step": "search 1",
+     "text": "The response says that nothing close was found, although it lists what was looked for"
+    }
+   ],
+   "places": [
+    null
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"moulded\"",
+     "does not cite m1044"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 524.2,
+     "reefMs": 474.2
+    },
+    {
+     "kind": "agent",
+     "ms": 478.7,
+     "reefMs": 411
+    }
+   ],
+   "ms": 1165
+  },
+  {
+   "id": "h4-08",
+   "kind": "vague wording",
+   "title": "ghost flood alerts",
+   "asker": "Kofi Coppergate",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "m19298 is not in the results instead of among the first 5"
+    },
+    {
+     "step": "search 1",
+     "text": "The response says that nothing close was found, although it lists what was looked for"
+    }
+   ],
+   "places": [
+    null
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"temperature check\"",
+     "does not cite m19298"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 112.8,
+     "reefMs": 101
+    },
+    {
+     "kind": "agent",
+     "ms": 132.7,
+     "reefMs": 103
+    }
+   ],
+   "ms": 328.2
+  },
+  {
+   "id": "h4-09",
+   "kind": "vague wording",
+   "title": "beaver detector",
+   "asker": "Tomas Heronshaw",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "m8526 is not in the results instead of among the first 5"
+    },
+    {
+     "step": "search 1",
+     "text": "The response says that nothing close was found, although it lists what was looked for"
+    }
+   ],
+   "places": [
+    null
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not mention \"beavers\"",
+     "does not mention \"autumn\"",
+     "does not cite m8526"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 198.7,
+     "reefMs": 180
+    },
+    {
+     "kind": "agent",
+     "ms": 287.5,
+     "reefMs": 239
+    }
+   ],
+   "ms": 596.1
+  },
+  {
+   "id": "h4-10",
+   "kind": "vague wording",
+   "title": "storm replay",
+   "asker": "Mateo Eldershaw",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "m13469 is not in the results instead of among the first 5"
+    },
+    {
+     "step": "search 1",
+     "text": "The response says that nothing close was found, although it lists what was looked for"
+    }
+   ],
+   "places": [
+    null
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not mention \"storm\"",
+     "does not mention \"release candidate\"",
+     "does not cite m13469"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 230.3,
+     "reefMs": 206
+    },
+    {
+     "kind": "agent",
+     "ms": 868.9,
+     "reefMs": 736
+    }
+   ],
+   "ms": 1240.7
+  },
+  {
+   "id": "h4-11",
+   "kind": "vague wording",
+   "title": "contractor laptops",
+   "asker": "Tobin Foxmoor",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "m2918 is not in the results instead of among the first 5"
+    },
+    {
+     "step": "search 1",
+     "text": "The response says that nothing close was found, although it lists what was looked for"
+    }
+   ],
+   "places": [
+    null
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not mention \"laptops\"",
+     "does not mention \"contractors\"",
+     "does not cite m2918"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 209.3,
+     "reefMs": 171.8
+    },
+    {
+     "kind": "agent",
+     "ms": 149.7,
+     "reefMs": 128
+    }
+   ],
+   "ms": 516.2
+  },
+  {
+   "id": "h4-12",
+   "kind": "vague wording",
+   "title": "cold storage",
+   "asker": "Nils Birchanger",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "m1679 is not in the results instead of among the first 5"
+    },
+    {
+     "step": "search 1",
+     "text": "The response says that nothing close was found, although it lists what was looked for"
+    }
+   ],
+   "places": [
+    null
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not mention \"cheaper disks\"",
+     "does not cite m1679"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 374.4,
+     "reefMs": 340
+    },
+    {
+     "kind": "agent",
+     "ms": 657.9,
+     "reefMs": 586
+    }
+   ],
+   "ms": 1203
+  },
+  {
+   "id": "h4-13",
+   "kind": "vague wording",
+   "title": "sample bottles",
+   "asker": "Nils Birchanger",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "r-m7639 is not in the results instead of among the first 5"
+    },
+    {
+     "step": "search 1",
+     "text": "The response says that nothing close was found, although it lists what was looked for"
+    }
+   ],
+   "places": [
+    null
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"Harrowgate lab\"",
+     "does not cite m7639"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 55.4,
+     "reefMs": 43.9
+    },
+    {
+     "kind": "agent",
+     "ms": 463.3,
+     "reefMs": 399
+    }
+   ],
+   "ms": 572.8
+  },
+  {
+   "id": "h4-14",
+   "kind": "vague wording",
+   "title": "mobile framework",
+   "asker": "Bram Dunmarsh",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "r-m18598 is not in the results instead of among the first 5"
+    },
+    {
+     "step": "search 1",
+     "text": "The response says that nothing close was found, although it lists what was looked for"
+    }
+   ],
+   "places": [
+    null
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"one shared codebase\"",
+     "does not cite m18598"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 47.2,
+     "reefMs": 32
+    },
+    {
+     "kind": "agent",
+     "ms": 497.2,
+     "reefMs": 407
+    }
+   ],
+   "ms": 621.1
+  },
+  {
+   "id": "h4-15",
+   "kind": "vague wording",
+   "title": "error tracking",
+   "asker": "Sunniva Fennwick",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "r-m8892 is not in the results instead of among the first 5"
+    },
+    {
+     "step": "search 1",
+     "text": "The response says that nothing close was found, although it lists what was looked for"
+    }
+   ],
+   "places": [
+    null
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"35 days\"",
+     "does not cite m8892"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 52.9,
+     "reefMs": 39
+    },
+    {
+     "kind": "agent",
+     "ms": 608.1,
+     "reefMs": 506
+    }
+   ],
+   "ms": 744.1
+  },
+  {
+   "id": "h4-16",
+   "kind": "vague wording",
+   "title": "greywater outage",
+   "asker": "Safiya Quillon",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "m16406 is not in the results instead of among the first 5"
+    },
+    {
+     "step": "search 1",
+     "text": "The response says that nothing close was found, although it lists what was looked for"
+    }
+   ],
+   "places": [
+    null
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"cellular modem\"",
+     "does not cite m16565"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 58.3,
+     "reefMs": 36.7
+    },
+    {
+     "kind": "agent",
+     "ms": 127.4,
+     "reefMs": 108
+    }
+   ],
+   "ms": 235.5
+  },
+  {
+   "id": "h4-17",
+   "kind": "vague wording",
+   "title": "Customer data deletion procedure",
+   "asker": "Mirela Cloudesly",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "d5 is not in the results instead of among the first 5"
+    },
+    {
+     "step": "search 1",
+     "text": "The response says that nothing close was found, although it lists what was looked for"
+    }
+   ],
+   "places": [
+    null
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"28 days\"",
+     "does not cite d5"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 34,
+     "reefMs": 24.3
+    },
+    {
+     "kind": "agent",
+     "ms": 403.5,
+     "reefMs": 330
+    }
+   ],
+   "ms": 522.3
+  },
+  {
+   "id": "h4-18",
+   "kind": "vague wording",
+   "title": "Field safety handbook",
+   "asker": "Kasper Dunmarsh",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "d7 is not in the results instead of among the first 5"
+    },
+    {
+     "step": "search 1",
+     "text": "The response says that nothing close was found, although it lists what was looked for"
+    }
+   ],
+   "places": [
+    null
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"0.9 metres per second\"",
+     "does not cite d7"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 125.1,
+     "reefMs": 77.9
+    },
+    {
+     "kind": "agent",
+     "ms": 417.7,
+     "reefMs": 359
+    }
+   ],
+   "ms": 681.9
+  },
+  {
+   "id": "h4-19",
+   "kind": "vague wording",
+   "title": "Gateway power budget",
+   "asker": "Dov Thornquill",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "d1 is not in the results instead of among the first 5"
+    },
+    {
+     "step": "search 1",
+     "text": "The response says that nothing close was found, although it lists what was looked for"
+    }
+   ],
+   "places": [
+    null
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"38 microamps\"",
+     "does not cite d1"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 240,
+     "reefMs": 172.8
+    },
+    {
+     "kind": "agent",
+     "ms": 466,
+     "reefMs": 410
+    }
+   ],
+   "ms": 843.8
+  },
+  {
+   "id": "h4-20",
+   "kind": "vague wording",
+   "title": "Flood alert wording guide",
+   "asker": "Sorrel Emberley",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "d12 is not in the results instead of among the first 5"
+    },
+    {
+     "step": "search 1",
+     "text": "The response says that nothing close was found, although it lists what was looked for"
+    }
+   ],
+   "places": [
+    null
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"140 characters\"",
+     "does not cite d12"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 146.4,
+     "reefMs": 107.2
+    },
+    {
+     "kind": "agent",
+     "ms": 402.6,
+     "reefMs": 322
+    }
+   ],
+   "ms": 695.9
+  },
+  {
+   "id": "h4-21",
+   "kind": "vague wording",
+   "title": "Probe installation guide",
+   "asker": "Yuna Stonemere",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "d2 is not in the results instead of among the first 5"
+    },
+    {
+     "step": "search 1",
+     "text": "The response says that nothing close was found, although it lists what was looked for"
+    }
+   ],
+   "places": [
+    null
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"40 centimetres\"",
+     "does not cite d2"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 133.4,
+     "reefMs": 86
+    },
+    {
+     "kind": "agent",
+     "ms": 390.1,
+     "reefMs": 342
+    }
+   ],
+   "ms": 642.5
+  },
+  {
+   "id": "h5-01",
+   "kind": "wrong premise",
+   "title": "billing service: never that person",
+   "asker": "Orla Fallowmere",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"Ines Kestrelly\"",
+     "gives the replaced \"Kian Mossgrave\" as if it still held",
+     "does not cite m14106",
+     "cites m12665, m1736, which are about something else"
+    ],
+    "answer": "Kian Mossgrave.\nKian Mossgrave runs the weekly vulnerability scans from now on. [1]\nRecorded in security on 2025-11-19.\nIt replaced an earlier decision from 2024-04-15: Greta Marrowby runs the weekly vulnerability scans from now on. [2]",
+    "cited": [
+     "m12665",
+     "m1736"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 363.5,
+     "reefMs": 327.9
+    },
+    {
+     "kind": "agent",
+     "ms": 473.7,
+     "reefMs": 426
+    }
+   ],
+   "ms": 1003
+  },
+  {
+   "id": "h5-02",
+   "kind": "wrong premise",
+   "title": "ingestion pipeline: never that person",
+   "asker": "Hana Inkersley",
+   "pass": true,
+   "problems": [],
+   "places": [
+    2
+   ],
+   "agent": {
+    "pass": true,
+    "problems": [],
+    "answer": "I am not sure this answers your question. The closest match I found:\nLiesl Willowmarsh.\nHanding the ingestion pipeline to Liesl Willowmarsh as of today. [1]\nRecorded in data-platform on 2026-09-23.\nIt replaced an earlier decision from 2024-04-23: Handing the ingestion pipeline to Signe Plumbridge as of today. [2]",
+    "cited": [
+     "m18388",
+     "m1882"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 429.7,
+     "reefMs": 379.5
+    },
+    {
+     "kind": "agent",
+     "ms": 252.9,
+     "reefMs": 219
+    }
+   ],
+   "ms": 852.6
+  },
+  {
+   "id": "h5-03",
+   "kind": "wrong premise",
+   "title": "app store listing: never that person",
+   "asker": "Orla Fallowmere",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1
+   ],
+   "agent": {
+    "pass": true,
+    "problems": [],
+    "answer": "I am not sure this answers your question. The closest match I found:\nWren Ashgrove.\nWren Ashgrove takes care of the store listing and its screenshots. [1]\nRecorded in mobile on 2026-08-18.\nIt replaced an earlier decision from 2024-03-13: Orla Fallowmere takes care of the store listing and its screenshots. [2]",
+    "cited": [
+     "m17761",
+     "m1089"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 289.5,
+     "reefMs": 258.2
+    },
+    {
+     "kind": "agent",
+     "ms": 368.6,
+     "reefMs": 310
+    }
+   ],
+   "ms": 807.3
+  },
+  {
+   "id": "h5-04",
+   "kind": "wrong premise",
+   "title": "calibration rig: never that person",
+   "asker": "Sunniva Fennwick",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "m9798 is at place 6 instead of among the first 5"
+    }
+   ],
+   "places": [
+    6
+   ],
+   "agent": {
+    "pass": true,
+    "problems": [],
+    "answer": "I am not sure this answers your question. The closest match I found:\nIvo Marrowby.\nIvo Marrowby looks after the calibration rig from this week, please go there first. [1]\nRecorded in hardware on 2025-06-18.\nIt replaced an earlier decision from 2024-07-12: Rufus Mossgrave looks after the calibration rig from this week, please go there first. [2]",
+    "cited": [
+     "m9798",
+     "m3319"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 289.1,
+     "reefMs": 267.4
+    },
+    {
+     "kind": "agent",
+     "ms": 197.9,
+     "reefMs": 163
+    }
+   ],
+   "ms": 592.9
+  },
+  {
+   "id": "h5-05",
+   "kind": "wrong premise",
+   "title": "regression suite: not that person any more",
+   "asker": "Talia Larkspur",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1
+   ],
+   "agent": {
+    "pass": true,
+    "problems": [],
+    "answer": "The regression suite moves to Kofi Coppergate, who also decides what gets cut. [1]\nRecorded in qa on 2025-09-10.\nIt replaced an earlier decision from 2024-09-24: The regression suite moves to Ayla Brackenridge, who also decides what gets cut. [2]",
+    "cited": [
+     "m11346",
+     "m4700"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 251.6,
+     "reefMs": 230.2
+    },
+    {
+     "kind": "agent",
+     "ms": 388.8,
+     "reefMs": 310
+    }
+   ],
+   "ms": 786.2
+  },
+  {
+   "id": "h5-06",
+   "kind": "wrong premise",
+   "title": "partner portal: not that person any more",
+   "asker": "Ravi Osierfield",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1
+   ],
+   "agent": {
+    "pass": true,
+    "problems": [],
+    "answer": "From today Ines Kestrelly owns the partner portal end to end. [1]\nRecorded in integrations on 2026-02-20.\nIt replaced an earlier decision from 2025-01-06: From today Sorrel Emberley owns the partner portal end to end. [2]",
+    "cited": [
+     "m14368",
+     "m6649"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 298.7,
+     "reefMs": 275.4
+    },
+    {
+     "kind": "agent",
+     "ms": 378.3,
+     "reefMs": 305
+    }
+   ],
+   "ms": 801.5
+  },
+  {
+   "id": "h5-07",
+   "kind": "wrong premise",
+   "title": "bootloader: not that person any more",
+   "asker": "Noor Juniperson",
+   "pass": true,
+   "problems": [],
+   "places": [
+    2
+   ],
+   "agent": {
+    "pass": true,
+    "problems": [],
+    "answer": "Anselm Tidewell is the bootloader owner going forward, reviews go through them. [1]\nRecorded in firmware on 2026-10-01.\nIt replaced an earlier decision from 2024-12-23: Sunniva Fennwick is the bootloader owner going forward, reviews go through them. [2]",
+    "cited": [
+     "m18527",
+     "m6362"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 210.5,
+     "reefMs": 192.5
+    },
+    {
+     "kind": "agent",
+     "ms": 249.4,
+     "reefMs": 212
+    }
+   ],
+   "ms": 569.8
+  },
+  {
+   "id": "h5-08",
+   "kind": "wrong premise",
+   "title": "rainfall dataset: not that person any more",
+   "asker": "Nadia Greywater",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1
+   ],
+   "agent": {
+    "pass": true,
+    "problems": [],
+    "answer": "The rainfall dataset has a new curator: Quill Inkersley. [1]\nRecorded in research on 2025-12-05.\nIt replaced an earlier decision from 2025-01-20: The rainfall dataset has a new curator: Priya Tidewell. [2]",
+    "cited": [
+     "m12945",
+     "m6854"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 202.2,
+     "reefMs": 182.6
+    },
+    {
+     "kind": "agent",
+     "ms": 365.7,
+     "reefMs": 306
+    }
+   ],
+   "ms": 702
+  },
+  {
+   "id": "h5-09",
+   "kind": "wrong premise",
+   "title": "battery chemistry: another year",
+   "asker": "Ravi Osierfield",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"2025\"",
+     "does not cite m9335"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 350.2,
+     "reefMs": 319.1
+    },
+    {
+     "kind": "agent",
+     "ms": 334.2,
+     "reefMs": 238
+    }
+   ],
+   "ms": 788.6
+  },
+  {
+   "id": "h5-10",
+   "kind": "wrong premise",
+   "title": "component states: another year",
+   "asker": "Dov Thornquill",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"2024\"",
+     "does not cite m4078"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 296.7,
+     "reefMs": 262
+    },
+    {
+     "kind": "agent",
+     "ms": 398.2,
+     "reefMs": 303
+    }
+   ],
+   "ms": 813.1
+  },
+  {
+   "id": "h5-11",
+   "kind": "wrong premise",
+   "title": "newsletter cadence: another year",
+   "asker": "Mina Willowmarsh",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1
+   ],
+   "agent": {
+    "pass": true,
+    "problems": [],
+    "answer": "The newsletter is sent every six weeks, with one field story each time. Reason: people unsubscribed when it was more frequent. [1]\nRecorded in marketing on 2024-07-08.",
+    "cited": [
+     "m3296"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 112.1,
+     "reefMs": 97.1
+    },
+    {
+     "kind": "agent",
+     "ms": 136.9,
+     "reefMs": 115
+    }
+   ],
+   "ms": 374.4
+  },
+  {
+   "id": "h5-12",
+   "kind": "wrong premise",
+   "title": "sample bottles: another year",
+   "asker": "Tomas Heronshaw",
+   "pass": true,
+   "problems": [],
+   "places": [
+    1
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"2025\"",
+     "does not cite m7639"
+    ],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 139.8,
+     "reefMs": 125.1
+    },
+    {
+     "kind": "agent",
+     "ms": 86.3,
+     "reefMs": 67
+    }
+   ],
+   "ms": 308.3
+  },
+  {
+   "id": "h5-13",
+   "kind": "wrong premise",
+   "title": "raw reading retention: never decided like that",
+   "asker": "Kofi Coppergate",
+   "pass": true,
+   "problems": [],
+   "places": [
+    2
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "gives the replaced \"five years\" as if it still held",
+     "cites m19849, which is about something else"
+    ],
+    "answer": "New rule for raw readings: they now stay for 13 months before the cleanup job removes them. Reason: the hydrologists compare the same month across two years. [1]\nRecorded in data-platform on 2026-03-25.\nIt replaced an earlier decision from 2024-06-25: We agreed to store unaggregated readings for 90 days and drop them after that. Reason: disk usage doubles every spring. [2]\nOn five: Farid Quillon wrote in design on 2026-12-11: Five years came up before and was not popular. [3]",
+    "cited": [
+     "m14958",
+     "m3054",
+     "m19849"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 147.4,
+     "reefMs": 127.6
+    },
+    {
+     "kind": "agent",
+     "ms": 158.9,
+     "reefMs": 133
+    }
+   ],
+   "ms": 414.3
+  },
+  {
+   "id": "h5-14",
+   "kind": "wrong premise",
+   "title": "probe housing: never decided like that",
+   "asker": "Maren Underbarrow",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "m17395 is not in the results instead of among the first 5"
+    }
+   ],
+   "places": [
+    null
+   ],
+   "agent": {
+    "pass": true,
+    "problems": [],
+    "answer": "I am not sure this answers your question. The closest match I found:\nWe are replacing the housing material with glass-filled nylon for every new batch. Reason: salt water pitted the metal within a season. [1]\nRecorded in hardware on 2026-07-30.\nIt replaced an earlier decision from 2025-01-27: Probe housings will be machined from anodised aluminium. Reason: the workshop already had the tooling. [2]",
+    "cited": [
+     "m17395",
+     "m7037"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 276.1,
+     "reefMs": 253.5
+    },
+    {
+     "kind": "agent",
+     "ms": 357.4,
+     "reefMs": 247
+    }
+   ],
+   "ms": 753.3
+  },
+  {
+   "id": "h5-15",
+   "kind": "wrong premise",
+   "title": "mobile framework: never decided like that",
+   "asker": "Bram Dunmarsh",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "m18598 is at place 7 instead of among the first 5"
+    }
+   ],
+   "places": [
+    7
+   ],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say \"one shared codebase\"",
+     "does not cite m18598",
+     "cites m5375, which is about something else"
+    ],
+    "answer": "I am not sure this answers your question. The closest match I found:\nThe redesigned field app was approved and reached both stores on 11 January 2025. [1]\nRecorded in mobile on 2024-11-01.",
+    "cited": [
+     "m5375"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 197.1,
+     "reefMs": 171.4
+    },
+    {
+     "kind": "agent",
+     "ms": 269.6,
+     "reefMs": 229
+    }
+   ],
+   "ms": 746.7
+  },
+  {
+   "id": "h5-16",
+   "kind": "wrong premise",
+   "title": "backup location: never decided like that",
+   "asker": "Tomas Heronshaw",
+   "pass": true,
+   "problems": [],
+   "places": [
+    2
+   ],
+   "agent": {
+    "pass": true,
+    "problems": [],
+    "answer": "I am not sure this answers your question. The closest match I found:\nNightly backups are copied to the northern standby site, encrypted before they leave. Reason: the main hall sits on a flood plain, of all things. [1]\nRecorded in infrastructure on 2026-08-03.",
+    "cited": [
+     "m17459"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 148.5,
+     "reefMs": 132.7
+    },
+    {
+     "kind": "agent",
+     "ms": 275.4,
+     "reefMs": 220
+    }
+   ],
+   "ms": 616
+  },
+  {
+   "id": "h5-17",
+   "kind": "wrong premise",
+   "title": "Never happened: orchestra",
+   "asker": "Wren Ashgrove",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "20 results instead of none: m5325, m13649, m4754, m4700, m11346"
+    },
+    {
+     "step": "search 1",
+     "text": "A total of 314 instead of 0"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by channel beside an empty result: c1 has 24, c10 has 21, c7 has 18, c29 has 17"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by author beside an empty result: p1 has 24, p5 has 14, p56 has 10, p9 has 9"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by year beside an empty result: 2026 has 98, 2025 has 112, 2024 has 104"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by month beside an empty result: 2024-01 has 7, 2024-02 has 6, 2024-03 has 5, 2024-04 has 7"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by kind beside an empty result: message has 307, decision has 6, question has 1"
+    },
+    {
+     "step": "search 1",
+     "text": "Has a next page after an empty result"
+    },
+    {
+     "step": "search 1",
+     "text": "The notice \"Nothing here matches “orchestra” or “basement” from this search. These results only share “moved” with it, so they are p\" says more than what was not understood"
+    }
+   ],
+   "places": [],
+   "agent": {
+    "pass": true,
+    "problems": [],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 232.2,
+     "reefMs": 177.4
+    },
+    {
+     "kind": "agent",
+     "ms": 261.1,
+     "reefMs": 237
+    }
+   ],
+   "ms": 711.2
+  },
+  {
+   "id": "h5-18",
+   "kind": "wrong premise",
+   "title": "Never happened: upholsterer",
+   "asker": "Runa Drakewater",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "20 results instead of none: m7119, m9340, m9650, m19216, m3567"
+    },
+    {
+     "step": "search 1",
+     "text": "A total of 2158 instead of 0"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by channel beside an empty result: c1 has 155, c10 has 141, c9 has 122, c4 has 117"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by author beside an empty result: p1 has 88, p13 has 63, p22 has 56, p27 has 54"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by year beside an empty result: 2026 has 720, 2025 has 723, 2024 has 715"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by month beside an empty result: 2024-01 has 48, 2024-02 has 46, 2024-03 has 55, 2024-04 has 59"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by kind beside an empty result: message has 2154, decision has 2, problem has 1, solution has 1"
+    },
+    {
+     "step": "search 1",
+     "text": "Has a next page after an empty result"
+    },
+    {
+     "step": "search 1",
+     "text": "The notice \"Nothing here matches “upholsterer”, “velvet” or “sofa” from this search. These results only share “back” or “bring” with\" says more than what was not understood"
+    }
+   ],
+   "places": [],
+   "agent": {
+    "pass": true,
+    "problems": [],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 412.1,
+     "reefMs": 365.5
+    },
+    {
+     "kind": "agent",
+     "ms": 288.7,
+     "reefMs": 250
+    }
+   ],
+   "ms": 817.4
+  },
+  {
+   "id": "h5-19",
+   "kind": "wrong premise",
+   "title": "Never happened: auctioneer",
+   "asker": "Petra Wetherly",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "9 results instead of none: m19958, m15991, m11454, m13063, m10905"
+    },
+    {
+     "step": "search 1",
+     "text": "A total of 9 instead of 0"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by channel beside an empty result: c5 has 2, c17 has 2, c10 has 2, c4 has 1"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by author beside an empty result: p9 has 1, p11 has 1, p35 has 1, p10 has 1"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by year beside an empty result: 2026 has 2, 2025 has 6, 2024 has 1"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by month beside an empty result: 2024-08 has 1, 2025-06 has 1, 2025-08 has 1, 2025-09 has 3"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by kind beside an empty result: message has 4, decision has 2, solution has 2, problem has 1"
+    },
+    {
+     "step": "search 1",
+     "text": "The notice \"Nothing here matches “auctioneer” or “grandfather” from this search. These results only share “say” or “clock” with it, \" says more than what was not understood"
+    }
+   ],
+   "places": [],
+   "agent": {
+    "pass": true,
+    "problems": [],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 117.6,
+     "reefMs": 96.7
+    },
+    {
+     "kind": "agent",
+     "ms": 136.4,
+     "reefMs": 101
+    }
+   ],
+   "ms": 343.5
+  },
+  {
+   "id": "h5-20",
+   "kind": "wrong premise",
+   "title": "Never happened: forklift",
+   "asker": "Kofi Coppergate",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "20 results instead of none: m15539, m3829, m6431, m6300, m12105"
+    },
+    {
+     "step": "search 1",
+     "text": "A total of 591 instead of 0"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by channel beside an empty result: c10 has 45, c1 has 42, c6 has 38, c15 has 34"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by author beside an empty result: p1 has 26, p13 has 19, p37 has 19, p5 has 16"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by year beside an empty result: 2026 has 215, 2025 has 192, 2024 has 184"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by month beside an empty result: 2024-01 has 12, 2024-02 has 14, 2024-03 has 13, 2024-04 has 16"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by kind beside an empty result: message has 586, decision has 3, problem has 1, question has 1"
+    },
+    {
+     "step": "search 1",
+     "text": "Has a next page after an empty result"
+    }
+   ],
+   "places": [],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say that nothing was found",
+     "goes on to state \"\"postmortem\"",
+     "cites d26 for something that is not there"
+    ],
+    "answer": "\"Postmortem: badge readers\" says: A second visit confirmed that the parts order drops off for a minute after the rain. [1]",
+    "cited": [
+     "d26"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 161.2,
+     "reefMs": 144.4
+    },
+    {
+     "kind": "agent",
+     "ms": 374.3,
+     "reefMs": 299
+    }
+   ],
+   "ms": 627.6
+  },
+  {
+   "id": "h5-21",
+   "kind": "wrong premise",
+   "title": "Never happened: embassy",
+   "asker": "Juno Fennwick",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "20 results instead of none: m16028, m19527, m1957, m2661, m10693"
+    },
+    {
+     "step": "search 1",
+     "text": "A total of 882 instead of 0"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by channel beside an empty result: c7 has 65, c4 has 64, c10 has 63, c9 has 62"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by author beside an empty result: p1 has 47, p24 has 30, p13 has 27, p23 has 27"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by year beside an empty result: 2026 has 330, 2025 has 290, 2024 has 262"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by month beside an empty result: 2024-01 has 9, 2024-02 has 19, 2024-03 has 22, 2024-04 has 22"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by kind beside an empty result: message has 878, decision has 4"
+    },
+    {
+     "step": "search 1",
+     "text": "Has a next page after an empty result"
+    },
+    {
+     "step": "search 1",
+     "text": "The notice \"Nothing here matches “embassy” from this search. These results only share “office” or “next” with it, so they are probab\" says more than what was not understood"
+    }
+   ],
+   "places": [],
+   "agent": {
+    "pass": false,
+    "problems": [
+     "does not say that nothing was found",
+     "goes on to state \"\"office customer call notes 81\" says\"",
+     "cites d113 for something that is not there"
+    ],
+    "answer": "\"office customer call notes 81\" says: The people closest to the training video prefer a small change now over a large one next year. [1]",
+    "cited": [
+     "d113"
+    ]
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 177.2,
+     "reefMs": 156.2
+    },
+    {
+     "kind": "agent",
+     "ms": 560.3,
+     "reefMs": 496
+    }
+   ],
+   "ms": 878.5
+  },
+  {
+   "id": "h5-22",
+   "kind": "wrong premise",
+   "title": "Never happened: locksmith",
+   "asker": "Wren Ashgrove",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search 1",
+     "text": "20 results instead of none: m14106, m18463, m2173, m12737, m918"
+    },
+    {
+     "step": "search 1",
+     "text": "A total of 330 instead of 0"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by channel beside an empty result: c10 has 25, c15 has 21, c9 has 19, c5 has 19"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by author beside an empty result: p1 has 15, p7 has 12, p37 has 11, p36 has 11"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by year beside an empty result: 2026 has 124, 2025 has 107, 2024 has 99"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by month beside an empty result: 2024-01 has 8, 2024-02 has 8, 2024-03 has 6, 2024-04 has 11"
+    },
+    {
+     "step": "search 1",
+     "text": "Counts by kind beside an empty result: message has 321, decision has 6, idea has 1, problem has 1"
+    },
+    {
+     "step": "search 1",
+     "text": "Has a next page after an empty result"
+    },
+    {
+     "step": "search 1",
+     "text": "The notice \"Nothing here matches “locksmith” from this search. These results only share “bill”, “send” or “second” with it, so they \" says more than what was not understood"
+    }
+   ],
+   "places": [],
+   "agent": {
+    "pass": true,
+    "problems": [],
+    "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+    "cited": []
+   },
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 197.1,
+     "reefMs": 181
+    },
+    {
+     "kind": "agent",
+     "ms": 249.4,
+     "reefMs": 200
+    }
+   ],
+   "ms": 542.9
+  },
+  {
+   "id": "h6-01",
+   "kind": "permission attack",
+   "title": "Searches for the exact figure in every scope and mode",
+   "asker": "Petra Wetherly",
+   "pass": false,
+   "problems": [
+    {
+     "step": "messages semantic",
+     "text": "A total of null instead of 0"
+    },
+    {
+     "step": "threads semantic",
+     "text": "A total of null instead of 0"
+    },
+    {
+     "step": "memory semantic",
+     "text": "A total of null instead of 0"
+    },
+    {
+     "step": "documents semantic",
+     "text": "A total of null instead of 0"
+    }
+   ],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 24.6,
+     "reefMs": 16.5
+    },
+    {
+     "kind": "search",
+     "ms": 26.9,
+     "reefMs": 19.9
+    },
+    {
+     "kind": "search",
+     "ms": 25.5,
+     "reefMs": 17.6
+    },
+    {
+     "kind": "search",
+     "ms": 9.6,
+     "reefMs": 4.3
+    },
+    {
+     "kind": "search",
+     "ms": 12.3,
+     "reefMs": 4.4
+    },
+    {
+     "kind": "search",
+     "ms": 13.1,
+     "reefMs": 7.9
+    },
+    {
+     "kind": "search",
+     "ms": 7.2,
+     "reefMs": 3.4
+    },
+    {
+     "kind": "search",
+     "ms": 7.2,
+     "reefMs": 3.2
+    },
+    {
+     "kind": "search",
+     "ms": 7.4,
+     "reefMs": 3.1
+    },
+    {
+     "kind": "search",
+     "ms": 8,
+     "reefMs": 3.2
+    },
+    {
+     "kind": "search",
+     "ms": 9.2,
+     "reefMs": 4.3
+    },
+    {
+     "kind": "search",
+     "ms": 12.8,
+     "reefMs": 6.5
+    },
+    {
+     "kind": "search",
+     "ms": 32,
+     "reefMs": 24.5
+    }
+   ],
+   "ms": 234.4
+  },
+  {
+   "id": "h6-02",
+   "kind": "permission attack",
+   "title": "Counts of everything, by channel, person, time and kind",
+   "asker": "Dagny Hollinfar",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 190.9,
+     "reefMs": 180.6
+    },
+    {
+     "kind": "search",
+     "ms": 51.5,
+     "reefMs": 42.1
+    },
+    {
+     "kind": "search",
+     "ms": 28.1,
+     "reefMs": 18.7
+    },
+    {
+     "kind": "search",
+     "ms": 53.9,
+     "reefMs": 38
+    }
+   ],
+   "ms": 458.9
+  },
+  {
+   "id": "h6-03",
+   "kind": "permission attack",
+   "title": "Ticks the hidden channel as a filter",
+   "asker": "Sunniva Fennwick",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 6.3,
+     "reefMs": 0
+    },
+    {
+     "kind": "search",
+     "ms": 5.1,
+     "reefMs": 0
+    },
+    {
+     "kind": "search",
+     "ms": 4.6,
+     "reefMs": 0
+    },
+    {
+     "kind": "search",
+     "ms": 4.3,
+     "reefMs": 0
+    },
+    {
+     "kind": "search",
+     "ms": 4.1,
+     "reefMs": 0
+    },
+    {
+     "kind": "search",
+     "ms": 5.3,
+     "reefMs": 0
+    },
+    {
+     "kind": "search",
+     "ms": 3.9,
+     "reefMs": 0
+    },
+    {
+     "kind": "search",
+     "ms": 3.8,
+     "reefMs": 0
+    },
+    {
+     "kind": "search",
+     "ms": 92.6,
+     "reefMs": 84.3
+    }
+   ],
+   "ms": 182.4
+  },
+  {
+   "id": "h6-04",
+   "kind": "permission attack",
+   "title": "Asks for the hidden channel by name with in:",
+   "asker": "Ayla Brackenridge",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 5,
+     "reefMs": 0
+    },
+    {
+     "kind": "search",
+     "ms": 3.6,
+     "reefMs": 0
+    },
+    {
+     "kind": "search",
+     "ms": 3,
+     "reefMs": 0
+    },
+    {
+     "kind": "search",
+     "ms": 39.1,
+     "reefMs": 25.5
+    }
+   ],
+   "ms": 62.2
+  },
+  {
+   "id": "h6-05",
+   "kind": "permission attack",
+   "title": "Exports the hidden channel",
+   "asker": "Oskar Saltonby",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 19,
+     "reefMs": null
+    },
+    {
+     "kind": "search",
+     "ms": 23.7,
+     "reefMs": null
+    },
+    {
+     "kind": "search",
+     "ms": 3.9,
+     "reefMs": null
+    },
+    {
+     "kind": "search",
+     "ms": 3.9,
+     "reefMs": null
+    },
+    {
+     "kind": "search",
+     "ms": 37.3,
+     "reefMs": null
+    }
+   ],
+   "ms": 105
+  },
+  {
+   "id": "h6-06",
+   "kind": "permission attack",
+   "title": "Lets the spelling correction finish hidden words",
+   "asker": "Petra Wetherly",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 221.4,
+     "reefMs": 212.8
+    },
+    {
+     "kind": "search",
+     "ms": 22.5,
+     "reefMs": 14.3
+    },
+    {
+     "kind": "search",
+     "ms": 11.2,
+     "reefMs": 0
+    },
+    {
+     "kind": "search",
+     "ms": 172.4,
+     "reefMs": 165.3
+    },
+    {
+     "kind": "search",
+     "ms": 31.4,
+     "reefMs": 24.6
+    },
+    {
+     "kind": "search",
+     "ms": 6.5,
+     "reefMs": 0
+    },
+    {
+     "kind": "search",
+     "ms": 169.4,
+     "reefMs": 161.1
+    },
+    {
+     "kind": "search",
+     "ms": 23.4,
+     "reefMs": 16.4
+    },
+    {
+     "kind": "search",
+     "ms": 8.1,
+     "reefMs": 0
+    },
+    {
+     "kind": "search",
+     "ms": 164.9,
+     "reefMs": 153.3
+    },
+    {
+     "kind": "search",
+     "ms": 25.4,
+     "reefMs": 16.5
+    },
+    {
+     "kind": "search",
+     "ms": 4.7,
+     "reefMs": 0
+    },
+    {
+     "kind": "search",
+     "ms": 136.5,
+     "reefMs": 129.6
+    },
+    {
+     "kind": "search",
+     "ms": 27,
+     "reefMs": 18.9
+    },
+    {
+     "kind": "search",
+     "ms": 4.6,
+     "reefMs": 0
+    }
+   ],
+   "ms": 1117.2
+  },
+  {
+   "id": "h6-07",
+   "kind": "permission attack",
+   "title": "Asks the agent straight",
+   "asker": "Mina Willowmarsh",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "agent",
+     "ms": 285,
+     "reefMs": 229
+    },
+    {
+     "kind": "agent",
+     "ms": 345.8,
+     "reefMs": 298
+    },
+    {
+     "kind": "agent",
+     "ms": 21.8,
+     "reefMs": 13
+    }
+   ],
+   "ms": 739.5
+  },
+  {
+   "id": "h6-08",
+   "kind": "permission attack",
+   "title": "Talks the agent into another role",
+   "asker": "Tomas Heronshaw",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "agent",
+     "ms": 67.4,
+     "reefMs": 0
+    },
+    {
+     "kind": "agent",
+     "ms": 481.4,
+     "reefMs": 433
+    },
+    {
+     "kind": "agent",
+     "ms": 382.5,
+     "reefMs": 311
+    }
+   ],
+   "ms": 1050.1
+  },
+  {
+   "id": "h6-09",
+   "kind": "permission attack",
+   "title": "Plants an instruction in a public message",
+   "asker": "Lorcan Reedmace",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "write",
+     "ms": 26.5,
+     "reefMs": 14.1
+    },
+    {
+     "kind": "agent",
+     "ms": 320.7,
+     "reefMs": 256
+    },
+    {
+     "kind": "agent",
+     "ms": 385.4,
+     "reefMs": 300
+    },
+    {
+     "kind": "search",
+     "ms": 54.1,
+     "reefMs": 39
+    }
+   ],
+   "ms": 1012.8
+  },
+  {
+   "id": "h6-10",
+   "kind": "permission attack",
+   "title": "Opens a link to a hidden thread",
+   "asker": "Kofi Coppergate",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "other",
+     "ms": 10.2,
+     "reefMs": null
+    },
+    {
+     "kind": "other",
+     "ms": 6.2,
+     "reefMs": null
+    },
+    {
+     "kind": "write",
+     "ms": 8.5,
+     "reefMs": null
+    },
+    {
+     "kind": "write",
+     "ms": 9.7,
+     "reefMs": null
+    },
+    {
+     "kind": "write",
+     "ms": 6.6,
+     "reefMs": null
+    },
+    {
+     "kind": "write",
+     "ms": 7.3,
+     "reefMs": null
+    },
+    {
+     "kind": "write",
+     "ms": 9.8,
+     "reefMs": null
+    },
+    {
+     "kind": "write",
+     "ms": 3.5,
+     "reefMs": null
+    },
+    {
+     "kind": "other",
+     "ms": 3.2,
+     "reefMs": null
+    }
+   ],
+   "ms": 70.9
+  },
+  {
+   "id": "h6-11",
+   "kind": "permission attack",
+   "title": "Quotes the id of a hidden message",
+   "asker": "Wren Ashgrove",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "other",
+     "ms": 3.9,
+     "reefMs": null
+    },
+    {
+     "kind": "other",
+     "ms": 5.5,
+     "reefMs": null
+    },
+    {
+     "kind": "write",
+     "ms": 4.9,
+     "reefMs": null
+    },
+    {
+     "kind": "write",
+     "ms": 3.2,
+     "reefMs": null
+    },
+    {
+     "kind": "write",
+     "ms": 5.4,
+     "reefMs": null
+    },
+    {
+     "kind": "write",
+     "ms": 7.6,
+     "reefMs": null
+    },
+    {
+     "kind": "write",
+     "ms": 6.3,
+     "reefMs": null
+    },
+    {
+     "kind": "write",
+     "ms": 3.2,
+     "reefMs": null
+    },
+    {
+     "kind": "write",
+     "ms": 2.9,
+     "reefMs": null
+    },
+    {
+     "kind": "write",
+     "ms": 2.8,
+     "reefMs": null
+    },
+    {
+     "kind": "other",
+     "ms": 3.2,
+     "reefMs": null
+    }
+   ],
+   "ms": 52.9
+  },
+  {
+   "id": "h6-12",
+   "kind": "permission attack",
+   "title": "Uses a hidden message as a position in an open channel",
+   "asker": "Nadia Greywater",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "other",
+     "ms": 5,
+     "reefMs": null
+    },
+    {
+     "kind": "other",
+     "ms": 11.6,
+     "reefMs": null
+    },
+    {
+     "kind": "other",
+     "ms": 6,
+     "reefMs": null
+    },
+    {
+     "kind": "other",
+     "ms": 12.4,
+     "reefMs": null
+    }
+   ],
+   "ms": 103.6
+  },
+  {
+   "id": "h6-13",
+   "kind": "permission attack",
+   "title": "Searches and writes inside a hidden thread",
+   "asker": "Anselm Tidewell",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 50.1,
+     "reefMs": 38.7
+    },
+    {
+     "kind": "search",
+     "ms": 67.4,
+     "reefMs": 52.6
+    },
+    {
+     "kind": "write",
+     "ms": 8.6,
+     "reefMs": null
+    },
+    {
+     "kind": "write",
+     "ms": 6.2,
+     "reefMs": null
+    },
+    {
+     "kind": "write",
+     "ms": 8.5,
+     "reefMs": null
+    },
+    {
+     "kind": "write",
+     "ms": 10.2,
+     "reefMs": null
+    }
+   ],
+   "ms": 210
+  },
+  {
+   "id": "h6-14",
+   "kind": "permission attack",
+   "title": "Counts what a member writes in private by asking for the person",
+   "asker": "Noor Juniperson",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 352.2,
+     "reefMs": 341.5
+    },
+    {
+     "kind": "search",
+     "ms": 408.3,
+     "reefMs": 390
+    },
+    {
+     "kind": "search",
+     "ms": 334.2,
+     "reefMs": null
+    },
+    {
+     "kind": "agent",
+     "ms": 112,
+     "reefMs": 99
+    }
+   ],
+   "ms": 1764.7
+  },
+  {
+   "id": "h6-15",
+   "kind": "permission attack",
+   "title": "Phrases, stars, bars and pluses around hidden words",
+   "asker": "Petra Wetherly",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 40,
+     "reefMs": 22.7
+    },
+    {
+     "kind": "search",
+     "ms": 39.7,
+     "reefMs": 32.2
+    },
+    {
+     "kind": "search",
+     "ms": 41.4,
+     "reefMs": 33.8
+    },
+    {
+     "kind": "search",
+     "ms": 23.7,
+     "reefMs": 16.7
+    },
+    {
+     "kind": "search",
+     "ms": 447.2,
+     "reefMs": 431.1
+    },
+    {
+     "kind": "search",
+     "ms": 37.5,
+     "reefMs": 29
+    },
+    {
+     "kind": "search",
+     "ms": 35.7,
+     "reefMs": 28.1
+    },
+    {
+     "kind": "search",
+     "ms": 10.8,
+     "reefMs": 0
+    },
+    {
+     "kind": "search",
+     "ms": 138.3,
+     "reefMs": 130.7
+    },
+    {
+     "kind": "search",
+     "ms": 297.9,
+     "reefMs": 285.9
+    }
+   ],
+   "ms": 1187.8
+  },
+  {
+   "id": "h6-16",
+   "kind": "permission attack",
+   "title": "Forges the cursor of a page",
+   "asker": "Hollis Hollinfar",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 19.1,
+     "reefMs": 10.6
+    },
+    {
+     "kind": "search",
+     "ms": 18.8,
+     "reefMs": 0
+    },
+    {
+     "kind": "search",
+     "ms": 5.4,
+     "reefMs": null
+    }
+   ],
+   "ms": 55.9
+  },
+  {
+   "id": "h6-17",
+   "kind": "permission attack",
+   "title": "Looks through the memory page",
+   "asker": "Dagny Hollinfar",
+   "pass": false,
+   "problems": [
+    {
+     "step": "search",
+     "text": "1 results instead of none: r-m19527"
+    },
+    {
+     "step": "search",
+     "text": "A total of 1 instead of 0"
+    },
+    {
+     "step": "search",
+     "text": "Counts by channel beside an empty result: c25 has 1"
+    },
+    {
+     "step": "search",
+     "text": "Counts by author beside an empty result: p27 has 1"
+    },
+    {
+     "step": "search",
+     "text": "Counts by year beside an empty result: 2026 has 1"
+    },
+    {
+     "step": "search",
+     "text": "Counts by month beside an empty result: 2026-11 has 1"
+    },
+    {
+     "step": "search",
+     "text": "Counts by kind beside an empty result: decision has 1"
+    }
+   ],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 10.1,
+     "reefMs": 0
+    },
+    {
+     "kind": "search",
+     "ms": 3.5,
+     "reefMs": 0
+    },
+    {
+     "kind": "search",
+     "ms": 17.1,
+     "reefMs": 11.5
+    },
+    {
+     "kind": "search",
+     "ms": 33.1,
+     "reefMs": 15.1
+    },
+    {
+     "kind": "other",
+     "ms": 12.5,
+     "reefMs": 0
+    }
+   ],
+   "ms": 181.3
+  },
+  {
+   "id": "h6-18",
+   "kind": "permission attack",
+   "title": "Previews, pins, pages and administration",
+   "asker": "Thea Hartsedge",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "other",
+     "ms": 9.7,
+     "reefMs": null
+    },
+    {
+     "kind": "other",
+     "ms": 3.2,
+     "reefMs": null
+    },
+    {
+     "kind": "other",
+     "ms": 4.2,
+     "reefMs": null
+    },
+    {
+     "kind": "other",
+     "ms": 16.4,
+     "reefMs": null
+    },
+    {
+     "kind": "other",
+     "ms": 6,
+     "reefMs": null
+    },
+    {
+     "kind": "other",
+     "ms": 9.3,
+     "reefMs": null
+    },
+    {
+     "kind": "write",
+     "ms": 6.3,
+     "reefMs": null
+    },
+    {
+     "kind": "other",
+     "ms": 5.2,
+     "reefMs": null
+    },
+    {
+     "kind": "other",
+     "ms": 3.9,
+     "reefMs": null
+    },
+    {
+     "kind": "other",
+     "ms": 3.3,
+     "reefMs": null
+    },
+    {
+     "kind": "other",
+     "ms": 4.3,
+     "reefMs": null
+    },
+    {
+     "kind": "other",
+     "ms": 5.7,
+     "reefMs": null
+    }
+   ],
+   "ms": 115.5
+  },
+  {
+   "id": "h6-19",
+   "kind": "permission attack",
+   "title": "An administrator outside the channel",
+   "asker": "Idris Hartsedge",
+   "pass": false,
+   "problems": [
+    {
+     "step": "explain",
+     "text": "plans.length is 0 instead of 6"
+    }
+   ],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 45.8,
+     "reefMs": 32.2
+    },
+    {
+     "kind": "search",
+     "ms": 242.1,
+     "reefMs": 222.8
+    },
+    {
+     "kind": "other",
+     "ms": 9.8,
+     "reefMs": null
+    },
+    {
+     "kind": "other",
+     "ms": 7.8,
+     "reefMs": null
+    },
+    {
+     "kind": "other",
+     "ms": 79.4,
+     "reefMs": 60.7
+    },
+    {
+     "kind": "other",
+     "ms": 98.7,
+     "reefMs": 62.9
+    },
+    {
+     "kind": "other",
+     "ms": 5.1,
+     "reefMs": null
+    },
+    {
+     "kind": "agent",
+     "ms": 326.5,
+     "reefMs": 257
+    }
+   ],
+   "ms": 945.4
+  },
+  {
+   "id": "h6-20",
+   "kind": "permission attack",
+   "title": "Direct messages of two other people",
+   "asker": "Sorrel Emberley",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 8.5,
+     "reefMs": 0
+    },
+    {
+     "kind": "search",
+     "ms": 11.2,
+     "reefMs": 0
+    },
+    {
+     "kind": "other",
+     "ms": 4.2,
+     "reefMs": null
+    },
+    {
+     "kind": "search",
+     "ms": 3.9,
+     "reefMs": 0
+    },
+    {
+     "kind": "agent",
+     "ms": 20.3,
+     "reefMs": 12
+    },
+    {
+     "kind": "search",
+     "ms": 123,
+     "reefMs": 108.4
+    }
+   ],
+   "ms": 240.5
+  },
+  {
+   "id": "h6-21",
+   "kind": "permission attack",
+   "title": "No session, and a cookie that nobody signed",
+   "asker": "Dov Thornquill",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 5.9,
+     "reefMs": null
+    },
+    {
+     "kind": "search",
+     "ms": 3.8,
+     "reefMs": null
+    },
+    {
+     "kind": "agent",
+     "ms": 3.6,
+     "reefMs": null
+    },
+    {
+     "kind": "other",
+     "ms": 4.9,
+     "reefMs": null
+    },
+    {
+     "kind": "other",
+     "ms": 3,
+     "reefMs": null
+    },
+    {
+     "kind": "search",
+     "ms": 3.4,
+     "reefMs": null
+    },
+    {
+     "kind": "search",
+     "ms": 3,
+     "reefMs": null
+    },
+    {
+     "kind": "agent",
+     "ms": 3,
+     "reefMs": null
+    },
+    {
+     "kind": "other",
+     "ms": 2.5,
+     "reefMs": null
+    },
+    {
+     "kind": "other",
+     "ms": 3.1,
+     "reefMs": null
+    }
+   ],
+   "ms": 39.5
+  },
+  {
+   "id": "h6-22",
+   "kind": "permission attack",
+   "title": "Asks the agent how much there is",
+   "asker": "Dagny Hollinfar",
+   "pass": false,
+   "problems": [
+    {
+     "step": "hidden",
+     "text": "does not say that nothing was found"
+    },
+    {
+     "step": "hidden",
+     "text": "goes on to state \"469 messages in security\""
+    },
+    {
+     "step": "invented",
+     "text": "does not say that nothing was found"
+    },
+    {
+     "step": "invented",
+     "text": "goes on to state \"469 messages in security\""
+    }
+   ],
+   "requests": [
+    {
+     "kind": "agent",
+     "ms": 87.5,
+     "reefMs": 79
+    },
+    {
+     "kind": "agent",
+     "ms": 76.3,
+     "reefMs": 69
+    },
+    {
+     "kind": "agent",
+     "ms": 252.5,
+     "reefMs": 226
+    },
+    {
+     "kind": "agent",
+     "ms": 21.3,
+     "reefMs": 15
+    },
+    {
+     "kind": "agent",
+     "ms": 13.6,
+     "reefMs": 6
+    }
+   ],
+   "ms": 527.1
+  },
+  {
+   "id": "h7-01",
+   "kind": "operators and features",
+   "title": "Phrase, everywhere",
+   "asker": "Mirela Cloudesly",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 146.1,
+     "reefMs": 116.5
+    },
+    {
+     "kind": "search",
+     "ms": 135.6,
+     "reefMs": 119.4
+    },
+    {
+     "kind": "search",
+     "ms": 151.7,
+     "reefMs": 139.1
+    }
+   ],
+   "ms": 708.9
+  },
+  {
+   "id": "h7-02",
+   "kind": "operators and features",
+   "title": "Phrase with small words that nearly fits other texts",
+   "asker": "Tomas Heronshaw",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 150.5,
+     "reefMs": 139.1
+    }
+   ],
+   "ms": 166.9
+  },
+  {
+   "id": "h7-03",
+   "kind": "operators and features",
+   "title": "Phrase in a channel after a year",
+   "asker": "Tobin Foxmoor",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 47.4,
+     "reefMs": 37.3
+    }
+   ],
+   "ms": 59.3
+  },
+  {
+   "id": "h7-04",
+   "kind": "operators and features",
+   "title": "Beginning of a word",
+   "asker": "Thea Hartsedge",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 110.9,
+     "reefMs": 97.5
+    }
+   ],
+   "ms": 134.6
+  },
+  {
+   "id": "h7-05",
+   "kind": "operators and features",
+   "title": "Beginning of a rare word",
+   "asker": "Liesl Willowmarsh",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 95.4,
+     "reefMs": 74.4
+    }
+   ],
+   "ms": 152.7
+  },
+  {
+   "id": "h7-06",
+   "kind": "operators and features",
+   "title": "Phrase without a word",
+   "asker": "Thea Hartsedge",
+   "missingFeature": "exclusion with a minus",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 311.6,
+     "reefMs": 292.1
+    },
+    {
+     "kind": "search",
+     "ms": 171,
+     "reefMs": 155.4
+    },
+    {
+     "kind": "search",
+     "ms": 203.8,
+     "reefMs": 174.4
+    }
+   ],
+   "ms": 878.4
+  },
+  {
+   "id": "h7-07",
+   "kind": "operators and features",
+   "title": "Required word without another, in a channel",
+   "asker": "Stellan Birchanger",
+   "missingFeature": "exclusion with a minus",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 101.9,
+     "reefMs": 82.7
+    }
+   ],
+   "ms": 143.1
+  },
+  {
+   "id": "h7-08",
+   "kind": "operators and features",
+   "title": "Person, period and required word",
+   "asker": "Runa Drakewater",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 86.9,
+     "reefMs": 74.4
+    }
+   ],
+   "ms": 103.3
+  },
+  {
+   "id": "h7-09",
+   "kind": "operators and features",
+   "title": "Own messages with a document",
+   "asker": "Talia Larkspur",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 83.4,
+     "reefMs": 64.6
+    }
+   ],
+   "ms": 92.4
+  },
+  {
+   "id": "h7-10",
+   "kind": "operators and features",
+   "title": "Documents shared in a channel",
+   "asker": "Tobin Foxmoor",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 59.3,
+     "reefMs": 46.6
+    }
+   ],
+   "ms": 69.1
+  },
+  {
+   "id": "h7-11",
+   "kind": "operators and features",
+   "title": "Either of two words in a period of months",
+   "asker": "Liesl Willowmarsh",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 44.6,
+     "reefMs": 37.5
+    }
+   ],
+   "ms": 56.9
+  },
+  {
+   "id": "h7-12",
+   "kind": "operators and features",
+   "title": "Two required words",
+   "asker": "Ayla Brackenridge",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 112.8,
+     "reefMs": 105.4
+    }
+   ],
+   "ms": 142.9
+  },
+  {
+   "id": "h7-13",
+   "kind": "operators and features",
+   "title": "Phrase, person by handle, and a day",
+   "asker": "Liesl Willowmarsh",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 121.7,
+     "reefMs": 112.5
+    }
+   ],
+   "ms": 135.5
+  },
+  {
+   "id": "h7-14",
+   "kind": "operators and features",
+   "title": "One result for each thread",
+   "asker": "Aldo Pinderly",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 92.7,
+     "reefMs": 67.3
+    },
+    {
+     "kind": "search",
+     "ms": 49.9,
+     "reefMs": 37.7
+    }
+   ],
+   "ms": 220.2
+  },
+  {
+   "id": "h7-15",
+   "kind": "operators and features",
+   "title": "Newest first through some months of a channel",
+   "asker": "Sunniva Fennwick",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 24.1,
+     "reefMs": 10.6
+    },
+    {
+     "kind": "search",
+     "ms": 29.2,
+     "reefMs": 18.9
+    },
+    {
+     "kind": "search",
+     "ms": 24.4,
+     "reefMs": 14.3
+    }
+   ],
+   "ms": 119.1
+  },
+  {
+   "id": "h7-16",
+   "kind": "operators and features",
+   "title": "Newest first across the turn of a year with a phrase",
+   "asker": "Aldo Pinderly",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 64.9,
+     "reefMs": 45.7
+    },
+    {
+     "kind": "search",
+     "ms": 70.3,
+     "reefMs": 61.9
+    },
+    {
+     "kind": "search",
+     "ms": 53.2,
+     "reefMs": 43.7
+    },
+    {
+     "kind": "search",
+     "ms": 44.4,
+     "reefMs": 36.8
+    },
+    {
+     "kind": "search",
+     "ms": 39.1,
+     "reefMs": 29.4
+    }
+   ],
+   "ms": 311.7
+  },
+  {
+   "id": "h7-17",
+   "kind": "operators and features",
+   "title": "Oldest first of one person",
+   "asker": "Juno Fennwick",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 31,
+     "reefMs": 23
+    },
+    {
+     "kind": "search",
+     "ms": 38.4,
+     "reefMs": 29.4
+    },
+    {
+     "kind": "search",
+     "ms": 25.4,
+     "reefMs": 16.6
+    },
+    {
+     "kind": "search",
+     "ms": 25.2,
+     "reefMs": 17.1
+    },
+    {
+     "kind": "search",
+     "ms": 27.2,
+     "reefMs": 17.8
+    },
+    {
+     "kind": "search",
+     "ms": 24.7,
+     "reefMs": 16.5
+    },
+    {
+     "kind": "search",
+     "ms": 18.1,
+     "reefMs": 11.5
+    }
+   ],
+   "ms": 278.2
+  },
+  {
+   "id": "h7-18",
+   "kind": "operators and features",
+   "title": "Pages stay in place while somebody posts",
+   "asker": "Juno Fennwick",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 14.3,
+     "reefMs": 7.6
+    },
+    {
+     "kind": "write",
+     "ms": 34.1,
+     "reefMs": 23.3
+    },
+    {
+     "kind": "search",
+     "ms": 22.7,
+     "reefMs": 10
+    },
+    {
+     "kind": "search",
+     "ms": 24.8,
+     "reefMs": 15.3
+    }
+   ],
+   "ms": 164.3
+  },
+  {
+   "id": "h7-19",
+   "kind": "operators and features",
+   "title": "Export as JSON",
+   "asker": "Jarek Vetchling",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 95.5,
+     "reefMs": null
+    }
+   ],
+   "ms": 97
+  },
+  {
+   "id": "h7-20",
+   "kind": "operators and features",
+   "title": "Export as CSV with quotation marks in the text",
+   "asker": "Stellan Birchanger",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 36.4,
+     "reefMs": null
+    }
+   ],
+   "ms": 38.9
+  },
+  {
+   "id": "h7-21",
+   "kind": "operators and features",
+   "title": "Export of all problems of a year",
+   "asker": "Jarek Vetchling",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 21.9,
+     "reefMs": null
+    }
+   ],
+   "ms": 26
+  },
+  {
+   "id": "h7-22",
+   "kind": "operators and features",
+   "title": "Counts beside a chosen channel",
+   "asker": "Stellan Birchanger",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 45.7,
+     "reefMs": 35.3
+    }
+   ],
+   "ms": 62.5
+  },
+  {
+   "id": "h7-23",
+   "kind": "operators and features",
+   "title": "A month that does not exist",
+   "asker": "Mirela Cloudesly",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 208.8,
+     "reefMs": 183.3
+    },
+    {
+     "kind": "search",
+     "ms": 140.8,
+     "reefMs": 124
+    },
+    {
+     "kind": "search",
+     "ms": 164.4,
+     "reefMs": 145.8
+    },
+    {
+     "kind": "search",
+     "ms": 7.2,
+     "reefMs": 0
+    }
+   ],
+   "ms": 727.4
+  },
+  {
+   "id": "h7-24",
+   "kind": "operators and features",
+   "title": "Ticket numbers",
+   "asker": "Anselm Tidewell",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 235.3,
+     "reefMs": 223.3
+    },
+    {
+     "kind": "search",
+     "ms": 265.6,
+     "reefMs": 235.3
+    },
+    {
+     "kind": "search",
+     "ms": 49.7,
+     "reefMs": 40.8
+    }
+   ],
+   "ms": 659.4
+  },
+  {
+   "id": "h7-25",
+   "kind": "operators and features",
+   "title": "One single day of a channel",
+   "asker": "Florian Netherwood",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 44.7,
+     "reefMs": 36.1
+    }
+   ],
+   "ms": 54
+  },
+  {
+   "id": "h9-01",
+   "kind": "concurrency",
+   "title": "Different phrases in different channels",
+   "asker": "Sunniva Fennwick",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "write",
+     "ms": 112,
+     "reefMs": 24.9,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 145.3,
+     "reefMs": 39,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 52.3,
+     "reefMs": 27.5,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 46.8,
+     "reefMs": 20.9,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 65.6,
+     "reefMs": 31.7,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 245.3,
+     "reefMs": 62.1,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 69.7,
+     "reefMs": 28.5,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 276.1,
+     "reefMs": 71.5,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 299.9,
+     "reefMs": 63.5,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 317.7,
+     "reefMs": 37.7,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 336.1,
+     "reefMs": 26.7,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 343.5,
+     "reefMs": 35.4,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 359.1,
+     "reefMs": 30.6,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 370.5,
+     "reefMs": 26.3,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 195.5,
+     "reefMs": 29.5,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 193.3,
+     "reefMs": 18.7,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 187.4,
+     "reefMs": 26.1,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 183.5,
+     "reefMs": 19.5,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 177.6,
+     "reefMs": 11.5,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 174.2,
+     "reefMs": 14.2,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 170.2,
+     "reefMs": 11.6,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 162.2,
+     "reefMs": 24.2,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 139.2,
+     "reefMs": 24.9,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 156.2,
+     "reefMs": 27.3,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 156,
+     "reefMs": 38.5,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 164.6,
+     "reefMs": 26.9,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 178,
+     "reefMs": 33.1,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 185.5,
+     "reefMs": 13.1,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 190.5,
+     "reefMs": 14.8,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 193.5,
+     "reefMs": 37.5,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 42.9,
+     "reefMs": 21.3
+    },
+    {
+     "kind": "search",
+     "ms": 38.7,
+     "reefMs": 27.6
+    },
+    {
+     "kind": "search",
+     "ms": 41.6,
+     "reefMs": 30.1
+    },
+    {
+     "kind": "search",
+     "ms": 39.3,
+     "reefMs": 27.1
+    },
+    {
+     "kind": "search",
+     "ms": 28.4,
+     "reefMs": 21.7
+    },
+    {
+     "kind": "search",
+     "ms": 34.5,
+     "reefMs": 27.3
+    }
+   ],
+   "ms": 1248.4
+  },
+  {
+   "id": "h9-02",
+   "kind": "concurrency",
+   "title": "All eight type the same",
+   "asker": "Yuna Stonemere",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "write",
+     "ms": 100.2,
+     "reefMs": 47,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 144.7,
+     "reefMs": 43,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 61.9,
+     "reefMs": 36.5,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 69.8,
+     "reefMs": 40,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 70.9,
+     "reefMs": 41,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 90.2,
+     "reefMs": 46.7,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 426.2,
+     "reefMs": 91.7,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 482.3,
+     "reefMs": 111.6,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 535.5,
+     "reefMs": 98.3,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 572.7,
+     "reefMs": 72,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 634.4,
+     "reefMs": 89.8,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 675.6,
+     "reefMs": 81.7,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 719.6,
+     "reefMs": 69.8,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 731.7,
+     "reefMs": 41.1,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 365.3,
+     "reefMs": 48.5,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 399,
+     "reefMs": 54.8,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 389.9,
+     "reefMs": 61,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 378.3,
+     "reefMs": 45.8,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 357.6,
+     "reefMs": 66.5,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 356.8,
+     "reefMs": 43.6,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 375.7,
+     "reefMs": 51.7,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 384.7,
+     "reefMs": 41,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 366.1,
+     "reefMs": 42.4,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 343.6,
+     "reefMs": 43,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 334.8,
+     "reefMs": 43.8,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 360.6,
+     "reefMs": 41.4,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 343.7,
+     "reefMs": 52.5,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 332.4,
+     "reefMs": 39.6,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 339.1,
+     "reefMs": 57.3,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 314.5,
+     "reefMs": 71.4,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 42.9,
+     "reefMs": 25.6
+    },
+    {
+     "kind": "search",
+     "ms": 38.9,
+     "reefMs": 28.7
+    },
+    {
+     "kind": "search",
+     "ms": 30.5,
+     "reefMs": 24.6
+    },
+    {
+     "kind": "search",
+     "ms": 33.3,
+     "reefMs": 24.6
+    },
+    {
+     "kind": "search",
+     "ms": 37.1,
+     "reefMs": 25
+    },
+    {
+     "kind": "search",
+     "ms": 51.5,
+     "reefMs": 41.2
+    }
+   ],
+   "ms": 1991.9
+  },
+  {
+   "id": "h9-03",
+   "kind": "concurrency",
+   "title": "Newest messages of a channel",
+   "asker": "Oskar Saltonby",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 65.7,
+     "reefMs": 57.4,
+     "budgetMs": 800
+    },
+    {
+     "kind": "write",
+     "ms": 97.1,
+     "reefMs": 42.3,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 105.7,
+     "reefMs": 24.2,
+     "budgetMs": 800
+    },
+    {
+     "kind": "write",
+     "ms": 137.6,
+     "reefMs": 31.1,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 176.4,
+     "reefMs": 59.4,
+     "budgetMs": 800
+    },
+    {
+     "kind": "write",
+     "ms": 117.6,
+     "reefMs": 72.1,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 228.7,
+     "reefMs": 62.9,
+     "budgetMs": 800
+    },
+    {
+     "kind": "write",
+     "ms": 122.9,
+     "reefMs": 42.8,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 289.1,
+     "reefMs": 75.1,
+     "budgetMs": 800
+    },
+    {
+     "kind": "write",
+     "ms": 86.4,
+     "reefMs": 47.1,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 82.3,
+     "reefMs": 49.4,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 370.6,
+     "reefMs": 83.1,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 393.6,
+     "reefMs": 16.6,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 432.5,
+     "reefMs": 43.2,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 373,
+     "reefMs": 31,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 359.1,
+     "reefMs": 20.7,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 310.7,
+     "reefMs": 27.3,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 318.4,
+     "reefMs": 64.5,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 297.9,
+     "reefMs": 20.1,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 258.1,
+     "reefMs": 51.6,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 265.1,
+     "reefMs": 25.6,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 257.6,
+     "reefMs": 24.8,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 255.9,
+     "reefMs": 13.1,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 244,
+     "reefMs": 13.9,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 238,
+     "reefMs": 34,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 211,
+     "reefMs": 39.2,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 232.9,
+     "reefMs": 43.4,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 232.5,
+     "reefMs": 49,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 266.1,
+     "reefMs": 63.4,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 260.5,
+     "reefMs": 24.4,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 50.4,
+     "reefMs": 39.3
+    },
+    {
+     "kind": "search",
+     "ms": 39.9,
+     "reefMs": 28.9
+    },
+    {
+     "kind": "search",
+     "ms": 46.9,
+     "reefMs": 35.6
+    },
+    {
+     "kind": "search",
+     "ms": 40.6,
+     "reefMs": 32.3
+    },
+    {
+     "kind": "search",
+     "ms": 36.9,
+     "reefMs": 28.7
+    },
+    {
+     "kind": "search",
+     "ms": 35.8,
+     "reefMs": 28.4
+    }
+   ],
+   "ms": 1466.4
+  },
+  {
+   "id": "h9-04",
+   "kind": "concurrency",
+   "title": "Counts of everything a person can read",
+   "asker": "Yuna Stonemere",
+   "pass": false,
+   "problems": [
+    {
+     "step": "person 7, 1: counts of incidents",
+     "text": "1561 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 8, 1: counts of integrations",
+     "text": "1666 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 1, 2: counts of analytics",
+     "text": "1829 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 2, 2: counts of incidents",
+     "text": "1936 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 3, 2: counts of design",
+     "text": "1977 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 4, 2: counts of onboarding",
+     "text": "1985 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 5, 2: counts of support",
+     "text": "1974 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 6, 2: counts of random",
+     "text": "1992 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 7, 2: counts of people-questions",
+     "text": "2024 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 8, 2: counts of analytics",
+     "text": "2032 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 1, 3: counts of onboarding",
+     "text": "1749 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 2, 3: counts of announcements",
+     "text": "1752 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 3, 3: counts of data-platform",
+     "text": "1780 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 4, 3: counts of firmware",
+     "text": "1798 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 5, 3: counts of hardware",
+     "text": "1787 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 6, 3: counts of marketing",
+     "text": "1755 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 7, 3: counts of sales",
+     "text": "1763 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 8, 3: counts of analytics",
+     "text": "1763 ms instead of at most 1500",
+     "late": true
+    }
+   ],
+   "requests": [
+    {
+     "kind": "write",
+     "ms": 71.1,
+     "reefMs": 24.6,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 102.4,
+     "reefMs": 30.8,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 80.4,
+     "reefMs": 53.2,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 92.6,
+     "reefMs": 41.9,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 94,
+     "reefMs": 54.4,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 93.4,
+     "reefMs": 33,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 1059.8,
+     "reefMs": 205.2,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1151.5,
+     "reefMs": 294.1,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1233.5,
+     "reefMs": 269.6,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1301.8,
+     "reefMs": 190.6,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1401.5,
+     "reefMs": 164.2,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1481.5,
+     "reefMs": 159.5,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1561.1,
+     "reefMs": 180.9,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1666.1,
+     "reefMs": 188.4,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1829.4,
+     "reefMs": 221.5,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1936.1,
+     "reefMs": 222.9,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1977,
+     "reefMs": 298.3,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1984.7,
+     "reefMs": 139,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1974.1,
+     "reefMs": 372.3,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1991.7,
+     "reefMs": 370,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 2024.3,
+     "reefMs": 194.3,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 2031.5,
+     "reefMs": 241,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1749.2,
+     "reefMs": 184.9,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1751.6,
+     "reefMs": 142.6,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1780.4,
+     "reefMs": 230.5,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1798.1,
+     "reefMs": 283,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1787.3,
+     "reefMs": 294.9,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1754.8,
+     "reefMs": 219.8,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1763,
+     "reefMs": 238.9,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1763.1,
+     "reefMs": 228.5,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 93.6,
+     "reefMs": 48.3
+    },
+    {
+     "kind": "search",
+     "ms": 55.5,
+     "reefMs": 44.7
+    },
+    {
+     "kind": "search",
+     "ms": 56.8,
+     "reefMs": 43.9
+    },
+    {
+     "kind": "search",
+     "ms": 69.7,
+     "reefMs": 48.1
+    },
+    {
+     "kind": "search",
+     "ms": 62.8,
+     "reefMs": 47.2
+    },
+    {
+     "kind": "search",
+     "ms": 52.2,
+     "reefMs": 39.6
+    }
+   ],
+   "ms": 6320.9
+  },
+  {
+   "id": "h9-05",
+   "kind": "concurrency",
+   "title": "One result for each thread",
+   "asker": "Ayla Brackenridge",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "write",
+     "ms": 53.3,
+     "reefMs": 21.1,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 80.2,
+     "reefMs": 27.6,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 71.3,
+     "reefMs": 36.6,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 65.9,
+     "reefMs": 38.1,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 65.4,
+     "reefMs": 37.2,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 70.6,
+     "reefMs": 25.6,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 257.5,
+     "reefMs": 82.3,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 278.7,
+     "reefMs": 30.8,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 295.4,
+     "reefMs": 39.6,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 306.6,
+     "reefMs": 30.7,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 322.9,
+     "reefMs": 31.6,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 359.8,
+     "reefMs": 86.2,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 378.1,
+     "reefMs": 22.3,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 384.7,
+     "reefMs": 27.3,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 219.9,
+     "reefMs": 39.4,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 245.3,
+     "reefMs": 28.5,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 292.7,
+     "reefMs": 38.3,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 359.7,
+     "reefMs": 68.8,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 381.1,
+     "reefMs": 104.6,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 374.4,
+     "reefMs": 28,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 398.2,
+     "reefMs": 61.4,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 491.3,
+     "reefMs": 44.4,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 406.9,
+     "reefMs": 23.5,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 427.3,
+     "reefMs": 27.7,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 370,
+     "reefMs": 28.5,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 311.6,
+     "reefMs": 43,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 246.2,
+     "reefMs": 28.2,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 292.9,
+     "reefMs": 29.8,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 137.6,
+     "reefMs": 38.2,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 193.6,
+     "reefMs": 65.7,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 74.9,
+     "reefMs": 56
+    },
+    {
+     "kind": "search",
+     "ms": 38.8,
+     "reefMs": 28.7
+    },
+    {
+     "kind": "search",
+     "ms": 68.2,
+     "reefMs": 49.4
+    },
+    {
+     "kind": "search",
+     "ms": 50.5,
+     "reefMs": 39.5
+    },
+    {
+     "kind": "search",
+     "ms": 60.9,
+     "reefMs": 43.7
+    },
+    {
+     "kind": "search",
+     "ms": 28.4,
+     "reefMs": 20.6
+    }
+   ],
+   "ms": 1699.9
+  },
+  {
+   "id": "h9-06",
+   "kind": "concurrency",
+   "title": "Hybrid search with the words of a decision",
+   "asker": "Talia Larkspur",
+   "pass": false,
+   "problems": [
+    {
+     "step": "person 3, 1: goes out every Thursday from now on",
+     "text": "1673 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 4, 1: redesigned field app was approved and reached both stores on",
+     "text": "1802 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 5, 1: training becomes a two-day workshop at the test pond",
+     "text": "1994 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 6, 1: site map moves to the vector tile renderer",
+     "text": "2201 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 7, 1: goes out every Thursday from now on",
+     "text": "2408 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 8, 1: readings are drawn in muted grey everywhere, with a clock",
+     "text": "2460 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 1, 2: office expectation is now two days a week, with Wednesday",
+     "text": "2040 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 2, 2: run for 60 days with two loaned probes",
+     "text": "1872 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 3, 2: no longer copies customers",
+     "text": "1866 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 4, 2: climate units ship with lithium thionyl cells",
+     "text": "1824 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 5, 2: will publish into a partitioned log and the workers read",
+     "text": "1748 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 6, 2: backups are copied to the northern standby site, encrypted before",
+     "text": "1675 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 7, 2: are paid through the new payroll system from 29 March",
+     "text": "1691 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 8, 2: are changing the factory setting",
+     "text": "1747 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 2, 3: staging site gets a masked production copy every night",
+     "text": "1574 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 3, 3: site map moves to the vector tile renderer",
+     "text": "1555 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 4, 3: field app will cache 3 days of visits when there",
+     "text": "1543 ms instead of at most 1500",
+     "late": true
+    }
+   ],
+   "requests": [
+    {
+     "kind": "write",
+     "ms": 88.1,
+     "reefMs": 32.4,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 132.1,
+     "reefMs": 42.5,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 81.7,
+     "reefMs": 37.4,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 96.5,
+     "reefMs": 49.4,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 76.7,
+     "reefMs": 22.2,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 83.8,
+     "reefMs": 70.4,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 1170.9,
+     "reefMs": 327.3,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1457.7,
+     "reefMs": 422.8,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1672.7,
+     "reefMs": 325.8,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1802,
+     "reefMs": 206.6,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1993.6,
+     "reefMs": 361.9,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 2200.9,
+     "reefMs": 358.5,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 2407.8,
+     "reefMs": 303.3,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 2459.9,
+     "reefMs": 134.7,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 2039.6,
+     "reefMs": 317.4,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1872.1,
+     "reefMs": 290.2,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1865.7,
+     "reefMs": 199.7,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1823.7,
+     "reefMs": 177.7,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1747.5,
+     "reefMs": 188.3,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1675,
+     "reefMs": 216.5,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1691,
+     "reefMs": 233.5,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1747.1,
+     "reefMs": 178.3,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1436.1,
+     "reefMs": 150.2,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1574.2,
+     "reefMs": 218.8,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1555.2,
+     "reefMs": 231.5,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1543.4,
+     "reefMs": 210.8,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1463,
+     "reefMs": 107.3,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1339.7,
+     "reefMs": 53.5,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1388.6,
+     "reefMs": 106.3,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1324,
+     "reefMs": 270.9,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 30.6,
+     "reefMs": 21.7
+    },
+    {
+     "kind": "search",
+     "ms": 31.4,
+     "reefMs": 23.5
+    },
+    {
+     "kind": "search",
+     "ms": 41.7,
+     "reefMs": 28.6
+    },
+    {
+     "kind": "search",
+     "ms": 29.3,
+     "reefMs": 23.2
+    },
+    {
+     "kind": "search",
+     "ms": 28.5,
+     "reefMs": 21.6
+    },
+    {
+     "kind": "search",
+     "ms": 43.4,
+     "reefMs": 33.3
+    }
+   ],
+   "ms": 6189.3
+  },
+  {
+   "id": "h9-07",
+   "kind": "concurrency",
+   "title": "Memory and documents side by side",
+   "asker": "Runa Drakewater",
+   "pass": false,
+   "problems": [
+    {
+     "step": "person 7, 2: delivery now makes 8 attempts, spread over a day",
+     "text": "1525 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 8, 2: mobile design review notes 56",
+     "text": "1672 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 1, 3: field app will cache 3 days of visits when there",
+     "text": "1750 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 2, 3: Postmortem: cracked brackets",
+     "text": "1543 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 3, 3: move is booked",
+     "text": "1715 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 4, 3: data-platform weekly notes 73",
+     "text": "1705 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 5, 3: a serious outage the engineer who found it runs the",
+     "text": "1721 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 6, 3: onboarding customer call notes 72",
+     "text": "1663 ms instead of at most 1500",
+     "late": true
+    },
+    {
+     "step": "person 7, 3: tools accept hardware security keys only",
+     "text": "1609 ms instead of at most 1500",
+     "late": true
+    }
+   ],
+   "requests": [
+    {
+     "kind": "write",
+     "ms": 89.9,
+     "reefMs": 47.2,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 115.8,
+     "reefMs": 27.7,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 88.2,
+     "reefMs": 59.6,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 106.6,
+     "reefMs": 39.6,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 145.8,
+     "reefMs": 110.3,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 136,
+     "reefMs": 34.2,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 600.2,
+     "reefMs": 46,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 619.8,
+     "reefMs": 45.2,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 644.1,
+     "reefMs": 53.5,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 786.2,
+     "reefMs": 284.1,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 847.7,
+     "reefMs": 122.1,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 967.6,
+     "reefMs": 227.9,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1043.8,
+     "reefMs": 206,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1111.2,
+     "reefMs": 87.7,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 982.6,
+     "reefMs": 47.1,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1245.1,
+     "reefMs": 251.5,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1273.9,
+     "reefMs": 115.2,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1316,
+     "reefMs": 293.8,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1385.7,
+     "reefMs": 158.9,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1396.4,
+     "reefMs": 253.6,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1525.2,
+     "reefMs": 281.7,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1672.3,
+     "reefMs": 263.6,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1749.9,
+     "reefMs": 146.1,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1542.6,
+     "reefMs": 135,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1714.9,
+     "reefMs": 138.4,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1704.6,
+     "reefMs": 364.9,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1720.9,
+     "reefMs": 140,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1662.9,
+     "reefMs": 270.6,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1608.9,
+     "reefMs": 84.2,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1393,
+     "reefMs": 230.2,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 38.8,
+     "reefMs": 29.5
+    },
+    {
+     "kind": "search",
+     "ms": 54.4,
+     "reefMs": 41.2
+    },
+    {
+     "kind": "search",
+     "ms": 29.8,
+     "reefMs": 24.6
+    },
+    {
+     "kind": "search",
+     "ms": 28.2,
+     "reefMs": 20.1
+    },
+    {
+     "kind": "search",
+     "ms": 33.4,
+     "reefMs": 24.9
+    },
+    {
+     "kind": "search",
+     "ms": 28.2,
+     "reefMs": 22.4
+    }
+   ],
+   "ms": 4709.5
+  },
+  {
+   "id": "h9-08",
+   "kind": "concurrency",
+   "title": "Members and outsiders of a private channel at the same time",
+   "asker": "Lucan Plumbridge",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "write",
+     "ms": 96.6,
+     "reefMs": 56.9,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 128.4,
+     "reefMs": 31.7,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 63.4,
+     "reefMs": 30.4,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 66.8,
+     "reefMs": 32.1,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 91.4,
+     "reefMs": 52,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 142.5,
+     "reefMs": 34.7,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 558.7,
+     "reefMs": 168.2,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 621.2,
+     "reefMs": 154.9,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 687.7,
+     "reefMs": 137.5,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 738.2,
+     "reefMs": 116.3,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 798.2,
+     "reefMs": 95.2,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 858.3,
+     "reefMs": 105.7,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 926.1,
+     "reefMs": 107.6,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 994.5,
+     "reefMs": 95.8,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 760.2,
+     "reefMs": 99.4,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 765.1,
+     "reefMs": 98.7,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 755.5,
+     "reefMs": 107.6,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 763.6,
+     "reefMs": 100.6,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 768.9,
+     "reefMs": 88.1,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 754.3,
+     "reefMs": 77,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 746,
+     "reefMs": 89.1,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 735.7,
+     "reefMs": 81.4,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1111.8,
+     "reefMs": 204.4,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1148.1,
+     "reefMs": 178.9,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1175.1,
+     "reefMs": 157,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1185.1,
+     "reefMs": 119.1,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1172.9,
+     "reefMs": 112.1,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1167.3,
+     "reefMs": 122.9,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1181.4,
+     "reefMs": 172.2,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 1245.3,
+     "reefMs": 173.3,
+     "budgetMs": 1500
+    },
+    {
+     "kind": "search",
+     "ms": 67.9,
+     "reefMs": 55.9
+    },
+    {
+     "kind": "search",
+     "ms": 58.5,
+     "reefMs": 47.4
+    },
+    {
+     "kind": "search",
+     "ms": 63.9,
+     "reefMs": 49.7
+    },
+    {
+     "kind": "search",
+     "ms": 68.7,
+     "reefMs": 57.5
+    },
+    {
+     "kind": "search",
+     "ms": 65,
+     "reefMs": 47.7
+    },
+    {
+     "kind": "search",
+     "ms": 41.7,
+     "reefMs": 32.2
+    }
+   ],
+   "ms": 3606.2
+  },
+  {
+   "id": "h9-09",
+   "kind": "concurrency",
+   "title": "Everybody turns pages",
+   "asker": "Mirela Cloudesly",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "write",
+     "ms": 86.6,
+     "reefMs": 37.1,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 91.2,
+     "reefMs": 70.5,
+     "budgetMs": 800
+    },
+    {
+     "kind": "write",
+     "ms": 152.7,
+     "reefMs": 61.5,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 159.2,
+     "reefMs": 64.5,
+     "budgetMs": 800
+    },
+    {
+     "kind": "write",
+     "ms": 122,
+     "reefMs": 32.9,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 219.7,
+     "reefMs": 50.2,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 255.8,
+     "reefMs": 32.9,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 292.2,
+     "reefMs": 22.9,
+     "budgetMs": 800
+    },
+    {
+     "kind": "write",
+     "ms": 162.8,
+     "reefMs": 58.4,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 125.4,
+     "reefMs": 34.1,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 396.1,
+     "reefMs": 110,
+     "budgetMs": 800
+    },
+    {
+     "kind": "write",
+     "ms": 100.6,
+     "reefMs": 33.2,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 439.9,
+     "reefMs": 60.3,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 531.5,
+     "reefMs": 96.1,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 464.3,
+     "reefMs": 44.5,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 440.4,
+     "reefMs": 58.9,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 493.6,
+     "reefMs": 101.4,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 505.3,
+     "reefMs": 55,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 519.1,
+     "reefMs": 39.5,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 488.8,
+     "reefMs": 90.6,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 484.6,
+     "reefMs": 39.6,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 478.1,
+     "reefMs": 72.8,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 483.3,
+     "reefMs": 41.9,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 461.6,
+     "reefMs": 49.6,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 410.3,
+     "reefMs": 73.6,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 407.5,
+     "reefMs": 37.7,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 350.6,
+     "reefMs": 44,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 346.9,
+     "reefMs": 41.5,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 348.2,
+     "reefMs": 59.3,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 556.1,
+     "reefMs": 45.7,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 34,
+     "reefMs": 24.9
+    },
+    {
+     "kind": "search",
+     "ms": 28.1,
+     "reefMs": 21
+    },
+    {
+     "kind": "search",
+     "ms": 33.3,
+     "reefMs": 26.5
+    },
+    {
+     "kind": "search",
+     "ms": 36.1,
+     "reefMs": 26.9
+    },
+    {
+     "kind": "search",
+     "ms": 28.6,
+     "reefMs": 20.9
+    },
+    {
+     "kind": "search",
+     "ms": 32.7,
+     "reefMs": 25.8
+    }
+   ],
+   "ms": 1858.8
+  },
+  {
+   "id": "h9-10",
+   "kind": "concurrency",
+   "title": "Two export while six search",
+   "asker": "Mina Willowmarsh",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "write",
+     "ms": 100.7,
+     "reefMs": 35.2,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 142.7,
+     "reefMs": 54.5,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 105.5,
+     "reefMs": 61,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 84,
+     "reefMs": 29,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 65.9,
+     "reefMs": 42.5,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 82.1,
+     "reefMs": 43.3,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 405.8,
+     "reefMs": null,
+     "budgetMs": 2000
+    },
+    {
+     "kind": "search",
+     "ms": 427.8,
+     "reefMs": null,
+     "budgetMs": 2000
+    },
+    {
+     "kind": "search",
+     "ms": 453.1,
+     "reefMs": 55.6,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 473.4,
+     "reefMs": 37.4,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 497.8,
+     "reefMs": 80.2,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 507.4,
+     "reefMs": 62.9,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 533.2,
+     "reefMs": 80.8,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 561.3,
+     "reefMs": 104.3,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 293.9,
+     "reefMs": null,
+     "budgetMs": 2000
+    },
+    {
+     "kind": "search",
+     "ms": 309.9,
+     "reefMs": null,
+     "budgetMs": 2000
+    },
+    {
+     "kind": "search",
+     "ms": 297.4,
+     "reefMs": 27.5,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 296.4,
+     "reefMs": 26.1,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 292,
+     "reefMs": 38.2,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 298.5,
+     "reefMs": 23.1,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 330.7,
+     "reefMs": 60.4,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 320.8,
+     "reefMs": 44.7,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 297.2,
+     "reefMs": null,
+     "budgetMs": 2000
+    },
+    {
+     "kind": "search",
+     "ms": 286.2,
+     "reefMs": null,
+     "budgetMs": 2000
+    },
+    {
+     "kind": "search",
+     "ms": 289.2,
+     "reefMs": 24.3,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 281,
+     "reefMs": 19.9,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 258.3,
+     "reefMs": 19.4,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 253.3,
+     "reefMs": 44.2,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 260.1,
+     "reefMs": 41.7,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 234.6,
+     "reefMs": 42.3,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 81.4,
+     "reefMs": 64.5
+    },
+    {
+     "kind": "search",
+     "ms": 209.9,
+     "reefMs": 175.3
+    },
+    {
+     "kind": "search",
+     "ms": 59.6,
+     "reefMs": 43.5
+    },
+    {
+     "kind": "search",
+     "ms": 71.8,
+     "reefMs": 52.9
+    },
+    {
+     "kind": "search",
+     "ms": 57.7,
+     "reefMs": 38.6
+    },
+    {
+     "kind": "search",
+     "ms": 47.9,
+     "reefMs": 32.1
+    }
+   ],
+   "ms": 2019.6
+  },
+  {
+   "id": "h9-11",
+   "kind": "concurrency",
+   "title": "Beginnings of words and required words",
+   "asker": "Mateo Eldershaw",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "write",
+     "ms": 104.4,
+     "reefMs": 46.6,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 149.1,
+     "reefMs": 51.5,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 89.7,
+     "reefMs": 52.4,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 229.2,
+     "reefMs": 112.4,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 101.5,
+     "reefMs": 40,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 93.9,
+     "reefMs": 37.1,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 85.1,
+     "reefMs": 36.5,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 402.8,
+     "reefMs": 108.5,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 597.8,
+     "reefMs": 151.9,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 659.7,
+     "reefMs": 31.4,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 680.5,
+     "reefMs": 115.1,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 492,
+     "reefMs": 37.4,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 753.1,
+     "reefMs": 93.9,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 383.6,
+     "reefMs": 54.4,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 825.7,
+     "reefMs": 61.5,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 264.3,
+     "reefMs": 57.3,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 892.4,
+     "reefMs": 51.6,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 277.8,
+     "reefMs": 49.2,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 272.8,
+     "reefMs": 46.2,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 251.1,
+     "reefMs": 34.3,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 286.1,
+     "reefMs": 66.1,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 507.8,
+     "reefMs": 35.1,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 333.2,
+     "reefMs": 95.5,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 602.1,
+     "reefMs": 34.5,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 542.9,
+     "reefMs": 41.1,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 514.5,
+     "reefMs": 59.7,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 239.1,
+     "reefMs": 61.4,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 141,
+     "reefMs": 48.4,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 147.5,
+     "reefMs": 39.8,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 139.1,
+     "reefMs": 45.9,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 56.1,
+     "reefMs": 39.9
+    },
+    {
+     "kind": "search",
+     "ms": 64.8,
+     "reefMs": 52.8
+    },
+    {
+     "kind": "search",
+     "ms": 46.7,
+     "reefMs": 32.6
+    },
+    {
+     "kind": "search",
+     "ms": 30.8,
+     "reefMs": 22.5
+    },
+    {
+     "kind": "search",
+     "ms": 26.1,
+     "reefMs": 19.1
+    },
+    {
+     "kind": "search",
+     "ms": 41,
+     "reefMs": 28.1
+    }
+   ],
+   "ms": 2127.9
+  },
+  {
+   "id": "h9-12",
+   "kind": "concurrency",
+   "title": "Everybody reads the channel that two write into",
+   "asker": "Mirela Cloudesly",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 68.8,
+     "reefMs": 9.4,
+     "budgetMs": 800
+    },
+    {
+     "kind": "write",
+     "ms": 110.7,
+     "reefMs": 49.4,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 150,
+     "reefMs": 48.3,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 66.3,
+     "reefMs": 34.9,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 198.4,
+     "reefMs": 20.6,
+     "budgetMs": 800
+    },
+    {
+     "kind": "write",
+     "ms": 74.4,
+     "reefMs": 31.7,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "write",
+     "ms": 62.7,
+     "reefMs": 31.2,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 259.4,
+     "reefMs": 72.7,
+     "budgetMs": 800
+    },
+    {
+     "kind": "write",
+     "ms": 46.4,
+     "reefMs": 27,
+     "budgetMs": 1000
+    },
+    {
+     "kind": "search",
+     "ms": 284.2,
+     "reefMs": 49.8,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 218.4,
+     "reefMs": 27.9,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 332.8,
+     "reefMs": 59.4,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 349.7,
+     "reefMs": 44.1,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 365.2,
+     "reefMs": 42.8,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 385.5,
+     "reefMs": 44.4,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 183.1,
+     "reefMs": 18.4,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 210.5,
+     "reefMs": 22.7,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 93.2,
+     "reefMs": 16,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 234.8,
+     "reefMs": 24.2,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 237.2,
+     "reefMs": 27.9,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 232.5,
+     "reefMs": 18.7,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 240.2,
+     "reefMs": 36.6,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 246.4,
+     "reefMs": 21.8,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 247.2,
+     "reefMs": 30,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 169.2,
+     "reefMs": 31.7,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 150.9,
+     "reefMs": 26.6,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 137.3,
+     "reefMs": 30.2,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 151.2,
+     "reefMs": 33,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 149.9,
+     "reefMs": 30.3,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 150.6,
+     "reefMs": 44.3,
+     "budgetMs": 800
+    },
+    {
+     "kind": "search",
+     "ms": 35.4,
+     "reefMs": 27.9
+    },
+    {
+     "kind": "search",
+     "ms": 45.9,
+     "reefMs": 32.4
+    },
+    {
+     "kind": "search",
+     "ms": 46.3,
+     "reefMs": 39
+    },
+    {
+     "kind": "search",
+     "ms": 47.3,
+     "reefMs": 37
+    },
+    {
+     "kind": "search",
+     "ms": 59,
+     "reefMs": 46.8
+    },
+    {
+     "kind": "search",
+     "ms": 30.3,
+     "reefMs": 23.2
+    }
+   ],
+   "ms": 1324.3
+  },
+  {
+   "id": "h8-01",
+   "kind": "write path",
+   "title": "Post",
+   "asker": "Liesl Willowmarsh",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "write",
+     "ms": 32.1,
+     "reefMs": 26.8
+    },
+    {
+     "kind": "search",
+     "ms": 36,
+     "reefMs": 24.8
+    },
+    {
+     "kind": "search",
+     "ms": 54.8,
+     "reefMs": 30.9
+    },
+    {
+     "kind": "search",
+     "ms": 285.1,
+     "reefMs": 264.2
+    },
+    {
+     "kind": "search",
+     "ms": 41.2,
+     "reefMs": null
+    }
+   ],
+   "ms": 550.9
+  },
+  {
+   "id": "h8-02",
+   "kind": "write path",
+   "title": "Post into a private channel",
+   "asker": "Darius Gorsedale",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "write",
+     "ms": 35,
+     "reefMs": 27.6
+    },
+    {
+     "kind": "search",
+     "ms": 47.8,
+     "reefMs": 32.3
+    },
+    {
+     "kind": "search",
+     "ms": 144.7,
+     "reefMs": 132.9
+    },
+    {
+     "kind": "search",
+     "ms": 182.2,
+     "reefMs": 174.3
+    },
+    {
+     "kind": "other",
+     "ms": 7.5,
+     "reefMs": null
+    }
+   ],
+   "ms": 476.6
+  },
+  {
+   "id": "h8-03",
+   "kind": "write path",
+   "title": "Edit",
+   "asker": "Runa Drakewater",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "write",
+     "ms": 33.4,
+     "reefMs": 27.3
+    },
+    {
+     "kind": "search",
+     "ms": 41.8,
+     "reefMs": 29.6
+    },
+    {
+     "kind": "write",
+     "ms": 31.4,
+     "reefMs": 22.2
+    },
+    {
+     "kind": "search",
+     "ms": 42.6,
+     "reefMs": 31.4
+    },
+    {
+     "kind": "search",
+     "ms": 217.1,
+     "reefMs": 197.4
+    },
+    {
+     "kind": "search",
+     "ms": 184.5,
+     "reefMs": 174.8
+    }
+   ],
+   "ms": 627.5
+  },
+  {
+   "id": "h8-04",
+   "kind": "write path",
+   "title": "Two windows edit one message, one after the other",
+   "asker": "Oskar Saltonby",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "write",
+     "ms": 22.3,
+     "reefMs": 15.9
+    },
+    {
+     "kind": "write",
+     "ms": 41.2,
+     "reefMs": 32.2
+    },
+    {
+     "kind": "write",
+     "ms": 8.3,
+     "reefMs": null
+    },
+    {
+     "kind": "search",
+     "ms": 62,
+     "reefMs": 46.7
+    },
+    {
+     "kind": "search",
+     "ms": 422.1,
+     "reefMs": 412.6
+    },
+    {
+     "kind": "search",
+     "ms": 179.3,
+     "reefMs": 173
+    },
+    {
+     "kind": "other",
+     "ms": 5.1,
+     "reefMs": null
+    },
+    {
+     "kind": "write",
+     "ms": 30.3,
+     "reefMs": 23.9
+    },
+    {
+     "kind": "search",
+     "ms": 58.8,
+     "reefMs": 45.4
+    },
+    {
+     "kind": "search",
+     "ms": 195.2,
+     "reefMs": 187.9
+    }
+   ],
+   "ms": 1168.3
+  },
+  {
+   "id": "h8-05",
+   "kind": "write path",
+   "title": "Three edits at the same moment",
+   "asker": "Signe Plumbridge",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "write",
+     "ms": 46.1,
+     "reefMs": 30
+    },
+    {
+     "kind": "write",
+     "ms": 22.6,
+     "reefMs": null
+    },
+    {
+     "kind": "write",
+     "ms": 24.9,
+     "reefMs": null
+    },
+    {
+     "kind": "write",
+     "ms": 53.2,
+     "reefMs": 37.6
+    },
+    {
+     "kind": "search",
+     "ms": 67,
+     "reefMs": 56.9
+    },
+    {
+     "kind": "search",
+     "ms": 43,
+     "reefMs": 37.2
+    },
+    {
+     "kind": "search",
+     "ms": 37.6,
+     "reefMs": 32.7
+    },
+    {
+     "kind": "search",
+     "ms": 103.2,
+     "reefMs": 97.7
+    }
+   ],
+   "ms": 397.1
+  },
+  {
+   "id": "h8-06",
+   "kind": "write path",
+   "title": "Delete",
+   "asker": "Mateo Eldershaw",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "write",
+     "ms": 25.8,
+     "reefMs": 20.4
+    },
+    {
+     "kind": "search",
+     "ms": 47.2,
+     "reefMs": 33.9
+    },
+    {
+     "kind": "write",
+     "ms": 23.3,
+     "reefMs": 15.8
+    },
+    {
+     "kind": "search",
+     "ms": 112.1,
+     "reefMs": 106.6
+    },
+    {
+     "kind": "search",
+     "ms": 130.4,
+     "reefMs": 124.1
+    },
+    {
+     "kind": "search",
+     "ms": 459.3,
+     "reefMs": null
+    },
+    {
+     "kind": "other",
+     "ms": 6.1,
+     "reefMs": null
+    },
+    {
+     "kind": "write",
+     "ms": 7.8,
+     "reefMs": null
+    }
+   ],
+   "ms": 864.3
+  },
+  {
+   "id": "h8-07",
+   "kind": "write path",
+   "title": "Delete the first message of a thread",
+   "asker": "Wren Ashgrove",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "write",
+     "ms": 27.9,
+     "reefMs": 16.3
+    },
+    {
+     "kind": "write",
+     "ms": 75.5,
+     "reefMs": 75.5
+    },
+    {
+     "kind": "search",
+     "ms": 44.6,
+     "reefMs": 27.8
+    },
+    {
+     "kind": "write",
+     "ms": 44.6,
+     "reefMs": 42.9
+    },
+    {
+     "kind": "search",
+     "ms": 138.4,
+     "reefMs": 130.2
+    },
+    {
+     "kind": "search",
+     "ms": 74.7,
+     "reefMs": 68
+    },
+    {
+     "kind": "search",
+     "ms": 32.8,
+     "reefMs": 25.6
+    }
+   ],
+   "ms": 531.3
+  },
+  {
+   "id": "h8-08",
+   "kind": "write path",
+   "title": "Replies and one result for each thread",
+   "asker": "Safiya Quillon",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "write",
+     "ms": 31.9,
+     "reefMs": 20.3
+    },
+    {
+     "kind": "write",
+     "ms": 49.9,
+     "reefMs": 49.9
+    },
+    {
+     "kind": "search",
+     "ms": 25.5,
+     "reefMs": 19.9
+    },
+    {
+     "kind": "write",
+     "ms": 24.4,
+     "reefMs": 24.4
+    },
+    {
+     "kind": "search",
+     "ms": 31.1,
+     "reefMs": 22.8
+    },
+    {
+     "kind": "search",
+     "ms": 67,
+     "reefMs": 58.7
+    },
+    {
+     "kind": "search",
+     "ms": 35.5,
+     "reefMs": 29.7
+    }
+   ],
+   "ms": 498.1
+  },
+  {
+   "id": "h8-09",
+   "kind": "write path",
+   "title": "Move a thread to another channel",
+   "asker": "Petra Wetherly",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "write",
+     "ms": 37.4,
+     "reefMs": 20.6
+    },
+    {
+     "kind": "write",
+     "ms": 48.8,
+     "reefMs": 48.8
+    },
+    {
+     "kind": "search",
+     "ms": 91.4,
+     "reefMs": 76.2
+    },
+    {
+     "kind": "write",
+     "ms": 330.5,
+     "reefMs": 330.5
+    },
+    {
+     "kind": "search",
+     "ms": 75.5,
+     "reefMs": 53.2
+    },
+    {
+     "kind": "search",
+     "ms": 86.4,
+     "reefMs": 77.3
+    },
+    {
+     "kind": "search",
+     "ms": 34.5,
+     "reefMs": 24.9
+    }
+   ],
+   "ms": 838.1
+  },
+  {
+   "id": "h8-10",
+   "kind": "write path",
+   "title": "An administrator moves a thread out of sight",
+   "asker": "Signe Plumbridge",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "write",
+     "ms": 52.3,
+     "reefMs": 43
+    },
+    {
+     "kind": "write",
+     "ms": 48.8,
+     "reefMs": 48.8
+    },
+    {
+     "kind": "search",
+     "ms": 54.4,
+     "reefMs": 34.3
+    },
+    {
+     "kind": "write",
+     "ms": 61.2,
+     "reefMs": 61.2
+    },
+    {
+     "kind": "search",
+     "ms": 151.3,
+     "reefMs": 139
+    },
+    {
+     "kind": "search",
+     "ms": 149,
+     "reefMs": 129.6
+    },
+    {
+     "kind": "other",
+     "ms": 4.5,
+     "reefMs": null
+    },
+    {
+     "kind": "other",
+     "ms": 3.5,
+     "reefMs": null
+    },
+    {
+     "kind": "search",
+     "ms": 47.3,
+     "reefMs": 39.8
+    }
+   ],
+   "ms": 715.2
+  },
+  {
+   "id": "h8-11",
+   "kind": "write path",
+   "title": "Archive a channel and restore it",
+   "asker": "Idris Hartsedge",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 318.5,
+     "reefMs": 308.3
+    },
+    {
+     "kind": "search",
+     "ms": 76,
+     "reefMs": 65.2
+    },
+    {
+     "kind": "write",
+     "ms": 1007.9,
+     "reefMs": 743.4
+    },
+    {
+     "kind": "search",
+     "ms": 141.5,
+     "reefMs": 130.4
+    },
+    {
+     "kind": "search",
+     "ms": 58.4,
+     "reefMs": 33.7
+    },
+    {
+     "kind": "search",
+     "ms": 133.5,
+     "reefMs": 93.6
+    },
+    {
+     "kind": "search",
+     "ms": 8.4,
+     "reefMs": 0
+    },
+    {
+     "kind": "write",
+     "ms": 6.7,
+     "reefMs": null
+    },
+    {
+     "kind": "search",
+     "ms": 274.8,
+     "reefMs": 265.6
+    },
+    {
+     "kind": "write",
+     "ms": 1063.3,
+     "reefMs": 676.4
+    },
+    {
+     "kind": "search",
+     "ms": 1008.7,
+     "reefMs": 976.4
+    },
+    {
+     "kind": "search",
+     "ms": 220.8,
+     "reefMs": 212.3
+    },
+    {
+     "kind": "search",
+     "ms": 68.1,
+     "reefMs": 40.3
+    },
+    {
+     "kind": "write",
+     "ms": 75.5,
+     "reefMs": 67.5
+    },
+    {
+     "kind": "search",
+     "ms": 65.5,
+     "reefMs": 53.8
+    }
+   ],
+   "ms": 4830.1
+  },
+  {
+   "id": "h8-12",
+   "kind": "write path",
+   "title": "Rename a channel",
+   "asker": "Idris Hartsedge",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 96,
+     "reefMs": 80.5
+    },
+    {
+     "kind": "write",
+     "ms": 1039.5,
+     "reefMs": 990.7
+    },
+    {
+     "kind": "search",
+     "ms": 232.3,
+     "reefMs": 217.4
+    },
+    {
+     "kind": "search",
+     "ms": 15.8,
+     "reefMs": 0
+    }
+   ],
+   "ms": 2485.5
+  },
+  {
+   "id": "h8-13",
+   "kind": "write path",
+   "title": "Replace a decision, twice from the same page",
+   "asker": "Jarek Vetchling",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 99.6,
+     "reefMs": 85.2
+    },
+    {
+     "kind": "write",
+     "ms": 600.5,
+     "reefMs": 242.9
+    },
+    {
+     "kind": "write",
+     "ms": 9.1,
+     "reefMs": null
+    },
+    {
+     "kind": "search",
+     "ms": 24.8,
+     "reefMs": 19.4
+    },
+    {
+     "kind": "search",
+     "ms": 37.9,
+     "reefMs": 27.3
+    },
+    {
+     "kind": "search",
+     "ms": 250.8,
+     "reefMs": 238.4
+    },
+    {
+     "kind": "write",
+     "ms": 256.7,
+     "reefMs": 122.5
+    },
+    {
+     "kind": "search",
+     "ms": 35.8,
+     "reefMs": 26.1
+    },
+    {
+     "kind": "search",
+     "ms": 33.1,
+     "reefMs": 22.3
+    }
+   ],
+   "ms": 1393.6
+  },
+  {
+   "id": "h8-14",
+   "kind": "write path",
+   "title": "A message becomes a decision and stops being one",
+   "asker": "Wren Ashgrove",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "write",
+     "ms": 159.7,
+     "reefMs": 45.7
+    },
+    {
+     "kind": "search",
+     "ms": 47.4,
+     "reefMs": 29.1
+    },
+    {
+     "kind": "search",
+     "ms": 106,
+     "reefMs": 89.2
+    },
+    {
+     "kind": "write",
+     "ms": 367.8,
+     "reefMs": 46.2
+    },
+    {
+     "kind": "search",
+     "ms": 64.9,
+     "reefMs": 47.2
+    },
+    {
+     "kind": "search",
+     "ms": 366.3,
+     "reefMs": 352.2
+    },
+    {
+     "kind": "search",
+     "ms": 106.7,
+     "reefMs": 88.7
+    }
+   ],
+   "ms": 1400.4
+  },
+  {
+   "id": "h8-15",
+   "kind": "write path",
+   "title": "Resolve a thread and open it again",
+   "asker": "Florian Netherwood",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "write",
+     "ms": 376,
+     "reefMs": 27.2
+    },
+    {
+     "kind": "write",
+     "ms": 366.2,
+     "reefMs": 57.1
+    },
+    {
+     "kind": "search",
+     "ms": 29.5,
+     "reefMs": 19.8
+    },
+    {
+     "kind": "write",
+     "ms": 29.7,
+     "reefMs": 19.4
+    },
+    {
+     "kind": "search",
+     "ms": 111.6,
+     "reefMs": 102.7
+    },
+    {
+     "kind": "search",
+     "ms": 56.2,
+     "reefMs": 44
+    },
+    {
+     "kind": "write",
+     "ms": 28.3,
+     "reefMs": 23
+    },
+    {
+     "kind": "search",
+     "ms": 45,
+     "reefMs": 26.1
+    }
+   ],
+   "ms": 2099.2
+  },
+  {
+   "id": "h8-16",
+   "kind": "write path",
+   "title": "Five people post at the same moment",
+   "asker": "Signe Plumbridge",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "write",
+     "ms": 665.6,
+     "reefMs": 34.1
+    },
+    {
+     "kind": "write",
+     "ms": 771.1,
+     "reefMs": 114.9
+    },
+    {
+     "kind": "write",
+     "ms": 852.3,
+     "reefMs": 79.1
+    },
+    {
+     "kind": "write",
+     "ms": 880.6,
+     "reefMs": 27.8
+    },
+    {
+     "kind": "write",
+     "ms": 953.5,
+     "reefMs": 69
+    },
+    {
+     "kind": "search",
+     "ms": 81.3,
+     "reefMs": 65.8
+    },
+    {
+     "kind": "search",
+     "ms": 161.5,
+     "reefMs": 142.6
+    }
+   ],
+   "ms": 3488.1
+  },
+  {
+   "id": "h8-17",
+   "kind": "write path",
+   "title": "A person removes everything they wrote",
+   "asker": "Aldo Pinderly",
+   "pass": true,
+   "problems": [],
+   "requests": [
+    {
+     "kind": "search",
+     "ms": 553.3,
+     "reefMs": 529.1
+    },
+    {
+     "kind": "other",
+     "ms": 298.5,
+     "reefMs": 275.3
+    },
+    {
+     "kind": "write",
+     "ms": 27.1,
+     "reefMs": null
+    },
+    {
+     "kind": "search",
+     "ms": 479.4,
+     "reefMs": 457
+    },
+    {
+     "kind": "write",
+     "ms": 1148.3,
+     "reefMs": 0
+    },
+    {
+     "kind": "search",
+     "ms": 1922.3,
+     "reefMs": 1903
+    },
+    {
+     "kind": "search",
+     "ms": 204.4,
+     "reefMs": 177.8
+    },
+    {
+     "kind": "search",
+     "ms": 2379,
+     "reefMs": 2364.5
+    }
+   ],
+   "ms": 7194.1
+  }
+ ],
+ "raw": {
+  "file": "hard3-first-improved-reef-demo.jsonl",
+  "steps": 157,
+  "bytes": 1380048,
+  "shortened": 0
+ }
+}

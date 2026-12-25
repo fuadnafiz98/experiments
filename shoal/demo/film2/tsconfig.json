@@ -1,0 +1,5 @@
+{
+  "extends": "../../apps/web/tsconfig.json",
+  "compilerOptions": { "incremental": false, "plugins": [], "types": ["node"], "allowJs": true },
+  "include": ["../../packages/ui/src/components/badge.tsx", "../../packages/ui/src/components/progress.tsx", "../../packages/ui/src/components/table.tsx", "*.ts", "*.tsx", "../../scripts/film2-record.mts"]
+}

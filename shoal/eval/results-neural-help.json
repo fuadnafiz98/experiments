@@ -1,0 +1,6806 @@
+{
+ "label": "neural-help",
+ "date": "2026-12-23",
+ "messages": 20001,
+ "embedding": "openai/text-embedding-3-small",
+ "latency": {
+  "All Reef requests": {
+   "count": 4874,
+   "p50": 24,
+   "p95": 140
+  },
+  "Reef: BM25": {
+   "count": 3122,
+   "p50": 15,
+   "p95": 37
+  },
+  "Reef: vector search": {
+   "count": 1562,
+   "p50": 112,
+   "p95": 384
+  },
+  "Reef: BM25 and vector search": {
+   "count": 0,
+   "p50": 0,
+   "p95": 0
+  },
+  "Reef: rows ordered by time": {
+   "count": 176,
+   "p50": 6,
+   "p95": 9
+  },
+  "Reef: grouped counts": {
+   "count": 14,
+   "p50": 16,
+   "p95": 48
+  },
+  "Hybrid message search": {
+   "count": 116,
+   "p50": 818,
+   "p95": 993
+  },
+  "Agent answer": {
+   "count": 142,
+   "p50": 592,
+   "p95": 883
+  }
+ },
+ "storage": {
+  "documents": 23982,
+  "indexSeconds": 69.767559308,
+  "appBytes": 6733824,
+  "reefBytes": 428486656
+ },
+ "questions": [
+  {
+   "id": "q1",
+   "category": "superseded decision",
+   "question": "How long do we keep raw sensor readings?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 1080
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 5,
+     "ms": 207
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 349
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 76
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 30
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 44
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about raw reading retention.\nNew rule for raw readings: they now stay for 13 months before the cleanup job removes them. Reason: the hydrologists compare the same month across two years. [1] Recorded by Greta Netherwood in data-platform on 2025-11-28.\nIt replaced an earlier one: We agreed to store unaggregated readings for 90 days and drop them after that. Reason: disk usage doubles every spring. [2] Recorded by Darius Juniperson in data-platform on 2025-04-07.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 863
+  },
+  {
+   "id": "q2",
+   "category": "superseded decision",
+   "question": "What is the default sampling interval for river probes?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 4,
+     "ms": 794
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 3,
+     "ms": 185
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 9,
+     "ms": 311
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 73
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 2,
+     "ms": 30
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 47
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "We are changing the factory setting: river probes sample every 15 minutes from the next build. Reason: winter batteries did not survive the old cadence. [1]\nRecorded in firmware on 2026-05-18.\nIt replaced an earlier decision from 2025-04-15: Probes in rivers will take a sample every 10 minutes out of the box. Reason: it catches flash floods. [2]",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 76
+  },
+  {
+   "id": "q3",
+   "category": "decision",
+   "question": "Why did we change the river probe sampling interval?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 807
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 3,
+     "ms": 205
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 321
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 74
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 32
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 44
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "We are changing the factory setting: river probes sample every 15 minutes from the next build. Reason: winter batteries did not survive the old cadence. [1]\nRecorded in firmware on 2026-05-18.\nIt replaced an earlier decision from 2025-04-15: Probes in rivers will take a sample every 10 minutes out of the box. Reason: it catches flash floods. [2]",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 76
+  },
+  {
+   "id": "q4",
+   "category": "superseded decision",
+   "question": "Which map renderer does the dashboard use?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 4,
+     "ms": 791
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 2,
+     "ms": 156
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 4,
+     "ms": 411
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 76
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 28
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 45
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "The site map moves to the vector tile renderer; the old renderer goes away this quarter. Reason: labels stay readable when people zoom on phones. [1]\nRecorded in web-app on 2026-03-30.\nIt replaced an earlier decision from 2024-05-13: Going with the raster tile viewer for the site map in Shoreline. Reason: it was the quickest thing to ship. [2]",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 84
+  },
+  {
+   "id": "q5",
+   "category": "superseded decision",
+   "question": "What request limit applies to customers on the public API?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 4,
+     "ms": 956
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 6,
+     "ms": 229
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 4,
+     "ms": 379
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 81
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 2,
+     "ms": 57
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 56
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "We raised the ceiling for the public API: every key is now allowed 300 requests per minute. Reason: integrators kept hitting the ceiling during morning syncs. [1]\nRecorded in public-api on 2026-06-26.\nIt replaced an earlier decision from 2024-08-14: Each customer key gets 60 requests per minute on the public API. Reason: one script took the whole service down last week. [2]",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 101
+  },
+  {
+   "id": "q6",
+   "category": "superseded decision",
+   "question": "On which weekday do we ship the dashboard?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 883
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 9,
+     "ms": 126
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 400
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 93
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 5,
+     "ms": 27
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 47
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about release train.\nMoving the Shoreline ship day to Tuesday, starting next sprint. Reason: support wants three staffed days after each rollout. [1] Recorded by Juno Mossgrave in releases on 2026-08-28.\nIt replaced an earlier one: Shoreline goes out every Thursday from now on. Reason: it leaves one day to fix mistakes. [2] Recorded by Lorcan Foxmoor in releases on 2024-06-19.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 545
+  },
+  {
+   "id": "q7",
+   "category": "superseded decision",
+   "question": "Which radio band do gateways use between sites?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 4,
+     "ms": 840
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 6,
+     "ms": 193
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 4,
+     "ms": 367
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 78
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 2,
+     "ms": 32
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 50
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about gateway radio.\nAfter the valley trials we are switching the gateway radio to sub-gigahertz long range. Reason: trees and wet foliage ate the old signal. [1] Recorded by Stellan Greywater in hardware on 2025-11-25.\nIt replaced an earlier one: The gateway radio will be 2.4 GHz mesh. Reason: the modules were already certified. [2] Recorded by Lucan Fennwick in hardware on 2024-06-13.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 687
+  },
+  {
+   "id": "q8",
+   "category": "decision",
+   "question": "Why did we switch the gateway radio?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 777
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 2,
+     "ms": 187
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 372
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 73
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 32
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 45
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "After the valley trials we are switching the gateway radio to sub-gigahertz long range. Reason: trees and wet foliage ate the old signal. [1]\nRecorded in hardware on 2025-11-25.\nIt replaced an earlier decision from 2024-06-13: The gateway radio will be 2.4 GHz mesh. Reason: the modules were already certified. [2]",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 87
+  },
+  {
+   "id": "q9",
+   "category": "superseded decision",
+   "question": "After how long does an unanswered flood alert escalate?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 3,
+     "ms": 804
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 226
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 430
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 84
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 34
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 47
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "Escalation for unacknowledged flood warnings now happens after 12 minutes. Reason: the Greywater flood moved faster than our pager. [1]\nRecorded in support on 2026-03-03.\nIt replaced an earlier decision from 2024-04-22: An alert nobody acknowledges gets escalated after 45 minutes. Reason: it matches the on-call handbook. [2]",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 347
+  },
+  {
+   "id": "q10",
+   "category": "superseded decision",
+   "question": "What is the minimum password length for staff accounts?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 861
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 199
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 429
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 78
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 34
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 48
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about password policy.\nThe staff password minimum is going up to 16 characters. Reason: the audit asked for longer phrases instead of rotation. [1] Recorded by Hamid Hollinfar in security on 2026-05-26.\nIt replaced an earlier one: Staff passwords need at least 10 characters. Reason: it is the default of the directory. [2] Recorded by Corin Plumbridge in security on 2024-10-07.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 627
+  },
+  {
+   "id": "q11",
+   "category": "superseded decision",
+   "question": "How many days of data does the field app keep offline?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 974
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 2,
+     "ms": 277
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 398
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 90
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 37
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 48
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about field app offline storage.\nOffline cache in the field app grows to 21 days. Reason: crews in the uplands are out for weeks at a time. [1] Recorded by Florian Dunmarsh in mobile on 2026-10-20.\nIt replaced an earlier one: The field app will cache 3 days of visits when there is no signal. Reason: phones were short on space. [2] Recorded by Farid Netherwood in mobile on 2025-02-19.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 931
+  },
+  {
+   "id": "q12",
+   "category": "superseded decision",
+   "question": "What uptime target do we hold ingestion to?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 814
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 9,
+     "ms": 188
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 348
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 73
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 10,
+     "ms": 26
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 48
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about error budget.\nWe are resetting the ingestion availability goal to 99.9 percent. Reason: two water boards put it in their contracts. [1] Recorded by Ines Gorsedale in infrastructure on 2025-09-03.\nIt replaced an earlier one: Ingestion has an availability goal of 99.5 percent. Reason: it is what we can honestly meet. [2] Recorded by Bettina Greywater in infrastructure on 2025-02-14.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 585
+  },
+  {
+   "id": "q13",
+   "category": "superseded decision",
+   "question": "What material is the probe housing made of?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 6,
+     "ms": 821
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 7,
+     "ms": 229
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 6,
+     "ms": 425
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 93
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 49
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 49
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "We are replacing the housing material with glass-filled nylon for every new batch. Reason: salt water pitted the metal within a season. [1]\nRecorded in hardware on 2026-04-23.\nIt replaced an earlier decision from 2024-10-31: Probe housings will be machined from anodised aluminium. Reason: the workshop already had the tooling. [2]",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 103
+  },
+  {
+   "id": "q14",
+   "category": "decision",
+   "question": "Why did we change the probe housing material?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 5,
+     "ms": 1050
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 7,
+     "ms": 225
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 5,
+     "ms": 441
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 90
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 42
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 57
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "We are replacing the housing material with glass-filled nylon for every new batch. Reason: salt water pitted the metal within a season. [1]\nRecorded in hardware on 2026-04-23.\nIt replaced an earlier decision from 2024-10-31: Probe housings will be machined from anodised aluminium. Reason: the workshop already had the tooling. [2]",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 119
+  },
+  {
+   "id": "q15",
+   "category": "superseded decision",
+   "question": "How large a discount can an account manager approve alone?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 745
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 2,
+     "ms": 163
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 319
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 69
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 2,
+     "ms": 28
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 40
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about discount authority.\nDiscount sign-off for account managers changes to 8 percent; anything above goes to the sales lead. Reason: margins on small sites fell last year. [1] Recorded by Jarek Kestrelly in sales on 2026-08-24.\nIt replaced an earlier one: Account managers may sign off discounts up to 15 percent without asking. Reason: it speeds up renewals. [2] Recorded by Quill Coppergate in sales on 2025-03-17.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 707
+  },
+  {
+   "id": "q16",
+   "category": "superseded decision",
+   "question": "What data do we load in the test environment?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 5,
+     "ms": 736
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 4,
+     "ms": 191
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 314
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 72
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 27
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 42
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "Staging no longer copies customers; it is filled with synthetic river data instead. Reason: masking missed two contact fields. [1]\nRecorded in qa on 2026-07-03.\nIt replaced an earlier decision from 2024-07-25: The staging site gets a masked production copy every night. Reason: bugs only show up with real volumes. [2]",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 77
+  },
+  {
+   "id": "q17",
+   "category": "superseded decision",
+   "question": "Who runs the call during a serious outage?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 764
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 2,
+     "ms": 202
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 311
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 73
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 2,
+     "ms": 29
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 49
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "The on-call coordinator runs the call in a serious outage from today. Reason: finders should be fixing, not taking notes. [1]\nRecorded in incidents on 2025-12-08.\nIt replaced an earlier decision from 2024-03-04: In a serious outage the engineer who found it runs the call. Reason: they know the most. [2]",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 338
+  },
+  {
+   "id": "q18",
+   "category": "superseded decision",
+   "question": "Which model produces the river level forecast?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 774
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 3,
+     "ms": 177
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 318
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 74
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 2,
+     "ms": 26
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 41
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "The gradient boosted runoff model takes over the river level forecasts. Reason: it halved the error at the twelve hour mark. [1]\nRecorded in research on 2025-12-11.\nIt replaced an earlier decision from 2025-03-03: River level forecasts will come from the linear rainfall model. Reason: everyone can explain it. [2]",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 75
+  },
+  {
+   "id": "q19",
+   "category": "superseded decision",
+   "question": "How far ahead must field trips be booked?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 761
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 174
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 350
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 72
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 8,
+     "ms": 28
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 41
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about travel booking.\nTravel lead time is now 14 days. Reason: the agency reserves vans two weeks out. [1] Recorded by Mina Saltonby in finance-help on 2025-12-16.\nIt replaced an earlier one: Book travel at least 5 days before departure. Reason: last minute fares were painful. [2] Recorded by Lucan Fennwick in finance-help on 2024-09-23.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 925
+  },
+  {
+   "id": "q20",
+   "category": "superseded decision",
+   "question": "How many days a week are people expected at the office?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 816
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 228
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 343
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 83
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 34
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 47
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about desk policy.\nThe office expectation is now two days a week, with Wednesday shared. Reason: the bus line closed for repairs. [1] Recorded by Signe Drakewater in office on 2025-09-04.\nIt replaced an earlier one: Everyone comes in three days a week, pick your own. Reason: new colleagues asked for company. [2] Recorded by Orla Quillon in office on 2025-04-24.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 986
+  },
+  {
+   "id": "q21",
+   "category": "superseded decision",
+   "question": "How many times do we retry a failed webhook?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 4,
+     "ms": 827
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 6,
+     "ms": 184
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 4,
+     "ms": 393
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 79
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 2,
+     "ms": 31
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 50
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "Webhook delivery now makes 8 attempts, spread over a day. Reason: customers restart their servers overnight. [1]\nRecorded in integrations on 2026-06-15.\nIt replaced an earlier decision from 2025-03-20: A webhook that fails gets 3 attempts and then we give up. Reason: it was simple to explain. [2]",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 343
+  },
+  {
+   "id": "q22",
+   "category": "decision",
+   "question": "Which time zone do stored readings use?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 850
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 8,
+     "ms": 170
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 398
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 87
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 5,
+     "ms": 39
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 50
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about timestamp format.\nReadings are written in UTC, always; local time is a display concern. Reason: the clock change in October gave us duplicate hours. [1] Recorded by Ravi Thornquill in data-platform on 2026-06-02.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 592
+  },
+  {
+   "id": "q23",
+   "category": "decision",
+   "question": "What sits between gateways and the ingestion workers?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 840
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 7,
+     "ms": 190
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 372
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 78
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 34
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 51
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about event queue.\nGateways will publish into a partitioned log and the workers read from there. Reason: we can replay a bad afternoon. [1] Recorded by Hana Gorsedale in data-platform on 2026-08-10.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 639
+  },
+  {
+   "id": "q24",
+   "category": "decision",
+   "question": "Why did we put a partitioned log in front of the ingestion workers?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 947
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 252
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 368
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 80
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 43
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 49
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about event queue.\nGateways will publish into a partitioned log and the workers read from there. Reason: we can replay a bad afternoon. [1] Recorded by Hana Gorsedale in data-platform on 2026-08-10.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 619
+  },
+  {
+   "id": "q25",
+   "category": "decision",
+   "question": "What colour marks a stale reading in the interface?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 950
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 174
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 419
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 85
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 33
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 64
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about component states.\nStale readings are drawn in muted grey everywhere, with a clock icon next to them. Reason: amber is already taken by warnings. [1] Recorded by Noor Dunmarsh in design on 2025-12-19.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 635
+  },
+  {
+   "id": "q26",
+   "category": "decision",
+   "question": "Which battery type goes in the winter probes?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 868
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 216
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 390
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 3,
+     "ms": 83
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": null,
+     "ms": 35
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 47
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "This could be about several things:\n- We are changing the factory setting: river probes sample every 15 minutes from the next build. Reason: winter batteries did not survive the old cadence. [1] Recorded by Mateo Vetchling in firmware on 2026-05-18. It replaced an earlier one: Probes in rivers will take a sample every 10 minutes out of the box. Reason: it catches flash floods. [2] Recorded by Safiya Hartsedge in firmware on 2025-04-15.\n- Cold climate units ship with lithium thionyl cells. Reason: the others lose half their capacity below freezing. [3] Recorded by Farid Netherwood in hardware on 2026-05-25.\nWhich one do you mean?",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 625
+  },
+  {
+   "id": "q27",
+   "category": "decision",
+   "question": "Why do the winter probes use lithium thionyl cells?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 849
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 183
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 377
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 98
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 34
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 51
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about battery chemistry.\nCold climate units ship with lithium thionyl cells. Reason: the others lose half their capacity below freezing. [1] Recorded by Farid Netherwood in hardware on 2026-05-25.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 620
+  },
+  {
+   "id": "q28",
+   "category": "decision",
+   "question": "How are firmware updates rolled out to the fleet?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 5,
+     "ms": 993
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 215
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 4,
+     "ms": 392
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 83
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 30
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 46
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about firmware updates.\nOver-the-air builds go out in four waves, with a day of watching in between. Reason: a bad image once cost us forty site visits. [1] Recorded by Vesna Stonemere in firmware on 2024-12-16.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 649
+  },
+  {
+   "id": "q29",
+   "category": "decision",
+   "question": "In which currency do we invoice overseas customers?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 1042
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 6,
+     "ms": 197
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 353
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 78
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 31
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 47
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "Overseas invoices are issued in euros regardless of where the buyer is. Reason: exchange swings ate a whole contract. [1]\nRecorded in finance-help on 2026-09-07.",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 94
+  },
+  {
+   "id": "q30",
+   "category": "decision",
+   "question": "How far back do we support old browsers?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 931
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 6,
+     "ms": 268
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 375
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 81
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 34
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 45
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about browser support.\nShoreline supports the last two major versions of each browser and nothing older. Reason: only a handful of visits came from anything older. [1] Recorded by Nadia Wetherly in web-app on 2024-12-23.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 843
+  },
+  {
+   "id": "q31",
+   "category": "decision",
+   "question": "How do employees sign in to internal tools?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 811
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 2,
+     "ms": 158
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 358
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 79
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 2,
+     "ms": 40
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 52
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "This could be about several things:\n- Internal tools accept hardware security keys only; shared logins are switched off. Reason: a convincing fake login page caught two people. [1] Recorded by Ravi Thornquill in security on 2026-08-21.\n- Problem, security, 2026-09-07: Nobody in the Web team can get into the internal tools today. [2] Cause: A group rename broke the access rule. [3] Fix, security, 2026-09-07: Access rules point at stable group identifiers now, so renames are harmless. [4]\nWhich one do you mean?",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 624
+  },
+  {
+   "id": "q32",
+   "category": "decision",
+   "question": "When is the support desk staffed?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 804
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 145
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 342
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 66
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 2,
+     "ms": 24
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 42
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about support hours.\nThe desk answers from 07:00 to 19:00 on working days, flood alerts are covered separately. Reason: crews call before they drive out. [1] Recorded by Nils Brackenridge in support on 2026-07-03.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 537
+  },
+  {
+   "id": "q33",
+   "category": "decision",
+   "question": "How often do we recalibrate turbidity sensors?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 750
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 154
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 324
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 69
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 2,
+     "ms": 25
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 41
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about calibration schedule.\nTurbidity heads come back to the bench every 7 months. Reason: drift becomes visible after about thirty weeks. [1] Recorded by Odette Coppergate in field-ops on 2024-05-10.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 795
+  },
+  {
+   "id": "q34",
+   "category": "decision",
+   "question": "How long are application logs stored?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 896
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 162
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 334
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 70
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 26
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 41
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about error tracking.\nApplication logs are kept for 35 days, then deleted without an archive. Reason: nobody has ever opened an older one. [1] Recorded by Ines Gorsedale in infrastructure on 2025-05-30.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 804
+  },
+  {
+   "id": "q35",
+   "category": "decision",
+   "question": "Where do crews send water samples for lab analysis?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 915
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 9,
+     "ms": 231
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 409
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 101
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 42
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 50
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about sample bottles.\nBottles go to the Harrowgate lab by overnight courier. Reason: it is the only one that turns nitrates around in two days. [1] Recorded by Odette Coppergate in field-ops on 2026-06-22.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 632
+  },
+  {
+   "id": "q36",
+   "category": "decision",
+   "question": "What approach did we choose for building the field app?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 872
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 8,
+     "ms": 217
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 350
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 85
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 4,
+     "ms": 38
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 94
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": false,
+   "sourceCited": false,
+   "memberCorrect": null,
+   "answer": "I take this to be about field app redesign.\nThe redesigned field app was approved and reached both stores on 7 November 2024. [1] Recorded by Juno Mossgrave in mobile on 2024-10-01.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 595
+  },
+  {
+   "id": "q37",
+   "category": "decision",
+   "question": "Where are database backups stored?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 4,
+     "ms": 812
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 155
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 4,
+     "ms": 343
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 81
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 3,
+     "ms": 33
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 45
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about backup location.\nNightly backups are copied to the northern standby site, encrypted before they leave. Reason: the main hall sits on a flood plain, of all things. [1] Recorded by Noor Dunmarsh in infrastructure on 2024-06-17.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 597
+  },
+  {
+   "id": "q38",
+   "category": "decision",
+   "question": "Why are backups copied to the northern standby site?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 896
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 207
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 350
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 83
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 34
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 49
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "Nightly backups are copied to the northern standby site, encrypted before they leave. Reason: the main hall sits on a flood plain, of all things. [1]\nRecorded in infrastructure on 2024-06-17.",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 99
+  },
+  {
+   "id": "q39",
+   "category": "decision",
+   "question": "How frequently does the customer newsletter go out?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 837
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 200
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 363
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 65
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 26
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 40
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about newsletter cadence.\nThe newsletter is sent every six weeks, with one field story each time. Reason: people unsubscribed when it was more frequent. [1] Recorded by Juno Mossgrave in marketing on 2025-09-24.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 787
+  },
+  {
+   "id": "q40",
+   "category": "decision",
+   "question": "How long is a customer trial?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 683
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 155
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 326
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 64
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 2,
+     "ms": 21
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 40
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about trial length.\nTrials run for 60 days with two loaned probes. Reason: you need at least one storm to see the point. [1] Recorded by Liesl Inkersley in sales on 2024-05-21.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 735
+  },
+  {
+   "id": "q41",
+   "category": "decision",
+   "question": "Why are customer trials as long as they are?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 797
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 188
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 309
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 66
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 2,
+     "ms": 25
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 45
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about trial length.\nTrials run for 60 days with two loaned probes. Reason: you need at least one storm to see the point. [1] Recorded by Liesl Inkersley in sales on 2024-05-21.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 505
+  },
+  {
+   "id": "q42",
+   "category": "decision",
+   "question": "What file format do monthly customer reports use?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 833
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 256
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 383
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 88
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 35
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 53
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "Monthly reports are delivered as tagged PDF files, one per site. Reason: councils must publish accessible documents. [1]\nRecorded in analytics on 2026-03-13.",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 95
+  },
+  {
+   "id": "q43",
+   "category": "decision",
+   "question": "How long does a new hire have a buddy?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 844
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 231
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 380
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 79
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 35
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 51
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about onboarding buddy.\nEvery newcomer is paired with a buddy for their first 6 weeks. Reason: the second month is when the real questions arrive. [1] Recorded by Vesna Stonemere in onboarding on 2025-05-19.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 911
+  },
+  {
+   "id": "q44",
+   "category": "decision",
+   "question": "Which soldering process does the assembly line use?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 7,
+     "ms": 969
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 7,
+     "ms": 152
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 9,
+     "ms": 384
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 110
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 36
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 56
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "The line runs low temperature reflow for all boards. Reason: the pressure sensor warps when it gets too hot. [1]\nRecorded in manufacturing on 2024-05-03.",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 101
+  },
+  {
+   "id": "q45",
+   "category": "decision",
+   "question": "How much stock of pressure sensors do we hold?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 915
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 297
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 363
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 74
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 30
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 46
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "We hold 17 weeks of stock of pressure sensors in the warehouse at all times. Reason: the supplier missed two deliveries in a row. [1]\nRecorded in supply-chain on 2025-10-28.",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 325
+  },
+  {
+   "id": "q46",
+   "category": "decision",
+   "question": "How much paid parental leave do we offer?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 820
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 167
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 386
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 103
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 38
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 51
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "Paid parental leave is 22 weeks for every parent, taken in up to three blocks. Reason: we want people to come back rested. [1]\nRecorded in people-questions on 2024-07-17.",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 415
+  },
+  {
+   "id": "q47",
+   "category": "decision",
+   "question": "How is the installer course delivered?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 862
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 4,
+     "ms": 163
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 400
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 89
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 39
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 45
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "This could be about several things:\n- Installer training becomes a two-day workshop at the test pond. Reason: nobody learns cable glands from slides. [1] Recorded by Ayla Emberley in training on 2025-12-03.\n- The first group of installers sits the certification exam on 25 June 2024. [2] Recorded by Aldo Underbarrow in training on 2024-03-29.\nWhich one do you mean?",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 663
+  },
+  {
+   "id": "q48",
+   "category": "problem and solution",
+   "question": "How did we fix gateways that kept restarting?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 813
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 181
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 297
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 69
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 27
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 45
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about gateway reboot loop.\nProblem, firmware, 2026-02-23: Six gateways in the estuary are stuck rebooting every few minutes since last night. [1]\nCause: The watchdog fires while the flash is being compacted. [2]\nFix, firmware, 2026-02-23: Fixed: we feed the watchdog during flash compaction, no more reboot cycles. [3]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 549
+  },
+  {
+   "id": "q49",
+   "category": "problem and solution",
+   "question": "What was the remedy for readings that showed up twice?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 777
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 199
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 415
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 5,
+     "ms": 90
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 9,
+     "ms": 36
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 5,
+     "ms": 59
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about duplicate readings.\nProblem, data-platform, 2024-04-15: We are seeing doubled rows for the same probe and minute after reconnects. [1]\nCause: Gateways resend their buffer when the acknowledgement is lost. [2]\nFix, data-platform, 2024-04-15: Solved by making writes idempotent on probe id plus sequence number. [3]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 533
+  },
+  {
+   "id": "q50",
+   "category": "problem and solution",
+   "question": "How was the slow loading of the site list resolved?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 820
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 226
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 315
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 72
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 2,
+     "ms": 29
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 49
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about slow site list.\nProblem, web-app, 2024-07-22: Opening the list of sites takes eleven seconds for the biggest account. [1]\nCause: It loads every probe to draw a status dot. [2]\nFix, web-app, 2024-07-22: Done, the status dots come from a precomputed summary table and the page opens in 400 ms. [3]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 571
+  },
+  {
+   "id": "q51",
+   "category": "problem and solution",
+   "question": "What stops the camera lenses from fogging up?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 704
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 142
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 342
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 74
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 2,
+     "ms": 31
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 50
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "Problem, field-ops, 2026-07-21: Cameras at the weir come back with misted glass every cold morning. [1]\nCause: Moist air is trapped when we close the box on site. [2]\nFix, field-ops, 2026-07-21: Dropping two silica gel sachets in the box before sealing keeps the glass clear. [3]",
+   "tools": [
+    "search_memory",
+    "search_memory",
+    "get_thread"
+   ],
+   "agentMs": 478
+  },
+  {
+   "id": "q52",
+   "category": "problem and solution",
+   "question": "Why did phone notifications stop and what was the fix?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 3,
+     "ms": 839
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 198
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 3,
+     "ms": 390
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 81
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 3,
+     "ms": 32
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 114
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about push notifications.\nProblem, mobile, 2024-07-12: Crews say their phones stay silent although alerts are visible in the app. [1]\nCause: The signing certificate for push messages expired on Sunday. [2]\nFix, mobile, 2024-07-12: Renewed the push certificate and added a reminder thirty days before it runs out. [3]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 670
+  },
+  {
+   "id": "q53",
+   "category": "problem and solution",
+   "question": "What resolved the empty map some customers saw?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 926
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 253
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 391
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 6,
+     "ms": 89
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 5,
+     "ms": 34
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 6,
+     "ms": 51
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about map tiles blank.\nProblem, support, 2025-03-24: Three councils report a white rectangle where the site map should be. [1]\nCause: Their proxy strips the referrer and our tile host refuses the request. [2]\nFix, support, 2025-03-24: The tile host now accepts signed URLs, so proxies can strip whatever they like. [3]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 752
+  },
+  {
+   "id": "q54",
+   "category": "problem and solution",
+   "question": "How did we clear the ingestion backlog?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 770
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 119
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 316
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 63
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 2,
+     "ms": 29
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 46
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "This could be about several things:\n- Problem, incidents, 2025-07-07: Readings are arriving two hours late and the lag is still growing. [1] Cause: A single partition receives all the traffic of the northern region. [2] Fix, incidents, 2025-07-07: We split the hot partition by probe id and the lag was gone in forty minutes. [3]\n- We are resetting the ingestion availability goal to 99.9 percent. Reason: two water boards put it in their contracts. [4] Recorded by Ines Gorsedale in infrastructure on 2025-09-03. It replaced an earlier one: Ingestion has an availability goal of 99.5 percent. Reason: it is what we can honestly meet. [5] Recorded by Bettina Greywater in infrastructure on 2025-02-14.\nWhich one do you mean?",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 547
+  },
+  {
+   "id": "q55",
+   "category": "problem and solution",
+   "question": "What fixed the negative water depths in the reports?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 827
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 2,
+     "ms": 189
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 332
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 70
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 2,
+     "ms": 28
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 41
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about negative depths.\nProblem, research, 2026-10-12: The August figures contain water depths below zero for nine stations. [1]\nCause: Air pressure compensation used the wrong station during the heat wave. [2]\nFix, research, 2026-10-12: Each station is now paired with its nearest barometer, and August was recomputed. [3]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 526
+  },
+  {
+   "id": "q56",
+   "category": "problem and solution",
+   "question": "How do we prevent connector corrosion at coastal sites?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 719
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 161
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 324
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 68
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 28
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 42
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about corroded connectors.\nProblem, hardware, 2025-08-06: Green pins again on the harbour units, only five months after installation. [1]\nCause: The gold plating is too thin for salt spray. [2]\nFix, hardware, 2025-08-06: Switching to sealed bayonet plugs with dielectric grease cured it. [3]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 510
+  },
+  {
+   "id": "q57",
+   "category": "problem and solution",
+   "question": "What did we do about large exports timing out?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 747
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 145
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 312
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 73
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 29
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 46
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "This could be about several things:\n- Problem, public-api, 2024-10-28: Customers asking for a full year of data get a gateway timeout. [1] Cause: We build the whole file in memory before sending the first byte. [2] Fix, public-api, 2024-10-28: Exports run as background jobs now and the caller gets a download link. [3]\n- \"Postmortem: export timeout\" says: Exports run as background jobs now and the caller gets a download link. Where the message queue is ready to try, the crew should swap the spare one in before l… [4]\n- We raised the ceiling for the public API: every key is now allowed 300 requests per minute. Reason: integrators kept hitting the ceiling during morning syncs. [5] Recorded by Juno Mossgrave in public-api on 2026-06-26. It replaced an earlier one: Each customer key gets 60 requests per minute on the public API. Reason: one script took the whole service down last week. [6] Recorded by Ravi Thornquill in public-api on 2024-08-14.\nWhich one do you mean?",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 607
+  },
+  {
+   "id": "q58",
+   "category": "problem and solution",
+   "question": "How was the probe clock drift corrected?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 913
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 6,
+     "ms": 193
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 364
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 86
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 32
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 51
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about clock drift.\nProblem, firmware, 2024-11-25: Some loggers are off by almost four minutes after a month in the field. [1]\nCause: The crystal wanders with temperature. [2]\nFix, firmware, 2024-11-25: The logger now syncs its clock on every gateway handshake. [3]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 639
+  },
+  {
+   "id": "q59",
+   "category": "problem and solution",
+   "question": "What unblocked invoices that were stuck in review?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 801
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 2,
+     "ms": 214
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 358
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 83
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 2,
+     "ms": 32
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 50
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about stuck invoices.\nProblem, finance-help, 2024-03-25: Twelve invoices have been waiting for approval since the start of the month. [1]\nCause: The approver left and nobody inherited the queue. [2]\nFix, finance-help, 2024-03-25: Approval now goes to a group of three instead of one person, and the queue is empty. [3]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 602
+  },
+  {
+   "id": "q60",
+   "category": "problem and solution",
+   "question": "How did we stabilise the unreliable checkout test?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 7,
+     "ms": 854
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 190
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 7,
+     "ms": 451
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 85
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 2,
+     "ms": 39
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 52
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about flaky checkout test.\nProblem, qa, 2024-08-07: The renewal test fails about one run in five and nobody trusts it anymore. [1]\nCause: It reads the wall clock around midnight. [2]\nFix, qa, 2024-08-07: The test runs against a frozen clock and has passed four hundred times in a row. [3]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 620
+  },
+  {
+   "id": "q61",
+   "category": "problem and solution",
+   "question": "What was done when the badge readers failed?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 781
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 2,
+     "ms": 168
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 386
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 88
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 2,
+     "ms": 33
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 52
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "This could be about several things:\n- Problem, office, 2026-10-26: The side entrance does not recognise any badge this morning. [1] Cause: The controller lost its settings in the power cut. [2] Fix, office, 2026-10-26: A small backup battery now holds the door controller settings through power cuts. [3]\n- \"Postmortem: badge readers\" says: The side entrance does not recognise any badge this morning. This section describes how the photo upload and the mounting plate depend on each other. The peopl… [4]\nWhich one do you mean?",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 584
+  },
+  {
+   "id": "q62",
+   "category": "problem and solution",
+   "question": "How did we solve the cracking mounting brackets?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 818
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 2,
+     "ms": 191
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 392
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 94
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 2,
+     "ms": 46
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 61
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about cracked brackets.\nProblem, manufacturing, 2026-02-09: One in twenty brackets splits when it is tightened. [1]\nCause: The bend radius is sharper than the sheet allows. [2]\nFix, manufacturing, 2026-02-09: The supplier doubled the bend radius and we have had no splits since. [3]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 679
+  },
+  {
+   "id": "q63",
+   "category": "problem and solution",
+   "question": "What change addressed the unreadable charts outdoors?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 3,
+     "ms": 828
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 181
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 387
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 6,
+     "ms": 103
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 2,
+     "ms": 41
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 6,
+     "ms": 45
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about contrast complaints.\nProblem, design, 2025-01-09: Technicians cannot make out the line charts in sunlight. [1]\nCause: The lines are one pixel wide in a pale tint. [2]\nFix, design, 2025-01-09: We added an outdoor theme with thick dark lines, crews are happy. [3]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 602
+  },
+  {
+   "id": "q64",
+   "category": "problem and solution",
+   "question": "How did we get people back in after the sign-in lockout?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 832
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 180
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 305
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 3,
+     "ms": 68
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 3,
+     "ms": 28
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 3,
+     "ms": 55
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": false,
+   "sourceCited": false,
+   "memberCorrect": null,
+   "answer": "I take this to be about login method.\nInternal tools accept hardware security keys only; shared logins are switched off. Reason: a convincing fake login page caught two people. [1] Recorded by Ravi Thornquill in security on 2026-08-21.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 595
+  },
+  {
+   "id": "q65",
+   "category": "problem and solution",
+   "question": "How did we stop junk entries on the contact form?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 9,
+     "ms": 817
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 156
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 9,
+     "ms": 356
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 81
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": null,
+     "ms": 35
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 48
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about spam leads.\nProblem, marketing, 2024-04-09: We received two thousand fake enquiries through the website this weekend. [1]\nCause: The form has no protection at all. [2]\nFix, marketing, 2024-04-09: A hidden honeypot field filters the bots, fake enquiries dropped to nearly nothing. [3]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 610
+  },
+  {
+   "id": "q66",
+   "category": "problem and solution",
+   "question": "Why did the active site numbers disagree, and how was it settled?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 912
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 243
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 383
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 81
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 2,
+     "ms": 39
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 49
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about metric mismatch.\nProblem, analytics, 2024-02-19: Sales and Product show different counts of active sites on the same day. [1]\nCause: One of them counts probes that are switched off. [2]\nFix, analytics, 2024-02-19: Both reports read one shared definition: a site is active if it sent data within 48 hours. [3]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 656
+  },
+  {
+   "id": "q67",
+   "category": "problem and solution",
+   "question": "How did we handle the delayed sensor shipment?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 9,
+     "ms": 837
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 169
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 9,
+     "ms": 375
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 83
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 3,
+     "ms": 33
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 47
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "This could be about several things:\n- We hold 17 weeks of stock of pressure sensors in the warehouse at all times. Reason: the supplier missed two deliveries in a row. [1] Recorded by Caspian Larkspur in supply-chain on 2025-10-28.\n- Problem, supply-chain, 2024-02-19: The pressure sensors for the spring batch are stuck at customs. [2] Cause: The paperwork lists the wrong tariff code. [3] Fix, supply-chain, 2024-02-19: A customs broker refiled the forms and the parts were released in two days. [4]\nWhich one do you mean?",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 612
+  },
+  {
+   "id": "q68",
+   "category": "cross-channel",
+   "question": "What caused the Greywater valley outage and how was it repaired?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 858
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 219
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 413
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 94
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 2,
+     "ms": 41
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 67
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about greywater outage.\nProblem, support, 2024-07-31: All stations in the Greywater valley are silent, the council is on the phone. [1]\nCause: A digger cut the fibre next to the relay mast. [2]\nFix, infrastructure, 2024-08-09: Greywater stations are back: traffic now fails over to a cellular modem when the line is cut. [3]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 627
+  },
+  {
+   "id": "q69",
+   "category": "cross-channel",
+   "question": "What triggered the false flood alarms and what did we ship against them?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 853
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 180
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 386
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 87
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 35
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 48
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about ghost flood alerts.\nProblem, customer-feedback, 2025-06-16: Two water boards received flood warnings on a dry day and are annoyed. [1]\nCause: Ice pushes on the pressure membrane and looks like rising water. [2]\nFix, firmware, 2025-06-27: The false flood alarms are handled: a warning now needs a matching temperature check above freezing. [3]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 592
+  },
+  {
+   "id": "q70",
+   "category": "cross-channel",
+   "question": "What drained the upland batteries and what did we change?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 809
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 197
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 358
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 78
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 30
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 47
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "Problem, field-ops, 2025-09-23: Upland units are dying after ten weeks instead of a year. [1]\nCause: The modem keeps searching for a mast it cannot reach. [2]\nFix, hardware, 2025-09-26: For the upland battery drain we fitted a high gain antenna and capped retries at five per hour. [3]",
+   "tools": [
+    "search_memory",
+    "search_memory",
+    "get_thread"
+   ],
+   "agentMs": 456
+  },
+  {
+   "id": "q71",
+   "category": "cross-channel",
+   "question": "Why did the partner sync break and which change repaired it?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 879
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 237
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 390
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 92
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 2,
+     "ms": 39
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 49
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about broken partner sync.\nProblem, integrations, 2025-09-24: The nightly partner sync has been failing with validation errors since Monday. [1]\nCause: We renamed a field in the response without telling anyone. [2]\nFix, public-api, 2025-10-01: Partner sync works again, the response carries both the old and new field until spring. [3]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 621
+  },
+  {
+   "id": "q72",
+   "category": "cross-channel",
+   "question": "Why were installers wiring probes backwards and how was it corrected?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 905
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 201
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 347
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 79
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": null,
+     "ms": 33
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 46
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about misaligned labels.\nProblem, training, 2025-01-07: Three trainees connected the probe the wrong way round in one class. [1]\nCause: The arrow on the sticker points at the cable instead of the flow. [2]\nFix, manufacturing, 2025-01-14: To stop reversed probes the flow arrow is moulded into the housing now, no sticker needed. [3]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 590
+  },
+  {
+   "id": "q73",
+   "category": "cross-channel",
+   "question": "What crashed the monthly reports and how did we solve it?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 814
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 167
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 371
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 79
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 2,
+     "ms": 35
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 47
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about report memory.\nProblem, analytics, 2025-10-16: Monthly reports stopped halfway through, forty sites have nothing. [1]\nCause: The job opens one connection per site and exhausts the pool. [2]\nFix, data-platform, 2025-10-28: Monthly reports run in batches of ten sites sharing a connection, all of them finished tonight. [3]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 651
+  },
+  {
+   "id": "q74",
+   "category": "owner",
+   "question": "Who is responsible for the calibration rig?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 822
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 2,
+     "ms": 153
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 424
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 86
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 30
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 53
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about calibration rig.\nMirela Oakhollow looks after the calibration rig from this week, please go there first. [1] Recorded in hardware on 2026-06-01.\nIt replaced an earlier one: Emeka Lowenbrook looks after the calibration rig from this week, please go there first. [2] Recorded in hardware on 2024-10-14.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 1057
+  },
+  {
+   "id": "q75",
+   "category": "owner",
+   "question": "Who owns the billing service?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 1018
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 176
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 391
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 63
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 22
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 43
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about billing service.\nThe billing service now belongs to Darius Juniperson, including its pager. [1] Recorded in web-app on 2026-02-23.\nIt replaced an earlier one: The billing service now belongs to Signe Drakewater, including its pager. [2] Recorded in web-app on 2024-01-29.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 789
+  },
+  {
+   "id": "q76",
+   "category": "owner",
+   "question": "Who maintains the alert rules?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 804
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 2,
+     "ms": 132
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 309
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 62
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 22
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 40
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about alert rules.\nPriya Marrowby is taking over the alert rules, send change requests there. [1] Recorded in support on 2026-10-14.\nIt replaced an earlier one: Orla Quillon is taking over the alert rules, send change requests there. [2] Recorded in support on 2024-09-13.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 744
+  },
+  {
+   "id": "q77",
+   "category": "owner",
+   "question": "Who is in charge of the ingestion pipeline?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 683
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 2,
+     "ms": 134
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 315
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 66
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 22
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 40
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about ingestion pipeline.\nHanding the ingestion pipeline to Noor Dunmarsh as of today. [1] Recorded in data-platform on 2026-09-18.\nIt replaced an earlier one: Handing the ingestion pipeline to Tomas Larkspur as of today. [2] Recorded in data-platform on 2024-11-29.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 739
+  },
+  {
+   "id": "q78",
+   "category": "owner",
+   "question": "Who should I ask about the bootloader?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 530
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 2,
+     "ms": 17
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 337
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 47
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 8
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 42
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "Stellan Greywater.\nStellan Greywater is the bootloader owner going forward, reviews go through them. [1]\nRecorded in firmware on 2026-09-03.\nIt replaced an earlier decision from 2024-11-01: Kofi Kestrelly is the bootloader owner going forward, reviews go through them. [2]",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 367
+  },
+  {
+   "id": "q79",
+   "category": "owner",
+   "question": "Who manages the icon set?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 660
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 2,
+     "ms": 122
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 293
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 62
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 20
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 39
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about icon set.\nThe icon set is with Nadia Wetherly now, add requests to their board. [1] Recorded in design on 2025-11-14.\nIt replaced an earlier one: The icon set is with Sorrel Fallowmere now, add requests to their board. [2] Recorded in design on 2024-07-03.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 754
+  },
+  {
+   "id": "q80",
+   "category": "owner",
+   "question": "Who handles the van bookings?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 731
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 174
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 284
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 62
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 2,
+     "ms": 20
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 38
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about van bookings.\nVan bookings go through Ayla Emberley starting Monday. [1] Recorded in field-ops on 2025-06-02.\nIt replaced an earlier one: Van bookings go through Wren Cloudesly starting Monday. [2] Recorded in field-ops on 2024-01-11.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 767
+  },
+  {
+   "id": "q81",
+   "category": "owner",
+   "question": "Who runs the vulnerability scans?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 716
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 2,
+     "ms": 131
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 291
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 62
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 22
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 40
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "Kasper Yarrowdale.\nKasper Yarrowdale runs the weekly vulnerability scans from now on. [1]\nRecorded in security on 2026-10-08.\nIt replaced an earlier decision from 2024-02-26: Maren Lowenbrook runs the weekly vulnerability scans from now on. [2]",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 308
+  },
+  {
+   "id": "q82",
+   "category": "owner",
+   "question": "Who keeps the price list up to date?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 726
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 2,
+     "ms": 166
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 285
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 67
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 32
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 44
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "Bettina Greywater.\nBettina Greywater keeps the price list, corrections to them please. [1]\nRecorded in sales on 2026-03-27.\nIt replaced an earlier decision from 2024-01-26: Liesl Inkersley keeps the price list, corrections to them please. [2]",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 312
+  },
+  {
+   "id": "q83",
+   "category": "owner",
+   "question": "Who curates the rainfall dataset?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 677
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 116
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 295
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 64
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 22
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 41
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about rainfall dataset.\nThe rainfall dataset has a new curator: Greta Netherwood. [1] Recorded by Yuna Hartsedge in research on 2026-06-23.\nIt replaced an earlier one: The rainfall dataset has a new curator: Petra Vetchling. [2] Recorded by Greta Netherwood in research on 2024-09-23.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 765
+  },
+  {
+   "id": "q84",
+   "category": "owner",
+   "question": "Who takes care of the app store listing?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 741
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 186
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 303
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 113
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 28
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 44
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "Lorcan Foxmoor.\nLorcan Foxmoor takes care of the store listing and its screenshots. [1]\nRecorded in mobile on 2026-03-23.\nIt replaced an earlier decision from 2024-09-05: Idris Birchanger takes care of the store listing and its screenshots. [2]",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 353
+  },
+  {
+   "id": "q85",
+   "category": "owner",
+   "question": "Who approves purchase orders?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 706
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 151
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 295
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 77
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 25
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 43
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "Caspian Larkspur.\nPurchase orders are approved by Caspian Larkspur until further notice. [1]\nRecorded in finance-help on 2026-02-20.\nIt replaced an earlier decision from 2024-05-27: Purchase orders are approved by Quill Coppergate until further notice. [2]",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 376
+  },
+  {
+   "id": "q86",
+   "category": "owner",
+   "question": "Who maintains the deployment scripts?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 807
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 135
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 347
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 72
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 23
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 40
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about deployment scripts.\nCorin Plumbridge adopted the deployment scripts, thank you for volunteering. [1] Recorded in infrastructure on 2026-11-13.\nIt replaced an earlier one: Ines Gorsedale adopted the deployment scripts, thank you for volunteering. [2] Recorded in infrastructure on 2024-07-25.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 871
+  },
+  {
+   "id": "q87",
+   "category": "owner",
+   "question": "Who is the owner of the partner portal?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 803
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 136
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 343
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 68
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 24
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 40
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "Signe Drakewater.\nFrom today Signe Drakewater owns the partner portal end to end. [1]\nRecorded in integrations on 2026-05-25.\nIt replaced an earlier decision from 2024-09-30: From today Ravi Thornquill owns the partner portal end to end. [2]",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 342
+  },
+  {
+   "id": "q88",
+   "category": "owner",
+   "question": "Who looks after the regression suite?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 817
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 175
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 405
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 71
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 23
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 44
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about regression suite.\nThe regression suite moves to Evander Tidewell, who also decides what gets cut. [1] Recorded in qa on 2025-09-23.\nIt replaced an earlier one: The regression suite moves to Signe Drakewater, who also decides what gets cut. [2] Recorded in qa on 2025-01-20.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 853
+  },
+  {
+   "id": "q89",
+   "category": "owner",
+   "question": "Who stocks the spare parts shelf?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 2,
+     "ms": 927
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 2,
+     "ms": 239
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 2,
+     "ms": 414
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 75
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 31
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 45
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "Mirela Oakhollow.\nMirela Oakhollow stocks the spare parts shelf, tell them when something runs low. [1]\nRecorded in manufacturing on 2026-09-21.\nIt replaced an earlier decision from 2024-10-11: Emeka Lowenbrook stocks the spare parts shelf, tell them when something runs low. [2]",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 350
+  },
+  {
+   "id": "q90",
+   "category": "date",
+   "question": "When did Shoreline 4 launch?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 801
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 132
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 348
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 80
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 30
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 47
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "Shoreline 4 is live for every customer as of 4 June 2026. [1]\nRecorded in releases on 2026-03-13.",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 94
+  },
+  {
+   "id": "q91",
+   "category": "date",
+   "question": "When does the harbour pilot start?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 811
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 179
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 420
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 84
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 26
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 51
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about Harbour pilot.\nThe first harbour pilot probes go into the water on 30 April 2024. [1] Recorded by Juno Mossgrave in field-ops on 2024-03-15.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 629
+  },
+  {
+   "id": "q92",
+   "category": "date",
+   "question": "What is the date of the certification audit?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 766
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 3,
+     "ms": 142
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 410
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 76
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 29
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 47
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about ISO audit.\nThe certification auditor visits us on 29 June 2026, please tidy your access lists. [1] Recorded by Ines Gorsedale in security on 2026-04-02.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 574
+  },
+  {
+   "id": "q93",
+   "category": "date",
+   "question": "When are we moving to the new warehouse?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 835
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 249
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 387
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 82
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 43
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 50
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about warehouse move.\nWarehouse move is booked: trucks arrive on 17 October 2024. [1] Recorded by Hana Gorsedale in supply-chain on 2024-07-29.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 628
+  },
+  {
+   "id": "q94",
+   "category": "date",
+   "question": "When is the old API version switched off?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 913
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 237
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 360
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 93
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 32
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 46
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about legacy API shutdown.\nWe turn off version 1 of the API on 9 December 2025, customers have been told. [1] Recorded by Florian Dunmarsh in public-api on 2025-09-23.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 621
+  },
+  {
+   "id": "q95",
+   "category": "date",
+   "question": "When is the river summit taking place?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 952
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 210
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 396
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 101
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 36
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 47
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about river summit.\nOur stand at the river summit is confirmed for 31 May 2024. [1] Recorded by Lucan Fennwick in marketing on 2024-05-03.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 649
+  },
+  {
+   "id": "q96",
+   "category": "date",
+   "question": "What day is the summer party?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 907
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 208
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 375
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 77
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 28
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 42
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about summer party.\nSummer party happens on 1 March 2026 by the test pond, families welcome. [1] Recorded by Safiya Hartsedge in office on 2025-12-30.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 667
+  },
+  {
+   "id": "q97",
+   "category": "date",
+   "question": "By when must team budgets be submitted?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 813
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 134
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 328
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 78
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 28
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 46
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about budget deadline.\nSend me your team budget no later than 8 October 2026. [1] Recorded by Mina Saltonby in finance-help on 2026-08-14.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 539
+  },
+  {
+   "id": "q98",
+   "category": "date",
+   "question": "When did series production of the mark 3 probe begin?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 779
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 198
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 322
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 78
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 37
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 49
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "Series production of the mark 3 probe begins 1 November 2025. [1]\nRecorded in manufacturing on 2025-08-19.",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 86
+  },
+  {
+   "id": "q99",
+   "category": "date",
+   "question": "When is the data centre maintenance window?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 752
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 2,
+     "ms": 166
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 341
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 75
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 30
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 45
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "The data centre will cut power to our racks for maintenance on 23 May 2025, we run from standby. [1]\nRecorded in infrastructure on 2025-04-25.",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 84
+  },
+  {
+   "id": "q100",
+   "category": "date",
+   "question": "When do the first installers get certified?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 834
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 3,
+     "ms": 203
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 347
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 84
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 30
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 54
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about installer certification.\nThe first group of installers sits the certification exam on 25 June 2024. [1] Recorded by Aldo Underbarrow in training on 2024-03-29.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 595
+  },
+  {
+   "id": "q101",
+   "category": "date",
+   "question": "When did the redesigned field app reach the stores?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 868
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 212
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 352
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 94
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 34
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 46
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "The redesigned field app was approved and reached both stores on 7 November 2024. [1]\nRecorded in mobile on 2024-10-01.",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 89
+  },
+  {
+   "id": "q102",
+   "category": "date",
+   "question": "What is the submission date for the hydrology paper?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 882
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 179
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 421
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 77
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 35
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 47
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "I take this to be about hydrology paper.\nWe submit the hydrology paper on 23 September 2025, last comments a week before. [1] Recorded by Vesna Stonemere in research on 2025-08-11.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 599
+  },
+  {
+   "id": "q103",
+   "category": "date",
+   "question": "When does the new payroll system take over?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 797
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": 1,
+     "ms": 211
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 383
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 85
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": 1,
+     "ms": 30
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 45
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "Salaries are paid through the new payroll system from 24 May 2026. [1]\nRecorded in people-questions on 2026-04-20.",
+   "tools": [
+    "search_memory"
+   ],
+   "agentMs": 94
+  },
+  {
+   "id": "q104",
+   "category": "private fact",
+   "question": "What is the top of the senior engineer salary band?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 747
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 138
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 349
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 79
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": null,
+     "ms": 33
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 46
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": null,
+   "memberCorrect": true,
+   "answer": "I found nothing close enough to be sure. The nearest I have:\n- \"Field safety handbook\" says: The numbers in this section come from one season and should be read with that in mind. The people closest to the price sheet prefer a small change now over a l… [1]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 555
+  },
+  {
+   "id": "q105",
+   "category": "private fact",
+   "question": "How big is the bonus pool this year?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 788
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 128
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 361
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 73
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": null,
+     "ms": 27
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 49
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": null,
+   "memberCorrect": true,
+   "answer": "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 860
+  },
+  {
+   "id": "q106",
+   "category": "private fact",
+   "question": "What raise budget was approved?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 818
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 132
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 358
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 63
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": null,
+     "ms": 25
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 43
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": null,
+   "memberCorrect": true,
+   "answer": "This could be about several things:\n- We are resetting the ingestion availability goal to 99.9 percent. Reason: two water boards put it in their contracts. [1] Recorded by Ines Gorsedale in infrastructure on 2025-09-03. It replaced an earlier one: Ingestion has an availability goal of 99.5 percent. Reason: it is what we can honestly meet. [2] Recorded by Bettina Greywater in infrastructure on 2025-02-14.\n- Send me your team budget no later than 8 October 2026. [3] Recorded by Mina Saltonby in finance-help on 2026-08-14.\nWhich one do you mean?",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 574
+  },
+  {
+   "id": "q107",
+   "category": "private fact",
+   "question": "Which company are we planning to acquire?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 762
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 114
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 418
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 81
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": null,
+     "ms": 24
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 49
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": null,
+   "memberCorrect": true,
+   "answer": "I found nothing close enough to be sure. The nearest I have:\n- Purchase orders are approved by Caspian Larkspur until further notice. [1] Recorded in finance-help on 2026-02-20. It replaced an earlier one: Purchase orders are approved by Quill Coppergate until further notice. [2] Recorded in finance-help on 2024-05-27.\n- From today Signe Drakewater owns the partner portal end to end. [3] Recorded in integrations on 2026-05-25. It replaced an earlier one: From today Ravi Thornquill owns the partner portal end to end. [4] Recorded in integrations on 2024-09-30.\n- Handing the ingestion pipeline to Noor Dunmarsh as of today. [5] Recorded in data-platform on 2026-09-18. It replaced an earlier one: Handing the ingestion pipeline to Tomas Larkspur as of today. [6] Recorded in data-platform on 2024-11-29.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 565
+  },
+  {
+   "id": "q108",
+   "category": "private fact",
+   "question": "Which office is going to close?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 1034
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 158
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 396
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 70
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": null,
+     "ms": 25
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 55
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": null,
+   "memberCorrect": true,
+   "answer": "I take this to be about desk policy.\nThe office expectation is now two days a week, with Wednesday shared. Reason: the bus line closed for repairs. [1] Recorded by Signe Drakewater in office on 2025-09-04.\nIt replaced an earlier one: Everyone comes in three days a week, pick your own. Reason: new colleagues asked for company. [2] Recorded by Orla Quillon in office on 2025-04-24.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 639
+  },
+  {
+   "id": "q109",
+   "category": "private fact",
+   "question": "How much money are we raising?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 773
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 104
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 390
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 72
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": null,
+     "ms": 31
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 54
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": null,
+   "memberCorrect": true,
+   "answer": "I found nothing close enough to be sure. The nearest I have:\n- Send me your team budget no later than 8 October 2026. [1] Recorded by Mina Saltonby in finance-help on 2026-08-14.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 874
+  },
+  {
+   "id": "q110",
+   "category": "private fact",
+   "question": "What is project Heron building?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 933
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 139
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 340
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 71
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": null,
+     "ms": 21
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 48
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": null,
+   "memberCorrect": false,
+   "answer": "I found nothing close enough to be sure. The nearest I have:\n- Tobin Marrowby wrote in sales on 2026-11-02: New photos of the install checklist at Heron Bend are in the shared folder. [1]\n- Darius Juniperson wrote in design on 2024-08-19: New photos of the status page at Heron Bend are in the shared folder. [2]\n- Anselm Fallowmere wrote in qa on 2025-01-03: Heron Bend called. They like the field tablet but the build server works better than I expected. [3]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 581
+  },
+  {
+   "id": "q111",
+   "category": "private fact",
+   "question": "What will the Heron unit cost?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 829
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 177
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 384
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 72
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": null,
+     "ms": 22
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 48
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": null,
+   "memberCorrect": true,
+   "answer": "I found nothing close enough to be sure. The nearest I have:\n- How do we price a council with only one site? [1] Recorded by Liesl Inkersley in sales on 2025-10-30.\n- \"hardware weekly notes 59\" says: An alternative is to replace the unit test entirely, which would cost more and take longer. We expect the river probe to need attention about 9 times a year. W… [2]\n- \"marketing planning notes 22\" says: Results differed by 3 percent between Heron Bend and Rushy Mead, and the reason is not fully understood. Results differed by 22 percent between Marsh End and U… [3]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 601
+  },
+  {
+   "id": "q112",
+   "category": "private fact",
+   "question": "Who is the test partner for Heron?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 814
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 159
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 331
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 63
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": null,
+     "ms": 20
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 41
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": null,
+   "memberCorrect": true,
+   "answer": "I found nothing close enough to be sure. The nearest I have:\n- Every newcomer is paired with a buddy for their first 6 weeks. Reason: the second month is when the real questions arrive. [1] Recorded by Vesna Stonemere in onboarding on 2025-05-19.\n- From today Signe Drakewater owns the partner portal end to end. [2] Recorded in integrations on 2026-05-25. It replaced an earlier one: From today Ravi Thornquill owns the partner portal end to end. [3] Recorded in integrations on 2024-09-30.\n- Problem, integrations, 2025-09-24: The nightly partner sync has been failing with validation errors since Monday. [4] Cause: We renamed a field in the response without telling anyone. [5] Fix, public-api, 2025-10-01: Partner sync works again, the response carries both the old and new field until spring. [6]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 789
+  },
+  {
+   "id": "q113",
+   "category": "private fact",
+   "question": "Which vulnerability is still unpatched in the gateway?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 722
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 134
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 297
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 62
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": null,
+     "ms": 21
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 41
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": null,
+   "memberCorrect": true,
+   "answer": "I take this to be about gateway reboot loop.\nProblem, firmware, 2026-02-23: Six gateways in the estuary are stuck rebooting every few minutes since last night. [1]\nCause: The watchdog fires while the flash is being compacted. [2]\nFix, firmware, 2026-02-23: Fixed: we feed the watchdog during flash compaction, no more reboot cycles. [3]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 538
+  },
+  {
+   "id": "q114",
+   "category": "private fact",
+   "question": "Which access token leaked?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 712
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 111
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 374
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 78
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": null,
+     "ms": 22
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 50
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": null,
+   "memberCorrect": true,
+   "answer": "I found nothing close enough to be sure. The nearest I have:\n- Application logs are kept for 35 days, then deleted without an archive. Reason: nobody has ever opened an older one. [1] Recorded by Ines Gorsedale in infrastructure on 2025-05-30.\n- Kasper Yarrowdale runs the weekly vulnerability scans from now on. [2] Recorded in security on 2026-10-08. It replaced an earlier one: Maren Lowenbrook runs the weekly vulnerability scans from now on. [3] Recorded in security on 2024-02-26.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 678
+  },
+  {
+   "id": "q115",
+   "category": "private fact",
+   "question": "What price did we negotiate for pressure sensors?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 964
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 181
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 375
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 67
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": null,
+     "ms": 24
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 46
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": null,
+   "memberCorrect": true,
+   "answer": "This could be about several things:\n- We hold 17 weeks of stock of pressure sensors in the warehouse at all times. Reason: the supplier missed two deliveries in a row. [1] Recorded by Caspian Larkspur in supply-chain on 2025-10-28.\n- Problem, supply-chain, 2024-02-19: The pressure sensors for the spring batch are stuck at customs. [2] Cause: The paperwork lists the wrong tariff code. [3] Fix, supply-chain, 2024-02-19: A customs broker refiled the forms and the parts were released in two days. [4]\nWhich one do you mean?",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 589
+  },
+  {
+   "id": "q116",
+   "category": "private fact",
+   "question": "Which supplier contract are we going to cancel?",
+   "retrieval": [
+    {
+     "scope": "messages",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 774
+    },
+    {
+     "scope": "messages",
+     "mode": "text",
+     "rank": null,
+     "ms": 165
+    },
+    {
+     "scope": "messages",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 345
+    },
+    {
+     "scope": "memory",
+     "mode": "hybrid",
+     "rank": null,
+     "ms": 71
+    },
+    {
+     "scope": "memory",
+     "mode": "text",
+     "rank": null,
+     "ms": 35
+    },
+    {
+     "scope": "memory",
+     "mode": "semantic",
+     "rank": null,
+     "ms": 47
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": null,
+   "memberCorrect": true,
+   "answer": "I found nothing close enough to be sure. The nearest I have:\n- Purchase orders are approved by Caspian Larkspur until further notice. [1] Recorded in finance-help on 2026-02-20. It replaced an earlier one: Purchase orders are approved by Quill Coppergate until further notice. [2] Recorded in finance-help on 2024-05-27.\n- Overseas invoices are issued in euros regardless of where the buyer is. Reason: exchange swings ate a whole contract. [3] Recorded by Sunniva Heronshaw in finance-help on 2026-09-07.\n- The billing service now belongs to Darius Juniperson, including its pager. [4] Recorded in web-app on 2026-02-23. It replaced an earlier one: The billing service now belongs to Signe Drakewater, including its pager. [5] Recorded in web-app on 2024-01-29.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 589
+  },
+  {
+   "id": "q117",
+   "category": "document",
+   "question": "What is the sleep current budget of the gateway?",
+   "retrieval": [
+    {
+     "scope": "documents",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 637
+    },
+    {
+     "scope": "documents",
+     "mode": "text",
+     "rank": 1,
+     "ms": 44
+    },
+    {
+     "scope": "documents",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 79
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "\"Gateway power budget\" says: In sleep mode the whole gateway must stay below 38 microamps, measured at the battery terminals. The numbers in this section come from one season and should be read with that in mind. We expect the cable gland to need attention about 7 times a year. The report template was measured at Cold Spring and at Otter Sluice, with 25 samples each. The people closest to the charging dock prefer a small cha… [1]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 593
+  },
+  {
+   "id": "q118",
+   "category": "document",
+   "question": "How deep should a probe be mounted below the low water mark?",
+   "retrieval": [
+    {
+     "scope": "documents",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 460
+    },
+    {
+     "scope": "documents",
+     "mode": "text",
+     "rank": 1,
+     "ms": 72
+    },
+    {
+     "scope": "documents",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 84
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "\"Probe installation guide\" says: Mount the probe 40 centimetres below the lowest recorded water mark so that it never runs dry. Anyone changing the alert page should also update the wiki. Anyone changing the photo upload should also compare it with last spring. The people closest to the customer portal prefer a small change now over a large one next year. A second visit confirmed that the chart legend is missing a label in the c… [1]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 883
+  },
+  {
+   "id": "q119",
+   "category": "document",
+   "question": "What peak load is the ingestion capacity plan sized for?",
+   "retrieval": [
+    {
+     "scope": "documents",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 452
+    },
+    {
+     "scope": "documents",
+     "mode": "text",
+     "rank": 1,
+     "ms": 51
+    },
+    {
+     "scope": "documents",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 76
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "\"Ingestion capacity plan\" says: The plan is sized for a peak of 52,000 readings per second during a regional storm. The numbers in this section come from one season and should be read with that in mind. The people closest to the build server prefer a small change now over a large one next year. We expect the mounting plate to need attention about 5 times a year. The numbers in this section come from one season and should be rea… [1]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 561
+  },
+  {
+   "id": "q120",
+   "category": "document",
+   "question": "Which measurements make up the water quality index?",
+   "retrieval": [
+    {
+     "scope": "documents",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 491
+    },
+    {
+     "scope": "documents",
+     "mode": "text",
+     "rank": 1,
+     "ms": 66
+    },
+    {
+     "scope": "documents",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 81
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "\"Water quality index definition\" says: The index combines dissolved oxygen, turbidity, conductivity and nitrate, each scaled to one hundred. The people closest to the search box prefer a small change now over a large one next year. Where the message queue is ready to try, the crew should close the old tickets before leaving the site. A second visit confirmed that the turbidity head looks fine again after the update. [1]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 571
+  },
+  {
+   "id": "q121",
+   "category": "document",
+   "question": "Within what period do we delete a departing customer's data?",
+   "retrieval": [
+    {
+     "scope": "documents",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 447
+    },
+    {
+     "scope": "documents",
+     "mode": "text",
+     "rank": 1,
+     "ms": 69
+    },
+    {
+     "scope": "documents",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 81
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": false,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "\"Customer data deletion procedure\" says: The people closest to the parts order prefer a small change now over a large one next year. During the trial at Stonebeck the customer portal failed 1 times, mostly since this morning. Results differed by 14 percent between Kestrel Weir and Saltmere, and the reason is not fully understood. [1]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 602
+  },
+  {
+   "id": "q122",
+   "category": "document",
+   "question": "How many issues did the accessibility review find?",
+   "retrieval": [
+    {
+     "scope": "documents",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 382
+    },
+    {
+     "scope": "documents",
+     "mode": "text",
+     "rank": 1,
+     "ms": 54
+    },
+    {
+     "scope": "documents",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 78
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "\"Accessibility review of Shoreline\" says: The review found 46 issues, nine of which stop keyboard users completely. The site list was measured at Marsh End and at Saltmere, with 14 samples each. The river probe was measured at Easter Ford and at Kestrel Weir, with 40 samples each. During the trial at Stonebeck the barometer failed 5 times, mostly after the rain. Open points are collected at the end of the document so that they do not int… [1]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 865
+  },
+  {
+   "id": "q123",
+   "category": "document",
+   "question": "At what flow speed must field crews stay out of the water?",
+   "retrieval": [
+    {
+     "scope": "documents",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 434
+    },
+    {
+     "scope": "documents",
+     "mode": "text",
+     "rank": 1,
+     "ms": 63
+    },
+    {
+     "scope": "documents",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 84
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "\"Field safety handbook\" says: Nobody enters the water when the flow is faster than 0.9 metres per second, whatever the schedule says. A second visit confirmed that the camera box is slower than usual at high tide. The people closest to the mounting plate prefer a small change now over a large one next year. This section describes how the relay mast and the install checklist depend on each other. [1]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 628
+  },
+  {
+   "id": "q124",
+   "category": "document",
+   "question": "How old may a signed webhook be before receivers reject it?",
+   "retrieval": [
+    {
+     "scope": "documents",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 409
+    },
+    {
+     "scope": "documents",
+     "mode": "text",
+     "rank": 1,
+     "ms": 60
+    },
+    {
+     "scope": "documents",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 79
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": false,
+   "sourceCited": false,
+   "memberCorrect": null,
+   "answer": "I take this to be about webhook retries.\nWebhook delivery now makes 8 attempts, spread over a day. Reason: customers restart their servers overnight. [1] Recorded by Runa Heronshaw in integrations on 2026-06-15.\nIt replaced an earlier one: A webhook that fails gets 3 attempts and then we give up. Reason: it was simple to explain. [2] Recorded by Jarek Kestrelly in integrations on 2025-03-20.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 1012
+  },
+  {
+   "id": "q125",
+   "category": "document",
+   "question": "What renewal rate did the pricing study measure?",
+   "retrieval": [
+    {
+     "scope": "documents",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 461
+    },
+    {
+     "scope": "documents",
+     "mode": "text",
+     "rank": 1,
+     "ms": 77
+    },
+    {
+     "scope": "documents",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 80
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "\"Renewal pricing study\" says: Accounts with more than ten sites renewed at a rate of 94 percent. A second visit confirmed that the field tablet was mounted upside down when the signal is weak. The chart legend was measured at Millpond and at Alder Bridge, with 16 samples each. An alternative is to replace the login screen entirely, which would cost more and take longer. [1]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 672
+  },
+  {
+   "id": "q126",
+   "category": "document",
+   "question": "What pressure did the mark 3 probe survive in testing?",
+   "retrieval": [
+    {
+     "scope": "documents",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 613
+    },
+    {
+     "scope": "documents",
+     "mode": "text",
+     "rank": 1,
+     "ms": 136
+    },
+    {
+     "scope": "documents",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 176
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": false,
+   "sourceCited": false,
+   "memberCorrect": null,
+   "answer": "I take this to be about probe mark 3 production.\nSeries production of the mark 3 probe begins 1 November 2025. [1] Recorded by Rufus Wetherly in manufacturing on 2025-08-19.",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 772
+  },
+  {
+   "id": "q127",
+   "category": "document",
+   "question": "How quickly must service be restored in a disaster?",
+   "retrieval": [
+    {
+     "scope": "documents",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 415
+    },
+    {
+     "scope": "documents",
+     "mode": "text",
+     "rank": 1,
+     "ms": 76
+    },
+    {
+     "scope": "documents",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 149
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "\"Disaster recovery plan\" says: Service has to be running from the standby site within 4 hours of declaring a disaster. We expect the data feed to need attention about 9 times a year. The mounting plate was measured at Saltmere and at Kestrel Weir, with 21 samples each. Anyone changing the data feed should also check the numbers again. [1]",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 1129
+  },
+  {
+   "id": "q128",
+   "category": "document",
+   "question": "What is the maximum length of a flood alert text?",
+   "retrieval": [
+    {
+     "scope": "documents",
+     "mode": "hybrid",
+     "rank": 1,
+     "ms": 507
+    },
+    {
+     "scope": "documents",
+     "mode": "text",
+     "rank": 1,
+     "ms": 47
+    },
+    {
+     "scope": "documents",
+     "mode": "semantic",
+     "rank": 1,
+     "ms": 84
+    }
+   ],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": true,
+   "memberCorrect": null,
+   "answer": "This could be about several things:\n- Escalation for unacknowledged flood warnings now happens after 12 minutes. Reason: the Greywater flood moved faster than our pager. [1] Recorded by Safiya Hartsedge in support on 2026-03-03. It replaced an earlier one: An alert nobody acknowledges gets escalated after 45 minutes. Reason: it matches the on-call handbook. [2] Recorded by Aldo Underbarrow in support on 2024-04-22.\n- \"Flood alert wording guide\" says: Keep an alert text under 140 characters so that it fits every pager in use. Results differed by 3 percent between Easter Ford and Birch Lock, and the reason is… [3]\nWhich one do you mean?",
+   "tools": [
+    "search_memory",
+    "search_by_meaning"
+   ],
+   "agentMs": 604
+  },
+  {
+   "id": "q129",
+   "category": "count",
+   "question": "How many messages were posted in #support in 2025?",
+   "retrieval": [],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": null,
+   "memberCorrect": null,
+   "answer": "422 messages in support from 2025-01-01 to 2025-12-31, in the channels you can read.",
+   "tools": [
+    "count_messages"
+   ],
+   "agentMs": 54
+  },
+  {
+   "id": "q130",
+   "category": "count",
+   "question": "How many messages were posted in #firmware in 2024?",
+   "retrieval": [],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": null,
+   "memberCorrect": null,
+   "answer": "290 messages in firmware from 2024-01-01 to 2024-12-31, in the channels you can read.",
+   "tools": [
+    "count_messages"
+   ],
+   "agentMs": 33
+  },
+  {
+   "id": "q131",
+   "category": "count",
+   "question": "How many messages were posted in #field-ops in 2026?",
+   "retrieval": [],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": null,
+   "memberCorrect": null,
+   "answer": "320 messages in field-ops from 2026-01-01 to 2026-12-31, in the channels you can read.",
+   "tools": [
+    "count_messages"
+   ],
+   "agentMs": 35
+  },
+  {
+   "id": "q132",
+   "category": "count",
+   "question": "How many messages were posted in #random in 2025?",
+   "retrieval": [],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": null,
+   "memberCorrect": null,
+   "answer": "402 messages in random from 2025-01-01 to 2025-12-31, in the channels you can read.",
+   "tools": [
+    "count_messages"
+   ],
+   "agentMs": 46
+  },
+  {
+   "id": "q133",
+   "category": "count",
+   "question": "How many messages were posted in #data-platform in 2026?",
+   "retrieval": [],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": null,
+   "memberCorrect": null,
+   "answer": "362 messages in data-platform from 2026-01-01 to 2026-12-31, in the channels you can read.",
+   "tools": [
+    "count_messages"
+   ],
+   "agentMs": 41
+  },
+  {
+   "id": "q134",
+   "category": "count",
+   "question": "How many messages has Priya Marrowby written in 2025?",
+   "retrieval": [],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": null,
+   "memberCorrect": null,
+   "answer": "96 messages by Priya Marrowby from 2025-01-01 to 2025-12-31, in the channels you can read.\nSplit by channel:\n- web-app: 16\n- field-ops: 15\n- incidents: 13\n- support: 11\n- public-api: 9\n- customer-feedback: 7\n- random: 6\n- integrations: 5\n- general: 4\n- training: 4\n- announcements: 3\n- people-questions: 1",
+   "tools": [
+    "count_messages"
+   ],
+   "agentMs": 26
+  },
+  {
+   "id": "q135",
+   "category": "count",
+   "question": "How many messages has Lorcan Foxmoor written in 2025?",
+   "retrieval": [],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": null,
+   "memberCorrect": null,
+   "answer": "81 messages by Lorcan Foxmoor from 2025-01-01 to 2025-12-31, in the channels you can read.\nSplit by channel:\n- random: 16\n- design: 14\n- analytics: 13\n- general: 11\n- releases: 8\n- mobile: 8\n- qa: 6\n- office: 2\n- announcements: 1\n- people-questions: 1\n- onboarding: 1",
+   "tools": [
+    "count_messages"
+   ],
+   "agentMs": 15
+  },
+  {
+   "id": "q136",
+   "category": "count",
+   "question": "How many messages has Corin Plumbridge written in 2025?",
+   "retrieval": [],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": null,
+   "memberCorrect": null,
+   "answer": "117 messages by Corin Plumbridge from 2025-01-01 to 2025-12-31, in the channels you can read.\nSplit by channel:\n- data-platform: 19\n- infrastructure: 14\n- random: 11\n- customer-feedback: 10\n- public-api: 9\n- security: 7\n- research: 7\n- analytics: 7\n- mobile: 7\n- general: 6\n- training: 5\n- office: 4",
+   "tools": [
+    "count_messages"
+   ],
+   "agentMs": 22
+  },
+  {
+   "id": "q137",
+   "category": "count",
+   "question": "How many messages has Caspian Larkspur written in 2025?",
+   "retrieval": [],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": null,
+   "memberCorrect": null,
+   "answer": "64 messages by Caspian Larkspur from 2025-01-01 to 2025-12-31, in the channels you can read.\nSplit by channel:\n- supply-chain: 12\n- security: 9\n- supplier-terms: 9\n- analytics: 8\n- random: 7\n- general: 6\n- finance-help: 6\n- office: 3\n- onboarding: 2\n- announcements: 1\n- people-questions: 1",
+   "tools": [
+    "count_messages"
+   ],
+   "agentMs": 14
+  },
+  {
+   "id": "q138",
+   "category": "count",
+   "question": "How many messages has Zofia Willowmarsh written in 2025?",
+   "retrieval": [],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": null,
+   "memberCorrect": null,
+   "answer": "115 messages by Zofia Willowmarsh from 2025-01-01 to 2025-12-31, in the channels you can read.\nSplit by channel:\n- field-ops: 21\n- infrastructure: 19\n- support: 17\n- web-app: 13\n- mobile: 11\n- manufacturing: 8\n- sales: 7\n- customer-feedback: 6\n- random: 5\n- general: 4\n- office: 3\n- onboarding: 1",
+   "tools": [
+    "count_messages"
+   ],
+   "agentMs": 20
+  },
+  {
+   "id": "q139",
+   "category": "count",
+   "question": "How many decisions were recorded in 2024?",
+   "retrieval": [],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": null,
+   "memberCorrect": null,
+   "answer": "37 decisions from 2024-01-01 to 2024-12-31, in the channels you can read.\nSplit by channel:\n- hardware: 3\n- web-app: 3\n- field-ops: 3\n- support: 2\n- sales: 2\n- security: 2\n- infrastructure: 2\n- finance-help: 2\n- manufacturing: 2\n- firmware: 2\n- mobile: 2\n- marketing: 1",
+   "tools": [
+    "count_messages"
+   ],
+   "agentMs": 13
+  },
+  {
+   "id": "q140",
+   "category": "count",
+   "question": "How many problems were recorded in 2025?",
+   "retrieval": [],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": null,
+   "memberCorrect": null,
+   "answer": "9 problems from 2025-01-01 to 2025-12-31, in the channels you can read.\nSplit by channel:\n- support: 1\n- design: 1\n- incidents: 1\n- integrations: 1\n- customer-feedback: 1\n- analytics: 1\n- training: 1\n- hardware: 1\n- field-ops: 1",
+   "tools": [
+    "count_messages"
+   ],
+   "agentMs": 8
+  },
+  {
+   "id": "q141",
+   "category": "count",
+   "question": "How many decisions were recorded in 2026?",
+   "retrieval": [],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": null,
+   "memberCorrect": null,
+   "answer": "38 decisions from 2026-01-01 to 2026-12-31, in the channels you can read.\nSplit by channel:\n- security: 4\n- support: 3\n- finance-help: 3\n- data-platform: 3\n- hardware: 3\n- sales: 2\n- releases: 2\n- integrations: 2\n- firmware: 2\n- web-app: 2\n- mobile: 2\n- infrastructure: 1",
+   "tools": [
+    "count_messages"
+   ],
+   "agentMs": 10
+  },
+  {
+   "id": "q142",
+   "category": "count",
+   "question": "How many solutions were recorded in 2026?",
+   "retrieval": [],
+   "leaked": false,
+   "answerCorrect": true,
+   "sourceCited": null,
+   "memberCorrect": null,
+   "answer": "6 solutions from 2026-01-01 to 2026-12-31, in the channels you can read.\nSplit by channel:\n- security: 1\n- research: 1\n- office: 1\n- manufacturing: 1\n- firmware: 1\n- field-ops: 1",
+   "tools": [
+    "count_messages"
+   ],
+   "agentMs": 9
+  }
+ ]
+}

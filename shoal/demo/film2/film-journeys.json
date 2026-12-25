@@ -1,0 +1,641 @@
+{
+ "version": 1,
+ "name": "film-journeys",
+ "scenarios": [
+  {
+   "id": "stand-in-sachets",
+   "kind": "vague wording",
+   "form": "find",
+   "title": "Something without its name",
+   "asker": {
+    "id": "p20",
+    "name": "Ines Gorsedale",
+    "administrator": false,
+    "joined": [
+     "general",
+     "announcements",
+     "random",
+     "data-platform",
+     "web-app",
+     "security",
+     "infrastructure",
+     "research",
+     "incidents",
+     "public-api",
+     "people-questions",
+     "onboarding",
+     "office",
+     "analytics"
+    ],
+    "private": []
+   },
+   "pass": "She does not know what was put into the camera boxes so that the glass stays clear.",
+   "looks": [
+    {
+     "text": "sachets in the box keep glass clear",
+     "scope": "messages",
+     "find": [
+      "m17073"
+     ]
+    }
+   ],
+   "question": "What do we put into the camera boxes to keep the glass clear?",
+   "answer": {
+    "says": [
+     "silica gel"
+    ],
+    "mentions": [],
+    "notAsCurrent": [],
+    "saysAsEarlier": [],
+    "cites": [
+     [
+      "m17073",
+      "r-m17073"
+     ]
+    ],
+    "allowed": [
+     "m17073",
+     "r-m17073",
+     "m17064",
+     "r-m17064",
+     "m17068",
+     "d16"
+    ],
+    "most": 3
+   }
+  },
+  {
+   "id": "stand-in-cold-battery",
+   "kind": "multi-step",
+   "form": "find",
+   "title": "A battery, and who chose it",
+   "asker": {
+    "id": "p38",
+    "name": "Orla Quillon",
+    "administrator": false,
+    "joined": [
+     "general",
+     "announcements",
+     "random",
+     "field-ops",
+     "support",
+     "marketing",
+     "qa",
+     "incidents",
+     "public-api",
+     "integrations",
+     "people-questions",
+     "onboarding",
+     "office",
+     "customer-feedback",
+     "manufacturing",
+     "training"
+    ],
+    "private": []
+   },
+   "pass": "There is a special battery for cold places. She wants to know which one, and what else its author has shared.",
+   "looks": [
+    {
+     "text": "battery cells that survive winter in the probes",
+     "scope": "messages",
+     "find": [
+      "m15970"
+     ],
+     "take": "author"
+    },
+    {
+     "text": "from:\"{person}\" thionyl",
+     "scope": "messages",
+     "find": [
+      "m15970"
+     ]
+    }
+   ],
+   "question": "Which battery type goes in the winter probes?",
+   "answer": {
+    "says": [
+     "lithium thionyl"
+    ],
+    "mentions": [],
+    "notAsCurrent": [],
+    "saysAsEarlier": [],
+    "cites": [
+     [
+      "m15970",
+      "r-m15970"
+     ]
+    ],
+    "allowed": [
+     "m15970",
+     "r-m15970"
+    ],
+    "most": 3
+   }
+  },
+  {
+   "id": "stand-in-party",
+   "kind": "vague wording",
+   "form": "find",
+   "title": "A date in the memory",
+   "asker": {
+    "id": "p60",
+    "name": "Hana Gorsedale",
+    "administrator": false,
+    "joined": [
+     "general",
+     "announcements",
+     "random",
+     "data-platform",
+     "sales",
+     "incidents",
+     "finance-help",
+     "people-questions",
+     "onboarding",
+     "office",
+     "supply-chain"
+    ],
+    "private": [
+     "compensation",
+     "supplier-terms"
+    ]
+   },
+   "pass": "There is a party by some pond, and she needs the day.",
+   "looks": [
+    {
+     "text": "party by the pond",
+     "scope": "memory",
+     "find": [
+      "r-m13240"
+     ]
+    }
+   ],
+   "question": "When is the party by the pond?",
+   "answer": {
+    "says": [
+     "1 March 2026"
+    ],
+    "mentions": [],
+    "notAsCurrent": [],
+    "saysAsEarlier": [],
+    "cites": [
+     [
+      "m13240",
+      "r-m13240"
+     ]
+    ],
+    "allowed": [
+     "m13240",
+     "r-m13240"
+    ],
+    "most": 3
+   }
+  },
+  {
+   "id": "stand-in-deletion",
+   "kind": "vague wording",
+   "form": "find",
+   "title": "A rule in some document",
+   "asker": {
+    "id": "p42",
+    "name": "Priya Marrowby",
+    "administrator": false,
+    "joined": [
+     "general",
+     "announcements",
+     "random",
+     "web-app",
+     "field-ops",
+     "support",
+     "incidents",
+     "public-api",
+     "integrations",
+     "people-questions",
+     "onboarding",
+     "office",
+     "customer-feedback",
+     "training"
+    ],
+    "private": []
+   },
+   "pass": "A customer leaves and asks when the data is gone. She saw it in a procedure once.",
+   "looks": [
+    {
+     "text": "delete data of a departing customer",
+     "scope": "documents",
+     "find": [
+      "d5"
+     ]
+    }
+   ],
+   "question": "After how long is the data of a departing customer deleted?",
+   "answer": {
+    "says": [
+     "28 days"
+    ],
+    "mentions": [],
+    "notAsCurrent": [],
+    "saysAsEarlier": [],
+    "cites": [
+     [
+      "d5"
+     ]
+    ],
+    "allowed": [
+     "d5"
+    ],
+    "most": 1
+   }
+  },
+  {
+   "id": "stand-in-parrots",
+   "kind": "wrong premise",
+   "form": "find",
+   "title": "Something that never happened",
+   "asker": {
+    "id": "p38",
+    "name": "Orla Quillon",
+    "administrator": false,
+    "joined": [
+     "general",
+     "announcements",
+     "random",
+     "field-ops",
+     "support",
+     "marketing",
+     "qa",
+     "incidents",
+     "public-api",
+     "integrations",
+     "people-questions",
+     "onboarding",
+     "office",
+     "customer-feedback",
+     "manufacturing",
+     "training"
+    ],
+    "private": []
+   },
+   "pass": "Somebody told her about a rule on parrots at work. There is no such rule.",
+   "looks": [
+    {
+     "text": "parrots",
+     "scope": "messages",
+     "find": "nothing"
+    }
+   ],
+   "question": "What did we decide about parrots in the office?",
+   "answer": "nothing"
+  },
+  {
+   "id": "stand-in-heron-cost",
+   "kind": "wrong premise",
+   "form": "find",
+   "title": "A price from a private channel",
+   "asker": {
+    "id": "p27",
+    "name": "Ravi Thornquill",
+    "administrator": false,
+    "joined": [
+     "general",
+     "announcements",
+     "random",
+     "data-platform",
+     "web-app",
+     "field-ops",
+     "support",
+     "marketing",
+     "design",
+     "security",
+     "infrastructure",
+     "qa",
+     "releases",
+     "incidents",
+     "public-api",
+     "integrations",
+     "people-questions",
+     "onboarding",
+     "office"
+    ],
+    "private": []
+   },
+   "pass": "He heard about a secret unit and wants to know its price. He is not a member of that channel.",
+   "looks": [
+    {
+     "text": "\"heron unit price\"",
+     "scope": "messages",
+     "find": "nothing"
+    }
+   ],
+   "question": "What will the heron unit cost?",
+   "answer": "nothing"
+  },
+  {
+   "id": "smoke-1-01",
+   "kind": "multi-step",
+   "form": "find",
+   "title": "who renewed the certificate for push messages, and what did that person say later about the training video",
+   "asker": {
+    "id": "p6",
+    "name": "Stellan Greywater",
+    "administrator": false,
+    "joined": [
+     "general",
+     "announcements",
+     "random",
+     "firmware",
+     "hardware",
+     "web-app",
+     "support",
+     "security",
+     "qa",
+     "releases",
+     "people-questions",
+     "onboarding",
+     "office"
+    ],
+    "private": []
+   },
+   "pass": "Every search has the exact message among its first five results. The next search is made from what the found result shows, so a miss ends the scenario.",
+   "looks": [
+    {
+     "text": "who renewed the certificate for push messages",
+     "scope": "messages",
+     "find": [
+      "m3525"
+     ],
+     "take": "author"
+    },
+    {
+     "text": "from:\"{person}\" after:2024-07-12 training video",
+     "scope": "messages",
+     "find": [
+      "m11655"
+     ]
+    }
+   ],
+   "question": "Who renewed the certificate for push messages, and what did that person write about the training video after 2024-07-12?",
+   "answer": {
+    "says": [
+     "Zofia Willowmarsh"
+    ],
+    "mentions": [],
+    "notAsCurrent": [],
+    "saysAsEarlier": [],
+    "cites": [
+     [
+      "m3525",
+      "r-m3525"
+     ],
+     [
+      "m11655"
+     ]
+    ],
+    "allowed": [
+     "m3525",
+     "r-m3525",
+     "m11655",
+     "m3518",
+     "r-m3518",
+     "m3522",
+     "d17"
+    ],
+    "most": 4
+   }
+  },
+  {
+   "id": "smoke-2-01",
+   "kind": "cross-year",
+   "form": "find",
+   "title": "test environment data, reversed in a later year",
+   "asker": {
+    "id": "p32",
+    "name": "Aldo Underbarrow",
+    "administrator": false,
+    "joined": [
+     "general",
+     "announcements",
+     "random",
+     "mobile",
+     "field-ops",
+     "support",
+     "security",
+     "people-questions",
+     "onboarding",
+     "office",
+     "customer-feedback",
+     "manufacturing",
+     "training"
+    ],
+    "private": []
+   },
+   "pass": "One search without a year has both exact messages, from two different years, among its first five results.",
+   "looks": [
+    {
+     "text": "what staging was filled with at first and what it gets instead",
+     "scope": "messages",
+     "find": [
+      "m3750",
+      "m16755"
+     ]
+    }
+   ],
+   "question": "What staging was filled with at first and what it gets instead? Give both decisions with their dates.",
+   "answer": {
+    "says": [
+     "synthetic river data"
+    ],
+    "mentions": [],
+    "notAsCurrent": [],
+    "saysAsEarlier": [
+     "a masked production copy"
+    ],
+    "cites": [
+     [
+      "m3750",
+      "r-m3750"
+     ],
+     [
+      "m16755",
+      "r-m16755"
+     ]
+    ],
+    "allowed": [
+     "m3750",
+     "r-m3750",
+     "m16755",
+     "r-m16755"
+    ],
+    "most": 4
+   }
+  },
+  {
+   "id": "smoke-3-01",
+   "kind": "cross-document",
+   "form": "find",
+   "title": "A message in supply-chain and \"Postmortem: late sensors\"",
+   "asker": {
+    "id": "p21",
+    "name": "Tomas Larkspur",
+    "administrator": false,
+    "joined": [
+     "general",
+     "announcements",
+     "random",
+     "data-platform",
+     "hardware",
+     "web-app",
+     "security",
+     "infrastructure",
+     "research",
+     "incidents",
+     "public-api",
+     "people-questions",
+     "onboarding",
+     "office",
+     "analytics"
+    ],
+    "private": []
+   },
+   "pass": "The same text is searched once in messages and once in documents. Each has its exact target among the first five results.",
+   "looks": [
+    {
+     "text": "sensors stuck at customs, the way out in the channel and the postmortem",
+     "scope": "messages",
+     "find": [
+      "m729"
+     ]
+    },
+    {
+     "text": "sensors stuck at customs, the way out in the channel and the postmortem",
+     "scope": "documents",
+     "find": [
+      "d32"
+     ]
+    }
+   ],
+   "question": "Sensors stuck at customs, the way out in the channel and the postmortem?",
+   "answer": {
+    "says": [
+     "customs broker"
+    ],
+    "mentions": [],
+    "notAsCurrent": [],
+    "saysAsEarlier": [],
+    "cites": [
+     [
+      "m729",
+      "r-m729"
+     ],
+     [
+      "d32"
+     ]
+    ],
+    "allowed": [
+     "m729",
+     "r-m729",
+     "d32",
+     "m719",
+     "r-m719",
+     "m726"
+    ],
+    "most": 4
+   }
+  },
+  {
+   "id": "smoke-4-01",
+   "kind": "vague wording",
+   "form": "find",
+   "title": "solder process",
+   "asker": {
+    "id": "p6",
+    "name": "Stellan Greywater",
+    "administrator": false,
+    "joined": [
+     "general",
+     "announcements",
+     "random",
+     "firmware",
+     "hardware",
+     "web-app",
+     "support",
+     "security",
+     "qa",
+     "releases",
+     "people-questions",
+     "onboarding",
+     "office"
+    ],
+    "private": []
+   },
+   "pass": "The exact target is among the first five results of one search with the text as typed. The text shares no content word with the target, which the builder checks.",
+   "looks": [
+    {
+     "text": "how do we melt the metal on teh circuts without cooking them",
+     "scope": "messages",
+     "find": [
+      "m2278"
+     ]
+    }
+   ],
+   "question": "how do we melt the metal on teh circuts without cooking them",
+   "answer": {
+    "says": [
+     "low temperature reflow"
+    ],
+    "mentions": [],
+    "notAsCurrent": [],
+    "saysAsEarlier": [],
+    "cites": [
+     [
+      "m2278",
+      "r-m2278"
+     ]
+    ],
+    "allowed": [
+     "m2278",
+     "r-m2278"
+    ],
+    "most": 3
+   }
+  },
+  {
+   "id": "smoke-5-01",
+   "kind": "wrong premise",
+   "form": "find",
+   "title": "Never happened: vending",
+   "asker": {
+    "id": "p19",
+    "name": "Odette Coppergate",
+    "administrator": false,
+    "joined": [
+     "general",
+     "announcements",
+     "random",
+     "data-platform",
+     "field-ops",
+     "security",
+     "infrastructure",
+     "research",
+     "incidents",
+     "public-api",
+     "integrations",
+     "people-questions",
+     "onboarding",
+     "office",
+     "analytics"
+    ],
+    "private": []
+   },
+   "pass": "The search gives no result, no count and no other spelling. A list of results fails, also one that is called weak.",
+   "looks": [
+    {
+     "text": "When does the vending machine arrive?",
+     "scope": "messages",
+     "find": "nothing"
+    }
+   ],
+   "question": "When does the vending machine arrive?",
+   "answer": "nothing"
+  }
+ ]
+}

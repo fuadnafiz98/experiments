@@ -1,0 +1,17 @@
+node_modules/
+.next/
+*.tsbuildinfo
+next-env.d.ts
+.env*
+!.env.example
+data/
+session-secret*
+*.db
+*.db-shm
+*.db-wal
+.agent/
+*.webm
+# Whole responses of failed steps, with private texts of the generated company
+**/results/raw/
+# Wording of a held-out scenario set. Only its SHA-256 is stored
+eval/hard*-private/

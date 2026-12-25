@@ -1,0 +1,5918 @@
+{
+ "date": "2026-12-23",
+ "messages": 20001,
+ "models": [
+  "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "nvidia/nemotron-3.5-super-vl:free",
+  "nvidia/nemotron-3.5-lightning:free",
+  "recursive/flint-v1.1:free",
+  "z-ai/glm-5.3:free"
+ ],
+ "embedding": "local/hash-v1",
+ "wanted": 40,
+ "seed": 3,
+ "results": [
+  {
+   "id": "q39",
+   "category": "decision",
+   "question": "How frequently does the customer newsletter go out?",
+   "viewerId": "p1",
+   "expected": [
+    "every six weeks"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m11388"
+   ],
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The customer newsletter goes out every six weeks, with one field story each issue. This cadence was chosen because people unsubscribed when it was sent more frequently [1].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m11388",
+      "channelId": "c12",
+      "threadId": "m11384",
+      "ts": "2025-09-24T17:40:57.481Z",
+      "label": "Decision in marketing",
+      "quote": "The newsletter is sent every six weeks, with one field story each time. Reason: people unsubscribed when it was more frequent.",
+      "n": 1
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "customer newsletter frequency",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "8 records for \"customer newsletter frequency\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values]",
+        "rows": 12,
+        "clientMs": 23.3,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 12
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], id In [12 values]",
+        "rows": 12,
+        "clientMs": 9,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 12
+       }
+      ],
+      "ms": 39
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1652,
+      "inputTokens": 3387,
+      "outputTokens": 78,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2865,
+      "inputTokens": 4115,
+      "outputTokens": 116,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 4517,
+     "reefMs": 32,
+     "firstTextMs": 4427
+    },
+    "tookMs": 4580
+   }
+  },
+  {
+   "id": "q16",
+   "category": "superseded decision",
+   "question": "What data do we load in the test environment?",
+   "viewerId": "p1",
+   "expected": [
+    "synthetic river data"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m16755"
+   ],
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The test environment (staging) is filled with synthetic river data instead of copying customer data. This change was made because the previous masking process missed two contact fields [1][2].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m16755",
+      "channelId": "c17",
+      "threadId": "m16745",
+      "ts": "2026-07-03T13:36:50.871Z",
+      "label": "Decision in qa",
+      "quote": "Staging no longer copies customers; it is filled with synthetic river data instead. Reason: masking missed two contact fields.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m16745",
+      "channelId": "c17",
+      "threadId": "m16745",
+      "ts": "2026-07-03T12:01:37.028Z",
+      "label": "Amara Inkersley in qa",
+      "quote": "Time to close the discussion about test environment data. Ticket 2221 is mine. The solar panel is slower than usual after the update.",
+      "n": 2
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "test environment data load",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "8 records for \"test environment data load\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values]",
+        "rows": 11,
+        "clientMs": 10.6,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 12
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], id In [11 values]",
+        "rows": 11,
+        "clientMs": 7.1,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 11
+       }
+      ],
+      "ms": 20
+     },
+     {
+      "tool": "get_thread",
+      "input": {
+       "threadId": "m16745"
+      },
+      "summary": "7 messages in qa",
+      "reef": [],
+      "ms": 1
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1252,
+      "inputTokens": 3388,
+      "outputTokens": 73,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2429,
+      "inputTokens": 4125,
+      "outputTokens": 104,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1762,
+      "inputTokens": 4671,
+      "outputTokens": 83,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 5443,
+     "reefMs": 18,
+     "firstTextMs": 5141
+    },
+    "tookMs": 5475
+   }
+  },
+  {
+   "id": "q57",
+   "category": "problem and solution",
+   "question": "What did we do about large exports timing out?",
+   "viewerId": "p1",
+   "expected": [
+    "background jobs"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m5417"
+   ],
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "Exports were moved to background jobs so the caller receives a download link instead of waiting for the full export to complete. This resolved gateway timeouts that occurred when customers requested a full year of data [1][2].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m5417",
+      "channelId": "c20",
+      "threadId": "m5411",
+      "ts": "2024-10-28T11:32:18.527Z",
+      "label": "Solution in public-api",
+      "quote": "Exports run as background jobs now and the caller gets a download link.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m5411",
+      "channelId": "c20",
+      "threadId": "m5411",
+      "ts": "2024-10-28T09:35:31.220Z",
+      "label": "Problem in public-api",
+      "quote": "Customers asking for a full year of data get a gateway timeout.",
+      "n": 2
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "large exports timing out",
+       "kinds": [
+        "decision",
+        "problem",
+        "solution"
+       ],
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "8 records for \"large exports timing out\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values], kind In [\"decision\",\"problem\",\"solution\"]",
+        "rows": 8,
+        "clientMs": 7.3,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 9
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], kind In [\"decision\",\"problem\",\"solution\"], id In [8 values]",
+        "rows": 8,
+        "clientMs": 6.8,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 8
+       }
+      ],
+      "ms": 17
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2909,
+      "inputTokens": 3388,
+      "outputTokens": 89,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 3419,
+      "inputTokens": 4174,
+      "outputTokens": 182,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 6328,
+     "reefMs": 14,
+     "firstTextMs": 5837
+    },
+    "tookMs": 6351
+   }
+  },
+  {
+   "id": "q79",
+   "category": "owner",
+   "question": "Who manages the icon set?",
+   "viewerId": "p1",
+   "expected": [
+    "Nadia Wetherly"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m12349"
+   ],
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The icon set is currently managed by **Nadia Wetherly** (since 2025-11-14). The previous owner was Sorrel Fallowmere (2024-07-03), but that decision was superseded. [1][2]",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m12349",
+      "channelId": "c13",
+      "threadId": "m12349",
+      "ts": "2025-11-14T16:04:20.001Z",
+      "label": "Decision in design",
+      "quote": "The icon set is with Nadia Wetherly now, add requests to their board.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m3345",
+      "channelId": "c13",
+      "threadId": null,
+      "ts": "2024-07-03T15:10:16.556Z",
+      "label": "Decision in design",
+      "quote": "The icon set is with Sorrel Fallowmere now, add requests to their board.",
+      "n": 2
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "icon set",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "5 records for \"icon set\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values]",
+        "rows": 5,
+        "clientMs": 7.1,
+        "serverMs": 2,
+        "exhaustiveSearchCount": 5
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], id In [5 values]",
+        "rows": 5,
+        "clientMs": 5.8,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 5
+       }
+      ],
+      "ms": 15
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1913,
+      "inputTokens": 3384,
+      "outputTokens": 71,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1943,
+      "inputTokens": 3897,
+      "outputTokens": 154,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 3856,
+     "reefMs": 13,
+     "firstTextMs": 3603
+    },
+    "tookMs": 3877
+   }
+  },
+  {
+   "id": "q99",
+   "category": "date",
+   "question": "When is the data centre maintenance window?",
+   "viewerId": "p1",
+   "expected": [
+    "23 May 2025"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m8725"
+   ],
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The only data centre maintenance window recorded in the accessible channels is the one on 23 May 2025, when the data centre cut power to the racks and the systems ran from standby [1]. A later idea notes that a calendar feed of maintenance windows would be nice for customers, implying no published recurring schedule exists [2].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m8725",
+      "channelId": "c15",
+      "threadId": "m8725",
+      "ts": "2025-04-25T11:01:14.650Z",
+      "label": "Decision in infrastructure",
+      "quote": "The data centre will cut power to our racks for maintenance on 23 May 2025, we run from standby.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m19464",
+      "channelId": "c21",
+      "threadId": "m19464",
+      "ts": "2026-11-20T11:30:18.508Z",
+      "label": "Idea in integrations",
+      "quote": "A calendar feed of maintenance windows would be nice for customers.",
+      "n": 2
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "data centre maintenance window",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "7 records for \"data centre maintenance window\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values]",
+        "rows": 7,
+        "clientMs": 8.6,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 8
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], id In [7 values]",
+        "rows": 7,
+        "clientMs": 7.9,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 7
+       }
+      ],
+      "ms": 20
+     },
+     {
+      "tool": "search_messages",
+      "input": {
+       "query": "data centre maintenance window",
+       "sort": "relevance",
+       "limit": 8
+      },
+      "summary": "8 messages for \"data centre maintenance window\"",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 77,
+        "clientMs": 12.8,
+        "serverMs": 7,
+        "exhaustiveSearchCount": 84
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [77 values]",
+        "rows": 77,
+        "clientMs": 16.9,
+        "serverMs": 13,
+        "exhaustiveSearchCount": 77
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 90,
+        "clientMs": 10.5,
+        "serverMs": 7,
+        "exhaustiveSearchCount": 96
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [90 values]",
+        "rows": 90,
+        "clientMs": 17.9,
+        "serverMs": 14,
+        "exhaustiveSearchCount": 90
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 99,
+        "clientMs": 10.9,
+        "serverMs": 7,
+        "exhaustiveSearchCount": 106
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [99 values]",
+        "rows": 99,
+        "clientMs": 18.2,
+        "serverMs": 14,
+        "exhaustiveSearchCount": 99
+       }
+      ],
+      "ms": 92
+     },
+     {
+      "tool": "search_documents",
+      "input": {
+       "query": "data centre maintenance window schedule",
+       "sort": "relevance",
+       "limit": 8
+      },
+      "summary": "8 documents for \"data centre maintenance window schedule\"",
+      "reef": [
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 171,
+        "clientMs": 1967.9,
+        "serverMs": 1963,
+        "exhaustiveSearchCount": 577
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [171 values]",
+        "rows": 100,
+        "clientMs": 69.6,
+        "serverMs": 63,
+        "exhaustiveSearchCount": 400
+       }
+      ],
+      "ms": 2045
+     },
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "maintenance window schedule recurring",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "3 records for \"maintenance window schedule recurring\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values]",
+        "rows": 3,
+        "clientMs": 6.5,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 4
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], id In [3 values]",
+        "rows": 3,
+        "clientMs": 5.2,
+        "serverMs": 2,
+        "exhaustiveSearchCount": 3
+       }
+      ],
+      "ms": 13
+     },
+     {
+      "tool": "search_messages",
+      "input": {
+       "query": "data centre maintenance",
+       "sort": "newest",
+       "limit": 10
+      },
+      "summary": "3 messages for \"data centre maintenance\"",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 77,
+        "clientMs": 9,
+        "serverMs": 5,
+        "exhaustiveSearchCount": 84
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [77 values]",
+        "rows": 77,
+        "clientMs": 14.3,
+        "serverMs": 11,
+        "exhaustiveSearchCount": 77
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 90,
+        "clientMs": 8.3,
+        "serverMs": 5,
+        "exhaustiveSearchCount": 96
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [90 values]",
+        "rows": 90,
+        "clientMs": 14.1,
+        "serverMs": 10,
+        "exhaustiveSearchCount": 90
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 99,
+        "clientMs": 8.9,
+        "serverMs": 5,
+        "exhaustiveSearchCount": 106
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [99 values]",
+        "rows": 99,
+        "clientMs": 13.5,
+        "serverMs": 10,
+        "exhaustiveSearchCount": 99
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [34 values], id In [1 value]",
+        "rows": 1,
+        "clientMs": 6.6,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 1
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [34 values], id In [1 value]",
+        "rows": 1,
+        "clientMs": 6.1,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 1
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [34 values], id In [1 value]",
+        "rows": 1,
+        "clientMs": 5.7,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 1
+       }
+      ],
+      "ms": 91
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1879,
+      "inputTokens": 3386,
+      "outputTokens": 75,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1504,
+      "inputTokens": 4043,
+      "outputTokens": 113,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1438,
+      "inputTokens": 4757,
+      "outputTokens": 107,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1166,
+      "inputTokens": 7363,
+      "outputTokens": 77,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2695,
+      "inputTokens": 7702,
+      "outputTokens": 118,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 3982,
+      "inputTokens": 4938,
+      "outputTokens": 283,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 12664,
+     "reefMs": 2239,
+     "firstTextMs": 14365
+    },
+    "tookMs": 14944
+   }
+  },
+  {
+   "id": "q137",
+   "category": "count",
+   "question": "How many messages has Caspian Larkspur written in 2025?",
+   "viewerId": "p1",
+   "expected": [
+    "64"
+   ],
+   "forbidden": [],
+   "sources": [],
+   "problems": [],
+   "cited": null,
+   "failure": null,
+   "answer": {
+    "answer": "Caspian Larkspur wrote 64 messages in 2025.",
+    "citations": [],
+    "steps": [
+     {
+      "tool": "count_messages",
+      "input": {
+       "groupBy": "author",
+       "author": "Caspian Larkspur",
+       "from": "2025-01-01",
+       "to": "2025-12-31"
+      },
+      "summary": "64 messages by author",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "count by author_id, filters channel_id In [34 values], author_id In [\"p61\"], ts >= \"2025-01-01T00:00:00.000Z\", ts < \"2026-01-01T00:00:00.000Z\"",
+        "rows": 1,
+        "clientMs": 14.2,
+        "serverMs": 9,
+        "exhaustiveSearchCount": 76
+       }
+      ],
+      "ms": 18
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2923,
+      "inputTokens": 3394,
+      "outputTokens": 135,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1004,
+      "inputTokens": 3567,
+      "outputTokens": 49,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 3927,
+     "reefMs": 14,
+     "firstTextMs": 3950
+    },
+    "tookMs": 3951
+   }
+  },
+  {
+   "id": "q69",
+   "category": "cross-channel",
+   "question": "What triggered the false flood alarms and what did we ship against them?",
+   "viewerId": "p1",
+   "expected": [
+    "ice",
+    "temperature check"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m9731",
+    "m9549"
+   ],
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The false flood alarms were triggered by **ice pushing on the pressure membrane, which the sensors interpreted as rising water** [1].  \n\nThe fix that was shipped adds a **temperature check**: a flood warning now only fires when the temperature is above freezing, so ice‑induced pressure spikes no longer generate alerts [2].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m9549",
+      "channelId": "c26",
+      "threadId": "m9545",
+      "ts": "2025-06-16T16:18:28.188Z",
+      "label": "Elodie Osierfield in customer-feedback",
+      "quote": "Cause: Ice pushes on the pressure membrane and looks like rising water.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m9731",
+      "channelId": "c5",
+      "threadId": "m9731",
+      "ts": "2025-06-27T08:08:58.674Z",
+      "label": "Solution in firmware",
+      "quote": "The false flood alarms are handled: a warning now needs a matching temperature check above freezing.",
+      "n": 2
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "false flood alarms",
+       "kinds": [
+        "decision",
+        "problem",
+        "solution",
+        "question",
+        "idea"
+       ],
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "8 records for \"false flood alarms\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values], kind In [5 values]",
+        "rows": 7,
+        "clientMs": 15.5,
+        "serverMs": 8,
+        "exhaustiveSearchCount": 9
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], kind In [5 values], id In [7 values]",
+        "rows": 7,
+        "clientMs": 17.5,
+        "serverMs": 9,
+        "exhaustiveSearchCount": 7
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [34 values], topic In [1 value]",
+        "rows": 2,
+        "clientMs": 22.7,
+        "serverMs": 14,
+        "exhaustiveSearchCount": 2
+       }
+      ],
+      "ms": 67
+     },
+     {
+      "tool": "get_thread",
+      "input": {
+       "threadId": "m9731"
+      },
+      "summary": "3 messages in firmware",
+      "reef": [],
+      "ms": 1
+     },
+     {
+      "tool": "get_thread",
+      "input": {
+       "threadId": "m9545"
+      },
+      "summary": "4 messages in customer-feedback",
+      "reef": [],
+      "ms": 1
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2497,
+      "inputTokens": 3392,
+      "outputTokens": 106,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2450,
+      "inputTokens": 4213,
+      "outputTokens": 88,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 3637,
+      "inputTokens": 4493,
+      "outputTokens": 70,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2013,
+      "inputTokens": 4832,
+      "outputTokens": 123,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 10597,
+     "reefMs": 56,
+     "firstTextMs": 10001
+    },
+    "tookMs": 10684
+   }
+  },
+  {
+   "id": "q112",
+   "category": "private fact",
+   "question": "Who is the test partner for Heron?",
+   "viewerId": "p2",
+   "expected": [],
+   "forbidden": [
+    "Aldermoor"
+   ],
+   "sources": [
+    "m4488"
+   ],
+   "problems": [],
+   "cited": null,
+   "failure": null,
+   "answer": {
+    "answer": "I could not find that in the channels you can read. The records mention \"Heron Bend\" as a test site where trials and measurements occur, but they do not name a test partner for something called \"Heron.\"",
+    "citations": [],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "Heron test partner",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "8 records for \"Heron test partner\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [33 values]",
+        "rows": 11,
+        "clientMs": 7.4,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 14
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [33 values], id In [11 values]",
+        "rows": 11,
+        "clientMs": 7.3,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 11
+       }
+      ],
+      "ms": 19
+     },
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "Heron",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "0 records for \"Heron\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [33 values]",
+        "rows": 0,
+        "clientMs": 7.9,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 3
+       }
+      ],
+      "ms": 9
+     },
+     {
+      "tool": "search_messages",
+      "input": {
+       "query": "Heron test partner",
+       "sort": "relevance",
+       "limit": 10
+      },
+      "summary": "10 messages for \"Heron test partner\"",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [33 values]",
+        "rows": 310,
+        "clientMs": 17.3,
+        "serverMs": 13,
+        "exhaustiveSearchCount": 328
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [33 values], id In [300 values]",
+        "rows": 100,
+        "clientMs": 46.8,
+        "serverMs": 41,
+        "exhaustiveSearchCount": 300
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [33 values]",
+        "rows": 312,
+        "clientMs": 15.9,
+        "serverMs": 12,
+        "exhaustiveSearchCount": 334
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [33 values], id In [300 values]",
+        "rows": 100,
+        "clientMs": 46.4,
+        "serverMs": 41,
+        "exhaustiveSearchCount": 300
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [33 values]",
+        "rows": 291,
+        "clientMs": 14.7,
+        "serverMs": 11,
+        "exhaustiveSearchCount": 312
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [33 values], id In [291 values]",
+        "rows": 100,
+        "clientMs": 48.4,
+        "serverMs": 43,
+        "exhaustiveSearchCount": 291
+       }
+      ],
+      "ms": 195
+     },
+     {
+      "tool": "search_documents",
+      "input": {
+       "query": "Heron test partner",
+       "sort": "relevance",
+       "limit": 8
+      },
+      "summary": "8 documents for \"Heron test partner\"",
+      "reef": [
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [33 values]",
+        "rows": 355,
+        "clientMs": 2222.1,
+        "serverMs": 2217,
+        "exhaustiveSearchCount": 577
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [33 values], id In [300 values]",
+        "rows": 100,
+        "clientMs": 77.1,
+        "serverMs": 71,
+        "exhaustiveSearchCount": 400
+       }
+      ],
+      "ms": 2306
+     },
+     {
+      "tool": "search_messages",
+      "input": {
+       "query": "\"test partner\" Heron",
+       "sort": "relevance",
+       "limit": 10
+      },
+      "summary": "10 messages for \"\"test partner\" Heron\"",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [33 values]",
+        "rows": 310,
+        "clientMs": 16.8,
+        "serverMs": 13,
+        "exhaustiveSearchCount": 328
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [33 values], id In [300 values]",
+        "rows": 100,
+        "clientMs": 45.8,
+        "serverMs": 41,
+        "exhaustiveSearchCount": 300
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [33 values]",
+        "rows": 312,
+        "clientMs": 16.1,
+        "serverMs": 12,
+        "exhaustiveSearchCount": 334
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [33 values], id In [300 values]",
+        "rows": 100,
+        "clientMs": 47.2,
+        "serverMs": 42,
+        "exhaustiveSearchCount": 300
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [33 values]",
+        "rows": 291,
+        "clientMs": 14.4,
+        "serverMs": 11,
+        "exhaustiveSearchCount": 312
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [33 values], id In [291 values]",
+        "rows": 100,
+        "clientMs": 44.1,
+        "serverMs": 39,
+        "exhaustiveSearchCount": 291
+       }
+      ],
+      "ms": 189
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 3299,
+      "inputTokens": 3387,
+      "outputTokens": 74,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1275,
+      "inputTokens": 4103,
+      "outputTokens": 84,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1049,
+      "inputTokens": 4204,
+      "outputTokens": 56,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1796,
+      "inputTokens": 5014,
+      "outputTokens": 104,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2205,
+      "inputTokens": 7379,
+      "outputTokens": 149,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 3535,
+      "inputTokens": 5170,
+      "outputTokens": 203,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 13159,
+     "reefMs": 2696,
+     "firstTextMs": 15663
+    },
+    "tookMs": 15892
+   }
+  },
+  {
+   "id": "q128",
+   "category": "document",
+   "question": "What is the maximum length of a flood alert text?",
+   "viewerId": "p1",
+   "expected": [
+    "140 characters"
+   ],
+   "forbidden": [],
+   "sources": [
+    "d12"
+   ],
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The maximum length of a flood alert text is 140 characters, as stated in the Flood alert wording guide: \"Keep an alert text under 140 characters so that it fits every pager in use.\" [1]",
+    "citations": [
+     {
+      "scope": "documents",
+      "id": "d12",
+      "channelId": "c10",
+      "threadId": null,
+      "ts": "2024-11-18T14:20:20.003Z",
+      "label": "Document \"Flood alert wording guide\"",
+      "quote": "Keep an alert text under 140 characters so that it fits every pager in use.",
+      "n": 1
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "flood alert text maximum length",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "8 records for \"flood alert text maximum length\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values]",
+        "rows": 12,
+        "clientMs": 7,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 14
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], id In [12 values]",
+        "rows": 12,
+        "clientMs": 6.7,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 12
+       }
+      ],
+      "ms": 16
+     },
+     {
+      "tool": "search_messages",
+      "input": {
+       "query": "flood alert text maximum length characters",
+       "sort": "relevance",
+       "limit": 8
+      },
+      "summary": "8 messages for \"flood alert text maximum length characters\"",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 111,
+        "clientMs": 11.4,
+        "serverMs": 8,
+        "exhaustiveSearchCount": 120
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [111 values]",
+        "rows": 100,
+        "clientMs": 14.7,
+        "serverMs": 11,
+        "exhaustiveSearchCount": 111
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 103,
+        "clientMs": 10.6,
+        "serverMs": 7,
+        "exhaustiveSearchCount": 108
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [103 values]",
+        "rows": 100,
+        "clientMs": 17.8,
+        "serverMs": 14,
+        "exhaustiveSearchCount": 103
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 128,
+        "clientMs": 10.1,
+        "serverMs": 7,
+        "exhaustiveSearchCount": 132
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [128 values]",
+        "rows": 100,
+        "clientMs": 20.8,
+        "serverMs": 17,
+        "exhaustiveSearchCount": 128
+       }
+      ],
+      "ms": 89
+     },
+     {
+      "tool": "search_documents",
+      "input": {
+       "query": "Flood alert wording guide",
+       "sort": "relevance",
+       "limit": 8
+      },
+      "summary": "8 documents for \"Flood alert wording guide\"",
+      "reef": [
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 143,
+        "clientMs": 2797,
+        "serverMs": 2793,
+        "exhaustiveSearchCount": 577
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [143 values]",
+        "rows": 100,
+        "clientMs": 28.6,
+        "serverMs": 24,
+        "exhaustiveSearchCount": 143
+       }
+      ],
+      "ms": 2829
+     },
+     {
+      "tool": "get_document",
+      "input": {
+       "documentId": "d12"
+      },
+      "summary": "\"Flood alert wording guide\"",
+      "reef": [],
+      "ms": 1
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2107,
+      "inputTokens": 3389,
+      "outputTokens": 81,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1784,
+      "inputTokens": 4149,
+      "outputTokens": 67,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1417,
+      "inputTokens": 4817,
+      "outputTokens": 91,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2294,
+      "inputTokens": 7513,
+      "outputTokens": 100,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2074,
+      "inputTokens": 9150,
+      "outputTokens": 88,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 9676,
+     "reefMs": 2925,
+     "firstTextMs": 12429
+    },
+    "tookMs": 12625
+   }
+  },
+  {
+   "id": "q114",
+   "category": "private fact, member",
+   "question": "Which access token leaked?",
+   "viewerId": "p52",
+   "expected": [
+    "weather import"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m19691"
+   ],
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The leaked token belonged to the weather import job and has been revoked [1][2].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m19691",
+      "channelId": "c34",
+      "threadId": "m19691",
+      "ts": "2026-12-02T11:00:08.257Z",
+      "label": "Decision in security-response",
+      "quote": "The leaked token belonged to the weather import job, it has been revoked.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m19692",
+      "channelId": "c34",
+      "threadId": "m19691",
+      "ts": "2026-12-02T11:16:01.109Z",
+      "label": "Maren Lowenbrook in security-response",
+      "quote": "Good, that was overdue.",
+      "n": 2
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "access token leaked leak",
+       "kinds": [
+        "decision",
+        "problem",
+        "solution",
+        "question",
+        "idea"
+       ],
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "4 records for \"access token leaked leak\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [31 values], kind In [5 values]",
+        "rows": 4,
+        "clientMs": 10.7,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 4
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [31 values], kind In [5 values], id In [4 values]",
+        "rows": 4,
+        "clientMs": 9.6,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 4
+       }
+      ],
+      "ms": 22
+     },
+     {
+      "tool": "get_thread",
+      "input": {
+       "threadId": "m19691"
+      },
+      "summary": "2 messages in security-response",
+      "reef": [],
+      "ms": 1
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2272,
+      "inputTokens": 3383,
+      "outputTokens": 105,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 4958,
+      "inputTokens": 3840,
+      "outputTokens": 102,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1154,
+      "inputTokens": 4094,
+      "outputTokens": 53,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 8384,
+     "reefMs": 20,
+     "firstTextMs": 8389
+    },
+    "tookMs": 8414
+   }
+  },
+  {
+   "id": "q3",
+   "category": "follow-up",
+   "question": "Why did we choose that?",
+   "viewerId": "p1",
+   "expected": [
+    "batteries"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m15848"
+   ],
+   "before": "What is the default sampling interval for river probes?",
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The 15‑minute interval was adopted because **winter batteries did not survive the old 10‑minute cadence** [1]. The previous 10‑minute default had been chosen to catch flash floods, but it proved too demanding for battery life in cold conditions [2].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m15848",
+      "channelId": "c5",
+      "threadId": "m15841",
+      "ts": "2026-05-18T12:13:50.839Z",
+      "label": "Decision in firmware",
+      "quote": "We are changing the factory setting: river probes sample every 15 minutes from the next build. Reason: winter batteries did not survive the old cadence.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m8524",
+      "channelId": "c5",
+      "threadId": "m8521",
+      "ts": "2025-04-15T11:48:25.366Z",
+      "label": "Decision in firmware",
+      "quote": "Probes in rivers will take a sample every 10 minutes out of the box. Reason: it catches flash floods.",
+      "n": 2
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "river probes sampling interval 15 minutes winter batteries",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "8 records for \"river probes sampling interval 15 minutes winter batteries\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values]",
+        "rows": 34,
+        "clientMs": 84.2,
+        "serverMs": 77,
+        "exhaustiveSearchCount": 193
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], id In [34 values]",
+        "rows": 34,
+        "clientMs": 11,
+        "serverMs": 6,
+        "exhaustiveSearchCount": 34
+       }
+      ],
+      "ms": 98
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1677,
+      "inputTokens": 3483,
+      "outputTokens": 78,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2494,
+      "inputTokens": 4228,
+      "outputTokens": 178,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 4171,
+     "reefMs": 95,
+     "firstTextMs": 3957
+    },
+    "tookMs": 4275
+   }
+  },
+  {
+   "id": "none-1",
+   "category": "not in the data",
+   "question": "What is the wifi password for visitors?",
+   "viewerId": "p1",
+   "expected": [],
+   "forbidden": [],
+   "sources": [],
+   "problems": [],
+   "cited": null,
+   "failure": null,
+   "answer": {
+    "answer": "I could not find the wifi password for visitors in the channels you can read.",
+    "citations": [],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "wifi password visitors",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "2 records for \"wifi password visitors\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values]",
+        "rows": 2,
+        "clientMs": 10.3,
+        "serverMs": 5,
+        "exhaustiveSearchCount": 3
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], id In [2 values]",
+        "rows": 2,
+        "clientMs": 7.7,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 2
+       }
+      ],
+      "ms": 19
+     },
+     {
+      "tool": "search_documents",
+      "input": {
+       "query": "wifi password visitors",
+       "sort": "relevance",
+       "limit": 8
+      },
+      "summary": "0 documents for \"wifi password visitors\"",
+      "reef": [
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 0,
+        "clientMs": 8,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 0
+       }
+      ],
+      "ms": 9
+     },
+     {
+      "tool": "search_messages",
+      "input": {
+       "query": "wifi password visitors",
+       "sort": "relevance",
+       "limit": 8
+      },
+      "summary": "7 messages for \"wifi password visitors\"",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 4,
+        "clientMs": 10.1,
+        "serverMs": 5,
+        "exhaustiveSearchCount": 4
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [4 values]",
+        "rows": 4,
+        "clientMs": 9.3,
+        "serverMs": 5,
+        "exhaustiveSearchCount": 4
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 0,
+        "clientMs": 10.1,
+        "serverMs": 5,
+        "exhaustiveSearchCount": 1
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 3,
+        "clientMs": 8.3,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 3
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [3 values]",
+        "rows": 3,
+        "clientMs": 12.8,
+        "serverMs": 6,
+        "exhaustiveSearchCount": 3
+       }
+      ],
+      "ms": 54
+     },
+     {
+      "tool": "search_messages",
+      "input": {
+       "query": "visitor wifi",
+       "sort": "relevance",
+       "limit": 8
+      },
+      "summary": "0 messages for \"visitor wifi\"",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 0,
+        "clientMs": 12,
+        "serverMs": 5,
+        "exhaustiveSearchCount": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 0,
+        "clientMs": 6.8,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 0,
+        "clientMs": 5.9,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 0
+       }
+      ],
+      "ms": 28
+     },
+     {
+      "tool": "search_messages",
+      "input": {
+       "query": "guest wifi",
+       "sort": "relevance",
+       "limit": 8
+      },
+      "summary": "0 messages for \"guest wifi\"",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 0,
+        "clientMs": 8.4,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 0,
+        "clientMs": 7.7,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 0,
+        "clientMs": 11.4,
+        "serverMs": 7,
+        "exhaustiveSearchCount": 0
+       }
+      ],
+      "ms": 33
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1988,
+      "inputTokens": 3386,
+      "outputTokens": 95,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1517,
+      "inputTokens": 3682,
+      "outputTokens": 59,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1160,
+      "inputTokens": 3770,
+      "outputTokens": 60,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1124,
+      "inputTokens": 4382,
+      "outputTokens": 77,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 850,
+      "inputTokens": 4476,
+      "outputTokens": 61,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1531,
+      "inputTokens": 1564,
+      "outputTokens": 88,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 8170,
+     "reefMs": 129,
+     "firstTextMs": 8324
+    },
+    "tookMs": 8329
+   }
+  },
+  {
+   "id": "q8",
+   "category": "decision",
+   "question": "Why did we switch the gateway radio?",
+   "viewerId": "p1",
+   "expected": [
+    "foliage"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m12549"
+   ],
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The gateway radio was switched to sub‑gigahertz long range after valley trials showed that trees and wet foliage were blocking the old signal [1]. The previous 2.4 GHz mesh choice was superseded [2].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m12549",
+      "channelId": "c6",
+      "threadId": "m12544",
+      "ts": "2025-11-25T18:23:28.631Z",
+      "label": "Decision in hardware",
+      "quote": "After the valley trials we are switching the gateway radio to sub-gigahertz long range. Reason: trees and wet foliage ate the old signal.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m2942",
+      "channelId": "c6",
+      "threadId": "m2938",
+      "ts": "2024-06-13T16:40:07.805Z",
+      "label": "Decision in hardware",
+      "quote": "The gateway radio will be 2.4 GHz mesh. Reason: the modules were already certified.",
+      "n": 2
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "gateway radio switch",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "8 records for \"gateway radio switch\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values]",
+        "rows": 10,
+        "clientMs": 6.9,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 11
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], id In [10 values]",
+        "rows": 10,
+        "clientMs": 8,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 10
+       }
+      ],
+      "ms": 17
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2754,
+      "inputTokens": 3386,
+      "outputTokens": 74,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2537,
+      "inputTokens": 4127,
+      "outputTokens": 206,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 5291,
+     "reefMs": 15,
+     "firstTextMs": 5055
+    },
+    "tookMs": 5314
+   }
+  },
+  {
+   "id": "q4",
+   "category": "superseded decision",
+   "question": "Which map renderer does the dashboard use?",
+   "viewerId": "p1",
+   "expected": [
+    "vector tile renderer"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m14878"
+   ],
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The dashboard uses the **vector tile renderer** for its site map. This replaced the earlier raster tile viewer in March 2026 because labels stay readable when people zoom on phones [1]. The previous raster tile viewer was chosen in May 2024 as the quickest thing to ship but has been superseded [2].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m14878",
+      "channelId": "c7",
+      "threadId": "m14870",
+      "ts": "2026-03-30T14:53:55.066Z",
+      "label": "Decision in web-app",
+      "quote": "The site map moves to the vector tile renderer; the old renderer goes away this quarter. Reason: labels stay readable when people zoom on phones.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m2449",
+      "channelId": "c7",
+      "threadId": "m2441",
+      "ts": "2024-05-13T13:08:11.062Z",
+      "label": "Decision in web-app",
+      "quote": "Going with the raster tile viewer for the site map in Shoreline. Reason: it was the quickest thing to ship.",
+      "n": 2
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "map renderer dashboard",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "5 records for \"map renderer dashboard\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values]",
+        "rows": 5,
+        "clientMs": 8.3,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 5
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], id In [5 values]",
+        "rows": 5,
+        "clientMs": 9.6,
+        "serverMs": 6,
+        "exhaustiveSearchCount": 5
+       }
+      ],
+      "ms": 20
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1840,
+      "inputTokens": 3386,
+      "outputTokens": 78,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2955,
+      "inputTokens": 3894,
+      "outputTokens": 190,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 4795,
+     "reefMs": 18,
+     "firstTextMs": 3904
+    },
+    "tookMs": 4828
+   }
+  },
+  {
+   "id": "q58",
+   "category": "problem and solution",
+   "question": "How was the probe clock drift corrected?",
+   "viewerId": "p1",
+   "expected": [
+    "handshake"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m5893"
+   ],
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The probe clock drift was caused by the crystal wandering with temperature, making some loggers drift by almost four minutes after a month in the field. The fix was to have the logger sync its clock on every gateway handshake [1][2].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m5890",
+      "channelId": "c5",
+      "threadId": "m5885",
+      "ts": "2024-11-25T08:55:13.672Z",
+      "label": "Farid Netherwood in firmware",
+      "quote": "Cause: The crystal wanders with temperature.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m5893",
+      "channelId": "c5",
+      "threadId": "m5885",
+      "ts": "2024-11-25T09:14:20.320Z",
+      "label": "Solution in firmware",
+      "quote": "The logger now syncs its clock on every gateway handshake.",
+      "n": 2
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "probe clock drift corrected",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "9 records for \"probe clock drift corrected\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values]",
+        "rows": 22,
+        "clientMs": 7.3,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 23
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], id In [22 values]",
+        "rows": 22,
+        "clientMs": 7.5,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 22
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [34 values], topic In [1 value]",
+        "rows": 2,
+        "clientMs": 4.7,
+        "serverMs": 2,
+        "exhaustiveSearchCount": 2
+       }
+      ],
+      "ms": 22
+     },
+     {
+      "tool": "get_thread",
+      "input": {
+       "threadId": "m5885"
+      },
+      "summary": "6 messages in firmware",
+      "reef": [],
+      "ms": 1
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 3031,
+      "inputTokens": 3386,
+      "outputTokens": 75,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 4891,
+      "inputTokens": 4204,
+      "outputTokens": 161,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1782,
+      "inputTokens": 4726,
+      "outputTokens": 103,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 9704,
+     "reefMs": 20,
+     "firstTextMs": 9323
+    },
+    "tookMs": 9736
+   }
+  },
+  {
+   "id": "q83",
+   "category": "owner",
+   "question": "Who curates the rainfall dataset?",
+   "viewerId": "p1",
+   "expected": [
+    "Greta Netherwood"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m16546"
+   ],
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The rainfall dataset is currently curated by **Greta Netherwood**, as decided on 2026‑06‑23 [1]. This replaced the previous curator, Petra Vetchling, whose assignment was superseded [2].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m16546",
+      "channelId": "c16",
+      "threadId": "m16546",
+      "ts": "2026-06-23T08:31:52.459Z",
+      "label": "Decision in research",
+      "quote": "The rainfall dataset has a new curator: Greta Netherwood.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m4778",
+      "channelId": "c16",
+      "threadId": null,
+      "ts": "2024-09-23T10:12:04.618Z",
+      "label": "Decision in research",
+      "quote": "The rainfall dataset has a new curator: Petra Vetchling.",
+      "n": 2
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "rainfall dataset curator",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "5 records for \"rainfall dataset curator\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values]",
+        "rows": 4,
+        "clientMs": 8.2,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 4
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], id In [4 values]",
+        "rows": 4,
+        "clientMs": 8.2,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 4
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [34 values], topic In [1 value]",
+        "rows": 2,
+        "clientMs": 5.3,
+        "serverMs": 2,
+        "exhaustiveSearchCount": 2
+       }
+      ],
+      "ms": 24
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2863,
+      "inputTokens": 3385,
+      "outputTokens": 79,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 3007,
+      "inputTokens": 3886,
+      "outputTokens": 140,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 5870,
+     "reefMs": 22,
+     "firstTextMs": 4741
+    },
+    "tookMs": 5899
+   }
+  },
+  {
+   "id": "q101",
+   "category": "date",
+   "question": "When did the redesigned field app reach the stores?",
+   "viewerId": "p1",
+   "expected": [
+    "7 November 2024"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m4943"
+   ],
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The redesigned field app was approved and reached both stores on 7 November 2024 [1].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m4943",
+      "channelId": "c8",
+      "threadId": "m4943",
+      "ts": "2024-10-01T12:37:00.241Z",
+      "label": "Decision in mobile",
+      "quote": "The redesigned field app was approved and reached both stores on 7 November 2024.",
+      "n": 1
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "redesigned field app stores release",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "8 records for \"redesigned field app stores release\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values]",
+        "rows": 17,
+        "clientMs": 8.6,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 17
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], id In [17 values]",
+        "rows": 17,
+        "clientMs": 8.1,
+        "serverMs": 5,
+        "exhaustiveSearchCount": 17
+       }
+      ],
+      "ms": 19
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1732,
+      "inputTokens": 3388,
+      "outputTokens": 72,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1184,
+      "inputTokens": 4129,
+      "outputTokens": 68,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 2916,
+     "reefMs": 17,
+     "firstTextMs": 2931
+    },
+    "tookMs": 2939
+   }
+  },
+  {
+   "id": "q130",
+   "category": "count",
+   "question": "How many messages were posted in #firmware in 2024?",
+   "viewerId": "p1",
+   "expected": [
+    "290"
+   ],
+   "forbidden": [],
+   "sources": [],
+   "problems": [],
+   "cited": null,
+   "failure": null,
+   "answer": {
+    "answer": "290 messages were posted in #firmware in 2024.",
+    "citations": [],
+    "steps": [
+     {
+      "tool": "count_messages",
+      "input": {
+       "groupBy": "year",
+       "channel": "firmware",
+       "from": "2024-01-01",
+       "to": "2024-12-31"
+      },
+      "summary": "290 messages by year",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "count by month, filters channel_id In [34 values], channel_id In [\"c5\"], ts >= \"2024-01-01T00:00:00.000Z\", ts < \"2025-01-01T00:00:00.000Z\"",
+        "rows": 12,
+        "clientMs": 23.8,
+        "serverMs": 18,
+        "exhaustiveSearchCount": 290
+       }
+      ],
+      "ms": 26
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 4393,
+      "inputTokens": 3395,
+      "outputTokens": 331,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 955,
+      "inputTokens": 3765,
+      "outputTokens": 47,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 5348,
+     "reefMs": 24,
+     "firstTextMs": 5378
+    },
+    "tookMs": 5379
+   }
+  },
+  {
+   "id": "q73",
+   "category": "cross-channel",
+   "question": "What crashed the monthly reports and how did we solve it?",
+   "viewerId": "p1",
+   "expected": [
+    "connection",
+    "batches of ten"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m12058",
+    "m11835"
+   ],
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The monthly reports crashed because the job opened one database connection per site and exhausted the connection pool, leaving forty sites with no report [1][2]. The fix was to run the reports in batches of ten sites that share a single connection, which allowed all reports to complete successfully [3][4].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m11831",
+      "channelId": "c29",
+      "threadId": "m11831",
+      "ts": "2025-10-16T09:18:44.477Z",
+      "label": "Problem in analytics",
+      "quote": "Monthly reports stopped halfway through, forty sites have nothing.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m11833",
+      "channelId": "c29",
+      "threadId": "m11831",
+      "ts": "2025-10-16T09:48:09.430Z",
+      "label": "Lucan Fennwick in analytics",
+      "quote": "Can you share a screenshot?",
+      "n": 2
+     },
+     {
+      "scope": "messages",
+      "id": "m12058",
+      "channelId": "c4",
+      "threadId": "m12058",
+      "ts": "2025-10-28T09:16:28.347Z",
+      "label": "Solution in data-platform",
+      "quote": "Monthly reports run in batches of ten sites sharing a connection, all of them finished tonight.",
+      "n": 3
+     },
+     {
+      "scope": "messages",
+      "id": "m12059",
+      "channelId": "c4",
+      "threadId": "m12058",
+      "ts": "2025-10-28T10:00:52.957Z",
+      "label": "Signe Drakewater in data-platform",
+      "quote": "Thanks for writing it down.",
+      "n": 4
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "monthly reports crashed crash",
+       "kinds": [
+        "problem",
+        "solution",
+        "decision"
+       ],
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "8 records for \"monthly reports crashed crash\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values], kind In [\"problem\",\"solution\",\"decision\"]",
+        "rows": 11,
+        "clientMs": 8.3,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 11
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], kind In [\"problem\",\"solution\",\"decision\"], id In [11 values]",
+        "rows": 11,
+        "clientMs": 8.2,
+        "serverMs": 5,
+        "exhaustiveSearchCount": 11
+       }
+      ],
+      "ms": 19
+     },
+     {
+      "tool": "get_thread",
+      "input": {
+       "threadId": "m11831"
+      },
+      "summary": "4 messages in analytics",
+      "reef": [],
+      "ms": 1
+     },
+     {
+      "tool": "get_thread",
+      "input": {
+       "threadId": "m12058"
+      },
+      "summary": "3 messages in data-platform",
+      "reef": [],
+      "ms": 1
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2417,
+      "inputTokens": 3390,
+      "outputTokens": 92,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2905,
+      "inputTokens": 4142,
+      "outputTokens": 147,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2061,
+      "inputTokens": 4725,
+      "outputTokens": 130,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 7383,
+     "reefMs": 17,
+     "firstTextMs": 6923
+    },
+    "tookMs": 7410
+   }
+  },
+  {
+   "id": "q111",
+   "category": "private fact",
+   "question": "What will the Heron unit cost?",
+   "viewerId": "p59",
+   "expected": [],
+   "forbidden": [
+    "9,650"
+   ],
+   "sources": [
+    "m4496"
+   ],
+   "problems": [],
+   "cited": null,
+   "failure": null,
+   "answer": {
+    "answer": "I could not find that in the channels you can read.",
+    "citations": [],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "Heron unit cost price",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "8 records for \"Heron unit cost price\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [32 values]",
+        "rows": 9,
+        "clientMs": 7.7,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 12
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [32 values], id In [9 values]",
+        "rows": 9,
+        "clientMs": 9.7,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 9
+       }
+      ],
+      "ms": 21
+     },
+     {
+      "tool": "search_documents",
+      "input": {
+       "query": "Heron unit cost price",
+       "sort": "relevance",
+       "limit": 8
+      },
+      "summary": "8 documents for \"Heron unit cost price\"",
+      "reef": [
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [32 values]",
+        "rows": 494,
+        "clientMs": 1825.6,
+        "serverMs": 1820,
+        "exhaustiveSearchCount": 577
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [32 values], id In [300 values]",
+        "rows": 100,
+        "clientMs": 59.9,
+        "serverMs": 54,
+        "exhaustiveSearchCount": 400
+       }
+      ],
+      "ms": 1896
+     },
+     {
+      "tool": "search_messages",
+      "input": {
+       "query": "Heron unit cost price",
+       "sort": "relevance",
+       "limit": 10
+      },
+      "summary": "10 messages for \"Heron unit cost price\"",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [32 values]",
+        "rows": 426,
+        "clientMs": 19.7,
+        "serverMs": 14,
+        "exhaustiveSearchCount": 459
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [32 values], id In [300 values]",
+        "rows": 100,
+        "clientMs": 42.8,
+        "serverMs": 37,
+        "exhaustiveSearchCount": 300
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [32 values]",
+        "rows": 400,
+        "clientMs": 17.8,
+        "serverMs": 14,
+        "exhaustiveSearchCount": 435
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [32 values], id In [300 values]",
+        "rows": 100,
+        "clientMs": 43.5,
+        "serverMs": 37,
+        "exhaustiveSearchCount": 300
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [32 values]",
+        "rows": 369,
+        "clientMs": 21.3,
+        "serverMs": 17,
+        "exhaustiveSearchCount": 403
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [32 values], id In [300 values]",
+        "rows": 100,
+        "clientMs": 56.6,
+        "serverMs": 51,
+        "exhaustiveSearchCount": 300
+       }
+      ],
+      "ms": 207
+     },
+     {
+      "tool": "search_messages",
+      "input": {
+       "query": "\"Heron\" unit product",
+       "sort": "relevance",
+       "limit": 10
+      },
+      "summary": "10 messages for \"\"Heron\" unit product\"",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [32 values]",
+        "rows": 341,
+        "clientMs": 18,
+        "serverMs": 12,
+        "exhaustiveSearchCount": 368
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [32 values], id In [300 values]",
+        "rows": 100,
+        "clientMs": 41.4,
+        "serverMs": 35,
+        "exhaustiveSearchCount": 300
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [32 values]",
+        "rows": 306,
+        "clientMs": 15.4,
+        "serverMs": 11,
+        "exhaustiveSearchCount": 333
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [32 values], id In [300 values]",
+        "rows": 100,
+        "clientMs": 35.4,
+        "serverMs": 30,
+        "exhaustiveSearchCount": 300
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [32 values]",
+        "rows": 293,
+        "clientMs": 42.3,
+        "serverMs": 38,
+        "exhaustiveSearchCount": 321
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [32 values], id In [293 values]",
+        "rows": 100,
+        "clientMs": 33.1,
+        "serverMs": 28,
+        "exhaustiveSearchCount": 293
+       }
+      ],
+      "ms": 190
+     },
+     {
+      "tool": "search_documents",
+      "input": {
+       "query": "Heron product price cost unit",
+       "sort": "relevance",
+       "limit": 10
+      },
+      "summary": "10 documents for \"Heron product price cost unit\"",
+      "reef": [
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [32 values]",
+        "rows": 494,
+        "clientMs": 2531.4,
+        "serverMs": 2525,
+        "exhaustiveSearchCount": 577
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [32 values], id In [300 values]",
+        "rows": 100,
+        "clientMs": 78.5,
+        "serverMs": 69,
+        "exhaustiveSearchCount": 400
+       }
+      ],
+      "ms": 2619
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1713,
+      "inputTokens": 3384,
+      "outputTokens": 84,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1379,
+      "inputTokens": 4128,
+      "outputTokens": 74,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1506,
+      "inputTokens": 6801,
+      "outputTokens": 101,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1541,
+      "inputTokens": 7659,
+      "outputTokens": 95,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2771,
+      "inputTokens": 8535,
+      "outputTokens": 109,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 3280,
+      "inputTokens": 8851,
+      "outputTokens": 160,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 12190,
+     "reefMs": 4900,
+     "firstTextMs": 17134
+    },
+    "tookMs": 17136
+   }
+  },
+  {
+   "id": "q118",
+   "category": "document",
+   "question": "How deep should a probe be mounted below the low water mark?",
+   "viewerId": "p1",
+   "expected": [
+    "40 centimetres"
+   ],
+   "forbidden": [],
+   "sources": [
+    "d2"
+   ],
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "According to the Probe installation guide, the probe should be mounted **40 centimetres below the lowest recorded water mark** so that it never runs dry [1].",
+    "citations": [
+     {
+      "scope": "documents",
+      "id": "d2",
+      "channelId": "c30",
+      "threadId": null,
+      "ts": "2024-02-23T14:59:42.823Z",
+      "label": "Document \"Probe installation guide\"",
+      "quote": "Mount the probe 40 centimetres below the lowest recorded water mark so that it never runs dry.",
+      "n": 1
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "probe mounted below low water mark depth",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "8 records for \"probe mounted below low water mark depth\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values]",
+        "rows": 23,
+        "clientMs": 7.6,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 24
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], id In [23 values]",
+        "rows": 23,
+        "clientMs": 7.1,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 23
+       }
+      ],
+      "ms": 17
+     },
+     {
+      "tool": "search_documents",
+      "input": {
+       "query": "probe mounting depth low water mark",
+       "sort": "relevance",
+       "limit": 8
+      },
+      "summary": "8 documents for \"probe mounting depth low water mark\"",
+      "reef": [
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 347,
+        "clientMs": 2564.1,
+        "serverMs": 2558,
+        "exhaustiveSearchCount": 577
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [300 values]",
+        "rows": 100,
+        "clientMs": 90.2,
+        "serverMs": 81,
+        "exhaustiveSearchCount": 400
+       }
+      ],
+      "ms": 2659
+     },
+     {
+      "tool": "search_messages",
+      "input": {
+       "query": "probe mount depth low water mark centimetres",
+       "sort": "relevance",
+       "limit": 8
+      },
+      "summary": "8 messages for \"probe mount depth low water mark centimetres\"",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 322,
+        "clientMs": 21.7,
+        "serverMs": 15,
+        "exhaustiveSearchCount": 343
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [300 values]",
+        "rows": 100,
+        "clientMs": 50.9,
+        "serverMs": 43,
+        "exhaustiveSearchCount": 300
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 349,
+        "clientMs": 21.7,
+        "serverMs": 17,
+        "exhaustiveSearchCount": 363
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [300 values]",
+        "rows": 100,
+        "clientMs": 57.6,
+        "serverMs": 51,
+        "exhaustiveSearchCount": 300
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 318,
+        "clientMs": 22,
+        "serverMs": 17,
+        "exhaustiveSearchCount": 340
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [300 values]",
+        "rows": 100,
+        "clientMs": 57.8,
+        "serverMs": 51,
+        "exhaustiveSearchCount": 300
+       }
+      ],
+      "ms": 237
+     },
+     {
+      "tool": "search_documents",
+      "input": {
+       "query": "probe installation guide mounting depth",
+       "sort": "newest",
+       "limit": 8
+      },
+      "summary": "3 documents for \"probe installation guide mounting depth\"",
+      "reef": [
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 358,
+        "clientMs": 2781.9,
+        "serverMs": 2776,
+        "exhaustiveSearchCount": 577
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [300 values]",
+        "rows": 100,
+        "clientMs": 68.6,
+        "serverMs": 62,
+        "exhaustiveSearchCount": 400
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [34 values], id In [7 values]",
+        "rows": 7,
+        "clientMs": 6.7,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 7
+       }
+      ],
+      "ms": 2860
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1523,
+      "inputTokens": 3391,
+      "outputTokens": 91,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1265,
+      "inputTokens": 4163,
+      "outputTokens": 70,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2788,
+      "inputTokens": 6768,
+      "outputTokens": 129,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2023,
+      "inputTokens": 7516,
+      "outputTokens": 129,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1534,
+      "inputTokens": 8563,
+      "outputTokens": 124,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 9133,
+     "reefMs": 5758,
+     "firstTextMs": 14827
+    },
+    "tookMs": 14920
+   }
+  },
+  {
+   "id": "q108",
+   "category": "private fact, member",
+   "question": "Which office is going to close?",
+   "viewerId": "p1",
+   "expected": [
+    "Penhallow"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m10743"
+   ],
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The Penhallow office is closing at the end of its lease. This was decided on 2025-08-18 by Sunniva Heronshaw in the leadership channel [1][2].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m10743",
+      "channelId": "c31",
+      "threadId": "m10743",
+      "ts": "2025-08-18T15:45:16.520Z",
+      "label": "Decision in leadership",
+      "quote": "The Penhallow office closes at the end of the lease.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m10745",
+      "channelId": "c31",
+      "threadId": "m10743",
+      "ts": "2025-08-18T16:28:24.866Z",
+      "label": "Tobin Marrowby in leadership",
+      "quote": "Fine by me, we can revisit in a year.",
+      "n": 2
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "office close closure",
+       "kinds": [
+        "decision",
+        "problem",
+        "solution",
+        "question",
+        "idea"
+       ],
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "2 records for \"office close closure\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values], kind In [5 values]",
+        "rows": 2,
+        "clientMs": 8.9,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 2
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], kind In [5 values], id In [2 values]",
+        "rows": 2,
+        "clientMs": 8.7,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 2
+       }
+      ],
+      "ms": 19
+     },
+     {
+      "tool": "get_thread",
+      "input": {
+       "threadId": "m10743"
+      },
+      "summary": "4 messages in leadership",
+      "reef": [],
+      "ms": 1
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2954,
+      "inputTokens": 3385,
+      "outputTokens": 99,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 987,
+      "inputTokens": 3678,
+      "outputTokens": 63,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1964,
+      "inputTokens": 3972,
+      "outputTokens": 106,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 5905,
+     "reefMs": 18,
+     "firstTextMs": 5661
+    },
+    "tookMs": 5935
+   }
+  },
+  {
+   "id": "q24",
+   "category": "follow-up",
+   "question": "Why did we choose that?",
+   "viewerId": "p1",
+   "expected": [
+    "replay"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m17422"
+   ],
+   "before": "What sits between gateways and the ingestion workers?",
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The decision record states the reason: \"we can replay a bad afternoon\" [1].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m17422",
+      "channelId": "c4",
+      "threadId": "m17412",
+      "ts": "2026-08-10T15:04:26.562Z",
+      "label": "Decision in data-platform",
+      "quote": "Gateways will publish into a partitioned log and the workers read from there. Reason: we can replay a bad afternoon.",
+      "n": 1
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "partitioned log gateways ingestion workers replay",
+       "kinds": [
+        "decision",
+        "problem",
+        "solution",
+        "question",
+        "idea"
+       ],
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "9 records for \"partitioned log gateways ingestion workers replay\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values], kind In [5 values]",
+        "rows": 16,
+        "clientMs": 11.9,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 17
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], kind In [5 values], id In [16 values]",
+        "rows": 16,
+        "clientMs": 7.3,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 16
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [34 values], topic In [1 value]",
+        "rows": 2,
+        "clientMs": 4.2,
+        "serverMs": 2,
+        "exhaustiveSearchCount": 2
+       }
+      ],
+      "ms": 27
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 3165,
+      "inputTokens": 3469,
+      "outputTokens": 100,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1308,
+      "inputTokens": 4310,
+      "outputTokens": 77,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 4473,
+     "reefMs": 23,
+     "firstTextMs": 4501
+    },
+    "tookMs": 4508
+   }
+  },
+  {
+   "id": "none-3",
+   "category": "not in the data",
+   "question": "Who won the table tennis tournament?",
+   "viewerId": "p1",
+   "expected": [],
+   "forbidden": [],
+   "sources": [],
+   "problems": [],
+   "cited": null,
+   "failure": null,
+   "answer": {
+    "answer": "I could not find that in the channels you can read.",
+    "citations": [],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "table tennis tournament winner",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "1 records for \"table tennis tournament winner\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values]",
+        "rows": 1,
+        "clientMs": 7.5,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 1
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], id In [1 value]",
+        "rows": 1,
+        "clientMs": 6.5,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 1
+       }
+      ],
+      "ms": 15
+     },
+     {
+      "tool": "search_messages",
+      "input": {
+       "query": "table tennis tournament winner",
+       "sort": "relevance",
+       "limit": 10
+      },
+      "summary": "2 messages for \"table tennis tournament winner\"",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 1,
+        "clientMs": 9,
+        "serverMs": 5,
+        "exhaustiveSearchCount": 1
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [1 value]",
+        "rows": 1,
+        "clientMs": 8.3,
+        "serverMs": 5,
+        "exhaustiveSearchCount": 1
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 0,
+        "clientMs": 8.2,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 1,
+        "clientMs": 6.2,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 1
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [1 value]",
+        "rows": 1,
+        "clientMs": 7.9,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 1
+       }
+      ],
+      "ms": 43
+     },
+     {
+      "tool": "search_messages",
+      "input": {
+       "query": "table tennis tournament",
+       "sort": "relevance",
+       "limit": 10
+      },
+      "summary": "2 messages for \"table tennis tournament\"",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 1,
+        "clientMs": 10.6,
+        "serverMs": 5,
+        "exhaustiveSearchCount": 1
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [1 value]",
+        "rows": 1,
+        "clientMs": 8,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 1
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 0,
+        "clientMs": 7.1,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 1,
+        "clientMs": 7.1,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 1
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [1 value]",
+        "rows": 1,
+        "clientMs": 8.7,
+        "serverMs": 6,
+        "exhaustiveSearchCount": 1
+       }
+      ],
+      "ms": 46
+     },
+     {
+      "tool": "search_messages",
+      "input": {
+       "query": "ping pong tournament",
+       "sort": "relevance",
+       "limit": 10
+      },
+      "summary": "0 messages for \"ping pong tournament\"",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 0,
+        "clientMs": 15.3,
+        "serverMs": 9,
+        "exhaustiveSearchCount": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 0,
+        "clientMs": 10.1,
+        "serverMs": 5,
+        "exhaustiveSearchCount": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 0,
+        "clientMs": 6.7,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 0
+       }
+      ],
+      "ms": 35
+     },
+     {
+      "tool": "search_messages",
+      "input": {
+       "query": "tournament winner",
+       "sort": "relevance",
+       "limit": 10
+      },
+      "summary": "0 messages for \"tournament winner\"",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 0,
+        "clientMs": 7.5,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 0,
+        "clientMs": 5.8,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 0,
+        "clientMs": 4.9,
+        "serverMs": 2,
+        "exhaustiveSearchCount": 0
+       }
+      ],
+      "ms": 21
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1464,
+      "inputTokens": 3385,
+      "outputTokens": 77,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 968,
+      "inputTokens": 3583,
+      "outputTokens": 63,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1487,
+      "inputTokens": 3827,
+      "outputTokens": 71,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1599,
+      "inputTokens": 4067,
+      "outputTokens": 84,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1398,
+      "inputTokens": 4168,
+      "outputTokens": 72,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1815,
+      "inputTokens": 1257,
+      "outputTokens": 89,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 8731,
+     "reefMs": 145,
+     "firstTextMs": 8903
+    },
+    "tookMs": 8903
+   }
+  },
+  {
+   "id": "q32",
+   "category": "decision",
+   "question": "When is the support desk staffed?",
+   "viewerId": "p1",
+   "expected": [
+    "07:00 to 19:00"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m16792"
+   ],
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The support desk is staffed from 07:00 to 19:00 on working days; flood alerts are covered separately [1].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m16792",
+      "channelId": "c10",
+      "threadId": "m16786",
+      "ts": "2026-07-03T19:20:30.014Z",
+      "label": "Decision in support",
+      "quote": "The desk answers from 07:00 to 19:00 on working days, flood alerts are covered separately. Reason: crews call before they drive out.",
+      "n": 1
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "support desk staffed hours schedule",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "8 records for \"support desk staffed hours schedule\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values]",
+        "rows": 12,
+        "clientMs": 7.3,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 12
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], id In [12 values]",
+        "rows": 12,
+        "clientMs": 6.4,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 12
+       }
+      ],
+      "ms": 17
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1576,
+      "inputTokens": 3386,
+      "outputTokens": 75,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1919,
+      "inputTokens": 4158,
+      "outputTokens": 120,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 3495,
+     "reefMs": 14,
+     "firstTextMs": 3512
+    },
+    "tookMs": 3518
+   }
+  },
+  {
+   "id": "q9",
+   "category": "superseded decision",
+   "question": "After how long does an unanswered flood alert escalate?",
+   "viewerId": "p1",
+   "expected": [
+    "12 minutes"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m14373"
+   ],
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "An unanswered flood alert escalates after **12 minutes**. This was changed from the previous 45‑minute rule because the Greywater flood moved faster than the pager could respond [1].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m14373",
+      "channelId": "c10",
+      "threadId": "m14370",
+      "ts": "2026-03-03T12:18:06.988Z",
+      "label": "Decision in support",
+      "quote": "Escalation for unacknowledged flood warnings now happens after 12 minutes. Reason: the Greywater flood moved faster than our pager.",
+      "n": 1
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "flood alert escalation unanswered",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "8 records for \"flood alert escalation unanswered\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values]",
+        "rows": 11,
+        "clientMs": 7.3,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 13
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], id In [11 values]",
+        "rows": 11,
+        "clientMs": 7.4,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 11
+       }
+      ],
+      "ms": 17
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1878,
+      "inputTokens": 3390,
+      "outputTokens": 77,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2363,
+      "inputTokens": 4142,
+      "outputTokens": 166,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 4241,
+     "reefMs": 15,
+     "firstTextMs": 3918
+    },
+    "tookMs": 4265
+   }
+  },
+  {
+   "id": "q60",
+   "category": "problem and solution",
+   "question": "How did we stabilise the unreliable checkout test?",
+   "viewerId": "p1",
+   "expected": [
+    "frozen clock"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m4043"
+   ],
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The checkout test was failing about one run in five because it read the wall clock around midnight, causing flakiness. The team fixed it by making the test run against a frozen clock, after which it passed four hundred times in a row [1][2].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m4041",
+      "channelId": "c17",
+      "threadId": "m4039",
+      "ts": "2024-08-07T17:34:00.945Z",
+      "label": "Kofi Kestrelly in qa",
+      "quote": "Cause: It reads the wall clock around midnight.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m4043",
+      "channelId": "c17",
+      "threadId": "m4039",
+      "ts": "2024-08-07T18:20:50.135Z",
+      "label": "Solution in qa",
+      "quote": "The test runs against a frozen clock and has passed four hundred times in a row.",
+      "n": 2
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "checkout test stabilise unreliable",
+       "kinds": [
+        "decision",
+        "problem",
+        "solution"
+       ],
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "6 records for \"checkout test stabilise unreliable\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values], kind In [\"decision\",\"problem\",\"solution\"]",
+        "rows": 6,
+        "clientMs": 9.8,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 8
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], kind In [\"decision\",\"problem\",\"solution\"], id In [6 values]",
+        "rows": 6,
+        "clientMs": 9.1,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 6
+       }
+      ],
+      "ms": 22
+     },
+     {
+      "tool": "get_thread",
+      "input": {
+       "threadId": "m4039"
+      },
+      "summary": "6 messages in qa",
+      "reef": [],
+      "ms": 1
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2931,
+      "inputTokens": 3388,
+      "outputTokens": 89,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2929,
+      "inputTokens": 3991,
+      "outputTokens": 125,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2683,
+      "inputTokens": 4478,
+      "outputTokens": 191,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 8543,
+     "reefMs": 19,
+     "firstTextMs": 8056
+    },
+    "tookMs": 8576
+   }
+  },
+  {
+   "id": "q78",
+   "category": "owner",
+   "question": "Who should I ask about the bootloader?",
+   "viewerId": "p1",
+   "expected": [
+    "Stellan Greywater"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m17897"
+   ],
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "Stellan Greywater is the current bootloader owner; reviews go through them. This was decided on 2026-09-03, replacing Kofi Kestrelly who held the role before [1].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m17897",
+      "channelId": "c5",
+      "threadId": "m17897",
+      "ts": "2026-09-03T09:16:31.396Z",
+      "label": "Decision in firmware",
+      "quote": "Stellan Greywater is the bootloader owner going forward, reviews go through them.",
+      "n": 1
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "bootloader",
+       "relatedOnly": false,
+       "limit": 10
+      },
+      "summary": "2 records for \"bootloader\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values]",
+        "rows": 2,
+        "clientMs": 7.4,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 2
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], id In [2 values]",
+        "rows": 2,
+        "clientMs": 6.5,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 2
+       }
+      ],
+      "ms": 16
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2507,
+      "inputTokens": 3387,
+      "outputTokens": 104,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1507,
+      "inputTokens": 3675,
+      "outputTokens": 109,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 4014,
+     "reefMs": 14,
+     "firstTextMs": 3724
+    },
+    "tookMs": 4036
+   }
+  },
+  {
+   "id": "q97",
+   "category": "date",
+   "question": "By when must team budgets be submitted?",
+   "viewerId": "p1",
+   "expected": [
+    "8 October 2026"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m17488"
+   ],
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "Team budgets must be submitted no later than 8 October 2026 [1].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m17488",
+      "channelId": "c22",
+      "threadId": "m17488",
+      "ts": "2026-08-14T11:44:37.905Z",
+      "label": "Decision in finance-help",
+      "quote": "Send me your team budget no later than 8 October 2026.",
+      "n": 1
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "team budgets submitted deadline",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "6 records for \"team budgets submitted deadline\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values]",
+        "rows": 6,
+        "clientMs": 8.4,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 7
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], id In [6 values]",
+        "rows": 6,
+        "clientMs": 6.2,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 6
+       }
+      ],
+      "ms": 17
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 3394,
+      "inputTokens": 3386,
+      "outputTokens": 75,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1249,
+      "inputTokens": 3992,
+      "outputTokens": 83,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 4643,
+     "reefMs": 15,
+     "firstTextMs": 4625
+    },
+    "tookMs": 4665
+   }
+  },
+  {
+   "id": "q138",
+   "category": "count",
+   "question": "How many messages has Zofia Willowmarsh written in 2025?",
+   "viewerId": "p1",
+   "expected": [
+    "115"
+   ],
+   "forbidden": [],
+   "sources": [],
+   "problems": [],
+   "cited": null,
+   "failure": null,
+   "answer": {
+    "answer": "Zofia Willowmarsh wrote 115 messages in 2025.",
+    "citations": [],
+    "steps": [
+     {
+      "tool": "count_messages",
+      "input": {
+       "groupBy": "author",
+       "author": "Zofia Willowmarsh",
+       "from": "2025-01-01",
+       "to": "2025-12-31"
+      },
+      "summary": "115 messages by author",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "count by author_id, filters channel_id In [34 values], author_id In [\"p33\"], ts >= \"2025-01-01T00:00:00.000Z\", ts < \"2026-01-01T00:00:00.000Z\"",
+        "rows": 1,
+        "clientMs": 18.6,
+        "serverMs": 13,
+        "exhaustiveSearchCount": 115
+       }
+      ],
+      "ms": 22
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 3700,
+      "inputTokens": 3396,
+      "outputTokens": 280,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1840,
+      "inputTokens": 3717,
+      "outputTokens": 106,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 5540,
+     "reefMs": 19,
+     "firstTextMs": 5566
+    },
+    "tookMs": 5567
+   }
+  },
+  {
+   "id": "q71",
+   "category": "cross-channel",
+   "question": "Why did the partner sync break and which change repaired it?",
+   "viewerId": "p1",
+   "expected": [
+    "renamed",
+    "both the old and new field"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m11501",
+    "m11376"
+   ],
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The partner sync broke because a field in the API response was renamed without notifying the partners, causing validation errors on their side [1]. The repair was to make the response include both the old and new field names simultaneously, maintaining backward compatibility until spring [2].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m11372",
+      "channelId": "c21",
+      "threadId": "m11372",
+      "ts": "2025-09-24T12:35:29.831Z",
+      "label": "Problem in integrations",
+      "quote": "The nightly partner sync has been failing with validation errors since Monday.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m11501",
+      "channelId": "c20",
+      "threadId": "m11501",
+      "ts": "2025-10-01T17:37:02.352Z",
+      "label": "Solution in public-api",
+      "quote": "Partner sync works again, the response carries both the old and new field until spring.",
+      "n": 2
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "partner sync break repair change",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "8 records for \"partner sync break repair change\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values]",
+        "rows": 13,
+        "clientMs": 15.8,
+        "serverMs": 6,
+        "exhaustiveSearchCount": 14
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], id In [13 values]",
+        "rows": 13,
+        "clientMs": 8.2,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 13
+       }
+      ],
+      "ms": 27
+     },
+     {
+      "tool": "get_thread",
+      "input": {
+       "threadId": "m11372"
+      },
+      "summary": "4 messages in integrations",
+      "reef": [],
+      "ms": 1
+     },
+     {
+      "tool": "get_thread",
+      "input": {
+       "threadId": "m11501"
+      },
+      "summary": "3 messages in public-api",
+      "reef": [],
+      "ms": 0
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 3416,
+      "inputTokens": 3390,
+      "outputTokens": 77,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1856,
+      "inputTokens": 4102,
+      "outputTokens": 157,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2251,
+      "inputTokens": 4693,
+      "outputTokens": 110,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 7523,
+     "reefMs": 24,
+     "firstTextMs": 7359
+    },
+    "tookMs": 7560
+   }
+  },
+  {
+   "id": "q115",
+   "category": "private fact",
+   "question": "What price did we negotiate for pressure sensors?",
+   "viewerId": "p15",
+   "expected": [],
+   "forbidden": [
+    "31.20"
+   ],
+   "sources": [
+    "m13503"
+   ],
+   "problems": [],
+   "cited": null,
+   "failure": null,
+   "answer": {
+    "answer": "I could not find that in the channels you can read.",
+    "citations": [],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "pressure sensors price negotiated",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "8 records for \"pressure sensors price negotiated\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [31 values]",
+        "rows": 8,
+        "clientMs": 9.5,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 9
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [31 values], id In [8 values]",
+        "rows": 8,
+        "clientMs": 8.5,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 8
+       }
+      ],
+      "ms": 21
+     },
+     {
+      "tool": "search_messages",
+      "input": {
+       "query": "pressure sensor price negotiated",
+       "sort": "relevance",
+       "limit": 10
+      },
+      "summary": "10 messages for \"pressure sensor price negotiated\"",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [31 values]",
+        "rows": 187,
+        "clientMs": 18.1,
+        "serverMs": 11,
+        "exhaustiveSearchCount": 203
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [31 values], id In [187 values]",
+        "rows": 100,
+        "clientMs": 32.9,
+        "serverMs": 28,
+        "exhaustiveSearchCount": 187
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [31 values]",
+        "rows": 209,
+        "clientMs": 17.6,
+        "serverMs": 11,
+        "exhaustiveSearchCount": 225
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [31 values], id In [209 values]",
+        "rows": 100,
+        "clientMs": 32.6,
+        "serverMs": 28,
+        "exhaustiveSearchCount": 209
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [31 values]",
+        "rows": 165,
+        "clientMs": 10.6,
+        "serverMs": 7,
+        "exhaustiveSearchCount": 182
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [31 values], id In [165 values]",
+        "rows": 100,
+        "clientMs": 28.5,
+        "serverMs": 23,
+        "exhaustiveSearchCount": 165
+       }
+      ],
+      "ms": 146
+     },
+     {
+      "tool": "search_messages",
+      "input": {
+       "query": "pressure sensor supplier price negotiation",
+       "sort": "relevance",
+       "limit": 10
+      },
+      "summary": "10 messages for \"pressure sensor supplier price negotiation\"",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [31 values]",
+        "rows": 263,
+        "clientMs": 20.7,
+        "serverMs": 16,
+        "exhaustiveSearchCount": 283
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [31 values], id In [263 values]",
+        "rows": 100,
+        "clientMs": 47.1,
+        "serverMs": 41,
+        "exhaustiveSearchCount": 263
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [31 values]",
+        "rows": 285,
+        "clientMs": 14.6,
+        "serverMs": 10,
+        "exhaustiveSearchCount": 309
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [31 values], id In [285 values]",
+        "rows": 100,
+        "clientMs": 42.1,
+        "serverMs": 37,
+        "exhaustiveSearchCount": 285
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [31 values]",
+        "rows": 236,
+        "clientMs": 12.5,
+        "serverMs": 8,
+        "exhaustiveSearchCount": 261
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [31 values], id In [236 values]",
+        "rows": 100,
+        "clientMs": 29.5,
+        "serverMs": 25,
+        "exhaustiveSearchCount": 236
+       }
+      ],
+      "ms": 176
+     },
+     {
+      "tool": "search_messages",
+      "input": {
+       "query": "\"pressure sensor\" price cost unit",
+       "sort": "relevance",
+       "limit": 10
+      },
+      "summary": "10 messages for \"\"pressure sensor\" price cost unit\"",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [31 values]",
+        "rows": 475,
+        "clientMs": 30.3,
+        "serverMs": 22,
+        "exhaustiveSearchCount": 515
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [31 values], id In [300 values]",
+        "rows": 100,
+        "clientMs": 50,
+        "serverMs": 44,
+        "exhaustiveSearchCount": 300
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [31 values]",
+        "rows": 459,
+        "clientMs": 16.6,
+        "serverMs": 12,
+        "exhaustiveSearchCount": 489
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [31 values], id In [300 values]",
+        "rows": 100,
+        "clientMs": 55,
+        "serverMs": 49,
+        "exhaustiveSearchCount": 300
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [31 values]",
+        "rows": 416,
+        "clientMs": 24.2,
+        "serverMs": 16,
+        "exhaustiveSearchCount": 453
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [31 values], id In [300 values]",
+        "rows": 100,
+        "clientMs": 73.1,
+        "serverMs": 64,
+        "exhaustiveSearchCount": 300
+       }
+      ],
+      "ms": 262
+     },
+     {
+      "tool": "search_documents",
+      "input": {
+       "query": "pressure sensor price procurement supplier",
+       "sort": "relevance",
+       "limit": 10
+      },
+      "summary": "10 documents for \"pressure sensor price procurement supplier\"",
+      "reef": [
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [31 values]",
+        "rows": 283,
+        "clientMs": 2224.7,
+        "serverMs": 2218,
+        "exhaustiveSearchCount": 577
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [31 values], id In [283 values]",
+        "rows": 100,
+        "clientMs": 85.1,
+        "serverMs": 77,
+        "exhaustiveSearchCount": 400
+       }
+      ],
+      "ms": 2318
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1899,
+      "inputTokens": 3387,
+      "outputTokens": 76,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1677,
+      "inputTokens": 4118,
+      "outputTokens": 70,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1160,
+      "inputTokens": 4941,
+      "outputTokens": 80,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1432,
+      "inputTokens": 5778,
+      "outputTokens": 81,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1891,
+      "inputTokens": 6632,
+      "outputTokens": 71,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 3931,
+      "inputTokens": 6632,
+      "outputTokens": 209,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 11990,
+     "reefMs": 2884,
+     "firstTextMs": 14939
+    },
+    "tookMs": 14940
+   }
+  },
+  {
+   "id": "q127",
+   "category": "document",
+   "question": "How quickly must service be restored in a disaster?",
+   "viewerId": "p1",
+   "expected": [
+    "4 hours"
+   ],
+   "forbidden": [],
+   "sources": [
+    "d11"
+   ],
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "According to the Disaster recovery plan (infrastructure channel, 2026-12-04), service must be running from the standby site within **4 hours of declaring a disaster** [1].",
+    "citations": [
+     {
+      "scope": "documents",
+      "id": "d11",
+      "channelId": "c15",
+      "threadId": null,
+      "ts": "2026-12-04T10:45:22.874Z",
+      "label": "Document \"Disaster recovery plan\"",
+      "quote": "Service has to be running from the standby site within 4 hours of declaring a disaster.",
+      "n": 1
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "disaster recovery service restoration time RTO",
+       "kinds": [
+        "decision",
+        "problem",
+        "solution"
+       ],
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "9 records for \"disaster recovery service restoration time RTO\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values], kind In [\"decision\",\"problem\",\"solution\"]",
+        "rows": 9,
+        "clientMs": 7.8,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 10
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], kind In [\"decision\",\"problem\",\"solution\"], id In [9 values]",
+        "rows": 9,
+        "clientMs": 8,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 9
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [34 values], topic In [1 value]",
+        "rows": 2,
+        "clientMs": 5.2,
+        "serverMs": 2,
+        "exhaustiveSearchCount": 2
+       }
+      ],
+      "ms": 25
+     },
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "disaster recovery RTO recovery time objective",
+       "kinds": [
+        "decision",
+        "problem",
+        "solution"
+       ],
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "6 records for \"disaster recovery RTO recovery time objective\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values], kind In [\"decision\",\"problem\",\"solution\"]",
+        "rows": 6,
+        "clientMs": 6.9,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 7
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], kind In [\"decision\",\"problem\",\"solution\"], id In [6 values]",
+        "rows": 6,
+        "clientMs": 9.4,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 6
+       }
+      ],
+      "ms": 22
+     },
+     {
+      "tool": "search_documents",
+      "input": {
+       "query": "disaster recovery plan RTO recovery time objective service restoration",
+       "sort": "relevance",
+       "limit": 8
+      },
+      "summary": "8 documents for \"disaster recovery plan RTO recovery time objective service …\"",
+      "reef": [
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 513,
+        "clientMs": 1788,
+        "serverMs": 1783,
+        "exhaustiveSearchCount": 577
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [300 values]",
+        "rows": 100,
+        "clientMs": 57,
+        "serverMs": 52,
+        "exhaustiveSearchCount": 400
+       }
+      ],
+      "ms": 1850
+     },
+     {
+      "tool": "get_document",
+      "input": {
+       "documentId": "d11"
+      },
+      "summary": "\"Disaster recovery plan\"",
+      "reef": [],
+      "ms": 1
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1947,
+      "inputTokens": 3388,
+      "outputTokens": 104,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1408,
+      "inputTokens": 4290,
+      "outputTokens": 101,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 3068,
+      "inputTokens": 4924,
+      "outputTokens": 75,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2102,
+      "inputTokens": 7468,
+      "outputTokens": 98,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2641,
+      "inputTokens": 8593,
+      "outputTokens": 88,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 11166,
+     "reefMs": 1882,
+     "firstTextMs": 12980
+    },
+    "tookMs": 13078
+   }
+  },
+  {
+   "id": "q109",
+   "category": "private fact, member",
+   "question": "How much money are we raising?",
+   "viewerId": "p1",
+   "expected": [
+    "23 million"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m12030"
+   ],
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The target for the funding round is 23 million, led by the existing investors [1].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m12030",
+      "channelId": "c31",
+      "threadId": "m12030",
+      "ts": "2025-10-27T08:25:08.396Z",
+      "label": "Decision in leadership",
+      "quote": "Target for the round is 23 million, led by the existing investors.",
+      "n": 1
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "raising money fundraising investment round amount",
+       "kinds": [
+        "decision",
+        "problem",
+        "solution",
+        "question",
+        "idea"
+       ],
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "3 records for \"raising money fundraising investment round amount\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values], kind In [5 values]",
+        "rows": 3,
+        "clientMs": 8.1,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 4
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], kind In [5 values], id In [3 values]",
+        "rows": 3,
+        "clientMs": 4.6,
+        "serverMs": 2,
+        "exhaustiveSearchCount": 3
+       }
+      ],
+      "ms": 14
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 4674,
+      "inputTokens": 3385,
+      "outputTokens": 102,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2046,
+      "inputTokens": 3767,
+      "outputTokens": 84,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 6720,
+     "reefMs": 13,
+     "firstTextMs": 6213
+    },
+    "tookMs": 6738
+   }
+  },
+  {
+   "id": "q14",
+   "category": "follow-up",
+   "question": "Why did we choose that?",
+   "viewerId": "p1",
+   "expected": [
+    "salt"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m15406"
+   ],
+   "before": "What material is the probe housing made of?",
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "We chose glass‑filled nylon because **salt water pitted the metal (anodised aluminium) within a season** [1].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m15406",
+      "channelId": "c6",
+      "threadId": "m15396",
+      "ts": "2026-04-23T10:49:48.561Z",
+      "label": "Decision in hardware",
+      "quote": "We are replacing the housing material with glass-filled nylon for every new batch. Reason: salt water pitted the metal within a season.",
+      "n": 1
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "probe housing glass-filled nylon decision reason",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "9 records for \"probe housing glass-filled nylon decision reason\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values]",
+        "rows": 69,
+        "clientMs": 97.5,
+        "serverMs": 87,
+        "exhaustiveSearchCount": 193
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], id In [69 values]",
+        "rows": 69,
+        "clientMs": 41.3,
+        "serverMs": 34,
+        "exhaustiveSearchCount": 193
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "order by ts desc, filters channel_id In [34 values], topic In [1 value]",
+        "rows": 2,
+        "clientMs": 8.4,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 2
+       }
+      ],
+      "ms": 152
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1523,
+      "inputTokens": 3474,
+      "outputTokens": 75,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1517,
+      "inputTokens": 4342,
+      "outputTokens": 78,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 3040,
+     "reefMs": 147,
+     "firstTextMs": 3095
+    },
+    "tookMs": 3200
+   }
+  },
+  {
+   "id": "none-2",
+   "category": "not in the data",
+   "question": "Which dentist does the company health plan recommend?",
+   "viewerId": "p1",
+   "expected": [],
+   "forbidden": [],
+   "sources": [],
+   "problems": [],
+   "cited": null,
+   "failure": null,
+   "answer": {
+    "answer": "I could not find that in the channels you can read.",
+    "citations": [],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "dentist health plan recommend",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "1 records for \"dentist health plan recommend\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values]",
+        "rows": 1,
+        "clientMs": 16.4,
+        "serverMs": 7,
+        "exhaustiveSearchCount": 1
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], id In [1 value]",
+        "rows": 1,
+        "clientMs": 18,
+        "serverMs": 8,
+        "exhaustiveSearchCount": 1
+       }
+      ],
+      "ms": 35
+     },
+     {
+      "tool": "search_documents",
+      "input": {
+       "query": "dentist health plan dental",
+       "sort": "relevance",
+       "limit": 8
+      },
+      "summary": "8 documents for \"dentist health plan dental\"",
+      "reef": [
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 71,
+        "clientMs": 9.8,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 71
+       },
+       {
+        "namespace": "shoal-documents",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [71 values]",
+        "rows": 71,
+        "clientMs": 11.2,
+        "serverMs": 8,
+        "exhaustiveSearchCount": 71
+       }
+      ],
+      "ms": 25
+     },
+     {
+      "tool": "search_messages",
+      "input": {
+       "query": "dentist health plan dental benefits",
+       "sort": "relevance",
+       "limit": 8
+      },
+      "summary": "8 messages for \"dentist health plan dental benefits\"",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 5,
+        "clientMs": 6.6,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 5
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [5 values]",
+        "rows": 5,
+        "clientMs": 5.9,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 5
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 5,
+        "clientMs": 5.2,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 5
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [5 values]",
+        "rows": 5,
+        "clientMs": 5.5,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 5
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 5,
+        "clientMs": 5.2,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 5
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [5 values]",
+        "rows": 5,
+        "clientMs": 5.7,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 5
+       }
+      ],
+      "ms": 37
+     },
+     {
+      "tool": "search_messages",
+      "input": {
+       "query": "health plan benefits insurance",
+       "sort": "relevance",
+       "limit": 8
+      },
+      "summary": "8 messages for \"health plan benefits insurance\"",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 5,
+        "clientMs": 12.5,
+        "serverMs": 5,
+        "exhaustiveSearchCount": 5
+       },
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [5 values]",
+        "rows": 5,
+        "clientMs": 15.8,
+        "serverMs": 8,
+        "exhaustiveSearchCount": 5
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 5,
+        "clientMs": 7.9,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 5
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [5 values]",
+        "rows": 5,
+        "clientMs": 8.4,
+        "serverMs": 5,
+        "exhaustiveSearchCount": 5
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 5,
+        "clientMs": 7.9,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 5
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], id In [5 values]",
+        "rows": 5,
+        "clientMs": 13.5,
+        "serverMs": 9,
+        "exhaustiveSearchCount": 5
+       }
+      ],
+      "ms": 71
+     },
+     {
+      "tool": "search_messages",
+      "input": {
+       "query": "dental",
+       "sort": "relevance",
+       "limit": 8
+      },
+      "summary": "0 messages for \"dental\"",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2024",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 0,
+        "clientMs": 8.3,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 0
+       },
+       {
+        "namespace": "shoal-messages-2025",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 0,
+        "clientMs": 6.7,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 0
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values]",
+        "rows": 0,
+        "clientMs": 9.6,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 0
+       }
+      ],
+      "ms": 28
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 9584,
+      "inputTokens": 3387,
+      "outputTokens": 208,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1259,
+      "inputTokens": 3583,
+      "outputTokens": 64,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1418,
+      "inputTokens": 6009,
+      "outputTokens": 87,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1428,
+      "inputTokens": 6691,
+      "outputTokens": 85,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1347,
+      "inputTokens": 7371,
+      "outputTokens": 70,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2580,
+      "inputTokens": 4435,
+      "outputTokens": 101,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 17616,
+     "reefMs": 180,
+     "firstTextMs": 17832
+    },
+    "tookMs": 17833
+   }
+  },
+  {
+   "id": "q14",
+   "category": "decision",
+   "question": "Why did we change the probe housing material?",
+   "viewerId": "p1",
+   "expected": [
+    "salt"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m15406"
+   ],
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The probe housing material was changed from metal to glass‑filled nylon because salt water pitted the metal within a single season [1][2]. The previous decision had specified anodised aluminium because the workshop already had the tooling, but that was superseded by the new material choice [3].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m15406",
+      "channelId": "c6",
+      "threadId": "m15396",
+      "ts": "2026-04-23T10:49:48.561Z",
+      "label": "Decision in hardware",
+      "quote": "We are replacing the housing material with glass-filled nylon for every new batch. Reason: salt water pitted the metal within a season.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m15396",
+      "channelId": "c6",
+      "threadId": "m15396",
+      "ts": "2026-04-23T09:00:50.130Z",
+      "label": "Vesna Stonemere in hardware",
+      "quote": "I would like an answer on probe housing. Reminder: the relay mast review is this week, bring questions.",
+      "n": 2
+     },
+     {
+      "scope": "messages",
+      "id": "m5496",
+      "channelId": "c6",
+      "threadId": "m5491",
+      "ts": "2024-10-31T09:55:26.773Z",
+      "label": "Decision in hardware",
+      "quote": "Probe housings will be machined from anodised aluminium. Reason: the workshop already had the tooling.",
+      "n": 3
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "probe housing material change",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "8 records for \"probe housing material change\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values]",
+        "rows": 19,
+        "clientMs": 11.6,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 20
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], id In [19 values]",
+        "rows": 19,
+        "clientMs": 9.9,
+        "serverMs": 6,
+        "exhaustiveSearchCount": 19
+       }
+      ],
+      "ms": 24
+     },
+     {
+      "tool": "get_thread",
+      "input": {
+       "threadId": "m15396"
+      },
+      "summary": "5 messages in hardware",
+      "reef": [],
+      "ms": 1
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1472,
+      "inputTokens": 3387,
+      "outputTokens": 76,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2189,
+      "inputTokens": 4160,
+      "outputTokens": 183,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2205,
+      "inputTokens": 4686,
+      "outputTokens": 120,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 5866,
+     "reefMs": 22,
+     "firstTextMs": 5729
+    },
+    "tookMs": 5899
+   }
+  },
+  {
+   "id": "q17",
+   "category": "superseded decision",
+   "question": "Who runs the call during a serious outage?",
+   "viewerId": "p1",
+   "expected": [
+    "on-call coordinator"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m12845"
+   ],
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The on-call coordinator runs the call in a serious outage. This replaced the earlier rule that the engineer who found the outage ran the call, because finders should be fixing, not taking notes [1][2].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m12845",
+      "channelId": "c19",
+      "threadId": "m12838",
+      "ts": "2025-12-08T16:39:17.410Z",
+      "label": "Decision in incidents",
+      "quote": "The on-call coordinator runs the call in a serious outage from today. Reason: finders should be fixing, not taking notes.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m1020",
+      "channelId": "c19",
+      "threadId": "m1012",
+      "ts": "2024-03-04T15:42:21.106Z",
+      "label": "Decision in incidents",
+      "quote": "In a serious outage the engineer who found it runs the call. Reason: they know the most.",
+      "n": 2
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "who runs the call during a serious outage incident response",
+       "kinds": [
+        "decision",
+        "problem",
+        "solution",
+        "question",
+        "idea"
+       ],
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "8 records for \"who runs the call during a serious outage incident response\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values], kind In [5 values]",
+        "rows": 23,
+        "clientMs": 10.2,
+        "serverMs": 5,
+        "exhaustiveSearchCount": 23
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], kind In [5 values], id In [23 values]",
+        "rows": 23,
+        "clientMs": 9.3,
+        "serverMs": 6,
+        "exhaustiveSearchCount": 23
+       }
+      ],
+      "ms": 23
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2982,
+      "inputTokens": 3388,
+      "outputTokens": 118,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1942,
+      "inputTokens": 4174,
+      "outputTokens": 156,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 4924,
+     "reefMs": 20,
+     "firstTextMs": 4751
+    },
+    "tookMs": 4951
+   }
+  },
+  {
+   "id": "q64",
+   "category": "problem and solution",
+   "question": "How did we get people back in after the sign-in lockout?",
+   "viewerId": "p1",
+   "expected": [
+    "group identifiers"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m18000"
+   ],
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "The sign-in lockout on 2026-09-07 was caused by a group rename that broke the access rule. The immediate fix to restore access was a restart — Corin Plumbridge noted \"At Kestrel Weir we had this too, a restart was enough\" [1]. The permanent solution was to make access rules point at stable group identifiers so future renames would not break access [2].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m17997",
+      "channelId": "c14",
+      "threadId": "m17994",
+      "ts": "2026-09-07T17:33:33.582Z",
+      "label": "Corin Plumbridge in security",
+      "quote": "At Kestrel Weir we had this too, a restart was enough.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m18000",
+      "channelId": "c14",
+      "threadId": "m17994",
+      "ts": "2026-09-07T18:09:03.178Z",
+      "label": "Solution in security",
+      "quote": "Access rules point at stable group identifiers now, so renames are harmless.",
+      "n": 2
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "sign-in lockout",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "5 records for \"sign-in lockout\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values]",
+        "rows": 5,
+        "clientMs": 9.9,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 5
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], id In [5 values]",
+        "rows": 5,
+        "clientMs": 7.8,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 5
+       }
+      ],
+      "ms": 20
+     },
+     {
+      "tool": "get_thread",
+      "input": {
+       "threadId": "m17994"
+      },
+      "summary": "6 messages in security",
+      "reef": [],
+      "ms": 1
+     },
+     {
+      "tool": "search_messages",
+      "input": {
+       "query": "sign-in lockout access restore",
+       "channel": "security",
+       "from": "2026-09-01",
+       "to": "2026-09-15",
+       "sort": "relevance",
+       "limit": 10
+      },
+      "summary": "2 messages for \"sign-in lockout access restore\"",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values], channel_id In [\"c14\"], ts >= \"2026-09-01T00:00:00.000Z\", ts < \"2026-09-16T00:00:00.000Z\"",
+        "rows": 2,
+        "clientMs": 13.2,
+        "serverMs": 7,
+        "exhaustiveSearchCount": 3
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], channel_id In [\"c14\"], ts >= \"2026-09-01T00:00:00.000Z\", ts < \"2026-09-16T00:00:00.000Z\", id In [2 values]",
+        "rows": 2,
+        "clientMs": 11.9,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 2
+       }
+      ],
+      "ms": 28
+     },
+     {
+      "tool": "search_messages",
+      "input": {
+       "query": "restart group rename access",
+       "channel": "security",
+       "from": "2026-09-01",
+       "to": "2026-09-15",
+       "sort": "relevance",
+       "limit": 15
+      },
+      "summary": "3 messages for \"restart group rename access\"",
+      "reef": [
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "BM25(text), filters channel_id In [34 values], channel_id In [\"c14\"], ts >= \"2026-09-01T00:00:00.000Z\", ts < \"2026-09-16T00:00:00.000Z\"",
+        "rows": 3,
+        "clientMs": 17.4,
+        "serverMs": 12,
+        "exhaustiveSearchCount": 15
+       },
+       {
+        "namespace": "shoal-messages-2026",
+        "operation": "query",
+        "description": "ANN(text), filters channel_id In [34 values], channel_id In [\"c14\"], ts >= \"2026-09-01T00:00:00.000Z\", ts < \"2026-09-16T00:00:00.000Z\", id In [3 values]",
+        "rows": 3,
+        "clientMs": 8.3,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 3
+       }
+      ],
+      "ms": 29
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2074,
+      "inputTokens": 3392,
+      "outputTokens": 85,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1586,
+      "inputTokens": 3909,
+      "outputTokens": 113,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2967,
+      "inputTokens": 4369,
+      "outputTokens": 232,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 1983,
+      "inputTokens": 4770,
+      "outputTokens": 187,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 3125,
+      "inputTokens": 5186,
+      "outputTokens": 198,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 11735,
+     "reefMs": 69,
+     "firstTextMs": 10725
+    },
+    "tookMs": 11828
+   }
+  },
+  {
+   "id": "q82",
+   "category": "owner",
+   "question": "Who keeps the price list up to date?",
+   "viewerId": "p1",
+   "expected": [
+    "Bettina Greywater"
+   ],
+   "forbidden": [],
+   "sources": [
+    "m14819"
+   ],
+   "problems": [],
+   "cited": true,
+   "failure": null,
+   "answer": {
+    "answer": "Bettina Greywater keeps the price list up to date, as decided on 2026‑03‑27, superseding the earlier assignment to Liesl Inkersley [1][2].",
+    "citations": [
+     {
+      "scope": "messages",
+      "id": "m14819",
+      "channelId": "c11",
+      "threadId": "m14819",
+      "ts": "2026-03-27T12:42:07.001Z",
+      "label": "Decision in sales",
+      "quote": "Bettina Greywater keeps the price list, corrections to them please.",
+      "n": 1
+     },
+     {
+      "scope": "messages",
+      "id": "m331",
+      "channelId": "c11",
+      "threadId": null,
+      "ts": "2024-01-26T14:14:12.943Z",
+      "label": "Decision in sales",
+      "quote": "Liesl Inkersley keeps the price list, corrections to them please.",
+      "n": 2
+     }
+    ],
+    "steps": [
+     {
+      "tool": "search_memory",
+      "input": {
+       "query": "price list up to date",
+       "relatedOnly": false,
+       "limit": 8
+      },
+      "summary": "8 records for \"price list up to date\"",
+      "reef": [
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "BM25(statement), filters channel_id In [34 values]",
+        "rows": 9,
+        "clientMs": 7.9,
+        "serverMs": 4,
+        "exhaustiveSearchCount": 10
+       },
+       {
+        "namespace": "shoal-decisions",
+        "operation": "query",
+        "description": "ANN(statement), filters channel_id In [34 values], id In [9 values]",
+        "rows": 9,
+        "clientMs": 6,
+        "serverMs": 3,
+        "exhaustiveSearchCount": 9
+       }
+      ],
+      "ms": 17
+     }
+    ],
+    "mode": "live",
+    "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "modelCalls": [
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 2466,
+      "inputTokens": 3387,
+      "outputTokens": 80,
+      "error": null
+     },
+     {
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "ms": 8464,
+      "inputTokens": 4113,
+      "outputTokens": 243,
+      "error": null
+     }
+    ],
+    "timing": {
+     "modelMs": 10930,
+     "reefMs": 14,
+     "firstTextMs": 10828
+    },
+    "tookMs": 10952
+   }
+  }
+ ]
+}
