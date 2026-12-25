@@ -243,6 +243,49 @@ def test_an_error_of_sqlite_is_not_reported_as_a_timeout(client, monkeypatch):
     assert "x-should-retry" not in response.headers
 
 
+def vtable_error():
+    """What SQLite may raise for an interrupt while it sets up json_each."""
+    error = sqlite3.OperationalError("vtable constructor failed: json_each")
+    error.sqlite_errorcode = sqlite3.SQLITE_ERROR
+    return error
+
+
+@pytest.mark.parametrize("late", [True, False])
+def test_any_error_of_a_statement_after_the_deadline_is_a_timeout(client, monkeypatch, late):
+    seed(client, rows=1)
+
+    def search(*args):
+        if late:
+            time.sleep(0.1)
+        raise vtable_error()
+
+    monkeypatch.setattr(api, "run_search", search)
+    monkeypatch.setenv("REEF_QUERY_TIMEOUT_SECONDS", "0.05" if late else "30")
+    response = client.post(QUERY, json=FIRST)
+    assert response.status_code == 503
+    if late:
+        assert "REEF_QUERY_TIMEOUT_SECONDS" in response.json()["error"]
+        assert response.headers["x-should-retry"] == "false"
+    else:
+        assert response.json()["error"] == "Storage unavailable"
+        assert "x-should-retry" not in response.headers
+
+
+def test_any_error_after_an_interrupt_is_a_timeout_whatever_the_clock_says(db, monkeypatch):
+    monkeypatch.setattr(deadline, "monotonic", lambda: 0.0)  # Never reaches the deadline.
+    with (
+        pytest.raises(QueryTimeout),
+        deadline.query_deadline(0.02),
+        deadline.interruptible(),
+        deadline.watch(db),
+    ):
+        try:
+            db.execute(LONG_STATEMENT).fetchone()
+        except sqlite3.OperationalError:
+            raise vtable_error() from None
+    assert not deadline._watchdog._interrupted
+
+
 def test_requests_sharing_a_pinned_load_survive_the_client_that_started_it(
     client, documents_read, monkeypatch
 ):

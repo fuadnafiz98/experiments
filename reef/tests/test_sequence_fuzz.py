@@ -503,7 +503,7 @@ class Machine:
         """Start the server; the background work of a start is over before the first request."""
         self.close()
         app = create_app(self.path, KEY)
-        self.store = app.state.startup.store
+        self.store, self.worker = app.state.startup.store, app.state.startup.worker
         self.client = TestClient(app, headers={"Authorization": f"Bearer {KEY}"})
         self.client.__enter__()
         ensure(app.state.startup.wait(30), "startup work does not finish")
@@ -535,7 +535,11 @@ class Machine:
         return response.status_code, result
 
     def dump(self):
-        """{namespace: {table: rows}} of everything stored for each namespace."""
+        """{namespace: {table: rows}} of everything stored for each namespace, at rest.
+
+        The background jobs of earlier writes also change tables, so they end first.
+        """
+        ensure(self.worker.wait_idle(60), "background work does not finish")
         found = {}
         with self.store.transaction() as db:
             for table in DUMPED:

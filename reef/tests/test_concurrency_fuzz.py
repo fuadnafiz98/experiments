@@ -5,6 +5,10 @@ of the records is the commit order. An answer must equal the exhaustive evaluati
 one of the states between the newest one acknowledged when the request began and the newest one
 recorded when it ended. That covers torn reads, stale reads and lost updates at once.
 
+A change of text options is a commit of its own: queries follow the old options until the background
+worker has built the new postings. The step that switches is recorded like a write, so an answer under
+the old options is refused after it, and one under the new options before it.
+
 The threaded test draws its requests from the seed; the operating system still chooses the
 interleaving, so a failure prints the commits around it. The held-snapshot test interleaves old
 read transactions with writes in one thread, repeats exactly, and reduces its failures.
@@ -25,6 +29,7 @@ from collections import Counter
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import NamedTuple
 
 import anyio
 import httpx
@@ -70,6 +75,20 @@ EVERYTHING = {"rank_by": ["id", "asc"], "limit": 9999, "include_attributes": Tru
 # Committed states.
 
 
+class Recorded(NamedTuple):
+    """One namespace of a state."""
+
+    rows: dict
+    schema: dict  # What queries follow.
+    metric: str | None
+    asked: object  # The options of `title` that clients asked for last; queries may not follow them yet.
+
+
+def options_of(schema):
+    """The full-text options of `title` in a schema, None without the attribute."""
+    return schema["title"]["full_text_search"] if "title" in schema else None
+
+
 class Abort(Exception):
     """Raised on purpose inside a write transaction that has already applied its write."""
 
@@ -79,10 +98,13 @@ class Recorder:
 
     def __init__(self, store, rng=None, interrupts=0.0):
         self.store, self.rng, self.interrupts = store, rng, interrupts
-        # states[i] maps each namespace to (rows by id, schema, metric) after i commits.
+        # states[i] maps each namespace to its Recorded after i commits.
         self.states = [{}]
         self.commits = [("start", None)]
         self.visible = 0
+        # Changes of text options that nobody asked for. Kept here, because the worker logs what its
+        # jobs raise and goes on.
+        self.faults = []
         self.open = self.peak = self.injected = 0
         self.lock = threading.Lock()
         self.local = threading.local()
@@ -111,6 +133,8 @@ class Recorder:
                     yield db
                     # COMMIT itself is not interrupted: its outcome would be unknown here.
                     db.set_progress_handler(None, 0)
+                    if write:
+                        self.follow_options(db)
                 except BaseException:
                     if write:
                         del self.states[first:], self.commits[first:]
@@ -136,10 +160,13 @@ class Recorder:
         answer = self.real_write(db, name, body, **options)
         state = self.states[-1]
         source = body.get("copy_from_namespace") or body.get("branch_from_namespace")
+        before = state.get(source or name)
+        asked = before.asked if before else None
         if source:
-            rows = state[source][0]
+            rows = before.rows
         else:
-            rows, select = state.get(name, ({},))[0], None
+            rows, select = before.rows if before else {}, None
+            asked = options_of(body.get("schema", {})) or asked
             if snapshot := options.get("snapshot"):
                 # Filters read a state before the lock; only what they found there is looked at again.
                 found = {key for ids in snapshot.selection.ids.values() for key in ids}
@@ -151,8 +178,26 @@ class Recorder:
             for action, ids in affected.items():
                 ensure(answer.get(f"rows_{action}", 0) == len(ids), f"rows_{action}", len(ids), answer)
         info = self.store.info(db, name)
-        self.record(name, body, state | {name: (rows, info["schema"], info["metric"])})
+        self.check_options(name, info, before, asked)
+        self.record(name, body, state | {name: Recorded(rows, info["schema"], info["metric"], asked)})
         return answer
+
+    def check_options(self, name, info, before, asked):
+        """The stored options are the ones asked for; queries follow those or go on with the old ones."""
+        stored, followed = options_of(info["wanted_schema"]), options_of(info["schema"])
+        allowed = [asked, options_of(before.schema)] if before else [asked]
+        if stored != asked or followed not in allowed:
+            self.faults.append(f"{name}: {stored=} {asked=} {followed=} {allowed=}")
+
+    def follow_options(self, db):
+        """Record it as a commit if the transaction makes queries follow other text options."""
+        for name, known in self.states[-1].items():
+            info = self.store.info(db, name, optional=True)
+            # A namespace that is not there any more is a difference for the reads to find.
+            if info and options_of(info["schema"]) != options_of(known.schema):
+                self.check_options(name, info, known, known.asked)
+                state = self.states[-1] | {name: known._replace(schema=info["schema"])}
+                self.record(name, "text options in force", state)
 
     def record(self, name, body, state):
         """Append a state; only ever called while the caller holds SQLite's write lock."""
@@ -173,7 +218,7 @@ def answer_of(state, name, body):
     """(status, result) of a query over a recorded state, by exhaustive evaluation."""
     if name not in state:
         return 404, None
-    rows, schema, metric = state[name]
+    rows, schema, metric, _ = state[name]
     ordered = [rows[key] for key in sorted(rows, key=str)]
     try:
         return 200, json.loads(json.dumps(query(ordered, body, schema, metric)))
@@ -304,6 +349,8 @@ class Round:
                 self.recorder.interrupts = self.interrupts
                 self.work()
                 self.recorder.interrupts = 0
+                # Background jobs hold transactions and connections of their own.
+                ensure(self.app.state.startup.worker.wait_idle(60), "background work does not finish")
                 if not self.failures:
                     self.settled()
         finally:
@@ -451,6 +498,11 @@ class Round:
     def settled(self):
         """Nothing is lost and nothing is left running, open or half done."""
         recorder, store = self.recorder, self.store
+        ensure(not recorder.faults, "text options that were not asked for", [], recorder.faults)
+        # A job that a statement's interruption ended is taken up by the next write or start.
+        if not self.interrupts:
+            for name, last in recorder.states[-1].items():
+                ensure(options_of(last.schema) == last.asked, "text options not in force", name, last)
         ensure(recorder.states[-1][COUNTER][0][1]["n"] == self.wins, "lost updates", self.wins)
         for name in (*NAMESPACES, COUNTER):
             self.read(name, EVERYTHING)
@@ -634,6 +686,8 @@ def run_schedule(seed, steps):
             for position, step in enumerate(steps):
                 try:
                     snapshots.step(*step)
+                    faults = snapshots.recorder.faults
+                    ensure(not faults, "text options that were not asked for", [], faults)
                 except Exception as error:
                     return position, error
         finally:

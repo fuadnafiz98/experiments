@@ -175,6 +175,8 @@ class _Watchdog:
         self._changed = threading.Condition(threading.Lock())
         # {token: (connection, time.monotonic() of its deadline, cancellation event or None)}
         self._watched = {}
+        # The tokens among them whose connection was interrupted.
+        self._interrupted = set()
         self._wakes_at = math.inf
         self._thread = None
 
@@ -195,6 +197,12 @@ class _Watchdog:
         """Stop watching a connection; it is not interrupted after this returns."""
         with self._changed:
             del self._watched[token]
+            self._interrupted.discard(token)
+
+    def interrupted(self, token):
+        """Whether a connection was interrupted since add()."""
+        with self._changed:
+            return token in self._interrupted
 
     def wake(self):
         """Look at the cancellation events now."""
@@ -207,9 +215,10 @@ class _Watchdog:
             while True:
                 now = time.monotonic()
                 self._wakes_at = math.inf
-                for db, stops_at, cancelled in self._watched.values():
+                for token, (db, stops_at, cancelled) in self._watched.items():
                     if now > stops_at or (cancelled is not None and cancelled.is_set()):
                         # Under the lock, so the connection cannot be removed and closed meanwhile.
+                        self._interrupted.add(token)
                         db.interrupt()
                         stops_at = now + INTERRUPT_INTERVAL_SECONDS
                     self._wakes_at = min(self._wakes_at, stops_at)
@@ -238,6 +247,10 @@ def watch(db):
         # Cursors live in the frames of the stopped query; closing them here also keeps its
         # generators from being closed on another thread.
         traceback.clear_frames(exc.__traceback__)
+        # SQLite may report an interrupt as another error, such as "vtable constructor failed".
+        if isinstance(exc, sqlite3.OperationalError) and _watchdog.interrupted(token):
+            check()
+            raise _timed_out() from exc
         raise
     finally:
         _watchdog.remove(token)
@@ -247,12 +260,14 @@ def watch(db):
 def interruptible():
     """Raise QueryCancelled or QueryTimeout instead of the error of an interrupted statement.
 
-    Only the watchdog interrupts connections, so its decision that the time is over stands.
+    Only the watchdog interrupts connections, so its decision that the time is over stands. Any
+    other error of a statement counts as that of an interrupt once the query must stop: SQLite does
+    not always report SQLITE_INTERRUPT.
     """
     try:
         yield
     except sqlite3.OperationalError as exc:
+        check()
         if getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_INTERRUPT:
-            check()
             raise _timed_out() from exc
         raise

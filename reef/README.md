@@ -90,12 +90,23 @@ The SDKs reuse an idle connection for up to 60 seconds. `--timeout-keep-alive 75
 
 Reef is one Python process serving one SQLite database on one host. Everything below applies to that shape. Unless a line says otherwise, the figures under Sizing come from [benchmarks/results/single-instance.md](benchmarks/results/single-instance.md) (384-dimension vectors, 30-60 words of text per document, one seed, synthetic data) and predate the improvement plan. Current query times are under [How fast is it](#how-fast-is-it). Repeat them with your own data before you size a machine.
 
+Without Docker, start the server with the options of the image. Only the address differs: inside its container the image listens on `0.0.0.0`.
+
+```sh
+OPENBLAS_NUM_THREADS=1 python -m uvicorn reef.api:create_app --factory --host 127.0.0.1 --port 8787 \
+  --limit-concurrency 64 --no-access-log --timeout-graceful-shutdown 20
+```
+
+Without `--timeout-graceful-shutdown` a stop waits until every running request has finished. `--timeout-keep-alive 75` from the [first start](#run-directly-with-python-312) is left out because `--limit-concurrency` also counts idle connections: 64 of them would shut out new clients and the health check for up to 75 s. If you use both, raise the limit.
+
+Run every `python -m reef...` command below in the `reef` directory with the virtual environment active.
+
 ### Sizing
 
 | Resource | Measured | Guidance |
 | --- | --- | --- |
 | Disk | 148 MB for 10,000 documents, 1.5 GB for 100,000, including the WAL | About 15 KB per document at 384 dimensions with short text. Keep free space for one more full copy (backups stage or write a copy) and for the index rebuild after an upgrade. |
-| Memory | About 70 MB idle; peak 200 MB at 10k; 310 MB after ingest at 100k (exact kNN no longer raises it) | Vector columns that were scanned stay in memory: 4 bytes per dimension and vector (about 154 MB for 100,000 vectors of 384 dimensions), all columns together at most `REEF_VECTOR_CACHE_BYTES` (512 MB). Eight simultaneous searches with large ties added about 150 MB (P32's engineer, chat corpus of 67,764 documents, shared machine). Filters can add about 100 bytes per row. All candidates tied near the cutoff may be retained, so memory can still grow with the column size. Up to `REEF_MAX_CONCURRENT_QUERIES` queries run at once. Budget base + vector cache + working memory of that many queries, plus the decoded rows of pinned namespaces that have no index. `REEF_QUERY_MEMORY_BYTES` limits what one query may decode. While searches load columns, these can take as much again as the cache limit, for all searches together; a search beyond that reads its column without keeping it. |
+| Memory | About 70 MB idle; peak 200 MB at 10k; 310 MB after ingest at 100k (exact kNN no longer raises it) | Vector columns that were scanned stay in memory: 4 bytes per dimension and vector (about 154 MB for 100,000 vectors of 384 dimensions), all columns together at most `REEF_VECTOR_CACHE_BYTES` (512 MB). Eight simultaneous searches with large ties added about 150 MB (P32's engineer, chat corpus of 67,764 documents, shared machine). Filters can add about 100 bytes per row. All candidates tied near the cutoff may be retained, so memory can still grow with the column size. Up to `REEF_MAX_CONCURRENT_QUERIES` queries run at once. Budget base + vector cache + working memory of that many queries, plus the decoded rows of pinned namespaces that have no index. A `kNN` query with a filter that the index cannot answer and a large limit keeps every document in memory: about 1.2 GB for 68,000 chat messages with 512-dimension vectors. Four at once took 5.1 to 5.7 GB. `REEF_QUERY_MEMORY_BYTES` limits what one query may decode; with 33554432, the value in `compose.yaml` for its 4 GB, eight at once took 1.6 GB. Set it yourself without Compose. While searches load columns, these can take as much again as the cache limit, for all searches together; a search beyond that reads its column without keeping it. |
 | CPU | Python-heavy query loops mostly use one core | Measure throughput under a representative read/write mix. A second core leaves room for storage, native calls and health probes. The database lock requires a single serving process. |
 | Ingest | About 1,000 documents/s inside the request (batches of 1,000) | Training and vector maintenance run on a background thread after the response. They share the processor with requests. |
 
@@ -133,7 +144,7 @@ With Docker Compose, a variable reaches the server only if `compose.yaml` lists 
 | `REEF_MAX_CONCURRENT_QUERIES` | `8` | Queries executing at once across all namespaces | startup |
 | `REEF_MAX_QUEUED_QUERIES` | `16` | Queries waiting for an executing slot; more get HTTP 429 at once | startup |
 | `REEF_QUERY_TIMEOUT_SECONDS` | `30` | Per-query time limit, then HTTP 503; `0` disables. It starts when a `/v2` query arrives; see [Limits](#limits) | startup |
-| `REEF_QUERY_MEMORY_BYTES` | `0` (off) | Bytes of documents one query may decode, then HTTP 503 | per request |
+| `REEF_QUERY_MEMORY_BYTES` | `0` (off); `33554432` in `compose.yaml` | Bytes of documents one query may decode, then HTTP 503. See [below](#memory-limit-of-a-query) for what it counts | per request |
 | `REEF_VECTOR_CACHE_BYTES` | `536870912` | Memory for vector columns kept between exact scans, the least recently used dropped first (while columns are loaded, as much again); a deleted namespace gives its memory back only that way or at a restart. `0` turns it off | per request |
 | `REEF_MAX_WRITE_BODY_BYTES` | `512000000` | Decoded body limit for namespace writes | per request |
 | `REEF_MAX_QUERY_BODY_BYTES` | `4194304` | Decoded body limit for every other route | per request |
@@ -166,13 +177,21 @@ With Docker Compose, a variable reaches the server only if `compose.yaml` lists 
 
 The image also sets `OPENBLAS_NUM_THREADS=1`; keep it when running directly, because the server already runs queries in parallel threads.
 
+### Memory limit of a query
+
+`REEF_QUERY_MEMORY_BYTES` counts the bytes of the documents that a query decodes, as they are stored, not the memory they take. Vectors that the query does not need are left out and not counted. Documents of body format 2 count with the length of their JSON text, not with their smaller stored size. In a rehearsal with 512-dimension vectors one stored byte took about 7 bytes of memory, so 32 MiB stands for roughly 230 MB per query. A query beyond the limit gets HTTP 503 with `x-should-retry: false`.
+
+* A query that returns many large documents can reach it: at 32 MiB about 3,300 documents of 10 KB. Ask for smaller pages, or raise the value together with `mem_limit`.
+* A query that reads every document is refused if the documents, without the vectors it does not need, are larger than the limit together. That includes the queries that need a scan while an index is being built, and those on encrypted namespaces.
+* It has no effect with `REEF_INDEX=0`, on a pinned namespace without a usable index (encrypted, or not built yet), and on a single vector search of a namespace with several shards and no usable index, which reads one shard after the other. With an index, pinned and sharded namespaces are covered.
+
 ### Upgrades
 
-1. Take a backup (below) and keep it off the host, together with any `REEF_KEYS_FILE` keyring.
+1. Take a backup (below) and keep it off the host, together with any `REEF_KEYS_FILE` keyring. Record the answers of a few of your own queries and compare them after the upgrade. If some are slow, start the old release with `REEF_QUERY_TIMEOUT_SECONDS=300` for this.
 2. Stop the server, install the new version and start it again. Only one process may open the database (see below), so never run old and new side by side on one file.
-3. The index format is 6. On upgrade, pending operations recover in the background. An index of format 4 stays in use and gets the attribute index in value order added; older ones are rebuilt. Queries can fall back to scans. Allow space for the database and WAL. The work is done in steps that hold the write lock for about 40 ms each, so writes go on. Wait for `x-reef-startup: done` and check the server logs for errors before verifying indexes.
+3. The index format is 6. On upgrade, pending operations recover in the background. An index of format 4 stays in use and gets the attribute index in value order added; older ones are rebuilt. Queries can fall back to scans. Allow space for the database and WAL. The work is done in steps that hold the write lock for about 40 ms each, so writes go on. Wait for `x-reef-startup: done`, which `curl -si http://127.0.0.1:8787/healthz` shows, and check the server logs for errors before verifying indexes. Release `08db7a8` already writes format 6, so its indexes are kept: a database of 2.8 GB was ready 0.8 s after the start.
 4. Afterwards run `python -m reef.index check --db "$REEF_DB"`. It opens the file read-only and can run beside the server.
-5. To roll back, stop the server and restore the pre-upgrade backup into a fresh directory. This is the supported way back. Never start an earlier release on a database that may have documents of body format 2. It does not refuse the file: many queries fail, and writes go through ([Smaller documents](#smaller-documents)). [Convert them](#smaller-documents) first, or restore the backup. Release `08db7a8` was seen to open, write and read files of this version, and then rebuilds indexes at its start, but that was tried on test databases only.
+5. To roll back, stop the server and restore the pre-upgrade backup into a fresh directory. This is the supported way back. Never start an earlier release on a database that may have documents of body format 2. It does not refuse the file: many queries fail, and writes go through ([Smaller documents](#smaller-documents)). [Convert them](#smaller-documents) first, or restore the backup. Release `08db7a8` can open, write and read files of this version whose documents all have body format 1. In a rehearsal with 238,000 documents (2.8 GB) it answered 40 of 40 recorded queries the same, before and after this version had written to the file, and did not rebuild an index. On small test databases it was seen to rebuild indexes at its start. Only its deletes were tried on the large file, not its upserts and patches.
 
 **Check your keys before you upgrade.** A key with the permission `write` may now delete the namespaces in its scope, patch their metadata and send a warm hint. Up to release `08db7a8` the first two needed `admin`. If a client must not be able to delete, give its key only `read`; there is no permission for writing without deleting. See [scoped access](#api-compatibility-and-scoped-access).
 
@@ -199,6 +218,8 @@ mkdir -p backups
 snapshot="backups/reef-$(date -u +%Y%m%dT%H%M%SZ).sqlite3"
 docker compose exec -T search python -m reef.backup > "$snapshot"
 ```
+
+A backup of 2.8 GB beside the running server took about a minute, and `python -m reef.index check` a little longer (shared machine).
 
 To test recovery, start a separate local process with a copy of the snapshot and query a known namespace. Use the same keyring for encrypted namespaces.
 
@@ -255,7 +276,9 @@ Check `python -m reef.maintenance stats --db "$REEF_DB"` for free disk space, re
 
 For an old database, back up first and stop the server. With enough room beside the database for a compact copy, run `python -m reef.maintenance vacuum --db "$REEF_DB"`. This checks the copy, enables incremental vacuum and replaces the database. Restart and verify the indexes. Stop other database clients too. Vacuum refuses to proceed if the server holds its lock, a reader prevents a complete WAL checkpoint, or SQLite sidecar files remain after closing the source. It stages the copy in a private directory on the same volume and leaves existing files named `<database>.vacuum` alone.
 
-A detected SQLite full-disk error returns HTTP 507. Even a delete can need space for its transaction. Monitor `x-reef-disk-free-bytes` and keep headroom for writes and checkpoints. If the volume fills, stop new writes and expand it or free unrelated space first. Never remove the live database, WAL or shared-memory file to make room.
+A detected SQLite full-disk error returns HTTP 507. On a full disk reads go on, `x-reef-writable` is `false`, and every write is refused, deletes of documents and of whole namespaces included: they go through the write-ahead log first. In a trial, deleting a namespace of about 17 MB needed 22 MB of free space. Monitor `x-reef-disk-free-bytes` and keep headroom for writes and checkpoints.
+
+If the volume fills, expand it or free unrelated space on it, and keep the server running until then. **Do not restart it on a full disk:** in a trial with no free byte the server did not start, so reads stopped too. `python -m reef.maintenance vacuum` does not help either, because it needs room for a whole copy. Once there is room, writes work again without a restart, and `x-reef-writable` returns to `true` with the first one that succeeds. Never remove the live database, WAL or shared-memory file to make room.
 
 ### Smaller documents
 
@@ -370,8 +393,10 @@ These are the names, from `SWITCHES` in `reef/plan.py`:
 * Queries: 16 slots per unpinned namespace (kNN costs two, a multi-query over 16 slots returns HTTP 400), at most 8 executing and 16 waiting in the process (`REEF_MAX_CONCURRENT_QUERIES`, `REEF_MAX_QUEUED_QUERIES`), then HTTP 429 with retry headers. A query waits at most 0.8 s for the slots of its namespace, in order of arrival, and 0.8 s for an executing slot. Each query has a limit of 30 s (`REEF_QUERY_TIMEOUT_SECONDS`) and returns HTTP 503 when it expires. For a `/v2` query the time starts when the request arrives, so it includes the wait for a slot and calls to a model provider. For `/v1` queries, recall and `explain_query` it starts after admission. A query also stops when its client disconnects. Its status is then 499, an empty response that nobody receives; the access log shows the request as `disconnected` instead of a status. Individual NumPy calls run until they return. Writes always finish once they have started; a write waits at most 15 s for others (`REEF_WRITE_WAIT_SECONDS`).
 * Bodies: 512 MB decoded for writes, 4 MiB decoded and 100,000 JSON arrays and objects for everything else.
 * `top_k`/`limit` at most 10,000, at most 16 subqueries, BM25 queries at most 8,192 characters; recall `num * top_k` at most 10,000.
+* `patch_by_filter` and `delete_by_filter` read every document of the namespace, also when few match: 1.4 s for 87 matches among 73,533 documents, where a count with the same filter took 0.01 s (shared machine).
+* After queries were stopped at a limit, the process can keep their memory until a later query. In a rehearsal it stayed at 5.6 GB while idle, after four queries that ran out of time, and fell to 0.4 GB with the next BM25 query. The cause was not examined.
 * Startup recovery and backfill run after the port opens. The health header `x-reef-startup` changes from `running` to `done` when every namespace has been checked or indexed. What fails, also because another process holds the write lock, is logged and tried again after pauses of 1 to 60 s; `reef_index_backfill_namespaces_left` in `/metrics` is the number of namespaces that are left. Indexes are built in steps that hold the write lock for about 40 ms each, and a stopped server goes on after the last step at its next start. Until the index of a namespace is complete, its queries scan, and its metadata reports `updating`. Vector indexes may still be trained and drained after that; `/metrics` shows this work as `reef_worker_jobs_waiting` and `reef_worker_jobs_running`.
-* Compose: `compose.yaml` sets `mem_limit: 4g`, `cpus: 2.0` and `pids_limit: 512`, and the image runs uvicorn with `--limit-concurrency 64` (more open connections get an immediate 503). Raise the memory limit for namespaces of more than about 100,000 384-dimension vectors or for concurrent exact kNN (see Sizing).
+* Compose: `compose.yaml` sets `mem_limit: 4g`, `cpus: 2.0`, `pids_limit: 512` and `REEF_QUERY_MEMORY_BYTES` to 32 MiB, and the image runs uvicorn with `--limit-concurrency 64` (more open connections get an immediate 503). Raise the memory limit for namespaces of more than about 100,000 384-dimension vectors or for concurrent exact kNN (see Sizing).
 
 ### Not provided
 

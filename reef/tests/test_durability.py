@@ -27,6 +27,9 @@ WORDS = "reef coral fish wave tide sand shell kelp".split()
 FULL = 2  # PRAGMA synchronous
 # Small enough that some kills hit a truncating checkpoint, which moves the only copy of a write.
 SETTINGS = {"REEF_WAL_CHECKPOINT_BYTES": str(256 * 1024)}
+# The server gets no other REEF_ variable of the caller.
+if "REEF_BODY_FORMAT" in os.environ:
+    SETTINGS["REEF_BODY_FORMAT"] = os.environ["REEF_BODY_FORMAT"]
 
 
 @pytest.mark.parametrize("build_default", ["OFF", "NORMAL", "FULL"])

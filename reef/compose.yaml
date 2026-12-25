@@ -35,7 +35,8 @@ services:
       REEF_MAX_CONCURRENT_QUERIES:
       REEF_MAX_QUEUED_QUERIES:
       REEF_QUERY_TIMEOUT_SECONDS:
-      REEF_QUERY_MEMORY_BYTES:
+      # On here, off in the server: without it four exact searches took 5.7 GB, above mem_limit. 0 switches it off.
+      REEF_QUERY_MEMORY_BYTES: "${REEF_QUERY_MEMORY_BYTES:-33554432}"
       REEF_MAX_WRITE_BODY_BYTES:
       REEF_MAX_QUERY_BODY_BYTES:
       REEF_MAX_QUERY_JSON_CONTAINERS:

@@ -4,9 +4,11 @@ Work in `reef/`. Check `git status -sb` before resuming. Read this file first, t
 
 **Open work is listed in one place only: [docs/NEXT.md](docs/NEXT.md).** This file describes the state of the code. Do not add a list of work here.
 
-## State (2026-12-25, commit `cc8aa0f`)
+## State (2026-12-25, commit `f63121a`)
 
-The [improvement plan](docs/IMPROVEMENT-PLAN.md) starts from release `08db7a8` and is closed. The packages below are in the code. Each was tested by its engineer and most were reviewed by a second one. **The whole suite passed on `a65c5c5`: 2,954 passed, 0 failed, and the SDK comparisons 121 of 121.** The automatic checks on the remote passed on `cc8aa0f`, the image build and start included (see [VERIFICATION.md](VERIFICATION.md#last-results)).
+The [improvement plan](docs/IMPROVEMENT-PLAN.md) starts from release `08db7a8` and is closed. The packages below are in the code. Each was tested by its engineer and most were reviewed by a second one. **`scripts/verify.sh` passed on `f63121a`: 2,965 passed, 1 skipped, Lean, and the SDK comparisons 121 of 121.** The automatic checks on the remote passed on `cc8aa0f`, the image build and start included (see [VERIFICATION.md](VERIFICATION.md#last-results)).
+
+The [long gates](docs/reports/r10/final/long-gates.md) on `f63121a` found two defects, fixed in the commit after it: an invalid filter inside a score formula answered 500 instead of 400 (`text_index.py`), and a query out of time could answer 503 with "Storage unavailable" instead of the text about the time limit (`deadline.py`). The [rehearsal as the operator](docs/reports/r10/final/rehearsal.md) led to `REEF_QUERY_MEMORY_BYTES` in `compose.yaml`, a new 507 message and corrections in the README.
 
 ### Packages
 
@@ -17,7 +19,7 @@ The [improvement plan](docs/IMPROVEMENT-PLAN.md) starts from release `08db7a8` a
 | 2 | P21, P22, P23, P24 | |
 | 3 | P31, P32, P72 | |
 | 4 | P41, P42, P43, P44, P73 | P73: samples 0.1% of the searches instead of 1%, because 1% raised the p99 by a third; not measured on the `ann_10` shape. P45: measured, and a pool of reader processes proposed; not built ([report](docs/reports/r10/round-4/reader-processes.md)) |
-| 5 | P51, P52, P74 | P51 (binary vectors in the document) is off by default, `REEF_BODY_FORMAT=2` switches it on; four tests in two files do not pass with it yet |
+| 5 | P51, P52, P74 | P51 (binary vectors in the document) is off by default, `REEF_BODY_FORMAT=2` switches it on; eleven tests that expect format 1 fail with it, none because of a wrong answer ([list](docs/reports/r10/final/kills-upgrade-format2.md#3-the-suite-with-reef_body_format2)) |
 | 6 | | P61 to P68: struck |
 | 7 to 12 | | P75 to P94 of the [roadmap](docs/SINGLE-INSTANCE-ROADMAP.md): struck |
 

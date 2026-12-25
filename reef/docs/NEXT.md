@@ -4,7 +4,9 @@ Written on 25 December 2026 by reading the code, documents and logs at Reef comm
 
 **Correction by the lead engineer, 25 December.** Task 1 is already done: both branches are on the remote (`cc8aa0f`, `1f0b2eb`), and the automatic checks ran on `cc8aa0f` and passed, the image job included. What is left of task 1 is the 20-minute limit of the job `verify`, which is close (the last run took 13 minutes). Section 5's first and eighth points are answered by this.
 
-**State on 25 December, after the parallel run.** Task 2 is done (whole suite on that tree: 2,936 passed, 0 failed). Task 3 is done: Python SDK 3.5.0 and TypeScript SDK 2.16.0 pass all 121 comparisons; 3.5.1 needs a change in the comparison harness first; two differences are recorded in `reef/COMPATIBILITY.md` (deleting a missing namespace answers 200, not 404; the SDK helper `decode_vector` with a type other than float32 reads Reef's vectors wrongly). Task 6 is done except the merge. The speed comparison is in `reef/docs/reports/r10/final/latency.md`. Left: task 4 (dress rehearsal), task 5 (long checks on the final commit, then merge), task 7.
+**State on 25 December, after the parallel run.** Task 2 is done (whole suite on that tree: 2,936 passed, 0 failed). Task 3 is done: Python SDK 3.5.0 and TypeScript SDK 2.16.0 pass all 121 comparisons; 3.5.1 needs a change in the comparison harness first; two differences are recorded in `reef/COMPATIBILITY.md` (deleting a missing namespace answers 200, not 404; the SDK helper `decode_vector` with a type other than float32 reads Reef's vectors wrongly). Task 6 is done except the merge. The speed comparison is in `reef/docs/reports/r10/final/latency.md`. Left: what tasks 4 and 5 list as open below, then the merge, then task 7.
+
+**State after the final checks on `f63121a`, 25 December.** The complete `scripts/verify.sh` is green: 2,965 passed, 1 skipped, Lean, 121 of 121 with Python SDK 3.5.0, and the TypeScript SDK 2.16.0. 207 locked responses are equal, 228 kills lost no acknowledged write, and upgrade, restore and way back at 2.8 GB changed 0 of 40 answers. The [long gates](reports/r10/final/long-gates.md) were not green. They found two defects, neither a wrong row nor lost data, which are fixed in the commit after the checks: an invalid filter inside a score formula answered 500 instead of 400, and a query out of time could answer 503 with the text "Storage unavailable" instead of the one about the time limit. The checks have not run again as a whole on that later commit. Numbers and pages are in [VERIFICATION.md](../VERIFICATION.md#last-results).
 
 **In short.** Reef has enough features for one team on one server. Stop adding. Five tasks finish it, and one finishes Shoal. One more, after the merge, tells you how large Reef may grow. Rounds 6 to 12 of the plan are struck.
 
@@ -51,6 +53,12 @@ Tasks 2, 4, 5 and 7 follow one another. Tasks 3 and 6 can run beside them. More 
 
 ### Task 4. Dress rehearsal as the operator
 
+**Status, 25 December: done except for the container and the night** ([page](reports/r10/final/rehearsal.md)).
+
+* Done, with the direct start command and a database of 2.8 GB with 238,000 documents: backup, upgrade, restore and way back (0 of 40 answers different), stop and kill under load (no acknowledged write lost), a full disk (no document lost, reads go on). `compose.yaml` now sets `REEF_QUERY_MEMORY_BYTES` to 32 MiB, because the worst query from four clients took 5.1 to 5.7 GB without it and 1.2 GB with it. The README is corrected.
+* Not done: anything in a container, because this machine has no Docker engine, so `mem_limit`, the health check and the volume were tried only by the remote job on `cc8aa0f`. The night under load was not possible here either; ten minutes levelled off at about 800 MB, which cannot show a slow leak.
+* Found while the 507 message was corrected: on a disk without a free byte the server does not start again. The README warns of it. It is not fixed.
+
 * **What.** Do once, for real, what the README tells an operator to do. Use the container and Shoal's database of 200,000 messages (2.6 GB, written by the release).
   1. Back up, upgrade, compare answers before and after, restore into an empty volume, and go back to the release.
   2. Stop the server under load, kill it once under load, and fill the disk once.
@@ -63,6 +71,13 @@ Tasks 2, 4, 5 and 7 follow one another. Tasks 3 and 6 can run beside them. More 
 * **Against it.** It will find things. Fix only what stops an operator. Write the rest into the README's limits.
 
 ### Task 5. Final check, then merge
+
+**Status, 25 December: the checks ran on `f63121a`; two were shortened, and the merge is open.**
+
+* Done: [`verify.sh`](reports/r10/final/verify.md), locked responses, [kills, upgrade and way back, the suite with body format 2](reports/r10/final/kills-upgrade-format2.md), all harness modes with 300 requests, and the [speed comparison](reports/r10/final/latency.md) (on `cc8aa0f`).
+* Shortened: the old-against-new comparison ran with 5,000 requests for each family and profile on one seed and 1,000 to 1,500 on two more, not 20,000 on three. The fuzz campaign ran on two seeds at reduced length.
+* Not green: the sequence and concurrency fuzzers failed on every fresh seed. The [report](reports/r10/final/long-gates.md) points to the tests, which do not know the background worker and the build of text options beside the old ones. It calls a product fault unlikely, not excluded. The tests were repaired in the commit after it: they now wait for the worker and record the switch of text options as a commit of its own. Both passed on the fresh seeds 9901 to 9904 at the default length of `scripts/fuzz_campaign.sh`. The seeds that failed before were not repeated.
+* Open: `verify.sh` on the commit that is merged, since code changed after `f63121a`; then the merge, the tag and the root `README.md`.
 
 * **What.** Freeze the code. Run every long check once on that exact commit (list in section 2). Compare the speed with the release on an idle machine. Merge Reef, tag it, and update the root `README.md`.
 * **Why.** Until then the released version is the slow one. It needs 16 seconds to count the messages with a word among 68,000; the branch needs 23 ms. The suite has not run on `cc8aa0f`, and the long checks have not run on the final code.
@@ -109,13 +124,13 @@ After task 5 Reef is finished. After task 6 Shoal is finished. After task 7 noth
 | Must be true | State today |
 | --- | --- |
 | No known wrong answer and no known way to lose data | True. About 95,000 generated requests and two reviews found none |
-| Suite and 121 SDK comparisons pass on the merged commit | Not yet. 2,954 tests passed on `a65c5c5`. Two source files changed after that, and task 2 changes more |
-| Long checks pass on the final code | Not yet. Shorter runs passed on `e6b11c4`. The 100 kills and the fuzz campaign last ran in Round 1 |
-| Upgrade, restore and way back tried at real size | Not yet (task 4) |
-| The image was built, started and stopped cleanly | Never done. The last try ran out of disk space (tasks 1 and 4) |
-| No common query became clearly slower | Being measured |
-| The newest SDKs were tried | Not yet (task 3) |
-| One bad query cannot kill the server | Not yet. The limit is off (task 4) |
+| Suite and 121 SDK comparisons pass on the merged commit | Passed on `f63121a`: 2,965 tests, 121 of 121. Not yet on the commit with the two fixes after it |
+| Long checks pass on the final code | Partly. 228 kills passed on `f63121a`. The long comparison and the fuzz campaign were shortened; they found two defects, now fixed, and two fuzzers that were wrong themselves, since repaired (task 5) |
+| Upgrade, restore and way back tried at real size | True for 2.8 GB: 0 of 40 answers different (task 4) |
+| The image was built, started and stopped cleanly | True on the remote for `cc8aa0f`. Not tried with a real database |
+| No common query became clearly slower | True. Only `sum_range_1` is confirmed slower than the baseline, by 2.6 ms ([report](reports/r10/final/latency.md)) |
+| The newest SDKs were tried | True for Python 3.5.0 and TypeScript 2.16.0 (task 3) |
+| One bad query cannot kill the server | The limit is on in `compose.yaml`: eight worst queries took 1.6 GB of 4. Not tried in a container |
 | The README tells an operator what the upgrade changes | Partly. The wider rights of `write` keys are only in `reef/COMPATIBILITY.md` |
 | The documents agree with each other | Not yet (task 2) |
 | A second copy of the work exists | Not yet (task 1) |
@@ -152,7 +167,7 @@ Keep: part of the product. Freeze: stays as it is, only defects get fixed. Remov
 | Local shards | Freeze | Already in the release. No gain on one disk |
 | Lean proofs and traces | Freeze | They found no defect in Reef. Run them before a release only. Delete them the first time they block a change |
 | Fuzzers, simulation, harness modes | Freeze | Short runs are in the suite, long ones belong before a release. No new ones |
-| Memory limit per query | Freeze, on | It exists. Task 4 sets its value |
+| Memory limit per query | Freeze, on | `compose.yaml` sets it to 32 MiB (task 4) |
 | Shadow comparison | Remove | It has never found a difference, and the test harness does the same work. To check a doubtful answer, start a second Reef with `REEF_INDEX=0` on a restored backup and compare |
 | Automatic adjustment and trials | Remove | It changes answers by itself, reacts after weeks and has two open findings. This reverses recommendation 4 of the roadmap |
 | `date-units` | Remove | Nobody uses it, and the types of the official SDK do not allow it |
@@ -164,7 +179,7 @@ Keep: part of the product. Freeze: stays as it is, only defects get fixed. Remov
 Keep it optional in this release. In the next one make it the default or delete it. Two formats for ever is the worst result, because everything must then be tested twice.
 
 * **Gain.** A database of 50,000 vectors with 384 dimensions shrank from 795 to 230 MB (one agent measurement, not repeated). With 1,536 dimensions I expect about 40 GB per million documents as text, against 8 to 10 GB.
-* **It becomes the default when all four are true.** (1) The 4 failing tests are adapted, and suite and SDK comparisons pass with `REEF_BODY_FORMAT=2`. (2) A release that reads the format has shipped, so there is a way back. (3) Converting and restoring a database of several GB was tried. (4) Task 7 used it without a problem.
+* **It becomes the default when all four are true.** (1) The 11 failing tests ([list](reports/r10/final/kills-upgrade-format2.md#3-the-suite-with-reef_body_format2)) are adapted, and suite and SDK comparisons pass with `REEF_BODY_FORMAT=2`. (2) A release that reads the format has shipped, so there is a way back. (3) Converting and restoring a database of several GB was tried. (4) Task 7 used it without a problem.
 * **The danger is going back.** Release `08db7a8` opens such a file, answers most queries with errors and still accepts writes.
 
 ### Reader processes

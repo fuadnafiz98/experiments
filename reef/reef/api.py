@@ -311,8 +311,9 @@ HEALTH_CACHE_SECONDS = 1.0
 HEALTH_WRITABLE_HEADER = "x-reef-writable"
 HEALTH_DISK_FREE_HEADER = "x-reef-disk-free-bytes"
 STORAGE_FULL_MESSAGE = (
-    "Database or disk is full: free disk space, delete namespaces, "
-    "or stop the server and run python -m reef.maintenance vacuum"
+    "Database or disk is full: enlarge the volume or free space on it outside the database, "
+    "and keep the server running until then, because it may not start on a full disk; "
+    "deleting documents or namespaces needs free space too"
 )
 # running while startup recovery and index backfill continue in the background, then done.
 HEALTH_STARTUP_HEADER = "x-reef-startup"

@@ -433,6 +433,11 @@ def test_a_full_volume_recovers_once_a_little_room_lets_a_delete_through(small_v
         assert full.status_code == 507 and full.headers["x-should-retry"] == "false"
         kept = client.get("/v2/namespaces/fill1/metadata").json()["approx_row_count"]
         assert client.delete("/v2/namespaces/fill0").status_code == 507
+        assert client.post("/v2/namespaces/fill1", json={"deletes": [50]}).status_code == 507
+        # So the message must not advise what is refused here: deletes, or a vacuum.
+        advice = full.json()["error"]
+        assert "enlarge the volume" in advice and "vacuum" not in advice
+        assert "deleting documents or namespaces needs free space too" in advice
         assert client.get("/healthz").headers["x-reef-writable"] == "false"
         ballast.unlink()
         assert client.delete("/v2/namespaces/fill0").status_code == 200
@@ -635,3 +640,5 @@ def test_container_files_match_the_server():
     assert "USER 10001:10001" in dockerfile and "--no-access-log" in dockerfile
     compose = (root / "compose.yaml").read_text()
     assert "REEF_RECLAIM_PAGES:" in compose and "stop_grace_period" in compose
+    # Off by default in the server; in the container one query shape could exceed mem_limit without it.
+    assert 'REEF_QUERY_MEMORY_BYTES: "${REEF_QUERY_MEMORY_BYTES:-33554432}"' in compose

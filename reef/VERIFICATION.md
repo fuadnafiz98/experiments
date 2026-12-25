@@ -18,7 +18,31 @@ The runner checks lint and formatting, runs pytest and the Lean comparisons, ver
 
 ### Last results
 
-**The whole suite passed on commit `a65c5c5` on 25 December 2026: 2,954 passed, 1 skipped, 0 failed** ([report](docs/reports/r10/round-5/full-run.md#whole-suite-on-commit-a65c5c5)). It ran in two halves on a shared machine with four cores. The SDK comparison on the same commit gave 121 of 121. The automatic checks on the remote passed on the next commit, `cc8aa0f`: the job `verify`, which runs `scripts/verify.sh`, and the job `docker-smoke`, which builds the image, starts it with Compose, writes and queries, stops it and reads the data after a new start.
+**`scripts/verify.sh` passed as a whole on commit `f63121a` on 25 December 2026** ([report](docs/reports/r10/final/verify.md)), with the lengths shown above. The other final checks ran on the same commit. The two defects that they found were fixed in the commit after it, on which the whole of this table has not run.
+
+| Check on `f63121a` | Result |
+| --- | --- |
+| Whole suite | 2,965 passed, 1 skipped, 0 failed |
+| Lean comparison and replay corpus | pass |
+| SDK fixtures, Python SDK 3.5.0 | 121 of 121; models 7 of 7, retries 4 of 4 |
+| TypeScript SDK 2.16.0, smoke tests | 2 of 2 |
+| Locked responses | 207 of 207 equal |
+| [Kills with signal 9](docs/reports/r10/final/kills-upgrade-format2.md) | 228, no acknowledged write lost |
+| Upgrade and way back, generated data | pass: 16 comparisons of 1,000 queries, no row differs |
+| [Upgrade, restore and way back at 2.8 GB](docs/reports/r10/final/rehearsal.md) | 0 of 40 answers different |
+| Full disk | writes answer 507, reads go on, no acknowledged document lost |
+| Suite with `REEF_BODY_FORMAT=2` | 11 failed, 2,925 passed, 1 skipped; all 11 look at how format 1 is stored |
+| [Old against new](docs/reports/r10/final/long-gates.md) | seed 9137 with 5,000 requests for each family and profile and seed 9421 with 1,500 pass; seeds 9001 and 9803 found one defect each |
+| All differential modes, 300 requests | 12 of 12 |
+| Oracle | 374 of 374 |
+| Sequence and concurrency fuzzers, fresh seeds | **fail**; the evidence points to the tests, which do not know the background worker and the build of text options |
+| Wire fuzz and simulation, seeds 9701 and 9702 | pass, at reduced length |
+
+The two defects: an invalid filter inside a score formula answered 500 instead of 400, and a query out of time could answer 503 with the text "Storage unavailable" instead of the one about the time limit. Neither gave a wrong row.
+
+Not run or shortened: a night under load and a run in a container were not possible on that machine. The comparison of old against new was planned with 20,000 requests on three seeds.
+
+**Earlier results.** The whole suite passed on commit `a65c5c5` on 25 December 2026: 2,954 passed, 1 skipped, 0 failed ([report](docs/reports/r10/round-5/full-run.md#whole-suite-on-commit-a65c5c5)). It ran in two halves on a shared machine with four cores. The SDK comparison on the same commit gave 121 of 121. The automatic checks on the remote passed on the next commit, `cc8aa0f`: the job `verify`, which runs `scripts/verify.sh`, and the job `docker-smoke`, which builds the image, starts it with Compose, writes and queries, stops it and reads the data after a new start.
 
 | Step | Commit | Result |
 | --- | --- | --- |
@@ -42,7 +66,7 @@ The longer gates ran separately, at `e6b11c4`, and found no failure ([report](do
 | Differential modes, the four that existed then | seed 4242, 20 requests for each family and profile | 8 passed; the check that every switch was used needs 300 and did not run |
 | Oracle | default seeds | 356 passed |
 
-The 100 durability kills and the fuzz campaign last ran in Round 1. Which checks are still to run, and on which commit, is in [docs/NEXT.md](docs/NEXT.md).
+Which checks are still to run, and on which commit, is in [docs/NEXT.md](docs/NEXT.md).
 
 ## The gates
 
@@ -85,7 +109,7 @@ Limits: three thresholds are not shrunk: `source.READ_COST`, `predicate.MAX_PARA
 
 ## Durability
 
-[tests/test_durability.py](tests/test_durability.py) starts a real server, lets four clients write, kills the process at a random moment and opens the database again. Every acknowledged write must be there. `REEF_DURABILITY_KILLS` (default 3) and `REEF_DURABILITY_SEED` (default 7) set the length and the seed. P70 ran 100 kills with 13,855 acknowledged writes and lost none. Killing a process does not lose what the operating system holds in memory, so this does not test a power failure. A separate test checks that every write asks SQLite for the flush (`synchronous=FULL`).
+[tests/test_durability.py](tests/test_durability.py) starts a real server, lets four clients write, kills the process at a random moment and opens the database again. Every acknowledged write must be there. `REEF_DURABILITY_KILLS` (default 3) and `REEF_DURABILITY_SEED` (default 7) set the length and the seed. The last run, on `f63121a`, made 100 kills with 10,485 acknowledged writes and lost none. That run used body format 1; the server under test takes `REEF_BODY_FORMAT` from the caller and no other `REEF_` variable. Killing a process does not lose what the operating system holds in memory, so this does not test a power failure. A separate test checks that every write asks SQLite for the flush (`synchronous=FULL`).
 
 ## Independent oracle
 

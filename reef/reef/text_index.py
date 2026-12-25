@@ -790,7 +790,11 @@ def _clauses(expr, depth=0):
 
 
 def _matching_ids(source, expr, schema):
-    """{id(clause): IDs} for the clauses of a formula that test words: no other document matches."""
+    """{id(clause): IDs} for the clauses of a formula that test words: no other document matches.
+
+    ValueError if one of them is invalid: only the ranking knows which error of a formula comes first,
+    and the index code below expects valid filters. query._prepare leaves formulas unchecked.
+    """
     from .source import mentioned
 
     found = {}
@@ -800,6 +804,7 @@ def _matching_ids(source, expr, schema):
     for clause in _clauses(expr):
         if WORD_OPERATORS.isdisjoint(mentioned({"rank_by": clause})):
             continue
+        compile_filter(clause, schema, allow_ref_new=False)
         if (selected := source._predicate(clause, schema)) is not None:
             rows, params = selected.members()
             keys = bulk.columns(source.db, f"SELECT key FROM ({rows})", params, ["key"])[0]
