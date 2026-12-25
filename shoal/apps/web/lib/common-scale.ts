@@ -4,6 +4,7 @@
  * a person cannot read would move the public results and so tell how common a word is there, and scores of the few encrypted private
  * messages would say nothing next to those of the many public ones.
  */
+import { capabilities } from "./capabilities";
 import type { Id, ReefCall, SearchScope } from "./contract";
 import { indexedWords, stem } from "./highlight";
 import { indexTerms, notIndexed } from "./index-words";
@@ -32,16 +33,19 @@ export async function matchByWords(calls: ReefCall[], viewer: Viewer, scope: Sea
   const words = [...new Map(wanted.map(word => [stem(word.toLowerCase()), word])).values()];
   if (!words.length || !viewer.channelIds.length) return { matches: [], frequencies: new Map() };
   const statistics = store.textStatistics(db, scope, namespace, viewer.channelIds);
-  // A passage of a document is long, so a plain word is in a third of them, and a list of one word makes Reef read them all.
-  const perWord = scope !== "documents" && statistics.rows <= mostRows ? await scopedWordQueries(calls, viewer, namespace, words, queryFor) : null;
+  // A passage of a document is long, so a plain word is in a third of them, and a list of one word makes the released Reef read them all.
+  const { fromIndex } = await capabilities();
+  const lists = fromIndex || (scope !== "documents" && statistics.rows <= mostRows) ? await scopedWordQueries(calls, viewer, namespace, words, queryFor) : null;
+  // A full list has lost some. Which ones depends on scores of Reef, so none of it is used.
+  const perWord = lists?.some(({ found: rows }) => rows.length >= mostRows) ? null : lists;
   const found = new Map((perWord ? perWord.flatMap(list => list.found) : await scopedChannelQueries(calls, viewer, namespace, queryFor(words))).map(match => [match.id, match]));
   const terms = termsById(store.indexedTexts(db, scope, [...found.keys()]));
-  const lists = perWord?.map(list => ({ word: list.word, ids: list.found.map(({ id }) => id) }))
+  const byWord = perWord?.map(list => ({ word: list.word, ids: list.found.map(({ id }) => id) }))
     ?? words.map(word => { const forms = indexTerms(word); return { word, ids: [...terms].filter(([, own]) => forms.some(form => own.words.includes(form))).map(([id]) => id) }; });
-  const scores = scoreTexts(lists, terms, statistics);
+  const scores = scoreTexts(byWord, terms, statistics);
   return {
     matches: mergeByScore([[...found.values()].filter(({ row }) => keep(row)).map(match => ({ ...match, score: scores.get(match.id) ?? 0 }))], "highest").slice(0, mostRows),
-    frequencies: new Map(lists.map(({ word, ids }) => [stem(word.toLowerCase()), ids.length])),
+    frequencies: new Map(byWord.map(({ word, ids }) => [stem(word.toLowerCase()), ids.length])),
   };
 }
 

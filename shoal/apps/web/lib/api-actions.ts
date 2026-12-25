@@ -40,4 +40,4 @@ export const getSchema = (signal?: AbortSignal): Promise<SchemaView> => read("/a
 export const changeOption = (body: { scope: SearchScope; attribute: string; option: string; value: boolean | string }): Promise<{ operation: number | null }> => change("/api/index/schema", post(body));
 export const explainQuery = (body: { query: string; scope: SearchScope }): Promise<QueryExplanation> => change("/api/index/explain", post(body));
 export const getOperations = (signal?: AbortSignal): Promise<{ operations: Operation[] }> => read("/api/index/operations", { operations: [] }, signal);
-export const startOperation = (kind: "rebuild" | "backup" | "recall" | "warm" | "retry"): Promise<{ operation: number | null }> => change("/api/index/operations", post({ kind }));
+export const startOperation = (kind: "rebuild" | "backup" | "incremental" | "export" | "recall" | "warm" | "retry"): Promise<{ operation: number | null }> => change("/api/index/operations", post({ kind }));

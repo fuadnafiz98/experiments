@@ -1,13 +1,17 @@
 /** The write and admin features against a real Reef. */
 import assert from "node:assert/strict";
-import { readdirSync, statSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
+import { Turbopuffer } from "@turbopuffer/turbopuffer";
 import { auditEntries } from "./audit";
 import { applyRemoval, applyRetention, changeChannel, previewRemoval } from "./channels";
 import { decideDraft, draftFromThread, listDrafts, replaceDecision } from "./drafts";
-import { explainSearch, listNamespaces, makeBackup, measureRecall, warmIndex } from "./index-admin";
+import { canRun, exportNamespaces, makeBackup, makeIncrementalBackup } from "./backups";
+import { capabilities } from "./capabilities";
+import { explainSearch, hintWarm, listNamespaces, measureRecall, warmIndex } from "./index-admin";
 import { languages, saveOptions, schemaFor, withOptions } from "./index-options";
 import { changeOption, schemaView } from "./index-schema";
 import { upsertRows } from "./index-writes";
@@ -16,6 +20,7 @@ import { editMessage, markThread, moveThreadTo, pinMessage, postMessage, reactTo
 import { drainQueue } from "./queue";
 import { rebuildIndex } from "./rebuild";
 import { reef } from "./reef";
+import { reefFolder, reefPython } from "./reef-folder";
 import { routeOf, routes } from "./routing";
 import { viewerFor } from "./scoped";
 import { search } from "./search";
@@ -302,9 +307,20 @@ test("recall, plans and warming work on the live index", { skip }, async () => {
   const { recall } = await measureRecall(db, "p1", () => {}) as { recall: Record<string, number | null> };
   assert.equal(recall["shoal-messages-2024"], 1);
   const { plans, reef: calls } = await explainSearch(db, "p1", { query: "photo uploads", scope: "messages" });
-  assert.equal(plans.length, 4);
+  const { fromIndex } = await capabilities();
+  // A newer Reef explains the requests that were really sent.
+  assert.equal(plans.length, fromIndex ? 0 : 4);
   assert.ok(plans.every(({ plan }) => plan.length > 10) && calls.length > 0);
-  assert.equal(Object.keys((await warmIndex(db, () => {})).milliseconds as object).length, 5);
+  const warmed = await warmIndex(db, () => {});
+  if (!fromIndex) assert.equal(Object.keys(warmed.milliseconds as object).length, 5);
+  else {
+    assert.equal(warmed.accepted, 5);
+    assert.ok(calls.every(call => call.paths?.length && call.plans?.length && !call.paths.includes("scan")), JSON.stringify(calls));
+    const { reef: wildcard } = await explainSearch(db, "p1", { query: "upl*ds", scope: "messages" });
+    assert.ok(wildcard.some(call => call.paths?.includes("scan") && call.plans?.some(plan => /reads every one: .*Regex/.test(plan))), JSON.stringify(wildcard));
+  }
+  assert.equal(await hintWarm(db), fromIndex);
+  assert.equal(await hintWarm(db), false, "once is enough for a while");
   assert.equal(lastFinished(db, "warm"), null);
 });
 
@@ -335,6 +351,53 @@ test("a backup is a private folder with both databases, and they open", { skip }
     process.env.REEF_DB = path.join(real.folder, "missing.sqlite3");
     await assert.rejects(makeBackup(db, () => {}), /where it runs/);
   } finally { for (const key of ["REEF_DB", "SHOAL_BACKUPS", "REEF_PYTHON"]) { if (before[key] === undefined) delete process.env[key]; else process.env[key] = before[key]; } }
+});
+
+test("later backups add what is new, exports leave encrypted channels out, and both can be restored", { skip }, async t => {
+  const db = await fresh("private-channels");
+  const before = { ...process.env };
+  let other: typeof real | undefined;
+  let halted = false;
+  Object.assign(process.env, { REEF_DB: real.database, SHOAL_BACKUPS: path.join(real.folder, "more-backups") });
+  try {
+    if (!canRun("chunkstore")) {
+      await assert.rejects(makeIncrementalBackup(db, () => {}), /no command/);
+      await assert.rejects(exportNamespaces(db, () => {}), /no command/);
+      return t.skip("This Reef is the released one.");
+    }
+    const first = await makeIncrementalBackup(db, () => {});
+    await postMessage(db, { channelId: "c1", authorId: "p2", text: "Written between the backups.", threadId: null });
+    const second = await makeIncrementalBackup(db, () => {});
+    assert.notEqual(first.name, second.name);
+    const folder = path.join(process.env.SHOAL_BACKUPS!, "incremental");
+    assert.equal(statSync(folder).mode & 0o077, 0);
+    const count = (name: string) => { const copy = new DatabaseSync(path.join(folder, "app", `${name}.db`), { readOnly: true }); try { return copy.prepare("SELECT count(*) AS n FROM messages").get()!.n; } finally { copy.close(); } };
+    assert.deepEqual([count(first.name), count(second.name)], [8, 9]);
+
+    const exported = await exportNamespaces(db, () => {});
+    assert.ok(exported.leftOut > 0);
+    const files = path.join(process.env.SHOAL_BACKUPS!, exported.name);
+    const texts = readdirSync(files).map(file => { assert.equal(statSync(path.join(files, file)).mode & 0o077, 0); return readFileSync(path.join(files, file), "utf8"); }).join("");
+    assert.match(texts, /photo uploads/);
+    assert.doesNotMatch(texts, /zebrafinch/);
+
+    // The older backup does not know the later message.
+    const rows = (await reef().namespace(routeOf(db, "shoal-messages-2025").open).metadata()).approx_row_count;
+    const python = reefPython(reefFolder()!);
+    const target = path.join(real.folder, "restored.sqlite3");
+    const command = (...values: string[]) => { const { status, stderr } = spawnSync(python, ["-m", ...values], { cwd: reefFolder()!, encoding: "utf8", env: { ...process.env, REEF_KEYS_FILE: path.join(real.folder, "keys.json") } }); assert.equal(status, 0, stderr); };
+    command("reef.chunkstore", "restore", path.join(folder, "manifests", `${second.name}.json`), "--output", target);
+    command("reef.index", "check", "--db", target);
+    command("reef.export", "load", "loaded-2025", "--input", path.join(files, `${routeOf(db, "shoal-messages-2025").open}.ndjson`), "--db", target);
+    await real.halt();
+    halted = true;
+    other = await startRealReef({ REEF_DB: target, REEF_KEYS_FILE: path.join(real.folder, "keys.json") });
+    assert.equal((await new Turbopuffer({ baseURL: process.env.REEF_URL!, apiKey: process.env.REEF_API_KEY! }).namespace("loaded-2025").metadata()).approx_row_count, rows);
+    assert.equal((await new Turbopuffer({ baseURL: process.env.REEF_URL!, apiKey: process.env.REEF_API_KEY! }).namespace(routeOf(db, "shoal-messages-2025").open).metadata()).approx_row_count, rows);
+  } finally {
+    for (const key of ["REEF_DB", "SHOAL_BACKUPS", "REEF_URL"]) { if (before[key] === undefined) delete process.env[key]; else process.env[key] = before[key]; }
+    if (halted) { await other?.stop(); await real.resume(); }
+  }
 });
 
 test("Reef knows every language that the Index page offers", { skip }, async () => {

@@ -7,6 +7,7 @@
 import type { Filter } from "@turbopuffer/turbopuffer/resources/custom";
 import type { NamespaceMultiQueryParams, NamespaceMultiQueryResponse } from "@turbopuffer/turbopuffer/resources/namespaces";
 import type { DatabaseSync } from "node:sqlite";
+import { capabilities } from "./capabilities";
 import type { Id, ReefCall, SearchScope } from "./contract";
 import { scopeOf } from "./namespaces";
 import { completed } from "./app-query";
@@ -17,7 +18,7 @@ import type { Ranked } from "./rank";
 import { indexedFacts, indexedTexts, isAdministrator, searchedChannelIds, textStatistics } from "./store";
 
 /** Who asks, the channels they may read and search, and a signal that ends when they stop waiting. Archived channels are not among them. */
-export interface Viewer { db: DatabaseSync; personId: Id; isAdministrator: boolean; channelIds: Id[]; signal?: AbortSignal }
+export interface Viewer { db: DatabaseSync; personId: Id; isAdministrator: boolean; channelIds: Id[]; signal?: AbortSignal; /** Wants the plan of every request. Only administrators get it. */ explains?: boolean }
 export type Query = NamespaceMultiQueryParams.Query;
 export type Result = NamespaceMultiQueryResponse.Result;
 
@@ -48,7 +49,7 @@ export async function scopedQuery(calls: ReefCall[], viewer: Viewer, namespace: 
   // What waits can be in channels that this person cannot read, so it is not part of the description.
   const description = channels ? `${describeQuery(queries[0])} in each of ${channels.length} channels`
     : [queries.map(describeQuery).join(" + "), `filters ${describeFilter(permitted[0].filters)}`].join(", ");
-  const person = { id: viewer.personId, showsWork: viewer.isAdministrator };
+  const person = personOf(viewer);
   const read = (results: Result[]) => {
     const { value, rows } = checked(viewer, namespace, results);
     if (!waiting.ids.size) return { value, rows };
@@ -61,6 +62,8 @@ export async function scopedQuery(calls: ReefCall[], viewer: Viewer, namespace: 
   }
   return withBackoff(() => measured(calls, { namespace, operation: "multi_query", description }, ns => ns.multiQuery({ queries: scoped }, { signal: viewer.signal }), result => read(result.results), person), queryBackoff);
 }
+
+const personOf = ({ personId, isAdministrator: showsWork, explains }: Viewer) => ({ id: personId, showsWork, explains });
 
 /** The most rows Reef returns. */
 export const mostRows = 10_000;
@@ -92,7 +95,7 @@ export async function scopedFusion(calls: ReefCall[], viewer: Viewer, namespace:
   const total = (onePer ? { total: limit, per: { attributes: [onePer], limit: 1 } } : limit) as NamespaceMultiQueryParams["limit"];
   const matches = matchesOf(await withBackoff(() => measured(calls, { namespace, operation: "multi_query", description },
     ns => ns.multiQuery({ queries: scoped, rerank_by: ["RRF", { weights }], limit: total }, { signal: viewer.signal }),
-    result => checked(viewer, namespace, result.results), { id: viewer.personId, showsWork: viewer.isAdministrator }), queryBackoff));
+    result => checked(viewer, namespace, result.results), personOf(viewer)), queryBackoff));
   return matches.filter(({ id }) => !waits(waiting, scopeOf(namespace), id));
 }
 
@@ -132,7 +135,7 @@ export async function scopedHighlights(calls: ReefCall[], viewer: Viewer, namesp
         return [[id, { text, ranges }] as const];
       }));
       return { value, rows: value.size };
-    }, { id: viewer.personId, showsWork: viewer.isAdministrator }), queryBackoff);
+    }, personOf(viewer)), queryBackoff);
   return found;
 }
 
@@ -141,7 +144,7 @@ export async function scopedRerank(calls: ReefCall[], viewer: Viewer, namespace:
   const filters = withViewer(viewer.channelIds, query.filters as Filter | undefined);
   return matchesOf(await withBackoff(() => measured(calls, { namespace, operation: "query", description: `rerank ${query.limit} rows with ${rerank.model}, filters ${describeFilter(filters)}` },
     ns => ns.query({ ...query, filters, include_attributes: [rerank.attribute], rerank_by: rerank }, { signal: viewer.signal }),
-    result => checked(viewer, namespace, [result]), { id: viewer.personId, showsWork: viewer.isAdministrator }), queryBackoff));
+    result => checked(viewer, namespace, [result]), personOf(viewer)), queryBackoff));
 }
 
 /**
@@ -156,7 +159,7 @@ export async function scopedVectors(calls: ReefCall[], viewer: Viewer, namespace
       const allowed = new Set(matchesOf(readableOnly(viewer, scopeOf(namespace), [result])).map(({ id }) => id));
       const value = (result.rows ?? []).filter(row => allowed.has(String(row.id)) && Array.isArray(row[attribute])).map(row => row[attribute] as number[]);
       return { value, rows: value.length };
-    }, { id: viewer.personId, showsWork: viewer.isAdministrator }), queryBackoff);
+    }, personOf(viewer)), queryBackoff);
 }
 
 /** The filter of every search of this person, for requests about a search that answer without any row. */
@@ -189,20 +192,21 @@ const queriesPerRequest = 16;
 const channelsPerRequest = 8;
 
 /**
- * Next to the permission filter Reef reads the whole namespace when more than this share of its rows has a word or is in a list of ids.
+ * Next to the permission filter the released Reef reads the whole namespace when more than this share of its rows has a word or is in a list of ids.
  * It counts all rows, so the readable ones are a safe estimate.
  */
 const readsAllAbove = 1 / 4;
 /** So few rows are read quickly anyway. */
 const alwaysListed = 100;
 
-/** How many of `wanted` ids one condition may list, so that Reef looks them up instead of reading everything. */
-export const idsAtOnce = (viewer: Viewer, namespace: string, wanted: number): number =>
-  Math.min(wanted, Math.max(alwaysListed, Math.floor(textStatistics(viewer.db, scopeOf(namespace), namespace, viewer.channelIds).rows * readsAllAbove)));
+/** How many of `wanted` ids one condition may list, so that Reef looks them up instead of reading everything. A newer Reef looks up any number. */
+export const idsAtOnce = async (viewer: Viewer, namespace: string, wanted: number): Promise<number> =>
+  (await capabilities()).fromIndex ? wanted : Math.min(wanted, Math.max(alwaysListed, Math.floor(textStatistics(viewer.db, scopeOf(namespace), namespace, viewer.channelIds).rows * readsAllAbove)));
 
 /**
  * The rows that contain each word, one list per word. Reef answers one word from its index alone, whatever the channels, and all
- * words in one request. Several words in one query or any further condition make it read the whole namespace.
+ * words in one request. Several words in one query or any further condition make the released one read the whole namespace. The lists
+ * also say in how many texts each word is.
  *
  * Which rows are in a list is all that Shoal takes from it. Reef's scores say how rare a word is among all rows, also those that this
  * person cannot read, so common-scale.ts computes its own.
@@ -218,8 +222,9 @@ export async function scopedWordQueries(calls: ReefCall[], viewer: Viewer, names
 }
 
 /**
- * The rows with any of the words, asked once per channel. A list ends at 10,000 rows, and one channel seldom has as many. With one
- * channel in the condition Reef also never reads everything (`readsAllAbove`).
+ * The rows with any of the words, asked once per channel, for namespaces where a word can be in more than 10,000 rows. A list ends
+ * there, and one channel seldom has as many. With one channel in the condition the released Reef also never reads everything
+ * (`readsAllAbove`), so documents are asked for in this way there.
  */
 export async function scopedChannelQueries(calls: ReefCall[], viewer: Viewer, namespace: string, query: Query): Promise<Match[]> {
   const found: Match[] = [];
@@ -243,7 +248,8 @@ function describeQuery(query: Query): string {
   if (first === "Sum") return JSON.stringify(query.rank_by).includes("Decay") ? "order by match and boosts" : "the order by words";
   if (Array.isArray(first)) return `order by ${(query.rank_by as [string, string][]).map(([field, direction]) => `${field} ${direction}`).join(", ")}`;
   const [field, method] = query.rank_by as [string, string];
-  return method === "ANN" || method === "BM25" ? `${method}(${field})` : `order by ${field} ${method}`;
+  const { max_distance: most } = query as { max_distance?: number };
+  return method === "ANN" || method === "BM25" ? `${method}(${field})${most === undefined ? "" : ` up to distance ${most}`}` : `order by ${field} ${method}`;
 }
 
 const operators: Record<string, string> = { Eq: "=", NotEq: "!=", Gte: ">=", Lt: "<", Gt: ">" };

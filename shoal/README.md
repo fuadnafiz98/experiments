@@ -43,13 +43,13 @@ Things to try:
 
 | Command | What it does |
 | --- | --- |
-| `npm run reef` | Starts Reef from `../reef` with the settings in `apps/web/.env.local` |
+| `npm run reef` | Starts Reef from `../reef` with the settings in `apps/web/.env.local`. `SHOAL_REEF_DIR` names another folder, see [Another Reef](#another-reef) |
 | `npm run setup` | Generates the app database and rebuilds the index |
 | `npm run generate -- --scale full` | Writes 200,000 messages instead of 20,000. Run `npm run index -- --rebuild` afterwards |
 | `npm run passphrases -- <handle>` | Gives a person a new random passphrase and prints it once. `-- --everyone` does it for all, `-- --sample` gives `shoal-sample` to those without one |
 | `npm run index` | Continues an unfinished index run. `-- --rebuild` starts over, and search is incomplete until it ends. `-- --without-downtime` fills copies and switches to them at the end. Stop the web app first, or use the button on the Index page |
 | `npm run dev`, `npm run build`, `npm start` | The web app |
-| `npm test`, `npm run typecheck` | Unit tests and types. Some tests start a Reef of their own, and are skipped without `../reef` and its Python environment (`REEF_PYTHON` names another Python). `SHOAL_REQUIRE_REEF=1` makes them fail instead, for continuous integration |
+| `npm test`, `npm run typecheck` | Unit tests and types. Some tests start a Reef of their own, and are skipped without Reef and its Python environment (`SHOAL_REEF_DIR` names another Reef, `REEF_PYTHON` another Python). `SHOAL_REQUIRE_REEF=1` makes them fail instead, for continuous integration |
 | `npm run eval` | Asks 142 questions with known answers and writes [eval/RESULTS.md](eval/RESULTS.md) |
 | `npm run eval -- --live` | Asks chat models a sample of 40 questions and writes [eval/RESULTS-live.md](eval/RESULTS-live.md). About 130 model requests |
 | `npm run eval:paraphrases` | Searches for 60 things by their gist and for 103 questions with typing errors, and times searches. `npm run eval:compare` writes [eval/RESULTS-neural.md](eval/RESULTS-neural.md) from its results |
@@ -159,6 +159,48 @@ What the stored runs still show is a weaker number: hybrid search alone has the 
 
 The app was improved after reading failures of the 54, and the history of the repository cannot show that the journeys were written before that. Any score on them is optimistic. Direct results take 0.9 s (p50). Help is complete after 1.6 s without a chat model and 5.3 s with `google/gemini-3.1-flash-lite`, an agent answer after 1.1 s and 2.1 s (p95 7.9 s). A run with this model costs 0.04 to 0.05 USD. [demo/RESULTS-realistic.md](demo/RESULTS-realistic.md) has every journey.
 
+## Another Reef
+
+`SHOAL_REEF_DIR` is the folder of the Reef that every script and test starts, `../reef` if it is not set. Shoal works with the released Reef and with newer ones. It asks once what Reef can do, and again after the connection broke:
+
+- A Reef that counts, sorts and marks words from its index (it has `reef_query_plans_total` in `/metrics`) gets fewer and shorter requests: one list per word with the permission filter instead of one per channel, counts and lists by time from Reef instead of from all matches, and one result per thread with `limit.per`.
+- With `REEF_EXTENSIONS=max-distance` Reef leaves out results that are too far away by itself. `npm run reef` turns this on, and `strict-filters` too unless `NODE_ENV=production`, so that a misspelled attribute is an error during development. A Reef without these extensions ignores the setting.
+- `SHOAL_REEF_FEATURES=released` makes Shoal treat any Reef like the released one.
+
+Administrators see the path that a newer Reef took next to each request, and the whole plan with "Explain a search". The Index page shows rows that are not in the index yet, and the recall that Reef samples from real searches if you turned that on. Signing in or opening the search asks Reef to load the index.
+
+**What it changes.** The released Reef and a later one (commit 37b8b9d), each with the same company, one after the other on four cores that other programs used too. Times are for a whole search in ms, p50 / p95. "Together" is eight people who search without a pause for 40 seconds while two others post a message each second.
+
+| 200,000 messages | Alone, released | Alone, newer | Together, released | Together, newer | Requests per search |
+| --- | --- | --- | --- | --- | --- |
+| One word | 4,226 / 5,854 | 86 / 872 | 5,738 / 6,070 | 662 / 1,291 | 14.7, newer 5.7 |
+| Hybrid, demo vectors | 5,364 / 7,073 | 378 / 1,865 | 7,436 / 12,104 | 1,391 / 2,491 | 17.8, newer 8.8 |
+| Channels, kinds and dates chosen | 3,321 / 5,352 | 374 / 1,089 | 10,426 / 13,685 | 2,990 / 4,703 | 14.7, newer 8.7 |
+| One result per thread | 4,015 / 5,079 | 51 / 502 | 5,625 / 7,283 | 715 / 1,603 | 14.7, newer 5.7 |
+| Newest first | 2,733 / 4,047 | 111 / 316 | 5,927 / 7,167 | 1,751 / 3,892 | 14, newer 7.1 |
+| Count by author | 489 / 834 | 35 / 92 | 5,676 / 6,366 | 799 / 1,197 | 12, newer 3 |
+| Posting a message | | | 25 / 71 | 40 / 79 | |
+| Searches per second | | | 1.4 | 5.7 | |
+
+| 20,000 messages | Alone, released | Alone, newer | Together, released | Together, newer | Requests per search |
+| --- | --- | --- | --- | --- | --- |
+| One word | 366 / 479 | 41 / 90 | 298 / 430 | 324 / 464 | 5.7, newer 5.7 |
+| Hybrid, demo vectors | 496 / 724 | 136 / 299 | 669 / 933 | 598 / 1,001 | 9, newer 9 |
+| Channels, kinds and dates chosen | 227 / 544 | 237 / 324 | 1,265 / 1,679 | 1,310 / 1,828 | 8.6, newer 8.6 |
+| One result per thread | 388 / 471 | 41 / 86 | 271 / 445 | 289 / 551 | 5.7, newer 5.7 |
+| Newest first | 263 / 418 | 57 / 87 | 277 / 420 | 982 / 1,520 | 4.9, newer 7.1 |
+| Count by author | 23 / 55 | 20 / 33 | 306 / 483 | 277 / 484 | 3, newer 3 |
+| Posting a message | | | 30 / 58 | 35 / 83 | |
+| Searches per second | | | 15.5 | 12.5 | |
+
+- With 20,000 messages and many people the newer Reef is no gain, and lists by time are slower: Shoal asks Reef for their counts, where it used to count a short list of matches itself. With 200,000 messages that is what makes them fast.
+- The gain alone with 20,000 messages comes mostly from marking the words. Shoal lets Reef do that only while at most two searches run, so it is gone when eight people search.
+- Load average before, between and after: 3.1, 4.3 and 5.3 (released) and 5.6, 5.5 and 6.0 (newer) with 20,000 messages, 6.5, 2.7 and 3.2 and 5.9, 6.3 and 6.0 with 200,000. The newer one had the busier machine, and two runs of the same thing differed by up to a quarter.
+- One run each, 40 searches of a kind alone, 20 with 200,000 messages, so p95 is the second slowest or the slowest. Eight or ten different texts repeat, which helps the caches of both. A search still sends one request per year and step.
+- The times are without the web server and the browser. Demo vectors say nothing about a neural model, where the provider takes most of the time.
+
+`node --import tsx scripts/compare-reefs.ts --folder <empty folder> --other <folder of the other Reef>` repeats it with the company in `SHOAL_DB`. The larger one needs 6 GB of disk.
+
 ## How Shoal uses Reef
 
 SQLite holds the app data. Reef holds a copy for search, which can be rebuilt at any time.
@@ -202,6 +244,11 @@ Files that somebody exported from the search and backups made earlier keep what 
 **Index** shows the state of Reef and has buttons to load the index into memory (which also happens at the start), measure recall, back up and rebuild. A rebuild writes to copies while people go on searching the old index, then switches over. Rows whose text did not change keep their vectors. It took about two minutes for 24,000 rows on a busy machine. "Attributes" shows what Reef can do with each attribute and changes it for all namespaces of a kind. What Shoal's own searches need cannot be switched off. Recall is measured with the channels of the administrator, and not in encrypted namespaces, where Reef always does a full scan. "Explain a search" runs a pasted search as you and shows its requests and Reef's plan.
 
 A backup copies both databases to `data/backups`, or to `SHOAL_BACKUPS`. It works only where Reef runs from its database file on the same machine. The folder is readable by its owner only.
+
+With a Reef that has the commands, there are two more buttons:
+
+- **Back up what is new** stores only what changed since the last time, in `incremental`, and keeps the last 48. It is made of chunks, so a single file cannot be copied back. To restore, stop both programs, run `python -m reef.chunkstore restore <manifest> --output <new file>` in Reef's folder with a file from `incremental/manifests`, point `REEF_DB` to the new file, and copy the app database of the same time from `incremental/app`.
+- **Export** writes each namespace to a file of rows with vectors. Encrypted namespaces are left out, because the file would hold their texts in the clear. `python -m reef.export load <name> --input <file>` loads such a file into another Reef.
 
 ### After an update
 
@@ -288,13 +335,13 @@ In live mode nearly all of the wait is the model, Reef takes 40 ms of the median
 - Excluding a word without searching for another, such as `-pump` alone, reads every text: one to two seconds for a year of 7,000 messages.
 - Another precision of the vectors takes effect with the next rebuild, because Reef cannot change it in a namespace.
 - Only Chromium was tested.
-- With 200,000 messages a hybrid search took 0.9 s (p50) or 1.4 s (p95) before the last changes to the search. Years with more than 10,000 readable messages still need one query per channel (finding 2 below). How many answers are correct there is to be re-measured. [eval/RESULTS-full.md](eval/RESULTS-full.md) has the times. The Reef database is then 2.6 GB.
-- Eight people who search at the same moment while two post wait 0.9 to 1.2 s (p50) and 1.4 to 2.0 s (p95) with 20,000 messages, at a load average of 1.4 to 5 on four cores, and 1.3 to 1.4 s and 2.1 to 2.3 s at 7. Alone a search takes 0.5 to 0.6 s. Reef answers one query at a time well and several badly, so more people wait longer.
+- With 200,000 messages and the released Reef a hybrid search took 0.9 s (p50) or 1.4 s (p95) before the last changes to the search. Years with more than 10,000 readable messages still need one query per channel (finding 2 below). How many answers are correct there is to be re-measured. [eval/RESULTS-full.md](eval/RESULTS-full.md) has the times. The Reef database is then 2.6 GB.
+- With the released Reef, eight people who search at the same moment while two post wait 0.9 to 1.2 s (p50) and 1.4 to 2.0 s (p95) with 20,000 messages, at a load average of 1.4 to 5 on four cores, and 1.3 to 1.4 s and 2.1 to 2.3 s at 7. Alone a search takes 0.5 to 0.6 s. Reef answers one query at a time well and several badly, so more people wait longer.
 - Without a neural model Shoal compares words. It marks results that share only ordinary words with a search, but about a quarter of the searches for things that never happened still find something that looks related, and the scripted agent does not understand other words for the same thing: it says "not found" for some questions that have an answer.
 
 ## Reef findings
 
-[REEF-FINDINGS.md](REEF-FINDINGS.md) lists 51 problems that Shoal ran into, with requests and times for 20,000 and 200,000 messages. The five that matter most:
+[REEF-FINDINGS.md](REEF-FINDINGS.md) lists 51 problems that Shoal ran into with the released Reef, with requests and times for 20,000 and 200,000 messages, and says which of them a newer Reef solves. The five that matter most:
 
 1. Requests that overlap slow each other down. Four people together get less than a thirtieth of what one person gets, and Reef keeps working for clients that have left.
 2. A permission filter turns text search into a full scan once a query matches many rows: 1.1 s instead of 10 ms, and 10.5 s instead of 33 ms on the large set.
@@ -302,7 +349,9 @@ In live mode nearly all of the wait is the model, Reef takes 40 ms of the median
 4. Counting or sorting the messages that contain a word reads every text.
 5. One request cannot return results and their counts.
 
-Shoal works around them: it sends one query at a time and one word per query, cancels requests nobody waits for, drops question words, counts the matches itself, and computes the BM25 scores itself, because those of Reef count texts that the person cannot read (finding 51). With its own embedding model, which counts words, Reef orders the best 400 text matches a second time and merges that order with the one by words, which Shoal sends along, with reciprocal rank fusion (`rerank_by: ["RRF"]` with weights, 1 for words and 0.05 for vectors). This finds nothing that the words did not find. Next to a neural model, which does add results by meaning, Shoal merges the lists itself, because the weight of a text match then depends on how much of the query it covers. Results were correct in all 223 comparisons with SQL and with Reef's own scans.
+A newer Reef solves the second to the fourth, and [Another Reef](#another-reef) has the times. The first one is smaller there and still counts.
+
+Shoal works around them: it sends one query at a time and one word per query, cancels requests nobody waits for, drops question words, counts the matches itself where Reef cannot do it from its index, and computes the BM25 scores itself, because those of Reef count texts that the person cannot read (finding 51). With its own embedding model, which counts words, Reef orders the best 400 text matches a second time and merges that order with the one by words, which Shoal sends along, with reciprocal rank fusion (`rerank_by: ["RRF"]` with weights, 1 for words and 0.05 for vectors). This finds nothing that the words did not find. Next to a neural model, which does add results by meaning, Shoal merges the lists itself, because the weight of a text match then depends on how much of the query it covers. Results were correct in all 223 comparisons with SQL and with Reef's own scans.
 
 ## Design system
 

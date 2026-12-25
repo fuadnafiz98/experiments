@@ -17,6 +17,7 @@ turbopuffer plays for chat products: search and long-term memory over years of c
 | Queue | `apps/web/lib/queue.ts` | Every write to Reef that follows a change in the app, with its repetitions |
 | Changes | `apps/web/lib/post.ts`, `channels.ts`, `drafts.ts`, `audit.ts` | Edits, reactions, pins, moves, removals, proposed records, and the record of them |
 | Maintenance | `apps/web/lib/rebuild.ts`, `index-schema.ts`, `index-admin.ts`, `maintenance.ts`, `operations.ts` | The work behind the Index page, and what runs at the start and every six hours |
+| Reef versions | `apps/web/lib/capabilities.ts`, `reef-folder.ts`, `backups.ts` | What the Reef that answers can do, where it is, and its commands for backups and exports |
 | Search | `apps/web/lib/search.ts`, `apps/web/app/api/search` | Hybrid search with filters, facets and permission checks |
 | Agent | `apps/web/lib/agent/`, `apps/web/app/api/agent` | Tool-calling agent over Reef-backed tools; OpenRouter when a key is set, a scripted planner otherwise |
 | Generator | `scripts/generate.ts`, `scripts/company/` | Deterministic synthetic company history with planted facts |
@@ -119,7 +120,7 @@ The requests to Reef that a person can look at name a year of messages only if a
 
 ### Changes that Reef has not heard of
 
-Writes wait in the queue, and a request that archives a channel returns after three seconds at the latest, done or not. Search does not depend
+Writes wait in the queue, and a request that archives a channel returns after three seconds at the latest (one second with a Reef that works from its index, see [Reef versions](#reef-versions)), done or not. Search does not depend
 on it, because the app answers for the rows whose write waits:
 
 1. `outdated.ts` reads the waiting and failed jobs of a namespace. It gives the rows as they are now, and the conditions that keep the old ones
@@ -159,7 +160,39 @@ compares the answers with those after the writes.
 5. When nothing matches, a `Fuzzy` filter finds similar words in the newest year, and the search runs again with them. The
    status line says which words were used.
 
-Further parts, each in its own file:
+The steps above are those for the released Reef. The next section says what is different with a newer one.
+
+### Reef versions
+
+`capabilities.ts` asks once per address what Reef can do and remembers it until the connection breaks. `fromIndex` is true if `/metrics` has
+`reef_query_plans_total`, which came with the versions that count, sort, mark and filter words from the index. `maxDistance` is found by a query
+that uses the option. `SHOAL_REEF_FEATURES=released` turns both off. `search-capabilities.test.ts` asks one Reef in both ways and expects the same answers.
+
+| | Released Reef | `fromIndex` |
+|---|---|---|
+| Matches by word | One list per word, per channel in large years and in documents | One list per word with the permission filter, always. If a list reaches 10,000 rows, per channel |
+| Lists by time | All matches, sorted in the app | `rank_by` time, one page |
+| Counts of a chosen filter, and of lists by time | The matches once more without that filter, counted in the app | Grouped counts, the words as a filter |
+| Totals above 10,000 | "More than" | Grouped counts |
+| Replies in the thread of a result | From the matches | Grouped by `conversation_id` in lists by time |
+| Marks in the page | Reef, or the app while more than two searches run | The same |
+| Backups | Whole copies | Also incremental ones and exports, if Reef's folder has the commands |
+
+A ranked list still loads its matches, because the scores are computed in the app, and the counts of the facets come from those for nothing. A
+request reaches one namespace only, so each year remains a request. `rank_by` with attributes and `order_by` do the same in the newer Reef, and
+only the first exists in the released one, so Shoal uses that.
+
+Queries go one at a time to both. The newer Reef admits them in the order they arrive, but with 20,000 messages and eight people it gets 14 searches
+per second done with one at a time, 14 with two and 7.5 with four, because long lists still slow each other down.
+
+`x-reef-plan` names the path of each query. Administrators see it, nobody else, because it can depend on rows that a person cannot read. For the
+same reason `sideBySide` in `reef.ts` lists requests in the order of the years and not in the order of the answers.
+
+`max_distance` cuts the closest texts in the help for unsure people. The app applies its limit too, so the results are the same without it.
+
+### Further parts
+
+Each is in its own file:
 
 - `query-syntax.ts` reads operators, `search-box.ts` turns names of people and channels into filters and says what it understood. A channel that
   the viewer cannot read is answered like one that does not exist. Names such as ticket numbers become `Regex`, `IGlob` or `Glob` filters.

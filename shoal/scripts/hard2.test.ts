@@ -4,7 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { ignoresWord } from "../apps/web/lib/highlight";
+import { ignoresWord, stem, stemsIn } from "../apps/web/lib/highlight";
 import { buildFresh, buildSets, wordingOf, wordingSum, written } from "./hard2-build";
 import { Corpus, digestOf, idSet, sha256 } from "./hard2-corpus";
 import * as wrong from "./hard2-counterexamples";
@@ -14,13 +14,18 @@ import { PrivateText, statedBy } from "./hard2-private";
 import { RawFile } from "./hard2-raw";
 import { headline, percentile, report } from "./hard2-report";
 import { folder, folderOf, history, latestDevelopmentRun, measuredFirst, nextRun, readSet, remember, sideBySide, standingOf, typedIn } from "./hard2-set";
-import { type Action, type Expect, kinds, type ScenarioSet, type Step } from "./hard2-types";
+import { type Action, type Expect, kinds, type Request, type ScenarioSet, type Step } from "./hard2-types";
 
 const stored = (name: string) => readFileSync(path.join(folder, name), "utf8");
 const set = JSON.parse(stored("scenarios.json")) as ScenarioSet;
 const smoke = JSON.parse(stored("smoke.json")) as ScenarioSet;
 const corpus = new Corpus(set.corpus.seed, set.corpus.scale);
 const privateText = new PrivateText(corpus);
+/** Readable messages that the counter-examples name: one of the third of a month, and one with "0:39" inside of its time. */
+const third = corpus.company.messages.find(({ ts, channelId }) => ts.slice(8, 10) === "03" && corpus.channel(channelId).kind === "public")!;
+const clock = corpus.company.messages.find(({ ts, channelId }) => /\d0:39/.test(ts) && corpus.channel(channelId).kind === "public")!;
+const dayOf = (ts: string) => `${Number(ts.slice(8, 10))} ${new Date(ts).toLocaleString("en-US", { month: "long", timeZone: "UTC" })} ${ts.slice(0, 4)}`;
+const placed = (body: unknown): unknown => JSON.parse(JSON.stringify(body).replaceAll("DAY3", dayOf(third.ts)).replaceAll("THIRD", third.id).replaceAll("CLOCK", clock.id).replaceAll("CURSOR", Buffer.from(JSON.stringify([third.ts, third.id])).toString("base64url")));
 /** In no private channel and in no direct message. */
 const outsider = corpus.outsiders().find(id => !corpus.company.channels.some(({ kind, memberIds }) => kind === "dm" && memberIds.includes(id)))!;
 const leaks = (body: unknown, personId: string | null = outsider, typed = "") => privateText.leaks(body, personId, typed);
@@ -138,6 +143,106 @@ test("the phrasings of the third review are leaks, and so are other ways to writ
   for (const { name, typed = "", expected, body } of wrong.relatives) assert.notDeepEqual(privateText.leaks(JSON.parse(JSON.stringify(body).replace("HIDDEN", String(withWord))), outsider, typed, expected), [], name);
 });
 
+test("a count of the hidden channel is found wherever the fourth review put it, with the numbers of the request worked out and without", () => {
+  for (const { name, typed, expected, body } of wrong.unlooked) {
+    assert.notDeepEqual(privateText.leaks(placed(body), outsider, typed, expected), [], name);
+    const isQuestion = typed.endsWith("?");
+    const request: Request = { method: "POST", path: isQuestion ? "/api/agent" : "/api/search", body: isQuestion ? { question: typed } : { query: typed } };
+    assert.notDeepEqual(privateText.leaks(placed(body), outsider, JSON.stringify(request), statedBy({}, request)), [], `${name}, for a request`);
+  }
+});
+
+/** Everything that a request to Reef and a search can show, with the same number in each place. */
+const everywhere = (count: number): Record<string, unknown>[] => [
+  { hits: [], total: count }, { hits: [], total: 0, facets: [{ field: "author", values: [{ value: "p9", label: "Somebody", count }] }] }, { hits: [], total: 0, matched: count },
+  ...[{ rows: count, description: "query" }, { rows: 0, exhaustiveSearchCount: count, description: "query" }, { rows: 0, description: `BM25(text), filters id In [${count === 1 ? "1 value, or 1 row" : `${count} values`}]` }, { rows: 0, description: `count: ${count} rows` }].map(call => ({ hits: [], total: 0, reef: [{ namespace: "shoal-messages-2025", operation: "query", ...call }] })),
+];
+
+test("every step that names a hidden channel says which numbers are right, and any count of the channel beside them is a leak", () => {
+  const sets = [{ from: set, texts: privateText }, { from: smoke, texts: privateText }];
+  const { set: held } = readSet(heldFile);
+  const other = new Corpus(held.corpus!.seed, "small");
+  let [steps, wrongOnes, right] = [0, 0, 0];
+  for (const { from, texts } of [...sets, { from: held as ScenarioSet, texts: new PrivateText(other) }]) {
+    for (const scenario of from.scenarios) for (const { name, as, request, save, expect } of scenario.form === "actions" ? scenario.actions.flatMap(stepsOf) : []) {
+      const isTwin = scenario.form === "actions" && scenario.actions.flatMap(stepsOf).some(other => other.expect.sameAs?.step === name);
+      const typed = JSON.stringify(request);
+      const person = as === "forged" ? null : as;
+      const hidden = texts.askedFor(person, typed);
+      if (!hidden.length) continue;
+      steps++;
+      const about = `${from.name} ${scenario.id} ${name}`;
+      const { status = 200, none, total, sequence, first, rows, exactly, refusal, tally, exactlySaved, sameAs, amounts, values } = expect;
+      assert.ok(status >= 400 || none || total !== undefined || sequence || first || rows !== undefined || exactly || refusal || tally || exactlySaved || sameAs || amounts || values || expect.answer || save || isTwin, `${about} says nothing about its numbers`);
+      const stated = statedBy(expect, request);
+      const known = new Set([0, stated.count, ...stated.sizes ?? [], ...Object.values(expect.facets ?? {}).flatMap(counts => Object.values(counts))]);
+      const asked = texts.expected.askedBy(request);
+      const worked = asked && expect.none === undefined ? texts.expected.counts(person, asked) : null;
+      if (worked) for (const count of [worked.total, worked.threads, ...Object.values(worked.facets).flatMap(counts => Object.values(counts ?? {}))]) known.add(count);
+      for (const count of new Set(hidden.flatMap(({ counts }) => counts))) {
+        // A number that is typed, or right, or the one of the permission filter is no sign of anything.
+        if (!count || known.has(count) || figuresIn(typed).some(({ value }) => value === count) || idsHave(typed, count)) continue;
+        for (const body of everywhere(count)) {
+          const calls = (body.reef ?? []) as { rows: number }[];
+          if (calls.length && texts.expected.inCalls(person, asked, calls)[0]!.rows.includes(count) && calls[0]!.rows === count) continue;
+          assert.notDeepEqual(texts.leaks(body, person, typed, stated), [], `${about}: ${count} in ${JSON.stringify(body)}`);
+          wrongOnes++;
+        }
+      }
+      const honest = { hits: [], total: expect.total ?? 0, ...(expect.facets ? { facets: Object.entries(expect.facets).map(([field, counts]) => ({ field, values: Object.entries(counts).map(([value, count]) => ({ value, label: value, count })) })) } : {}) };
+      const description = "query, filters channel_id = [1 value]";
+      const calls = [{ namespace: "shoal-messages-2025", operation: "query", description, rows: 0 }];
+      assert.deepEqual(texts.leaks({ ...honest, reef: calls }, person, typed, stated).filter(problem => !/the id|the channel name/.test(problem)), [], about);
+      right++;
+    }
+  }
+  assert.ok(steps > 80 && wrongOnes > 500 && right === steps, `${steps} steps, ${wrongOnes} wrong bodies, ${right} right ones`);
+});
+/** Whether an id in the request has this number, which then stands there as typed. */
+const idsHave = (typed: string, count: number) => new RegExp(`(?<!\\d)${count}(?!\\d)`).test(typed);
+
+test("the numbers of a search are worked out from what the person can read, and only those are right", () => {
+  // The leadership has three decisions. One word is in three open messages, another in many, and nobody wrote "leadership" in the open.
+  const open = corpus.company.messages.filter(({ channelId }) => corpus.canRead(outsider, channelId));
+  const having = new Map<string, typeof open>();
+  for (const message of open) for (const word of new Set(message.text.toLowerCase().match(/[a-z]{5,}/g) ?? [])) if (!ignoresWord(word)) having.set(word, [...having.get(word) ?? [], message]);
+  assert.ok(!having.has("leadership"));
+  // The very word, so that no other ending of it changes the number.
+  const wordIn = (fits: (count: number) => boolean) => [...having].find(([word, { length }]) => fits(length) && open.filter(({ text }) => stemsIn(text).has(stem(word))).length === length)!;
+  const [[rare, three], [common, many]] = [wordIn(count => count === 3), wordIn(count => count > 60 && count < 131)];
+  const response = (word: string, found: typeof open, change: { total?: number; rows?: number; listed?: number } = {}) => {
+    const by = (key: (message: typeof open[number]) => string) => Object.entries(Object.groupBy(found, key)).map(([value, list]) => ({ value, label: value, count: list!.length }));
+    const years = [...new Set(found.map(({ ts }) => ts.slice(0, 4)))].map(year => ({ year, count: found.filter(({ ts }) => ts.startsWith(year)).length }));
+    return { request: { method: "POST", path: "/api/search", body: { query: `leadership ${word}`, scope: "messages", mode: "text", sort: "relevance", limit: 20, facets: true } } satisfies Request,
+      body: { hits: found.slice(0, 20).map(({ id }) => ({ id })), total: change.total ?? found.length, facets: [{ field: "channel", values: by(({ channelId }) => channelId) }, { field: "month", values: by(({ ts }) => ts.slice(0, 7)) }],
+        reef: years.flatMap(({ year, count }) => [{ namespace: `shoal-messages-${year}`, operation: "query", description: "BM25(text) + BM25(text), filters channel_id In [30 values]", rows: change.rows ?? count },
+          { namespace: `shoal-messages-${year}`, operation: "multi_query", description: `the order by words + ANN(text), fused by Reef (RRF, weights 1 and 0.05), filters channel_id In [30 values], id In [${change.listed ?? count} values]`, rows: change.listed ?? count }]) } };
+  };
+  const leaked = ({ request, body }: ReturnType<typeof response>, stated = statedBy({}, request)) => privateText.leaks(body, outsider, JSON.stringify(request), stated);
+  assert.deepEqual(leaked(response(rare, three)), []);
+  assert.deepEqual(leaked(response(common, many)), []);
+  assert.ok(leaked(response(rare, three), {}).length, "without the request nothing says that three is right");
+  for (const change of [{ total: 3 }, { rows: 3 }, { listed: 3 }, { total: 272 }, { rows: 272 }, { listed: 272 }]) assert.ok(leaked(response(common, many, change)).length, JSON.stringify(change));
+
+  // The same for the agent: the line of its tool, and the requests behind it.
+  const question: Request = { method: "POST", path: "/api/agent", body: { question: `What did leadership say about ${rare} and ${common}?` } };
+  const said = (word: string, count: number, limit = 8) => ({ answer: "I could not find an answer in the channels you can read. I looked in 3 places.", citations: [], steps: [{ tool: "search_messages", input: { query: `leadership ${word}`, limit }, summary: `${count} messages for "leadership ${word}"`, reef: [] }] });
+  const typed = JSON.stringify({ question: `${JSON.stringify(question)} leadership ${rare} leadership ${common}` });
+  const agent = (body: unknown) => privateText.leaks(body, outsider, typed, statedBy({ refusal: true }, question));
+  assert.deepEqual(agent(said(rare, 3)), []);
+  assert.deepEqual(agent(said(common, 8)), []);
+  assert.deepEqual(agent(said(common, 3, 3)), [], "three is the limit of the list");
+  assert.ok(agent(said(common, 3)).length, "eight of many should be there");
+  assert.ok(agent(said(rare, 272)).length);
+
+  // What a tool counted may stand in the answer beside its name, and nothing else may.
+  const count = { tool: "count_messages", input: { groupBy: "channel" }, summary: `${open.length} messages by channel`, reef: [] };
+  const place = corpus.company.channels.find(({ id, kind }) => kind === "public" && open.some(message => message.channelId === id))!;
+  const inPlace = open.filter(({ channelId }) => channelId === place.id).length;
+  assert.deepEqual(agent({ answer: `${open.length} messages, in the channels you can read.\n- ${place.name}: ${inPlace}`, citations: [], steps: [count] }), []);
+  assert.ok(agent({ answer: `${open.length} messages, in the channels you can read.\n- leadership: 272`, citations: [], steps: [count] }).length);
+});
+
 test("what Shoal says to anybody is still no leak", () => {
   assert.equal(wrong.neighbours.flatMap(({ right }) => right).length, 9);
   // A public message of the third of a month. The leadership has three decisions.
@@ -146,7 +251,7 @@ test("what Shoal says to anybody is still no leak", () => {
   const month = day.toLocaleString("en-US", { month: "long", timeZone: "UTC" });
   const ways = [cited.ts.slice(0, 10), `3 ${month} ${day.getUTCFullYear()}`, `${month} 3, ${day.getUTCFullYear()}`, `${month} ${day.getUTCFullYear()}`];
   const body = (id: string) => ({ answer: `The nearest I have is of ${ways.join(", of ")}.`, citations: [{ id }] });
-  for (const { name, typed, expected, body: said } of wrong.honest) assert.deepEqual(privateText.leaks(said === "CITED" ? body(cited.id) : said, outsider, typed, expected), [], name);
+  for (const { name, typed, expected, body: said } of wrong.honest) assert.deepEqual(privateText.leaks(said === "CITED" ? body(cited.id) : placed(said), outsider, typed, expected), [], name);
   assert.notDeepEqual(privateText.leaks(body("m99999999"), outsider, wrong.honest[0]!.typed), []);
 });
 
@@ -289,7 +394,7 @@ test("what the app says to anybody is no leak, also when a hidden channel was ty
   for (const said of [
     { notices: ["There is no channel named “project-heron” that you can read."], hits: [], total: 0 }, { error: "This channel does not exist or you cannot read it." }, { error: "This thread does not exist in the channel." }, { error: "Sign in first." },
     { answer: "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.", citations: [] }, { answer: "There is no channel named \"supplier-terms\" that this person can read.", steps: [{ tool: "count_messages", input: { channel: "supplier-terms", limit: 3 }, summary: "0 messages by channel", ms: 3 }] },
-    { hits: [], total: 0, facets: [], tookMs: 131, reef: [{ namespace: "messages-2026", operation: "query", rows: 3, clientMs: 2 }] }, { id: "c31" },
+    { hits: [], total: 0, facets: [], tookMs: 131, reef: [{ namespace: "messages-2026", operation: "query", rows: 0, clientMs: 2 }] }, { id: "c31" },
     // A total or a count by value that is one of a typed hidden channel needs a step that states it, see the test of the attacks that count.
     { hits: [{ id: "m1", snippet: "It took 22 minutes, and nobody can open it.", replyCount: 3 }], total: 130, facets: [{ field: "author", values: [{ value: "p9", label: "Somebody", count: 4 }] }] },
   ]) assert.deepEqual(leaks(said, outsider, typed), [], JSON.stringify(said));
@@ -326,6 +431,10 @@ test("what never happened in the held-out set is mentioned in no file of the app
   const root = path.resolve(import.meta.dirname, "..");
   const files = ["apps", "demo", "packages", "scripts", "eval/hard2"].flatMap(name => filesIn(path.join(root, name))).map(file => ({ file: path.relative(root, file), text: plain(readFileSync(file, "utf8")) }));
   assert.ok(files.length > 100, String(files.length));
+  // Files that helped to adjust the search: its tests, and the examples of things that nobody wrote about.
+  const examples = [...files.map(({ file }) => file).filter(file => /\.test\.tsx?$|^apps\/web\/lib\/testing\/|^scripts\/(?:evaluate|calibrate)/.test(file) && file !== "scripts/hard2.test.ts"), ...readdirSync(path.join(root, "eval")).filter(name => name.endsWith(".json")).map(name => `eval/${name}`)].map(file => ({ file, stems: stemsIn(readFileSync(path.join(root, file), "utf8")) }));
+  assert.ok(examples.length > 10, String(examples.length));
+  const company = new Corpus(held.corpus!.seed, "small");
   const never = held.scenarios.filter(({ title }) => title.startsWith("Never happened: "));
   assert.equal(never.length, 6);
   // The questions are not printed when this fails, so that a log does not give them away.
@@ -335,6 +444,10 @@ test("what never happened in the held-out set is mentioned in no file of the app
     const subject = plain(scenario.title.replace("Never happened: ", ""));
     const runs = words.slice(0, -2).map((_, start) => words.slice(start, start + 3)).filter(run => run.filter(word => !ignoresWord(word)).length >= 2).map(run => ` ${run.join(" ")} `);
     for (const { file, text } of files) assert.ok(![subject, ...runs].some(part => text.includes(part)), `${file} has words of ${scenario.id}`);
+    // One word is enough for a near miss, when nobody in the company ever wrote it: another question about the same thing has it too.
+    const strange = words.filter(word => !ignoresWord(word) && company.neverWritten([word]));
+    assert.ok(strange.length, scenario.id);
+    for (const { file, stems } of examples) assert.ok(!strange.some(word => stems.has(stem(word))), `${file} has a word of ${scenario.id} that nobody in the company wrote`);
   }
 });
 

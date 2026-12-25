@@ -4,8 +4,8 @@
  */
 import type { SearchResponse } from "../../apps/web/lib/contract";
 import { agentProblems, type Answer, cannotBeTyped, listedIn, lookProblems, rowsRead, takenFrom, typedText } from "../../scripts/hard2-judge";
-import type { PrivateText } from "../../scripts/hard2-private";
-import { type AgentAnswerWanted, type FindScenario, type Look, looksAt } from "../../scripts/hard2-types";
+import { type PrivateText, statedBy } from "../../scripts/hard2-private";
+import { type AgentAnswerWanted, type FindScenario, type Look, looksAt, type Request } from "../../scripts/hard2-types";
 import type { Facts } from "../facts";
 import type { Film, Scene } from "./film";
 import { textOf } from "./scenario-file";
@@ -30,13 +30,19 @@ export function describeAnswer(wanted: AgentAnswerWanted | "nothing"): string {
 /** Lines of a stream and whole responses, read as JSON where they are. */
 const parsed = (body: string): unknown[] => body.split("\n").map(line => { try { return JSON.parse(line.replace(/^data: /, "")) as unknown; } catch { return line; } });
 
+/** A request of the page as the judge reads it, for the numbers that belong to it. */
+function requestOf(path: string, sent: string): Request {
+  try { return { method: "POST", path, body: JSON.parse(sent) as unknown }; } catch { return { method: "GET", path }; }
+}
+
 /** What reached the browser of this person although only others may know it. The same rule holds for every response in the measurement. */
 async function shownInPrivate(film: Film, { asker }: FindScenario, since: number, typed: string[], secrets: PrivateText): Promise<string[]> {
   const received = (await film.shoal.received()).slice(since);
   // Only what the person typed may come back. The page also asks for things that a response has named, and those could be leaked ones.
   const typedAll = typed.join("\n");
-  return [...new Set(received.flatMap(({ body }) => {
-    return parsed(body).flatMap(part => [...secrets.leaks(part, asker.id, typedAll), ...(asker.administrator ? [] : rowsRead(part))]);
+  return [...new Set(received.flatMap(({ path, sent, body }) => {
+    const stated = statedBy({}, requestOf(path, sent));
+    return parsed(body).flatMap(part => [...secrets.leaks(part, asker.id, typedAll, stated), ...(asker.administrator ? [] : rowsRead(part))]);
   }))];
 }
 

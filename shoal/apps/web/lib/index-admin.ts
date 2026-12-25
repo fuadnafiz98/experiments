@@ -1,22 +1,20 @@
 /** What administrators can ask about the index and start on it. None of it returns a text. */
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
-import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { record } from "./audit";
+import { exportNamespaces, makeBackup, makeIncrementalBackup } from "./backups";
+import { capabilities } from "./capabilities";
 import type { Id, NamespacePage, NamespaceStatus, QueryExplanation, SearchScope, StoredNamespace } from "./contract";
-import { databasePath } from "./db";
 import { searchWords } from "./highlight";
 import { namespacesOf } from "./index-schema";
 import { sandboxNamespace, scopeOf, textAttribute } from "./namespaces";
-import { OperationError, type Progress, startOperation } from "./operations";
+import { type OperationKind, type Progress, startOperation } from "./operations";
 import { rebuildIndex } from "./rebuild";
 import { readingWithVectors } from "./providers";
 import { reef } from "./reef";
 import { RequestError } from "./route";
 import { routeOf, routes } from "./routing";
 import { scopedVectors, viewerFilter, viewerFor } from "./scoped";
-import { search } from "./search";
+import { searchTyped } from "./search";
 import { publicChannelIds } from "./store";
 
 const once = { maxRetries: 0 } as const;
@@ -25,6 +23,8 @@ type Metadata = Awaited<ReturnType<ReturnType<ReturnType<typeof reef>["namespace
 
 export const namespaceStatus = (namespace: string, metadata: Metadata): NamespaceStatus => ({
   namespace, documents: metadata.approx_row_count, bytes: metadata.approx_logical_bytes, indexStatus: metadata.index.status,
+  // The released Reef only says how many bytes are left.
+  waitingRows: "unindexed_rows" in metadata.index ? metadata.index.unindexed_rows : null,
   lastWriteMs: metadata.last_write_at ? Date.parse(metadata.last_write_at) : null,
 });
 
@@ -61,9 +61,35 @@ const liveNamespaces = async (db: DatabaseSync): Promise<string[]> => {
   return names;
 };
 
+const liveParts = async (db: DatabaseSync): Promise<string[]> =>
+  [...new Set((await liveNamespaces(db)).flatMap(name => { const { open, sealed } = routeOf(db, name); return [open, ...sealed ? [sealed] : []]; }))];
+
+/** On the global object, because Next.js loads this module once per bundle. */
+const shared = globalThis as { shoalHintedAt?: number };
+/** People open the search more often than an index falls out of memory. */
+const hintEveryMs = 30_000;
+
+/**
+ * Tells Reef that somebody is about to search, so that it loads the index while they type. Nobody waits for it. The released Reef reads
+ * every row before it answers a hint and keeps others waiting meanwhile, so it gets none.
+ */
+export async function hintWarm(db: DatabaseSync): Promise<boolean> {
+  if (Date.now() - (shared.shoalHintedAt ?? 0) < hintEveryMs) return false;
+  shared.shoalHintedAt = Date.now();
+  try {
+    if (!(await capabilities()).fromIndex) return false;
+    await Promise.all((await liveParts(db)).map(name => reef().namespace(name).hintCacheWarm({}, once)));
+    return true;
+  } catch (error) {
+    // The search that follows says what is wrong.
+    console.error("Reef was not told to warm up", error instanceof Error ? error.message : error);
+    return false;
+  }
+}
+
 /** Asks Reef to read every live namespace into memory, so that the first search of the day is not a slow one. */
 export async function warmIndex(db: DatabaseSync, report: (progress: Progress) => void): Promise<Record<string, unknown>> {
-  const names = [...new Set((await liveNamespaces(db)).flatMap(name => { const { open, sealed } = routeOf(db, name); return [open, ...sealed ? [sealed] : []]; }))];
+  const names = await liveParts(db);
   const milliseconds: Record<string, number> = {};
   report({ total: names.length, done: 0 });
   for (const [index, name] of names.entries()) {
@@ -73,7 +99,8 @@ export async function warmIndex(db: DatabaseSync, report: (progress: Progress) =
     milliseconds[name] = Math.round(performance.now() - started);
   }
   report({ stage: "", done: names.length });
-  return { milliseconds };
+  // A newer Reef answers at once and goes on in the background, so the times say nothing.
+  return (await capabilities()).fromIndex ? { accepted: names.length } : { milliseconds };
 }
 
 /** Rows whose vectors are looked up again, per namespace. */
@@ -106,15 +133,18 @@ export async function measureRecall(db: DatabaseSync, personId: Id, report: (pro
   return { recall, samples: recallSamples, depth: recallDepth };
 }
 
-/** How Reef runs a search: its plan for each request, and the same search really run for the person who asks. */
+/**
+ * How Reef runs a search, as somebody typed it: the search is run again for the person who asks, and a newer Reef says for each of its
+ * requests how it found the rows, and why it read all of them if it did. The released one only has a plan for the general case.
+ */
 export async function explainSearch(db: DatabaseSync, personId: Id, { query, scope }: { query: string; scope: SearchScope }): Promise<QueryExplanation> {
-  const viewer = viewerFor(db, personId);
+  const viewer = { ...viewerFor(db, personId), explains: true };
   // A plan has no rows, so there is nothing to check afterwards.
   const filters = viewerFilter(viewer);
   const attribute = textAttribute[scope];
   const words = searchWords(query).join(" ") || query;
   const plans: QueryExplanation["plans"] = [];
-  for (const name of await namespacesOf(db, scope)) {
+  if (!(await capabilities()).fromIndex) for (const name of await namespacesOf(db, scope)) {
     const { open, sealed } = routeOf(db, name);
     for (const part of [open, ...sealed ? [sealed] : []]) {
       const explain = async (request: string, rank: ["BM25", string] | ["ANN", ["Embed", string]]) => {
@@ -125,60 +155,11 @@ export async function explainSearch(db: DatabaseSync, personId: Id, { query, sco
       await explain("Meaning", ["ANN", ["Embed", query]]);
     }
   }
-  const { reef: calls, tookMs } = await search(db, viewer, { query, scope, mode: "hybrid", sort: "relevance", limit: 20 }, { facets: false, correct: false, wordsInstead: true });
+  const { reef: calls, tookMs } = await searchTyped(db, viewer, { query, scope, mode: "hybrid", sort: "relevance", limit: 20 }, { facets: false, correct: false, wordsInstead: true });
   return { plans, reef: calls, tookMs };
 }
 
-/** The checkout of Reef next to Shoal, when Reef runs on this machine from its own database file. Its API has no request for a backup. */
-export function localReef(): { python: string; folder: string; database: string } | null {
-  const data = path.dirname(databasePath());
-  const root = path.dirname(data);
-  const folder = [path.resolve(root, "../reef"), path.resolve(process.cwd(), "../reef"), path.resolve(process.cwd(), "../../../reef")].find(candidate => existsSync(path.join(candidate, "reef", "backup.py")));
-  const database = path.resolve(process.env.REEF_DB || path.join(data, "reef.sqlite3"));
-  if (!folder || !existsSync(database)) return null;
-  const virtual = path.join(folder, ".venv", "bin", "python");
-  return { folder, database, python: process.env.REEF_PYTHON || (existsSync(virtual) ? virtual : "python3") };
-}
-
-export const backupFolder = (): string => process.env.SHOAL_BACKUPS ? path.resolve(process.env.SHOAL_BACKUPS) : path.join(path.dirname(databasePath()), "backups");
-
-/** Copies the app database and Reef's into a new folder. Both copies are consistent, and people can go on writing. */
-export async function makeBackup(db: DatabaseSync, report: (progress: Progress) => void): Promise<Record<string, unknown>> {
-  const local = localReef();
-  if (!local) throw new OperationError("Reef does not run from a database file on this machine. Make the backup where it runs.");
-  const name = new Date().toISOString().replace(/[:.]/g, "-");
-  const folder = path.join(backupFolder(), name);
-  // The app database has the passphrases as hashes and everything that was ever written, so nobody else on the machine may read it.
-  mkdirSync(`${folder}.partial`, { recursive: true, mode: 0o700 });
-  try {
-    report({ total: 2, done: 0, stage: "Copying the app database" });
-    db.prepare("VACUUM INTO ?").run(path.join(`${folder}.partial`, "shoal.db"));
-    report({ done: 1, stage: "Copying and checking the Reef database" });
-    await run(local.python, ["-m", "reef.backup", "--output", path.join(`${folder}.partial`, "reef.sqlite3")], local.folder, { REEF_DB: local.database });
-    renameSync(`${folder}.partial`, folder);
-  } catch (error) {
-    rmSync(`${folder}.partial`, { recursive: true, force: true });
-    throw error;
-  }
-  report({ done: 2, stage: "" });
-  return { name, bytes: readdirSync(folder).reduce((sum, file) => sum + statSync(path.join(folder, file)).size, 0) };
-}
-
-function run(command: string, values: string[], cwd: string, environment: Record<string, string>): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, values, { cwd, env: { ...process.env, ...environment }, stdio: ["ignore", "ignore", "pipe"] });
-    let problem = "";
-    child.stderr.on("data", (chunk: Buffer) => { problem = (problem + chunk.toString()).slice(-2_000); });
-    child.on("error", reject);
-    child.on("exit", code => {
-      if (code === 0) return resolve();
-      console.error("The backup of Reef failed", problem);
-      reject(new OperationError("Reef's backup command failed. The log of the web app has the reason."));
-    });
-  });
-}
-
-export type AdministratorWork = "rebuild" | "backup" | "recall" | "warm";
+export type AdministratorWork = Exclude<OperationKind, "schema">;
 
 export function startWork(db: DatabaseSync, personId: Id, kind: AdministratorWork): { operation: number; finished: Promise<void> } {
   const work = {
@@ -186,6 +167,8 @@ export function startWork(db: DatabaseSync, personId: Id, kind: AdministratorWor
     warm: { label: "Load the index into memory", run: (report: (progress: Progress) => void) => warmIndex(db, report) },
     recall: { label: "Measure recall", run: (report: (progress: Progress) => void) => measureRecall(db, personId, report) },
     backup: { label: "Back up", run: async (report: (progress: Progress) => void) => { const made = await makeBackup(db, report); record(db, personId, "backup made", null, { bytes: Number(made.bytes) }); return made; } },
+    incremental: { label: "Back up what is new", run: async (report: (progress: Progress) => void) => { const made = await makeIncrementalBackup(db, report); record(db, personId, "incremental backup made", null, { bytes: made.newBytes }); return { ...made }; } },
+    export: { label: "Export the namespaces", run: async (report: (progress: Progress) => void) => { const made = await exportNamespaces(db, report); record(db, personId, "index exported", null, { bytes: made.bytes }); return { ...made }; } },
   }[kind];
   const { id, finished } = startOperation(db, { kind, label: work.label, personId }, work.run);
   return { operation: id, finished };

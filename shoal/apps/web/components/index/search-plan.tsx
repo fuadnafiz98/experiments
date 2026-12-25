@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Badge } from "@workspace/ui/components/badge";
 import { Button } from "@workspace/ui/components/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@workspace/ui/components/input-group";
 import { SearchIcon } from "@workspace/ui/components/icons";
@@ -8,9 +9,22 @@ import { NativeSelect, NativeSelectOption } from "@workspace/ui/components/nativ
 import { Spinner } from "@workspace/ui/components/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@workspace/ui/components/table";
 import { explainQuery } from "../../lib/api-actions";
-import type { QueryExplanation, SearchScope } from "../../lib/contract";
+import type { QueryExplanation, ReefCall, SearchScope } from "../../lib/contract";
 import { formatMs, formatNumber } from "../format";
 import { errorText } from "../use-resource";
+
+/** The plan of a request, and why Reef read every row if it did. */
+function Work({ call: { paths, plans } }: { call: ReefCall }) {
+  if (!paths) return <span className="text-muted-foreground">Not said by this version of Reef</span>;
+  const reads = [...new Set(plans?.flatMap((plan) => plan.match(/reads every one: ([^)]+)/)?.[1] ?? []))];
+  return (
+    <span className="flex flex-col items-start gap-1">
+      <Badge variant="secondary" className={paths.includes("scan") ? "bg-warning-muted text-warning" : ""}>{[...new Set(paths)].join(", ")}</Badge>
+      {reads.map((reason) => <span key={reason} className="text-xs text-warning">Read every row: {reason}</span>)}
+      {plans?.map((plan, index) => <code key={index} className="text-xs text-muted-foreground">{plan}</code>)}
+    </span>
+  );
+}
 
 /** For a search that somebody calls slow: what Reef plans to do, and what it did when the search ran again. */
 export function SearchPlan() {
@@ -49,19 +63,19 @@ export function SearchPlan() {
           <div className="flex flex-col gap-2">
             <h2 className="text-sm">What happened, in {formatMs(answer.tookMs)}</h2>
             <Table>
-              <TableHeader><TableRow><TableHead>Namespace</TableHead><TableHead>Request</TableHead><TableHead className="text-right">Rows found</TableHead><TableHead className="text-right">Rows compared one by one</TableHead><TableHead className="text-right">Reef</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>Namespace</TableHead><TableHead>Request</TableHead><TableHead>How Reef found it</TableHead><TableHead className="text-right">Rows found</TableHead><TableHead className="text-right">Rows compared one by one</TableHead><TableHead className="text-right">Reef</TableHead></TableRow></TableHeader>
               <TableBody>{answer.reef.map((call, index) => (
-                <TableRow key={index}><TableCell><code>{call.namespace}</code></TableCell><TableCell className="max-w-md truncate" title={call.description}>{call.description}</TableCell><TableCell className="text-right">{formatNumber(call.rows)}</TableCell><TableCell className="text-right">{call.exhaustiveSearchCount === null ? "" : formatNumber(call.exhaustiveSearchCount)}</TableCell><TableCell className="text-right">{formatMs(call.serverMs)}</TableCell></TableRow>
+                <TableRow key={index}><TableCell><code>{call.namespace}</code></TableCell><TableCell className="max-w-md truncate" title={call.description}>{call.description}</TableCell><TableCell className="max-w-lg whitespace-pre-wrap"><Work call={call} /></TableCell><TableCell className="text-right">{formatNumber(call.rows)}</TableCell><TableCell className="text-right">{call.exhaustiveSearchCount === null ? "" : formatNumber(call.exhaustiveSearchCount)}</TableCell><TableCell className="text-right">{formatMs(call.serverMs)}</TableCell></TableRow>
               ))}</TableBody>
             </Table>
           </div>
-          <div className="flex flex-col gap-2">
+          {answer.plans.length > 0 && <div className="flex flex-col gap-2">
             <h2 className="text-sm">What Reef plans</h2>
             <Table>
               <TableHeader><TableRow><TableHead>Namespace</TableHead><TableHead>By</TableHead><TableHead>Plan</TableHead></TableRow></TableHeader>
               <TableBody>{answer.plans.map((plan, index) => <TableRow key={index}><TableCell><code>{plan.namespace}</code></TableCell><TableCell>{plan.request}</TableCell><TableCell className="whitespace-pre-wrap"><code>{plan.plan}</code></TableCell></TableRow>)}</TableBody>
             </Table>
-          </div>
+          </div>}
         </>
       )}
     </section>

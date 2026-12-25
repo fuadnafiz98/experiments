@@ -76,6 +76,11 @@ export async function search(body: SearchRequest, signal?: AbortSignal): Promise
   return usesFixtures ? (await fixtures()).search(body) : request("/api/search", {}, post(body, signal));
 }
 
+/** Says that somebody opened the search, so that Reef can load the index while they type. Nothing depends on it. */
+export function warmSearch(): void {
+  if (!usesFixtures) void request("/api/search/warm", {}, post({})).catch(() => {});
+}
+
 /** All results of a search as a file. */
 export async function exportSearch(body: SearchRequest & { format: "csv" | "json" }): Promise<{ file: Blob; name: string; rows: number; truncated: boolean }> {
   if (usesFixtures) {

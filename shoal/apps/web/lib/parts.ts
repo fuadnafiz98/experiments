@@ -116,8 +116,9 @@ export function readParts(db: DatabaseSync, open: Namespace, sealed: Namespace):
   } as Queries);
 }
 
-type Queries = Pick<Namespace, "query" | "multiQuery">;
-const withQueries = (namespace: Namespace, queries: Queries): Namespace =>
+export type Queries = Pick<Namespace, "query" | "multiQuery">;
+/** The same namespace with other ways to ask it. */
+export const withQueries = (namespace: Namespace, queries: Queries): Namespace =>
   new Proxy(namespace, { get: (target, name) => name in queries ? queries[name as keyof Queries] : Reflect.get(target, name) });
 
 const nothing: Omit<NamespaceQueryResponse, "performance" | "billing"> & Result = { aggregation_groups: [], aggregations: {}, rows: [] };

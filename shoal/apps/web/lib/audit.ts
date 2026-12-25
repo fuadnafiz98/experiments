@@ -5,7 +5,8 @@ import type { AuditEntry, Id } from "./contract";
 import { canRead } from "./store";
 
 export type AuditAction = "message removed" | "thread moved" | "channel renamed" | "channel archived" | "channel restored" | "channel deleted" | "retention changed" | "retention applied"
-  | "person's messages removed" | "draft accepted" | "draft discarded" | "decision replaced" | "index option changed" | "backup made";
+  | "person's messages removed" | "draft accepted" | "draft discarded" | "decision replaced" | "index option changed" | "backup made"
+  | "incremental backup made" | "index exported";
 
 /** Call it in the transaction of the change. `detail` has numbers and settings, never a text that somebody wrote. */
 export function record(db: DatabaseSync, personId: Id, action: AuditAction, channelId: Id | null, detail: Record<string, string | number | boolean | null>): void {

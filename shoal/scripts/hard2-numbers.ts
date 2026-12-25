@@ -50,6 +50,24 @@ export function dateKey(date: string): string {
 }
 export const datesIn = (text: string): string[] => unmarked(text).match(dates) ?? [];
 
+/** Every time of day in a text, once with and once without its seconds, and never a part of another one: "14:10:39" has no "0:39". */
+export const clocksIn = (text: string): Set<string> => new Set([...unmarked(text).matchAll(new RegExp(`(?<![\\p{N}:.])${clock}(?![\\p{N}:])`, "gu"))].flatMap(([time]) => { const [hour, minute, second] = time.split(":"); const short = `${Number(hour)}:${minute}`; return second === undefined ? [short] : [short, `${short}:${second.slice(0, 2)}`]; }));
+
+/** Numbers with several points or commas that are no thousands, such as "3.5.2025", and a month with its year, such as "3.2025". */
+const pointed = /(?<![\p{L}\p{N}.,])(?!\d{1,3}(?:[.,]\d{3})+(?:[.,]\d+)?(?![\p{N}]|[.,]\p{N}))(?:\d+(?:[.,]\d+){2,}|\d{1,2}[.](?:19|20)\d{2})(?![\p{L}\p{N}]|[.,]\p{N})/gu;
+/** "3.5.2025" as the third of May and as the fifth of March, where there are such days. */
+function pointedDates(text: string): string[] {
+  const parts = text.split(".").map(Number);
+  const [year, ...rest] = [parts.at(-1)!, ...parts.slice(0, -1)];
+  if (text.includes(",") || !(year >= 1900 && year < 2100) || rest.length > 2) return [];
+  const two = (value: number) => String(value).padStart(2, "0");
+  const ways = rest.length === 1 ? [[rest[0]!]] : [[rest[1]!, rest[0]!], [rest[0]!, rest[1]!]];
+  return ways.filter(([month, day = 1]) => month! >= 1 && month! <= 12 && day >= 1 && day <= 31).map(way => [year, ...way.map(two)].join("-"));
+}
+
+/** Every date of a text in one way of writing, also those with points. */
+export const daysIn = (text: string): string[] => [...datesIn(text).map(dateKey), ...[...unmarked(text).matchAll(pointed)].flatMap(([typed]) => pointedDates(typed))];
+
 /** Which dates, times and waiting times are no numbers in a text. */
 export interface Known { date: (text: string) => boolean; time: (text: string) => boolean; wait: (value: number) => boolean }
 const anyOfThem: Known = { date: () => true, time: () => true, wait: () => true };
@@ -67,6 +85,12 @@ export function figuresIn(text: string, { asWritten = false, known = anyOfThem, 
   const found: Figure[] = [];
   const plain = unmarked(text)
     .replace(dates, date => known.date(date) ? " " : date.replace(/[-+T:Z]/g, " | "))
+    .replace(pointed, typed => {
+      if (pointedDates(typed).some(known.date)) return " ";
+      const parts = typed.split(/[.,]/);
+      found.push(...[...parts, `${parts[0]}.${parts[1]}`, ...(parts.length > 2 ? [`${parts[1]}.${parts[2]}`] : [parts.join("")])].map(part => ({ value: round(Number(part)), next: "" })));
+      return " ";
+    })
     // "31:20" can be a price, and "118:400" can be thousands.
     .replace(/(?<![\p{N}:])\d+(?::\d+)+(?:\.\d+)?/gu, time => {
       if (new RegExp(`^${clock}$`).test(time) && known.time(time)) return " ";

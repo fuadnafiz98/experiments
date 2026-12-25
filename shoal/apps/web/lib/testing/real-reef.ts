@@ -1,21 +1,21 @@
 /** A real Reef in a folder of its own, for tests of what the stand-in cannot know: conditions, branches, copies and encryption. */
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openDatabase, transaction, useDatabase } from "../db";
 import { indexTarget, indexTargets } from "../indexer";
+import { reefFolder, reefPython } from "../reef-folder";
 import * as store from "../store";
 
-const folder = path.resolve(import.meta.dirname, "../../../../../reef");
-const virtual = path.join(folder, ".venv", "bin", "python");
-const python = process.env.REEF_PYTHON || (existsSync(virtual) ? virtual : "python3");
+const folder = reefFolder() ?? "";
+const python = reefPython(folder);
 
 /** The reason to skip these tests, or false. With SHOAL_REQUIRE_REEF=1, as in continuous integration, they fail instead. */
-export const withoutReef: string | false = existsSync(path.join(folder, "reef", "api.py")) && spawnSync(python, ["-c", "import uvicorn, fastapi"], { cwd: folder }).status === 0
-  ? false : "needs ../reef and its Python environment (REEF_PYTHON)";
+export const withoutReef: string | false = folder && spawnSync(python, ["-c", "import uvicorn, fastapi"], { cwd: folder }).status === 0
+  ? false : "needs ../reef, or another in SHOAL_REEF_DIR, and its Python environment (REEF_PYTHON)";
 if (withoutReef && process.env.SHOAL_REQUIRE_REEF === "1") throw new Error(`SHOAL_REQUIRE_REEF is set, but there is no Reef to test with: a Python with uvicorn and fastapi is needed. REEF_PYTHON is ${process.env.REEF_PYTHON ? "set to one without them" : "not set"}.`);
 
 /** Reef refuses short keys. */
@@ -35,7 +35,9 @@ export async function startRealReef(environment: Record<string, string> = {}) {
   function run() {
     const { REEF_EMBED_URL: _url, REEF_EMBED_MODEL: _model, ...inherited } = process.env;
     const started = spawn(python, ["-m", "uvicorn", "reef.api:create_app", "--factory", "--host", "127.0.0.1", "--port", String(port), "--no-access-log", "--log-level", "error"], {
-      cwd: folder, stdio: ["ignore", "ignore", "pipe"], env: { ...inherited, REEF_DB: database, REEF_API_KEY: apiKey, REEF_KEYS_FILE: path.join(data, "keys.json"), OPENBLAS_NUM_THREADS: "1", ...environment },
+      cwd: folder, stdio: ["ignore", "ignore", "pipe"], env: { ...inherited, REEF_DB: database, REEF_API_KEY: apiKey, REEF_KEYS_FILE: path.join(data, "keys.json"), OPENBLAS_NUM_THREADS: "1",
+        // A misspelled attribute in a filter is an error then. The released Reef does not know the setting and ignores it.
+        REEF_EXTENSIONS: "strict-filters,max-distance", ...environment },
     });
     started.stderr.on("data", (chunk: Buffer) => { log = (log + chunk.toString()).slice(-2_000); });
     return started;

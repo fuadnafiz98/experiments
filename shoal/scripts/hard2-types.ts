@@ -125,6 +125,8 @@ export interface Stated {
   facets?: Expect["facets"];
   /** Texts with the dates that belong to the right response. */
   dates?: string;
+  /** The request, from which every other number that belongs into the response is worked out. */
+  request?: Request;
 }
 
 export interface Step {

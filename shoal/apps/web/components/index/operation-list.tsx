@@ -5,7 +5,7 @@ import { Badge } from "@workspace/ui/components/badge";
 import { Progress } from "@workspace/ui/components/progress";
 import { getOperations } from "../../lib/api-actions";
 import type { Operation } from "../../lib/contract";
-import { formatBytes, formatDateTime, formatMs, formatNumber } from "../format";
+import { formatBytes, formatDateTime, formatMs, formatNumber, plural } from "../format";
 import { useResource } from "../use-resource";
 
 /** Looks often while something runs, and only then. `onFinished` runs when one of them is done. */
@@ -61,6 +61,9 @@ function describe({ kind, result }: Operation): string {
   const values = result as Record<string, number> & { recall?: Record<string, number | null>; milliseconds?: Record<string, number>; name?: string };
   if (kind === "rebuild") return `${formatNumber(values.rows!)} rows in ${values.namespaces} namespaces, ${formatNumber(values.vectorsKept!)} kept their vectors, ${formatNumber(values.removed!)} outdated rows removed.`;
   if (kind === "recall") return `${Object.entries(values.recall!).map(([name, recall]) => `${name}: ${recall === null ? "no rows" : `${(recall * 100).toFixed(1)} %`}`).join(", ")}. Of the ${values.depth} nearest rows of ${values.samples} samples each.`;
+  if (kind === "incremental") return `${values.name}, ${formatBytes(values.newBytes!)} new of ${formatBytes(values.bytes!)}`;
+  if (kind === "export") return `${values.name}, ${plural(values.namespaces!, "namespace")}, ${formatBytes(values.bytes!)}.${values.leftOut ? ` ${plural(values.leftOut, "encrypted namespace")} left out.` : ""}`;
+  if (values.accepted) return `Reef loads ${plural(values.accepted, "namespace")} in the background.`;
   if (kind === "backup") return `${values.name}, ${formatBytes(values.bytes!)}`;
   return Object.entries(values.milliseconds ?? {}).map(([name, time]) => `${name}: ${formatMs(time)}`).join(", ");
 }

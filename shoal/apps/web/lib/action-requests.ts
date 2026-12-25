@@ -30,4 +30,4 @@ export const optionSchema = z.object({
   scope, attribute: z.string().regex(/^[a-z_]{1,40}$/), option: z.enum(["filterable", "fuzzy", "regex", "glob", "search", "language", "stemming", "precision"]), value: z.union([z.boolean(), z.string().max(20)]),
 });
 export const explainSchema = z.object({ query: z.string().trim().min(1, "Paste a search first.").max(1_000), scope });
-export const operationSchema = z.object({ kind: z.enum(["rebuild", "backup", "recall", "warm", "retry"]) });
+export const operationSchema = z.object({ kind: z.enum(["rebuild", "backup", "incremental", "export", "recall", "warm", "retry"]) });

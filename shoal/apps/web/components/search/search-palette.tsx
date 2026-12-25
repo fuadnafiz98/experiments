@@ -1,10 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowRightIcon } from "@workspace/ui/components/icons";
 import { Command, CommandDialog, CommandGroup, CommandInput, CommandItem, CommandList } from "@workspace/ui/components/command";
-import { search } from "../../lib/api";
+import { search, warmSearch } from "../../lib/api";
 import { ChannelMark, channelLabel } from "../channel-name";
 import { channelHref, formatDate, formatMs, sourceHref } from "../format";
 import { PersonAvatar } from "../person-avatar";
@@ -27,6 +27,7 @@ function Palette({ close }: { close: () => void }) {
   const { session, person, channel } = useWorkspace();
   const ask = useAskAgent();
   const [text, setText] = useState("");
+  useEffect(warmSearch, []);
   const query = useDebounced(text.trim(), 150);
   const viewerId = session?.viewer.id;
   const { data, previous, error, loading } = useResource(viewerId && query ? `${viewerId}:${query}` : null,

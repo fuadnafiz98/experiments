@@ -1,5 +1,6 @@
 import type { SignInOptions } from "../../../lib/contract";
 import { database } from "../../../lib/db";
+import { hintWarm } from "../../../lib/index-admin";
 import { signInSchema } from "../../../lib/requests";
 import { readBody, refuseOtherSites, RequestError, respond } from "../../../lib/route";
 import { createSession, endSession, everybodyUsesSamplePassphrase, forgetAttempts, mayAttempt, passphraseMatches, samplePassphrase, sessionCookie, sessionToken } from "../../../lib/session";
@@ -24,6 +25,8 @@ export async function POST(request: Request): Promise<Response> {
     if (!viewer || !await passphraseMatches(db, personId, passphrase)) throw new RequestError(401, "This passphrase is not correct.");
     forgetAttempts(personId);
     token = createSession(db, personId);
+    // Most people search soon after.
+    void hintWarm(db);
     return { viewer };
   });
   if (token) response.headers.append("Set-Cookie", sessionCookie(request, token));

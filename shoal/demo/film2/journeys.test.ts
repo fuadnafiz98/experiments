@@ -76,6 +76,14 @@ test("something private in any response fails the scene, for the search and for 
   assert.ok((await played(scenario({}), { answer: cited("It becomes 118.4k.") }, true)).leaked.length);
 });
 
+test("the numbers that belong to a search are worked out in the film too, and a count of a hidden channel is none of them", async () => {
+  // The leadership has three decisions and 272 messages, and nobody wrote its name in the open.
+  const looks: FindScenario["looks"] = [{ text: "leadership", scope: "messages", find: "nothing" }];
+  const response = (rows: number, description = "BM25(text), filters channel_id In [30 values]") => ({ hits: [], total: 0, facets: [], fit: null, reef: [{ namespace: "shoal-messages-2025", operation: "query", description, rows, exhaustiveSearchCount: null }] });
+  assert.deepEqual(await played(scenario({ looks }), { responses: [response(0)] }), { problems: [], leaked: [], typed: ["leadership"] });
+  for (const wrongOne of [response(3), response(272), response(0, "BM25(text), filters id In [272 values]")]) assert.ok((await played(scenario({ looks }), { responses: [wrongOne] })).leaked.length, JSON.stringify(wrongOne));
+});
+
 test("a response with another status than 200 fails, and what the page asked for by itself was not typed", async () => {
   const { id } = corpus.secret("salary band").message;
   for (const { name, body, status, beside } of wrong.scenes) {

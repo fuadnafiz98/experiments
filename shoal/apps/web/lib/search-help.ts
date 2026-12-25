@@ -22,7 +22,7 @@ const sourceOf = (hit: SearchHit) => hit.id.replace(/^r-/, "");
 /**
  * The closest hits of all searches, each thing once. Records and documents come first, because small talk is near every casual
  * text. A record stands for the message it came from. A hit of a search that the model wrote counts the same as one of the typed
- * text: its distance already says how well it fits.
+ * text: its distance already says how well it fits. A Reef with the extension `max-distance` leaves out what is too far already.
  */
 export function closest(lists: SearchHit[][], limit = shown): SearchHit[] {
   const best = new Map<string, { hit: SearchHit; far: number }>();
@@ -59,7 +59,7 @@ export async function searchHelp(db: DatabaseSync, viewer: Viewer, request: Sear
 
   const conditions = leavesOut(request.conditions) ? { without: request.conditions.without } : undefined;
   const near = async (query: string, scope: SearchScope): Promise<SearchHit[]> => {
-    const { hits, reef } = await search(db, viewer, { query, scope, mode: "semantic", sort: "relevance", limit: perScope, conditions }, { facets: false, correct: false });
+    const { hits, reef } = await search(db, viewer, { query, scope, mode: "semantic", sort: "relevance", limit: perScope, conditions, onlyClose: true }, { facets: false, correct: false });
     help.reef.push(...reef);
     return hits;
   };

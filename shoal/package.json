@@ -20,7 +20,7 @@
     "postgenerate": "npm run passphrases -- --sample",
     "passphrases": "node --disable-warning=ExperimentalWarning --import tsx scripts/passphrases.ts",
     "index": "node --disable-warning=ExperimentalWarning --import tsx scripts/index.ts",
-    "test": "node --disable-warning=ExperimentalWarning --import tsx --test \"apps/web/lib/**/*.test.ts\"",
+    "test": "node --disable-warning=ExperimentalWarning --import tsx --test \"apps/web/lib/**/*.test.ts\" scripts/hard2.test.ts \"demo/film2/**/*.test.ts\"",
     "eval": "node --disable-warning=ExperimentalWarning --import tsx scripts/evaluate.ts",
     "eval:paraphrases": "node --disable-warning=ExperimentalWarning --import tsx scripts/evaluate-paraphrases.ts",
     "eval:compare": "node --disable-warning=ExperimentalWarning --import tsx scripts/compare-embeddings.ts",

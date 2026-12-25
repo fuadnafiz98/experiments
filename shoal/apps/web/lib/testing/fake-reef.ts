@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { gunzipSync } from "node:zlib";
 
-export interface RecordedQuery { namespace: string; query: { filters?: unknown; rank_by?: unknown[]; aggregate_by?: unknown; group_by?: string[]; limit?: number | { total: number; per?: object }; compute_attributes?: Record<string, unknown[]>; rerank_by?: unknown; include_attributes?: unknown } }
+export interface RecordedQuery { namespace: string; query: { max_distance?: number; filters?: unknown; rank_by?: unknown[]; aggregate_by?: unknown; group_by?: string[]; limit?: number | { total: number; per?: object }; compute_attributes?: Record<string, unknown[]>; rerank_by?: unknown; include_attributes?: unknown } }
 
 interface Options {
   /** Rows for a ranked query. */
@@ -14,6 +14,8 @@ interface Options {
   failure?: (query: RecordedQuery) => { status: number; error: string } | undefined;
   /** An answer to a write that did not work, for example a 429 with `retry-after-ms`. */
   writeFailure?: (write: { namespace: string; body: Record<string, unknown> }) => { status: number; error: string; headers?: Record<string, string> } | undefined;
+  /** Whether it is a newer Reef, see `capabilities.ts`. */
+  fromIndex?: boolean;
   /** The names it lists. None when left out. */
   namespaces?: string[];
 }
@@ -22,7 +24,7 @@ class Failure extends Error {
   constructor(readonly status: number, message: string, readonly headers: Record<string, string> = {}) { super(message); }
 }
 
-export async function startFakeReef({ rows, groups, failure, writeFailure, namespaces = [] }: Options) {
+export async function startFakeReef({ rows, groups, failure, writeFailure, fromIndex, namespaces = [] }: Options) {
   const queries: RecordedQuery[] = [];
   const writes: { namespace: string; body: Record<string, unknown> }[] = [];
   const fusions: { namespace: string; rerank_by: unknown; limit: unknown }[] = [];
@@ -49,6 +51,7 @@ export async function startFakeReef({ rows, groups, failure, writeFailure, names
       const raw = Buffer.concat(chunks);
       const body = raw.length ? JSON.parse((request.headers["content-encoding"] === "gzip" ? gunzipSync(raw) : raw).toString()) : {};
       const [, namespace, action] = request.url!.match(/\/namespaces\/([^/?]+)(?:\/([^?]+))?/) ?? [];
+      if (request.url === "/metrics") { response.end(fromIndex ? "reef_query_plans_total 0\n" : ""); return; }
       if (!namespace) {
         // The list of namespaces.
         const prefix = new URL(request.url!, "http://localhost").searchParams.get("prefix") ?? "";

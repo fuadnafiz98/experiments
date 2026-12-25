@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@workspace/ui/components/alert";
 import { Button } from "@workspace/ui/components/button";
-import { BoltIcon, DownloadIcon, InfoIcon, RefreshIcon, SearchIcon } from "@workspace/ui/components/icons";
+import { BoltIcon, DownloadIcon, InfoIcon, LayersIcon, RefreshIcon, SearchIcon } from "@workspace/ui/components/icons";
 import { startOperation } from "../../lib/api-actions";
 import type { IndexStatus } from "../../lib/contract";
 import { formatDateTime, plural } from "../format";
@@ -26,6 +26,8 @@ export function IndexWork({ status, onChanged }: { status: IndexStatus; onChange
     { kind: "warm", icon: BoltIcon, label: "Load into memory", detail: `So that the first search is fast. Last: ${at(status.warmedMs)}`, disabled: false },
     { kind: "recall", icon: SearchIcon, label: "Measure recall", detail: "How many of the nearest rows a vector search finds", disabled: false },
     { kind: "backup", icon: DownloadIcon, label: "Back up", detail: status.canBackUp ? `App database and index. Last: ${at(status.lastBackupMs)}` : "Only where Reef runs from a file on this machine", disabled: !status.canBackUp },
+    ...(status.canAddBackups ? [{ kind: "incremental", icon: DownloadIcon, label: "Back up what is new", detail: "Adds the pieces that no earlier backup has, and keeps 48 backups", disabled: false } as const] : []),
+    ...(status.canExport ? [{ kind: "export", icon: LayersIcon, label: "Export", detail: "A file for each namespace, with the texts in clear. Encrypted ones are left out", disabled: false } as const] : []),
     { kind: "rebuild", icon: RefreshIcon, label: "Rebuild", detail: "Beside the present index, which people use until it is done", disabled: false },
   ] as const;
 
@@ -42,7 +44,7 @@ export function IndexWork({ status, onChanged }: { status: IndexStatus; onChange
           </AlertDescription>
         </Alert>
       )}
-      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {jobs.map(({ kind, icon: Icon, label, detail, disabled }) => (
           <li key={kind} className="flex flex-col items-start gap-2 rounded-xl bg-panel p-3">
             <Button size="sm" variant="outline" disabled={disabled || running} onClick={() => start(kind)}><Icon />{label}</Button>

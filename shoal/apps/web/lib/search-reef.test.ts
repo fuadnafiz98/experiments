@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
+import { capabilities } from "./capabilities";
 import { changeChannel } from "./channels";
 import type { SearchRequest, SearchResponse } from "./contract";
 import { runAgent } from "./agent";
@@ -50,10 +51,16 @@ after(async () => { delete process.env.SHOAL_PRIVATE_KEY_NAME; if (!skip) await 
 
 const ask = (query: string, change: Partial<SearchRequest> = {}, personId = "p3"): Promise<SearchResponse> =>
   searchTyped(db, viewerFor(db, personId), { query, scope: "messages", mode: "hybrid", sort: "relevance", ...change }, { facets: true, correct: true, wordsInstead: true, forPage: true });
-/** Words and ids that many rows have make Reef read a whole namespace, which takes seconds for the long texts of documents. */
+/** Words and ids that many rows have make the released Reef read a whole namespace, which takes seconds for the long texts of documents. */
 test("no search makes Reef read all documents, and no list of ids is longer than Reef looks up", { skip }, async () => {
+  const { fromIndex } = await capabilities();
   for (const query of ["report", "report gauge numbers"]) {
     const { reef: calls } = await ask(query, { scope: "documents" });
+    if (fromIndex) {
+      assert.ok(calls.some(({ description }) => /^BM25/.test(description)));
+      assert.ok(!calls.some(({ description }) => /in each of/.test(description)), "one request for all channels");
+      continue;
+    }
     const byWords = calls.filter(({ description }) => /^BM25\(\w+\) in each/.test(description));
     assert.ok(byWords.length, "one channel at a time");
     assert.ok(!calls.some(({ description }) => /^BM25/.test(description) && !/in each of|fused by Reef/.test(description)));
@@ -63,9 +70,9 @@ test("no search makes Reef read all documents, and no list of ids is longer than
   const viewer = viewerFor(large, "p3");
   const { rows } = store.textStatistics(large, "messages", "shoal-messages-2025", viewer.channelIds);
   assert.ok(rows >= 1_200);
-  assert.equal(idsAtOnce(viewer, "shoal-messages-2025", 1_000), Math.floor(rows / 4));
-  assert.equal(idsAtOnce(viewer, "shoal-messages-2025", 50), 50);
-  assert.equal(idsAtOnce(viewer, "shoal-messages-2024", 1_000), 100, "a small namespace is read quickly");
+  assert.equal(await idsAtOnce(viewer, "shoal-messages-2025", 1_000), fromIndex ? 1_000 : Math.floor(rows / 4));
+  assert.equal(await idsAtOnce(viewer, "shoal-messages-2025", 50), 50);
+  assert.equal(await idsAtOnce(viewer, "shoal-messages-2024", 1_000), fromIndex ? 1_000 : 100, "a small namespace is read quickly");
   large.close();
 });
 

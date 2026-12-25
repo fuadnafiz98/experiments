@@ -1,6 +1,6 @@
 # Reef findings
 
-What Shoal needs from Reef and does not get, ordered by how much it matters to this application. Nothing in Reef was changed.
+What Shoal needs from Reef and does not get, ordered by how much it matters to this application. Nothing in Reef was changed. Findings are about the Reef in this repository. [A newer Reef](#with-a-newer-reef) solves many of them.
 
 **How it was measured.** Requests went through the official TypeScript SDK to one Reef process on a machine with four cores that also ran other work, with `local/hash-v1` embeddings, except where finding 1, 6, 8, 12, 19, 25, 27 or 29 names a neural model. *Small* is 20,000 messages: 6,750 in `shoal-messages-2025`, 3,211 threads, 577 document passages. *Full* is 200,000 messages: 67,764 in that namespace, 31,251 threads, 3,039 passages. Shoal has since split documents into passages of 600 instead of 1,400 characters, 1,324 at small scale; findings 8, 12, 27 and 29 say where that counts. Times are medians of up to five runs as the client sees them. `In 34` is the permission filter that every request of this app carries: `["channel_id", "In", [34 readable channels]]`. A search should answer within 200 ms.
 
@@ -9,6 +9,26 @@ What Shoal needs from Reef and does not get, ordered by how much it matters to t
 **What is new.** Since Shoal got neural vectors and help for unsure searches, findings 27 and 29 were added, and 1, 2, 6, 8, 22 and 25 have measurements marked *new*. Findings 44 to 46 came with exclusion in the search box and a closer look at encrypted channels. Findings 30 to 43 came with the round that uses the write, schema and maintenance requests and more of the search. Playing 54 journeys with a paid chat model added the parts marked *new, with a chat model* in 8, 12, 19 and 29. Findings 47 to 50 came from a set of 163 scenarios with eight people at once and the work after it, and 51 from a review of what somebody outside a private channel can notice. The numbers are names, not ranks: 27 and 29 to 51 stand where they belong by impact.
 
 **What is right.** Results were correct wherever they could be checked. 223 comparisons found no difference: counts, monthly groups, newest 50 and BM25 match sets against SQL over the app database, and BM25, offset, `limit.per` and vector results against a second Reef with `REEF_INDEX=0`. At full scale, 108 comparisons against SQL found none either. A written message is found by the next search (write 14 to 17 ms, search 7 to 9 ms). Reef answers 0.5 s after a start with the full database, and the first searches take 0.1 to 0.7 s.
+
+## With a newer Reef
+
+A later state of Reef (commit 37b8b9d) was tried with all tests of Shoal and with the same company. Every answer was the same. Times are for 20,000 messages.
+
+| Finding | Now |
+| --- | --- |
+| 2. BM25 with a permission filter | Solved: 17 ms instead of 46 for a sentence, and one request instead of one per channel with 200,000 messages |
+| 4, 14. Conditions on words, counts per attribute | Solved: a count with words takes 11 ms instead of 1,260, four grouped counts 17 instead of 4,800 |
+| 9, 10. Highlight, one result per thread | Solved: 11 ms instead of 1,300, and 17 instead of 1,650 |
+| 21, 23, 42. Misspelled attributes, unseen scans, `explain_query` | Solved: `strict-filters`, `x-reef-plan`, `x-reef-warnings` and real plans |
+| 29. Nothing says which results are close enough | `max_distance` cuts. Which distance is close still has to be measured per model |
+| 36. No request for a backup | Commands for incremental backups and exports, still no request |
+| 1. Requests that overlap | Better for counts and short lists. Two long lists at a time still get half as much done as one after the other, see below |
+| 5, 19. Results with counts, several namespaces in one request | Unchanged |
+| 51. Scores tell about hidden rows | Unchanged, as in turbopuffer. Shoal goes on computing its own |
+
+Lists of all readable rows with four words, one namespace of 67,000 messages per request, load average 3: 5 requests per second with one client, 2 with
+two, 1 with four. Eight people who search together therefore gain less than one alone. The [table in the README](README.md#another-reef) has both.
+The other findings were not measured again.
 
 ## Blocks the product
 

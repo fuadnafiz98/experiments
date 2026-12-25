@@ -41,6 +41,8 @@ export interface ReefCall {
   clientMs: number; // measured by Shoal around the SDK call
   serverMs: number | null; // Reef's performance.server_total_ms when present
   exhaustiveSearchCount: number | null; // shown to administrators only, because Reef can read rows that the person may not
+  paths?: string[]; // how Reef found the rows of each query, also for administrators only. A newer Reef says it
+  plans?: string[]; // the whole plan of each request, when somebody asked why a search was slow
   embeddingMs?: number; // the part of serverMs spent waiting for the embedding model, when one was asked
 }
 
@@ -146,10 +148,14 @@ export interface Session {
   comparesPrivateMeaning: boolean; // false when they are kept from the embedding model
 }
 
-export interface NamespaceStatus { namespace: string; documents: number; bytes: number; indexStatus: string; lastWriteMs: number | null }
+export interface NamespaceStatus { namespace: string; documents: number; bytes: number; indexStatus: string; lastWriteMs: number | null; waitingRows: number | null /* rows that are found by reading them until the index has them */ }
 export interface IndexStatus { reefUrl: string; reachable: boolean; mode: "demo" | "live"; embedModel: string; namespaces: NamespaceStatus[]; recent: ReefCall[]; // the requests of the person who asks
   queue: { waiting: number; failed: number; oldestMs: number | null; nextAttemptMs: number | null; problem: string | null };
-  warmedMs: number | null; lastBackupMs: number | null; canBackUp: boolean }
+  warmedMs: number | null; lastBackupMs: number | null; canBackUp: boolean;
+  canAddBackups: boolean; canExport: boolean; // what the Reef on this machine has commands for
+  recall: RecallMetrics | null } // null unless Reef compares some of its searches with a full scan
+/** How many of the nearest rows real vector searches found. Reef repeats a small share of them as a full scan. */
+export interface RecallMetrics { samples: number; mean: number; low: number; scanned: number }
 
 /** Something that removes many messages. "person" is everything one person wrote, "expired" what is older than the channel keeps. */
 export type RemovalRule = { kind: "channel"; channelId: Id } | { kind: "expired"; channelId: Id; days: number } | { kind: "person"; personId: Id };
@@ -200,6 +206,7 @@ export interface QueryExplanation { plans: { namespace: string; request: string;
  * POST /api/channels/:id/messages  { text, threadId? } -> { message: Message; reef: ReefCall[] }
  * GET  /api/documents/:id                   -> SharedDocument
  * POST /api/search   SearchRequest           -> SearchResponse
+ * POST /api/search/warm                     -> {}. Says that somebody opened the search
  * POST /api/search/export SearchRequest & { format } -> the results as a CSV or JSON file
  * POST /api/search/help  SearchRequest & { rewrite? } -> SearchHelp
  * GET  /api/memory?kind=&status=&channelId=&q= -> { records: MemoryRecord[]; facets: Facet[]; reef: ReefCall[] }

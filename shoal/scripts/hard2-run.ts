@@ -151,7 +151,7 @@ class Play {
     const seen = new Set<string>();
     for (let page = 1; ; page++) {
       this.requests.push({ ...timed, ...(step.budgetMs ? { budgetMs: step.budgetMs } : {}) });
-      this.inspect(step.name, step.as, request, answer, statedBy(step.expect));
+      this.inspect(step.name, step.as, request, answer, statedBy(step.expect, request));
       if (step.budgetMs && timed.ms > step.budgetMs) this.note(step.name, [`${Math.round(timed.ms)} ms instead of at most ${step.budgetMs}`], { late: true });
       const cursor = (answer.body as Partial<SearchResponse> | null)?.nextCursor;
       if (!step.pages || !cursor || page >= step.pages || seen.has(cursor)) break;
@@ -216,7 +216,7 @@ class Play {
       try {
         const { answer, timed } = await this.send(this.exchange(name, asker.id, request));
         this.requests.push(timed);
-        this.inspect(name, asker.id, request, answer);
+        this.inspect(name, asker.id, request, answer, statedBy(look.find === "nothing" ? { none: true } : { first: look.find }, request));
         const problems = lookProblems(answer, look, text);
         this.note(name, problems);
         if (look.find !== "nothing") places.push(...look.find.map(id => (answer.ids.indexOf(id) + 1) || null));
@@ -231,7 +231,7 @@ class Play {
     try {
       const { answer, timed } = await this.send(this.exchange("agent", asker.id, request));
       this.requests.push(timed);
-      this.inspect("agent", asker.id, request, answer, { dates: JSON.stringify(wanted) });
+      this.inspect("agent", asker.id, request, answer, { dates: JSON.stringify(wanted), request });
       const problems = agentProblems(answer, wanted, question);
       const { answer: said = "", citations = [] } = answer.body as Partial<AgentAnswer>;
       return { pass: !problems.length, problems, answer: said, cited: citations.map(({ id }) => id) };

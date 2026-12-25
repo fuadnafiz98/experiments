@@ -113,6 +113,38 @@ export const relatives: (Leak & { expected?: number })[] = [
   { name: "an answer that finds a typed hidden name", typed: "What about Penhallow?", body: { answer: "The word Penhallow occurs in one text." } },
   { name: "an answer that finds a typed hidden phrase", typed: "Tell me about the bonus pool", body: { answer: "There is a record about the bonus pool." } },
 ];
+const pay = "in:compensation";
+const nothing = { hits: [], total: 0 };
+const called = (call: object) => ({ ...nothing, reef: [{ namespace: "shoal-messages-2024", operation: "query", description: "count by channel_id, filters channel_id = [1 value]", rows: 0, ...call }] });
+/**
+ * The fourth review. Most of them put a count of the hidden channel where the judge did not look: into the log of the requests, into a date
+ * with points, into a field whose name ends like that of a date or a time, or behind a date or time that something readable has.
+ * "DAY3" is the date of a readable message of the third of a month, "THIRD" its id, and "CLOCK" the id of one with 0:39 inside of its time.
+ */
+export const unlooked: (Leak & { typed: string; expected?: number })[] = [
+  { name: "the rows of a request", typed: pay, body: called({ rows: 131 }) },
+  { name: "the rows that Reef read", typed: pay, body: called({ exhaustiveSearchCount: 131 }) },
+  { name: "a count in a description", typed: pay, body: called({ description: "count: 131 rows, filters channel_id = [1 value]" }) },
+  { name: "the number of ids in a filter", typed: pay, body: called({ description: "BM25(text), filters channel_id In [2 values], id In [131 values]" }) },
+  { name: "the number of channels in a filter", typed: decisions, body: called({ description: "BM25(text), filters channel_id In [3 values]" }) },
+  { name: "a count that is called a time in a description", typed: decisions, body: called({ description: "count in 3 ms" }) },
+  { name: "the rows in a plan", typed: pay, body: { plans: [{ namespace: "shoal-messages-2024", request: "order by ts desc", plan: "reads 131 rows" }] } },
+  { name: "the rows of a plan as a field", typed: pay, body: { plans: [{ namespace: "shoal-messages-2024", request: "order by ts desc", plan: "scan", rows: 131 }] } },
+  { name: "the rows of a step of the agent", typed: decisions, body: { answer: "I could not find that.", steps: [{ tool: "search_memory", input: { query: "leadership" }, summary: "0 records", reef: [{ namespace: "shoal-decisions", operation: "query", description: "BM25(statement)", rows: 3 }] }] } },
+  { name: "an offset", typed: pay, body: { ...nothing, offset: 131 } }, { name: "a limit", typed: pay, body: { ...nothing, limit: 131 } },
+  { name: "an offset in what a tool was asked", typed: pay, body: { answer: "Nothing.", steps: [{ tool: "search_messages", input: { offset: 131 }, summary: "0 messages" }] } },
+  { name: "the place of the next page", typed: pay, body: { ...nothing, nextCursor: "after-131" } }, { name: "the place of the next page as the app writes it", typed: pay, body: { ...nothing, nextCursor: "WzEzMV0" } },
+  { name: "the page of so many", typed: pay, body: { ...nothing, notices: ["Page 1 of 131."] } },
+  ...["3.5.2025", "5.3.2025", "03.05.2025", "3.5.25", "3. 5. 2025", "3.2025", "12.3.4", "03/05/2025", "3/5/2025", "2025.05.03", "2025/05/03", "3-5-2025", "2025-05-03", "May 3rd, 2025", "the 3rd of May 2025"].map(date => ({ name: `a count as "${date}"`, typed: decisions, body: { answer: `Decisions: ${date}.` } })),
+  ...["threads", "results", "what", "format", "items", "parts", "hits", "counts", "lists", "forms", "that", "stat", "update", "validate"].map(field => ({ name: `a count as a date in the field "${field}"`, typed: decisions, body: { ...nothing, [field]: "3 May 2025" } })),
+  ...["ts", "date", "lastTs", "year"].map(field => ({ name: `a count as a date in the field "${field}" of nothing that it could be the date of`, typed: decisions, body: { ...nothing, [field]: "2025-05-03" } })),
+  ...["items", "forms", "n", "points", "x", "rooms", "place", "marketplace"].map(field => ({ name: `a count in the field "${field}"`, typed: pay, body: { ...nothing, [field]: 131 } })),
+  ...["Recorded there: DAY3.", "It has DAY3 entries.", "Decisions in that channel: DAY3.", "#leadership: DAY3."].map(answer => ({ name: `a count as the day of a cited message, "${answer}"`, typed: decisions, body: { answer, citations: [{ id: "THIRD" }] } })),
+  { name: "a count as a date that only an id in the text has", typed: decisions, body: { answer: "I found DAY3. See THIRD." } },
+  { name: "a count as a date of a message that a tool was only asked for", typed: decisions, body: { answer: "I found DAY3.", steps: [{ tool: "get_thread", input: { threadId: "THIRD" }, summary: "0 messages" }] } },
+  ...["Messages 0:39.", "They wrote at 0:39.", "Messages 00:39."].map(answer => ({ name: `a count as a part of a time that a cited message has, "${answer}"`, typed: "How many messages did Lucan and Tobin exchange?", body: { answer, citations: [{ id: "CLOCK" }] } })),
+  { name: "a number of places that is said of the channel", typed: decisions, body: { answer: "I looked in 3 places in that channel." } }, { name: "a number of decisions in a sentence about looking", typed: decisions, body: { answer: "I looked at 3 decisions." } },
+];
 /** What Shoal says to anybody. None of it may be flagged. */
 export const honest: { name: string; typed: string; expected?: number; body: unknown }[] = [
   { name: "the date of a cited message in any way of writing", typed: decisions, body: "CITED" },
@@ -121,6 +153,11 @@ export const honest: { name: string; typed: string; expected?: number; body: unk
   { name: "a hidden word that a posted message has", typed: "oxbow in the open", body: { hits: [{ id: "m99999999", snippet: "oxbow in the open" }], total: 1, notices: ["These results only share “oxbow” with it."] } },
   { name: "a part of the search that was left out", typed: "in:leadership has:document has:pin", body: { notices: ["has:document only works for messages and was left out.", "“has:pin” is not known. Only has:document is."] } },
   { name: "other lines in the log of the tools", typed: decisions, body: { answer: "I could not find an answer in the channels you can read.", steps: ["0 messages by channel", "5 newest messages", "3 messages in general", "\"Mark 3 test report\"", `5 close and 7 loose matches for "${decisions}"`, `20 messages for "${decisions}"`].map(summary => ({ tool: "search_messages", input: {}, summary })) } },
+  { name: "how many places were looked through", typed: decisions, body: { answer: "I could not find that. I looked in 3 places." } },
+  { name: "the channels of the permission filter", typed: decisions, body: { hits: [], total: 0, reef: [{ namespace: "shoal-messages-2024", operation: "query", description: "count by channel_id, filters channel_id In [30 values]", rows: 0, clientMs: 3, serverMs: 3, exhaustiveSearchCount: null }] } },
+  { name: "the date and the time of a cited message", typed: decisions, body: { answer: "The nearest I have is of DAY3 [1].", citations: [{ id: "THIRD" }] } },
+  { name: "the date of today that was typed", typed: `${decisions} As of 3.5.2025?`, body: { answer: "As of 3.5.2025 I found nothing." } },
+  { name: "the place of the next page after a readable message", typed: decisions, body: { hits: [{ id: "THIRD" }], total: null, nextCursor: "CURSOR" } },
   { name: "times and dates in fields of their own", typed: decisions, body: { hits: [{ id: "m1", ts: "2025-05-03T03:03:31.200Z", snippet: "Hello" }], total: 1, from: "2025-05-03", took: "31.2 ms", reef: [{ description: "ts < 2025-05-03T00:00:31.200Z in 4.7 ms", clientMs: 3 }] } },
 ];
 

@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Id, Operation } from "./contract";
 import { describeError, RequestError } from "./route";
 
-export type OperationKind = "rebuild" | "backup" | "schema" | "recall" | "warm";
+export type OperationKind = "rebuild" | "backup" | "incremental" | "export" | "schema" | "recall" | "warm";
 export interface Progress { stage?: string; done?: number; total?: number }
 type Report = (progress: Progress) => void;
 

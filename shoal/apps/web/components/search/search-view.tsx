@@ -10,7 +10,7 @@ import { NativeSelect, NativeSelectOption } from "@workspace/ui/components/nativ
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@workspace/ui/components/sheet";
 import { Tabs, TabsList, TabsTrigger } from "@workspace/ui/components/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@workspace/ui/components/toggle-group";
-import { search } from "../../lib/api";
+import { search, warmSearch } from "../../lib/api";
 import type { SearchHit, SearchRequest, SearchResponse } from "../../lib/contract";
 import { formatMs, plural } from "../format";
 import { PageHeader } from "../page-header";
@@ -39,6 +39,7 @@ export function SearchView() {
     kinds: filters.kind, from: filters.from || undefined, to: filters.to || undefined, limit: PAGE,
     onePerThread: filters.perThread || undefined, rerank: filters.rerank || undefined,
   };
+  useEffect(warmSearch, []);
   const [exported, setExported] = useState<{ key: string; text: string; failed: boolean }>();
   const { data, previous, error, loading, reload } = useResource(viewerId ? JSON.stringify({ viewerId, ...request }) : null,
     (signal) => search(request, signal), viewerId);

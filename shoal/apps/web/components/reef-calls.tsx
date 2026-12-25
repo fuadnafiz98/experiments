@@ -18,6 +18,7 @@ export function ReefCallList({ calls }: { calls: ReefCall[] }) {
           <p className="text-xs wrap-anywhere text-muted-foreground">{call.description}</p>
           <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs tabular-nums">
             <Measure label="Rows" value={formatNumber(call.rows)} />
+            {call.paths && <Measure label="Path" value={[...new Set(call.paths)].join(", ")} />}
             <Measure label="Client" value={formatMs(call.clientMs)} />
             <Measure label="Examined" value={call.exhaustiveSearchCount === null ? "—" : formatNumber(call.exhaustiveSearchCount)} />
             <Measure label="Server" value={formatMs(call.serverMs)} />

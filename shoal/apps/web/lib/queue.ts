@@ -7,6 +7,7 @@
  */
 import { APIConnectionError } from "@turbopuffer/turbopuffer";
 import type { DatabaseSync } from "node:sqlite";
+import { knownCapabilities } from "./capabilities";
 import type { ReefCall } from "./contract";
 import { type Asker, batchRows, runWork, type Work } from "./index-writes";
 import { sandboxNamespace, singleNamespace } from "./namespaces";
@@ -163,8 +164,14 @@ async function attempt(db: DatabaseSync, { watchers, sending }: State, job: Job)
   }
 }
 
+/**
+ * How long somebody who posts waits for the index. Search answers for rows that wait, so this only decides whether the page can say that
+ * the index has them. The released Reef can hold a write up for seconds behind a large one. A newer one does large work in short steps.
+ */
+const patience = (): number => knownCapabilities().fromIndex ? 1_000 : 3_000;
+
 /** Sends jobs now and waits for them, but not longer than `patienceMs`. What is not done by then is sent in the background. */
-export async function flush(db: DatabaseSync, ids: number[], patienceMs = 3_000): Promise<ReefCall[]> {
+export async function flush(db: DatabaseSync, ids: number[], patienceMs = patience()): Promise<ReefCall[]> {
   const { watchers } = stateOf(db);
   const calls: ReefCall[] = [];
   const find = db.prepare("SELECT lane FROM index_jobs WHERE id = ? AND failed = 0");

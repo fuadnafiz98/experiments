@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -271,13 +271,18 @@ const steps = {
     console.log(`  rebuilt ${result.rows} rows, ${searches} searches meanwhile`);
   },
   async "look after the index"() {
-    for (const [button, label] of [["Measure recall", "Measure recall"], ["Back up", "Back up"], ["Load into memory", "Load the index into memory"]]) {
-      await page.getByRole("button", { name: button }).click();
+    const work = async (button, label) => {
+      await page.getByRole("button", { name: button, exact: true }).click();
       const entry = page.getByRole("region", { name: "Maintenance" }).getByRole("listitem").filter({ hasText: label }).filter({ hasText: "Done" });
       await visible(entry, 90_000);
       await page.waitForTimeout(800);
-    }
+    };
+    for (const [button, label] of [["Measure recall", "Measure recall"], ["Back up", "Back up"], ["Load into memory", "Load the index into memory"]]) await work(button, label);
     assert.equal(readdirSync(path.join(env.SHOAL_BACKUPS, readdirSync(env.SHOAL_BACKUPS)[0])).length, 2);
+    const status = await get("/api/index/status", admin);
+    // The released Reef has no commands for these.
+    if (status.canAddBackups) await work("Back up what is new", "Back up what is new");
+    if (status.canExport) await work("Export", "Export the namespaces");
     await shoot("index");
     await page.getByRole("tab", { name: "Namespaces" }).click();
     await page.getByRole("tab", { name: "Messages by year" }).click();
@@ -297,8 +302,51 @@ const steps = {
     await page.getByRole("tab", { name: "Explain a search" }).click();
     await page.getByRole("textbox", { name: "Search to explain" }).fill("gateway firmware");
     await page.getByRole("button", { name: "Explain", exact: true }).click();
-    await visible(page.getByRole("heading", { name: "What Reef plans" }));
+    await visible(page.getByRole("heading", { name: /^What (happened|Reef plans)/ }));
+    if (status.canAddBackups) {
+      await visible(page.getByText("bm25-filtered").first());
+      await page.getByRole("textbox", { name: "Search to explain" }).fill("gate*ay");
+      await page.getByRole("button", { name: "Explain", exact: true }).click();
+      await visible(page.getByRole("button", { name: "Explain", exact: true, disabled: false }), 30_000);
+      await visible(page.getByText(/^Read every row: /));
+    }
     await shoot("explain");
+  },
+  async "restore a backup"() {
+    const kept = path.join(env.SHOAL_BACKUPS, "incremental");
+    if (!existsSync(kept)) return console.log("  this version of Reef has no incremental backups");
+    const reefFolder = process.env.SHOAL_REEF_DIR ? path.resolve(process.env.SHOAL_REEF_DIR) : path.resolve(root, "../reef");
+    const virtual = path.join(reefFolder, ".venv/bin/python");
+    const python = process.env.REEF_PYTHON || (existsSync(virtual) ? virtual : "python3");
+    // While a command runs, this script has to notice that the web app closes idle connections, so it may not block.
+    const command = (...values) => new Promise((resolve, reject) => spawn(python, ["-m", ...values], { cwd: reefFolder, env, stdio: ["ignore", "ignore", "inherit"] })
+      .on("error", reject).on("exit", (code) => code === 0 ? resolve() : reject(new Error(`${values[0]} ended with ${code}.`))));
+    const restored = path.join(folder, "restored.sqlite3");
+    const [manifest] = readdirSync(path.join(kept, "manifests")).sort().reverse();
+    await command("reef.chunkstore", "restore", path.join(kept, "manifests", manifest), "--output", restored);
+    await command("reef.index", "check", "--db", restored);
+    // An export can be loaded again, into the restored copy.
+    const exported = path.join(env.SHOAL_BACKUPS, readdirSync(env.SHOAL_BACKUPS).find((name) => name.startsWith("export-")));
+    const decisions = readdirSync(exported).find((name) => name.startsWith("shoal-decisions"));
+    await command("reef.export", "load", "loaded-decisions", "--input", path.join(exported, decisions), "--db", restored);
+    // Reef starts with the restored database, and people find what they found before.
+    const rows = async () => (await get("/api/index/status", admin)).namespaces.map(({ namespace, documents }) => `${namespace} ${documents}`);
+    const found = async (session) => (await (await send("POST", "/api/search", { query: "gateway", scope: "messages", mode: "hybrid", sort: "relevance" }, session)).json()).hits.map(({ id }) => id);
+    const before = [await rows(), await found(person), await found(admin)];
+    assert.ok(before[1].length > 0);
+    await stop(reef);
+    const live = env.REEF_DB;
+    env.REEF_DB = restored;
+    try {
+      await startReef();
+      assert.deepEqual([await rows(), await found(person), await found(admin)], before);
+      const loaded = await (await fetch(`${env.REEF_URL}/v2/namespaces/loaded-decisions/metadata`, { headers: { Authorization: `Bearer ${env.REEF_API_KEY}` } })).json();
+      assert.equal(`${loaded.approx_row_count}`, before[0].find((line) => line.startsWith(`${decisions.replace(".ndjson", "")} `)).split(" ")[1]);
+    } finally {
+      await stop(reef);
+      env.REEF_DB = live;
+      await startReef();
+    }
   },
   async "small screens"() {
     await page.setViewportSize({ width: 390, height: 844 });
