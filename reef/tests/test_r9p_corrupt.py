@@ -29,11 +29,13 @@ SEALED = {"encryption": {"mode": "customer-managed", "key_name": "local"}}
 LAYOUTS = {"plain": {}, "pinned": {}, "sealed": SEALED, "sealed-pinned": SEALED}
 ORDER = {"rank_by": ["id", "asc"], "limit": 3}
 BM25 = {"rank_by": ["text", "BM25", "coral"], "limit": 2}
+ANN = {"rank_by": ["vec", "ANN", [1, 0]], "limit": 8}
+WRONG_DIMENSION = ORDER | {"rank_by": ["vec", "ANN", [1]]}
 VALID = [
     ORDER,
     ORDER | {"filters": ["cat", "Eq", "b"]},
-    BM25 | {"limit": 8},
-    {"rank_by": ["vec", "ANN", [1, 0]], "limit": 8},
+    BM25 | {"limit": 8, "include_attributes": ["cat"]},
+    ANN | {"include_attributes": ["cat"]},
     {"aggregate_by": {"n": ["Count"]}, "filters": ["text", "ContainsTokenSequence", "coral"]},
 ]
 UNFAILING = ["cat", "Eq", "b"]
@@ -50,11 +52,13 @@ INVALID = [
         {"aggregate_by": {"n": ["Sum", "cat"]}, "filters": UNFAILING},
         "Sum requires a numeric scalar attribute",
     ),
+    (WRONG_DIMENSION, "query vector dimension does not match schema"),
+    (WRONG_DIMENSION | {"filters": UNFAILING}, "query vector dimension does not match schema"),
 ]
-# Invalid too, but only found invalid after reading documents: the damage is reported first.
+# Invalid too, but a document could make the filter fail, which is reported first: so is the damage.
 FOUND_LATE = [
     ORDER | {"limit": -1, "filters": MAY_FAIL},
-    ORDER | {"rank_by": ["vec", "ANN", [1]]},
+    WRONG_DIMENSION | {"filters": MAY_FAIL},
 ]
 
 
@@ -133,17 +137,26 @@ def test_a_missing_key_beats_an_invalid_request(app, monkeypatch, name):
 
 
 def test_only_queries_that_read_the_damaged_document_notice_it(app, monkeypatch):
-    # An index answers without the documents outside the page; the reference reads every one.
+    # An index answers without the documents outside the page, and a page of ids without any; the
+    # reference reads every one.
     beyond = [
         BM25,
         BM25 | {"offset": 6},
         {"aggregate_by": {"n": ["Count"]}},
         {"aggregate_by": {"n": ["Count"]}, "filters": ["text", "ContainsAllTokens", "coral"]},
     ]
+    ids_only = [(BM25 | {"limit": 8}, 8), (BM25 | {"offset": 5}, 2), (ANN, 8)]
+    for body, count in ids_only:
+        for name in ("plain", "pinned"):
+            status, rows = ask(app, name, body)
+            assert status == 200, body
+            assert len(rows) == count and int(DAMAGED) in [row["id"] for row in rows]
+    beyond += [body for body, _ in ids_only]
     for body in beyond:
         assert ask(app, "plain", body)[0] == 200, body
         assert_damage_reported("sealed", ask(app, "sealed", body))
-    assert_damage_reported("plain", ask(app, "plain", BM25 | {"offset": 5}))
+    with_attribute = BM25 | {"offset": 5, "include_attributes": ["cat"]}
+    assert_damage_reported("plain", ask(app, "plain", with_attribute))
     monkeypatch.setenv("REEF_INDEX", "0")
     for body in beyond:
         assert_damage_reported("plain", ask(app, "plain", body))

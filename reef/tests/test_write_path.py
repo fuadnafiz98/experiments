@@ -15,7 +15,7 @@ import pytest
 from conftest import verified, write
 from fastapi.testclient import TestClient
 
-from reef import attributes, index
+from reef import attributes, index, ivf
 from reef.api import create_app
 from reef.layout import Codec, read_layout, shard
 from reef.models import ModelUnavailable
@@ -694,9 +694,14 @@ def test_patches_leave_the_index_of_a_rebuilt_copy(tmp_path):
     # The two counters say how the state was reached, not what it is.
     counters = ("rev", "changes")
     before = tables(store, but=counters)
+    # So does the log of changed vectors, which starts again with the new identity of the index.
+    logged = {table: before.pop(table) for table in ivf.LOG_TABLES}
+    assert logged["vector_changes"]
     with store.transaction(write=True) as db:
         index.rebuild(store, db, "ns")
-    assert tables(store, but=counters) == before
+    after = tables(store, but=counters)
+    assert {table: after.pop(table) for table in ivf.LOG_TABLES} == dict.fromkeys(ivf.LOG_TABLES, [])
+    assert after == before
 
 
 def index_statements(store, body):

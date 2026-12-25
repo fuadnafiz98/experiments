@@ -153,18 +153,26 @@ def _alternatives(pattern):
     ]
 
 
+@cache
 def _variants(char):
-    """The single characters that differ from char only in case."""
-    found = {char}
-    for change in (str.lower, str.upper, str.lower):
-        found |= {other for one in found if len(other := change(one)) == 1}
-    return found
+    """The characters with the lower case of char, if that is one character; ς counts as σ.
+
+    So ſ is not a variant of s, although both have the upper case S: the reference's IGlob "STRING.*"
+    does not match "ſtring.TXT" (fixture m7_regex_glob of the pinned SDK suite).
+    """
+
+    def lower(one):
+        return one.lower().replace("ς", "σ")
+
+    if len(lower(char)) > 1:
+        return {char}
+    return {char} | {other for other in map(chr, range(0x20000)) if lower(other) == lower(char)}
 
 
 def glob(pattern, text, *, fold=False):
     """Backtracking glob: * any run, ? one char, [..]/[!..] classes with ranges, {a,b}, \\ escapes.
 
-    With fold, a character also matches those that differ from it only in case.
+    With fold, a character also matches its _variants.
     """
     return any(
         _glob(option, text, _variants if fold else lambda c: {c}) for option in _alternatives(pattern)

@@ -32,3 +32,13 @@ Latency comparison against the Round 0 baseline, the fuzz campaign script, upgra
 ## Open review findings
 
 [review-binary-vectors.md](review-binary-vectors.md), [review-concurrency-fixes.md](review-concurrency-fixes.md). No wrong answer, data loss or crash was found by either; one undeclared schema change (a `size` column added when an old database is opened read-write).
+
+## After the fix pass (next commit)
+
+Checked by the lead engineer on the working tree: the nine files of the failing tests and their neighbours give 596 passed; `scripts.compat` gives 121 of 121, models 7 of 7, retry 4 of 4. The whole suite was not run again.
+
+- Damaged documents (9 tests): the code is as declared. An invalid ranking is refused before documents are read, and pages that return only ids are answered from the index. Expectations changed; one row added to COMPATIBILITY.md.
+- Interrupted backfill (3 tests): the test watched a route the stepwise builder no longer uses and so checked nothing. It now watches the builder's cursor and fails when the closing is removed. No leak found.
+- Rebuilt copy (1 test): a rebuild empties the log of changed vectors on purpose; expectation and a COMPATIBILITY.md row added.
+- `m7_regex_glob`: case-insensitive glob follows the reference again (long s is not s) and keeps the ranges fixed earlier.
+- Open: `test_background_faults.py::test_a_worker_starts_again_after_a_job_outlived_its_stop` fails when run after `test_index.py`, because one test there leaves a worker thread running. A plain full run is not affected.

@@ -249,8 +249,8 @@ def _prepare(op, expected, name, field, options, dynamic=False):
         raise ValueError(f"{op} requires a string")
     # Pattern matches can be slow per value, so they check the query deadline each time.
     if op in {"Glob", "IGlob"}:
-        # The pattern ignores case character by character. Lowercasing would change the ranges of the
-        # pattern, and the lower case of a letter can have two characters or depend on its neighbours.
+        # IGlob ignores case character by character, see _case_key. Lowercasing both sides would change
+        # the ranges of the pattern, and a lower case can have two characters or depend on its neighbours.
         pattern = _glob_regex(expected, case_insensitive=op == "IGlob")
 
         def glob(actual):
@@ -293,12 +293,57 @@ def _validate_literal(value, depth=0):
         raise ValueError("Invalid filter literal")
 
 
+def _case_key(char):
+    """What IGlob compares: the lower case if it is one character, where a final sigma is a sigma."""
+    lower = char.lower()
+    return "σ" if lower == "ς" else lower if len(lower) == 1 else char
+
+
+@lru_cache(maxsize=1)
+def _case_variants():
+    """{character: all characters that IGlob takes for the same} for those that have others."""
+    groups = {}
+    for code in range(0x20000):  # no planes above the first two have letters with case
+        char = chr(code)
+        key = _case_key(char)
+        if key != char:
+            groups.setdefault(key, {key}).add(char)
+    return {char: frozenset(group) for group in groups.values() for char in group}
+
+
+def _class_variants(contents):
+    """The characters to add to a glob character class so that it ignores case."""
+    variants = _case_variants()
+    added = set()
+    i = 0
+    while i < len(contents):
+        low = high = contents[i]
+        if contents[i + 1 : i + 2] == "-" and i + 2 < len(contents):
+            high = contents[i + 2]
+            i += 2
+        i += 1
+        # A wide range is cheaper to go through by the letters that have case.
+        if ord(high) - ord(low) < len(variants):
+            inside = map(chr, range(ord(low), ord(high) + 1))
+        else:
+            inside = (char for char in variants if low <= char <= high)
+        for char in inside:
+            added.update(other for other in variants.get(char, ()) if not low <= other <= high)
+    return "".join(sorted(added))
+
+
 @lru_cache(maxsize=256)
 def _glob_regex(pattern, *, case_insensitive=False):
     """Translate glob syntax to an RE2 expression with bounded compilation."""
     if len(pattern) > 1024:
         raise ValueError("Glob pattern exceeds complexity limit")
-    result = ["(?is)" if case_insensitive else "(?s)"]
+
+    def literal(char):
+        # Not (?i), which also takes ſ for s; the reference does not.
+        same = _case_variants().get(char) if case_insensitive else None
+        return f"[{''.join(sorted(same))}]" if same else re.escape(char)
+
+    result = ["(?s)"]
     group = False
     i = 0
     while i < len(pattern):
@@ -307,7 +352,7 @@ def _glob_regex(pattern, *, case_insensitive=False):
             i += 1
             if i == len(pattern):
                 raise ValueError("Unterminated glob escape")
-            result.append(re.escape(pattern[i]))
+            result.append(literal(pattern[i]))
         elif char == "[":
             start = i + 1
             negated = start < len(pattern) and pattern[start] in "!^"
@@ -316,8 +361,10 @@ def _glob_regex(pattern, *, case_insensitive=False):
             if end < 0:
                 raise ValueError("Unterminated glob character class")
             contents = pattern[start:end].replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
-            if contents.startswith("^"):
+            if contents[0] in "^-":
                 contents = "\\" + contents
+            if case_insensitive:
+                contents = _class_variants(pattern[start:end]) + contents
             result.append("[" + ("^" if negated else "") + contents + "]")
             i = end
         elif char == "{":
@@ -340,7 +387,7 @@ def _glob_regex(pattern, *, case_insensitive=False):
         elif char == "?":
             result.append(".")
         else:
-            result.append(re.escape(char))
+            result.append(literal(char))
         i += 1
     if group:
         raise ValueError("Unterminated glob alternation")

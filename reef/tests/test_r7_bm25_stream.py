@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from conftest import verified, write
 
-from reef import attributes, index, ordered, ranking, text_index
+from reef import attributes, builder, index, ordered, ranking, text_index
 from reef.store import Store
 
 QUERIES = [
@@ -221,16 +221,75 @@ def test_a_selective_filter_is_charged_for_the_postings_it_reads(client, monkeyp
     assert _streams(client, monkeypatch, body) == (rows, 0, 4100)
 
 
+PLAIN = {
+    "text": {"type": "string", "full_text_search": True},
+    "kind": {"type": "string", "filterable": False},
+    "n": {"type": "int", "filterable": False},
+}
+CHANGED = {
+    "text": {"type": "string", "full_text_search": {"ascii_folding": True}},
+    "kind": {"type": "string", "filterable": True},
+    "n": {"type": "int", "filterable": True},
+}
+
+
+def _interrupt(patch, module):
+    """Let the entries of one document fail."""
+    entries = module.entries
+
+    def interrupted(row, indexed):
+        if row["id"] == 5:
+            raise sqlite3.OperationalError("interrupted")
+        return entries(row, indexed)
+
+    patch.setattr(module, "entries", interrupted)
+
+
+def _twenty_documents(path, schema):
+    store = Store(path)
+    rows = [{"id": key, "text": "coral", "kind": "a", "n": key} for key in range(20)]
+    write(store, "docs", {"schema": schema, "upsert_rows": rows})
+    return store
+
+
 @pytest.mark.parametrize("module", [text_index, attributes, ordered])
 def test_an_interrupted_backfill_closes_its_documents(tmp_path, monkeypatch, module):
     """The exception keeps the frames of the write alive, and perhaps ends on another thread."""
-    store = Store(tmp_path / "docs.db")
-    plain = {"text": {"type": "string", "full_text_search": True}}
-    plain |= {"kind": {"type": "string", "filterable": False}, "n": {"type": "int", "filterable": False}}
-    rows = [{"id": key, "text": "coral", "kind": "a", "n": key} for key in range(20)]
-    write(store, "docs", {"schema": plain, "upsert_rows": rows})
-    documents, entries = store.documents, module.entries
-    opened, closed = [], []
+    store = _twenty_documents(tmp_path / "docs.db", PLAIN)
+    groups, opened = builder._groups, []
+
+    def watched(stored, *args):
+        opened.append(stored)
+        return groups(stored, *args)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(builder, "_groups", watched)
+        _interrupt(patch, module)
+        with pytest.raises(sqlite3.OperationalError, match="interrupted") as failure:
+            write(store, "docs", {"schema": CHANGED})
+        assert opened, failure
+        for cursor in opened:
+            # Not only its connection, of which the message would speak otherwise.
+            with pytest.raises(sqlite3.ProgrammingError, match="closed cursor"):
+                cursor.fetchone()
+    assert verified(store, "docs") == []
+    write(store, "docs", {"schema": CHANGED})
+    assert verified(store, "docs") == []
+
+
+@pytest.mark.parametrize(
+    ("build", "module"),
+    [
+        (index.rebuild, text_index),
+        (index.rebuild, attributes),
+        (index.rebuild, ordered),
+        (index.upgrade, ordered),
+    ],
+)
+def test_an_interrupted_rebuild_closes_its_documents(tmp_path, monkeypatch, build, module):
+    """In one transaction, as for a namespace with few documents."""
+    store = _twenty_documents(tmp_path / "docs.db", CHANGED)
+    documents, opened, closed = store.documents, [], []
 
     def watched(db, name):
         opened.append(name)
@@ -239,22 +298,16 @@ def test_an_interrupted_backfill_closes_its_documents(tmp_path, monkeypatch, mod
         finally:
             closed.append(db.in_transaction)
 
-    def interrupted(row, indexed):
-        if row["id"] == 5:
-            raise sqlite3.OperationalError("interrupted")
-        return entries(row, indexed)
-
-    changed = {
-        "text": {"type": "string", "full_text_search": {"ascii_folding": True}},
-        "kind": {"type": "string", "filterable": True},
-        "n": {"type": "int", "filterable": True},
-    }
+    # Smaller than the namespace, so that documents are left to read when the build fails.
+    monkeypatch.setattr(index, "REBUILD_BATCH_ROWS", 7)
     with monkeypatch.context() as patch:
         patch.setattr(store, "documents", watched)
-        patch.setattr(module, "entries", interrupted)
-        with pytest.raises(sqlite3.OperationalError) as failure:
-            write(store, "docs", {"schema": changed})
-        assert closed == [True] * len(opened) and opened, failure
+        _interrupt(patch, module)
+        with pytest.raises(sqlite3.OperationalError, match="interrupted") as failure:
+            with store.transaction(write=True) as db:
+                build(store, db, "docs")
+        assert opened == ["docs"] and closed == [True], failure
     assert verified(store, "docs") == []
-    write(store, "docs", {"schema": changed})
+    with store.transaction(write=True) as db:
+        build(store, db, "docs")
     assert verified(store, "docs") == []

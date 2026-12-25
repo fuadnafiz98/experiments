@@ -6,6 +6,7 @@ import pytest
 
 from reef.config import index_settings
 from reef.filters import _fuzzy_substring, _pieces, compile_filter, matches
+from tests.oracle.filters import glob as oracle_glob
 
 
 class FiltersTest(unittest.TestCase):
@@ -37,6 +38,25 @@ class FiltersTest(unittest.TestCase):
         self.assertTrue(matches(row, ["prices", "AnyLt", 6]))
         self.assertFalse(matches(row, ["prices", "AnyGte", 16]))
         self.assertTrue(matches(row, ["missing", "NotContainsAny", [1]]))
+
+    def test_iglob_folds_like_the_reference(self):
+        # Step 8 of the pinned SDK fixture m7_regex_glob, and the same in a character class.
+        for pattern in ("STRING.*", "[S]tring.*", "[a-z]tring.*", "\\string.*"):
+            self.assertFalse(matches({"s": "ſtring.TXT"}, ["s", "IGlob", pattern]), pattern)
+            self.assertTrue(matches({"s": "ſtring.TXT"}, ["s", "NotIGlob", pattern]), pattern)
+            self.assertTrue(matches({"s": "String.TXT"}, ["s", "IGlob", pattern]), pattern)
+
+    def test_iglob_is_glob_with_the_case_variants_of_the_pattern(self):
+        chars = "aAzZkK\u212asSſσΣςßẞiIİıéÉµμΜ^-_]"
+        items = [*chars[:-1], "a-z", "A-Z", "Z-a", "!-~", "Α-Ω", "K-\U0010ffff"]
+        patterns = [char for char in chars[:-1]] + ["[" + item + "]" for item in items if item != "^"]
+        patterns += ["[!" + item + "]" for item in items] + ["[-a]", "[a-]", "[--A]", "[^^-a]", "[]A]"]
+        for pattern in patterns:
+            for char in chars:
+                expected = oracle_glob(pattern, char, fold=True)
+                self.assertEqual(
+                    matches({"s": char}, ["s", "IGlob", pattern]), expected, (pattern, char)
+                )
 
     def test_glob_and_datetime(self):
         row = {"names": ["lib/CONFIG.JSON"], "published": "2021-10-10T12:23:00Z"}

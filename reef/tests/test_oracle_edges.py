@@ -98,7 +98,7 @@ def test_the_two_analyzers_agree_on_plain_words():
 
 STRINGS = [
     *("İstanbul", "ΟΔΟΣ", "οδοσ", "K", "k", "Zeta", "_x", "a^b", "Straße", "STRASSE"),
-    *("café", "cafe", "ab\ncd", "a/b", "", "a/x/b", "]"),
+    *("café", "cafe", "ab\ncd", "a/b", "", "a/x/b", "]", "ſtring.TXT"),
 ]
 ROWS = [{"id": number, "v": [1, number], "s": text} for number, text in enumerate(STRINGS, 1)] + [
     {"id": 101, "v": [1, 0], "t": "reefs and algae"},
@@ -132,7 +132,8 @@ def listed(*condition):
 
 PATTERNS = ["İ*", "k", "K", "[à-ü]*", "*É", "ab?cd", "A/B", "a/**/b", "**b", "[]]", "[j-y]*", "", "?"]
 # Those whose lower case is another pattern, see test_iglob_ignores_case_by_character.
-CASED = ["[A-_]*", "[Z-a]eta", "[a-z]*", "?stanbul", "ΟΔΟΣ", "οδοσ"]
+CASED = ["[A-_]*", "[Z-a]eta", "[a-z]*", "?stanbul", "ΟΔΟΣ", "οδοσ", "[ΰ-ό]*", "[-A-Z]*", "[!r-t]*"]
+CASED += ["STRING.*", "ſTRING.*", "[S]*"]
 
 
 @pytest.mark.parametrize(
