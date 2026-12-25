@@ -1,10 +1,11 @@
 """Check that concurrent filter writes of reef/store.py are behaviours of tla/FilterWrites.tla.
 
 Threads send random writes to one store through Store.submit. Each round is recorded as a trace, and
-TLC replays all traces through the actions of the specification with tla/FilterWritesTrace.tla.
-tla/README-filter_writes.md describes the model. REEF_FILTER_WRITES_SEED and
-REEF_FILTER_WRITES_TRACES set the seed and the number of traces; TLA2TOOLS is the path of
-tla2tools.jar and JAVA the command that runs it.
+TLC replays all traces through the specification with tla/FilterWritesTrace.tla.
+tla/README-filter_writes.md describes the model.
+
+REEF_FILTER_WRITES_SEED and REEF_FILTER_WRITES_TRACES set the seed and the number of traces.
+TLA2TOOLS is the path of tla2tools.jar and JAVA the command that runs it.
 """
 
 import contextlib
@@ -123,16 +124,16 @@ class Recorder:
             self.events.append(self.local.events[-1])
 
     def committed(self, db):
-        """How many recorded commits the open transaction sees."""
+        """Return how many recorded commits the open transaction sees."""
         sql = "SELECT count(*) FROM commit_order WHERE name=?"
         return db.execute(sql, (self.name,)).fetchone()[0]
 
     def documents(self, db):
-        """The stored documents by id, as the open transaction sees them."""
+        """Return the stored documents by id, as the open transaction sees them."""
         return {row["id"]: (row["n"], row["m"]) for row in self.store.documents(db, self.name)}
 
     def evaluate(self, *args):
-        """Store._evaluate_filters: the first phase."""
+        """Run Store._evaluate_filters, the first phase, and record it."""
         if not self.recording():
             return self.real_evaluate(*args)
         self.between()
@@ -145,7 +146,10 @@ class Recorder:
         return snapshot
 
     def plan(self, db, *args):
-        """Store._plan: runs in the first phase, and in the second if the plan is made again."""
+        """Run Store._plan and record it.
+
+        It runs in the first phase, and in the second if the plan is made again.
+        """
         if not self.recording():
             return self.real_plan(db, *args)
         local, at = self.local, self.committed(db)
@@ -164,7 +168,7 @@ class Recorder:
         return plan, selected
 
     def write(self, db, name, body, **options):
-        """Store.write, followed by a look at what it stored."""
+        """Run Store.write, then look at what it stored."""
         if not self.recording():
             return self.real_write(db, name, body, **options)
         local = self.local
@@ -203,7 +207,7 @@ class Recorder:
 
 
 def chosen(selected, remaining):
-    """What the filters selected, as fields of an event."""
+    """Return what the filters selected, as fields of an event."""
     return {
         "del": set(selected.get("delete_by_filter", ())),
         "pat": set(selected.get("patch_by_filter", ())),
@@ -212,7 +216,7 @@ def chosen(selected, remaining):
 
 
 def reply_of(answer):
-    """The documents that an answer names, after a check of its counts."""
+    """Return the documents that an answer names, after a check of its counts."""
     reply = {}
     for action in ("upserted", "patched", "deleted"):
         ids = answer.get(f"{action}_ids", [])
@@ -225,7 +229,7 @@ def reply_of(answer):
 
 
 def filter_on(rng, wanted):
-    """One of several filters that select the numbers in `wanted`."""
+    """Return one of several filters that select the numbers in `wanted`."""
     values = sorted(wanted)
     forms = [["n", "In", values], ["Not", ["n", "NotIn", values]]]
     forms.append(["Or", [["n", "Eq", value] for value in values]] if values else ["n", "Lt", 0])
@@ -241,7 +245,7 @@ class Formula(str):
 
 
 def pairs(allowed):
-    """The pairs of old and new numbers that a condition allows."""
+    """Return the pairs of old and new numbers that a condition allows."""
     if allowed is None:
         return Formula("Rising")
     if allowed == set(NUMBERS):
@@ -257,21 +261,21 @@ class Requests:
         self.marks = iter(range(1, 1_000_000))
 
     def numbers(self):
-        """A random set of numbers, sometimes empty."""
+        """Return a random set of numbers, sometimes empty."""
         return {n for n in NUMBERS if self.rng.random() < 0.45}
 
     def patch(self):
-        """A change of one attribute or both; every value of m is new."""
+        """Return a change of one attribute or both; every value of m is new."""
         fields = self.rng.choice(("n", "n", "m", "nm"))
         values = {"n": self.rng.choice(NUMBERS), "m": next(self.marks)}
         return {field: values[field] for field in fields}
 
     def row(self):
-        """The attributes of a new document."""
+        """Return the attributes of a new document."""
         return {"n": self.rng.choice(NUMBERS), "m": next(self.marks)}
 
     def condition(self, rising):
-        """A condition or None, and the set of old numbers it allows, None if the number must rise."""
+        """Return a condition or None, and the old numbers it allows, None if the number must rise."""
         roll = self.rng.random()
         if roll < 0.5:
             return None, set(NUMBERS)
@@ -281,7 +285,7 @@ class Requests:
         return filter_on(self.rng, allowed), allowed
 
     def make(self):
-        """(body, record) of one request."""
+        """Return (body, record) of one request."""
         rng = self.rng
         body = {"return_affected_ids": True}
         record = {
@@ -396,10 +400,10 @@ def run_round(recorder, name, rng):
 
 
 def weave(calls, results, records, final):
-    """One order of all events that keeps the order of the commits and of the clients' calls.
+    """Return one order of all events that keeps the order of the commits and of the clients' calls.
 
-    A read goes behind the commits that it saw. Everything a request did goes before its answer, and
-    nothing before its start; what cannot keep these rules is put late, where the replay refuses it.
+    A read goes behind the commits that it saw, and the events of a request go between its start and
+    its answer. An event that cannot keep these rules is put late, where the replay refuses it.
     """
     trace, started = [], set()
     pending = sorted(
@@ -439,7 +443,7 @@ def weave(calls, results, records, final):
 
 
 def literal(value):
-    """A value in TLA+: sets, tuples, functions of numbers, and records."""
+    """Return a value in TLA+: sets, tuples, functions of numbers, and records."""
     if isinstance(value, Formula):
         return value
     if isinstance(value, bool):
@@ -458,7 +462,7 @@ def literal(value):
 
 
 def with_documents(event):
-    """The TLA+ form of an event or a trace; documents are rows in the order of the ids."""
+    """Return the TLA+ form of an event or a trace; documents are rows in the order of the ids."""
     fields = []
     for key, value in event.items():
         if key == "docs":
@@ -525,7 +529,7 @@ def replay(traces, mode, limit):
 
 
 def explain(traces, output):
-    """What TLC refused: the reason, the trace and its event."""
+    """Return what TLC refused: the reason, the trace and its event."""
     reason = next((line for line in output.splitlines() if line.startswith("Error:")), "")
     places = [re.findall(rf"^/\\ {name} = (\d+)$", output, re.M) for name in ("trace", "step")]
     if not all(places):

@@ -1,8 +1,8 @@
 """Durable asynchronous copies and recall evaluations. Completion and publication share a transaction.
 
-Progress is kept in memory, because a copy is one transaction, before whose end nobody would see it
-in the database. DOCUMENT_WEIGHT is measured: a copied document takes about as long as 80 index
-rows.
+Progress is kept in memory, because a copy is one transaction and nobody could see its progress in
+the database before the end. DOCUMENT_WEIGHT is how many index rows take as long to copy as one
+document.
 """
 
 import json

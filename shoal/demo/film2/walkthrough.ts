@@ -55,7 +55,10 @@ const signing = "Signing in", search = "Search", writing = "Writing", memory = "
 
 let rebuiltAt = 0;
 
-/** The expected results come from the app database and never from Reef. */
+/**
+ * Lists the scenes that show the app's features one after the other.
+ * The expected results come from the app database and never from Reef.
+ */
 export const walkthrough: Scene[] = [
   {
     id: "sign-in", chapter: signing, title: "A wrong passphrase, then the right one", who: null, apis: [],

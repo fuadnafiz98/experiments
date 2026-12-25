@@ -1,7 +1,7 @@
 /**
- * Searches to choose and to check when results count as weak, see `closeness.ts`. The first list asks for topics of the demo company in
- * the words that somebody would use who half remembers them. Nobody in the company ever wrote about what is in the second list, but
- * each has words that everybody uses. The limits were chosen with one half and measured with the other. No topic is in both.
+ * A search to choose and to check when results count as weak, see `closeness.ts`.
+ * One list asks for topics of the demo company in the words of somebody who half remembers them. The other asks for things that nobody
+ * wrote about, in words that everybody uses. No topic is in both.
  */
 export interface Example { topic: string; query: string }
 
@@ -108,5 +108,5 @@ export const absent: string[] = [
   "who was the actor that visited us and signed the wall next to the kitchen", "we should thank the glassblower because he made vases for our customers without any payment",
 ];
 
-/** Every second example, so that each half has some of every kind. */
+/** Splits examples into every second one for tuning and the others for measuring, so that each half has some of every kind. */
 export const halves = <Item>(items: Item[]): { tuning: Item[]; heldOut: Item[] } => ({ tuning: items.filter((_, index) => index % 2 === 0), heldOut: items.filter((_, index) => index % 2 === 1) });

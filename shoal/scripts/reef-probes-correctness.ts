@@ -1,5 +1,5 @@
 /**
- * Compares Reef's counts and rankings with SQL over the app database, and with a second Reef that has no indexes:
+ * Compares Reef's counts and rankings with SQL over the app database, and with a second Reef that has no indexes.
  * node --import tsx scripts/reef-probes-correctness.ts [--other http://127.0.0.1:8788] [--out file]
  */
 import { Turbopuffer } from "@turbopuffer/turbopuffer";

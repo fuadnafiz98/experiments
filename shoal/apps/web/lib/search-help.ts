@@ -13,9 +13,9 @@ const hasFilters = ({ channelIds, authorIds, kinds, from, to }: SearchRequest) =
 const sourceOf = (hit: SearchHit) => hit.id.replace(/^r-/, "");
 
 /**
- * The closest hits of all searches, each thing once. Records and documents come first, because small talk is near every casual
- * text. A record stands for the message it came from. A hit of a search that the model wrote counts the same as one of the typed
- * text: its distance already says how well it fits. A Reef with the extension `max-distance` leaves out what is too far already.
+ * Merges the hits of several searches by their distance, each thing once.
+ * Records and documents come first, because small talk is near every casual text. A record stands for the message it came from. Hits of a
+ * search that the model wrote count the same as those of the typed text.
  */
 export function closest(lists: SearchHit[][], limit = shown): SearchHit[] {
   const best = new Map<string, { hit: SearchHit; far: number }>();
@@ -42,8 +42,8 @@ function currentFirst(hits: SearchHit[]): SearchHit[] {
 }
 
 /**
- * It looks by meaning in every channel the person can read and without their filters, because an unsure person is often wrong about those
- * too. What they left out with a minus stays out.
+ * Searches by meaning in every channel the person can read, for somebody who found nothing.
+ * Filters are ignored, because an unsure person is often wrong about those too. What they left out with a minus stays out.
  */
 export async function searchHelp(db: DatabaseSync, viewer: Viewer, request: SearchRequest & { conditions?: TextConditions }, { rewriter, rewrite }: { rewriter: Rewriter | null; rewrite: boolean }): Promise<SearchHelp> {
   const started = performance.now();

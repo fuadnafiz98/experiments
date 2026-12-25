@@ -1,8 +1,8 @@
 """Run k6 only against a disposable, loopback-only Reef process.
 
-Each k6 run writes run-N.json to --out. A run with dropped arrivals or response
-errors is printed as an invalid run and measured again once; the process exits 3
-when fewer than --runs valid runs were collected.
+Each k6 run writes run-N.json to --out. A run with dropped arrivals or response errors is invalid
+and is measured again once. The process exits with 3 when fewer than --runs valid runs were
+collected.
 """
 
 import argparse

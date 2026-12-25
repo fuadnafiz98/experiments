@@ -58,7 +58,7 @@ BRANCHES = {
 
 
 def wire(kind, value, rng):
-    """A value as a request spells it: a datetime with digits below the millisecond that Reef drops."""
+    """Return a value as a request spells it; a datetime has digits that Reef drops."""
     if kind != "datetime":
         return value
     moment = EPOCH + timedelta(milliseconds=value, microseconds=rng.choice((0, 0, 999)))
@@ -83,7 +83,7 @@ class Namespace:
         self.nulls = rng.choice((0, 0.1, 0.5, 1))
 
     def pool(self, kind):
-        """The few values of one attribute, so that many documents tie."""
+        """Return the few values of one attribute, so that many documents tie."""
         near = [self.rng.randrange(5) for _ in range(3)]
         if kind == "float":
             near = [value / 4 for value in near]
@@ -116,7 +116,7 @@ class Namespace:
         }
 
     def write(self, store, db):
-        """Upserts, then deletes, patches and replacements, so that the index is maintained too."""
+        """Write upserts, then deletes, patches and replacements, so that the index is maintained too."""
         schema = dict(self.kinds)
         first = self.ids or self.pools["id"][:1]
         rows = [self.row(key) for key in first]
@@ -139,7 +139,7 @@ class Namespace:
         self.position = {str(key): number for number, key in enumerate(self.docs)}
 
     def key(self, field, value):
-        """A value as the model's list of integers. All floats have one common denominator."""
+        """Return a value as the model's list of integers; all floats have one common denominator."""
         if isinstance(value, str):
             return [len(value), *map(ord, value)]
         scaled = Fraction(value) * (self.scale if self.kinds[field] == "float" else 1)
@@ -151,7 +151,7 @@ class Namespace:
         return [0] if value is None else [1, *self.key(field, value)]
 
     def table(self):
-        """The input line that gives the model the documents."""
+        """Return the input line that gives the model the documents."""
         line = [0, len(self.docs)]
         for row in self.docs.values():
             line += self.key("id", row["id"])
@@ -159,7 +159,7 @@ class Namespace:
         return line
 
     def filter(self, depth=0):
-        """A random filter as (request, model)."""
+        """Return a random filter as (request, model)."""
         rng = self.rng
         shape = rng.random()
         if depth < 3 and shape < (0.45 if depth else 0.55):
@@ -193,7 +193,7 @@ class Namespace:
         return rng.choice((([field, "Eq", spelled], equal), ([field, "NotEq", spelled], [4, *equal])))
 
     def sorts(self):
-        """A random rank_by as (request, pairs)."""
+        """Return a random rank_by as (request, pairs)."""
         rng = self.rng
         ways = [rng.choice(("asc", "desc")) for _ in range(3)]
         first, second = rng.sample(("a", "b"), 2)
@@ -225,7 +225,7 @@ class Comparison:
         self.about.append(about)
 
     def recorded(self, original):
-        """Reader.first_keys, with what SQLite returned to it noted."""
+        """Run Reader.first_keys and note what SQLite returned to it."""
 
         def first_keys(reader, order, needed, found, allowed=None):
             page = original(reader, order, needed, found, allowed)
@@ -264,7 +264,7 @@ class Comparison:
         return first_by_two
 
     def add_walks(self, space, model, about):
-        """The lines for the walks that the last query made."""
+        """Add the lines for the walks that the last query made."""
 
         def places(keys):
             return [space.position[key] for key in keys]
@@ -295,7 +295,7 @@ def differs(actual, expected):
 
 
 def settings(rng):
-    """Thresholds of the product, or shrunk ones that send small namespaces down every path."""
+    """Return thresholds of the product, or shrunk ones that send small namespaces down every path."""
     patches = contextlib.ExitStack()
     values = (
         (attributes, "CANDIDATE_FRACTION", (1, 1, 4)),
@@ -312,7 +312,7 @@ def settings(rng):
 
 
 def observe(store, db, space, comparison, count):
-    """Run `count` random queries on a written namespace. Returns how many pages were read."""
+    """Run `count` random queries on a written namespace; return how many pages were read."""
     rng, info, pages = space.rng, store.info(db, "subject"), 0
 
     def ids(body, note):
@@ -355,7 +355,7 @@ def observe(store, db, space, comparison, count):
 
 
 def add_encodings(comparison, rng):
-    """ordered.sortable for uints and the clamped operand of ordered.span."""
+    """Add lines for ordered.sortable of uints and the clamped operand of ordered.span."""
     values = [*NUMBERS["uint"], *(rng.getrandbits(rng.randint(1, 64)) for _ in range(500))]
     for value in values:
         stored = ordered.sortable(value, "uint")
@@ -368,7 +368,7 @@ def add_encodings(comparison, rng):
 
 
 def evaluate(lines):
-    """The model's answers, after Lean has checked every theorem of the file."""
+    """Return the model's answers, after Lean has checked every theorem of the file."""
     lean = os.environ.get("LEAN", "lean")
     result = subprocess.run(
         [lean, "-DwarningAsError=true", "--run", str(PROOF)],

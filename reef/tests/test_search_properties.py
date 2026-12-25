@@ -213,7 +213,7 @@ def test_query_rejects_nonstring_consistency_levels(value):
 
 
 def test_the_order_of_the_subqueries_does_not_decide_a_tie_of_a_fusion():
-    """The documents 1 and 2 both have the ranks 1, 2 and 7, whose terms add up to different floats."""
+    """Check two documents with the ranks 1, 2 and 7, whose terms add up differently in another order."""
     ranks = {"a": (1, 2), "b": (2, 7), "c": (7, 1)}
     rows = [{"id": number} for number in range(1, 10)]
     for name, first in ranks.items():

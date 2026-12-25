@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 export const GET = (request: Request) => respond(() => { requireAdministrator(request); return { operations: operations(database()) }; });
 
-/** Starts it and answers at once. Its progress is in the list. */
+/** Starts an index operation and answers at once. The list of operations shows its progress. */
 export const POST = (request: Request) => respond(async () => {
   const viewer = requireAdministrator(request);
   const { kind } = await readBody(request, operationSchema);

@@ -26,7 +26,7 @@ export interface StackOptions {
   seed: number;
 }
 
-/** It works on a copy of prepared data, so that a film can be recorded again from the same start. */
+/** Runs Reef and Shoal for a film. It works on a copy of prepared data, so that a film can be recorded again from the same start. */
 export class Stack {
   private constructor(readonly base: string, readonly tap: Tap, readonly database: string, private readonly env: NodeJS.ProcessEnv, private readonly folder: string) {}
   private reef: ChildProcess | undefined;

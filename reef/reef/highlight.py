@@ -24,7 +24,7 @@ def _run_end(text, position, characters):
 
 
 def _sentence_ranges(text):
-    """Split like the former sentence regex without its quadratic backtracking."""
+    """Yield the (start, end) of each sentence in linear time."""
     size = len(text)
     start = 0
     while start < size:

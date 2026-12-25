@@ -17,7 +17,7 @@ class Failure extends Error {
   constructor(readonly status: number, message: string, readonly headers: Record<string, string> = {}) { super(message); }
 }
 
-/** A stand-in that records every request, so tests can check what Shoal asks for. */
+/** Starts a stand-in for Reef that records every request, so that tests can check what Shoal asks for. */
 export async function startFakeReef({ rows, groups, failure, writeFailure, fromIndex, namespaces = [] }: Options) {
   const queries: RecordedQuery[] = [];
   const writes: { namespace: string; body: Record<string, unknown> }[] = [];

@@ -42,8 +42,8 @@ _ORDER = {
 def _test(doc, name, op, operand, schema):
     """Whether a value passes one filter condition.
 
-    With re.ASCII and without look-around or $, RE2 and Python agree but for the name of the end of
-    the text.
+    RE2 and Python's re.ASCII agree on patterns without look-around or $, except for the name of the
+    end of the text.
     """
     typ = kind(schema, name)
     element = typ[2:] if typ and typ.startswith("[]") else typ
@@ -76,7 +76,7 @@ def _texts(value):
 
 
 def _query_tokens(text, schema, name, options):
-    """(whole tokens, prefix or None) of the query text of a token filter."""
+    """Return (whole tokens, prefix or None) of the query text of a token filter."""
     words = tokens(text, schema, name)
     return (words[:-1], words[-1]) if words and options.get("last_as_prefix") else (words, None)
 
@@ -100,7 +100,7 @@ def _any_token(value, text, schema, name, options={}):
 
 
 def _sequence(value, text, schema, name):
-    """Consecutive tokens inside one element of an array, or anywhere in one pre-tokenized array."""
+    """Match consecutive tokens in one element of an array, or anywhere in a pre-tokenized array."""
     words = tokens(text, schema, name)
     if value is None or not words:
         return False
@@ -154,10 +154,10 @@ def _alternatives(pattern):
 
 @cache
 def _variants(char):
-    """The characters with the lower case of char, if that is one character; ς counts as σ.
+    """Return the characters with the lower case of char, if that is one character; ς counts as σ.
 
-    So ſ is not a variant of s, although both have the upper case S: the reference's IGlob "STRING.*"
-    does not match "ſtring.TXT" (fixture m7_regex_glob of the pinned SDK suite).
+    So ſ is not a variant of s, although both have the upper case S. The reference's IGlob
+    "STRING.*" does not match "ſtring.TXT".
     """
 
     def lower(one):

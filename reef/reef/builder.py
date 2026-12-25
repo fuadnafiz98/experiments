@@ -1,21 +1,16 @@
 """Index builds in short write transactions: startup backfill, format upgrade, command-line rebuild.
 
 A build deletes what an earlier index left and then walks the documents in key order. Every step is
-one write transaction that indexes the next documents and moves the stored cursor, so another writer
-waits for one step at most and a stopped or killed build goes on where its last commit left it.
+one write transaction that indexes documents and moves the stored cursor, so a killed build resumes
+from its last commit. A build from nothing marks the index with BUILDING, which no query trusts,
+until its last step; an upgrade leaves the old index in use. Writes keep the entries of the
+documents up to the cursor exact and leave the others to the build. A schema change builds a
+FieldSet the same way.
 
-A build from nothing marks the index with BUILDING, which no query trusts, until its last step. An
-upgrade only adds what UPGRADABLE_FORMAT lacks, and the old index keeps answering meanwhile. Writes
-keep the entries of the documents up to the cursor exact and leave the others to the build.
-
-A schema change that needs other entries for an attribute of stored documents builds a set of them
-(index_meta.FieldSet) in such steps too, beside the one that queries use until then, if any.
-
-The totals come last in SET_TABLES, because writes that delete documents subtract from them as long
-as there are lengths. In the table of builds, `cursor` is the key of the last indexed document, null
-while rows of an earlier index are deleted; `target` is the identity of the index being built;
-`docs` and `bytes` measure the documents up to the cursor; `changes` counts the changes that no
-update accounted for.
+SET_TABLES has the totals last, because deletes subtract from them as long as there are lengths. In
+the table of builds, `cursor` is the key of the last indexed document, or null while old rows are
+deleted; `target` is the identity of the index being built; `docs` and `bytes` measure the documents
+up to the cursor; `changes` counts the document changes that no update accounted for.
 """
 
 import json
@@ -189,10 +184,8 @@ def account(db, name, changes):
 def _clear(db, name, tables, until, stored=None):
     """Delete rows of an earlier index until the time `until`; return whether there were any.
 
-    With `stored`, only those with this value of the column `field`.
-
-    The key omits `field` where an equality fixes it, since SQLite does not seek by such a
-    comparison.
+    With `stored`, only rows with this value of the column `field` are deleted. The key omits
+    `field` where an equality fixes it, since SQLite does not seek by such a comparison.
     """
     found = False
     which, args = ("name=?", (name,)) if stored is None else ("name=? AND field=?", (name, stored))
@@ -337,11 +330,9 @@ def run(store, name, stop=None, anew=False):
 def _run_steps(store, stop, step, make_way=None):
     """Call step(db, until, first), each time in a write transaction, until it returns a result.
 
-    That is returned, or False once `stop` is set, or AGAIN once the function `make_way` returns
-    true after a step. `until` is the time at which the work should end.
-
-    A second connection keeps the database open, so that no step ends with the checkpoint that the
-    last connection to close makes.
+    It returns that result, False once `stop` is set, or AGAIN once `make_way` returns true after a
+    step. `until` is the time at which a step should end. A second connection keeps the database
+    open, so that no step ends with the checkpoint that the last connection to close makes.
     """
     first, work = True, FIRST_WORK_MS
     with closing(sqlite3.connect(store.path)) as log:
@@ -411,10 +402,8 @@ def change_sets(store, db, name, before, after, later):
     """Start the sets that a change of the schema clients asked for needs.
 
     The documents and entries are those after the write that makes the change. With `later`, the
-    work is left to run_sets, else it is done here.
-
-    The write stored all documents without an attribute that left the schema, so its entries go at
-    once.
+    work is left to run_sets, else it is done here. The entries of an attribute that left the schema
+    go at once, as no stored document has it any more.
     """
     sets = field_sets(db, name)
     for one in sets:
@@ -519,8 +508,7 @@ def _step_sets(store, db, name, until):
     """One step of run_sets() in the transaction of `db`; return whether nothing is left to do.
 
     Half of the step goes to sets that no query uses any more while another set is being built.
-    Otherwise one set after the other would stay behind while the options change faster than a
-    build ends.
+    Otherwise unused sets would pile up while the options change faster than a build ends.
     """
     sets = field_sets(db, name)
     building = [one for one in sets if one.state == BUILDING_SET]

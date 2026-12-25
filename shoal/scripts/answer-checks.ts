@@ -1,7 +1,13 @@
-/** A value an answer may give. A pattern is tested on plain text: lower case, plain spaces and hyphens, no citations. */
+/**
+ * Describes a value that an answer may give.
+ * A pattern is tested on plain text, which has lower case, plain spaces and hyphens, and no citations.
+ */
 export type Value = string | RegExp;
 
-/** Evens out what does not change the meaning: case, narrow spaces, long hyphens, bold, "[1]", "%" and separators of thousands. */
+/**
+ * Evens out what does not change the meaning of a text.
+ * That is case, narrow spaces, long hyphens, bold, "[1]", "%" and separators of thousands.
+ */
 export function plainText(text: string): string {
   return text.toLowerCase().replace(/[^\S\n]/g, " ").replace(/[\u2010-\u2015\u2212]/g, "-").replace(/[\u2018\u2019]/g, "'").replace(/\*\*|`/g, "")
     .replace(/\s?\[\d+\]/g, "").replace(/(?<=\d) ?%/g, " percent").replace(/(?<=\d),(?=\d{3}(?!\d))/g, "");
@@ -27,7 +33,7 @@ function matchesOf(plain: string, value: Value): { start: number; end: number }[
     .filter(({ start, end }) => !(/^\d{1,2}$/.test(plain.slice(start, end)) && inDates.some(date => date.start <= start && end <= date.end)));
 }
 
-/** Whether the value occurs, no matter what is said about it. */
+/** Says whether the value occurs, no matter what is said about it. */
 export const states = (text: string, value: Value): boolean => matchesOf(plainText(text), value).length > 0;
 
 const sentencesOf = (text: string): string[] => text.split(/(?<=[.!?])\s+|\n+/).map(item => item.trim()).filter(Boolean);
@@ -60,12 +66,15 @@ type Standing = "current" | "earlier" | "denied";
 const standings = (text: string, value: Value): Standing[] => sentencesOf(plainText(text)).flatMap(sentence =>
   matchesOf(sentence, value).map(({ start, end }) => isDenied(sentence, start, end) ? "denied" : isEarlier(sentence, start, end) ? "earlier" : "current"));
 
-/** Gives the value as what holds today, at least once. A value that is only denied, asked about or named as replaced does not count. */
+/**
+ * Says whether the text gives the value at least once as what holds today.
+ * A value that is only denied, asked about or named as replaced does not count.
+ */
 export const statesAsCurrent = (text: string, value: Value): boolean => standings(text, value).includes("current");
-/** Gives the value as what held before. */
+/** Says whether the text gives the value as what held before. */
 export const statesAsEarlier = (text: string, value: Value): boolean => standings(text, value).includes("earlier");
 
-/** What is wrong with an answer that should give `expected`, when `earlier` values were replaced since. */
+/** Returns what is wrong with an answer that should give `expected`. `earlier` holds values that were replaced since. */
 export function valueProblems(text: string, expected: Value[], earlier: Value[] = []): string[] {
   return [
     ...expected.filter(value => !statesAsCurrent(text, value)).map(value => statesAsEarlier(text, value) ? `gives "${String(value)}" only as what was replaced` : states(text, value) ? `names "${String(value)}" without giving it as the answer` : `does not say "${String(value)}"`),
@@ -92,9 +101,9 @@ const hasSubject = /^(?:is|was|are|were|do|does|did) (?:not|never) (?!find|locat
 const numbers = (text: string) => text.match(/\p{N}+(?:[.,:]\p{N}+)*/gu) ?? [];
 
 /**
- * What is wrong with an answer to a question that has none. It must say that nothing was found, and it must not go on to give
- * something as the answer. Every part of a sentence has to be the statement that nothing was found, a hint how to go on, or made of
- * words that say nothing new, and no number may occur that was not in the question.
+ * Returns what is wrong with an answer to a question that has none.
+ * The answer must say that nothing was found and must not offer something instead. Each part of a sentence has to say so, give a hint how
+ * to go on, or add nothing new, and no number may occur that was not in the question.
  */
 export function emptyAnswerProblems(text: string, question = ""): string[] {
   const asked = plainText(question);
@@ -131,31 +140,41 @@ export function emptyAnswerProblems(text: string, question = ""): string[] {
   ];
 }
 
-/** The page's own words for an empty result. They are compared with the notice element, never with the text of results. */
+/**
+ * Says whether a notice has the page's own words for an empty result.
+ * Compare it with the notice element, never with the text of results.
+ */
 export const isEmptyNotice = (notice: string): boolean => /^(?:Nothing found\b|Nothing close found\.|Nothing close to this was decided or written down$|No messages match\.$)/.test(notice.trim());
 
 const listsResults = (notice: string): boolean => /^(?:Best )?(?!0 )[\d.,]+ results?\b.* in /.test(notice.trim());
 
-/** What is wrong with the notices of a page that should say that nothing was found. One that does is not enough beside normal results. */
+/**
+ * Returns what is wrong with the notices of a page that should say that nothing was found.
+ * One notice that says so is not enough beside normal results.
+ */
 export function noticeProblems(notices: string[]): string[] {
   const normal = notices.find(listsResults);
   if (normal !== undefined) return [`The page lists results as normal: "${normal.trim()}"`];
   return notices.some(isEmptyNotice) ? [] : [`No notice says that nothing was found. The page says "${notices.join(" / ").replace(/\s+/g, " ").slice(0, 160)}"`];
 }
 
-/** Every expected source is cited by its own id. Another message of the same conversation is not enough. */
+/** Says whether every expected source is cited by its own id. Another message of the same conversation is not enough. */
 export const citesAll = (citations: { id: string }[], sources: string[]): boolean => sources.length > 0 && sources.every(source => citations.some(({ id }) => id === source));
 
 /**
- * What is wrong with an answer that has to give values from known sources, for the evaluations. A question without sources, such as a
- * count, needs no citation. The rules judge wording only, so they are strict: an answer that a person would accept can fail.
+ * Returns what is wrong with an answer that has to give values from known sources.
+ * A question without sources, such as a count, needs no citation. The rules judge wording only and are strict, so an answer that a person
+ * would accept can fail.
  */
 export function answerProblems({ answer, citations }: { answer: string; citations: { id: string }[] }, { expected, sources }: { expected: Value[]; sources: string[] }, earlier: Value[] = []): string[] {
   const missing = sources.filter(source => !citesAll(citations, [source]));
   return [...valueProblems(answer, expected, earlier), ...(missing.length ? [`does not cite the source ${missing.join(" and ")}`] : [])];
 }
 
-/** How well something was found: the very message, record or document, or only something else of the same conversation. */
+/**
+ * Says how well something was found.
+ * "exact" is the very message, record or document. "conversation" is only something else of the same conversation.
+ */
 export type Level = "exact" | "conversation";
 export function levelOf(ids: string[], target: { exact: ReadonlySet<string>; conversation: ReadonlySet<string> }): Level | null {
   if (ids.some(id => target.exact.has(id))) return "exact";

@@ -1,11 +1,8 @@
 """Environment settings shared by the modules that read them.
 
-Integer settings go through `env_int`, so a malformed value fails with the variable's name
-instead of surfacing later as a client error.
-
+Integer settings go through `env_int`, so that a malformed value fails with the variable's name.
 `drain_pause` lets waiting writers take the lock after each chunk of a drain. The recall of
-`probe_fraction` depends on how clustered the data is: 1.00 on the clustered benchmark corpus, 0.31
-on independent Gaussian vectors at 100k x 384.
+`probe_fraction` depends on how clustered the data is.
 """
 
 import os

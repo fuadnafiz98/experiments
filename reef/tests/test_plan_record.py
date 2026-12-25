@@ -44,7 +44,7 @@ def no_documents():
 
 
 def planned(answer):
-    """The path of every part in an answer of explain_query."""
+    """Return the path of every part in an answer of explain_query."""
     lines = json.loads(answer.text)["plan_text"].splitlines()
     return [line.split(" ")[0] for line in lines if line not in ("RRF", "Model reranking")]
 
@@ -52,8 +52,8 @@ def planned(answer):
 def undecided(body, expected, taken):
     """Whether two plans agree up to a part whose first rows held no full page.
 
-    Only the documents tell that, for a filtered vector search and for groups that the index does not
-    hold. The query then reads what a query without that path reads.
+    For a filtered vector search, and for groups that the index does not hold, only the documents
+    tell that. The query then reads what a query without that path reads.
     """
     parts = body.get("queries", [body])
     changed = next(i for i, paths in enumerate(zip(expected, taken, strict=True)) if len({*paths}) > 1)
@@ -183,7 +183,7 @@ def docs(client):
 
 
 def ask(client, body):
-    """(plan header of the query, plan text of explain_query)."""
+    """Return (plan header of the query, plan text of explain_query)."""
     explained = client.post(URL + "/explain_query", json=body)
     answer = client.post(URL + "/query", json=body)
     assert (explained.status_code, answer.status_code) == (200, 200), (explained.text, answer.text)
@@ -282,7 +282,7 @@ INVALID = [
 
 @pytest.mark.parametrize("body", INVALID)
 def test_an_invalid_ranking_fails_as_it_does_without_the_index(docs, body, monkeypatch):
-    """Finding the reason of a scan comes before the ranking is checked."""
+    """Check the error when the reason of a scan is looked for before the ranking is checked."""
     indexed = docs.post(URL + "/query", json=body)
     monkeypatch.setenv("REEF_INDEX", "0")
     assert (indexed.status_code, indexed.text) == (400, docs.post(URL + "/query", json=body).text)
@@ -376,7 +376,7 @@ def test_the_records_of_a_source_follow_its_parts(tmp_path):
 
 
 def test_a_condition_that_matches_nothing_spares_the_scan(docs):
-    """Also next to one the index cannot answer, whether that is found first or not."""
+    """Check such a condition next to one the index cannot answer, whether that is found first or not."""
     nothing = ["And", [["cat", "Eq", "none"], GLOB["filters"]]]
     assert ask(docs, NEWEST | {"filters": nothing})[0] == "candidates"
     assert ask(docs, NEWEST | {"filters": ["Or", [["n", "Gt", 1], nothing]]})[0] == "ordered-walk"

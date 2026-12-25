@@ -1,24 +1,20 @@
 """Throughput of overlapping requests against one Reef process, and the cost of abandoned ones.
 
-Run from a checkout's ``reef/`` directory over a database seeded with
-``python -m benchmarks.read_perf.shapes seed <db> --corpus chat``:
+Run from a checkout's ``reef/`` directory over a database seeded with ``python -m
+benchmarks.read_perf.shapes seed <db> --corpus chat``:
 
     python -m benchmarks.read_perf.sweep <db> <out.json> --port <port>
     python -m benchmarks.read_perf.sweep <db> <out.json> --port <port> --abandon 5
 
-The sweep starts one server per value of ``--limits`` (``REEF_MAX_CONCURRENT_QUERIES``) and runs
-each shape with each number of closed-loop clients: a client sends its next request when the last
-one was answered, for ``--seconds``. Requests under way at the end are waited for, so a rate is
-answers divided by the time until the last answer. A client pauses 0.1 s after a 429.
+The sweep starts one server per value of ``--limits`` and runs each shape with each number of
+closed-loop clients for ``--seconds``. A rate is the number of answers divided by the time until the
+last one, and a client pauses 0.1 s after a 429. ``--abandon n`` times one-word BM25 alone and right
+after n counts whose clients left. ``--switch-interval`` sets the server's ``sys.setswitchinterval``
+in seconds.
 
-``--abandon n`` times one-word BM25 alone, then ``--repeats`` times starts n counts of a word,
-closes their connections after 50 ms and times one-word BM25 again.
-
-``--switch-interval`` sets the server's ``sys.setswitchinterval`` in seconds.
-
-Context switches are the sum over the threads of the server process: ``/proc/<pid>/status`` counts
-its main thread only. Threads are sampled every 0.1 s, so the last switches of a thread that ends
-in between are missed.
+Context switches are summed over the threads of the server, because ``/proc/<pid>/status`` counts
+the main thread only. Threads are sampled every 0.1 s, so the last switches of a thread that ends
+are missed.
 """
 
 import argparse
@@ -52,13 +48,13 @@ def create_app():
 
 
 def cpu_seconds(pid):
-    """User and system time of a process, ended threads included."""
+    """Return the user and system time of a process, ended threads included."""
     fields = Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()
     return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
 
 
 def thread_switches(pid):
-    """{thread: (voluntary, involuntary)} context switches so far."""
+    """Return the context switches so far as {thread: (voluntary, involuntary)}."""
     found = {}
     for task in Path(f"/proc/{pid}/task").iterdir():
         try:
@@ -124,7 +120,7 @@ def client(server, shape, stop_at, answers):
 
 
 def overlap(server, shape, clients, seconds):
-    """One cell of the sweep: ``clients`` closed-loop clients sending ``shape``."""
+    """Measure one cell of the sweep: ``clients`` closed-loop clients sending ``shape``."""
     pid = server.process.pid
     settle(pid)
     answers = []
@@ -161,7 +157,7 @@ def overlap(server, shape, clients, seconds):
 
 
 def sweep(start, shapes, clients, limits, seconds):
-    """Every cell for every limit; ``start(settings)`` makes a server."""
+    """Measure every cell for every limit; ``start(settings)`` makes a server."""
     cells = []
     for limit in limits:
         settings = {} if limit is None else {"REEF_MAX_CONCURRENT_QUERIES": str(limit)}
@@ -184,7 +180,7 @@ def leave(server, shape):
 
 
 def abandon(server, count, repeats):
-    """Latency of one-word BM25 alone and right after ``count`` requests whose clients left."""
+    """Measure one-word BM25 alone and right after ``count`` requests whose clients left."""
 
     def timed():
         started = time.perf_counter()
@@ -217,7 +213,7 @@ def abandon(server, count, repeats):
 
 
 def numbers(text):
-    """Integers from a comma-separated list; ``default`` leaves the setting unset."""
+    """Parse integers from a comma-separated list; ``default`` leaves the setting unset."""
     return [None if part == "default" else int(part) for part in text.split(",")]
 
 

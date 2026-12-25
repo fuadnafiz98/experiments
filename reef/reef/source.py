@@ -1,8 +1,8 @@
 """Row sources: the documents each query part is evaluated over.
 
-WALKED_PER_READ compares 0.5 us for an index entry with 8 us for a document read by key. READ_COST
-and SCAN_COST are in units of about 1 us: a document read by key took 7 to 11 us, one read by a
-scan 3.9 to 7.5.
+WALKED_PER_READ is how many index entries are read in the time of one document read by key.
+READ_COST and SCAN_COST are the costs of a document read by key and by a scan, in units of about 1
+us.
 """
 
 import json
@@ -59,10 +59,9 @@ def mentioned(part):
 def unread_vectors(part, schema):
     """Dense vector attributes that evaluating `part` cannot read, mapped to their text in a body.
 
-    Filters, rankings, aggregations, groups, computed attributes and per-attribute limits reach an
-    attribute only through its name in the request, so an attribute whose name occurs nowhere in
-    the part (in any position, which over-approximates) is not read. Projections are the one
-    exception: they need the attribute only for the hits returned, see IndexedSource.complete.
+    A part reaches an attribute only through its name in the request, so an attribute whose name
+    occurs nowhere in the part is not read. Projections are the one exception: they need the
+    attribute only for the hits returned, see IndexedSource.complete.
     """
     dense = [name for name, spec in schema.items() if _separable(name, type_of(spec))]
     if not dense:
@@ -149,9 +148,9 @@ class ListSource:
 
 
 class QueryTooLarge(QueryTimeout):
-    """A query decoded more bytes of documents than REEF_QUERY_MEMORY_BYTES allows.
+    """A query decoded more bytes of documents than REEF_QUERY_MEMORY_BYTES allows (HTTP 503).
 
-    Like a query that takes too long it is stopped half-way, and answered the same way.
+    Like a query that takes too long, it is stopped before its end.
     """
 
     def __init__(self):
@@ -349,11 +348,10 @@ class IndexedSource:
         return ann.select(self, part, schema, metric)
 
     def _once(self, what, expr, compute):
-        """compute(), which depends on nothing but a filter, once for all parts that have the filter.
+        """Return compute(), which depends only on a filter, once for all parts that have the filter.
 
-        All of them read one snapshot. `what` names the computation.
-
-        The filter is kept with its result, so that its identity cannot pass to another object.
+        All parts read one snapshot. `what` names the computation. The filter is kept with its
+        result, so that its identity cannot pass to another object.
         """
         shared = "filter-memo" not in index_settings.disabled
         key = what, json.dumps(expr) if shared else id(expr)
@@ -397,7 +395,8 @@ class IndexedSource:
     def _with_known_keys(self, selected, expr):
         """The exact Predicate of a filter, its keys read once instead of by each statement.
 
-        Only of a selective filter: statements for others test entries, not start from the keys.
+        This is only for a selective filter, as statements for others test entries and do not start
+        from keys.
         """
         if "filter-memo" in index_settings.disabled or not bulk.AVAILABLE:
             return selected
@@ -518,10 +517,8 @@ class IndexedSource:
 
         They are every row, or for a filtered part at least every row its filter matches, in the
         order of a full scan. They may lack dense vectors that evaluating the part cannot read;
-        complete() adds those back to the hits.
-
-        There is at most one partial scan, so that 16 subqueries reading different vectors do not
-        repeat it.
+        complete() adds those to the hits. There is at most one partial scan, so that subqueries
+        reading different vectors do not repeat it.
         """
         if self.scanned is not None:
             self._declined(plan.ALREADY_READ)
@@ -549,17 +546,10 @@ class IndexedSource:
     def _matching(self, part, schema, unread):
         """Every row the part's filter can match, or None when the postings cannot bound them.
 
-        Exact for the reasons attributes.candidates is, whether the keys come from there or, for
-        words and negations, from a predicate: the keys are a superset of the matches, the
-        query engine still applies the whole filter to them, no skipped row can make the filter
-        fail (candidate_safe), and parts whose result depends on other rows (BM25 statistics,
-        computed attributes) are refused. Keys sort like the primary key a scan follows (SQLite
-        compares UTF-8 bytes, which is code point order), so order-dependent float sums agree.
-        Unlike the smaller candidate sets of select(), these replace a scan and are billed as one, so
-        ranges can narrow them without changing what a query costs.
-
-        Only one result is kept, and dropped before the next is read, as rows are most of the
-        memory.
+        The keys are a superset of the matches, and the engine still applies the whole filter to
+        them. Filters that a skipped row can make fail, and parts whose result depends on other
+        rows, are refused. Keys sort as in a scan, so that float sums agree. Only one result is
+        kept, as rows take most of the memory.
         """
         if not self.indexed or part.get("filters") is None:
             return None
@@ -633,9 +623,8 @@ class IndexedSource:
     def _first_ordered(self, part, schema, unread):
         """The documents on the page of a sort by attributes, or None when the index cannot tell.
 
-        They are the first offset + limit documents of the order that rank() gives to all matches.
-        rank() orders any subset the same way, so it returns the same page for them. The filter
-        still runs on them and, as the index selected precisely its matches, drops none.
+        They are the first offset + limit documents of the order that rank() gives to all matches,
+        and rank() orders any subset the same way, so the page is the same.
         """
         if not self.covered:
             return None
@@ -680,7 +669,7 @@ class IndexedSource:
         return self.ranges.first_keys(order, needed, walked, allowed)
 
     def _first_by_two(self, sorts, needed, expr, schema):
-        """The same for a sort by two attributes, given as walk.two_sorts returns them."""
+        """Keys of the first `needed` matches of a sort by two attributes (see walk.two_sorts), or None."""
         selected = None
         if expr is not None and (selected := self._exact_predicate(expr, schema)) is None:
             return None
@@ -691,12 +680,9 @@ class IndexedSource:
     def _first_per_group(self, part, schema, metric):
         """What select() returns for BM25 or vector ranking with limit.per, or None to read documents.
 
-        A vector search compares all vectors, as reading every document does, also if ANN would not.
-        Accounted for as a scan.
-
-        The planners need the number of rows, so they are asked for ever longer pages without
-        limit.per until one holds the wanted page; the first rows settle which are kept, so later
-        ones cannot change it.
+        It is accounted for as a scan, and a vector search compares all vectors even if ANN would
+        not. The planners need a number of rows, so they are asked for ever longer pages without
+        limit.per until one holds the wanted page.
         """
         from .query import rank
 
@@ -829,10 +815,9 @@ class IndexedSource:
     def _aggregate_rows(self, part, schema):
         """Rows for an aggregation holding only the attributes it reads, or None to read documents.
 
-        An aggregation reaches an attribute only through its name in the request (see
-        unread_vectors), so if the index holds every value of the named ones, the engine computes the
-        same from these rows, in the key order of a scan, as from the documents. This still visits
-        every document, but its attributes only, not its text.
+        An aggregation reaches an attribute only through its name in the request, so if the index
+        holds every value of the named ones, the engine computes the same from these rows. They are
+        in the key order of a scan. This visits the attributes of every document, but not its text.
         """
         if not self.covered or "aggregate_by" not in part:
             return None
@@ -905,10 +890,10 @@ class IndexedSource:
     def complete(self, rows, wanted):
         """`rows` with every attribute that `wanted(name)` selects.
 
-        They are read again if they may lack such a vector (`omitted`) or if one is a stub, a row
-        that has only its ID (text_index.select) or besides it what ranking needed (ann.Stub). A
-        document without other attributes looks like a stub too; reading it again returns the same
-        row and is not billed twice.
+        Rows are read again if they may lack such a vector (`omitted`) or if one is a stub, which
+        has only its ID (text_index.select) or besides it what ranking needed (ann.Stub). A document
+        without other attributes looks like a stub too; reading it again returns the same row and is
+        not billed twice.
         """
         if not any(map(wanted, self.info["schema"].keys() - {"id"})):
             return rows
@@ -961,12 +946,12 @@ class PlannedSource(IndexedSource):
     """Plans a query as an IndexedSource does, but finds no documents: its `plans` explain a query.
 
     It stays in the state that reading the documents would leave, on which the plan of a later part
-    can depend. What only the documents can tell is left open: a vector search with a filter, or a
-    page with limit.per, may turn out to need every document.
+    can depend. A vector search with a filter, or a page with limit.per, may still turn out to need
+    every document, which only the documents can tell.
     """
 
     def __init__(self, store, db, info, pinned=False):
-        """A pinned namespace is served from memory whether it has an index or not."""
+        """Plan for a namespace; a `pinned` one is served from memory whether it has an index or not."""
         super().__init__(store, db, info)
         self.pinned = pinned
         if pinned:
@@ -994,7 +979,7 @@ class PlannedSource(IndexedSource):
         return {}
 
     def _values_of(self, name, keys, schema):
-        """Where only a document can tell its value, no other document has the same one."""
+        """A value for each key; where only the document can tell it, one that no other document has."""
         return dict(zip(keys, keys)) | super()._values_of(name, keys, schema)
 
     def _scan_partial(self, unread):

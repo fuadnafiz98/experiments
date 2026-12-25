@@ -4,7 +4,7 @@ import { exporting, type InventedWords, posting, removing, searching, step } fro
 import type { ActionScenario, Action, Expect, Step } from "./hard2-types";
 import type { ExactSearch, Wording } from "./hard2-wording";
 
-/** Every expected set is counted in the corpus. */
+/** Makes the scenarios for search operators and features. Every expected set is counted in the corpus. */
 export function operators(corpus: Corpus, invented: InventedWords, { operators: own, hasSmoke }: Wording): Draft<ActionScenario>[] {
   const drafts: Draft<ActionScenario>[] = [];
   const channel = (name: string) => corpus.channel(name).id;

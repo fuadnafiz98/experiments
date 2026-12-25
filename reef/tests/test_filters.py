@@ -177,7 +177,7 @@ def test_membership_equals_the_comparison_with_every_operand(monkeypatch, kind, 
 
 
 def _edited(rng, text, edits):
-    """`text` after a number of random insertions, deletions and replacements."""
+    """Return `text` after a number of random insertions, deletions and replacements."""
     for _ in range(edits):
         place = rng.randrange(len(text) + 1)
         text = text[:place] + rng.choice(["", "x", "é", "ß"]) + text[place + rng.randint(0, 1) :]

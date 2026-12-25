@@ -29,7 +29,7 @@ def euclidean_squared(a, b):
 
 
 def cosine_distance(a, b):
-    """1 - cos(a, b); a zero vector on either side has similarity 0, i.e. distance 1."""
+    """Return 1 - cos(a, b); a zero vector on either side has similarity 0, so the distance is 1."""
     dot = sum(Fraction(x) * Fraction(y) for x, y in zip(a, b, strict=True))
     norms = sum(Fraction(x) ** 2 for x in a) * sum(Fraction(y) ** 2 for y in b)
     if norms == 0:
@@ -42,7 +42,7 @@ METRICS = {"cosine_distance": cosine_distance, "euclidean_squared": euclidean_sq
 
 
 def sparse_dot(weights, query):
-    """Sum of the products over the dimensions that both sparse vectors have."""
+    """Return the sum of the products over the dimensions that both sparse vectors have."""
     return float(
         sum(
             (Fraction(weights[d]) * Fraction(query[d]) for d in weights.keys() & query.keys()),
@@ -52,5 +52,5 @@ def sparse_dot(weights, query):
 
 
 def late_interaction(vectors, queries, metric):
-    """Sum over the query vectors of the distance to the closest vector of the document."""
+    """Return the sum over the query vectors of the distance to the closest vector of the document."""
     return math.fsum(min(METRICS[metric](vector, query) for vector in vectors) for query in queries)

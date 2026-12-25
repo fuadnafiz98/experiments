@@ -29,7 +29,7 @@ BM25 = ["text", "BM25", "x"]
 
 
 def some_ids(rng, count):
-    """Distinct IDs of one type, ascending. The model names each by its position."""
+    """Return distinct IDs of one type, ascending; the model names each by its position."""
     if rng.random() < 0.5:
         top = rng.choice((20, 1000, 2**64 - 1))
         return sorted({rng.randint(0, top) for _ in range(count)})
@@ -39,7 +39,7 @@ def some_ids(rng, count):
 
 
 def some_scores(rng, count, lowest):
-    """Binary fractions, with many ties and zeros in most cases."""
+    """Return binary fractions, with many ties and zeros in most cases."""
     spread = rng.choice((1, 2, 4, 40, 4000))
     scale = rng.choice((1, 2, 8, 64))
     return [rng.randint(lowest * spread, spread) / scale for _ in range(count)]
@@ -54,7 +54,7 @@ def entries(scores, order):
 
 
 def parse(line, ids):
-    """[(ID, exact score)] of one line of the model."""
+    """Return [(ID, exact score)] of one line of the model."""
     pairs = (word.split(":") for word in line.split())
     return [(ids[int(number)], Fraction(score)) for score, number in pairs]
 
@@ -82,7 +82,7 @@ def some_rows(rng, lowest):
 
 
 def formula_case(rng):
-    """A page of a formula through `query`, `rank` and `_page`."""
+    """Compare a page of a formula through `query`, `rank` and `_page`."""
     ids, order, scores = some_rows(rng, -1)
     limit, offset = rng.randint(1, 12), rng.choice((0, 0, 1, 5))
     rows = [{"id": ids[number], "sparse": {"0": scores[number]}} for number in order]
@@ -98,7 +98,7 @@ def formula_case(rng):
 
 
 def vector_case(rng):
-    """A page of a vector search through `query` and `_dense`."""
+    """Compare a page of a vector search through `query` and `_dense`."""
     ids, order, points = some_rows(rng, -1)
     limit, origin = rng.randint(1, 12), rng.randint(-3, 3) / 4
     distances = [(point - origin) ** 2 for point in points]
@@ -111,7 +111,7 @@ def vector_case(rng):
 
 
 def heap_case(rng):
-    """`bm25_page` and `rank` for the same BM25 scores."""
+    """Compare `bm25_page` and `rank` for the same BM25 scores."""
     ids, order, scores = some_rows(rng, 0)
     needed = rng.choice((0, 1, 1, 2, 3, 5, 8, 13, 40))
     by_id = dict(zip(ids, scores))
@@ -131,7 +131,7 @@ def heap_case(rng):
 
 
 def batches_case(rng):
-    """The best of several batches of postings through `_single_term_winners`."""
+    """Compare the best of several batches of postings through `_single_term_winners`."""
     ids, order, scores = some_rows(rng, 0)
     needed = rng.choice((1, 1, 2, 3, 5, 8, 13, 40))
     cuts = sorted(rng.randint(0, len(order)) for _ in range(rng.randint(0, 6)))
@@ -160,7 +160,7 @@ def batches_case(rng):
 
 
 def some_legs(rng, ids, longest):
-    """The rows of each subquery, best first, as positions in `ids`."""
+    """Return the rows of each subquery, best first, as positions in `ids`."""
     everything = range(len(ids))
     return [
         rng.sample(everything, rng.randint(0, min(longest, len(ids))))
@@ -169,7 +169,7 @@ def some_legs(rng, ids, longest):
 
 
 def fusion_request(ids, legs, order, constant, weights):
-    """Documents and a request whose subqueries return `legs`, of which `order` is the sequence."""
+    """Return documents and a request whose subqueries return `legs`, in the sequence `order`."""
     rows = [{"id": key} for key in ids]
     for number, leg in enumerate(legs):
         for position, document in enumerate(leg):
@@ -188,7 +188,7 @@ def fusion_line(legs, constant, weights, offset, limit):
 
 
 def fusion_case(rng):
-    """A page of a fusion whose contributions are whole numbers, in two orders of the subqueries."""
+    """Compare a page of a fusion with whole contributions, in two orders of the subqueries."""
     ids = some_ids(rng, rng.randint(1, 14))
     legs = some_legs(rng, ids, 8)
     constant = rng.choice((1, 2, 5, 10, 60))
@@ -212,7 +212,10 @@ def fusion_case(rng):
 
 
 def rounded_case(rng, broken):
-    """A whole fusion with ordinary weights. Equal scores that rounding separates go to `broken`."""
+    """Compare a whole fusion with ordinary weights.
+
+    Equal scores that rounding separates go to `broken`.
+    """
     ids = some_ids(rng, rng.randint(1, 30))
     legs = some_legs(rng, ids, 20)
     constant = rng.choice((1, 10, 60, 60))
@@ -240,7 +243,7 @@ def rounded_case(rng, broken):
 
 
 def evaluate(lines):
-    """The model's answer to each line."""
+    """Return the model's answer to each line."""
     with tempfile.TemporaryDirectory() as work:
         cases = Path(work) / "cases.txt"
         cases.write_text("".join(f"{line}\n" for line in lines))

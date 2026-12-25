@@ -17,7 +17,7 @@ NAMES = [f"ns{number}" for number in range(8)]
 
 @pytest.fixture
 def store(tmp_path, monkeypatch):
-    """Eight namespaces, and a memory limit that is just enough for the column of one."""
+    """Create eight namespaces, and a memory limit that is just enough for the column of one."""
     store = Store(tmp_path / "x.db")
     for name in NAMES:
         body = {"schema": SCHEMA, "distance_metric": "cosine_distance"}

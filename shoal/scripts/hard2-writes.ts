@@ -6,7 +6,10 @@ import type { Wording } from "./hard2-wording";
 
 const now = (text: string, more: Partial<SearchBody> = {}) => searching(text, { open: true, facets: true, ...more });
 
-/** `leaving` is the person whose messages all go at the end. They do nothing else in the set. */
+/**
+ * Makes the scenarios in which people write, change and delete.
+ * `leaving` is the person whose messages all go at the end. They do nothing else in the set.
+ */
 export function writes(corpus: Corpus, invented: InventedWords, leaving: string, { writes: own, hasSmoke }: Wording): Draft<ActionScenario>[] {
   const drafts: Draft<ActionScenario>[] = [];
   const channel = (name: string) => corpus.channel(name).id;

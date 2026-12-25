@@ -156,7 +156,7 @@ def observe_admission(initial, trace):
 def evaluate(lean, filename):
     """Run a Lean program and return the lines it prints.
 
-    Any diagnostic fails, as Lean allows unfinished declarations with a warning.
+    Any diagnostic fails, because Lean only warns about unfinished declarations.
     """
     result = subprocess.run(
         [lean, "-DwarningAsError=true", "--run", str(Path("proofs") / filename)],
@@ -201,7 +201,7 @@ def store_rows(store, db, state):
 
 
 def observe_read(store, db, info, scan, expr, paths):
-    """One line of ReadPaths.observe, from the index alone; `scan` has every document."""
+    """Return one line of ReadPaths.observe from the index alone; `scan` has every document."""
 
     def rows_of(keys):
         return [row for row in scan if str(row["id"]) in keys]
@@ -263,7 +263,7 @@ def observe_read(store, db, info, scan, expr, paths):
 
 
 def observe_deepening(depth, growth, most, ranked, shape):
-    """IndexedSource._deepened and query._page over a ranking given as the group of each row."""
+    """Run IndexedSource._deepened and query._page over a ranking given as the group of each row."""
     per, limit, offset = shape
     rows = [{"id": number, "group": group} for number, group in enumerate(ranked)]
     limits = {"total": limit, "per": {"attributes": ["group"], "limit": per}}

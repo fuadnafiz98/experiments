@@ -1,8 +1,8 @@
 const f = (n: number) => +n.toFixed(2)
 
 /**
- * For SVG shapes that need the curve of CSS `corner-shape: squircle`. A squircle reads smaller than a circle at the same radius, so r grows
- * by 1.4.
+ * Returns the path of an SVG shape with the curve of CSS `corner-shape: squircle`.
+ * A squircle looks smaller than a circle of the same radius, so the radius grows by a factor of 1.4.
  */
 export function squirclePath(x: number, y: number, w: number, h: number, radius: number): string {
   const r = Math.min(radius * 1.4, w / 2, h / 2)

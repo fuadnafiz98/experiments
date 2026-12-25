@@ -1,4 +1,4 @@
-"""Focused API coverage for compatibility behaviors previously verified by probes."""
+"""Focused API coverage for compatibility behaviors."""
 
 import gzip
 import json

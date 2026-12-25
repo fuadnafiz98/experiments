@@ -175,10 +175,8 @@ class DatabaseInUse(RuntimeError):
 def claim_database(owner, path):
     """Take the advisory `<db>.lock` file so a second server process on the database fails fast.
 
-    Several stores in one process (tests, app factories) share the claim; the lock is released
-    when the last owning store is garbage collected.
-
-    The open lock file is closed by _release_database.
+    Several stores in one process share the claim. The lock is released, and its file closed by
+    _release_database, when the last owning store is garbage collected.
     """
     resolved = Path(path).resolve()
     with _claim_lock:
@@ -562,10 +560,9 @@ class Store:
     def __init__(self, path, *, clock=time.time, read_only=False, exclusive=False):
         """Open the database; a read_only store never creates, migrates or writes it.
 
-        An exclusive store (the server) first takes the per-database process lock.
-
-        Generation rows stay for deleted names too, so that a queued operation can tell continuous
-        absence from a create and delete.
+        An exclusive store (the server) first takes the per-database process lock. Generation rows
+        stay for deleted names too, so that a queued operation can tell continuous absence from a
+        create and delete.
         """
         self.read_only = read_only
         self.keys = load_keys()
@@ -621,11 +618,9 @@ class Store:
     def transaction(self, write=False):
         """A connection in one read or write transaction.
 
-        Queued index maintenance runs after the commit: here, or on the worker if there is one.
-
-        synchronous=FULL makes an acknowledged write durable, as some SQLite builds default to less.
-        Index builds go to the worker of the start of the transaction, as a stop may have taken it
-        away since.
+        Queued index maintenance runs after the commit: here, or on the worker if there was one at
+        the start of the transaction, as a stop may have taken it away since. synchronous=FULL makes
+        an acknowledged write durable, as some SQLite builds default to less.
         """
         worker, wasteful = self.worker, False
         connection = self._connect(write)
@@ -710,9 +705,9 @@ class Store:
     def checkpoint_wal(self):
         """Checkpoint and truncate the WAL once it exceeds the limit; never raises.
 
-        Readers holding older snapshots keep the WAL from restarting, so under overlapping
-        traffic it would grow without bound. TRUNCATE holds off new writers for at most
-        WAL_CHECKPOINT_WAIT_SECONDS while it waits for those readers to finish.
+        Readers holding older snapshots keep the WAL from restarting, so it could grow without
+        bound. TRUNCATE holds off new writers for at most WAL_CHECKPOINT_WAIT_SECONDS while it waits
+        for those readers.
         """
         if not self.wal_limit or time.monotonic() < self._next_checkpoint:
             return
@@ -1110,9 +1105,9 @@ class Store:
     def _stored_strings_fit(self, db, name, body):
         """The state of the namespace if its strings are short enough for the filters a write enables.
 
-        That takes reading every document, which no other writer has to wait for here: the write
-        need not check documents of the same state again. None if there is nothing to check, or if
-        the write has to find out itself what is wrong.
+        It reads every document before the write lock is taken, and the write need not check
+        documents of the same state again. None if there is nothing to check, or if the write has to
+        find out itself what is wrong.
         """
         settings = body.get("schema") if isinstance(body, dict) else None
         if not isinstance(settings, dict) or not any(
@@ -1178,10 +1173,9 @@ class Store:
     def write(self, db, name, body, *, prepared=None, snapshot=None, fitting=None):
         """Apply one write request inside the caller's write transaction; return the write response.
 
-        With the Snapshot of an earlier read, its filters are not evaluated on every row again: its
-        plan is stored as it is if the namespace has not changed since, and otherwise the request is
-        applied to the rows that the filters found then. `fitting` is what _stored_strings_fit
-        returned.
+        With the Snapshot of an earlier read, its plan is stored as it is if the namespace has not
+        changed since; otherwise the request is applied to the rows that the filters found then.
+        `fitting` is what _stored_strings_fit returned.
         """
         info = self._check_request(db, name, body)
         if body.keys() & COPY_FIELDS:

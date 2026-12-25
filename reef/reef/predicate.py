@@ -1,16 +1,13 @@
 """A filter as SQL over the index: a test of one key, and a statement that selects every matching key.
 
-Only the parts of a filter that the index answers exactly become SQL. The others are the `residual`,
-which the engine has to apply to the documents. An application of the predicate picks one of its two
-forms: `probe` costs about 5 us per key and stops with the statement it is part of, `members` costs
-less per key but SQLite reads all of them first.
+Only the parts of a filter that the index answers exactly become SQL; the engine has to apply the
+others, the `residual`, to the documents. `probe` costs more per key but stops with the statement it
+is part of, while SQLite reads all keys of `members` first. Every value and namespace name is a
+statement parameter, and every lookup names its namespace.
 
-Every value and namespace name is a statement parameter, and every lookup names its namespace.
-
-Filters above MAX_NODES are not compiled: SQLite refuses expressions deeper than 1,000 levels,
-statements with more than 32,766 parameters and, up to release 3.45, about 24 nested parentheses. A
-+ before a column keeps SQLite from using an index on it, where that would read every known key or
-operand instead of following the caller's order.
+Filters above MAX_NODES are not compiled, because SQLite limits the depth, the parameters and the
+nested parentheses of a statement. A + before a column keeps SQLite from using an index on it, where
+that would read every known key or operand instead of following the caller's order.
 """
 
 import json
@@ -113,8 +110,8 @@ def conjuncts(expr):
 def from_keys(source, found, expr, schema):
     """The Predicate `found` of a filter, started from a few known keys if that is less work.
 
-    An Or, or a comparison that a missing value satisfies, is not one lookup, so without this every
-    document is tested for it. Its keys are read here if they are fewer than `found.estimate`.
+    An Or, or a comparison that a missing value satisfies, is not one lookup, so every document
+    would be tested for it. Its keys are read here if they are fewer than `found.estimate`.
     """
     children = conjuncts(expr)
     spans, others = source.ranges.spans(children)
@@ -269,10 +266,10 @@ class _Compiler:
         return self._range(span)
 
     def _equality(self, field, op, value):
-        """Eq, In, Contains or ContainsAny: the postings hold each distinct value of a document once.
+        """The condition of an Eq, In, Contains or ContainsAny, from postings of the distinct values.
 
-        Elements of an array are not enough where their order or number matters, which postings do
-        not tell.
+        Postings do not tell the order or number of the elements of an array, so a filter for which
+        those matter is not answered here.
         """
         kind = self.posted.get(field)
         if kind is None:

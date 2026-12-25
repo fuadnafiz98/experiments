@@ -18,7 +18,7 @@ QUERY = {"rank_by": ["id", "asc"], "limit": 1}
 
 @pytest.fixture
 def busy(tmp_path, monkeypatch, request):
-    """(client of a server that runs one query at a time, the seconds that each query works)."""
+    """Yield a client of a server that runs one query at a time, and the seconds each query works."""
     monkeypatch.setenv("REEF_MAX_CONCURRENT_QUERIES", "1")
     monkeypatch.setenv("REEF_QUERY_TIMEOUT_SECONDS", str(LIMIT_SECONDS))
     monkeypatch.setenv("REEF_REFERENCE_STATUS", getattr(request, "param", "0"))
@@ -36,7 +36,7 @@ def busy(tmp_path, monkeypatch, request):
 
 
 def second_of_two(client, route="/query"):
-    """The answer to a query that arrives while another one, which starts first, works."""
+    """Return the answer to a query that arrives while another one, which starts first, works."""
     with ThreadPoolExecutor(max_workers=1) as pool:
         first = pool.submit(client.post, URL + "/query", json=QUERY)
         started = time.monotonic()
@@ -71,7 +71,7 @@ def test_a_query_that_worked_all_the_time_should_not_be_repeated(busy):
 
 
 def test_a_wait_that_does_not_count_is_not_to_blame(busy):
-    """The time of explain_query starts with its slot, so all of it went into the work."""
+    """Check that explain_query, whose time starts with its slot, blames only the work."""
     client, work = busy
     work[:] = [0.3, 0.7]
     late = second_of_two(client, "/explain_query")

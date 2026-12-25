@@ -8,7 +8,7 @@ import type { Operation } from "../../lib/contract";
 import { formatBytes, formatDateTime, formatMs, formatNumber, plural } from "../format";
 import { useResource } from "../use-resource";
 
-/** Looks often while something runs, and only then. `onFinished` runs when one of them is done. */
+/** Loads the index operations, and keeps loading them while one of them runs. `onFinished` runs when one of them is done. */
 export function useOperations(allowed: boolean, onFinished?: () => void) {
   const { data, error, reload } = useResource(allowed ? "operations" : null, getOperations);
   const operations = data?.operations ?? [];

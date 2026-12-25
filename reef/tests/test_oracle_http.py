@@ -1,12 +1,12 @@
 """Reef's HTTP answers, from the index and from the scan, against the independent tests/oracle.
 
 Every seed gives three namespaces, one for each type of id. Each is built by upserts, a replacement,
-patches, deletes and filter writes, whose expected state the oracle computes itself, so part of it is
-in the index and part was written after the index was trained. REEF_ORACLE_SEEDS lists the seeds.
+patches, deletes and filter writes, and the oracle computes the expected state itself. Part of the
+rows is written after the index was trained. REEF_ORACLE_SEEDS lists the seeds.
 
 Ids and their order must be equal, except between documents whose scores are equal within 1e-9 but
-computed from different values: floating point may order those either way, and tally counts them.
-Scores and float aggregates must agree within 1e-9 relative (absolute below 1), all else exactly.
+computed from different values, which tally counts. Scores and float aggregates must agree within
+1e-9 relative (absolute below 1), all else exactly.
 """
 
 import copy
@@ -102,7 +102,7 @@ def text_of(rng, high=9):
 
 
 def vector_of(rng, field, *, exact=False):
-    """A vector; an exact one has coordinates that f16 holds, so rounding cannot matter."""
+    """Return a vector; an exact one has coordinates that f16 holds, so rounding cannot matter."""
     size = 4 if field == "v" else 3
     if rng.random() < 0.05:
         return [0] * size
@@ -219,7 +219,7 @@ class World:
 
 @pytest.fixture(scope="module")
 def worlds(tmp_path_factory):
-    """A function that builds each namespace once, with an index trained on a few dozen documents."""
+    """Yield a function that builds each namespace once, with an index trained on a few documents."""
     before = vars(index_settings).copy()
     vars(index_settings).update(train_min=32, migrate=16, drain_pause=0)
     app = create_app(tmp_path_factory.mktemp("oracle") / "reef.db", API_KEY)
@@ -434,7 +434,7 @@ def order_request(rng, docs):
 
 
 def number(rng, depth=0):
-    """(type, expression) of a numeric expression."""
+    """Return (type, expression) of a numeric expression."""
     shape = rng.randrange(6) if depth < 2 else 0
     if shape <= 1:
         name = rng.choice("nuf")
@@ -536,7 +536,7 @@ INDEX_PLANS |= {"ordered-walk", "count-index", "group-index"}
 
 
 def content(answer):
-    """The part of a response that the scan and the index must give alike, byte for byte."""
+    """Return the part of a response that the scan and the index must give alike, byte for byte."""
     body = answer.json()
     return answer.status_code, json.dumps(
         {name: body[name] for name in body.keys() - {"performance"}}, sort_keys=True
@@ -544,7 +544,7 @@ def content(answer):
 
 
 def problems_of(world, body, monkeypatch):
-    """What the oracle, the index and the scan disagree about for one request."""
+    """Return what the oracle, the index and the scan disagree about for one request."""
     counted["requests"] += 1
     try:
         with analyzer(reef_tokens):
@@ -601,7 +601,7 @@ def test_http_answers_match_the_oracle(worlds, monkeypatch, seed, id_type, famil
 
 
 def test_the_run_compared_what_it_claims():
-    """Runs last: enough was compared, little was left open, and the index answered from the index."""
+    """Check that enough was compared and the index answered; this test has to run last."""
     print(dict(counted), dict(tally), dict(plans))
     if counted["requests"] < len(SEEDS) * len(ID_TYPES) * len(FAMILIES) * PER_FAMILY:
         pytest.skip("only part of the requests ran")

@@ -47,7 +47,7 @@ ROUTES = {
 
 
 def rows_of(kind):
-    """Few distinct texts, so many scores are equal."""
+    """Return documents with few distinct texts, so many scores are equal."""
     rng = random.Random(31)
     rows = []
     for number in range(SIZE):
@@ -71,7 +71,7 @@ def rows_of(kind):
 
 @pytest.fixture(params=IDS)
 def docs(client, request, monkeypatch):
-    """Every planner that answered before gives up here."""
+    """Write the documents under limits so low that the other planners give up."""
     body = {"schema": SCHEMA | {"id": request.param}, "upsert_rows": rows_of(request.param)}
     response = client.post(URL, json=body)
     assert response.is_success, response.text
@@ -89,7 +89,7 @@ def text_docs(client, monkeypatch):
 
 
 def ask(client, body):
-    """(status, rows or error, bytes queried, documents examined) of a query."""
+    """Return (status, rows or error, bytes queried, documents examined) of a query."""
     response = client.post(f"{URL}/query", json=body)
     answer = response.json()
     if response.status_code != 200:
@@ -99,7 +99,7 @@ def ask(client, body):
 
 
 def scanned(client, monkeypatch, body):
-    """What the scan answers."""
+    """Return what the scan answers."""
     with monkeypatch.context() as patch:
         patch.setenv("REEF_INDEX", "0")
         return ask(client, body)
@@ -107,7 +107,7 @@ def scanned(client, monkeypatch, body):
 
 @pytest.fixture
 def scans(monkeypatch):
-    """The query parts for which every document was read through the index."""
+    """Return the query parts for which every document was read through the index."""
     seen = []
     scan = IndexedSource.scan
 
@@ -236,7 +236,10 @@ FORMULAS = [
 
 @pytest.fixture
 def corpora(monkeypatch):
-    """The types of what BM25 takes its statistics from: a list is of documents it has to analyse."""
+    """Collect the types from which BM25 takes its statistics.
+
+    A list means that it has to analyse the documents.
+    """
     seen = set()
     bm25 = ranking._bm25
 

@@ -10,7 +10,7 @@ import type { RemovalPreview } from "../../lib/contract";
 import { formatNumber, plural } from "../format";
 import { errorText } from "../use-resource";
 
-/** Counts what would go before anybody can confirm it. The server refuses if the number has changed by then. */
+/** Shows what a removal would delete before anybody can confirm it. The server refuses the removal if the number has changed by then. */
 export function RemovalDialog({ rule, title, note, onClose, onRemoved }: { rule: RemovalRequest; title: string; note: string; onClose: () => void; onRemoved: (messages: number) => void }) {
   const [preview, setPreview] = useState<RemovalPreview>();
   const [problem, setProblem] = useState<string>();

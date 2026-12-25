@@ -17,7 +17,10 @@ export const categories = [
 ] as const;
 export type Category = (typeof categories)[number];
 
-/** A correct answer has all of the expected strings as what holds today and none of the forbidden ones. */
+/**
+ * Describes a question and what a correct answer has to say.
+ * It has all of the expected strings as what holds today and none of the forbidden ones.
+ */
 export interface GroundTruth {
   id: string; category: Category; question: string; viewerId: string;
   expected: string[];
@@ -28,8 +31,9 @@ export interface GroundTruth {
 type Rows = <T>(sql: string, ...values: string[]) => T[];
 
 /**
- * What held before the answer of a question did: the values of replaced decisions, or the people who owned something earlier. An
- * answer may name them only as replaced. They are not in `forbidden`, because the evidence of a correct answer contains them.
+ * Returns what held before the answer of a question did.
+ * These are values of replaced decisions, or people who owned something earlier. An answer may name them only as replaced. They are not in
+ * `forbidden`, because the evidence of a correct answer contains them.
  */
 export function earlierValues(rows: Rows, { question, sources }: Pick<GroundTruth, "question" | "sources">): string[] {
   const fact = decisions.find(item => item.question === question || item.why?.question === question);
@@ -58,7 +62,7 @@ const day = 86_400_000;
 
 interface Draft { channel: GeneratedChannel; authorId: string; time: number; text: string; root: Draft | null; replies: number; lastReply: number; kind: Message["kind"]; topic: string | null; documentId: string | null; id: string }
 
-/** The same seed and scale always give the same rows. */
+/** Generates the company. The same seed and scale always give the same rows. */
 export function generateCompany(seed: number, scale: Scale): Company {
   const random = new Random(seed);
   const size = scales[scale];

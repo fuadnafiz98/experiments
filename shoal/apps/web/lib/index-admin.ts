@@ -22,14 +22,17 @@ const once = { maxRetries: 0 } as const;
 
 type Metadata = Awaited<ReturnType<ReturnType<ReturnType<typeof reef>["namespace"]>["metadata"]>> & { branching?: { parent: string } };
 
-/** The released Reef only says how many bytes are left. */
+/**
+ * Describes a namespace from the metadata of Reef.
+ * `waitingRows` is null for the released version, which only says how many bytes are left.
+ */
 export const namespaceStatus = (namespace: string, metadata: Metadata): NamespaceStatus => ({
   namespace, documents: metadata.approx_row_count, bytes: metadata.approx_logical_bytes, indexStatus: metadata.index.status,
   waitingRows: "unindexed_rows" in metadata.index ? metadata.index.unindexed_rows : null,
   lastWriteMs: metadata.last_write_at ? Date.parse(metadata.last_write_at) : null,
 });
 
-/** One page of the namespaces in Reef whose name starts with `prefix`, each with its size and what Shoal uses it for. */
+/** Lists one page of the namespaces in Reef whose name starts with `prefix`, with their size and what Shoal uses them for. */
 export async function listNamespaces(db: DatabaseSync, { prefix = "shoal-", cursor, pageSize = 10 }: { prefix?: string; cursor?: string; pageSize?: number }): Promise<NamespacePage> {
   if (!prefix.startsWith("shoal-")) throw new RequestError(400, "The namespaces of Shoal start with shoal-.");
   const page = await reef().namespaces({ prefix, cursor, page_size: pageSize }, once);
@@ -67,8 +70,8 @@ const shared = globalThis as { shoalHintedAt?: number };
 const hintEveryMs = 30_000;
 
 /**
- * Tells Reef that somebody is about to search, so that it loads the index while they type. Nobody waits for it. The released Reef reads
- * every row before it answers a hint and keeps others waiting meanwhile, so it gets none.
+ * Tells Reef that somebody is about to search, so that it loads the index while they type.
+ * Nobody waits for it. The released Reef gets no hint, because it reads every row before it answers one and keeps other requests waiting.
  */
 export async function hintWarm(db: DatabaseSync): Promise<boolean> {
   if (Date.now() - (shared.shoalHintedAt ?? 0) < hintEveryMs) return false;
@@ -102,9 +105,9 @@ const recallSamples = 10;
 const recallDepth = 10;
 
 /**
- * How many of the ten nearest rows a vector search finds, compared with a full scan. Reef draws samples itself only from an
- * attribute named "vector". Shoal's vectors are generated and named after their text, so it takes some and asks about each, with the
- * filter that searches have. Encrypted namespaces are left out: Reef has no vector index for them and always does a full scan.
+ * Measures how many of the ten nearest rows a vector search finds, compared with a full scan.
+ * Reef draws samples itself only from an attribute named "vector", which Shoal does not have, so Shoal picks some vectors and asks about
+ * each with the filter of a search. Encrypted namespaces are left out, because Reef always scans them fully.
  */
 export async function measureRecall(db: DatabaseSync, personId: Id, report: (progress: Progress) => void): Promise<Record<string, unknown>> {
   const viewer = readingWithVectors(viewerFor(db, personId));
@@ -127,10 +130,10 @@ export async function measureRecall(db: DatabaseSync, personId: Id, report: (pro
 }
 
 /**
- * How Reef runs a search, as somebody typed it: the search is run again for the person who asks, and a newer Reef says for each of its
- * requests how it found the rows, and why it read all of them if it did. The released one only has a plan for the general case. That
- * is asked for as the search itself would be: with the same reading of what was typed, only the channels that are left of those the
- * person can read, and only the namespaces that have something of them. A search that nothing can match has no plan.
+ * Explains how Reef runs a search as somebody typed it, with the permissions of the person who asks.
+ * A newer Reef says for each request how it found the rows, or why it read all of them. The released version only has a plan for the
+ * general case, which is asked for with the same words, channels and namespaces as the search. A search that nothing can match has no
+ * plan.
  */
 export async function explainSearch(db: DatabaseSync, personId: Id, { query, scope }: { query: string; scope: SearchScope }): Promise<QueryExplanation & { notices: string[] }> {
   const viewer = { ...viewerFor(db, personId), explains: true };
@@ -165,7 +168,10 @@ export async function explainSearch(db: DatabaseSync, personId: Id, { query, sco
 
 export type AdministratorWork = Exclude<OperationKind, "schema">;
 
-/** By default the SDK looks a second later whether an operation is done, and Reef needs milliseconds. */
+/**
+ * Starts long work for an administrator in the background.
+ * `operation` is its id for the list of operations, and `finished` settles when it ends.
+ */
 export function startWork(db: DatabaseSync, personId: Id, kind: AdministratorWork): { operation: number; finished: Promise<void> } {
   const work = {
     rebuild: { label: "Rebuild the index", run: async (report: (progress: Progress) => void) => ({ ...await rebuildIndex(db, report) }) },

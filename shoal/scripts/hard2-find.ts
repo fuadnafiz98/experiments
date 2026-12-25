@@ -9,13 +9,13 @@ export type Draft<T> = Omit<T, "id"> & { smoke?: true };
 type FindDraft = Draft<FindScenario>;
 
 const furtherSources = 2;
-/** `about` names the topics whose other sources may be cited too. */
+/** Describes what the agent has to answer. `about` names the topics whose other sources may be cited too. */
 export const wanted = (corpus: Corpus, some: Partial<Omit<AgentAnswerWanted, "allowed" | "most">> & Pick<AgentAnswerWanted, "cites">, about: (string | null)[] = []): AgentAnswerWanted => {
   const answer = { says: [], mentions: [], notAsCurrent: [], saysAsEarlier: [], ...some };
   if (!answer.says.length && !answer.mentions.length) throw new Error(`The answer about ${about.join(" and ")} has no fact to state.`);
   return { ...answer, allowed: [...new Set([...some.cites.flat(), ...about.flatMap(topic => topic ? corpus.sourcesOn(topic) : [])])], most: some.cites.length + (about.length ? furtherSources : 0) };
 };
-/** A message and the record that was made from it are the same thing. */
+/** Returns the ids of a message and of the record that was made from it, which count as the same thing. */
 export const names = (message: MarkedMessage): string[] => message.topic ? [message.id, `r-${message.id}`] : [message.id];
 const inScope = (scope: SearchScope, message: MarkedMessage): string => scope === "memory" ? `r-${message.id}` : scope === "threads" ? message.threadId ?? message.id : message.id;
 

@@ -8,11 +8,8 @@ Run from ``reef/`` with ``PYTHONPATH=.:docs/reports/r10/baseline``:
     python -m probes interpreter <out.json>
     python -m probes memory <chat db> <out.json>
 
-connections: reads with today's new connection per transaction, with ``PRAGMA mmap_size`` of 1 GB,
-with a pool of reused read connections, and with both. The application is patched in the server
-process only. vectors: exact nearest-10 latency while one namespace grows. exact: its parts at 67,764 vectors. interpreter: threads that
-fetch many SQLite rows one by one, or the same keys as one JSON value. memory: resident size of
-processes that opened the database read-only.
+``connections`` compares a new connection per transaction with memory mapping, with a pool of read
+connections and with both. The application is patched in the server process only.
 """
 
 import argparse
@@ -53,7 +50,7 @@ SIZES = [10_000, 25_000, 50_000, 67_764, 100_000, 200_000, 400_000]
 
 
 def create_app():
-    """Reef with memory mapping or a pool of read connections, as the environment says."""
+    """Create Reef with memory mapping or a pool of read connections, as the environment says."""
     from reef import api, store
 
     mapped, pooled = int(os.getenv(MMAP, "0")), bool(os.getenv(POOL))
@@ -80,7 +77,7 @@ def create_app():
 
 
 def timed(server, path, body, count=20):
-    """Latencies in ms of ``count`` requests after three untimed ones, on one connection."""
+    """Return latencies in ms of ``count`` requests after three untimed ones, on one connection."""
     connection = http.client.HTTPConnection("127.0.0.1", server.port, timeout=600)
     taken = []
     for _ in range(count + 3):
@@ -94,7 +91,7 @@ def timed(server, path, body, count=20):
 
 
 def connections(chat_db, workdir, out):
-    """Median latencies of the read benchmark's four operations and of chat shapes per variant."""
+    """Measure median latencies of the read benchmark's operations and of chat shapes per variant."""
     catalog_db = workdir / "catalog.db"
     if not catalog_db.exists():
         catalog.seed(catalog_db)
@@ -132,7 +129,7 @@ def connections(chat_db, workdir, out):
 
 
 def vectors(workdir, out, dims):
-    """Exact ANN latency as a namespace of float32 vectors grows."""
+    """Measure exact nearest-neighbour latency as a namespace of float32 vectors grows."""
     from reef.config import index_settings
     from reef.store import Store
 
@@ -176,7 +173,7 @@ def vectors(workdir, out, dims):
 
 
 def exact(chat_db, out):
-    """Where an exact nearest-10 query over the chat vectors spends its time, in milliseconds."""
+    """Measure where an exact nearest-10 query over the chat vectors spends its time, in milliseconds."""
     from reef.ann import EXACT, SCAN_BATCH_ROWS
     from reef.ivf import _matrix
     from reef.ranking import dense_distances
@@ -212,14 +209,14 @@ def exact(chat_db, out):
 
 
 def voluntary_switches():
-    """Voluntary context switches of this process."""
+    """Return the voluntary context switches of this process."""
     import resource
 
     return resource.getrusage(resource.RUSAGE_SELF).ru_nvcsw
 
 
 def interpreter(out):
-    """Whether fetching rows hands the interpreter lock over once per row on this Python."""
+    """Measure whether fetching rows hands the interpreter lock over once per row on this Python."""
     path = f"/dev/shm/interpreter-{os.getpid()}.db"
     keys = 68_000
     try:
@@ -293,7 +290,7 @@ print(json.dumps(steps))
 
 
 def memory(chat_db, out):
-    """Resident MiB of one reader process, step by step."""
+    """Measure the resident MiB of one reader process, step by step."""
     done = subprocess.run(
         [sys.executable, "-c", MEMORY, str(chat_db)], check=True, capture_output=True, text=True
     )

@@ -168,7 +168,7 @@ def reefs(client):
 
 
 def _ask(client, monkeypatch, body, **settings):
-    """(status, answer without its times, whether it scanned)."""
+    """Return (status, answer without its times, whether it scanned)."""
     scans = []
     scan = IndexedSource.scan
 

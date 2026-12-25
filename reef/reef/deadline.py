@@ -1,19 +1,13 @@
 """When a query stops early: its deadline has passed, or its client has left.
 
-Query entry points open ``query_deadline()``; long row loops call ``check()`` or iterate
-through ``checked()``, which raise ``QueryTimeout`` once the deadline has passed. Under
-``until_client_leaves()`` they also raise ``QueryCancelled`` once the client of the HTTP
-request has disconnected. Code running outside both (writes, maintenance) pays only
-context-variable lookups.
+Query entry points open ``query_deadline()``, and long row loops call ``check()`` or iterate through
+``checked()``, which raise ``QueryTimeout``. Under ``until_client_leaves()`` they also raise
+``QueryCancelled`` once the client has disconnected.
 
-A row loop cannot check while SQLite works on one long statement. ``watch(db)`` therefore
-registers the connection of a query with a watchdog thread, which interrupts its running
-statement, and ``interruptible()`` turns the resulting error into one of the two exceptions.
-Only that connection is interrupted: a call to a model provider, or a statement on another
-connection, runs to its end and the query stops at the next check.
-
-An interrupt has no effect between two statements, so the watchdog repeats it every
-INTERRUPT_INTERVAL_SECONDS until the query has ended.
+A row loop cannot check during one long statement, so ``watch(db)`` lets a watchdog thread interrupt
+the connection, and ``interruptible()`` turns the resulting error into one of the two exceptions. An
+interrupt has no effect between two statements, so it is repeated every INTERRUPT_INTERVAL_SECONDS.
+A call to a model provider or a statement on another connection runs to its end.
 """
 
 import itertools
@@ -161,8 +155,7 @@ def guard(function, interval=CHECK_INTERVAL):
 class _Watchdog:
     """A thread that interrupts the running statement of each watched query that must stop.
 
-    It sleeps until the earliest deadline. A query that ends earlier does not wake it, so in
-    normal traffic it wakes about once per query timeout, not once per query.
+    It sleeps until the earliest deadline, and a query that ends earlier does not wake it.
     """
 
     def __init__(self):
@@ -228,7 +221,6 @@ def watch(db):
     """Interrupt the statements of `db` once the current context's query must stop.
 
     Enclose it, and the transaction it runs in, in interruptible(). `db` must serve this query only.
-
     The frames of a stopped query are cleared, because an interrupted connection refuses every
     statement, ROLLBACK too, while one of their cursors is open.
     """

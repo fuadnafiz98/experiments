@@ -61,8 +61,8 @@ function Button({
 }
 
 /**
- * Gradients the tactile variants paint their icons with. Mount once near the root.
- * Colours come from --sheen-* so they follow the theme.
+ * Defines the gradients that the tactile variants paint their icons with.
+ * Mount it once near the root. Colours come from --sheen-* so they follow the theme.
  */
 function ButtonDefs() {
   return (

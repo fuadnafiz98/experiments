@@ -1,4 +1,4 @@
-"""Measure Python allocations during indexed recall sampling. See HANDOFF.md."""
+"""Measure Python allocations during indexed recall sampling."""
 
 import random
 import sqlite3

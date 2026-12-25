@@ -65,7 +65,7 @@ QUERIES = [
 
 
 def make_rows(count, seed=1):
-    """Documents with every kind of vector, and other attributes null or missing, in varying order."""
+    """Return documents with every kind of vector, and other attributes null or missing."""
     rng = random.Random(seed)
     rows = []
     for number in range(count):
@@ -109,7 +109,7 @@ def opened(path, body_format):
 
 
 def formats(store):
-    """{format: number of payloads}, by the column that says so, and as the bodies of plain ones say."""
+    """Return {format: number of payloads}, by the column and by the bodies of plain documents."""
     with store.transaction() as db:
         found = db.execute("SELECT size IS NOT NULL,count(*) FROM payloads GROUP BY 1").fetchall()
         plain = db.execute(
@@ -123,14 +123,14 @@ def formats(store):
 
 
 def places(store, name):
-    """How the index holds the vectors of a namespace: the SQLite types of vectors.vec."""
+    """Return the SQLite types of vectors.vec, which show how the index holds the vectors."""
     with store.transaction() as db:
         sql = "SELECT DISTINCT typeof(vec) FROM vectors WHERE name=?"
         return {kind for (kind,) in db.execute(sql, (name,))}
 
 
 def state(store):
-    """All that a client can learn: dumps, sizes and the consistency of every index."""
+    """Return all that a client can learn: dumps, sizes and the consistency of every index."""
     with store.transaction() as db:
         names = [name for (name,) in db.execute("SELECT name FROM namespaces ORDER BY name")]
         totals = [tuple(index.measured_totals(db, name)) for name in names]
@@ -182,7 +182,7 @@ def test_precision_is_kept_bit_for_bit(dtype, code):
     [[1, 2.0], [0.1, 0.2], [1.0], [1.0, 2.0, 3.0], [], "AAAA", [True, 1.0], [1e300, 1.0], {"a": 1}],
 )
 def test_a_vector_that_would_change_stays_text(value):
-    """Early releases stored what they were given; such a document keeps its form."""
+    """Check that a document whose stored vector would change in the binary form stays text."""
     text = encode({"id": 1, "v": value, "w": [1.0]})
     vectors = (("v", "f32", 2), ("w", "f32", 1))
     assert bodies.converted(text, vectors, 2) == text
@@ -233,7 +233,7 @@ CACHED = ("cache_temperature", "cache_hit_ratio")
 
 
 def answers(client):
-    """The bodies of all answers, without the time they took."""
+    """Return the bodies of all answers, without the time they took."""
     found = []
     with client.app.state.startup.store.transaction(write=True) as db:
         db.execute("UPDATE pins SET generation=randomblob(16)")
@@ -292,7 +292,7 @@ def test_answers_are_equal_before_during_and_after_a_conversion(tmp_path, monkey
 
 
 def test_documents_change_their_form_when_they_are_written(tmp_path):
-    """The setting may change at any time; each write follows it, and the index follows the write."""
+    """Check that each write follows the current format setting, and the index follows the write."""
     path = tmp_path / "x.db"
     seed(opened(path, 1), "ns")
     twin = opened(tmp_path / "twin.db", 1)
@@ -574,7 +574,10 @@ def test_incremental_backups_keep_a_half_converted_database(tmp_path, monkeypatc
 
 
 def test_a_body_that_was_cut_short_is_refused_wherever_the_cut_is():
-    """Its vector bytes may be JSON white space, so that the text before them still parses."""
+    """Check that a body cut at any place is refused.
+
+    Its vector bytes may be JSON white space, so the text before them can still parse.
+    """
     whole = bodies.encode_binary({"id": 1, "v": [32] * 1000}, (("v", "i8", 1000),))
     assert bodies.decode(whole) == {"id": 1, "v": [32] * 1000}
     for length in range(1, len(whole)):

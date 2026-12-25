@@ -27,7 +27,7 @@ LEFT = "reef_index_backfill_namespaces_left"
 
 
 def seed(path, names, docs=30):
-    """A database with namespaces that have no index."""
+    """Create a database with namespaces that have no index."""
     store = Store(path)
     for name in names:
         rows = [{"id": i, "tag": f"t{i % 3}", "body": f"reef {i}"} for i in range(docs)]
@@ -51,7 +51,7 @@ def metric(client, name):
 
 
 def test_startup_goes_on_when_the_write_lock_is_free_again(tmp_path, monkeypatch):
-    """The first transaction of the backfill finds another process writing for longer than it waits."""
+    """Check a backfill whose first transaction waits in vain while another process writes."""
     path = tmp_path / "x.db"
     seed(path, "abc")
     monkeypatch.setattr(index, "RETRY_SECONDS", 0.02)
@@ -196,7 +196,7 @@ def start_twice_at_once(one):
 
 
 def slowly(make):
-    """`make` with a pause that lets another thread run between a check and what follows it."""
+    """Return `make` with a pause that lets another thread run between a check and what follows it."""
 
     def made(*args, **kwargs):
         time.sleep(0.1)
@@ -244,7 +244,7 @@ class Clock:
 
 @pytest.mark.parametrize("due", [True, False])
 def test_a_build_makes_way_for_maintenance_that_is_due(tmp_path, monkeypatch, due):
-    """By a clock that advances 0.1 s in every step, maintenance waits for one turn, not the build."""
+    """Check with a clock of 0.1 s per step that maintenance waits for one turn, not for the build."""
     monkeypatch.setattr(builder, "GROUP_ROWS", 4)
     monkeypatch.setattr(builder, "FIRST_WORK_MS", 0)
     monkeypatch.setattr(builder, "MIN_WORK_MS", 0)

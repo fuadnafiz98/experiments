@@ -5,7 +5,7 @@ import type { Stack } from "./stack";
 import type { FilmStrip } from "./strip";
 import type { Kind } from "../../scripts/hard2-types";
 
-/** One thing that somebody does, from the title in the strip to the verdict. */
+/** Describes one thing that somebody does, from the title in the strip to the verdict. */
 export interface Scene {
   id: string; chapter: string; title: string;
   who: string | null;

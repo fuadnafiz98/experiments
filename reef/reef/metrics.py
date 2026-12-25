@@ -1,12 +1,9 @@
 """A tiny in-process metrics registry served in the Prometheus text format, and the access log.
 
-Counters and histograms live in one process-wide `REGISTRY`; gauges that describe current
-state (query slots, database files, startup) are computed by callbacks when /metrics is
-scraped. No dependency beyond the standard library.
-
-Unknown paths are never logged verbatim, but as UNMATCHED_ROUTE. A counter with a label is reported
-as 0 for each known value and never without its label, as that series would end with the first
-increment.
+Counters and histograms live in one process-wide `REGISTRY`; gauges that describe current state are
+computed by callbacks when /metrics is scraped. Unknown paths are logged as UNMATCHED_ROUTE, never
+verbatim. A counter with a label is reported as 0 for each known value and never without its label,
+as that series would end with the first increment.
 """
 
 import asyncio
@@ -206,9 +203,9 @@ def _has_body(scope):
 class AccessMiddleware:
     """ASGI middleware that records request metrics and one access-log line per HTTP request.
 
-    Once the request body has been read, a watcher waits for `http.disconnect`; one that
-    arrives before the response is complete is logged with status DISCONNECTED and stops the
-    request's query.
+    Once the request body has been read, a watcher waits for `http.disconnect`. One that arrives
+    before the response is complete is logged with status DISCONNECTED and stops the request's
+    query.
     """
 
     def __init__(self, app, clock=time.monotonic):

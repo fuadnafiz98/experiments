@@ -81,7 +81,7 @@ QUERIES = [
 
 
 def seed(path, work):
-    """A database that still needs the work."""
+    """Create a database that still needs the work."""
     rng, store = random.Random(1), Store(path)
     words = "reef reefs Coral coral running run tide kelp".split()
     rows = [

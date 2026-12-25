@@ -15,10 +15,10 @@ const pointsFor: Record<BoostedSort, { recent: number; decision: number; pinned:
   decisions: { recent: 1, decision: 6, pinned: 3, own: 0.5 },
 };
 
-/** The start of today, so that all pages of one search agree. */
+/** Returns the start of today, so that all pages of one search agree. */
 export const today = (): string => `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`;
 
-/** Points of each match, rounded so that many matches share a value and the expression stays short. */
+/** Turns the scores of matches into points. They are rounded, so that many matches share a value and the rank expression stays short. */
 export function matchScores(ranked: Ranked[], best: number): Map<string, number> {
   return new Map(ranked.map(({ id, score }) => [id, best > 0 ? Math.max(0.1, Math.round(matchPoints * 10 * score / best) / 10) : matchPoints]));
 }
@@ -26,9 +26,9 @@ export function matchScores(ranked: Ranked[], best: number): Map<string, number>
 const hasDecisions = (scope: SearchScope) => scope === "messages" || scope === "memory";
 
 /**
- * The order as a rank expression. The points of the match come from a search before it as sets of ids, because Reef reads every
- * text of the namespace when a sum contains BM25 next to anything else.
- * Reef computes the sum, and Shoal explains the same sum from its own data.
+ * Builds the rank expression for an order from the points of the matches and the boosts.
+ * The points come from an earlier search as sets of ids, because Reef reads every text of the namespace when a sum contains BM25 next to
+ * anything else. `explainPoints` has to compute the same sum.
  */
 export function rankExpression(scope: SearchScope, sort: BoostedSort | "relevance", scores: Map<string, number>, ownChannelIds: string[]): Query["rank_by"] {
   const idsBy = new Map<number, string[]>();
@@ -45,8 +45,8 @@ export function rankExpression(scope: SearchScope, sort: BoostedSort | "relevanc
 }
 
 /**
- * A rank expression that puts rows into a given order. Each row gets a number that falls with its place, written as a sum of powers of
- * two, so that nine parts are enough for 400 rows.
+ * Builds a rank expression that puts rows into a given order.
+ * Each row gets a number that falls with its place, written as a sum of powers of two, so that nine parts are enough for 400 rows.
  */
 export function orderExpression(ids: string[]): Query["rank_by"] {
   const parts: unknown[] = [];
@@ -54,7 +54,7 @@ export function orderExpression(ids: string[]): Query["rank_by"] {
   return ["Sum", parts] as unknown as Query["rank_by"];
 }
 
-/** The same sum in words. `match` is null when no text was searched. */
+/** Lists the points of a row as `rankExpression` adds them up. `match` is null when no text was searched. */
 export function explainPoints(scope: SearchScope, sort: BoostedSort, row: Match["row"], match: number | null, ownChannelIds: string[]): Why["points"] {
   const points = pointsFor[sort];
   const distance = Math.abs(Date.parse(String(row[timeAttribute[scope]])) - Date.parse(today())) / dayMs;

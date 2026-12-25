@@ -86,7 +86,7 @@ def test_backfill_logs_progress_and_stops_between_namespaces(tmp_path, monkeypat
 
 
 def test_a_stopped_backfill_goes_on_with_the_next_start(tmp_path, monkeypatch, caplog):
-    """A stop takes effect between two steps of a build, and queries scan until it is complete."""
+    """Check that a stop takes effect between two steps, and queries scan until the build is complete."""
     path = tmp_path / "old.db"
     seed(path)
     advance, starts = builder._advance, []
@@ -180,7 +180,7 @@ def test_metadata_stays_up_to_date_when_the_index_is_disabled(tmp_path, monkeypa
 
 
 def metric(text, name):
-    """Value of an unlabeled sample in Prometheus text, or None."""
+    """Return the value of an unlabeled sample in Prometheus text, or None."""
     for line in text.splitlines():
         if line.startswith(name + " "):
             return float(line.split()[1])
@@ -350,7 +350,7 @@ FULL_PAGES = 600
 
 @pytest.fixture
 def page_limited(monkeypatch):
-    """Every Store connection may grow the database to FULL_PAGES pages (simulated full disk)."""
+    """Let every Store connection grow the database to at most FULL_PAGES pages, like a full disk."""
     connect = Store._connect
 
     def limited(self, write):
@@ -372,7 +372,7 @@ def fill(client):
 
 
 def pages(path):
-    """(page_count, freelist_count) of a database."""
+    """Return (page_count, freelist_count) of a database."""
     with sqlite3.connect(path) as db:
         return tuple(db.execute(f"PRAGMA {p}").fetchone()[0] for p in ("page_count", "freelist_count"))
 
@@ -404,7 +404,7 @@ def test_full_database_returns_507_reports_unwritable_and_delete_frees_space(
 
 @pytest.fixture
 def small_volume(tmp_path):
-    """An empty 24 MB file system on a loop device; skips where the tests may not mount one."""
+    """Mount an empty 24 MB file system on a loop device; skip where the tests may not mount one."""
     import os
     import subprocess
 
@@ -424,7 +424,7 @@ def small_volume(tmp_path):
 
 
 def test_a_full_volume_recovers_once_a_little_room_lets_a_delete_through(small_volume):
-    """A delete appends to the write-ahead log before it frees anything, so it needs some room too."""
+    """Check a delete on a full disk, which needs room for the write-ahead log before it frees any."""
     path, ballast = small_volume / "full.db", small_volume / "ballast"
     ballast.write_bytes(bytes(8 * 1024 * 1024))
     with TestClient(api.create_app(path, KEY), headers=HEADERS) as client:
@@ -487,7 +487,7 @@ def test_new_databases_use_incremental_auto_vacuum_and_old_ones_keep_theirs(tmp_
 
 
 def hold_lock(path):
-    """A subprocess holding `<path>.lock` like a running server; stop it with .kill()."""
+    """Start a subprocess holding `<path>.lock` like a running server; stop it with .kill()."""
     import subprocess
     import sys
 
@@ -554,7 +554,7 @@ uvicorn.run("reef.api:create_app", factory=True, host="127.0.0.1", port=int(sys.
 
 
 def free_port():
-    """A currently unused loopback TCP port."""
+    """Return a currently unused loopback TCP port."""
     import socket
 
     with socket.socket() as sock:
@@ -573,8 +573,10 @@ def wait_for(condition, timeout=WAIT):
 
 
 def test_sigterm_finishes_in_flight_writes_and_checkpoints_the_wal(tmp_path):
-    """uvicorn 0.29 and later raises the SIGTERM again after a complete graceful shutdown, so a clean
-    stop ends with that signal, which Docker and systemd accept."""
+    """Check that a clean stop ends with SIGTERM, which Docker and systemd accept.
+
+    uvicorn 0.29 and later raises the signal again after a complete graceful shutdown.
+    """
     import os
     import signal
     import subprocess
@@ -629,7 +631,7 @@ def test_malformed_reclaim_pages_fails_at_startup(tmp_path, monkeypatch):
 
 
 def test_container_files_match_the_server():
-    """The image runs as a non-root user that owns only /data, and compose passes new settings."""
+    """Check that the image runs as a non-root user and that compose passes new settings."""
     import pathlib
 
     root = pathlib.Path(__file__).resolve().parent.parent

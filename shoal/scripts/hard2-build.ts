@@ -18,8 +18,9 @@ const frozenSeed = 7;
 const fewest = 12;
 
 /**
- * The same seed gives the same bytes. A set that was played is never built again, and nothing of a new set is printed but its SHA-256 and
- * the number of scenarios.
+ * Builds the measured set and the smoke set.
+ * The same seed gives the same bytes. Never build a set again that was played, and print nothing of a new one but its SHA-256 and the
+ * number of scenarios.
  */
 export function buildSets(seed = frozenSeed, wording = frozenWording, name = "hard2"): { measured: ScenarioSet; smoke: ScenarioSet } {
   const corpus = new Corpus(seed, "small");
@@ -47,17 +48,23 @@ export function buildSets(seed = frozenSeed, wording = frozenWording, name = "ha
 
 export type MakeWording = (isTaken: (text: string) => boolean) => Wording;
 const wordingFile = (name: string): string => path.join(`${folderOf(name)}-private`, "wording.ts");
-/** The wording of a set after eval/hard2, or null where it is not at hand. With `sum` it has to be the file of that SHA-256. */
+/**
+ * Loads the wording of a set, or returns null when it is not on this machine.
+ * Sets after eval/hard2 have their own wording. It throws when the file does not have the SHA-256 `sum`.
+ */
 export async function wordingOf(name: string, sum?: string): Promise<MakeWording | null> {
   const file = wordingFile(name);
   if (!existsSync(file)) return null;
   if (sum && sha256(readFileSync(file, "utf8")) !== sum) throw new Error(`The wording of ${name} is not the one that its set was built from. Its SHA-256 differs.`);
   return (await import(pathToFileURL(file).href) as { wording: MakeWording }).wording;
 }
-/** The SHA-256 of the wording that a stored set was built from. */
+/** Returns the SHA-256 of the wording that a stored set was built from. */
 export const wordingSum = (name: string): string => readFileSync(path.join(folderOf(name), "wording.sha256"), "utf8").slice(0, 64);
 
-/** A set after eval/hard2. It types nothing that `before` types, the sets that exist already. */
+/**
+ * Builds a set after eval/hard2.
+ * It throws when the set types a text that one of the existing sets in `before` types, or when the seed gives too few scenarios.
+ */
 export function buildFresh(seed: number, name: string, before: ScenarioSet[], wording: MakeWording): ScenarioSet {
   if (seed === frozenSeed) throw new Error(`Seed ${frozenSeed} is the company of eval/hard2. A new set needs another one.`);
   const typed = new Set(before.flatMap(typedIn));
@@ -72,7 +79,7 @@ export function buildFresh(seed: number, name: string, before: ScenarioSet[], wo
   return measured;
 }
 
-/** One scenario on each line, so that a difference is readable. */
+/** Writes a set with one scenario on each line, so that a difference is readable. */
 export const written = ({ scenarios, ...rest }: ScenarioSet): string => `${JSON.stringify(rest).slice(0, -1)},"scenarios":[\n${scenarios.map(scenario => JSON.stringify(scenario)).join(",\n")}\n]}\n`;
 
 const read = (file: string): ScenarioSet => JSON.parse(readFileSync(file, "utf8")) as ScenarioSet;

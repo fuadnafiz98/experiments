@@ -9,22 +9,14 @@ Run from a checkout's ``reef/`` directory so that checkout's ``reef`` package is
     python -m benchmarks.read_perf.shapes measure <db> <out.json> --port <port> --corpus chat
     python -m benchmarks.read_perf.shapes summary <results dir>
 
-``seed`` writes one namespace ``big`` of 50,000 documents (Zipf text over 5,000 terms, five
-categories, 500 tags, a 384-dimension f32 vector). ``measure`` starts Uvicorn on ``--port`` over
-that database, sends warm-up requests and then sequential timed requests per shape on one
-keep-alive connection, and writes client p50/p95 per shape plus a digest of the response body
-without its ``performance`` block. A shape stops early once its timed requests took
-``--max-seconds`` (never before 5 of them), so ``n`` can be below ``--requests``. ``ingest`` posts 20,000 such documents in batches of 1,000
-to an empty database and reports rows per second. Uncompressed responses are requested, except
-by the shapes in ``GZIP``; ``wire_bytes`` is the body size as sent, and decompressing is not timed.
-``--no-index`` serves with ``REEF_INDEX=0``. ``summary`` prints, from ``shapes/{base,candidate}-N.json``
-and ``ingest/{base,candidate}-N.json`` of a results directory, the median over rounds of each
-shape's p50 and p95 and of the ingest rate, and whether every round returned the same body.
+``measure`` writes client p50 and p95 per shape in ms and a digest of the response body without its
+``performance`` block. A shape stops early after ``--max-seconds``, so ``n`` can be below
+``--requests``. ``wire_bytes`` is the body size as sent, and the time to decompress is not included.
+``summary`` compares the medians of ``{base,candidate}-N.json`` in the ``shapes`` and ``ingest``
+directories.
 
-``--corpus chat`` uses the chat messages of ``benchmarks.generate.ChatCorpus`` instead: ``--scale
-full`` is 67,764 messages and ``small`` 6,750, in the namespaces ``chat`` and ``chat-ties``, with
-the shapes of ``CHAT_SHAPES``. Those shapes may answer 503 when the query time limit ends them; the
-output counts such answers in ``timeouts`` and their latency is included. ``n`` is at least 3 there.
+With ``--corpus chat`` a shape may answer 503 when the query time limit ends it. Such answers are
+counted in ``timeouts`` and their latency is included.
 """
 
 import argparse
@@ -277,7 +269,7 @@ CHAT_MIN_WARMUP = 1
 
 
 def documents(start, stop, rng):
-    """Documents ``start`` to ``stop - 1`` drawn from ``rng``."""
+    """Return documents ``start`` to ``stop - 1`` drawn from ``rng``."""
     return [
         {
             "id": i,
@@ -292,7 +284,7 @@ def documents(start, stop, rng):
 
 
 def write_body(rows, first):
-    """An upsert request; the first one also sets the schema and the distance metric."""
+    """Return an upsert request; the first one also sets the schema and the distance metric."""
     body = {"upsert_rows": rows, "distance_metric": "cosine_distance"}
     if first:
         body["schema"] = SCHEMA
@@ -337,7 +329,7 @@ class Server:
     """A Uvicorn process serving ``db`` on ``port``, stopped on exit."""
 
     def __init__(self, db, port, log, no_index=False, settings=None, app="reef.api:create_app"):
-        """``settings`` are extra environment variables; ``app`` is the application factory."""
+        """Start the server with environment variables ``settings`` and the factory ``app``."""
         self.port = port
         env = {key: value for key, value in os.environ.items() if not key.startswith("REEF_")}
         env.update(REEF_DB=str(db), REEF_API_KEY=ADMIN)
@@ -374,7 +366,7 @@ class Server:
         }
 
     def request(self, method, path, body=None, connection=None, encoding="identity"):
-        """(status, headers, body bytes as sent) of one request, on ``connection`` when given."""
+        """Send one request, on ``connection`` when given; return (status, headers, body as sent)."""
         own = connection is None
         connection = connection or http.client.HTTPConnection("127.0.0.1", self.port, timeout=600)
         headers = self.headers(encoding)
@@ -398,7 +390,7 @@ def digest(text):
 
 
 def timed(send, count, max_seconds, minimum):
-    """Latencies in ms of up to ``count`` calls, stopping after ``max_seconds`` and ``minimum`` calls."""
+    """Return latencies in ms of up to ``count`` calls; after ``minimum``, ``max_seconds`` ends them."""
     latencies = []
     began = time.perf_counter()
     while len(latencies) < count:
@@ -416,7 +408,7 @@ def chat_path(name):
 
 
 def measure(server, requests, warmup, only, max_seconds, chat=False):
-    """Client latency summary per shape."""
+    """Return a client latency summary per shape."""
     result = {}
     connection = http.client.HTTPConnection("127.0.0.1", server.port, timeout=600)
     least_requests = CHAT_MIN_REQUESTS if chat else MIN_REQUESTS
@@ -459,7 +451,7 @@ def measure(server, requests, warmup, only, max_seconds, chat=False):
 
 
 def ingest(server, count, batch):
-    """Rows per second for ``count`` documents posted in batches of ``batch``."""
+    """Return the rows per second for ``count`` documents posted in batches of ``batch``."""
     rng = random.Random(11)
     bodies = [
         write_body(documents(start, min(start + batch, count), rng), start == 0)

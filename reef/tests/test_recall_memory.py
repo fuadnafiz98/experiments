@@ -23,7 +23,7 @@ DIMS = 16
 
 
 def vector_store(tmp_path, rows=ROWS, dims=DIMS, seed=0):
-    """A store whose namespace `ns` holds `rows` independent Gaussian vectors in column `v`."""
+    """Create a store whose namespace `ns` holds `rows` independent Gaussian vectors in column `v`."""
     rng = np.random.default_rng(seed)
     store = Store(tmp_path / "x.db")
     schema = {"id": "uint", "v": {"type": f"[{dims}]f32", "ann": True}, "cat": "uint"}
@@ -40,7 +40,7 @@ def vector_store(tmp_path, rows=ROWS, dims=DIMS, seed=0):
 
 
 def run(store, body):
-    """(response, vectors scored) of one query through IndexedSource."""
+    """Return (response, vectors scored) of one query through IndexedSource."""
     with store.transaction() as db:
         info = store.info(db, "ns")
         source = IndexedSource(store, db, info)
@@ -122,7 +122,7 @@ def test_exact_plan_follows_the_column(tmp_path, monkeypatch, small):
 
 
 def outcome(source, body, info):
-    """JSON of a search result, or the error type and message, for differential comparison."""
+    """Return the JSON of a search result, or the error type and message, for differential comparison."""
     try:
         return json.dumps(search(source, copy.deepcopy(body), info["schema"], info["metric"])[0])
     except Exception as error:
@@ -130,7 +130,7 @@ def outcome(source, body, info):
 
 
 def tied_store(path, rng, kind, metric):
-    """A namespace of small integer vectors, many duplicated, some of them zero."""
+    """Create a namespace of small integer vectors, many duplicated, some of them zero."""
     store = Store(path)
     schema = {"id": "uint", "v": {"type": f"[3]{kind}", "ann": True}, "cat": "uint"}
     write(store, "ns", {"schema": schema, "distance_metric": metric, "create_namespace": True})
@@ -144,7 +144,7 @@ def tied_store(path, rng, kind, metric):
 
 
 def random_body(rng, palette):
-    """A kNN or ANN query with a random limit, offset and filter, often at a tied distance."""
+    """Return a kNN or ANN query with a random limit, offset and filter, often at a tied distance."""
     query = palette[rng.integers(0, len(palette))] if rng.random() < 0.7 else rng.normal(size=3)
     body = {
         "rank_by": ["v", "kNN" if rng.random() < 0.5 else "ANN", np.round(query, 3).tolist()],
@@ -302,7 +302,7 @@ def test_indexed_recall_sampling_rejects_an_inconsistent_count(monkeypatch):
 
 
 def scans_during_recall(store, monkeypatch, body):
-    """(recall result, number of whole-namespace scans) of one recall evaluation."""
+    """Return (recall result, number of whole-namespace scans) of one recall evaluation."""
     scans = []
     real = Store.scan
     monkeypatch.setattr(Store, "scan", lambda *args, **kw: scans.append(1) or real(*args, **kw))
@@ -313,7 +313,7 @@ def scans_during_recall(store, monkeypatch, body):
 
 
 def exact_rows(store, query_vector, top_k, filters):
-    """Exhaustive kNN rows over decoded documents, as the recall endpoint reported before."""
+    """Return the exhaustive kNN rows over decoded documents."""
     with store.transaction() as db:
         info = store.info(db, "ns")
         rows = [row for row, _ in store.scan(db, "ns")]
@@ -327,7 +327,7 @@ def exact_rows(store, query_vector, top_k, filters):
 
 
 def recall_store(tmp_path, rows=3000):
-    """A store whose namespace `ns` holds Gaussian vectors in the default `vector` column."""
+    """Create a store whose namespace `ns` holds Gaussian vectors in the default `vector` column."""
     rng = np.random.default_rng(5)
     store = Store(tmp_path / "r.db")
     data = rng.normal(size=(rows, 8)).astype(np.float32)

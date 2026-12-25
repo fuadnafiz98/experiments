@@ -102,7 +102,7 @@ SETTINGS = [
 
 
 def failure(check, *args, **options):
-    """The message of the ValueError that `check` raises, or None."""
+    """Return the message of the ValueError that `check` raises, or None."""
     try:
         check(*args, **options)
     except ValueError as exc:
@@ -111,7 +111,7 @@ def failure(check, *args, **options):
 
 
 def expected_error(body):
-    """The error of a query in the documented order: filter, then documents, then plan."""
+    """Return the error of a query in the documented order: filter, then documents, then plan."""
     filters = body["filters"]
     if error := failure(compile_filter, filters, SCHEMA, allow_ref_new=False):
         return error
@@ -123,7 +123,7 @@ def expected_error(body):
 
 @pytest.fixture
 def reads(monkeypatch):
-    """One entry per scan or point read of documents."""
+    """Collect one entry per scan or point read of documents."""
     seen = []
 
     def count(owner, name):

@@ -1,5 +1,7 @@
-"""Monte Carlo of compare.py's rule: fail iff min(candidate p99 x2) > max(baseline p99 x2).
-p99 per run modelled as lognormal with sigma estimated from the run pairs in PERF.md."""
+"""Simulate a gate that fails if the lowest of two candidate p99 exceeds the highest of two baseline p99.
+
+The p99 of a run is modelled as lognormal, with sigma estimated from the run pairs in PERF.md.
+"""
 
 import math
 import random

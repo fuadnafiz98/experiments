@@ -6,5 +6,5 @@ export interface SignedIn {
   cookie: { name: string; value: string; url: string; httpOnly: boolean; sameSite: "Lax" };
 }
 
-/** `person` is an id or a full name. */
+/** Signs a person in to a running Shoal. `person` is an id or a full name. */
 export function signIn(base: string, person: string, passphrase?: string): Promise<SignedIn>;

@@ -3,7 +3,7 @@ import { indexedWords, namesIn, stem, stemsIn, termsOf } from "../highlight";
 
 const asking = new Set("use choose chose chosen pick decide agree handle solve fix resolve remedy repair happen call go goes come know tell say kind type approach way thing owner own owns responsible".split(" ").map(stem));
 
-/** A question without the words that only ask. If it has no others, they are its subject. */
+/** Returns a question without the words that only ask. If it has no others, they are its subject. */
 export function subjectOf(question: string): string {
   const subject = question.replace(/[\p{L}\p{N}]+/gu, word => asking.has(stem(word.toLowerCase())) ? "" : word).replace(/\s+/g, " ").trim();
   return termsOf(subject).length ? subject : question;
@@ -28,12 +28,13 @@ function hasName(text: string, name: string, question: ReadonlySet<string>): boo
 }
 
 const isHearsay = (text: string): boolean => /\bI(?:'ve)? (?:heard|think|guess|believe|assume|suppose)\b|\b(?:maybe|perhaps|not sure|no idea|curious|rumou?r)\b/i.test(text);
-/** Whether a message can be cited as a fact: no question, no guess. */
+/** Whether a message can be cited as a fact, which a question or a guess cannot. */
 export const isStatement = (text: string): boolean => !/\?\s*$/.test(text) && !isHearsay(text);
 
 /**
- * Tells whether a text supports an answer. It has most of what the question is about, by the weight of the words, and every name in it.
- * People are no such names, because somebody may well remember the wrong one.
+ * Returns a check that tells whether a text supports an answer to the question.
+ * The text needs most of what the question is about, by the weight of the words, and every name in it. Names of people are not required,
+ * because somebody may well remember the wrong person.
  */
 export function supportFor(question: string, rarity: Rarity, people: ReadonlySet<string>): (text: string, topic?: string) => boolean {
   const subject = subjectOf(question);
@@ -54,7 +55,10 @@ export function supportFor(question: string, rarity: Rarity, people: ReadonlySet
 const asksForMoney = /\b(?:price|cost|costs|salary|budget|fee)\b|\bhow much (?:money|do|does|did|will|is it)\b/i;
 const speaksOfMoney = /[$€£]\s?\d|\d\s?[$€£]|\b(?:euros?|dollars?|pounds?|EUR|USD|GBP|price[ds]?|pricing|costs?|salary|salaries|budgets?|fees?)\b/i;
 
-/** The scripted agent and the tools of a chat model follow the same rules, so both cite what states a fact and say so when nothing does. */
+/**
+ * A second search for what the first result left open.
+ * The scripted agent and the tools of a chat model share these rules, so both cite only what states a fact.
+ */
 export interface NextSearch { query: string; missing: string[]; names: string[] }
 
 const worthSearching = 0.12;
@@ -62,7 +66,10 @@ const worthGoingOn = 0.3;
 const hasTwoParts = (question: string): boolean => (question.match(/\b(?:who|whom|whose|which|what|when|where|why|how|that)\b/gi) ?? []).length > 1;
 const mostNames = 4;
 
-/** The search that may find the rest of an answer: the names in the first result together with what it leaves open. */
+/**
+ * Plans the search that may find the rest of an answer, or returns null.
+ * It combines the names in the first result with what that result leaves open.
+ */
 export function nextSearch(question: string, found: { text: string; topic?: string }[], rarity: Rarity): NextSearch | null {
   const present = stemsIn(found.map(({ text, topic = "" }) => `${topic} ${text}`).join(" "));
   const terms = termsOf(subjectOf(question));
@@ -77,8 +84,9 @@ export function nextSearch(question: string, found: { text: string; topic?: stri
 }
 
 /**
- * Whether a text goes on where the first result ended: it has something that was missing and a name of that result.
- * For a question in two parts, most of what was missing and more of the question do as well.
+ * Whether a text goes on where the first result ended.
+ * It needs something that was missing and a name of that result. For a question in two parts, most of what was missing together with more
+ * of the question is enough as well.
  */
 export function goesOn({ missing, names }: NextSearch, question: string, text: string): boolean {
   const present = stemsIn(text);
@@ -89,7 +97,7 @@ export function goesOn({ missing, names }: NextSearch, question: string, text: s
 
 const tellingNumbers = (text: string): string[] => indexedWords(text).map(word => word.replace(/(?<=\p{N}),(?=\p{N}{3})/gu, "")).filter(word => /^\p{N}/u.test(word) && !/^(?:1?\p{N}|20)$/u.test(word));
 
-/** Whether a source can be cited for a claim. One that has none of the numbers in the claim does not state it. */
+/** Whether a source can be cited for a claim. A source that has none of the numbers in the claim does not state it. */
 export function states(source: string, claim: string): boolean {
   const claimed = tellingNumbers(claim);
   if (!claimed.length) return true;

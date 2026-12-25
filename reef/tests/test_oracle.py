@@ -1,8 +1,8 @@
 """Differential tests: every engine execution path must agree with the independent tests/oracle.
 
 With stemming and stopword removal off, the default analyzer reduces the VOCAB of plain ASCII words
-to str.split(), which is the oracle's tokenizer. The recorded turbopuffer responses are the Blowfish
-compat fixtures at 937ca88.
+to str.split(), which is the oracle's tokenizer. The recorded turbopuffer responses are the compat
+fixtures of Blowfish.
 """
 
 import copy
@@ -109,10 +109,10 @@ def _datetime(rng):
 
 
 def _text(rng, pool, field):
-    """A random text value.
+    """Return a random text value.
 
-    Text is never null, because whether null text counts toward the statistics of BM25 is
-    unspecified by the reference.
+    Text is never null, because the reference does not say whether null text counts toward the
+    statistics of BM25.
     """
     if pool and rng.random() < 0.1:
         return rng.choice(pool)[field]

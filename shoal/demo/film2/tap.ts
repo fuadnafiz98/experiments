@@ -2,7 +2,10 @@ import http from "node:http";
 import { brotliDecompressSync, gunzipSync, inflateSync, zstdDecompressSync } from "node:zlib";
 import { type ApiId, apisIn } from "./reef-apis";
 
-/** Times are milliseconds since 1970, like `performance.timeOrigin + performance.now()` in the browser. */
+/**
+ * Describes one request that passed through the tap.
+ * Times are milliseconds since 1970, like `performance.timeOrigin + performance.now()` in the browser.
+ */
 export interface Passed { startedAt: number; endedAt: number; method: string; path: string; status: number; apis: ApiId[]; embeddingMs: number; paths: string[] }
 
 export interface ReefUse {
@@ -23,7 +26,7 @@ function readJson(data: Buffer, encoding: string | undefined): unknown {
 const now = () => performance.timeOrigin + performance.now();
 const collect = async (stream: AsyncIterable<Buffer>) => { const parts: Buffer[] = []; for await (const part of stream) parts.push(part); return Buffer.concat(parts); };
 
-/** It passes every request on unchanged, and notes which API it used and how long Reef needed. */
+/** Passes every request on unchanged, and notes which API it used and how long Reef needed. */
 export class Tap {
   readonly passed: Passed[] = [];
   private readonly server = http.createServer((incoming, answer) => void this.pass(incoming, answer).catch(() => answer.destroy()));

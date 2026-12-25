@@ -249,7 +249,7 @@ def fuzzy(options):
 
 @pytest.fixture(params=["1", "0"], ids=["index", "scan"])
 def messages(request, client, monkeypatch):
-    """Sends a query to a small namespace, through the index and as a scan."""
+    """Return a function that sends a query to a small namespace, through the index and as a scan."""
     monkeypatch.setenv("REEF_INDEX", request.param)
     assert client.post("/v2/namespaces/docs", json=MESSAGES).is_success
     return lambda body: client.post("/v2/namespaces/docs/query", json=body)
@@ -445,7 +445,7 @@ def test_rejected_queries_and_conditional_writes_have_no_warning(client):
 
 
 def write_failing(client, monkeypatch, failure):
-    """The response to a write whose storage raises `failure`."""
+    """Return the response to a write whose storage raises `failure`."""
 
     def submit(*args):
         raise failure

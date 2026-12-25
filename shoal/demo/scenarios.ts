@@ -18,8 +18,8 @@ export interface Scenario {
 }
 
 /**
- * The version of the checks. Every outcome stores it, because results of an earlier version cannot be compared: version 1 accepted
- * parts of numbers, any cited source, both the replaced and the current value, and any phrase of absence anywhere on the page.
+ * Holds the version of the checks.
+ * Every outcome stores it, because results of different versions cannot be compared. Raise it when a check becomes stricter or looser.
  */
 export const checksVersion = 2;
 
@@ -832,5 +832,5 @@ const all: Scenario[] = [
   },
 ];
 
-/** Each outcome carries the version of the checks that judged it. */
+/** Lists the scenarios, each with the version of the checks that judges it. */
 export const scenarios = all.map(scenario => ({ ...scenario, checks: checksVersion }));

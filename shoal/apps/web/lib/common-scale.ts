@@ -17,10 +17,13 @@ export function readsTwoParts(viewer: Viewer, namespace: string): boolean {
   return viewer.channelIds.some(id => open.has(id)) && viewer.channelIds.some(id => !open.has(id));
 }
 
-/** Rows by words, best first, and in how many texts that this person can read each word is, by its stem. */
+/** The rows that match by words, best first. `frequencies` tells in how many texts that this person can read each word is, by its stem. */
 export interface WordMatches { matches: Match[]; frequencies: Map<string, number> }
 
-/** The rows that contain any of the words of a text. `keep` applies the other conditions to them and changes no score. */
+/**
+ * Finds and scores the rows that contain any of the words of a text.
+ * `keep` applies the other conditions to the rows and changes no score.
+ */
 export async function matchByWords(calls: ReefCall[], viewer: Viewer, scope: SearchScope, namespace: string, wanted: string[], queryFor: (words: string[]) => Query, keep: (row: Match["row"]) => boolean): Promise<WordMatches> {
   const { db } = viewer;
   const words = [...new Map(wanted.map(word => [stem(word.toLowerCase()), word])).values()];
@@ -40,17 +43,17 @@ export async function matchByWords(calls: ReefCall[], viewer: Viewer, scope: Sea
   };
 }
 
-/** The words that a text without any telling word is searched by. */
+/** Returns the words to search for when a text has no telling word. */
 export const plainWords = (text: string): string[] => { const words = indexedWords(text).filter(word => !notIndexed.has(word)); return words.length ? words : [text]; };
 
 interface Terms { words: string[]; letters: number }
 export const termsById = (texts: ReadonlyMap<Id, string>): Map<Id, Terms> => new Map([...texts].map(([id, text]) => [id, { words: indexTerms(text), letters: text.length }]));
 
 /**
- * BM25. `ids` are the texts that contain a word, and the statistics are those of all texts, with or without it. Reef measures a text in
- * words. Nobody counted those of all texts, so their share of the letters is taken from the texts at hand.
- * Reef's own scores count how rare a word is in the whole namespace, so messages of hidden channels would move the results and tell how
- * common a word is there.
+ * Computes BM25 scores from the texts that this person can read.
+ * Reef's own scores count how rare a word is in the whole namespace, so hidden channels would move the results and reveal how common a
+ * word is there. `ids` are the texts that contain a word, and the statistics cover all texts. Those are in letters, so the mean length in
+ * words is estimated from the texts at hand.
  */
 export function scoreTexts(found: { word: string; ids: Id[] }[], terms: ReadonlyMap<Id, Terms>, { rows, meanLength }: store.TextStatistics): Map<Id, number> {
   let [letters, count] = [0, 0];

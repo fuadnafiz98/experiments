@@ -26,7 +26,7 @@ def read(suffix):
 
 
 def settled(answer):
-    """An answer without its costs and times."""
+    """Return an answer without its costs and times."""
     if isinstance(answer, dict):
         return {name: settled(value) for name, value in answer.items() if name not in VOLATILE}
     return [settled(value) for value in answer] if isinstance(answer, list) else answer

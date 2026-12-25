@@ -1,4 +1,4 @@
-"""Regression tests for request-path limits: global query cap, health probe, recall and startup."""
+"""Request-path limits: global query cap, health probe, recall and startup."""
 
 import sqlite3
 import threading
@@ -32,7 +32,7 @@ def write(client, name, rows):
 
 
 def block_searches(monkeypatch):
-    """Make every v2 search block until the returned event is set; count entries."""
+    """Make every v2 search block until the returned event is set, and count entries."""
     release = threading.Event()
     entered = threading.Semaphore(0)
     original = api.run_search

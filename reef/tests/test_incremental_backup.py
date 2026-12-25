@@ -40,7 +40,7 @@ def chunks(directory):
 
 
 def restored(manifest, target):
-    """The documents of a restored backup, which must also have a sound file and index."""
+    """Return the documents of a restored backup, which must also have a sound file and index."""
     chunkstore.restore(manifest, target)
     with closing(sqlite3.connect(target)) as db:
         assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]

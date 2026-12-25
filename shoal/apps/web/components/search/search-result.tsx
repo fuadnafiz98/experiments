@@ -10,7 +10,7 @@ import { errorText } from "../use-resource";
 import { reasonsOf } from "./describe-search";
 import { ResultItem } from "./result-item";
 
-/** A result with the reasons for its place and the other matches of its thread. */
+/** Shows a result with the reasons for its place and the other matches of its thread. */
 export function SearchResult({ hit, request }: { hit: SearchHit; request: SearchRequest }) {
   const [explained, setExplained] = useState(false);
   const [open, setOpen] = useState(false);

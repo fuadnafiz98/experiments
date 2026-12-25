@@ -45,7 +45,7 @@ def create(path, metric="cosine_distance", schema=SCHEMA):
 
 
 def rows(rng, keys, columns="v"):
-    """Documents of small integer vectors, many of them equal, in each of the `columns`."""
+    """Return documents of small integer vectors, many of them equal, in each of the `columns`."""
     return [
         {
             "id": key,
@@ -58,7 +58,7 @@ def rows(rng, keys, columns="v"):
 
 
 def answer(store, db, body, disabled=frozenset(), name="ns"):
-    """(response or error, documents and bytes billed) of one query in a snapshot."""
+    """Return (response or error, documents and bytes billed) of one query in a snapshot."""
     info = store.info(db, name)
     before, index_settings.disabled = index_settings.disabled, disabled
     try:
@@ -73,7 +73,7 @@ def answer(store, db, body, disabled=frozenset(), name="ns"):
 
 
 def cached(store, column="v", name="ns"):
-    """The stored vector_cache.Column, or None."""
+    """Return the stored vector_cache.Column, or None."""
     return vector_cache._of(store).get((name, column))
 
 
@@ -84,7 +84,7 @@ def read(store, body=NEAR):
 
 @pytest.fixture
 def statements(monkeypatch):
-    """The statements of all later read transactions."""
+    """Collect the statements of all later read transactions."""
     seen = []
     connect = Store._connect
 
@@ -102,7 +102,7 @@ def statements(monkeypatch):
 @pytest.mark.parametrize("metric", ["cosine_distance", "euclidean_squared"])
 @pytest.mark.parametrize("dims", [3, 64, 129, 513])
 def test_a_distance_does_not_depend_on_the_other_rows(kind, metric, dims):
-    """Bit for bit: the planner cuts ties by distances that it computed in batches."""
+    """Check distances bit for bit, because the planner cuts ties by distances computed in batches."""
     rng = np.random.default_rng([dims, len(kind), len(metric)])
     element = {"f16": np.float16, "f32": np.float32, "i8": np.int8}[kind]
     data = (rng.normal(size=(300, dims)) * (20 if kind == "i8" else 1)).astype(element)
@@ -170,7 +170,7 @@ def random_query(rng):
 
 
 def lose_vectors(store, db, keys):
-    """Store documents without their vector `w`, which no request can do today."""
+    """Store documents without their vector `w`, which no request can do."""
     info = store.info(db, "ns")
     layout = info["schema"], info["metric"]
     changed = {row["id"]: row | {"w": None} for row in store.documents(db, "ns") if row["id"] in keys}
@@ -178,7 +178,7 @@ def lose_vectors(store, db, keys):
 
 
 def change(rng, store):
-    """One random write or maintenance step; returns the store to go on with."""
+    """Make one random write or maintenance step; return the store to go on with."""
     step = rng.choice(
         ["upsert"] * 4 + ["patch", "null", "null", "delete", "delete", "filter"] + ["rare"]
     )
@@ -216,7 +216,7 @@ def change(rng, store):
 
 @pytest.mark.parametrize("seed", range(6))
 def test_answers_with_and_without_the_cache_agree(tmp_path, monkeypatch, small, seed):
-    """While old snapshots stay open and a namespace is written, rebuilt, branched and recreated."""
+    """Check answers while old snapshots stay open and a namespace changes or is recreated."""
     rng = random.Random(seed)
     monkeypatch.setattr(ivf, "LOG_ROWS", rng.choice([4, 40, 100_000]))
     monkeypatch.setattr(vector_cache, "CHANGED_SHARE", rng.choice([0, 0.1, 1]))
@@ -357,7 +357,7 @@ def test_a_cut_log_makes_an_older_column_useless(tmp_path, monkeypatch):
 
 
 def test_a_cut_stops_when_the_namespace_was_recreated(tmp_path, monkeypatch):
-    """Its revisions start again below the floor, and its log is complete."""
+    """Check a recreated namespace, whose revisions start again below the floor with a complete log."""
     monkeypatch.setattr(ivf, "LOG_ROWS", 10)
     monkeypatch.setattr(ivf, "MIN_DRAIN_ROWS", 1)
     monkeypatch.setattr(ivf, "DRAIN_ROWS", 1)
@@ -409,7 +409,10 @@ def test_the_log_is_read_and_cut_by_its_key(tmp_path):
 
 
 def test_opening_the_database_ends_the_trust_in_the_log(tmp_path):
-    """A build that knows no log may have written, and the rows that lead from older columns go."""
+    """Check that a new start drops the rows of the log that lead from older columns.
+
+    A build that knows no log may have written in between.
+    """
     path = tmp_path / "x.db"
     store = create(path)
     write(store, "ns", {"upsert_rows": rows(random.Random(1), range(100))})
@@ -425,7 +428,7 @@ def test_opening_the_database_ends_the_trust_in_the_log(tmp_path):
 
 
 def test_a_write_transaction_neither_fills_nor_uses_the_cache(tmp_path):
-    """It may be rolled back, and another one then reaches the same revision with other vectors."""
+    """Check a write that is rolled back before another reaches the same revision."""
     store = create(tmp_path / "x.db")
     write(store, "ns", {"upsert_rows": rows(random.Random(1), range(20))})
 
@@ -496,7 +499,7 @@ def test_memory_is_bounded(tmp_path, monkeypatch):
 
 
 def test_an_older_build_can_write_the_file(tmp_path):
-    """It names no column of `vectors`, knows neither new table, and leaves no trace in the log."""
+    """Check a build that does not know the new tables and leaves no entries in the log."""
     path = tmp_path / "x.db"
     store = create(path)
     write(store, "ns", {"upsert_rows": rows(random.Random(1), range(50))})
@@ -546,7 +549,7 @@ def test_ties_are_settled_without_documents(tmp_path, monkeypatch, small, statem
 
 
 def test_ties_take_little_memory(tmp_path):
-    """As documents, 4,000 tied rows of 256 dimensions are over 30 MB of Python lists."""
+    """Check that 4,000 tied rows are not held as documents, which would take over 30 MB."""
     schema = {"id": "uint", "v": {"type": "[256]f32", "ann": True}}
     store = create(tmp_path / "x.db", schema=schema)
     write(store, "ns", {"upsert_rows": [{"id": key, "v": [0.5] * 256} for key in range(4000)]})
@@ -581,7 +584,7 @@ def test_a_filtered_walk_goes_on_where_a_scan_took_over(tmp_path, monkeypatch, s
 
 
 def test_a_filtered_probing_search_answers_the_same_above_the_budget(tmp_path, monkeypatch, small):
-    """Only its billing becomes that of a scan; its rows stay those of the probed clusters."""
+    """Check that only the billing becomes that of a scan; the rows stay those of the probed clusters."""
     monkeypatch.setenv("REEF_ANN_PROBES", "1")
     monkeypatch.setattr(index.settings, "attribute_cap", 0)
     monkeypatch.setattr(ann, "MIN_FETCH_CHUNK", 8)
@@ -654,7 +657,7 @@ def test_a_query_stops_at_its_memory_limit(client, monkeypatch):
 
 
 def timeouts(client):
-    """The number of timed out queries in /metrics."""
+    """Return the number of timed out queries in /metrics."""
     lines = client.get("/metrics").text.splitlines()
     return [line for line in lines if line.startswith("reef_queries_timed_out_total")]
 

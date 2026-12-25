@@ -48,17 +48,17 @@ SEALED = {"encryption": {"mode": "customer-managed", "key_name": "k"}, "sharding
 
 
 def bits(number):
-    """The pattern of a double."""
+    """Return the bit pattern of a double."""
     return struct.unpack("<Q", struct.pack("<d", number))[0]
 
 
 def double(pattern):
-    """The double of a pattern."""
+    """Return the double of a bit pattern."""
     return struct.unpack("<d", struct.pack("<Q", pattern))[0]
 
 
 def tokens(value):
-    """A value as the driver of the model reads and shows it."""
+    """Return a value as the driver of the model reads and shows it."""
     kind = type(value)
     if value is None:
         return ["n"]
@@ -79,12 +79,12 @@ def tokens(value):
 
 
 def shown(document):
-    """The tokens of a document in one string."""
+    """Return the tokens of a document in one string."""
     return " ".join(tokens(document))
 
 
 def number_table(*texts):
-    """The floating-point numbers in JSON texts as the model wants them: pattern and text of each."""
+    """Return the pattern and the text of each floating-point number in JSON texts."""
     canonical, others = {}, {}
     for text in texts:
         for found in set(NUMBER.findall(text)):
@@ -102,15 +102,15 @@ def number_table(*texts):
 
 
 def schema_line(vectors):
-    """The vector columns as the model reads them."""
+    """Return the vector columns as the model reads them."""
     return ",".join(f"{name.encode().hex()}:{kind}:{dims}" for name, kind, dims in vectors)
 
 
 def ask(lean, lines):
-    """The answers of the model to the lines; any diagnostic of Lean is a failure.
+    """Return the answers of the model to the lines; any diagnostic of Lean is a failure.
 
-    The definitions of the model recurse once for each byte of a name of 65,536 bytes, so Lean gets a
-    larger stack.
+    The definitions of the model recurse once for each byte of a name, which can have 65,536 bytes,
+    so Lean gets a larger stack.
     """
     _, most = resource.getrlimit(resource.RLIMIT_STACK)
     wanted = STACK_BYTES if most == resource.RLIM_INFINITY else min(STACK_BYTES, most)
@@ -132,7 +132,7 @@ def ask(lean, lines):
 
 
 def element(rng, kind):
-    """A finite number that the declared type holds exactly."""
+    """Return a finite number that the declared type holds exactly."""
     if kind == "i8":
         return rng.choice((-128, -1, 0, 32, 127, rng.randrange(-128, 128)))
     width = 4 if kind == "f32" else 2
@@ -144,7 +144,7 @@ def element(rng, kind):
 
 
 def odd_vector(rng, kind, dims):
-    """A value that is not a vector of its declared type, or perhaps one: rounding decides."""
+    """Return a value that is not a vector of its declared type, or that rounding may make one."""
     vector = [element(rng, kind) for _ in range(dims)]
     at = rng.randrange(dims)
     choice = rng.randrange(9)
@@ -170,12 +170,12 @@ def odd_vector(rng, kind, dims):
 
 
 def words(rng):
-    """A string with characters that JSON escapes and texts that look like members."""
+    """Return a string with characters that JSON escapes and texts that look like members."""
     return "".join(rng.choices(CHARACTERS, k=rng.randrange(8)))
 
 
 def other(rng, depth=0):
-    """Any other JSON value."""
+    """Return any other JSON value."""
     choice = rng.randrange(6 if depth > 2 else 8)
     if choice < 2:
         return words(rng)
@@ -192,7 +192,7 @@ def other(rng, depth=0):
 
 
 def generated(rng):
-    """(vector columns, document) with every kind of vector and of other member."""
+    """Return (vector columns, document) with every kind of vector and of other member."""
     chosen = rng.sample(NAMES, rng.randrange(5))
     vectors = tuple(sorted((name, rng.choice(tuple(NUMPY)), rng.randrange(1, 7)) for name in chosen))
     members = [(name, other(rng)) for name in rng.sample(OTHERS, rng.randrange(4))]
@@ -214,7 +214,7 @@ def generated(rng):
 
 
 def long_headers():
-    """Documents whose header has one byte less than the limit, exactly as many, and one more."""
+    """Yield documents whose header has one byte less than the limit, exactly as many, and one more."""
     around = len(json.dumps([["", "i8", 1]], separators=(",", ":")))
     for length in (65535, 65536, 65537):
         name = "n" * (length - around)
@@ -222,7 +222,7 @@ def long_headers():
 
 
 def document_case(vectors, row):
-    """(line for the model, what the real code answers) for a document."""
+    """Return (line for the model, what the real code answers) for a document."""
     text = bodies.encode(row)
     binary = bodies.encode_binary(row, vectors)
     found = []
@@ -247,7 +247,7 @@ def document_case(vectors, row):
 
 
 def one_document():
-    """A database with one document, for the SQL expression that follows references."""
+    """Return a database with one document, for the SQL expression that follows references."""
     db = sqlite3.connect(":memory:")
     db.executescript(
         """CREATE TABLE payloads(pid,body); CREATE TABLE docs(name,key,pid);
@@ -258,7 +258,7 @@ def one_document():
 
 
 def text_case(vectors, text):
-    """(line for the model, what the real converter answers) for a body in format 1 or what is like it."""
+    """Return (line for the model, what the real converter answers) for a body in or near format 1."""
     converted = bodies.converted(text, vectors, 2)
     back = bodies.converted(converted, vectors, 1)
     line = "|".join(("text", schema_line(vectors), number_table(text), text.hex()))
@@ -266,7 +266,7 @@ def text_case(vectors, text):
 
 
 def rewritten(rng, vectors, row):
-    """Text that Python may read as a document, but that Reef would not write, or is no JSON at all."""
+    """Return text that Python may read as a document but Reef would not write, or that is no JSON."""
     text = bodies.encode(row)
     choice = rng.randrange(8)
     if choice == 0:
@@ -296,7 +296,7 @@ def rewritten(rng, vectors, row):
 
 
 def numbers_cases(rng, count):
-    """Lines and answers about single numbers: every f16 and i8, and many others at the edges."""
+    """Return lines and answers about single numbers: every f16 and i8, and many others at the edges."""
     cases = []
     for kind, dtype in NUMPY.items():
         width = np.dtype(dtype).itemsize
@@ -358,7 +358,7 @@ def check_number_texts(rng, count):
 
 
 def stored_row(rng, number):
-    """A document that a client may write under the schema STORED."""
+    """Return a document that a client may write under the schema STORED."""
     row = {
         "text": words(rng),
         "n": rng.choice((None, rng.randrange(-5, 5))),
@@ -377,7 +377,7 @@ def stored_row(rng, number):
 
 
 def payloads(store, name):
-    """{key: encoded document} of a namespace, opened with its key."""
+    """Return {key: encoded document} of a namespace, opened with its key."""
     with store.transaction() as db:
         codec = Codec(read_layout(db, name), store.keys)
         rows = db.execute("SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name=?", (name,))
@@ -385,7 +385,7 @@ def payloads(store, name):
 
 
 def indexed(store, name):
-    """{(key, column): bytes} of the vectors as the index reads them, and how many are references.
+    """Return {(key, column): bytes} of the vectors as the index reads them, and how many are references.
 
     A reference that the index does not follow, which it shows as a number, is given as no bytes.
     """
@@ -400,7 +400,10 @@ def indexed(store, name):
 
 
 def store_cases(rng, count, directory):
-    """(cases, problems) from documents that a store wrote and reef.rewrite converted there and back."""
+    """Compare documents that a store wrote and reef.rewrite converted there and back.
+
+    Returns (cases, problems).
+    """
     keys = Path(directory) / "keys.json"
     keys.write_text(json.dumps({"k": base64.b64encode(b"k" * 32).decode()}))
     cases, problems = [], []
@@ -455,14 +458,14 @@ def store_cases(rng, count, directory):
 
 
 def edge_columns(length):
-    """The vector columns of a schema for which the header of a document has this many bytes."""
+    """Return the vector columns of a schema whose document headers have this many bytes."""
     around = len(json.dumps([["", "f32", 3]] * 2, separators=(",", ":")))
     first = (length - around) // 2
     return {"a" * first: "[3]f32", "b" * (length - around - first): "[3]f32"}
 
 
 def written_cases(rng, count, directory):
-    """(cases, problems) from documents that a store wrote in format 2 itself.
+    """Compare documents that a store wrote in format 2 itself; return (cases, problems).
 
     The namespaces beside the first have headers around the number of bytes that the index reads of
     a document to find its vectors. Each is written, patched and copied.

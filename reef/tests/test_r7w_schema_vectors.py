@@ -34,7 +34,7 @@ EDGE_VALUES = [
 
 
 def reference(values, dtype="f32"):
-    """The per-coordinate path, the reference the fast path must match."""
+    """Run the per-coordinate path, the reference the fast path must match."""
     return [_precision(point, dtype) for point in values]
 
 
@@ -47,7 +47,7 @@ def outcome(function, *args):
 
 
 def same_floats(left, right):
-    """Equal lists including the sign of zero."""
+    """Whether two lists are equal, including the sign of zero."""
     return len(left) == len(right) and all(
         a == b and math.copysign(1, a) == math.copysign(1, b) for a, b in zip(left, right)
     )

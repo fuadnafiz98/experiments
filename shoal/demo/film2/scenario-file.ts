@@ -4,24 +4,24 @@ import { canBeTyped, type ReadSet, readSet } from "../../scripts/hard2-set";
 import type { FindScenario } from "../../scripts/hard2-types";
 import type { Facts } from "../facts";
 
-/** The kinds that send requests no person types stay with their own runner. */
+/** Describes the scenarios of a set that a person can type. Kinds that send requests no person types stay with their own runner. */
 export interface Journeys extends Pick<ReadSet<FindScenario>, "sha" | "frozen" | "home"> { name: string; scenarios: FindScenario[]; seed: number }
 
-/** Checks the SHA-256 before it looks at anything else. */
+/** Reads the journeys of a set. It checks the SHA-256 before it looks at anything else. */
 export function readJourneys(file: string): Journeys {
   const { set, sha, frozen, home } = readSet(file);
   const scenarios = set.scenarios.filter(canBeTyped);
   return { name: `Set ${set.name}, ${scenarios.length} of its ${set.scenarios.length} scenarios can be typed`, sha, frozen, home, scenarios, seed: set.corpus?.seed ?? 7 };
 }
 
-/** The text behind an id. Null when the database has no such thing. */
+/** Returns the text behind an id, or null when the database has no such thing. */
 export function textOf(facts: Facts, id: string): string | null {
   const [found] = facts.all<{ text: string }>(`SELECT text FROM messages WHERE id = ?1 UNION ALL SELECT topic || ': ' || statement FROM memory WHERE id = ?1
     UNION ALL SELECT title || '. ' || body FROM documents WHERE id = ?1`, id);
   return found?.text ?? null;
 }
 
-/** Everything that does not fit the database, so that no film stops in the middle. */
+/** Returns everything in the scenarios that does not fit the database, so that no film stops in the middle. */
 export function misfits(scenarios: FindScenario[], facts: Facts): string[] {
   const people = new Map(facts.all<{ id: string; name: string }>("SELECT id, name FROM people").map(({ id, name }) => [id, name]));
   return scenarios.flatMap(({ id, asker, looks, answer }) => [
@@ -31,7 +31,7 @@ export function misfits(scenarios: FindScenario[], facts: Facts): string[] {
   ]);
 }
 
-/** What only members may know in the generated company, when the database is that company. */
+/** Returns what only members may know in the generated company. It throws when the database is not the company of that seed. */
 export function privateTextOf(facts: Facts, seed: number): PrivateText {
   const corpus = new Corpus(seed, "small");
   const stored = facts.all<{ id: string; text: string }>("SELECT id, text FROM messages");

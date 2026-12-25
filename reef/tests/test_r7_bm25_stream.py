@@ -20,7 +20,7 @@ QUERIES = [
 
 
 def rows_of(client, monkeypatch, body, *, indexed, budget=None, single=True, batch=None):
-    """Rows of one query; with `indexed`, assert the streaming path served it."""
+    """Return the rows of one query; with `indexed`, assert the streaming path served it."""
     calls = []
     original = text_index._single_term_winners
 
@@ -46,7 +46,7 @@ def rows_of(client, monkeypatch, body, *, indexed, budget=None, single=True, bat
 
 
 def _legacy_stream(stream):
-    """_stream with the single-term branch disabled (a second, unused term defeats it)."""
+    """Run _stream with the single-term branch disabled, which a second, unused term does."""
 
     def run(source, expr, terms, *args, **kwargs):
         return stream(source, expr, set(terms) | {"\x00unused"}, *args, **kwargs)
@@ -123,7 +123,7 @@ NOT_STREAMED = [
 
 @pytest.fixture
 def filtered(client, monkeypatch):
-    """240 documents of which every condition above matches more than the planner may fetch."""
+    """Write 240 documents of which every condition above matches more than the planner may fetch."""
     rng = random.Random(12)
     rows = [
         {
@@ -143,7 +143,7 @@ def filtered(client, monkeypatch):
 
 
 def _streams(client, monkeypatch, body, disabled=()):
-    """(rows, how many filters were read as a stream, documents billed)."""
+    """Return (rows, how many filters were read as a stream, documents billed)."""
     calls = []
     stream = text_index._stream
 
@@ -184,7 +184,7 @@ def test_an_in_with_too_many_operands_is_not_streamed(filtered, monkeypatch):
 
 
 def test_a_rare_word_is_still_answered_from_its_postings(filtered, monkeypatch):
-    """What the planner could answer before the In stream keeps its path and its billing."""
+    """Check that a query which its postings can answer keeps that path and its billing."""
     row = {"id": 999, "text": "anemone", "kind": "a"}
     assert filtered.post("/v2/namespaces/docs", json={"upsert_rows": [row]}).is_success
     for expr in (["kind", "In", ["a", "b"]], ["And", [["kind", "Eq", "a"]]]):
@@ -194,7 +194,7 @@ def test_a_rare_word_is_still_answered_from_its_postings(filtered, monkeypatch):
 
 
 def test_a_selective_filter_is_charged_for_the_postings_it_reads(client, monkeypatch):
-    """1,000 matching documents and 30 words: 30,000 look-ups, but few postings."""
+    """Check 1,000 matches and 30 words, which need many look-ups but read few postings."""
     rng = random.Random(30)
     words = [f"word{number}" for number in range(3000)]
     rows = [
@@ -248,7 +248,7 @@ def _twenty_documents(path, schema):
 
 @pytest.mark.parametrize("module", [text_index, attributes, ordered])
 def test_an_interrupted_backfill_closes_its_documents(tmp_path, monkeypatch, module):
-    """The exception keeps the frames of the write alive, and perhaps ends on another thread."""
+    """Check that cursors are closed although the exception keeps the frames of the write alive."""
     store = _twenty_documents(tmp_path / "docs.db", PLAIN)
     groups, opened = builder._groups, []
 
@@ -280,7 +280,7 @@ def test_an_interrupted_backfill_closes_its_documents(tmp_path, monkeypatch, mod
     ],
 )
 def test_an_interrupted_rebuild_closes_its_documents(tmp_path, monkeypatch, build, module):
-    """In one transaction, as for a namespace with few documents."""
+    """Check a rebuild in one transaction, as for a namespace with few documents."""
     store = _twenty_documents(tmp_path / "docs.db", CHANGED)
     documents, opened, closed = store.documents, [], []
 

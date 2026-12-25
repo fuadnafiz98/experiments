@@ -1,7 +1,7 @@
 """Which way each part of a query is answered, and why one reads every document.
 
-The differential harness, REEF_DISABLE_PATHS and the README go by SWITCHES, and
-tests/test_switches.py compares it with the names that the code looks up.
+The differential harness, REEF_DISABLE_PATHS and the README rely on SWITCHES, which has to list
+every name that the code looks up in `index_settings.disabled`.
 """
 
 from typing import NamedTuple
@@ -113,7 +113,7 @@ class Record(NamedTuple):
 def declined(part, schema):
     """Why no planner could answer a part whose filter is valid, from the part and the schema alone.
 
-    What no change to the filter would help comes before the filter.
+    Reasons that no change to the filter would remove come before those about the filter.
     """
     if isinstance(limit := part.get("limit"), dict) and "per" in limit:
         return "limit.per"

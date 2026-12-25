@@ -89,13 +89,13 @@ class Directory:
         self.commands, self.observed = [f"directory {self.pages}"], ["new"]
 
     def symbolic(self, data):
-        """A file as numbers, one for each distinct page."""
+        """Return a file as numbers, one for each distinct page."""
         require(len(data) % PAGE == 0, f"A file of {len(data)} bytes is not made of whole pages")
         pages = (data[at : at + PAGE] for at in range(0, len(data), PAGE))
         return tuple(self.symbols.setdefault(page, len(self.symbols)) for page in pages)
 
     def snapshot(self):
-        """The bytes that a backup must hold, serialized by SQLite and not by the code under test.
+        """Return the bytes that a backup must hold, serialized by SQLite and not by the code under test.
 
         SQLite's backup API starts the change counter, the schema cookie and the version-valid-for
         number of the file header again at 1.
@@ -123,7 +123,7 @@ class Directory:
         return text(self.digests[name]) if name in self.digests else f"?{name}"
 
     def show(self):
-        """The directory in the notation of the model."""
+        """Return the directory in the notation of the model."""
 
         def manifest(path):
             content = json.loads(path.read_bytes())
@@ -275,7 +275,7 @@ class Directory:
                 self.record(f"{word} {position}", outcome)
 
     def check_documents(self, path, expected):
-        """A restored file must hold the documents written before its backup, with a sound index."""
+        """Check that a restored file has the documents written before its backup and a sound index."""
         store = Store(path, read_only=True)
         found = {row["id"]: row for row in store.snapshot(NAME)[1]}
         require(found == expected, f"{path.name} holds other documents: {found} instead of {expected}")
@@ -284,7 +284,7 @@ class Directory:
         self.counts["restored databases compared"] += 1
 
     def plain(self):
-        """backup.py writes the whole file; the model of that is the identity."""
+        """Check that backup.py writes the whole file; the model of that is the identity."""
         file, output = self.snapshot(), self.folder / "plain.sqlite"
         stream = io.BytesIO()
         backup.backup(self.store.path, stream)
@@ -356,13 +356,13 @@ class Files:
         return output.getvalue()
 
     def document(self, row):
-        """A document as key:value: the rank of its ID as text, and a number for its content."""
+        """Return a document as key:value: the rank of its ID as text, and a number for its content."""
         ids = sorted(IDS["uint"] + IDS["string"], key=lambda key: (str(key), isinstance(key, str)))
         value = json.dumps(row, sort_keys=True)
         return f"{ids.index(row['id'])}:{self.values.setdefault(value, len(self.values))}"
 
     def space(self, name):
-        """A namespace, read with the store and not with the code under test."""
+        """Return a namespace, read with the store and not with the code under test."""
         with self.store.transaction() as db:
             if Store.info(db, name, optional=True) is None:
                 return "absent"
@@ -374,7 +374,7 @@ class Files:
         return f"{settings} {','.join(documents) or '.'}"
 
     def create(self, position, count):
-        """A namespace with `count` documents, some of which were written twice or deleted."""
+        """Create a namespace with `count` documents, some of which were written twice or deleted."""
         self.number += 1
         name, rng = f"case-{self.number}", self.rng
         settings = SETTINGS[position]
@@ -433,7 +433,7 @@ class Files:
         return json.dumps(header, ensure_ascii=False).encode(), kind
 
     def symbols(self, header, lines):
-        """The commands of the model for a file."""
+        """Return the commands of the model for a file."""
         try:
             content = json.loads(header)
             count = content.pop("documents")
@@ -488,7 +488,7 @@ class Files:
 
 
 def evaluate(lean, commands):
-    """The answers of the model, one line for each command."""
+    """Return the answers of the model, one line for each command."""
     result = subprocess.run(
         [lean, "-DwarningAsError=true", "--run", str(MODEL)],
         input="\n".join(commands) + "\n",
@@ -500,7 +500,7 @@ def evaluate(lean, commands):
 
 
 def compare(traces, answers):
-    """The number of traces in which the model and the code differ, with the first few printed."""
+    """Return the number of traces in which the model and the code differ, and print the first few."""
     answers, differences = iter(answers), 0
     for number, (commands, observed) in enumerate(traces):
         expected = [next(answers, None) for _ in commands]

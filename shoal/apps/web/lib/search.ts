@@ -569,10 +569,9 @@ async function correctSpelling(calls: ReefCall[], db: DatabaseSync, viewer: View
 }
 
 /**
- * The same text with misspelled words put right, or null. Memory and documents hold the company's vocabulary and are small, so
- * the Fuzzy filter costs little there. Short words are left alone, because one letter makes another word of them.
- * The Fuzzy filter reads every row, so this only runs when nothing was found and learns words from the newest year only. The words come
- * from the app's own texts of rows that passed the permission check.
+ * Returns the text with misspelled words put right, or null.
+ * The Fuzzy filter reads every row, so call it only when nothing was found. It learns words from the memory and the documents, and only
+ * from texts that the person may read. Short words are left alone, because one letter makes another word of them.
  */
 export async function respelled(calls: ReefCall[], viewer: Viewer, text: string): Promise<string | null> {
   const words = queryWords(text).filter(word => word.length >= 6).slice(0, 8);
@@ -593,16 +592,16 @@ export async function respelled(calls: ReefCall[], viewer: Viewer, text: string)
 const closeDistance: Record<SearchScope, number> = { messages: 0.55, threads: 0.6, memory: 0.6, documents: 0.5 };
 
 /**
- * How far a hit is inside its limit (negative) or outside. Comparable across scopes. Null when only words matched. The limits lie between
- * the distances of 60 descriptions to what they describe and those of 24 texts about things nobody wrote about (npm run eval:closeness).
- * They belong to openai/text-embedding-3-small and need a new look with another model.
+ * Returns how far a hit is inside its limit (negative) or outside, comparable across scopes.
+ * Null when only words matched. The limits belong to openai/text-embedding-3-small, so choose them again with `npm run eval:closeness` for
+ * another model.
  */
 export const farness = ({ scope, distance }: Pick<SearchHit, "scope" | "distance">): number | null => distance === null ? null : distance - closeDistance[scope];
 
-/** Whether vectors tell how close a text is. The local model only counts words. */
+/** Whether vectors tell how close a text is, which those of the local model do not, because it only counts words. */
 export const measuresMeaning = (): boolean => !usesLocalEmbeddings();
 
-/** The names of people, by the stems of their words. Who asks about somebody wants results that name them. */
+/** Returns the names of people, by the stems of their words. Who asks about somebody wants results that name them. */
 export const namesOfPeople = (db: DatabaseSync): ReadonlySet<string> => store.unlessChanged(db, "stems of names", () => new Set(store.people(db).flatMap(({ name }) => queryWords(name).map(stem))));
 
 function fitOf(db: DatabaseSync, scope: SearchScope, query: string, matches: Pick<Matches, "ranked" | "distances" | "rarity"> | null, isWeak: (text: string) => boolean): { fit: Fit; notices?: string[] } {
@@ -626,9 +625,10 @@ function nearestOnly(db: DatabaseSync, { scope, conditions }: FilteredRequest, t
 }
 
 /**
- * `facets` counts the matches per filter value. `correct` looks for similar words when nothing matches. `wordsInstead` answers a
- * semantic search with word matches when meaning cannot be compared. Without it such a search fails, for callers that need distances.
- * Without a rule for results that nothing speaks for, only the first ten are judged and all are returned.
+ * What a search does besides finding results.
+ * `facets` counts the matches per filter value. `correct` looks for similar words when nothing matches. `wordsInstead` answers a semantic
+ * search with word matches when meaning cannot be compared, and without it such a search fails. Without `nearest`, only the first ten
+ * results are judged and all are returned.
  */
 export interface SearchOptions {
   facets: boolean; correct: boolean; wordsInstead?: boolean;
@@ -641,8 +641,9 @@ const running = globalThis as { shoalSearches?: number };
 const markedByReef = 2;
 
 /**
- * BM25 in Reef counts texts of channels that this person cannot read, so Shoal computes the order by words and sends it along for the
- * fusion. Reef's local vectors only decide between texts that BM25 puts next to each other.
+ * Searches one scope for what the person can read.
+ * Shoal computes the order by words itself and sends it along for the fusion, because BM25 in Reef counts texts of channels that this
+ * person cannot read. Reef's local vectors only decide between texts that BM25 puts next to each other.
  */
 export async function search(db: DatabaseSync, viewer: Viewer, original: FilteredRequest, options: SearchOptions = { facets: true, correct: false }): Promise<SearchResponse> {
   running.shoalSearches = (running.shoalSearches ?? 0) + 1;
@@ -761,7 +762,10 @@ function nextCursor(viewer: Viewer, scope: SearchScope, last: Ranked | undefined
 
 const nothing: SearchResponse = { hits: [], total: 0, facets: [], correctedQuery: null, fit: null, degraded: null, reef: [], tookMs: 0 };
 
-/** A search as somebody typed it, with operators. Results that nothing speaks for are left out, unless the request asks for the nearest ones. */
+/**
+ * Runs a search as somebody typed it, with operators.
+ * Results that nothing speaks for are left out, unless the request asks for the nearest ones.
+ */
 export async function searchTyped(db: DatabaseSync, viewer: Viewer, original: SearchRequest & Pick<SearchFilters, "statuses">, given: SearchOptions): Promise<SearchResponse> {
   const options: SearchOptions = { ...given, nearest: original.nearest ? "mark" : "withhold" };
   let read = understand(db, viewer, original);
@@ -780,8 +784,9 @@ export async function searchTyped(db: DatabaseSync, viewer: Viewer, original: Se
 export type CountGroup = "channel" | "author" | "month" | "year" | "kind";
 
 /**
- * Message counts per channel, author, month, year or kind. With a query, only messages that match its words well count. Counts of a field
- * ignore the choice made in it, and are null when a group shows that Reef did not keep to the permission filter.
+ * Counts messages per channel, author, month, year or kind.
+ * With a query, only messages that match its words well count. Counts of a field ignore the choice made in it, and are null when a group
+ * shows that Reef did not keep to the permission filter.
  */
 export async function countMessages(db: DatabaseSync, viewer: Viewer, groupBy: CountGroup, filters: SearchFilters, query?: string): Promise<{ counts: { value: string; count: number }[]; reef: ReefCall[] }> {
   const calls: ReefCall[] = [];

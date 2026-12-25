@@ -46,7 +46,7 @@ KINDS = {"uint": list(range(12)), "string": [str(n) for n in range(6)] + list("a
 
 
 def state(store, name="ns"):
-    """Schema, metric and documents of a namespace, or None."""
+    """Return the schema, metric and documents of a namespace, or None."""
     with store.transaction() as db:
         info = store.info(db, name, optional=True)
         if info is None:
@@ -55,7 +55,7 @@ def state(store, name="ns"):
 
 
 def outcome(store, body, name="ns"):
-    """The answer to a write as text, member order included, or its error."""
+    """Return the answer to a write as text, member order included, or its error."""
     try:
         answer = store.submit(name, copy.deepcopy(body))
     except Exception as error:
@@ -103,7 +103,7 @@ def expression(rng, keys):
 
 
 def request(rng, keys):
-    """A write with at least one filter operation, most of them valid."""
+    """Return a write with at least one filter operation; most are valid."""
     fresh = rng.sample(keys, len(keys))
     body = {}
     roll = rng.random()
@@ -138,7 +138,7 @@ def request(rng, keys):
 
 
 def pair(tmp_path, monkeypatch):
-    """A store that evaluates filters under the lock, and one that does so before."""
+    """Return a store that evaluates filters under the lock, and one that does so before."""
     before = Store(tmp_path / "phases.db")
     monkeypatch.setenv("REEF_FILTER_WRITES", "locked")
     locked = Store(tmp_path / "locked.db")
@@ -147,7 +147,7 @@ def pair(tmp_path, monkeypatch):
 
 
 def counted_snapshots(monkeypatch):
-    """Counts how often the first phase ran, and the second applied the request again."""
+    """Count how often the first phase ran, and how often the second applied the request again."""
     tally = Counter()
     evaluate, plan = Store._evaluate_filters, Store._plan
 
@@ -168,7 +168,7 @@ def counted_snapshots(monkeypatch):
 @pytest.mark.parametrize("again", [False, True], ids=["reused", "applied-again"])
 @pytest.mark.parametrize("seed", [1, 2, 3])
 def test_two_phases_answer_like_the_locked_evaluation(tmp_path, monkeypatch, seed, again):
-    """Without other writes in between, every answer, error, document and index entry is the same."""
+    """Check that every answer, error, document and index entry is the same without writes in between."""
     rng = random.Random(seed)
     locked, before = pair(tmp_path, monkeypatch)
     tally = counted_snapshots(monkeypatch)
@@ -265,7 +265,7 @@ def between(monkeypatch, action):
 
 @pytest.mark.parametrize("seed", range(40))
 def test_writes_in_between_are_kept(tmp_path, monkeypatch, seed):
-    """The outcome is that of the locked evaluation, afterwards, on the ids found before."""
+    """Check that the outcome is that of a later locked evaluation, on the ids found before."""
     rng = random.Random(seed)
     keys = KINDS["uint"]
     created = {
@@ -408,7 +408,7 @@ def test_read_only_in_between(tmp_path, monkeypatch):
 
 
 def test_other_writers_go_on_while_the_filter_reads(tmp_path, monkeypatch):
-    """The scan holds no lock: a write from inside it succeeds, and is not lost."""
+    """Check that the scan holds no lock: a write from inside it succeeds, and is not lost."""
     store = Store(tmp_path / "x.db")
     store.write_queue.wait = 0
     store.submit("ns", {"upsert_rows": [{"id": n, "n": 1, "s": "a"} for n in range(5)]})
@@ -428,7 +428,7 @@ def test_other_writers_go_on_while_the_filter_reads(tmp_path, monkeypatch):
 
 
 def test_ids_with_the_same_text(tmp_path):
-    """A key names one document, whether its id is a number or a string."""
+    """Check that a key names one document, whether its id is a number or a string."""
     store = Store(tmp_path / "x.db")
     store.submit("ns", {"upsert_rows": [{"id": 1, "v": 1}]})
     with store.transaction(write=True) as db:
@@ -466,7 +466,7 @@ def test_only_the_two_values_are_settings(tmp_path, monkeypatch):
 
 
 def test_asynchronous_writes_take_no_filters(tmp_path):
-    """They are copies, so nothing in them reads rows by a filter."""
+    """Check that asynchronous writes, which are copies, refuse an operation with a filter."""
     store = Store(tmp_path / "x.db")
     store.submit("ns", {"upsert_rows": [{"id": 1}]})
     with pytest.raises(ValueError, match="standalone copy"):
@@ -550,7 +550,10 @@ def test_every_change_gives_another_stamp(tmp_path):
 
 
 def test_a_recreated_namespace_has_another_stamp_without_an_index(tmp_path):
-    """The lifetime alone tells it apart: the documents, schema and revision are the same."""
+    """Check that the lifetime alone tells a recreated namespace apart.
+
+    Its documents, schema and revision are the same.
+    """
     store = Store(tmp_path / "x.db")
     stamps = []
     for _ in range(2):

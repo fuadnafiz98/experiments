@@ -2,34 +2,15 @@
 
 Usage: python -m benchmarks.read_perf.compare BASELINE_DIR CANDIDATE_DIR
 
-Each directory holds the run-N.json files that run.py writes. A run with dropped
-arrivals or response errors (for example HTTP 429 from admission during a stall)
-is an invalid run: it is listed and left out. For every operation and for p50,
-p95 and p99 the statistic is the median, over the valid runs, of each run's
-percentile. A check fails only when the candidate's statistic exceeds the
-baseline's by both the relative margin and the absolute floor of its percentile.
+Each directory holds the run-N.json files that run.py writes. Runs with dropped arrivals or response
+errors are listed and left out. Per operation, the medians over the valid runs of p50, p95 and p99
+are compared, and a check fails only above both the relative margin and the absolute floor in ms of
+MARGINS. The exit status is 0 for no regression, 1 for a regression or too few valid candidate runs,
+and 3 for too few valid baseline runs.
 
-Exit status: 0 no regression; 1 a regression, or the candidate has fewer than
-MIN_RUNS valid runs; 3 the baseline has fewer than MIN_RUNS valid runs, so
-latency was not judged (run.py has already retried one invalid run).
-
-Margins come from benchmarks/read_perf/gate_sim.py, which resamples the 34 clean
-per-run results of the r5 review (20 candidate runs, 14 base runs) with a shared
-offset per invocation. With 5 valid runs per side (seed 1, 20000 trials):
-- identical code fails the job (any of 15 checks) 1.0% of the time with the
-  candidate's spread (0.5% if runs are exchangeable). The previous two-run rule
-  fails 52% under the same model; the review measured 49%. With the old base's
-  spread (bimodal ann and bm25 p95 from queueing behind 35 ms counts) it is 22%.
-- one operation slower by 1.5x at p50, p95 and p99 is caught 92-95% of the
-  time; by 1.25x, 31-35%.
-- a shift of p99 alone is caught 0-4% at 1.5x (0-2% at 1.25x) and about 50% at
-  3x. A run's p99 is the second or third slowest of about 162 samples and moves
-  up to 4.7x between runs of identical code, so the 2% false-failure target and
-  sensitive p99 checks cannot both be met in an 8 minute budget; the margins
-  take the low false-failure side and p99 only catches a tail that triples.
-
-MARGINS holds a relative margin and an absolute floor in ms, and a check fails only above both. They
-follow from 20 clean runs, between which p50 moved up to 1.35x, p95 1.7x and p99 4.7x.
+The margins come from gate_sim.py. With five runs per side, identical code fails about 1% of the
+time and an operation that is 1.5 times slower is caught more than 90% of the time. The p99 of a run
+varies so much between runs of the same code that its check only catches a tail that triples.
 """
 
 import json

@@ -1,18 +1,15 @@
-"""Generated requests answered by the scan, by today's index paths and by every new path.
+"""Generated requests answered by the scan, by the index with its switchable paths off, and with all on.
 
 `Harness.differential` sends each request through the HTTP application three times: with
-REEF_INDEX=0 (the scan, which is the oracle), with the index but every path that has a name in
-`index_settings.disabled` switched off, and with everything on. The three response texts must be
-equal, errors included, but for the times, the state of the reader cache, and the billing of the
-shapes in DIFFERS_TODAY. The last two must also report the same plan, unless the request passed a
-switch in CHANGES_PLAN.
+REEF_INDEX=0, which is the oracle, with every path named in `index_settings.disabled` switched off,
+and with everything on. The three response texts must be equal, errors included, except for the
+times, the state of the reader cache, and the billing of the shapes in DIFFERS_TODAY. The last two
+must also report the same plan, unless the request passed a switch in CHANGES_PLAN.
 
 Worlds (namespaces) and requests depend only on the seed, the profile, the family and the index that
-a failure prints, so `differential(profile, family, 1, first=index)` repeats it alone.
-
-A world of at most 400 documents crosses none of the default thresholds, so the shrunk profile draws
-small ones for each world; a new one in index_settings has to be added there. A request must be
-billed the same whichever path answers it, except for the shapes listed under accounting.
+a failure prints, so `differential(profile, family, 1, first=index)` repeats it alone. A world of at
+most 400 documents crosses no default threshold, so the shrunk profile draws small ones, and every
+new threshold in index_settings has to be added there.
 """
 
 import asyncio
@@ -123,7 +120,7 @@ SHRUNK_CONSTANTS = {
 
 
 def draw_thresholds(rng, profile):
-    """The (object, attribute, value) thresholds that a world is written and queried under."""
+    """Draw the (object, attribute, value) thresholds that a world is written and queried under."""
     if profile == "default":
         return []
     places = [(index_settings, name, choices) for name, choices in SHRUNK_SETTINGS.items()]
@@ -259,7 +256,7 @@ def _value(rng, kind):
 
 
 def _vector(rng, name):
-    """Few enough values that whole vectors repeat, and the zero vector among them."""
+    """Return one of so few vectors that whole vectors repeat, the zero vector among them."""
     if VECTORS.get(name) == "i8":
         return rng.choices([-128, -1, 0, 0, 1, 127], k=DIMENSIONS)
     return rng.choices([0, 0, 1, -1, 0.5, 0.1, 100.25], k=DIMENSIONS)
@@ -316,7 +313,7 @@ def _schema(rng, id_kind):
 
 
 def _identifiers(rng, kind):
-    """Distinct ids whose text order differs from their numeric order."""
+    """Return distinct ids whose text order differs from their numeric order."""
     if kind == "uuid":
         return [str(UUID(int=rng.getrandbits(128))) for _ in range(450)]
     plain = rng.sample(range(2_000), 430)
@@ -347,7 +344,7 @@ class World:
         self.names = list(dict.fromkeys(namespace for namespace, _ in self.script))
 
     def pick(self, rng):
-        """The namespace of one request, mostly the one with the longest history."""
+        """Pick the namespace of one request, mostly the one with the longest history."""
         return rng.choice([self.main, self.main, *self.names])
 
     def _create(self, rng, namespace, keys):
@@ -357,7 +354,7 @@ class World:
         return namespace, body
 
     def _changes(self, rng, namespace, scale):
-        """Replacements, patches and deletes, then upserts that bring some deleted ids back."""
+        """Make replacements, patches and deletes, then upserts that bring some deleted ids back."""
         keys = rng.sample(self.ids, min(scale, len(self.ids)))
         half = len(keys) // 2
         yield namespace, {"upsert_rows": [_document(rng, key) for key in keys[:half]]}
@@ -403,7 +400,7 @@ _PATTERNS = ["a*", "*pp*", "?", "[wx]", "[!w]*", "{w,x,10}", "*\ue000", "Y", "*"
 
 
 def _operand(rng, world, name):
-    """A value of the attribute's element type, or now and then null or another type."""
+    """Return a value of the attribute's element type, or now and then null or another type."""
     roll = rng.random()
     if roll < 0.04:
         return None
@@ -435,7 +432,7 @@ def _value_leaf(rng, world):
 
 
 def _interval(rng, world, name):
-    """An And of comparisons of one attribute, which the ordered index reads as one range."""
+    """Return an And of comparisons of one attribute, which the ordered index reads as one range."""
     ops = [rng.choice(["Gt", "Gte"]), rng.choice(["Lt", "Lte"]), *rng.sample(_ORDER, rng.randint(0, 1))]
     return ["And", [[name, op, _operand(rng, world, name)] for op in ops]]
 
@@ -454,7 +451,7 @@ def _pattern_leaf(rng):
 
 
 def word_leaf(rng, prefix=0.25):
-    """A condition on the words of a text."""
+    """Return a condition on the words of a text."""
     name = rng.choice(TEXTS)
     op = "Contains" + rng.choice(["AllTokens", "AnyToken", "AnyToken", "TokenSequence"])
     query = _words(rng, 0 if _chance(rng, 0.1) else 1, 3)
@@ -468,7 +465,7 @@ def word_leaf(rng, prefix=0.25):
 
 
 def make_filter(rng, world, words=0.12, depth=0):
-    """A filter over every operator, with empty and single-child And and Or among its nodes."""
+    """Return a filter over every operator, with empty and single-child And and Or among its nodes."""
     roll = rng.random()
     if depth < 3 and roll < 0.35:
         size = rng.choice([0, 1, 1, 2, 2, 3])
@@ -515,7 +512,7 @@ def _maybe_filtered(rng, world, body, probability=0.6):
 
 
 def ordered_request(rng, world):
-    """Sorted by one attribute or by several."""
+    """Return a request sorted by one attribute or by several."""
     names = [*SCALARS, "id", "id", "title"]
     pairs = [
         [name, rng.choice(["asc", "desc"])] for name in rng.sample(names, rng.choice([1, 1, 1, 2, 3]))
@@ -553,7 +550,7 @@ def _aggregates(rng, simple):
 
 
 def count_request(rng, world):
-    """Counts and other aggregates over the rows of a filter."""
+    """Return a request for counts and other aggregates over the rows of a filter."""
     body = {
         "aggregate_by": {"n": ["Count"]} if _chance(rng, 0.6) else _aggregates(rng, _chance(rng, 0.3))
     }
@@ -561,7 +558,7 @@ def count_request(rng, world):
 
 
 def group_request(rng, world):
-    """Aggregates per value of attributes, of array elements or of expressions."""
+    """Return a request for aggregates per value of attributes, of array elements or of expressions."""
     groups = []
     for _ in range(rng.choice([1, 1, 1, 2])):
         roll = rng.random()
@@ -604,12 +601,12 @@ def _bm25(rng, prefix=0.0):
 
 
 def bm25_request(rng, world):
-    """Text ranking without a filter."""
+    """Return a request that ranks texts without a filter."""
     return _projected(rng, _paged(rng, {"rank_by": _bm25(rng)}))
 
 
 def bm25_filter_request(rng, world):
-    """Text ranking with a filter, often the one kind that is read as an ordered stream."""
+    """Return a request that ranks texts with a filter, often one that is read as a stream."""
     body = _maybe_filtered(rng, world, bm25_request(rng, world), 1)
     if _chance(rng, 0.3):
         categories = rng.choice(["w", ["w"], ["w", "x", "9"]])
@@ -620,7 +617,7 @@ def bm25_filter_request(rng, world):
 
 
 def word_filter_request(rng, world):
-    """A condition on words, alone or among others, for a page, a count or groups."""
+    """Return a request with a condition on words, for a page, a count or groups."""
     clause = word_leaf(rng)
     if _chance(rng, 0.2):
         clause = ["Not", clause]
@@ -631,7 +628,7 @@ def word_filter_request(rng, world):
 
 
 def prefix_request(rng, world):
-    """The last word of a text query taken as a prefix, in the ranking or in the filter."""
+    """Return a request that takes the last word of a text as a prefix, to rank or to filter."""
     if _chance(rng, 0.3):
         return ordered_request(rng, world) | {"filters": word_leaf(rng, prefix=1)}
     return _maybe_filtered(rng, world, _projected(rng, _paged(rng, {"rank_by": _bm25(rng, 0.9)})), 0.5)
@@ -660,7 +657,7 @@ def _score(rng, world, depth=0):
 
 
 def formula_request(rng, world):
-    """Scores computed from texts, attributes and conditions together."""
+    """Return a request for scores computed from texts, attributes and conditions together."""
     scores = [_score(rng, world) for _ in range(rng.randint(1, 3))]
     if _chance(rng, 0.7):
         scores.append(_bm25_leaf(rng))
@@ -681,7 +678,7 @@ def _target(rng, name):
 
 
 def vector_request(rng, world):
-    """Nearest vectors without a filter."""
+    """Return a request for the nearest vectors without a filter."""
     name = rng.choice([*VECTORS, *VECTORS, *VECTORS, "late"])
     target = (
         _target(rng, name) if name != "late" else [_vector(rng, name) for _ in range(rng.randint(1, 2))]
@@ -693,12 +690,12 @@ def vector_request(rng, world):
 
 
 def vector_filter_request(rng, world):
-    """Nearest vectors among the rows of a filter."""
+    """Return a request for the nearest vectors among the rows of a filter."""
     return _maybe_filtered(rng, world, vector_request(rng, world), 1)
 
 
 def per_request(rng, world):
-    """At most a few results per value of some attributes."""
+    """Return a request for at most a few results per value of some attributes."""
     family = rng.choice([ordered_request, bm25_request, bm25_filter_request, vector_request])
     body = family(rng, world)
     total = body.pop("limit", None) or body.pop("top_k")
@@ -707,7 +704,7 @@ def per_request(rng, world):
 
 
 def highlight_request(rng, world):
-    """Values computed for the rows of a page: fragments, distances and scores."""
+    """Return a request for values computed for the rows of a page: fragments, distances and scores."""
     family = rng.choice(
         [bm25_request, bm25_request, bm25_filter_request, prefix_request, vector_request]
     )
@@ -733,7 +730,7 @@ def highlight_request(rng, world):
 
 
 def multi_request(rng, world):
-    """Several queries over one snapshot, some of them fused."""
+    """Return a request with several queries over one snapshot, some of them fused."""
     fuse = _chance(rng, 0.4)
     ranked = [ordered_request, bm25_request, bm25_filter_request, vector_filter_request, per_request]
     choices = ranked if fuse else [*ranked, count_request, count_request, group_request, formula_request]
@@ -770,7 +767,7 @@ FAMILIES = {
 
 
 def _spoil(rng, body):
-    """Break a request in one place; both paths have to refuse it with the same words."""
+    """Break a request in one place; every path has to refuse it with the same words."""
     part = rng.choice(body["queries"]) if "queries" in body and _chance(rng, 0.7) else body
     limits = [0, -1, 10_001, "5", None, 2.5, {"total": 5, "per": 1}, {"total": 0}]
     changes = [
@@ -793,7 +790,7 @@ def _spoil(rng, body):
 
 
 def make_request(rng, world, family):
-    """One request body of a family; about one in sixteen is invalid on purpose."""
+    """Return one request body of a family; about one in sixteen is invalid on purpose."""
     body = json.loads(json.dumps(FAMILIES[family](rng, world)))
     if _chance(rng, 0.1):
         body["vector_encoding"] = "base64"
@@ -895,7 +892,7 @@ CHANGES_PLAN |= {
 
 
 def accounting_differs(body, shapes=DIFFERS_TODAY):
-    """Whether any part of a request is one of the `shapes`. Computed attributes always scan."""
+    """Whether any part of a request is one of the `shapes`; computed attributes always scan."""
     parts = body.get("queries", [body])
     return isinstance(parts, list) and any(
         isinstance(part, dict) and "compute_attributes" not in part and shape(part)
@@ -916,7 +913,7 @@ class Difference(AssertionError):
 
 
 class Answer:
-    """Status, text and plan of one response, the text split into the result and its accounts."""
+    """The status, text and plan of one response; the text is split into result and accounts."""
 
     def __init__(self, status, text, plan=None):
         self.status, self.text, self.plan = status, text, plan
@@ -928,7 +925,7 @@ class Answer:
         self.unread = _READ.sub(b"", accounts)
 
     def differs(self, scan, exempt, most=None):
-        """What differs from the answer of the scan, or None.
+        """Return what differs from the answer of the scan, or None.
 
         An exempt request may be billed anything up to what the answer `most` (the scan) was.
         """
@@ -967,7 +964,10 @@ class Harness:
     """One application on one database that holds every world built so far."""
 
     def __init__(self, path, seed, mode=None, database="differential.db"):
-        """`mode` is one of MODES, or None to compare settled namespaces with all paths on or off."""
+        """Open the application; `mode` is one of MODES, or None.
+
+        None compares settled namespaces with all paths on or off.
+        """
         self.seed = seed
         self.mode = mode
         self.single = Counter()
@@ -998,7 +998,7 @@ class Harness:
         return self.loop.run_until_complete(coroutine)
 
     async def send(self, method, path, body=None):
-        """An Answer of the application, called without a client or a socket in between."""
+        """Return an Answer of the application, called without a client or a socket in between."""
         sent = []
         data = b"" if body is None else json.dumps(body).encode()
         headers = [(b"authorization", f"Bearer {KEY}".encode()), (b"content-type", b"application/json")]
@@ -1038,7 +1038,7 @@ class Harness:
         assert answer.status == 200, (namespace, answer.text[:500])
 
     async def world(self, profile, number):
-        """World `number` of a profile, written on first use under its own thresholds."""
+        """Return world `number` of a profile, written on first use under its own thresholds."""
         if (profile, number) not in self.worlds:
             rng = random.Random(f"{self.seed}/{profile}/world/{number}")
             world = World(f"{profile}-{number}", rng, draw_thresholds(rng, profile))
@@ -1056,7 +1056,8 @@ class Harness:
     def misplace(self, name, rng):
         """Give a document an integer as its float, which no request can.
 
-        The ordered index holds such an entry behind all others, and this value belongs to the front.
+        The ordered index holds such an entry behind all others, although the value belongs to the
+        front.
         """
         with self.store.transaction(write=True) as db:
             info = self.store.info(db, name)
@@ -1080,7 +1081,7 @@ class Harness:
                 assert index.verify(self.store, db, name) == [], name
 
     async def scan(self, namespace, body):
-        """The oracle's Answer."""
+        """Return the Answer of the scan, which is the oracle."""
         if self.mode == "interleaved":
             with replaced((index, "indexed", lambda db, info: False)):
                 return await self.ask(namespace, body)
@@ -1088,7 +1089,7 @@ class Harness:
             return await self.ask(namespace, body)
 
     async def ask(self, namespace, body, disabled=frozenset()):
-        """An Answer of the paths that are not `disabled`."""
+        """Return an Answer of the paths that are not `disabled`."""
         with replaced((index_settings, "disabled", disabled)):
             return await self.send("POST", f"/v2/namespaces/{namespace}/query", body)
 
@@ -1104,7 +1105,7 @@ class Harness:
         self.pinned = world.names
 
     async def alone(self, namespace, body, scan):
-        """What differs, as in compare, when one path at a time is switched off, or None."""
+        """Return what differs, as in compare, when one path at a time is switched off, or None."""
         nothing = Nothing()
         enabled = await self.ask(namespace, body, nothing)
         asked = nothing.asked & {"pinned-index"} if self.mode == "pinned" else nothing.asked
@@ -1128,9 +1129,9 @@ class Harness:
         return None
 
     async def across_formats(self, namespace, body, answers):
-        """What differs, as in compare, from the same runs on documents in format 1, or None.
+        """Return what differs, as in compare, from the same runs on documents in format 1, or None.
 
-        Nothing else than the time of the last write may: not the billing of any shape, nor the plan.
+        Only the time of the last write may differ, not the billing of any shape, nor the plan.
         """
         other = self.format1
         expected = {
@@ -1150,7 +1151,7 @@ class Harness:
         return None
 
     async def compare(self, namespace, body):
-        """(what differs, the answers by run), or None when all agree."""
+        """Return (what differs, the answers by run), or None when all agree."""
         alone = self.mode in ("switches", "pinned")
         scan = await self.scan(namespace, body)
         everything = Everything({"pinned-index"} if self.mode == "pinned" else ())
@@ -1172,7 +1173,7 @@ class Harness:
         return await self.alone(namespace, body, scan) if alone else None
 
     async def cases(self, profile, family, first, count):
-        """(index, rng, namespace, body) of a run of generated requests, thresholds set."""
+        """Yield (index, rng, namespace, body) of generated requests, with their thresholds set."""
         for number in range(first, first + count):
             world = await self.world(profile, number // REQUESTS_PER_WORLD)
             if self.format1:
@@ -1189,7 +1190,7 @@ class Harness:
 
     @contextmanager
     def conditions(self, profile, world):
-        """What the requests to a world are answered under."""
+        """Yield what the requests to a world are answered under."""
         allowed = config.extensions
         if self.mode == "extensions":
             allowed = frozenset({"strict-filters", "max-distance"})
@@ -1211,7 +1212,7 @@ class Harness:
                 )
 
     async def interleaved(self, profile, count, first=0):
-        """`count` requests to worlds that are still being written and indexed, as with a worker.
+        """Send `count` requests to worlds that are still being written and indexed, as with a worker.
 
         Raises Difference like differential(); `first` is the number of the first world.
         """
@@ -1240,7 +1241,7 @@ class Harness:
                 self.store.worker = None
 
     async def live(self, rng, world):
-        """(namespace, family, body) of requests while the script of a world, and more, is applied."""
+        """Yield (namespace, family, body) of requests while the script of a world is applied."""
         script, world.names = world.script, []
         for _ in range(rng.randint(1, 3)):
             options = rng.sample(ANALYZERS, 2)
@@ -1278,7 +1279,7 @@ class Harness:
     def work(self, name, stop):
         """Do some of the index work that a namespace waits for; return whether anything changed.
 
-        That is one step of a build, else the training and moving of vectors until `stop` is set.
+        That is one step of a build, or else the training and moving of vectors until `stop` is set.
         """
         with self.store.transaction(write=True) as db:
             if builder.unfinished_sets(db, name):
@@ -1293,7 +1294,7 @@ class Harness:
         return tuple(after) != tuple(before)
 
     async def stage(self, name):
-        """What a namespace is waiting for: "building", "draining" or "settled"."""
+        """Return what a namespace is waiting for: "building", "draining" or "settled"."""
         with self.store.transaction() as db:
             if builder.unfinished_sets(db, name):
                 return "building"
@@ -1303,7 +1304,7 @@ class Harness:
             return "draining" if any(count > 1 for (count,) in columns) else "settled"
 
     def report(self, profile, family, number, namespace, what, smallest, answers, body):
-        """The text of a failure: how to repeat it, the reduced request and its answers."""
+        """Return the text of a failure: how to repeat it, the reduced request and its answers."""
         lines = [
             f"{what}",
             f"seed={self.seed} profile={profile} family={family} index={number} namespace={namespace}",
@@ -1315,7 +1316,7 @@ class Harness:
         return "\n".join(lines)
 
     async def reduce(self, namespace, body):
-        """The request with everything removed that the difference does not need."""
+        """Return the request with everything removed that the difference does not need."""
         smaller = True
         while smaller:
             smaller = False
@@ -1326,10 +1327,10 @@ class Harness:
         return body
 
     async def deadlines(self, profile, family, count, first=0):
-        """Requests that may run out of time: each gives the whole answer or 503.
+        """Send requests that may run out of time: each gives the whole answer or 503.
 
         Half of them have 1 to 5 ms of real time. The other half read a clock that advances by a
-        fixed step whenever a check looks at it, so they expire at a point the seed decides.
+        fixed step at every check, so they expire at a point that the seed decides.
         """
         async for number, rng, namespace, body in self.cases(profile, family, first, count):
             whole = await self.ask(namespace, body)
@@ -1350,10 +1351,10 @@ class Harness:
                 )
 
     async def filter_writes(self, profile, count, first=0):
-        """delete_by_filter and patch_by_filter whose limit is just met, just exceeded or not near.
+        """Compare filter writes whose limit is just met, just exceeded or not near.
 
-        Two branches take the same write, one with the new paths disabled. Which documents it
-        matches, and what it leaves behind, is decided by the scan.
+        Two branches take the same write, one with the new paths disabled. The scan decides which
+        documents it matches and what it leaves behind.
         """
         async for number, rng, namespace, _ in self.cases(profile, "count", first, count):
             world = await self.world(profile, number // REQUESTS_PER_WORLD)
@@ -1389,7 +1390,7 @@ class Harness:
             assert len(after) == len(kept if operation == "delete_by_filter" else before), where
 
     async def _write_twin(self, namespace, body, limit, disabled):
-        """(Answer, documents left) of a filter write to a branch made for it, checked and deleted."""
+        """Return (Answer, documents left) of a filter write to a branch that is checked and deleted."""
         twin = f"twin-{next(self.twins)}"
         await self.write(twin, {"branch_from_namespace": namespace})
         limits = dict.fromkeys(writes.FILTER_LIMITS, limit)
@@ -1406,7 +1407,7 @@ def _rows(answer):
 
 
 def _reductions(node):
-    """Copies of a JSON value with one thing removed or replaced by a part of itself."""
+    """Yield copies of a JSON value with one thing removed or replaced by a part of itself."""
     if isinstance(node, dict):
         for name in node:
             yield {key: value for key, value in node.items() if key != name}

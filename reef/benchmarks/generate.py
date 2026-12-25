@@ -39,18 +39,17 @@ def zipf_weights(size, exponent=1.07):
 class Corpus:
     """Seeded vectors plus text and filter attributes; rows are built lazily per batch.
 
-    ``kind="clustered"`` (the original corpus) draws vectors from about sqrt(N) well separated
-    isotropic Gaussian clusters, so every true neighbour lies in the query's planted cluster and
-    any IVF index that finds the right cell scores about 1.0. ``kind="gaussian"`` draws every
-    vector independently from a standard normal distribution: there is no cluster structure, which
-    is the hard case for IVF probing. Text and attribute columns are identical for both kinds.
+    ``kind="clustered"`` draws vectors from about sqrt(N) well separated Gaussian clusters, so an
+    IVF index that finds the right cell scores a recall of about 1.0. ``kind="gaussian"`` draws them
+    independently, without cluster structure, which is the hard case for IVF probing. Text and
+    attribute columns are identical for both kinds.
     """
 
     def __init__(self, docs, dims, seed=0, kind="clustered"):
         """Draw the vectors and attributes of a corpus.
 
-        Centres are drawn for both kinds of data, so that the attribute columns come from the same
-        random stream.
+        Centres are drawn for both kinds, so that the attribute columns come from the same random
+        stream.
         """
         if kind not in CORPORA:
             raise ValueError(f"unknown corpus kind {kind!r}; expected one of {CORPORA}")
@@ -83,13 +82,13 @@ class Corpus:
         return f"t{index:05d}"
 
     def _token_ids(self, start, stop):
-        """Vocabulary indexes and per-document lengths; the stream depends on the batch start."""
+        """Return vocabulary indexes and per-document lengths; the stream depends on the batch start."""
         rng = _rng(self.seed, 3, start)
         lengths = rng.integers(30, 61, stop - start)
         return rng.choice(len(self.words), lengths.sum(), p=self.weights), lengths
 
     def tokens(self, batch):
-        """(flat token ids, per-document lengths) for the whole corpus as ingested in ``batch``-row batches."""
+        """Return flat token ids and per-document lengths of the corpus in ``batch``-row batches."""
         if batch not in self._tokens:
             parts = [self._token_ids(a, min(a + batch, self.docs)) for a in range(0, self.docs, batch)]
             self._tokens[batch] = (
@@ -130,7 +129,7 @@ class Corpus:
         return centres + self.spread * rng.standard_normal((count, self.dims), dtype=np.float32)
 
     def query_vectors(self, count, stream=0):
-        """Half perturbed corpus points (near-duplicate lookups), half fresh draws from the corpus distribution."""
+        """Return half perturbed corpus points and half fresh draws from the corpus distribution."""
         rng = _rng(self.seed, 5, stream)
         near = count // 2
         picks = rng.integers(0, self.docs, near)
@@ -199,7 +198,7 @@ _CHAT_BATCH = 1000
 
 
 def text_vector(text, dims=CHAT_DIMS):
-    """Unit vector of a text as the sum of one random direction per word: similar texts are near."""
+    """Return the unit vector of a text, a sum of one random direction per word."""
     vector = np.sum([_word_direction(word, dims) for word in text.split()], axis=0)
     return vector / np.linalg.norm(vector)
 
@@ -227,10 +226,10 @@ def _word_place(word, dims):
 class ChatCorpus:
     """Seeded chat messages of one year in time order, with unequal channels, authors and threads.
 
-    ``kind="distinct"`` gives every text its own dense vector (text_vector), as a neural model does.
-    ``kind="ties"`` repeats one of 50 texts in a third of the messages and uses word_count_vector,
-    so equal texts have equal vectors and a one-word query is equally far from most messages.
-    ``extra`` messages follow the first ``docs`` ones without changing them, for write probes.
+    ``kind="distinct"`` gives every text its own dense vector, as a neural model does.
+    ``kind="ties"`` repeats one of 50 texts in a third of the messages and gives equal texts equal
+    vectors. ``extra`` messages follow the first ``docs`` ones without changing them, for write
+    probes.
     """
 
     def __init__(self, docs, seed=0, kind="distinct", extra=0):
@@ -339,12 +338,10 @@ def ground_truth(vectors, queries, k, masks=None, chunk=20_000):
 
 
 def bm25_truth(corpus, queries, k, batch, masks=None, k1=1.2, b=0.75, k3=8.0):
-    """Exact BM25 top-k ids per query over the whole corpus, ties by ascending id.
+    """Return the exact BM25 top-k ids per query over the whole corpus, ties by ascending id.
 
-    Mirrors the reference BM25 Reef documents: idf = ln(1 + (N - n + 0.5) / (n + 0.5)), query term
-    weight qtf * (k3 + 1) / (qtf + k3), corpus statistics over every document even when a mask
-    filters the result. The corpus words are lowercase and whitespace separated, so splitting on
-    whitespace is the default tokenizer. Documents with a zero score are not returned.
+    This is an independent form of the BM25 that Reef documents. Corpus statistics count every
+    document even when a mask filters the result, and documents with a zero score are not returned.
     """
     tokens, lengths = corpus.tokens(batch)
     docs = corpus.docs

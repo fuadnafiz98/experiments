@@ -16,7 +16,7 @@ const nearlyClose = 0.08;
 
 const notFound = "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.";
 
-/** The scripted agent of demo mode picks tools with rules and quotes what they return, it never invents text. */
+/** Answers in demo mode by picking tools with rules and quoting what they return, without inventing text. */
 export async function demoAnswer(context: AgentContext, request: AgentRequest): Promise<string> {
   const answers: string[] = [];
   if (request.history?.length && refersBack(request.question)) return answerOne(context, wholeQuestion(request), request.question);

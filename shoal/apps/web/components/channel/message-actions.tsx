@@ -69,7 +69,7 @@ export function MessageActions({ message, author, onEdit, onChanged, onRemoved, 
   );
 }
 
-/** Without `onChanged` they can only be read. */
+/** Shows the reactions to a message. Without `onChanged` they can only be read. */
 export function Reactions({ message, onChanged, onProblem }: ActionProps & { onChanged?: (message: Message) => void }) {
   const { session, person } = useWorkspace();
   return (

@@ -1,12 +1,15 @@
 /** Where the next page of a search begins. Lists by time go on after a row, all others after a number of results. */
 export type Position = { offset: number } | { ts: string; id: string };
 
-/** Results that one search can reach. */
+/** The number of results that one search can reach. */
 export const deepest = 10_000;
 
 export const cursorFor = (position: Position): string => Buffer.from(JSON.stringify("offset" in position ? [position.offset] : [position.ts, position.id])).toString("base64url");
 
-/** The cursor comes back from the browser, so it is checked like any other input. It holds no permission: every page is filtered again. */
+/**
+ * Reads a cursor that came back from the browser, and checks it like any other input.
+ * A cursor holds no permission, so every page is filtered again.
+ */
 export function readCursor(cursor: string): Position {
   try {
     const value: unknown = JSON.parse(Buffer.from(cursor, "base64url").toString());

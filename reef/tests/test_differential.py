@@ -1,8 +1,7 @@
-"""The index paths, today's and new ones, answer generated requests exactly as the scan does.
+"""The index paths, old and new, answer generated requests exactly as the scan does.
 
 REEF_DIFF_QUERIES is the number of requests per family and profile, REEF_DIFF_SEED the seed.
-
-Of 50 seeds the slowest needed 444 requests to find a fault, hence FAULT_REQUESTS.
+FAULT_REQUESTS is large enough for the slowest seed to find a planted fault.
 """
 
 import base64
@@ -56,7 +55,7 @@ def test_filter_writes_at_their_limit(harness, profile):
 
 
 def test_every_threshold_is_shrunk():
-    """A threshold missing from the shrunk profile would never be crossed by a generated request."""
+    """Check that the shrunk profile lists every threshold, or no generated request would cross it."""
     assert (
         vars(index_settings).keys() == differential.SHRUNK_SETTINGS.keys() | differential.OTHER_SETTINGS
     )
@@ -64,19 +63,19 @@ def test_every_threshold_is_shrunk():
 
 
 def keys_of_any_namespace(planner, field, value):
-    """Planted fault: a posting lookup that ignores the namespace name."""
+    """Plant a fault: a posting lookup that ignores the namespace name."""
     rows = planner.db.execute("SELECT key FROM attrs WHERE field=? AND value=?", (field, value))
     keys = {row[0] for row in rows}
     return keys if len(keys) <= planner.cap else None
 
 
 def one_of_the_ties(count, keys, key):
-    """Planted fault: a sorted walk that keeps a single document of those with equal values."""
+    """Plant a fault: a sorted walk that keeps a single document of those with equal values."""
     return nsmallest(1, keys, key=key)
 
 
 def superset_of_matches(source, expr, schema, ranges):
-    """Planted fault: the keys a filter may match, taken for the keys that it does match."""
+    """Plant a fault: the keys a filter may match, taken for the keys that it does match."""
     return attributes.filter_keys(source, expr, schema, attributes.MATCHING_KEY_BUDGET, ranges)
 
 
@@ -92,7 +91,7 @@ FAULT_REQUESTS = 3000
 
 @pytest.mark.parametrize("fault", FAULTS)
 def test_a_planted_fault_is_found(harness, monkeypatch, fault):
-    """Each fault stands for a new path with a switch: only the run that enables it may differ."""
+    """Check that only the run that enables a faulty path differs."""
     owner, name, faulty, family = FAULTS[fault]
     today = getattr(owner, name)
 

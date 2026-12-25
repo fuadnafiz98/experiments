@@ -1,13 +1,12 @@
 """Compare tla/QueryWatchdog.tla with the thread of deadline.py that interrupts long statements.
 
-1. The steps of the specification are transcribed below, and compared with the complete state
-   graphs that TLC writes for small configurations.
-2. Random queries run in real threads under `query_deadline`, `until_client_leaves`, `interruptible`
-   and `watch`, next to the real watchdog thread, with the scheduler and the clock of
-   refine_admission_deadline.py. Their connections only record that they were interrupted. After
-   every step, what the watchdog holds must be what some step of the specification gives.
+A transcription of the specification is first compared with the complete state graphs that TLC
+writes for small configurations. Then random queries run in real threads next to the real watchdog
+thread, with the scheduler and the clock of refine_admission_deadline.py. Their connections only
+record that they were interrupted. After every step, what the watchdog holds must be what some step
+of the specification gives.
 
-REEF_WATCHDOG_SEED and REEF_WATCHDOG_TRACES set the seed and the number of traces; TLA2TOOLS is the
+REEF_WATCHDOG_SEED and REEF_WATCHDOG_TRACES set the seed and the number of traces. TLA2TOOLS is the
 path of tla2tools.jar and JAVA the command that runs it.
 """
 
@@ -90,7 +89,7 @@ def watch(s, q, seconds):
 
 
 def move(s, q):
-    """The steps of a query between watch() and its end."""
+    """Yield the steps of a query between watch() and its end."""
     if s.place[q] == "between":
         yield "StatementStarts", s._replace(place=put(s.place, q, "statement"))
     if s.place[q] == "statement" and q not in s.hit:
@@ -208,7 +207,7 @@ def compare_with_tlc(counts):
 
 
 class Connection:
-    """Stands for a connection to SQLite: a statement ends by itself or when it is interrupted."""
+    """Stand-in for a connection to SQLite, whose statement ends by itself or when it is interrupted."""
 
     def __init__(self, stage):
         self.stage = stage
@@ -265,7 +264,7 @@ class Trace:
         self.events = []
 
     def plan(self):
-        """The time limit of a query, 0 for none, and the lengths of its statements in pauses."""
+        """Return the time limit of a query, 0 for none, and the lengths of its statements in pauses."""
         lengths = (0, 1, 3, 10, math.inf)
         seconds = self.rng.choice((0, 0, 1 / 64, 1 / 4, 1, 5))
         return seconds, [self.rng.choice(lengths) for _ in range(self.rng.randint(0, 4))]
@@ -300,7 +299,7 @@ class Trace:
         deadline.client_left(self.clients[task.number])
 
     def thread(self, *, target, name, daemon):
-        """Stands for threading.Thread, so that the watchdog runs as a task of this trace."""
+        """Stand in for threading.Thread, so that the watchdog runs as a task of this trace."""
         task = Task(None, lambda task: target(), "watchdog")
         thread = mock.Mock(is_alive=lambda: True, start=lambda: self.tasks.append(task))
         return thread
@@ -353,7 +352,7 @@ class Trace:
             self.fail("The watchdog sleeps past the stop of a query:")
 
     def steps(self, task):
-        """The steps of the specification that a thread may take."""
+        """Return the steps of the specification that a thread may take."""
 
         def of_query(s):
             stops_at = self.stops.get(task.number)
@@ -403,7 +402,7 @@ class Trace:
             self.fail("Something is watched after every query has ended:")
 
     def finish(self, task):
-        """A query whose statement was interrupted says why, and never answers."""
+        """Check that a query whose statement was interrupted says why, and never answers."""
         self.counts[f"outcome {task.outcome}"] += 1
         if self.connections[task.number].stopped:
             self.counts["statements interrupted"] += 1

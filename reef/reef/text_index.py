@@ -1,10 +1,9 @@
 """Maintain BM25 postings and plan bounded, exact full-text queries.
 
-VECTOR_BATCH is 2048 because NumPy gives up the interpreter lock in every operation on more than 500
-elements, and 512 was up to 25% slower with four queries at once. MAX_UNION_POSTINGS bounds memory
-at up to 220 bytes per posting, about 110 MB per query. READ_PER_TEST compares at most 1.8 us for
-reading a key with 3 us for testing one. No request can set a key that begins with $, such as STORED
-and UNBUILT.
+VECTOR_BATCH is large because NumPy gives up the interpreter lock in every operation on more than
+500 elements, which makes small batches slower beside other queries. MAX_UNION_POSTINGS bounds the
+memory of a query, at up to 220 bytes per posting. READ_PER_TEST compares the time for reading a key
+with that for testing one. No request can set a key that begins with $, such as STORED and UNBUILT.
 """
 
 from collections import Counter
@@ -322,9 +321,7 @@ def _filtered_documents(source, field, terms, filtered):
 def _page_candidates(scores, needed):
     """Indices of the nonzero scores that can be among the `needed` best of their batch.
 
-    Everything scoring below the batch's needed-th best nonzero score has `needed` entries of the
-    same batch strictly ahead of it, so it can never reach the page. Ties with that score are kept
-    because their order depends on the ID.
+    Scores that tie with the batch's needed-th best are kept, because their order depends on the ID.
     """
     nonzero = np.flatnonzero(scores != 0)
     if len(nonzero) > needed:
@@ -337,9 +334,8 @@ def _page_candidates(scores, needed):
 def _single_term_winners(source, expr, term, corpus, schema, numeric, needed):
     """The first `needed` (key, score, tf, length) of one term's postings in rank() order.
 
-    rank() orders nonzero scores by descending score, then typed ID. Scores are computed in
-    vectorised batches by bm25_term_scores, which equals _bm25 bit for bit, and only the
-    candidates of each batch (see _page_candidates) are compared in Python.
+    rank() orders nonzero scores by descending score, then typed ID. The scores come from
+    bm25_term_scores, which equals _bm25 bit for bit.
     """
     best = []
     for keys, frequencies, lengths in _term_batches(source, expr[0], term):
@@ -393,9 +389,8 @@ class _Scored(NamedTuple):
 def _score_union(source, expr, corpus, schema, filtered=None):
     """The _Scored documents of a leaf, of the ``filtered`` keys only if given.
 
-    Every posting of every term is added to its document's score, so each matching document is
-    scored exactly once and completely, and BM25Union makes the scores equal _bm25 bit for bit. The
-    caller bounds the postings by MAX_UNION_POSTINGS.
+    Every posting of every term is added, so each matching document is scored completely, and the
+    scores equal _bm25 bit for bit. The caller bounds the postings by MAX_UNION_POSTINGS.
     """
     field = expr[0]
     postings = corpus.fields[field].frequencies.total()
@@ -602,9 +597,9 @@ def _first_kept(groups, needed, kept, most=None):
 def _selected_winners(source, expr, corpus, schema, needed, selected, kept=set):
     """Like _union_winners, for the documents that a Predicate accepts and whose keys `kept` returns.
 
-    The score of a document does not depend on the filter, so all are scored. A small page of a
-    filter that many documents match is found by testing them in rank() order. If that takes too
-    many tests, or the page is large or the filter selective, the matching keys are read first.
+    A small page of a filter that many documents match is found by testing them in rank() order. If
+    that takes too many tests, or the page is large or the filter selective, the matching keys are
+    read first.
     """
     from .walk import selective
 
@@ -653,7 +648,7 @@ def _words(leaves, schema):
 def _postings_of(source, words):
     """[(field, whether they are of one exact term, terms, keys, term frequencies, lengths)].
 
-    _Fallback if the terms, and all terms with one of the prefixes, have more than
+    Raises _Fallback if the terms, and all terms with one of the prefixes, have more than
     MAX_UNION_POSTINGS postings together.
     """
     from .predicate import _after
@@ -716,8 +711,8 @@ def _combined_page(source, expr, words, schema, metric, needed, selected, kept=s
 def _select_unbounded(source, query, filters, part, schema, metric):
     """(stored keys, BM25Corpus) of the page of a query that _select_bounded declines, or _Fallback.
 
-    Such a query has always read, and been billed, every document. Here only what the index cannot
-    answer of the filter is tested on documents, those that rank first.
+    Such a query is billed for every document. What the index cannot answer of the filter is tested
+    on documents, those that rank first.
     """
     if not source.covered:
         raise _Fallback
@@ -779,8 +774,9 @@ def _clauses(expr, depth=0):
 def _matching_ids(source, expr, schema):
     """{id(clause): IDs} for the clauses of a formula that test words: no other document matches.
 
-    ValueError if one of them is invalid: only the ranking knows which error of a formula comes first,
-    and the index code below expects valid filters. query._prepare leaves formulas unchecked.
+    Raises ValueError if one of them is invalid, because only the ranking knows which error of a
+    formula comes first. query._prepare leaves formulas unchecked, so invalid clauses do reach this
+    function.
     """
     from .source import mentioned
 
@@ -814,12 +810,10 @@ def _statistics(source, expr, schema, budget):
 def _stubs(source, keys, schema):
     """A row with only its ID for each of the `keys` that has a document, billed as if it was read.
 
-    Ranking such rows gives the same page as ranking the documents: a rank expression accepted by
-    _leaves combines BM25 leaves only, and those read a row's ID and the corpus. The query engine
-    completes the rows of the page (IndexedSource.complete), so documents that only an offset skips
-    are never parsed. SQLite takes the length of a blob from its record header, so their bodies are
-    not read from disk either, with some exceptions in format 2. Encrypted namespaces are never
-    indexed, so bodies.SIZE is the length of the document.
+    Ranking such rows gives the same page, as BM25 leaves read only a row's ID and the corpus. The
+    engine completes the rows of the page (IndexedSource.complete), so documents that an offset
+    skips are never parsed. Encrypted namespaces are never indexed, so bodies.SIZE is the length of
+    the document.
     """
     sizes = {}
     for batch in checked(batched(keys, KEY_BATCH), interval=1):
@@ -838,13 +832,11 @@ def _stubs(source, keys, schema):
 
 
 def select(source, part, schema, metric, budget, attribute_cap):
-    """(rows, BM25Corpus) holding every row that can reach the page, or None when the query needs the scan.
+    """(rows, BM25Corpus) with every row that can reach the page, or None when the query needs a scan.
 
     The rows may lack attributes that evaluating the part cannot read; see _stubs and
-    unread_vectors.
-
-    It returns None for an invalid query, whose errors the exhaustive path raises in the engine's
-    order.
+    unread_vectors. The result is None for an invalid query, whose errors the exhaustive path raises
+    in the engine's order.
     """
     from .source import unread_vectors
 

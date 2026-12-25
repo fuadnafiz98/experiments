@@ -1,23 +1,26 @@
 import { indexedWords, stem, stemsIn, termsOf } from "./highlight";
 
-/** In how many texts each word is, by stem, and how many texts there are. */
+/** How rare words are: in how many texts each one is, by its stem, and how many texts there are. */
 export interface Rarity { frequencies: ReadonlyMap<string, number>; texts: number }
 
-/** The rarity in several namespaces together. */
+/** Adds up the rarity of words in several namespaces. */
 export function sumOf(parts: Rarity[]): Rarity {
   const frequencies = new Map<string, number>();
   for (const part of parts) for (const [word, count] of part.frequencies) frequencies.set(word, (frequencies.get(word) ?? 0) + count);
   return { frequencies, texts: parts.reduce((sum, { texts }) => sum + texts, 0) };
 }
 
-/** With less than this share of what the words of a search weigh, a text shares only common ones. See apps/web/scripts/tune-closeness.ts. */
+/**
+ * The share of the weight of a search that a text needs to count as more than weak.
+ * A text below it shares only common words. Choose it with apps/web/scripts/tune-closeness.ts.
+ */
 export const enoughWeight = 0.44;
-/** A word in at least this share of all texts says nothing about a topic by itself. */
+/** The share of all texts from which a word says nothing about a topic by itself. */
 export const commonShare = 0.02;
-/** Two words that are each in at most this share of all texts are no accident. */
+/** The share of all texts up to which a word is rare, so that two such words in one text are no accident. */
 export const rareShare = 0.005;
 
-/** How much a word says, as in BM25. */
+/** Returns how much a word says, weighted by its rarity as in BM25. */
 export const weightOf = (word: string, { frequencies, texts }: Rarity): number => {
   const found = frequencies.get(stem(word)) ?? 0;
   return Math.log1p((Math.max(texts, found) - found + 0.5) / (found + 0.5));
@@ -33,8 +36,9 @@ function namesOf(query: string): Set<string> {
 export interface Evidence { weight: number; isWeak: boolean }
 
 /**
- * What speaks for a text: most of the words, a number or a name of the search, two of its words side by side, or enough weight. A word
- * weighs as much as it is rare in what this person can read, like in BM25, and one that nobody used weighs most.
+ * Returns a function that tells what speaks for a text as a result of the query.
+ * That is most of the words, a number or a name of the search, two of its words side by side, or enough weight. A word weighs more the
+ * rarer it is in what this person can read, and one that nobody used weighs most.
  */
 export function evidenceFor(query: string, rarity: Rarity, known: ReadonlySet<string> = new Set(), enough = enoughWeight): (text: string) => Evidence {
   const terms = termsOf(query);
@@ -61,8 +65,9 @@ const enoughOrdinary = 0.5;
 const fewTexts = 10;
 
 /**
- * Whether nothing speaks for any of these texts, so that a search can say that it found nothing. Stricter than all being weak in one
- * respect: "The gateway is in the van" has two of the three words of "gateway stolen from the van", but only the ones that everybody uses.
+ * Whether nothing speaks for any of these texts, so that a search can say that it found nothing.
+ * This is stricter than all of them being weak. "The gateway is in the van" has two of the three words of "gateway stolen from the van",
+ * but only the ones that everybody uses.
  */
 export function onlyNearest(query: string, rarity: Rarity, known: ReadonlySet<string>, texts: string[]): boolean {
   const evidence = evidenceFor(query, rarity, known);

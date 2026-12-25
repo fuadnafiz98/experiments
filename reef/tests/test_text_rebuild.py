@@ -71,7 +71,7 @@ OPTIONAL = [
 
 @pytest.fixture
 def store(tmp_path, monkeypatch):
-    """A store whose worker queues builds but does not run them: `step` does."""
+    """Create a store whose worker queues builds but does not run them: `step` does."""
     monkeypatch.setattr(builder, "GROUP_ROWS", 4)
     monkeypatch.setattr(builder, "CLEAR_ROWS", 7)
     store = Store(tmp_path / "x.db")
@@ -84,7 +84,7 @@ def sentence(rng, most=6):
 
 
 def row(rng, number):
-    """A document, some without the attributes or with empty ones."""
+    """Return a document, some without the attributes or with empty ones."""
     found = {"id": number, "tag": rng.choice("ab"), "body": sentence(rng), "title": sentence(rng)}
     found["words"] = [sentence(rng, 2) for _ in range(rng.randint(0, 3))]
     found["plain"] = rng.choice(["reef", "cafe reef", "", None])
@@ -100,7 +100,7 @@ def filled(store, rng, count=60):
 
 
 def step(store, name="ns"):
-    """One step of the build with as little work as possible; return whether nothing was left."""
+    """Run one step of the build with as little work as possible; return whether nothing was left."""
     with store.transaction(write=True) as db:
         return builder._step_sets(store, db, name, 0.0)
 
@@ -114,7 +114,7 @@ def finish(store, name="ns"):
 
 
 def states(store, name="ns"):
-    """{(kind, field): sorted states} of the sets in the database."""
+    """Return {(kind, field): sorted states} of the sets in the database."""
     found = {}
     with store.transaction() as db:
         for one in field_sets(db, name):
@@ -135,7 +135,7 @@ def answer(rows, body, info):
 
 
 def assert_like_the_scan(store, name="ns", queries=(*QUERIES, *OPTIONAL)):
-    """The index is consistent and answers like the documents under the effective schema."""
+    """Check that the index is consistent and answers like the documents under the effective schema."""
     with store.transaction() as db:
         info = store.info(db, name)
         assert index.current(db, info)
@@ -147,7 +147,7 @@ def assert_like_the_scan(store, name="ns", queries=(*QUERIES, *OPTIONAL)):
 
 
 def path(store, body, name="ns"):
-    """How the first part of a query is answered: (path, reason)."""
+    """Return how the first part of a query is answered: (path, reason)."""
     with store.transaction() as db:
         info = store.info(db, name)
         source = IndexedSource(store, db, info)
@@ -156,7 +156,7 @@ def path(store, body, name="ns"):
 
 
 def entries(store, name="ns"):
-    """Every index row, with the names of the attributes in place of the stored ones."""
+    """Return every index row, with the names of the attributes in place of the stored ones."""
     with store.transaction() as db:
         names = {one.stored: one.field for one in field_sets(db, name)}
         return {
@@ -422,7 +422,7 @@ def test_a_restart_goes_on_with_a_build(store, tmp_path):
 @pytest.mark.parametrize("changed", ["body", "share"])
 @pytest.mark.parametrize("when", ["building", "built"])
 def test_an_older_release_distrusts_the_index_and_leaves_no_trace(store, when, changed):
-    """What it does: compare its signature of the stored schema, and rebuild under the plain names."""
+    """Check an older release, which compares its schema signature and rebuilds under the plain names."""
     filled(store, random.Random(13))
     change = {
         "body": {"type": "string", "full_text_search": OPTIONS[1]},
@@ -598,7 +598,7 @@ RETYPED = {
 @pytest.mark.parametrize("pending", [False, True])
 @pytest.mark.parametrize("old", ["text", "words", *RETYPED])
 def test_an_attribute_may_be_dropped_and_come_back_with_another_type(store, old, pending):
-    """Also while its index is still being built. The new type is the one that its values show."""
+    """Check that the new type is the one its values show, also while the index is still being built."""
     kind = {"text": "string", "words": "[]string"}.get(old, old)
     for new, values in RETYPED.items():
         if new == "datetime":

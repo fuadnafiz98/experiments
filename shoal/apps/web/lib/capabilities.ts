@@ -16,7 +16,7 @@ const ask = (path: string, body?: object) => fetch(`${reefUrl()}${path}`, {
   body: body && JSON.stringify(body), signal: AbortSignal.timeout(patienceMs),
 });
 
-/** The numbers that Reef counts about itself, or null when it does not show them to this key. */
+/** Reads the numbers that Reef counts about itself, or null when it does not show them to this key. */
 export async function reefMetrics(): Promise<string | null> {
   const answer = await ask("/metrics");
   return answer.ok ? answer.text() : null;
@@ -32,8 +32,9 @@ async function knowsMaxDistance(): Promise<boolean | null> {
 }
 
 /**
- * SHOAL_REEF_FEATURES=released makes Shoal treat any Reef like the released one, for comparisons. The answer is remembered until Reef goes
- * away, because another version may come back.
+ * Finds out what the running Reef can do.
+ * The answer is remembered until Reef goes away, because another version may come back. SHOAL_REEF_FEATURES=released makes Shoal treat any
+ * Reef like the released version, for comparisons.
  */
 export async function capabilities(): Promise<Capabilities> {
   if (process.env.SHOAL_REEF_FEATURES?.trim() === "released") return released;
@@ -56,8 +57,11 @@ export async function capabilities(): Promise<Capabilities> {
   return entry.asked;
 }
 
-/** What is known already, for places that must not wait. The least that every Reef can do until then. */
+/**
+ * Returns the capabilities known so far, for places that must not wait.
+ * Until Reef has answered, it is the least that every version can do.
+ */
 export const knownCapabilities = (): Capabilities => process.env.SHOAL_REEF_FEATURES?.trim() === "released" ? released : shared.shoalReefCan?.known ?? released;
 
-/** Another Reef may answer after this one stopped. */
+/** Forgets the capabilities, because another Reef may answer after this one stopped. */
 export const forgetCapabilities = (): void => { shared.shoalReefCan = undefined; };

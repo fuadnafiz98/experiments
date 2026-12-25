@@ -1,5 +1,8 @@
-"""Reference rankings. Each entry is (id, score, tie_key): equal tie keys imply bit-identical
-engine arithmetic, so only those ties must be broken by ascending id."""
+"""Reference rankings, whose entries are (id, score, tie_key).
+
+Equal tie keys imply bit-identical engine arithmetic, so only those ties must be broken by ascending
+id.
+"""
 
 from collections import Counter
 from fractions import Fraction
@@ -14,7 +17,7 @@ _DURATIONS = {"s": 1000, "m": 60_000, "h": 3_600_000, "d": 86_400_000, "w": 604_
 
 
 def vector_ranking(docs, schema, field, query, metric):
-    """Ascending (distance, id); documents without the vector are not candidates."""
+    """Rank by ascending (distance, id); documents without the vector are not candidates."""
     typ = kind(schema, field)
     dtype = typ.rsplit("]", 1)[1]
     ann = schema[field].get("ann") if isinstance(schema[field], dict) else None
@@ -49,7 +52,7 @@ def _fts(schema, field):
 
 
 def _curve(op, value, options):
-    """Saturate or Decay of a value, by the formulas in the full-text search reference."""
+    """Return Saturate or Decay of a value, by the formulas in the full-text search reference."""
     midpoint, exponent = options["midpoint"], options.get("exponent", 1)
     if isinstance(midpoint, str):
         midpoint = float(midpoint[:-1]) * _DURATIONS[midpoint[-1]]
@@ -69,7 +72,7 @@ def _distance(expr, candidates, corpus, schema):
 
 
 def scores(expr, candidates, corpus, schema):
-    """Score expression over candidates; corpus (the whole namespace) feeds BM25 statistics."""
+    """Score an expression over candidates; corpus (the whole namespace) feeds BM25 statistics."""
     if isinstance(expr, (int, float)):
         return {doc["id"]: (expr, expr) for doc in candidates}
     op = expr[0]
@@ -115,15 +118,17 @@ def scores(expr, candidates, corpus, schema):
 
 
 def score_ranking(expr, candidates, corpus, schema):
-    """Descending (score, then ascending id); score-0 documents are dropped."""
+    """Rank by descending score, then ascending id; documents with score 0 are dropped."""
     result = scores(expr, candidates, corpus, schema)
     ranked = [(key, score, tie) for key, (score, tie) in result.items() if score != 0]
     return sorted(ranked, key=lambda entry: (-entry[1], entry[0]))
 
 
 def attribute_ranking(docs, schema, keys):
-    """Lexicographic order over (attribute, direction) keys; nulls first in asc and last in desc,
-    remaining ties by ascending id (the engine's deterministic choice)."""
+    """Rank by (attribute, direction) keys, with nulls first in asc and last in desc.
+
+    Remaining ties are in ascending id order, which is the engine's deterministic choice.
+    """
 
     def sort_key(doc):
         parts = []
@@ -172,7 +177,7 @@ def _hashable(value):
 
 
 def rrf(pages, rank_constant=60, weights=None):
-    """Reciprocal rank fusion: sum of weight / (rank_constant + 1-based rank), exact fractions."""
+    """Fuse by reciprocal rank: the exact sum of weight / (rank_constant + 1-based rank)."""
     weights = weights or [1] * len(pages)
     total, positions = {}, {}
     for leg, (page, weight) in enumerate(zip(pages, weights, strict=True)):

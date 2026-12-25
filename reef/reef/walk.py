@@ -110,12 +110,10 @@ def two_sorts(reader, rank_by):
 def first_by_two(source, sorts, needed, uint_ids, predicate=None):
     """Keys of the first `needed` documents sorted by two attributes and then by ascending ID.
 
-    A missing value sorts below every value, as in SQLite and in rank(). The documents with a value
-    of the first attribute are read in the order of the index, so SQLite sorts only the documents
-    that tie on it, and stops after the last one that is needed. If the filter is selective, SQLite
-    looks up its documents and sorts them all.
-
-    Decimal IDs without leading zeros sort by their length, then by their digits.
+    A missing value sorts below every value, as in rank(). The documents are read in the order of
+    the first attribute, so SQLite sorts only those that tie on it; with a selective filter it looks
+    up the matching documents and sorts them all. Decimal IDs without leading zeros sort by their
+    length, then by their digits.
     """
     (first, way), (second, second_way) = sorts
     ties = "length({0}),{0}" if uint_ids else "{0}"

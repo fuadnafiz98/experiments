@@ -13,7 +13,10 @@ import { closeSandboxIfEmpty } from "./sandbox";
 import { scopedQuery, viewerFor, within } from "./scoped";
 import { canRead, isAdministrator, publicChannelIds, readableChannelIds } from "./store";
 
-/** Administrators manage the channels that they can read. A direct message belongs to the people in it. */
+/**
+ * Returns the settings of a channel that the person may manage.
+ * Administrators manage the channels that they can read. A direct message belongs to the people in it.
+ */
 export function managedChannel(db: DatabaseSync, personId: Id, channelId: Id): ChannelSettings {
   const channel = channelSettings(db, channelId);
   if (!channel || !canRead(db, personId, channelId)) throw new RequestError(404, "This channel does not exist or you cannot read it.");
@@ -100,7 +103,7 @@ const single: Filter = ["thread_id", "Eq", null];
 const allOf = (...filters: Filter[]): Filter => filters.length === 1 ? filters[0]! : ["And", filters];
 const idsPerFilter = 500;
 
-/** Counts what a rule would remove, in the app and with the same conditions in Reef. Nothing changes. */
+/** Counts what a rule would remove, in the app and with the same conditions in Reef, without changing anything. */
 export async function previewRemoval(db: DatabaseSync, personId: Id, rule: RemovalRule): Promise<RemovalPreview> {
   requireMayRemove(db, personId, rule);
   const viewer = rule.kind === "person" ? viewerFor(db, personId) : within(viewerFor(db, personId), [rule.channelId]);
@@ -134,8 +137,9 @@ export async function previewRemoval(db: DatabaseSync, personId: Id, rule: Remov
 }
 
 /**
- * Removes what the preview counted. `expected` is its number of messages, so nobody deletes more than they were shown. Each delete takes
- * Reef half a second however few rows it is about, and no other write gets through meanwhile, so large channels go month by month.
+ * Removes what the preview counted.
+ * `expected` is the number of messages in the preview, so nobody deletes more than they were shown. Every delete holds up all other writes
+ * to Reef for a moment, however few rows it has, so large channels are deleted month by month.
  */
 export async function applyRemoval(db: DatabaseSync, personId: Id, rule: RemovalRule, expected: number): Promise<{ messages: number; reef: ReefCall[] }> {
   requireMayRemove(db, personId, rule);

@@ -43,7 +43,7 @@ GROUPS += [["vec"], ["text"]]
 
 
 def documents():
-    """Documents with many ties, in groups of every kind of value: null, missing, long, empty."""
+    """Return documents with many ties, in groups of every kind of value: null, missing, long, empty."""
     rng = random.Random(44)
     rows = []
     for i in range(SIZE):
@@ -76,7 +76,7 @@ def docs(client, monkeypatch):
 
 @pytest.fixture
 def scans(monkeypatch):
-    """The names of the methods that read every document, one entry for each call."""
+    """Collect the names of the methods that read every document, one entry for each call."""
     seen = []
 
     def spy(owner, name):
@@ -94,7 +94,7 @@ def scans(monkeypatch):
 
 
 def ask(client, body):
-    """(status, the answer without its times and the reader cache, the plan header)."""
+    """Return (status, the answer without its times and the reader cache, the plan header)."""
     response = client.post(f"{URL}/query", json=body)
     answer = response.json()
     if response.is_success:
@@ -105,7 +105,7 @@ def ask(client, body):
 
 
 def reference(client, body):
-    """What ask() returns when every document is read."""
+    """Return what ask() returns when every document is read."""
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("REEF_INDEX", "0")
         return ask(client, body)[:2]
@@ -146,7 +146,7 @@ def test_no_scan_when_the_first_rows_settle_the_page(docs, scans, ranking):
 
 
 def test_a_ranking_that_ends_early_needs_no_scan(docs, scans):
-    """All documents are in one group: the page ends with the ranking, not with the limit."""
+    """Check documents that are all in one group, so the page ends with the ranking."""
     per = {"attributes": ["same"], "limit": 300}
     body = {"rank_by": ["n", "asc"], "limit": {"total": 9000, "per": per}}
     assert ask(docs, body)[2] == "ordered-walk" and not scans
@@ -154,7 +154,7 @@ def test_a_ranking_that_ends_early_needs_no_scan(docs, scans):
 
 
 def test_too_many_rows_before_the_page_ends_are_a_scan(docs, scans):
-    """One group and a second wanted row: the walk stops at its budget and says why it scans."""
+    """Check that a walk that reaches its budget before the page is full ends as a scan."""
     body = RANKINGS["bm25"] | {"limit": {"total": 9, "per": {"attributes": ["hidden"], "limit": 1}}}
     with replaced((index_settings, "filter_budget", 40)):
         assert ask(docs, body)[2] == "scan"
@@ -258,7 +258,7 @@ def test_parts_with_one_filter_share_its_keys_and_rows(docs, scans, monkeypatch)
 
 
 def test_equal_numbers_of_another_type_are_another_filter(docs):
-    """1 and 1.0 are equal in Python, but an integer attribute refuses the second."""
+    """Check that 1 and 1.0, which are equal in Python, are different filters."""
     parts = [COUNT | {"filters": ["n", "Eq", value]} for value in (1, 1.0, True)]
     for first in parts:
         for second in parts:

@@ -122,7 +122,7 @@ LEGACY = [
 
 
 def invalid_bodies():
-    """(body, whether it must fail without documents) for the v2 query route."""
+    """Yield (body, whether it must fail without documents) for the v2 query route."""
     for base in BASES:
         for change in EARLY:
             yield base | change, True
@@ -134,7 +134,7 @@ def invalid_bodies():
 
 @pytest.fixture
 def loads(monkeypatch):
-    """One entry per scan of a namespace."""
+    """Collect one entry per scan of a namespace."""
     seen = []
     scan = Store.scan
 

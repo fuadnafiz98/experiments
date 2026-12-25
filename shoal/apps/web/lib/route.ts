@@ -43,8 +43,9 @@ export function describeError(error: unknown): { status: number; message: string
 const describeIssue = ({ path, message }: { path: PropertyKey[]; message: string }) => message.endsWith(".") || !path.length ? message : `${path.join(".")}: ${message}`;
 
 /**
- * Browsers say where a request comes from. A page of another site must not act for the person who is signed in here. Older browsers,
- * and all of them without HTTPS, send only the origin. A request with neither is not from a page.
+ * Refuses a request that a page of another site sent, because it must not act for the person who is signed in here.
+ * Older browsers, and all of them without HTTPS, send only the origin. A request that has neither header is not from a page and is let
+ * through.
  */
 export function refuseOtherSites({ headers }: Request): void {
   const from = headers.get("sec-fetch-site");
@@ -71,7 +72,7 @@ export async function readBody<T>(request: Request, schema: z.ZodType<T>): Promi
   return schema.parse(body);
 }
 
-/** The person who is signed in. The session cookie is the only thing that decides this, nothing else in a request does. */
+/** Returns the person who is signed in. Only the session cookie decides this, nothing else in a request does. */
 export function requireViewer(request: Request): Person {
   const found = sessionPerson(database(), sessionToken(request.headers.get("cookie")));
   if (!found) throw new RequestError(401, "Sign in first.");

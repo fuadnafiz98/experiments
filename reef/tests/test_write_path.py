@@ -561,7 +561,7 @@ IDS += [f"m{n}" for n in range(60)]
 
 
 def mail_value(rng, name):
-    """A random value of one attribute of MAIL; often null, and from few values, so it repeats."""
+    """Return a random value of one attribute of MAIL; often null, and from few values, so it repeats."""
     if rng.random() < 0.15:
         return None
     if name in ("title", "body"):
@@ -584,7 +584,7 @@ def mail_values(rng):
 
 
 def mail_write(rng):
-    """A random write to a namespace created with MAIL; some are refused."""
+    """Return a random write to a namespace created with MAIL; some are refused."""
     ids = rng.sample(IDS, len(IDS))
 
     def take(most):
@@ -633,7 +633,7 @@ def mail_write(rng):
 
 
 def tables(store, but=()):
-    """The rows of every table, without what differs between any two runs of the same writes."""
+    """Return the rows of every table, without what differs between any two runs of the same writes."""
     clocks = {"created", "updated", "last_write_at"}
     found = {}
     with store.transaction() as db:
@@ -702,7 +702,7 @@ def test_patches_leave_the_index_of_a_rebuilt_copy(tmp_path):
 
 
 def index_statements(store, body):
-    """SQL of a write that touches the derived index, without its values."""
+    """Return the SQL of a write that touches the derived index, without its values."""
     statements = []
     with store.transaction(write=True) as db:
         db.set_trace_callback(statements.append)
@@ -750,7 +750,7 @@ def test_a_patch_touches_only_the_index_of_its_attributes(tmp_path):
 
 
 def test_a_patch_indexes_what_validation_rewrites_in_the_rest_of_the_row(tmp_path):
-    """Documents written past the API may hold values in another form than validation gives them."""
+    """Check a patch of documents written past the API, whose values validation puts in another form."""
     store = Store(tmp_path / "forms.db")
     kinds = {"id": "uint", "f": "float", "d": "datetime", "g": "uuid", "gs": "[]uuid", "v": "[2]f16"}
     uuid = "ABCDEF00-0000-0000-0000-000000000000"

@@ -1,7 +1,7 @@
 """Highlights of one chosen document read that document only, though they are accounted as a scan.
 
-The accounting rule of docs/IMPROVEMENT-PLAN.md keeps the billing and the examined count that a query
-had before the index answered it. Whether a query scanned is told by its plan, not by the count.
+The billing and the examined count stay those of a scan by the accounting rule of
+docs/IMPROVEMENT-PLAN.md, so only the plan tells whether a query scanned.
 """
 
 import pytest
@@ -31,7 +31,7 @@ def client(tmp_path):
 
 @pytest.fixture
 def read(monkeypatch):
-    """The documents decoded so far: by key, or by a scan of the namespace."""
+    """Collect the documents decoded so far: by key, or by a scan of the namespace."""
     decoded = []
     decode, scan = IndexedSource._decode, Store.scan
 

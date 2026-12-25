@@ -226,7 +226,7 @@ class Generator:
         return self.scalar(kind)
 
     def guessed(self, name):
-        """The type that the documents of a batch mostly share for an attribute without one."""
+        """Return the type that the documents of a batch mostly share for an attribute without one."""
         if name == "vector":
             return self.rng.choice(("[2]f32", "[3]f32"))
         kinds = ("int", "float", "string", "bool", "[]int", "[]float", "[]string", "mixed")
@@ -286,7 +286,7 @@ class Generator:
 
 
 def edges():
-    """Requests at the limits of a schema, and orders of a batch that random ones may miss."""
+    """Yield requests at the limits of a schema, and orders of a batch that random ones may miss."""
 
     def rows(*values, name="a"):
         return {"upsert_rows": [{"id": key, name: value} for key, value in enumerate(values)]}
@@ -339,7 +339,10 @@ def edges():
 
 
 def readings(requests):
-    """What the standard library makes of each string: the model leaves parsing to a table."""
+    """Return what the standard library makes of each string.
+
+    The model leaves parsing to a table.
+    """
     strings = set()
 
     def visit(value):
@@ -371,7 +374,7 @@ def readings(requests):
 
 
 def encode(case):
-    """JSON whose floats have a decimal point and no exponent, by which the model tells them apart."""
+    """Return JSON whose floats have a decimal point and no exponent, as the model expects."""
 
     def check(value):
         if isinstance(value, float) and "e" in repr(value):
@@ -386,7 +389,7 @@ def encode(case):
 
 
 def evaluate(cases):
-    """The model's account of each case. Any diagnostic of Lean fails, unfinished proofs included."""
+    """Return the model's account of each case; any diagnostic of Lean is a failure."""
     lean = os.environ.get("LEAN", "lean")
     version = subprocess.check_output([lean, "--version"], text=True)
     if "version 4.8.0," not in version:
@@ -402,12 +405,12 @@ def evaluate(cases):
 
 
 def wire(schema, metric, metadata):
-    """A wire form as it reaches a client, that is, through JSON."""
+    """Return a wire form as it reaches a client, that is, through JSON."""
     return json.loads(json.dumps(public_schema(schema, metric, metadata=metadata)))
 
 
 def imported(shown, metric, metadata):
-    """The wire form of the schema that a wire form creates, or None if it is refused."""
+    """Return the wire form of the schema that a wire form creates, or None if it is refused."""
     try:
         return wire(merge_schema({}, shown, metric), metric, metadata)
     except ValueError:
@@ -415,14 +418,14 @@ def imported(shown, metric, metadata):
 
 
 def snapshot(store, name):
-    """The stored record and documents of a namespace, or None."""
+    """Return the stored record and documents of a namespace, or None."""
     with store.transaction() as db:
         info = store.info(db, name, optional=True)
         return info and (info, list(store.documents(db, name)))
 
 
 def observe(accepted, state):
-    """What the model reports, read from the real store."""
+    """Return what the model reports, read from the real store."""
     if state is None:
         return {"accepted": accepted, "schema": None}
     schema, metric = state[0]["wanted_schema"], state[0]["metric"]
@@ -439,7 +442,7 @@ def observe(accepted, state):
 
 
 def send(store, name, body):
-    """One request on the path that the HTTP API takes for it; whether it was accepted."""
+    """Send one request on the path that the HTTP API takes for it; return whether it was accepted."""
     try:
         if body.keys() == {"schema", "create_namespace"} and body["create_namespace"] is False:
             store.update_schema(name, body["schema"])
@@ -451,7 +454,7 @@ def send(store, name, body):
 
 
 def check_vector_drops(counts, body, before):
-    """Check that merge_schema refuses by itself to drop a vector, which the store refuses once more."""
+    """Check that merge_schema itself refuses to drop a vector, although the store refuses it too."""
     known = before[0]["wanted_schema"] if before else {}
     for name, update in (body.get("schema") or {}).items():
         if update == {"drop": True} and known.get(name, {"type": ""})["type"].endswith(VECTOR_ENDS):
@@ -505,7 +508,7 @@ def note(counts, body, before, accepted, after):
 
 
 def history(store, name, counts, make):
-    """Send the requests that `make` returns; the case for the model and what the store did."""
+    """Send the requests that `make` returns; return the case for the model and what the store did."""
     requests, seen, before = [], [], None
     while (body := make(before and before[0], len(requests))) is not None:
         accepted = send(store, name, body)

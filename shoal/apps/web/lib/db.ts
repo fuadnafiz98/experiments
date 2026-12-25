@@ -103,12 +103,13 @@ export function openDatabase(file = databasePath()): DatabaseSync {
 const opened = globalThis as { shoalDatabase?: DatabaseSync };
 
 /**
- * The process-wide connection used by API routes and the page guard. It is the source of truth for everything Reef indexes, and is kept on
- * the global object, because Next.js loads modules once per bundle and the queue of index writes must exist once per process.
+ * Returns the connection of this process to the app database, and opens it if needed.
+ * This database is the source of truth for everything Reef indexes. The connection is kept on the global object, because Next.js loads
+ * modules once per bundle and the queue of index writes must exist once per process.
  */
 export const database = (): DatabaseSync => opened.shoalDatabase ?? openDatabase();
 
-/** The connection of this process if there is one. Requests to Reef look up in it where a namespace is. */
+/** Returns the connection of this process if it is open, without opening one. */
 export const openedDatabase = (): DatabaseSync | undefined => opened.shoalDatabase?.isOpen ? opened.shoalDatabase : undefined;
 
 /** Lets tests use a database in memory as the one of the process. */

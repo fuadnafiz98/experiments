@@ -18,7 +18,7 @@ def _limit(body):
 
 
 def single(docs, schema, metric, body):
-    """Returns {"ranked": full candidate ranking, "page": paginated slice, ...} or aggregations."""
+    """Return {"ranked": full candidate ranking, "page": paginated slice, ...} or aggregations."""
     candidates = [
         doc for doc in docs if body.get("filters") is None or matches(doc, body["filters"], schema)
     ]
@@ -61,7 +61,7 @@ def single(docs, schema, metric, body):
 
 
 def _computed(expr, candidates, docs, schema, metric):
-    """{id: value} of a computed attribute; without a vector the distance is None."""
+    """Return {id: value} of a computed attribute; without a vector the distance is None."""
     if expr[1] == "VectorDist":
         ranked = vector_ranking(candidates, schema, expr[0], expr[2], metric)
         return dict.fromkeys((doc["id"] for doc in candidates), None) | {e[0]: e[1] for e in ranked}
@@ -81,7 +81,7 @@ def run(docs, schema, metric, body):
 
 
 def fuse(pages, docs, schema, body):
-    """The reciprocal rank fusion of the ids that each subquery returned, in their order."""
+    """Return the reciprocal rank fusion of the ids that each subquery returned, in their order."""
     options = body["rerank_by"][1] if len(body["rerank_by"]) == 2 else {}
     ranked = rrf(
         pages,

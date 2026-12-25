@@ -1,6 +1,6 @@
-"""A pinned namespace is read through its index: the same answers as unpinned, and what pinning promises.
+"""A pinned namespace read through its index gives the same answers as an unpinned one.
 
-REEF_DIFF_QUERIES and REEF_DIFF_SEED as in test_differential.py.
+REEF_DIFF_QUERIES and REEF_DIFF_SEED are used as in test_differential.py.
 """
 
 import base64
@@ -41,7 +41,7 @@ def harness(tmp_path_factory):
 
 
 async def compare(harness, profile, family, count):
-    """Each generated request, unpinned, then on a new pin, then again; and how many had answers."""
+    """Send each request unpinned, then on a new pin, then again; return how many had answers."""
     answered = 0
     async for number, _, namespace, body in harness.cases(profile, family, 0, count):
         usual = await harness.ask(namespace, body)
@@ -78,7 +78,7 @@ def test_a_pinned_namespace_answers_like_an_unpinned_one(harness, profile, famil
 
 @pytest.fixture
 def pinned(client, monkeypatch):
-    """(client, the namespaces decoded whole) with one pinned namespace of 40 documents."""
+    """Return (client, the namespaces decoded whole) with one pinned namespace of 40 documents."""
     decoded = []
     scan = Store.scan
 
@@ -148,7 +148,7 @@ def test_each_version_is_cold_once(pinned):
 
 
 def hold_searches(monkeypatch):
-    """Make searches with `limit` 2 wait; returns (their number so far, the event that ends the wait)."""
+    """Make searches with `limit` 2 wait; return (their number so far, the event that ends the wait)."""
     entered, release = threading.Semaphore(0), threading.Event()
     original = readers.search
 

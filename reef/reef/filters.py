@@ -340,7 +340,7 @@ def _glob_regex(pattern, *, case_insensitive=False):
     def literal(char):
         """The regular expression of one plain character.
 
-        It does without (?i), which also takes the long s for s, unlike the reference.
+        It avoids (?i), which would also match the long s for s, unlike the reference.
         """
         same = _case_variants().get(char) if case_insensitive else None
         return f"[{''.join(sorted(same))}]" if same else re.escape(char)

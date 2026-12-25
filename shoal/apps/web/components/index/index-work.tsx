@@ -12,7 +12,7 @@ import { OperationList, useOperations } from "./operation-list";
 
 const at = (ms: number | null) => ms === null ? "Never" : formatDateTime(new Date(ms).toISOString());
 
-/** Work on the whole index, and what is waiting for Reef. */
+/** Shows the work on the whole index and what is waiting for Reef. */
 export function IndexWork({ status, onChanged }: { status: IndexStatus; onChanged: () => void }) {
   const { operations, reload, running } = useOperations(true, onChanged);
   const [problem, setProblem] = useState<string>();

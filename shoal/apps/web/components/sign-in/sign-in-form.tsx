@@ -20,7 +20,7 @@ function pageAfter(next: string | null): string {
   return address.origin === window.location.origin ? address.pathname + address.search : "/";
 }
 
-/** It ends with a full page load, so that nothing of the last person stays in memory. */
+/** Signs a person in with a passphrase. It ends with a full page load, so that nothing of the last person stays in memory. */
 export function SignInForm() {
   const { data, error, reload } = useResource("sign-in", getSignInOptions);
   return (

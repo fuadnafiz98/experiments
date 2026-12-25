@@ -9,7 +9,10 @@ import { ErrorState, LoadingRows } from "../states";
 import { useResource } from "../use-resource";
 import { useWorkspace } from "../workspace-provider";
 
-/** `quote` is text from the passage a link points at. That passage is marked and scrolled into view. */
+/**
+ * Shows a document in the side pane.
+ * `quote` is text from the passage that a link points at. That passage is marked and scrolled into view.
+ */
 export function DocumentPane({ documentId, quote }: { documentId: Id; quote: string | null }) {
   const { session, person } = useWorkspace();
   const viewerId = session?.viewer.id;

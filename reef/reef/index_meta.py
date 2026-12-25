@@ -1,10 +1,12 @@
 """Index format, signature and trust: whether a namespace's derived structures may be used.
 
-Every format but FORMAT and UPGRADABLE_FORMAT is rebuilt; 5 was skipped, because the one just below
-the current has to be among them. In format 4, values longer than attributes.MAX_POSTING_BYTES have
-no postings, and 6 added the ordered index and namespace_sizes. The size triggers fire for every
-build that writes the database, so a row is exact for as long as it exists, and its `rev` never goes
-back meanwhile. TABLES omits namespace_sizes, which describes the documents and not the index.
+Every format but FORMAT and UPGRADABLE_FORMAT is rebuilt. Format 5 is unused, because
+UPGRADABLE_FORMAT has to be the one just below FORMAT. In format 4, values longer than
+attributes.MAX_POSTING_BYTES have no postings; format 6 adds the ordered index and namespace_sizes.
+
+The size triggers fire for every build that writes the database, so a row is exact for as long as it
+exists, and its `rev` never goes back meanwhile. TABLES omits namespace_sizes, which describes the
+documents and not the index.
 """
 
 import json
@@ -125,9 +127,8 @@ def columns(schema, metric):
 def signature(schema, metric):
     """Canonical description of everything the index covers, given the effective schema.
 
-    Any change that no index update made requires a rebuild.
-
-    The limit on posted values is part of it, because it decides which postings exist.
+    A change of it that no index update made requires a rebuild. The limit on posted values is part
+    of it, because it decides which postings exist.
     """
     described = {
         "vectors": columns(schema, metric),
@@ -168,8 +169,7 @@ def effective(schema, sets):
     """The schema that queries follow until the FieldSets are built, given the one clients asked for.
 
     An attribute whose full-text options changed keeps the ones its complete set was built with. The
-    other attributes that wait for a set are marked, so that no planner looks for their entries:
-    attributes.fields, ordered.fields and text_index.fields leave them out.
+    other attributes that wait for a set are marked, so that no planner looks for their entries.
     """
     found = dict(schema)
     serving = {one.field for one in sets if one.kind == TEXT and one.state == SERVING}
@@ -225,7 +225,7 @@ def add_column(db, table, column, declaration):
 
 
 def install_revision(db):
-    """Give a database written before namespace_sizes.rev the column and the triggers that count it."""
+    """Add the column namespace_sizes.rev and the triggers that count it, if they are missing."""
     if add_column(db, "namespace_sizes", "rev", "INTEGER NOT NULL DEFAULT 0"):
         db.execute("DROP TRIGGER size_insert")
         db.execute("DROP TRIGGER size_delete")

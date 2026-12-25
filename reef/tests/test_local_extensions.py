@@ -155,7 +155,7 @@ DOCS = "/v2/namespaces/docs"
 
 @pytest.fixture(params=["1", "0"], ids=["index", "scan"])
 def client(request, tmp_path, monkeypatch):
-    """A server that answers through the index, and one that reads every document."""
+    """Start a server that answers through the index, and one that reads every document."""
     monkeypatch.setenv("REEF_INDEX", request.param)
     with TestClient(
         create_app(tmp_path / "docs.db", "local"), headers={"Authorization": "Bearer local"}
@@ -165,7 +165,7 @@ def client(request, tmp_path, monkeypatch):
 
 @pytest.fixture
 def extend(monkeypatch):
-    """Switches exactly the named extensions on."""
+    """Switch exactly the named extensions on."""
     return lambda *names: monkeypatch.setattr(config, "extensions", set(names))
 
 
@@ -360,7 +360,7 @@ def test_strict_filters_cover_recall_and_the_legacy_query(client, extend):
 
 
 def vectors(rng, count=300):
-    """Rows whose few different vectors give many equal distances."""
+    """Return rows whose few different vectors give many equal distances."""
     points = [[rng.randint(-3, 3), rng.randint(-3, 3), 1] for _ in range(40)]
     return [{"id": i, "vector": rng.choice(points), "kind": rng.randint(0, 3)} for i in range(count)]
 

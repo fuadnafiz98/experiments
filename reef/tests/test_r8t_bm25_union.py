@@ -22,12 +22,12 @@ OPTIONS = [
 
 
 def schema_of(options):
-    """A schema whose ``text`` field has the given BM25 options."""
+    """Return a schema whose ``text`` field has the given BM25 options."""
     return {"text": {"type": "string", "full_text_search": options}}
 
 
 def random_corpus(rng, size, terms):
-    """A corpus of ``size`` documents over ``terms``; ``w0`` occurs in every document."""
+    """Return a corpus of ``size`` documents over ``terms``; ``w0`` occurs in every document."""
     documents, lengths = {}, {}
     for key in range(size):
         present = [term for term in terms if term == "w0" or rng.random() < 0.6]
@@ -39,7 +39,7 @@ def random_corpus(rng, size, terms):
 
 
 def union_scores(corpus, expr, schema, batch):
-    """Scores of every document from BM25Union, fed in batches of ``batch`` postings."""
+    """Return the scores of every document from BM25Union, fed in batches of ``batch`` postings."""
     stats = corpus.fields["text"]
     union = ranking.BM25Union(corpus, expr, schema, len(stats.documents))
     for term in union.terms:
@@ -127,7 +127,7 @@ def spied(patch, name, calls):
 
 
 def answer(client, monkeypatch, body, path, *, budget=5, cap=None, batch=None, expected_calls=1):
-    """The response to ``body``, asserting that ``path`` (None: the scan) selected its rows."""
+    """Return the response to ``body``, asserting that ``path`` (None: the scan) selected its rows."""
     calls = []
     with monkeypatch.context() as patch:
         patch.setenv("REEF_INDEX", "0" if path is None else "1")
@@ -172,7 +172,7 @@ def load(client, id_kind, size=240):
 
 
 def postings_of(rows, terms):
-    """Number of postings the terms have together."""
+    """Return the number of postings the terms have together."""
     return sum(term in row["text"].split() for row in rows for term in terms)
 
 

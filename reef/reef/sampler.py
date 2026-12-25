@@ -1,14 +1,11 @@
 """Checks a small share of approximate vector searches again on the background worker.
 
-A sampled search is compared with the exact answer while no query waits. The shares of right answers
-of each column are reported in /metrics, and a column whose searches find too little is named in a
-warning. Nothing else follows from them: how many clusters a search probes does not change.
+A sampled search is compared with the exact answer while no query waits. The recall of each column
+is reported in /metrics, and a column whose searches find too little is named in a warning. The
+results change neither an answer nor how many clusters a search probes.
 
-Taking a sample copies references and returns, so it cannot change an answer.
-
-DEFAULT_SAMPLE is 0.001 because a check costs as much as a few searches: at 0.01, a busy server had
-a p99 a third higher. The worker rests after a sample for as long as it took, which leaves half of
-its time to other jobs.
+DEFAULT_SAMPLE is low because a check costs as much as a few searches, which slows a busy server.
+The worker rests after a sample for as long as it took, which leaves half of its time to other jobs.
 """
 
 import json
@@ -247,10 +244,9 @@ class Sampler:
     def gauges(self):
         """(name, help, value, *labels) of the state shown by /metrics.
 
-        Without REEF_METRICS_NAMESPACES=1 no namespace or column is named: a key that may read the
-        metrics need not have the permission to list namespaces.
-
-        None while the database cannot be read: the other metrics are needed most then.
+        Namespaces and columns are named only with REEF_METRICS_NAMESPACES=1, as a key that may read
+        the metrics need not have the permission to list namespaces. The list is empty while the
+        database cannot be read, so that the other metrics still appear.
         """
         try:
             with self.store.transaction() as db:

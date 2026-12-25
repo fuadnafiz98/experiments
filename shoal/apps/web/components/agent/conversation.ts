@@ -64,7 +64,7 @@ function createTransport(channel: Channel | undefined): ChatTransport<AgentMessa
 
 const conversations = new Map<string, Chat<AgentMessage>>();
 
-/** Asks in a new conversation about the whole workspace. */
+/** Starts a new conversation about the whole workspace with a question. */
 export function startConversation(viewerId: Id, question: string): void {
   const chat = conversationFor(viewerId, undefined);
   void chat.stop().then(() => {
@@ -74,7 +74,10 @@ export function startConversation(viewerId: Id, question: string): void {
   });
 }
 
-/** Conversations outlive the page, so opening a citation and coming back keeps the answer. Each person has their own. */
+/**
+ * Returns the conversation of a person about a channel or the whole workspace.
+ * Conversations outlive the page, so opening a citation and coming back keeps the answer.
+ */
 export function conversationFor(viewerId: Id, channel: Channel | undefined): Chat<AgentMessage> {
   const key = `${viewerId}:${channel?.id ?? "workspace"}`;
   const existing = conversations.get(key);

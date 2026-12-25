@@ -37,7 +37,7 @@ IDS = {"uint": int, "string": lambda i: f"k{i}é", "uuid": lambda i: f"{i:08x}-0
 
 
 def document(rng, key):
-    """A document with every vector, in random attribute order, and random missing or null scalars."""
+    """Return a document with every vector, in random order, and missing or null scalars."""
     row = {
         "cat": rng.choice("abcde"),
         "n": rng.choice([-5, 0, 1, 2, 2**60]),
@@ -159,7 +159,7 @@ def compare(store, name, bodies):
 
 @pytest.fixture
 def paths(monkeypatch):
-    """Names of the read paths taken, with caps that let postings replace most filtered scans."""
+    """Collect the read paths taken, with caps that let postings replace most filtered scans."""
     monkeypatch.setattr(index_settings, "attribute_cap", 5)
     monkeypatch.setattr(source_module.attributes, "CANDIDATE_FRACTION", 1)
     for name in ("_first_ordered", "_aggregate_rows", "count_matches", "count_values"):
@@ -262,7 +262,7 @@ def test_a_named_vector_is_read(part):
 
 
 def test_http_answers_match_without_an_index(tmp_path, monkeypatch):
-    """Encrypted, sharded, pinned and plain namespaces against REEF_INDEX=0, performance included."""
+    """Check encrypted, sharded, pinned and plain namespaces against REEF_INDEX=0."""
     keys = tmp_path / "keys.json"
     keys.write_text(json.dumps({"local": base64.b64encode(bytes(range(32))).decode()}))
     monkeypatch.setenv("REEF_KEYS_FILE", str(keys))
@@ -328,7 +328,7 @@ def test_compression_level_changes_only_the_encoding(client):
 
 
 def test_scan_order_is_the_order_of_sorted_keys(tmp_path, monkeypatch):
-    """Float sums depend on row order, so candidates must follow the scan's order."""
+    """Check that candidates follow the scan's order, because float sums depend on it."""
     store = Store(tmp_path / "x.db")
     values = [1e16, 1.0, -1e16, 1.0, 0.1, 0.7]
     rows = [{"id": f"{i}{'é' if i % 3 else 'z'}", "f": values[i % 6], "c": i % 3} for i in range(120)]

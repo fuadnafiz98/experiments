@@ -1,16 +1,15 @@
 """Background startup work and offline space maintenance.
 
-`Startup` runs pending-operation recovery and index backfill on one daemon thread after the
-server starts listening, and starts the worker that maintains the indexes from then on. The
-command line reclaims space and prints storage statistics:
+`Startup` runs pending-operation recovery and index backfill on one daemon thread after the server
+starts listening, and starts the worker that maintains the indexes from then on. The command line
+reclaims space and prints storage statistics:
 
     python -m reef.maintenance stats [--db PATH]
     python -m reef.maintenance vacuum [--db PATH]
+    python -m reef.maintenance rewrite
 
-`python -m reef.maintenance rewrite` runs the command of rewrite.py.
-
-A reclaim step releases at least MIN_RECLAIM_PAGES unless REEF_RECLAIM_PAGES is lower, and pauses in
-between so that waiting writers can take the lock.
+The last one runs the command of rewrite.py. A reclaim step releases at least MIN_RECLAIM_PAGES
+unless REEF_RECLAIM_PAGES is lower, and pauses in between so that waiting writers can take the lock.
 """
 
 import argparse
@@ -188,13 +187,10 @@ def reclaim_pages():
 def reclaim_steps(path, pages, turn=nullcontext, stop=None, make_way=None):
     """Return free pages to the file system, at most `pages` per step; return pages freed.
 
-    Only databases created with auto_vacuum=INCREMENTAL (new databases, or after `vacuum`) can
-    shrink this way; for others this does nothing. Each step is its own short write transaction,
-    inside `turn()`; none begins once `stop` is set or, after the first, once the function `make_way`
-    returns true. Raises sqlite3.Error when a step fails or finds the write lock taken.
-
-    The checkpoint runs between two steps, not in a commit where writers would wait for it, and only
-    it makes the file itself shrink.
+    Only databases with auto_vacuum=INCREMENTAL can shrink this way; for others this does nothing.
+    Each step is a short write transaction inside `turn()`; none begins once `stop` is set or, after
+    the first, once `make_way` returns true. The checkpoint between steps shrinks the file. Raises
+    sqlite3.Error when a step fails or finds the write lock taken.
     """
     if not _reclaiming.acquire(blocking=False):
         return 0
@@ -260,12 +256,10 @@ class VacuumRefused(RuntimeError):
 def vacuum(path):
     """Rewrite the database compactly beside itself and swap it in; the server must be stopped.
 
-    Takes the server's `<db>.lock`, so a running server makes this fail instead of racing it.
-    The copy is made with VACUUM INTO next to the database (not in the small container /tmp),
-    switched to auto_vacuum=INCREMENTAL so later deletes can shrink it, checked, then renamed
-    over the original. Returns (bytes before, bytes after).
-
-    The claim excludes even a server in the calling process.
+    It takes the server's `<db>.lock`, so it fails while a server runs, even one in the calling
+    process. The copy is made next to the database, as the /tmp of a container may be too small,
+    gets auto_vacuum=INCREMENTAL so that later deletes can shrink it, and is checked before it
+    replaces the original. Returns (bytes before, bytes after).
     """
     path = Path(path).resolve()
     if not path.is_file():

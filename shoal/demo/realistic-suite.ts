@@ -6,8 +6,9 @@ import { accepted, type FoundBy, type Journey, JourneyCheck, journeys, looksAt, 
 import { checksVersion } from "./scenarios";
 
 /**
- * What the first typed text finds when it is sent to the search once, without filters, help or agent. `text` and `hybrid` are ranks of the
- * thing itself, null when it is not on the first page. The runs of 2026-12-23 stored ranks of any message of the conversation there.
+ * Describes what the first typed text finds when it is sent to the search once, without filters, help or agent.
+ * `text` and `hybrid` are ranks of the thing itself, or null when it is not on the first page. In runs without `hybridConversation` they
+ * are ranks of any message of the conversation.
  */
 export interface PlainSearch { text: number | null; hybrid: number | null; hybridConversation?: number | null; help?: Level | null }
 
@@ -31,7 +32,7 @@ function looksFor(journey: Journey): string {
   return [...new Set(names.map(target => "document" in target ? `"${target.document}"` : target.topic))].join(" and ");
 }
 
-/** The journeys in the shape that the runner plays. */
+/** Gives the journeys the shape that the runner plays. */
 export const scenarios = journeys.map(journey => ({
   id: journey.id, chapter: journey.category, title: journey.title, remembers: journey.remembers, live: Boolean(journey.live),
   viewer: () => journey.viewer, ask: typed(journey).map(text => `"${text}"`).join(", then "), outcome: expectation(journey), looksFor: looksFor(journey), checks: checksVersion, startsAt: journey.where, expectsNothing: "nothing" in journey || "secret" in journey,
@@ -41,7 +42,7 @@ export const scenarios = journeys.map(journey => ({
   },
 }));
 
-/** Asks the running app for what the search alone, and the search with help, give for the first typed text. */
+/** Asks the running app what the search alone, and the search with help, give for the first typed text. */
 export async function plainSearch(id: string, facts: Facts, base: string): Promise<PlainSearch | null> {
   const journey = journeys.find(item => item.id === id)!;
   const [first] = typedTexts(journey);
@@ -62,7 +63,7 @@ export async function plainSearch(id: string, facts: Facts, base: string): Promi
   };
 }
 
-/** Refuses a set in which somebody types the words of what they look for. */
+/** Throws when a typed text shares more than one word with what the person looks for. */
 export function requireOwnWords(facts: Facts): { texts: number; words: number; withoutSharedWord: number } {
   const texts = overlap(facts);
   const copied = texts.filter(({ shared }) => shared.length > 1);

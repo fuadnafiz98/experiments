@@ -1,15 +1,12 @@
 """Compare tla/QueryAdmission.tla with the query slots, the time limit and the disconnects of the server.
 
-1. The steps of the specification are transcribed below, and compared with the complete state
-   graphs that TLC writes for small configurations: same states, same steps with the same names.
-2. Random queries run in real threads through the `run_query` of the HTTP application, which takes
-   the ticket, the slots of the namespace and the executing slot. A scheduler lets one thread run at
-   a time between two operations on a lock, chooses the next at random, and owns the clock. Clients
-   leave and time passes at random moments. After every step, what the server holds must be what
-   some step of the specification gives.
-3. Requests with disconnecting clients go through the whole ASGI application in free-running threads.
+A transcription of the specification is first compared with the complete state graphs that TLC
+writes for small configurations. Then random queries run in real threads through the `run_query` of
+the HTTP application, under a scheduler that picks the next thread and owns the clock. After every
+step, what the server holds must be what some step of the specification gives. Last, requests with
+disconnecting clients go through the whole ASGI application in free-running threads.
 
-REEF_ADMISSION_SEED, REEF_ADMISSION_TRACES and REEF_ADMISSION_REQUESTS set the seed and the sizes;
+REEF_ADMISSION_SEED, REEF_ADMISSION_TRACES and REEF_ADMISSION_REQUESTS set the seed and the sizes.
 TLA2TOOLS is the path of tla2tools.jar and JAVA the command that runs it.
 """
 
@@ -110,7 +107,7 @@ class Model:
         return bool(line) and line[0] == q and self.fits(s, q)
 
     def awake(self, s, phase):
-        """The sleepers left after everyone in this phase was notified."""
+        """Return the sleepers left after everyone in this phase was notified."""
         return frozenset(p for p in s.asleep if s.phase[p] != phase)
 
     def leave_queue(self, s, q):
@@ -124,7 +121,7 @@ class Model:
         return {"active": put(s.active, n, s.active[n] + sign * self.setting.weights[q])}
 
     def steps(self, s, q):
-        """The steps that the thread of a query can take: pairs of an action and the next state."""
+        """Yield the steps that the thread of a query can take: pairs of an action and the next state."""
         c, phase = self.setting, s.phase[q]
         after_gate = "ticket" if q in c.pinned else "gate"
 
@@ -198,7 +195,7 @@ class Model:
                 yield from self.time_runs_out(s, q)
 
     def broken(self, s):
-        """The names of the invariants that a state violates."""
+        """Yield the names of the invariants that a state violates."""
         c, everyone = self.setting, range(len(self.setting.weights))
         charged = [0] * len(self.names)
         for q in everyone:
@@ -220,7 +217,7 @@ class Model:
 
 
 def small_settings():
-    """Configurations that reach every action and small enough to write out their state graphs."""
+    """Yield configurations that reach every action and whose state graphs are small."""
     everyone = frozenset(range(3))
     for patience, pinned in product(("none", "limited", "unlimited"), (frozenset(), frozenset({1}))):
         yield Setting(
@@ -231,7 +228,7 @@ def small_settings():
 
 
 def configuration(setting):
-    """The module and the configuration of TLC for a setting."""
+    """Return the module and the configuration of TLC for a setting."""
 
     def members(queries):
         return "{" + ", ".join(str(q + 1) for q in sorted(queries)) + "}"
@@ -263,7 +260,7 @@ def configuration(setting):
 
 
 def items(value):
-    """The members of a set or tuple of plain values in TLA+."""
+    """Return the members of a set or tuple of plain values in TLA+."""
     return [item.strip('"') for item in re.split(r"[,\s]+", value.strip("<>{} \n")) if item]
 
 
@@ -276,7 +273,7 @@ def truths(value):
 
 
 def parse_state(found, names):
-    """The State of a node in the graph that TLC writes."""
+    """Return the State of a node in the graph that TLC writes."""
     by_name = dict(re.findall(r"(\w+) \|-> (<<[^>]*>>)", found["queue"]))
     active = dict(re.findall(r"(\w+) \|-> (\d+)", found["active"]))
     return State(
@@ -293,7 +290,7 @@ def parse_state(found, names):
 
 
 def tlc_graph(specification, module, config, parse):
-    """The states and the steps that TLC finds: a set, and a set of (state, action, state).
+    """Return the states and the steps that TLC finds: a set, and a set of (state, action, state).
 
     `module` is the text of the module Small, which extends the specification, and `parse` makes a
     state from a dictionary of the variables, as text.
@@ -334,7 +331,7 @@ def tlc_graph(specification, module, config, parse):
 
 
 def explore(initial, every_step):
-    """The states and the steps that a transcription of a specification reaches."""
+    """Return the states and the steps that a transcription of a specification reaches."""
     states, steps, fresh = {initial}, set(), [initial]
     while fresh:
         state = fresh.pop()
@@ -490,7 +487,7 @@ class Turns(threading.Condition):
 
 
 def frozen(clock):
-    """Give the server the clock of a stage."""
+    """Give the server the clock of a stage while the block runs."""
     stack = ExitStack()
     stack.enter_context(mock.patch.object(time, "monotonic", clock))
     stack.enter_context(mock.patch.object(deadline, "monotonic", clock))
@@ -499,7 +496,7 @@ def frozen(clock):
 
 
 class InlineThreads:
-    """Stands for anyio.to_thread: every query already has a thread of its own."""
+    """Stand-in for anyio.to_thread, because every query already has a thread of its own."""
 
     @staticmethod
     async def run_sync(function, *args, limiter=None):
@@ -549,7 +546,7 @@ class Trace:
         self.events = []
 
     def body(self, task):
-        """What the route of the server does for a query without a model provider."""
+        """Run what the route of the server does for a query without a model provider."""
         deadline.client_event.set(task.client)
         try:
             with deadline.query_deadline(task.seconds):
@@ -573,7 +570,7 @@ class Trace:
             pass
 
     def work(self, name, task):
-        """The search of a query: rows with a check before each."""
+        """Stand in for the search of a query: rows with a check before each."""
         task.working = True
         try:
             self.stage.pause()
@@ -624,7 +621,7 @@ class Trace:
         raise AssertionError("\n".join([reason, *queries, held, *before, *events[-25:]]))
 
     def observe(self, event, q, take):
-        """Follow one observed step: no step of the specification that shows, or one."""
+        """Follow one observed step, which is one step of the specification or none that shows."""
         self.events.append(f"{event} {q} at {self.stage.now:.3f}")
         self.counts["steps of the server"] += 1
         for line in self.gate._waiting.values():
@@ -648,7 +645,10 @@ class Trace:
             self.check_patience(q)
 
     def check_patience(self, q):
-        """A query that waited was refused no earlier than its time to wait, which grows at the gate."""
+        """Check that a query that waited was refused no earlier than its time to wait allows.
+
+        That time grows while the query waits at the gate.
+        """
         phases = {state.phase[q] for state in self.possible}
         if q in self.queued_at and q not in self.gate_wait and phases <= HOLDING_GATE:
             self.gate_wait[q] = self.stage.now - self.queued_at[q]
@@ -724,7 +724,7 @@ class Trace:
 
 
 def application(stack):
-    """A server over a new database with one pinned namespace; returns it, its store and run_query."""
+    """Return a server over a new database with one pinned namespace, its store and run_query."""
     work = stack.enter_context(tempfile.TemporaryDirectory())
     logging.getLogger("reef.access").setLevel(logging.WARNING)
     app = api.create_app(Path(work, "admission.db"), KEY)

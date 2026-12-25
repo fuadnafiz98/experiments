@@ -1,4 +1,4 @@
-"""Regression tests for the second review's query-semantics and security findings."""
+"""Query semantics and access rules that a client can observe."""
 
 import json
 import time
@@ -19,7 +19,7 @@ KEY = "review2-key"
 
 @pytest.fixture
 def client(tmp_path):
-    """An admin client on a fresh database."""
+    """Yield an admin client on a fresh database."""
     app = create_app(tmp_path / "review2.db", KEY)
     with TestClient(app, headers={"Authorization": f"Bearer {KEY}"}) as test_client:
         yield test_client
@@ -122,7 +122,7 @@ SLOW_FILTER = ["missing", "In", list(range(20_000))]
 
 
 def _slow_rows(count):
-    """Rows whose scan against SLOW_FILTER takes seconds without a deadline."""
+    """Return rows whose scan against SLOW_FILTER takes seconds without a deadline."""
     return [{"id": key, "n": key} for key in range(count)]
 
 
@@ -298,7 +298,7 @@ VECTOR_SCHEMA = {"v": {"type": "[2]f32"}}
 
 
 def _embed_query(text):
-    """A remote-model ANN subquery for ``text``."""
+    """Return a remote-model ANN subquery for ``text``."""
     return {"rank_by": ["v", "ANN", ["Embed", text, {"model": "remote"}]], "top_k": 1}
 
 
@@ -352,7 +352,7 @@ INSPECTING_WRITES = [
 
 @pytest.fixture
 def scoped_client(tmp_path, monkeypatch):
-    """An admin client plus a write-only and a read-write grant on the ``team-`` prefix."""
+    """Yield an admin client plus a write-only and a read-write grant on the ``team-`` prefix."""
     grants = [
         {"key": "writer-only-key", "prefix": "team-", "permissions": ["write"]},
         {"key": "read-write-key", "prefix": "team-", "permissions": ["read", "write"]},

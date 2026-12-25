@@ -75,7 +75,7 @@ def _stopwords(language):
 def _stemmer(language):
     """A new Snowball stemmer.
 
-    Stemmers keep mutable state while they process a token.
+    It must not be shared between threads, as it keeps mutable state while it processes a token.
     """
     import snowballstemmer
 
@@ -86,10 +86,7 @@ def _stemmer(language):
 
 @lru_cache(maxsize=65_536)
 def _stem(language, word):
-    """The stem of one word.
-
-    Each token gets a new stemmer, which takes a hundredth of the time that stemming does.
-    """
+    """The stem of one word, from a stemmer of its own."""
     return _stemmer(language).stemWord(word)
 
 
@@ -127,7 +124,7 @@ def _raw_spans(part, tokenizer):
     """The spans of the tokens in a part of a text.
 
     concurrent=False keeps the regex module from giving up the interpreter lock in every match,
-    which made tokenizing ten times slower beside a busy query.
+    which would make tokenizing much slower beside a busy query.
     """
     if tokenizer == "whitespace":
         yield from (match.span() for match in _NON_WHITESPACE.finditer(part))
@@ -196,8 +193,8 @@ def tokenize(value, config=None):
 def tokenize_query(value, config=None, *, last_as_prefix=False):
     """Return the analyzed exact terms and optional final-token prefix.
 
-    There is no prefix if analysis drops the last word, as a stopword or because it is too long: the
-    word before it has been typed to its end.
+    There is no prefix if analysis drops the last word, as a stopword or because it is too long,
+    since the word before it has been typed to its end.
     """
     if value is None:
         raise ValueError("text query must be a string or an array of strings")

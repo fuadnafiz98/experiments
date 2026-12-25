@@ -1,6 +1,6 @@
 """What a query answers when a stored document is damaged, for valid and invalid requests.
 
-These tests pin down behaviour rather than prescribe it. A request is checked as far as possible
+These tests record the behaviour and do not prescribe it. A request is checked as far as possible
 before documents are read, so an invalid one is rejected (400) even when reading would have failed.
 """
 
@@ -85,7 +85,7 @@ def damage(client, name, change):
 
 
 def ask(client, name, body):
-    """(status, error text or rows) of a query that finds no loaded snapshot."""
+    """Return (status, error text or rows) of a query that finds no loaded snapshot."""
     if name.endswith("pinned"):
         change = {"pinning": {"replicas": 1}}
         assert client.patch(f"/v1/namespaces/{name}/metadata", json=change).is_success
@@ -94,7 +94,7 @@ def ask(client, name, body):
 
 
 def assert_damage_reported(name, answer):
-    """An encrypted document fails authentication (503); a plain one fails to parse (400)."""
+    """Check that an encrypted document fails authentication (503) and a plain one parsing (400)."""
     status, error = answer
     if name.startswith("sealed"):
         assert (status, error) == (503, "Document authentication failed")

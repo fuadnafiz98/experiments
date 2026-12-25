@@ -11,7 +11,10 @@ import type { Range } from "./highlight";
 import type { Ranked } from "./rank";
 import { indexedFacts, indexedTexts, isAdministrator, searchedChannelIds, textStatistics } from "./store";
 
-/** Who asks, the channels they may read and search, and a signal that ends when they stop waiting. Archived channels are not among them. */
+/**
+ * Who asks, the channels they may read and search, and a signal that ends when they stop waiting.
+ * Archived channels are not among `channelIds`.
+ */
 export interface Viewer { db: DatabaseSync; personId: Id; isAdministrator: boolean; channelIds: Id[]; signal?: AbortSignal; explains?: boolean }
 export type Query = NamespaceMultiQueryParams.Query;
 export type Result = NamespaceMultiQueryResponse.Result;
@@ -19,24 +22,23 @@ export type Result = NamespaceMultiQueryResponse.Result;
 export const viewerFor = (db: DatabaseSync, personId: Id, signal?: AbortSignal): Viewer => ({ db, personId, isAdministrator: isAdministrator(db, personId), channelIds: [...searchedChannelIds(db, personId)], signal });
 
 /**
- * The channels of a viewer that they may still read. An answer of the agent takes a while, and somebody can leave a channel or
- * archive it meanwhile.
+ * Returns the channels of a viewer that they may still read.
+ * An answer of the agent takes a while, and somebody can leave a channel or archive it meanwhile.
  */
 export function readableNow(viewer: Viewer): Set<Id> {
   const now = new Set(searchedChannelIds(viewer.db, viewer.personId));
   return new Set(viewer.channelIds.filter(id => now.has(id)));
 }
 
-/** The same person, limited to some of the channels they may read. */
+/** Returns the same person, limited to some of the channels they may read. */
 export const within = (viewer: Viewer, channelIds: Id[] | undefined): Viewer =>
   channelIds?.length ? { ...viewer, channelIds: viewer.channelIds.filter(id => channelIds.includes(id)) } : viewer;
 
 /**
- * With `channels`, each query reads only the channel at its position. Reef is not asked about rows whose write waits, except in rankings
- * by words that load all matches: another condition makes those slow, and the rows are dropped from the answer anyway.
- * `onHidden` is told when Reef counted something that this person cannot read. It is dropped, and says that Reef's other counts may be wrong too.
- * No content of a query to Reef reaches a person except through this file: rebuild.ts and index-admin.ts ask Reef for ids, hashes, plans and a recall figure. Every row and group that comes back is checked against the app database, so
- * nothing of a channel the viewer cannot read goes further, even if the index ignored the filter.
+ * Runs queries with the permissions of a person and checks every row and group that comes back against the app database.
+ * No content of a query to Reef may reach a person except through this file, so a hidden channel stays hidden even if the index ignored
+ * the filter. With `channels`, each query reads only the channel at its position. `onHidden` is called when Reef counted something that
+ * the person cannot read, which means that its other counts may be wrong too.
  */
 export async function scopedQuery(calls: ReefCall[], viewer: Viewer, namespace: string, queries: Query[], channels?: Id[], onHidden?: () => void): Promise<Result[]> {
   if (!viewer.channelIds.length) return queries.map(query => query.rank_by ? { rows: [] } : { aggregation_groups: [] });
@@ -77,8 +79,8 @@ export interface Fusion {
 }
 
 /**
- * Several rankings that Reef merges into one by the places of a row in them (reciprocal rank fusion). The score is the fused one. Rows
- * whose write waits are left out, because only Reef can fuse. The caller puts them in their place.
+ * Runs several rankings that Reef merges into one by reciprocal rank fusion, and returns the fused scores.
+ * Rows whose write waits are left out, because only Reef can fuse. The caller has to put them in their place.
  */
 export async function scopedFusion(calls: ReefCall[], viewer: Viewer, namespace: string, queries: Query[], { weights, limit, onePer }: Fusion): Promise<Match[]> {
   const waiting = waitingIn(viewer.db, namespace);
@@ -101,9 +103,9 @@ const isRange = (value: unknown, length: number): value is Range =>
   Array.isArray(value) && value.length === 2 && value.every(Number.isInteger) && value[0] >= 0 && value[0] <= value[1] && value[1] <= length;
 
 /**
- * Where Reef found the words, for each name in `highlights`. Reef sends the matched sentences along. They are only compared: a row
- * counts if it may be read and the app database has the same sentence at the same place, and what goes further are positions in the
- * app's own text. Rows whose text differs are left out.
+ * Returns where Reef found the words, for each name in `highlights`, as positions in the app's own text.
+ * The sentences that Reef sends are only compared. A row counts if it may be read and the app database has the same sentence at the same
+ * place, and rows whose text differs are left out.
  */
 export async function scopedHighlights(calls: ReefCall[], viewer: Viewer, namespace: string, query: Query, highlights: Record<string, unknown[]>): Promise<Map<Id, { text: string; ranges: Record<string, Range[]> }>> {
   const filters = withViewer(viewer.channelIds, query.filters as Filter | undefined);
@@ -132,7 +134,10 @@ export async function scopedHighlights(calls: ReefCall[], viewer: Viewer, namesp
   return found;
 }
 
-/** The rows of a query with the scores that a reranking model gives them for the text. Reef needs the text in the answer for it, and it is dropped here. */
+/**
+ * Returns the rows of a query with the scores that a reranking model gives their text.
+ * Reef has to send the text along for this, and it is dropped here.
+ */
 export async function scopedRerank(calls: ReefCall[], viewer: Viewer, namespace: string, query: Query, rerank: { model: string; query: string; attribute: string }): Promise<Match[]> {
   const filters = withViewer(viewer.channelIds, query.filters as Filter | undefined);
   return matchesOf(await withBackoff(() => measured(calls, { namespace, operation: "query", description: `rerank ${query.limit} rows with ${rerank.model}, filters ${describeFilter(filters)}` },
@@ -141,8 +146,8 @@ export async function scopedRerank(calls: ReefCall[], viewer: Viewer, namespace:
 }
 
 /**
- * Vectors of some rows, to measure searches with. A vector says something about its text, so only those of rows that pass the second
- * check go further, and without the ids.
+ * Returns the vectors of some rows, to measure searches with.
+ * A vector says something about its text, so only those of rows that pass the permission check are returned, and without the ids.
  */
 export async function scopedVectors(calls: ReefCall[], viewer: Viewer, namespace: string, attribute: string, limit: number): Promise<number[][]> {
   const filters = withViewer(viewer.channelIds, undefined);
@@ -155,7 +160,7 @@ export async function scopedVectors(calls: ReefCall[], viewer: Viewer, namespace
     }, personOf(viewer)), queryBackoff);
 }
 
-/** The filter of every search of this person, for requests about a search that answer without any row. */
+/** Returns the filter of every search of this person, for requests about a search that answer without any row. */
 export const viewerFilter = (viewer: Viewer): Filter => withViewer(viewer.channelIds, undefined);
 
 function readableOnly(viewer: Viewer, scope: SearchScope, results: Result[]): Result[] {
@@ -182,19 +187,18 @@ const readsAllAbove = 1 / 4;
 const alwaysListed = 100;
 
 /**
- * How many of `wanted` ids one condition may list, so that Reef looks them up instead of reading everything. A newer Reef looks up any
- * number. The released Reef reads the whole namespace when more than a quarter of its rows are in a list of ids.
+ * Returns how many of `wanted` ids one condition may list, so that Reef looks them up instead of reading everything.
+ * A newer Reef looks up any number. The released version reads the whole namespace when more than a quarter of its rows are in a list of
+ * ids.
  */
 export const idsAtOnce = async (viewer: Viewer, namespace: string, wanted: number): Promise<number> =>
   (await capabilities()).fromIndex ? wanted : Math.min(wanted, Math.max(alwaysListed, Math.floor(textStatistics(viewer.db, scopeOf(namespace), namespace, viewer.channelIds).rows * readsAllAbove)));
 
 /**
- * The rows that contain each word, one list per word. Reef answers one word from its index alone, whatever the channels, and all
- * words in one request. Several words in one query or any further condition make the released one read the whole namespace. The lists
- * also say in how many texts each word is.
- *
- * Which rows are in a list is all that Shoal takes from it. Reef's scores say how rare a word is among all rows, also those that this
- * person cannot read, so common-scale.ts computes its own.
+ * Returns the rows that contain each word, one list per word, which also tells in how many texts each word is.
+ * Reef answers a single word from its index alone, but the released version reads the whole namespace for several words in one query or
+ * any further condition. Only the rows are taken from Reef. Its scores count rows that this person cannot read, so common-scale.ts
+ * computes its own.
  */
 export async function scopedWordQueries(calls: ReefCall[], viewer: Viewer, namespace: string, words: string[], queryFor: (words: string[]) => Query): Promise<{ word: string; found: Match[] }[]> {
   const lists: { word: string; found: Match[] }[] = [];
@@ -207,9 +211,10 @@ export async function scopedWordQueries(calls: ReefCall[], viewer: Viewer, names
 }
 
 /**
- * The rows with any of the words, asked once per channel, for namespaces where a word can be in more than 10,000 rows. A list ends
- * there, and one channel seldom has as many. With one channel in the condition the released Reef also never reads everything
- * (`readsAllAbove`), so documents are asked for in this way there.
+ * Returns the rows with any of the words, asked once per channel.
+ * This is for namespaces where a word can be in more than 10,000 rows, the most that one list has, because a single channel seldom has as
+ * many. With one channel in the condition the released Reef also never reads everything (`readsAllAbove`), so it is asked for documents in
+ * this way.
  */
 export async function scopedChannelQueries(calls: ReefCall[], viewer: Viewer, namespace: string, query: Query): Promise<Match[]> {
   const found: Match[] = [];

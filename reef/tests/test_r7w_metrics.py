@@ -14,12 +14,12 @@ HEADERS = {"Authorization": "Bearer test-key"}
 
 
 def access_lines(caplog):
-    """Access-log messages captured so far."""
+    """Return the access-log messages captured so far."""
     return [r.getMessage() for r in caplog.records if r.name == "reef.access"]
 
 
 def server_errors(route):
-    """Count of 5xx requests recorded for `route`."""
+    """Return the count of 5xx requests recorded for `route`."""
     text = metrics.REGISTRY.render([])
     prefix = f'reef_http_requests_total{{method="POST",route="{route}",status="5xx"}} '
     return sum(int(float(line[len(prefix) :])) for line in text.splitlines() if line.startswith(prefix))

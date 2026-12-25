@@ -141,8 +141,6 @@ def _sidecar_sample(db, name, num, dims=None):
     """`num` stored SAMPLE_COLUMN vectors drawn with replacement from the index; empty when none exist.
 
     Their number of dimensions may be left out if the index holds the vectors itself.
-
-    Ordinals are drawn as if from the list of all keys, then resolved in one pass.
     """
     check()
     params = (name, SAMPLE_COLUMN)
@@ -173,8 +171,8 @@ def _sidecar_sample(db, name, num, dims=None):
 def exact_ids(store, db, info, part):
     """The IDs of the exact answer to a vector search, or None when only its documents can tell.
 
-    For part = {rank_by, limit} and possibly filters. Leaves no column in memory: the columns that
-    queries do not scan are the large ones, and would push out those they do.
+    `part` has rank_by, limit and possibly filters. No column is left in memory, because the columns
+    that queries do not scan are the large ones and would push out those that they do.
     """
     found = _sidecar_truth(store, db, info, part, whole=False)
     return None if found is None else [row["id"] for row in found]
@@ -183,10 +181,9 @@ def exact_ids(store, db, info, part):
 def _sidecar_truth(store, db, info, knn, whole=True):
     """Exact kNN rows from the bounded sidecar scan, or None when that scan cannot answer.
 
-    Unless `whole`, for a query that returns no attribute, and the column is not cached.
-
-    The scan never reads the IVF clusters, so the ground truth stays independent of the ANN
-    answer being measured; only documents the filter or the result needs are fetched.
+    Pass `whole` as false for a query that returns no attribute; the column is then not cached. The
+    scan never reads the IVF clusters, so the ground truth stays independent of the ANN answer being
+    measured.
     """
     schema, metric = info["schema"], info["metric"]
     source = IndexedSource(store, db, info)

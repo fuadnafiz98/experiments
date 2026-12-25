@@ -46,10 +46,13 @@ interface ExpertJourney extends Base { where: "agent"; asks: string; expertOn: s
 
 export type Journey = SearchJourney | AgentJourney | EmptyJourney | PrivateJourney | AmbiguousJourney | ExpertJourney;
 
-/** The person looks at the first results, not at all of them. */
+/** Sets how many of the first results a person looks at. */
 export const looksAt = 5;
 
-/** They were written from the meaning of the targets before the first run. Improve the app, not them. */
+/**
+ * Lists the journeys of people who are unsure what they look for.
+ * They are written from the meaning of the targets, not from results. When one fails, improve the app and not the journey.
+ */
 export const journeys: Journey[] = [
   {
     id: "cloudy-cameras", category: "Search box", title: "Wrong season, wrong spelling", viewer: "Thea Eldershaw", where: "search",
@@ -350,7 +353,7 @@ export function accepted(facts: Facts, target: Target): Accepted {
   };
 }
 
-/** Everything a person types in a journey, each with the targets of that moment. */
+/** Returns everything a person types in a journey, each text with the targets of that moment. */
 export function typedTexts(journey: Journey): { text: string; targets: Target[] }[] {
   if ("types" in journey) return journey.types.map(text => ({ text, targets: [journey.target] }));
   if ("turns" in journey) return journey.turns.map(turn => ({ text: turn.ask, targets: turn.cites }));
@@ -358,7 +361,10 @@ export function typedTexts(journey: Journey): { text: string; targets: Target[] 
   return [];
 }
 
-/** Words of a typed text that its target also contains, by stem and by a common beginning of five letters. */
+/**
+ * Returns the words of each typed text that its target also contains.
+ * Words are compared by stem and by a common beginning of five letters.
+ */
 export function overlap(facts: Facts): { id: string; text: string; words: number; shared: string[] }[] {
   return journeys.flatMap(journey => typedTexts(journey).map(({ text, targets }) => {
     const words = queryWords(text);
@@ -370,12 +376,16 @@ export function overlap(facts: Facts): { id: string; text: string; words: number
   }));
 }
 
-/** Where the target showed up: in the plain search, in help the page added without being asked, or from the agent the person was offered. */
+/**
+ * Says where the target showed up.
+ * It is the plain search, the help that the page added without being asked, or the agent that the person was offered.
+ */
 export type FoundBy = "search" | "help" | "agent";
 
 /**
- * What each way gives for the first text that the person types, measured apart. Null is a miss or, for help and the agent, a way that
- * was not needed because the search had found it already. `later` is a further wording or taking off the filters. It counts for nothing.
+ * Describes what each way gives for the first text that the person types, measured apart.
+ * Null is a miss or, for help and the agent, a way that was not needed because the search had found it already. `later` is a further
+ * wording or taking off the filters, and it counts for nothing.
  */
 export interface Reached { search: Level | null; help: Level | null; agent: Level | null; later: Level | null }
 
@@ -389,7 +399,10 @@ export class JourneyCheck extends Check {
 const named = (said: Said): string => [said].flat().join(" or ");
 const cited = ({ answer }: Pick<Answer, "answer">, target: Accepted): Level | null => levelOf(answer.citations.map(({ id }) => id), target);
 
-/** What is wrong with one answer. It must give every value, name what was replaced only as replaced, and cite each source itself. */
+/**
+ * Returns what is wrong with one answer.
+ * An answer must give every value, name what was replaced only as replaced, and cite each source itself.
+ */
 export function answerProblems(answer: Pick<Answer, "text" | "answer">, says: Said[], targets: Accepted[], earlierAsked = false): string[] {
   const { text } = answer;
   const missing = says.filter(said => ![said].flat().some(value => earlierAsked ? states(text, value) : statesAsCurrent(text, value)));
@@ -400,10 +413,16 @@ export function answerProblems(answer: Pick<Answer, "text" | "answer">, says: Sa
   ];
 }
 
-/** The scripted agent lists its nearest guesses under this sentence. The right thing among them is no answer. */
+/**
+ * Says whether an answer only lists guesses.
+ * The scripted agent puts its nearest guesses under this sentence. The right thing among them is no answer.
+ */
 export const isGuess = (text: string): boolean => /^I found nothing close enough to be sure/.test(text);
 
-/** Only the first text decides whether the journey is correct. Further wordings count for nothing. */
+/**
+ * Plays one journey and notes in `check` what was found and what was wrong.
+ * Only the first text decides whether the journey is correct. Further wordings count for nothing.
+ */
 export async function play(journey: Journey, shoal: Shoal, facts: Facts, check: JourneyCheck): Promise<void> {
   if ("nothing" in journey) return findsNothing(journey, shoal, check);
   if ("secret" in journey) return keepsSecret(journey, shoal, check);

@@ -1,8 +1,7 @@
 """Per-namespace and process-wide query admission for one app instance.
 
 A refused client is told to wait up to RETRY_SPREAD_MS longer, at random, so that clients do not
-return together. The wait at a QueryGate extends the wait for an executing slot: otherwise a request
-that queued behind a larger one would reach QueryLimit with no time left.
+return together.
 """
 
 import random
@@ -120,10 +119,10 @@ def env_count(variable, default, minimum=1):
 class QueryLimit:
     """Process-wide cap on executing queries and on request threads waiting to execute.
 
-    A request first takes a ticket (executing + waiting is bounded, so queries can never
-    occupy more than ``executing + waiting`` worker threads), then passes the per-namespace
-    QueryGate, then waits for one of the ``executing`` slots until a deadline that does not
-    count the wait at the gate.
+    A request takes a ticket, passes the QueryGate of its namespace and then waits for an executing
+    slot. Tickets bound executing and waiting queries together, and so the worker threads that
+    queries occupy. The wait at the gate does not count against the deadline for a slot, since a
+    request that queued behind a larger one would otherwise have no time left.
     """
 
     def __init__(self, executing=DEFAULT_MAX_EXECUTING, waiting=DEFAULT_MAX_WAITING):

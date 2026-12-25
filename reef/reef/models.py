@@ -64,7 +64,7 @@ HOSTED_DIMS = {
 
 @cache
 def _log_hosted(model, alias):
-    """Say once which upstream model answers under a hosted model's name."""
+    """Log once per process which upstream model answers under a hosted model's name."""
     logger.info("embedding model %s is answered by %s at REEF_EMBED_URL", model, alias)
 
 
@@ -258,8 +258,8 @@ def _remote_embeddings(texts, model, dims, dtype, document):
 def _memory_key(upstream, dims, dtype, text):
     """Identify a vector by all that decides it: the endpoint, the model, its shape and the text sent.
 
-    The text includes the prompt prefix of the query or document template. The authorization is part of
-    the key so that a changed token is checked by the provider.
+    The text includes the prompt prefix of the query or document template. The authorization is part
+    of the key, so that the provider checks a changed token.
     """
     endpoint = os.environ.get("REEF_EMBED_URL"), os.environ.get("REEF_EMBED_TOKEN")
     return hashlib.sha256(repr((*endpoint, upstream, dims, dtype, text)).encode()).digest()

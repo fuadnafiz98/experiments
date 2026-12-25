@@ -1,13 +1,13 @@
 """Check that the vector cache of reef/vector_cache.py behaves as tla/VectorCache.tla allows.
 
 Readers, a cache warmer and a writer run in threads on one real Store. A seeded scheduler lets one
-of them run at a time and changes between them before every access to the cache, so the recorded
-order is the order in which things happened. TLC replays every trace through the actions of the
-specification with tla/VectorCacheTrace.tla and checks the invariants in every state.
+of them run at a time and may change between them before every access to the cache, so the recorded
+order is the real order. TLC replays every trace through the specification with
+tla/VectorCacheTrace.tla and checks the invariants in every state. tla/README-vector_cache.md
+describes the model.
 
-tla/README-vector_cache.md describes the model. REEF_VECTOR_CACHE_SEED and
-REEF_VECTOR_CACHE_TRACES set the seed and the number of traces; TLA2TOOLS is the path of
-tla2tools.jar and JAVA the command that runs it.
+REEF_VECTOR_CACHE_SEED and REEF_VECTOR_CACHE_TRACES set the seed and the number of traces. TLA2TOOLS
+is the path of tla2tools.jar and JAVA the command that runs it.
 """
 
 import math
@@ -85,7 +85,7 @@ class Focus(NamedTuple):
     share: float
 
     def choose(self, rng):
-        """A place for the next search or change."""
+        """Return a place for the next search or change."""
         return self.place if rng.random() < self.share else rng.choice(PLACES)
 
 
@@ -194,7 +194,7 @@ class Recorder:
         self.events.append({"kind": kind, "r": self.local.me} | details)
 
     def state(self, db, place):
-        """(identity, revision, floor, vectors, log) of a column, as a connection sees it."""
+        """Return (identity, revision, floor, vectors, log) of a column, as a connection sees it."""
         identity, revision = db.execute(
             "SELECT identity,rev FROM index_meta JOIN namespace_sizes USING(name) WHERE name=?",
             place[:1],
@@ -210,7 +210,7 @@ class Recorder:
         return number, revision, floor[0] if floor else 0, vectors, entries
 
     def stored(self):
-        """The committed state of every place."""
+        """Return the committed state of every place."""
         with self.store.transaction() as db:
             states = [self.state(db, place) for place in PLACES]
         for place, (identity, revision, _, vectors, _) in enumerate(states, 1):
@@ -218,7 +218,7 @@ class Recorder:
         return states
 
     def cached(self):
-        """(place, identity, revision, vectors, committed vectors) of every cached column in order."""
+        """Return (place, identity, revision, vectors, committed vectors) of every cached column."""
         found = []
         for key, column in vector_cache._of(self.store)._columns.items():
             place = PLACES.index(key) + 1
@@ -231,13 +231,13 @@ class Recorder:
         return found
 
     def busy(self):
-        """{(place, documents)} of the columns that are being produced."""
+        """Return {(place, documents)} of the columns that are being produced."""
         producing = vector_cache._of(self.store)._busy.items()
         return {(PLACES.index(key) + 1, size // vector_cache._size(1, DIMS)) for key, size in producing}
 
     @contextmanager
     def write_lock(self, db):
-        """Store._write_lock: a write transaction from its lock to its commit."""
+        """Record a write transaction of Store._write_lock from its lock to its commit."""
         if not self.taking_part:
             with self.real_lock(db):
                 yield
@@ -289,7 +289,7 @@ class Recorder:
         self.local.missed = False
 
     def view(self, source, name):
-        """vector_cache.view: the lookup, with the merge of many changes."""
+        """Record vector_cache.view: the lookup, with the merge of many changes."""
         if not self.taking_part:
             return self.real["view"](source, name)
         if source.db is not self.local.db:
@@ -311,7 +311,7 @@ class Recorder:
         return found
 
     def make_view(self, column, changed):
-        """vector_cache.View: a lookup that found a usable column."""
+        """Record vector_cache.View, a lookup that found a usable column."""
         found = self.real["View"](column, changed)
         if self.taking_part:
             vectors = found.vectors(found.keys)
@@ -321,7 +321,7 @@ class Recorder:
 
     @contextmanager
     def loading(self, source, name, dims):
-        """vector_cache.loading: the reservation, the batches and the store of a column."""
+        """Record vector_cache.loading: the reservation, the batches and the store of a column."""
         if not self.taking_part:
             with self.real["loading"](source, name, dims) as collected:
                 yield collected
@@ -334,7 +334,7 @@ class Recorder:
             yield collected
 
     def get(self, cache, place):
-        """_Cache.get: in a lookup, or behind a reservation."""
+        """Record _Cache.get, in a lookup or behind a reservation."""
         if not self.taking_part:
             return self.real["get"](cache, place)
         self.pause()
@@ -345,7 +345,7 @@ class Recorder:
         return column
 
     def put(self, cache, place, column, budget):
-        """_Cache.put."""
+        """Record _Cache.put."""
         if not self.taking_part:
             return self.real["put"](cache, place, column, budget)
         self.pause()
@@ -358,7 +358,7 @@ class Recorder:
 
     @contextmanager
     def alone(self, cache, place, size, budget):
-        """_Cache.alone."""
+        """Record _Cache.alone."""
         if not self.taking_part:
             with self.real["alone"](cache, place, size, budget) as free:
                 yield free
@@ -379,7 +379,7 @@ class Recorder:
                 self.note("release", busy=self.busy())
 
     def add(self, load, keys, matrix):
-        """_Loading.add: one batch of a load, or the end of a query that is out of time."""
+        """Record _Loading.add: one batch of a load, or the end of a query that is out of time."""
         if self.taking_part:
             self.pause()
             if self.local.failing:
@@ -405,7 +405,7 @@ class Recorder:
 
 
 def contents(keys, vectors):
-    """The first component of the vector of every document in IDS, 0 without one."""
+    """Return the first component of the vector of every document in IDS, 0 without one."""
     if len(keys) != len(vectors):
         raise AssertionError(f"{len(keys)} keys belong to {len(vectors)} vectors")
     if [*map(int, keys)] != sorted(set(map(int, keys))) and not isinstance(vectors, list):
@@ -417,13 +417,13 @@ def contents(keys, vectors):
 
 
 def number(vector):
-    """The first component of a vector that a trace wrote; 99 for one that no trace writes."""
+    """Return the first component of a vector that a trace wrote; 99 for one that no trace writes."""
     first, second = map(float, vector)
     return int(first) if first in (1, 2, 3, 4) and second == 1 else 99
 
 
 def rows(rng, keys):
-    """Documents with random vectors."""
+    """Return documents with random vectors."""
     return [
         {"id": key, "n": rng.randrange(9)} | {name: [rng.randint(1, 4), 1] for name in COLUMNS}
         for key in keys
@@ -447,7 +447,7 @@ def create(recorder, db, rng, name):
 
 
 def write(recorder, rng, focus):
-    """One change of the store: a write, a rebuild, or another Store that opens the database.
+    """Make one change of the store: a write, a rebuild, or another Store that opens the database.
 
     Most changes concern the place of the Focus, which most searches of the trace read.
     """
@@ -512,7 +512,7 @@ def write_and_read(recorder, db, rng, name, keys):
 
 
 def read(recorder, rng, warmer, focus):
-    """One use of the cache: searches in one snapshot, or a run of the warmer."""
+    """Use the cache once: searches in one snapshot, or a run of the warmer."""
     local = recorder.local
     local.failing = rng.random() < (0.05 if focus.share == 1 else 0.15)
     try:
@@ -579,19 +579,19 @@ def run_trace(recorder, warmer, rng):
 
 
 def tuples(value):
-    """A sequence as a tuple in TLA+."""
+    """Return a sequence as a tuple in TLA+."""
     return "<<" + ",".join(map(str, value)) + ">>"
 
 
 def state_literal(state):
-    """A stored state in TLA+."""
+    """Return a stored state in TLA+."""
     identity, revision, floor, vectors, log = state
     entries = "{" + ",".join(tuples(entry) for entry in sorted(log)) + "}"
     return f"S({identity},{revision},{floor},{tuples(vectors)},{entries})"
 
 
 def field_literal(name, value):
-    """One field of an event in TLA+."""
+    """Return one field of an event in TLA+."""
     if name == "snap":
         return state_literal(value)
     if name == "db":
@@ -610,7 +610,7 @@ def field_literal(name, value):
 
 
 def trace_literal(trace):
-    """A trace in TLA+."""
+    """Return a trace in TLA+."""
     columns = (
         f"C({place},{identity},{revision},{tuples(vectors)},{tuples(committed)})"
         for place, identity, revision, vectors, committed in trace["cache"]
@@ -688,7 +688,7 @@ def replay(traces, budget):
 
 
 def explain(traces, output):
-    """What TLC refused: the reason, the trace and its last events."""
+    """Return what TLC refused: the reason, the trace and its last events."""
     reason = next((line for line in output.splitlines() if line.startswith("Error:")), "")
     places = [re.findall(rf"^/\\ {name} = (\d+)$", output, re.M) for name in ("trace", "step")]
     if not all(places):

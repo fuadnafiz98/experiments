@@ -36,7 +36,7 @@ SCHEMA = {
 
 
 def rich_row(row_id, number):
-    """A document with a value of every kind, some of which are stored in another form."""
+    """Return a document with a value of every kind, some of which are stored in another form."""
     return {
         "id": row_id,
         "title": f'Line one\nline "two" \u2028 naïve 🙂 {number}',

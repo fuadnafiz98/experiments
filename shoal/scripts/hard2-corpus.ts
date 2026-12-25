@@ -7,7 +7,10 @@ import { type Company, generateCompany, type Scale } from "./company/generate";
 import { Random } from "./company/random";
 import type { Asker, Corpus as CorpusFacts, HiddenChannel, IdSet } from "./hard2-types";
 
-/** Everything the scenarios expect was written before this day. What they post themselves is later and does not disturb the counts. */
+/**
+ * Sets the day before which everything that the scenarios expect was written.
+ * What the scenarios post themselves is later and does not disturb the counts.
+ */
 export const lastDay = "2026-12-19";
 
 export const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
@@ -30,7 +33,7 @@ function partsOf(text: string): { words: string[]; stems: string[] } {
 }
 const words = (text: string): string[] => partsOf(text).words;
 
-/** Conditions on a text, as the search box understands them. */
+/** Describes conditions on a text, as the search box understands them. */
 export interface TextRule { phrase?: string; prefix?: string; all?: string[]; any?: string[]; not?: string }
 
 function follows(text: string, { phrase, prefix, all = [], any = [], not }: TextRule, loosely: boolean): boolean {
@@ -47,7 +50,7 @@ export interface MessageRule extends TextRule {
   channel?: string; author?: string; from?: string; to?: string; hasDocument?: true; kind?: string; thread?: string;
 }
 
-/** It works out from the generated company what every search has to give, and never asks Shoal or Reef. */
+/** Works out from the generated company what every search has to give. It never asks Shoal or Reef. */
 export class Corpus {
   readonly company: Company;
   random = new Random(0);
@@ -186,5 +189,5 @@ export function required<T>(value: T | undefined | null, what: string): T {
   return value;
 }
 
-/** The day after a timestamp, as `after:` needs the day before it. */
+/** Returns the day of a timestamp. */
 export const dayOf = (ts: string): string => ts.slice(0, 10);

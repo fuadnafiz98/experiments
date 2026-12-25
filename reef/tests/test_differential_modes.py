@@ -40,7 +40,7 @@ def make_harness(tmp_path):
 
 
 def binary_documents(harness):
-    """How many stored documents have format 2."""
+    """Return how many stored documents have format 2."""
     with harness.store.transaction() as db:
         return db.execute("SELECT count(size) FROM payloads").fetchone()[0]
 
@@ -89,7 +89,7 @@ def finds_a_difference_between_the_formats(harness, what):
 
 
 def test_the_mode_format2_notices_wrong_sizes(make_harness, monkeypatch):
-    """Scan and index bill the same wrong size, so only the database in format 1 shows the fault."""
+    """Check that the database in format 1 shows a wrong size, which scan and index bill alike."""
     read, size = bodies.read, bodies.size
 
     def wrong(data, openings=()):
@@ -102,7 +102,7 @@ def test_the_mode_format2_notices_wrong_sizes(make_harness, monkeypatch):
 
 
 def test_the_mode_format2_notices_wrong_vectors(make_harness, monkeypatch):
-    """Scan and index return the same wrong vector, so only the database in format 1 shows the fault."""
+    """Check that the database in format 1 shows a wrong vector, which scan and index return alike."""
     read = bodies.read
 
     def wrong(data, openings=()):

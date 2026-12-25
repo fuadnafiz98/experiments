@@ -1,11 +1,11 @@
-/** A name counts only as a whole: #security-incidents never stands for #security. */
+/** A channel that a text names. A name counts only as a whole, so #security-incidents never stands for #security. */
 export interface NamedChannel {
   name: string;
   channel?: string;
   phrase: string;
 }
 
-/** Some keyboards and models write other hyphens. */
+/** Replaces the other hyphens that some keyboards and models write between letters or digits with a plain one. */
 export const plainHyphens = (text: string): string => text.replace(/(?<=[\p{L}\d])[\u2010-\u2013](?=[\p{L}\d])/gu, "-");
 const nameOf = (typed: string): string => plainHyphens(typed).trim().replace(/^#/, "").replace(/[-_.\s]+$/, "").toLowerCase();
 
@@ -22,7 +22,10 @@ const aboutMessages = /\b(?:messages?|posts?|posted|wrote|writes?|written|said|c
 const compound = /^(?:mid|early|late|real|pre|post|non|follow|e)-/i;
 const looksLikeName = (name: string): boolean => /[\p{L}\d][-_][\p{L}\d]/u.test(name) && /\p{L}/u.test(name) && !compound.test(name);
 
-/** The channels that a text names, in the order of the text. `readable` are the names that the person can read, and nothing else is known here. */
+/**
+ * Finds the channels that a text names, in the order of the text.
+ * `readable` are the names that the person can read, and only those can be found.
+ */
 export function channelsNamed(question: string, readable: string[]): NamedChannel[] {
   const text = plainHyphens(question);
   const found: (NamedChannel & { at: number })[] = [];
@@ -55,7 +58,10 @@ function similarTo(name: string, readable: string[]): string[] {
     .sort((a, b) => a.at - b.at || a.other.length - b.other.length || (a.other < b.other ? -1 : 1)).slice(0, mostOffers).map(({ other }) => other);
 }
 
-/** The same words whether the channel does not exist or is hidden: only the typed name and the readable channels go into them. */
+/**
+ * Says that a channel was not found, in the same words whether it does not exist or is hidden.
+ * Only the typed name and the readable channels may go into the text.
+ */
 export function channelNotFound(typed: string, readable: string[]): string {
   const name = nameOf(typed);
   const similar = similarTo(name, readable);
@@ -64,7 +70,7 @@ export function channelNotFound(typed: string, readable: string[]): string {
 
 const agrees = /^\W*(?:yes|yeah|yep|yup|sure|ok|okay|correct|right|exactly)\b[^?#]{0,30}$/i;
 
-/** "Yes" after "Did you mean #security?" asks the question before it again, about that channel. Null for everything else. */
+/** Returns the question that a "yes" after "Did you mean #security?" accepts, now about that channel. Null for everything else. */
 export function acceptedOffer({ question, history = [] }: { question: string; history?: { role: string; text: string }[] }, readable: string[]): string | null {
   const [asked, offered] = history.slice(-2);
   if (!agrees.test(question.replace(beforeColon, "")) || asked?.role !== "user" || offered?.role !== "assistant") return null;

@@ -1,9 +1,7 @@
 """Comments are allowed only for an upstream fix, with a URL, or as a directive that a tool reads.
 
-Docstrings and Lean's documentation comments are not comments here.
-
-A run of whole lines of comment counts as one comment. Everything else that a reader needs belongs
-into a name or a docstring.
+Docstrings and Lean's documentation comments are not comments here. A run of whole lines of comment
+counts as one comment.
 """
 
 import io
@@ -61,7 +59,7 @@ _MARKS = re.compile(r"^(\#|//|/\*+|--|/-|\\\*|\(\*+)|(\*+/|-/|\*+\))$")
 
 
 def comments(kind, text):
-    """(line number, text, whether it is alone on its line) of every comment."""
+    """Yield (line number, text, whether it is alone on its line) of every comment."""
     lines = text.splitlines()
     if kind == "python":
         for token in tokenize.generate_tokens(io.StringIO(text).readline):
@@ -78,7 +76,7 @@ def comments(kind, text):
 
 
 def refused(kind, text):
-    """(first line number, text) of every comment that the rule does not allow."""
+    """Yield (first line number, text) of every comment that the rule does not allow."""
     kept = []
     for row, comment, alone in comments(kind, text):
         body = _MARKS.sub("", comment).strip()

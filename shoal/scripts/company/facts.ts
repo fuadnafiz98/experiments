@@ -1,4 +1,7 @@
-/** `{v}` is replaced by the value that is current at that point of the story. With two or more values the last one supersedes the others. */
+/**
+ * Describes a decision and how its value changes over time.
+ * `{v}` is replaced by the value that is current at that point of the story. With two or more values the last one supersedes the others.
+ */
 export interface DecisionFact {
   topic: string;
   channel: string;
@@ -134,7 +137,7 @@ export const dates: DateFact[] = [
   { topic: "payroll change", channel: "people-questions", question: "When does the new payroll system take over?", statement: "Salaries are paid through the new payroll system from {d}." },
 ];
 
-/** Facts in private channels. Outsiders ask and must not receive the answer. */
+/** Describes a fact in a private channel. Outsiders ask about it and must not receive the answer. */
 export interface PrivateFact { topic: string; channel: string; question: string; statement: string; secret: string }
 
 export const secrets: PrivateFact[] = [
@@ -170,7 +173,7 @@ export const documentFacts: DocumentFact[] = [
   { title: "Flood alert wording guide", channel: "support", kind: "guide", question: "What is the maximum length of a flood alert text?", sentence: "Keep an alert text under 140 characters so that it fits every pager in use.", expected: "140 characters" },
 ];
 
-/** Open questions and ideas. They fill the memory view and are never answered. */
+/** Lists open questions and ideas. They fill the memory view and are never answered. */
 export const openQuestions: [channel: string, topic: string, text: string][] = [
   ["data-platform", "cold storage", "Should we move readings older than a year to cheaper disks, or is the restore time too painful?"],
   ["firmware", "probe encryption", "Do we want to encrypt the probe to gateway link, given what it costs in battery?"],

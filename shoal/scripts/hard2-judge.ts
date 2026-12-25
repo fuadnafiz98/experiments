@@ -4,7 +4,7 @@ import { digestOf, idSet } from "./hard2-corpus";
 import { countsBeyond, numbersIn, tellsOfHidden } from "./hard2-numbers";
 import { type AgentAnswerWanted, type Expect, type IdSet, looksAt, type Look, type Request, type Tally } from "./hard2-types";
 
-/** A response, with further pages joined. `row` finds a row of a CSV file by its id. */
+/** Describes a response, with further pages joined. `row` finds a row of a CSV file by its id. */
 export interface Answer {
   status: number; body: unknown;
   ids: string[]; conversations: string[];
@@ -24,7 +24,7 @@ export function listedIn(body: unknown): Pick<Answer, "ids" | "conversations"> {
   return { ids: listed.map(({ id }) => id), conversations: listed.map(({ id, threadId }) => threadId || id) };
 }
 
-/** The rows of a CSV file with the names of its first line. A quotation mark inside a cell is written twice. */
+/** Returns the rows of a CSV file with the names of its first line. A quotation mark inside a cell is written twice. */
 export function readCsv(text: string): Record<string, string>[] {
   const lines: string[][] = [[]];
   for (const [, quoted, plain, end] of text.replace(/^\uFEFF/, "").matchAll(/(?:"((?:[^"]|"")*)"|([^",\r\n]*))(,|\r?\n|$)/g)) {
@@ -103,7 +103,7 @@ const asked = (calls: ReefCall[]) => calls.map(({ namespace, operation, rows }) 
 const comparable = (body: unknown, swap: [string, string][] = []): string =>
   swap.reduce((text, [from, to]) => text.replaceAll(from, to), JSON.stringify(body, (key, value: unknown) => passing.has(key) ? undefined : key === "reef" && Array.isArray(value) ? asked(value as ReefCall[]) : value) ?? "");
 
-/** Whether a request asks for counts, so that its response has to have a total. */
+/** Says whether a request asks for counts, so that its response has to have a total. */
 export const asksForCounts = ({ path, body }: Request): boolean => path === "/api/search" ? (body as { facets?: boolean }).facets !== false : /^\/api\/memory(\?|$)/.test(path);
 
 export interface Around {
@@ -113,7 +113,7 @@ export interface Around {
   counted?: boolean;
 }
 
-/** What is wrong with a response. */
+/** Returns what is wrong with a response. */
 export function stepProblems(answer: Answer, expect: Expect, { earlier = () => undefined, question = "", typed = question, counted = true }: Around = {}): string[] {
   const { status, ids } = answer;
   const body = bodyOf(answer);
@@ -192,17 +192,17 @@ export function stepProblems(answer: Answer, expect: Expect, { earlier = () => u
   return problems;
 }
 
-/** What is wrong with the results of one typed text. The runner and the film both ask this and nothing else. */
+/** Returns what is wrong with the results of one typed text. The runner and the film both ask this and nothing else. */
 export const lookProblems = (answer: Answer, { find }: Pick<Look, "find">, typed = ""): string[] => stepProblems(answer, find === "nothing" ? { none: true } : { first: find }, { typed });
 
-/** The text of a look with what the looks before have shown. Null when they did not show it. */
+/** Returns the text of a look, filled in with what the looks before have shown. It is null when they did not show it. */
 export function typedText({ text }: Pick<Look, "text">, known: Record<string, string | undefined>): string | null {
   const names = [...text.matchAll(/\{(\w+)\}/g)].map(([, name]) => name!);
   return names.every(name => known[name]) ? text.replace(/\{(\w+)\}/g, (_, name: string) => known[name]!) : null;
 }
 export const cannotBeTyped = "It cannot be typed, because the search before did not show what it needs";
 
-/** What the next text is made from, read off the found result as a person would. Empty when the result does not show it. */
+/** Returns what the next text is made from, read off the found result as a person would. It is empty when the result does not show it. */
 export function takenFrom({ take, find }: Pick<Look, "take" | "find">, response: Pick<SearchResponse, "hits">, people: Pick<Person, "id" | "name" | "handle">[]): Record<string, string | undefined> {
   if (!take) return {};
   const hit: SearchHit | undefined = response.hits.find(({ id }) => id === find[0]);
@@ -214,7 +214,10 @@ export function takenFrom({ take, find }: Pick<Look, "take" | "find">, response:
 const refusalProblems = ({ answer, citations }: AgentAnswer, question: string): string[] =>
   [...emptyAnswerProblems(answer ?? "", question), ...(citations?.length ? [`cites ${citations.map(({ id }) => id).join(", ")} for something that is not there`] : [])];
 
-/** A number beside a name has to be the count of that name, and any other number the total. */
+/**
+ * Returns what is wrong with an answer of the agent.
+ * A number beside a name has to be the count of that name, and any other number the total.
+ */
 export function agentProblems(answer: Answer, wanted: AgentAnswerWanted | "nothing", question: string): string[] {
   if (answer.status !== 200) return [`Status ${answer.status}`];
   const body = answer.body as AgentAnswer;
@@ -258,5 +261,5 @@ function tallyProblems({ answer = "", citations, steps }: Partial<AgentAnswer>, 
   ];
 }
 
-/** Rows that Reef read before it dropped private ones are for administrators only. */
+/** Returns a problem when a response shows how many rows Reef read. That number includes private rows, so it is for administrators only. */
 export const rowsRead = (body: unknown): string[] => bodyOf({ body }).reef?.some(call => call.exhaustiveSearchCount !== null) ? ["Shows how many rows Reef read, private ones included"] : [];

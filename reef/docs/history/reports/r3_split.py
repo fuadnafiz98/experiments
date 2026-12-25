@@ -1,4 +1,4 @@
-"""Run against each version of the index and diff stdout. See INDEPENDENT-REVIEW-3.md."""
+"""Print index results for comparison between versions of the index."""
 
 import copy
 import json

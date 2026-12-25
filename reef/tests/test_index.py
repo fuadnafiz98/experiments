@@ -38,8 +38,8 @@ TABLES = [
 def both(store, name, body):
     """Search through IndexedSource and through the full scan; return (indexed, exhaustive).
 
-    An answer is its text. A refused query is the status and message the API would send; any other
-    exception is a fault, and equal faults on both paths must not look like agreement.
+    An answer is its text, and a refused query the status and message the API would send. Any other
+    exception is raised, because equal faults on both paths must not look like agreement.
     """
     outcomes = []
     with store.transaction() as db:
@@ -1133,7 +1133,7 @@ def test_bm25_document_deletes_avoid_scanning_unrelated_postings(tmp_path):
 
 
 def test_the_only_row_of_a_wide_cosine_query_has_the_distance_of_the_scan(tmp_path, monkeypatch):
-    """NumPy rounds the products of one wide row differently when no other row is beside it."""
+    """Check a lone wide row, whose products NumPy rounds differently than beside other rows."""
     store = Store(tmp_path / "wide.db")
     rng = np.random.default_rng(12)
     dims = 10_752
@@ -1185,7 +1185,7 @@ def built_row(rng, row_id):
 
 
 def random_write(rng, step):
-    """A write to any documents, or one that changes how stored documents are indexed."""
+    """Return a write to any documents, or one that changes how stored documents are indexed."""
     ids = rng.sample(range(150), rng.randrange(1, 9))
     kind = rng.choice(["upsert", "patch", "delete", "filter", "mixed", "new", "schema"])
     if kind == "upsert":
@@ -1231,7 +1231,7 @@ def between_steps(monkeypatch, action):
 
 
 def built_store(tmp_path, version, count=120):
-    """A store with a namespace whose index has the given format version."""
+    """Return a store with a namespace whose index has the given format version."""
     store, rng = Store(tmp_path / "x.db"), random.Random(count)
     body = {"schema": BUILT_SCHEMA, "distance_metric": "euclidean_squared"}
     write(store, "ns", body | {"upsert_rows": [built_row(rng, i) for i in range(count)]})
@@ -1244,7 +1244,7 @@ def built_store(tmp_path, version, count=120):
 
 
 def index_rows(store, name):
-    """Every row of the derived index but what differs between two builds of it."""
+    """Return every row of the derived index but what differs between two builds of it."""
     with store.transaction() as db:
         found = {
             table: sorted(
@@ -1313,7 +1313,10 @@ def test_a_build_in_steps_equals_a_rebuild_whatever_is_written_meanwhile(
 
 @pytest.mark.parametrize("version", [1, index.UPGRADABLE_FORMAT])
 def test_a_build_starts_again_after_a_write_that_skipped_the_index(tmp_path, monkeypatch, version):
-    """An older release does not know the build. The one before format 6 even clears its counter."""
+    """Check a write by an older release, which does not know the build.
+
+    The release before format 6 even clears the counter of the build.
+    """
     store = built_store(tmp_path, version)
     seen = []
 

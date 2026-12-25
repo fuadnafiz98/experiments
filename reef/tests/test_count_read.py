@@ -60,7 +60,7 @@ def test_count_preserves_access_validation_and_multi_query_accounting(client):
 
 
 def answers(client, url, body, monkeypatch):
-    """(indexed, REEF_INDEX=0) answers: status, aggregations and the read accounting."""
+    """Return (indexed, REEF_INDEX=0) answers: status, aggregations and the read accounting."""
     results = []
     for enabled in ("1", "0"):
         monkeypatch.setenv("REEF_INDEX", enabled)
@@ -139,7 +139,7 @@ INDEXED_COUNTS = [
 
 
 def results(client, url, body, monkeypatch):
-    """(indexed, REEF_INDEX=0) result of a query, without its accounts."""
+    """Return the (indexed, REEF_INDEX=0) result of a query, without its accounts."""
     found = []
     for enabled in ("1", "0"):
         monkeypatch.setenv("REEF_INDEX", enabled)

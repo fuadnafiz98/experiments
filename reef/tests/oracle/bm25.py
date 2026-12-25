@@ -9,9 +9,9 @@ DEFAULTS = {"k1": 1.2, "b": 0.75, "k3": 8.0}
 def bm25(corpus, query, *, k1=1.2, b=0.75, k3=8.0, last_as_prefix=False):
     """Score every corpus document; returns {id: (score, tie_key)}.
 
-    corpus maps id -> token list and must be the whole namespace: N, df and the mean
-    length never depend on filters, and a document without the text counts as one of length 0. With last_as_prefix the final query token is not an
-    exact term; any document token starting with it adds a flat 1.0.
+    corpus maps id to token list and must be the whole namespace, because the statistics never
+    depend on filters and a document without the text counts as one of length 0. With last_as_prefix
+    the final query token is not an exact term: any document token starting with it adds a flat 1.0.
     """
     terms = list(query)
     prefix = terms.pop() if last_as_prefix and terms else None

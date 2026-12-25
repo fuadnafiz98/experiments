@@ -42,7 +42,7 @@ SOURCE_KEY = re.compile("Invalid source API key|Copy source region must match")
 
 
 def value(kind):
-    """The JSON value of a kind that the model tells apart, chosen by the caller for "other"."""
+    """Return the JSON value of a kind that the model tells apart, chosen by the caller for "other"."""
     if kind.startswith("="):
         return kind[1:]
     return {"null": None, "no": False, "zero": 0}[kind]
@@ -103,7 +103,7 @@ class Generator:
         )
 
     def inspecting(self):
-        """The body fields that read documents, and their kinds for the model."""
+        """Return the body fields that read documents, and their kinds for the model."""
         rng = self.rng
         fields, kinds = {}, []
         for name in FIELDS:
@@ -120,7 +120,7 @@ class Generator:
         return fields, kinds
 
     def source(self, configuration):
-        """A source of a copy or branch, and its form for the model: [], [name] or [key, region, name]."""
+        """Return a source of a copy or branch and its model form: [], [name] or [key, region, name]."""
         rng = self.rng
         name = rng.choice(["=" + n for n in NAMESPACES] * 3 + ["=", "=missing", "null", "other"])
         spelled = [1] if name == "other" else value(name)
@@ -173,7 +173,7 @@ def value_of(kind):
 
 
 def forwarded(checked, sent, field, model):
-    """The source field of a checked body in the form of the model."""
+    """Return the source field of a checked body in the form of the model."""
     if checked.get(field) == sent.get(field):
         return model
     if checked[field] == {"source_namespace": value_of(model[-1])}:
@@ -203,7 +203,7 @@ BODY_ROUTES = [compile_path(route)[0] for route in (api.V1, api.V2, api.V2 + "/a
 
 
 def direct(grants, region, method, path, authorization, body, model):
-    """The decision of the functions of reef/access.py, called as the server calls them."""
+    """Return the decision of the functions of reef/access.py, called as the server calls them."""
     if path == "/healthz":
         return [model["copy"], model["branch"]]
     headers = {"authorization": authorization} if authorization else {}
@@ -252,7 +252,7 @@ def direct_cases(generator, configurations, requests, directory, record):
 
 
 def content(store):
-    """What every namespace holds, without the state of its index."""
+    """Return what every namespace holds, without the state of its index."""
     with store.transaction() as db:
         found = {}
         for row in db.execute("SELECT * FROM namespaces").fetchall():
@@ -301,7 +301,7 @@ class Server:
             assert self.send("POST", f"/v2/namespaces/{name}", admin, body).is_success
 
     def request(self, endpoints):
-        """A request to an endpoint, sometimes damaged, with a body that often succeeds."""
+        """Return a request to an endpoint, sometimes damaged, with a body that often succeeds."""
         generator, rng = self.generator, self.generator.rng
         method, template = rng.choice(endpoints)
         if rng.random() < 0.4:
@@ -408,7 +408,7 @@ def routes(app):
 
 
 def evaluate(lean, cases):
-    """The answers of the model; Lean checks every theorem before it answers."""
+    """Return the answers of the model; Lean checks every theorem before it answers."""
     result = subprocess.run(
         [lean, "-DwarningAsError=true", "--run", str(ROOT / "proofs" / "Access.lean")],
         input="".join(json.dumps(case) + "\n" for case in cases),
@@ -420,7 +420,7 @@ def evaluate(lean, cases):
 
 
 def effect_faults(effect, verdict, table):
-    """What a request did or showed that the endpoint table of the model does not permit."""
+    """Yield what a request did or showed that the endpoint table of the model does not permit."""
     endpoints = (
         flags
         for (method, template), flags in table.items()

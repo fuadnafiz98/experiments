@@ -89,7 +89,7 @@ QUERIES = {
 
 
 def served(path, disabled):
-    """The process of a server started with REEF_DISABLE_PATHS; prints {name: [plan, answer]}."""
+    """Start a server process with REEF_DISABLE_PATHS that prints {name: [plan, answer]}."""
     return subprocess.run(
         [sys.executable, "-c", SERVER, str(path)],
         input=json.dumps([BODY, QUERIES]),

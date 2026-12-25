@@ -8,7 +8,10 @@ import { OperationError, type Progress } from "./operations";
 import { hasReefCommand, reefFolder, reefPython } from "./reef-folder";
 import { routes } from "./routing";
 
-/** The checkout of Reef that Shoal uses, when Reef runs on this machine from its own database file. Its API has no request for a backup. */
+/**
+ * Finds the checkout of Reef that runs on this machine from its own database file, or null.
+ * Backups need it, because the API of Reef has no request for one.
+ */
 export function localReef(): { python: string; folder: string; database: string } | null {
   const data = path.dirname(databasePath());
   const folder = reefFolder();
@@ -26,12 +29,12 @@ function requireLocal(command?: string): { python: string; folder: string; datab
   return local;
 }
 
-/** Whether the Reef on this machine has a command. The released one has only the full backup. */
+/** Whether the Reef on this machine has a command. The released version has only the full backup. */
 export const canRun = (command: string): boolean => { const local = localReef(); return local !== null && hasReefCommand(local.folder, command); };
 
 /**
- * Copies the app database and Reef's into a new folder. Both copies are consistent, and people can go on writing. The app database is
- * copied first, because the index may know more than the app, but not less.
+ * Copies the databases of the app and of Reef into a new folder while people go on writing.
+ * Each copy is consistent. The app database is copied first, because the index may know more than the app, but not less.
  */
 export async function makeBackup(db: DatabaseSync, report: (progress: Progress) => void): Promise<Record<string, unknown>> {
   const local = requireLocal();
@@ -73,8 +76,9 @@ const keptBackups = 48;
 export interface IncrementalBackup { name: string; newBytes: number; bytes: number }
 
 /**
- * Adds a backup to the folder `incremental`. Reef's database is cut into pieces there, and a backup writes only those that no earlier one
- * has. The app database is small and is copied whole, under the name of the same backup.
+ * Adds a backup to the folder `incremental` that writes only what is new in Reef's database.
+ * Reef's database is cut into pieces there, and earlier backups share them. The app database is small and is copied whole, under the name
+ * of the same backup.
  */
 export async function makeIncrementalBackup(db: DatabaseSync, report: (progress: Progress) => void): Promise<IncrementalBackup> {
   const local = requireLocal("chunkstore");
@@ -106,8 +110,8 @@ export async function makeIncrementalBackup(db: DatabaseSync, report: (progress:
 export interface IndexExport { name: string; namespaces: number; leftOut: number; bytes: number }
 
 /**
- * Writes every live namespace into a file of its own, one row per line, which Reef can load again under any name. An export has the texts
- * in clear, so encrypted namespaces are left out: whoever chose a key for them does not expect a readable copy.
+ * Writes every live namespace into a file of its own, one row per line, which Reef can load again under any name.
+ * An export has the texts in clear, so encrypted namespaces are left out: whoever chose a key for them does not expect a readable copy.
  */
 export async function exportNamespaces(db: DatabaseSync, report: (progress: Progress) => void): Promise<IndexExport> {
   const local = requireLocal("export");

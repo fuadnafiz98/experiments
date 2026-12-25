@@ -1,11 +1,8 @@
-"""python compare.py base.json cand.json -> prints mismatches.
+"""Print mismatches between two result files: python compare.py base.json cand.json.
 
-Comparisons:
- X  BASE v vs CAND v for v in idx1, idx0, idx1_b3: full response, masking server_total_ms,
-    query_execution_ms, last_included_write_at, created_at/updated_at timestamps.
- I  within CAND: idx1 vs idx0 (and idx1_b3 vs idx0): status + result payload (rows/aggregations/
-    results/aggregation_groups/error). For count requests also billing.queried, exhaustive_search_count,
-    approx_namespace_size.
+Lines marked X compare the full responses of base and candidate for each variant, with times and
+timestamps masked. Lines marked I compare the index variants of the candidate with its scan: status,
+result payload and, for count requests, the accounting.
 """
 
 import json

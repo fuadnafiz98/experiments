@@ -24,7 +24,7 @@ BODY = {
 
 
 def seeded(path, names=("ns",)):
-    """A database with documents in every namespace, closed again."""
+    """Create a database with documents in every namespace, closed again."""
     store = Store(path)
     for name in names:
         write(store, name, BODY)
@@ -37,7 +37,7 @@ def serve(path):
 
 @pytest.fixture
 def counted():
-    """A function that returns how many warm "runs" or "failures" were counted during the test."""
+    """Return a function that counts the warm "runs" or "failures" during the test."""
 
     def total(what):
         return metrics.REGISTRY.counter(f"reef_warm_{what}_total")

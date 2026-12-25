@@ -1,4 +1,4 @@
-"""Ranked pages read only what they need: BM25 pages parse the documents they return, billed as before."""
+"""Ranked pages read only what they need: BM25 pages parse only the documents they return."""
 
 import json
 import random
@@ -53,7 +53,7 @@ PROJECTIONS = [
 
 
 def make_rows(kind):
-    """Documents with ties, nulls, missing attributes and members in varying order."""
+    """Return documents with ties, nulls, missing attributes and members in varying order."""
     rng = random.Random(3)
     rows = []
     for i in range(SIZE):
@@ -82,7 +82,7 @@ def docs(client, request):
 
 @pytest.fixture
 def parsed(monkeypatch):
-    """Keys of the documents whose body is read on demand, in order; a scan adds "scan"."""
+    """Collect the keys of the documents whose body is read on demand, in order; a scan adds "scan"."""
     seen = []
     body, scan = IndexedSource._body, Store.scan
 
@@ -100,7 +100,7 @@ def parsed(monkeypatch):
 
 
 def ask(client, body):
-    """(rows or results, bytes queried, documents examined) of a query."""
+    """Return (rows or results, bytes queried, documents examined) of a query."""
     response = client.post(f"{URL}/query", json=body)
     assert response.status_code == 200, response.text
     answer = response.json()
@@ -110,14 +110,14 @@ def ask(client, body):
 
 
 def reference(client, monkeypatch, body):
-    """Rows of a query as the exhaustive engine answers it."""
+    """Return the rows of a query as the exhaustive engine answers it."""
     with monkeypatch.context() as patch:
         patch.setenv("REEF_INDEX", "0")
         return ask(client, body)[0]
 
 
 def stored_sizes(client):
-    """Length by key of the JSON text of each document, which is what is billed in either format."""
+    """Return the length by key of the JSON text of each document, which is billed in either format."""
     with client.app.state.startup.store.transaction() as db:
         sql = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name='docs'"
         return {key: len(bodies.text(body)) for key, body in db.execute(sql)}

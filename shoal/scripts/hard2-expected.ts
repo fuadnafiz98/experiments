@@ -4,13 +4,13 @@ import { documentChunks } from "../apps/web/lib/namespaces";
 import type { Corpus } from "./hard2-corpus";
 import type { Request } from "./hard2-types";
 
-/** A search as it was asked, by a request or by a tool of the agent. */
+/** Describes a search as it was asked, by a request or by a tool of the agent. */
 export interface Asked { scope: SearchScope; query?: string; channels?: string[]; authorIds?: string[]; kinds?: string[]; from?: string; to?: string; before?: string; limit: number }
-/** A request to Reef in the log. */
+/** Describes a request to Reef in the log. */
 export interface LoggedCall { namespace?: unknown; description?: unknown; rows?: unknown }
-/** The number of rows that belong to a request, and its description without the numbers that belong there. */
+/** Describes the number of rows that belong to a request, and its description without the numbers that belong there. */
 export interface RightCall { rows: number[]; description: string }
-/** A number that an answer may state. `beside` has to stand in the same sentence. */
+/** Describes a number that an answer may state. `beside` has to stand in the same sentence. */
 export interface RightNumber { value: number; beside?: string }
 
 interface Row { id: string; thing: string; channelId: string; authorId: string | null; ts: string; kind: string | null; namespace: string; stems: Set<string>; label: string; status?: string }
@@ -24,8 +24,8 @@ const textIn = (value: unknown): string | undefined => typeof value === "string"
 const listIn = (value: unknown): string[] | undefined => Array.isArray(value) && value.length ? value.filter(item => typeof item === "string") : undefined;
 
 /**
- * All of it comes from the company and from what the person can read. What cannot be worked out is left to the judge, which then takes the
- * number for a leak.
+ * Works out the numbers that a response may have, from the company and from what the person can read.
+ * What it cannot work out is left to the judge, which then takes the number for a leak.
  */
 export class ExpectedNumbers {
   private readonly rows: Record<SearchScope, Row[]>;

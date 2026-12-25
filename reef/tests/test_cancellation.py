@@ -34,7 +34,7 @@ def seed(client, name="ns", rows=ROWS):
 
 
 def eventually(predicate, seconds=WAIT):
-    """Seconds until `predicate()` held; fails when it never does."""
+    """Return the seconds until `predicate()` held; fail when it never does."""
     started = time.monotonic()
     while not predicate():
         assert time.monotonic() - started < seconds, "condition was not reached"
@@ -93,7 +93,7 @@ class Leaver:
 
 @pytest.fixture
 def documents_read(monkeypatch):
-    """A list that grows by one per document read; each read takes a millisecond."""
+    """Return a list that grows by one per document read; each read takes a millisecond."""
     read = []
     original = Codec.open
 
@@ -242,7 +242,7 @@ def test_an_error_of_sqlite_is_not_reported_as_a_timeout(client, monkeypatch):
 
 
 def vtable_error():
-    """What SQLite may raise for an interrupt while it sets up json_each."""
+    """Return the error that SQLite may raise for an interrupt while it sets up json_each."""
     error = sqlite3.OperationalError("vtable constructor failed: json_each")
     error.sqlite_errorcode = sqlite3.SQLITE_ERROR
     return error
@@ -306,7 +306,7 @@ def test_requests_sharing_a_pinned_load_survive_the_client_that_started_it(
 
 
 def test_an_interrupted_query_ends_its_read_transaction(tmp_path):
-    """Its open cursors would keep the snapshot, and with it the write-ahead log, alive."""
+    """Check that open cursors do not keep the snapshot, and with it the write-ahead log, alive."""
     path = tmp_path / "test.db"
     with closing(sqlite3.connect(path)) as writer:
         writer.execute("PRAGMA journal_mode=WAL")
@@ -337,7 +337,10 @@ def test_an_interrupted_query_ends_its_read_transaction(tmp_path):
 
 
 def test_a_statement_that_starts_after_the_deadline_is_interrupted_too(db):
-    """sqlite3_interrupt() has no effect between statements, so one interrupt is not enough."""
+    """Check that a later statement is interrupted too.
+
+    sqlite3_interrupt() has no effect between statements, so one interrupt is not enough.
+    """
     started = time.monotonic()
     with (
         pytest.raises(QueryTimeout),

@@ -1,28 +1,18 @@
 """How long large edits take, and how long other writers wait for them.
 
-Run from a checkout's ``reef/`` directory over a database seeded with
-``python -m benchmarks.read_perf.shapes seed <db> --corpus chat``:
+Run from a checkout's ``reef/`` directory over a database seeded with ``python -m
+benchmarks.read_perf.shapes seed <db> --corpus chat``:
 
     python -m benchmarks.write_perf <db> <out.json> --workdir <dir> --port <port>
 
-Every probe runs on its own copy of the database, made in ``--workdir`` and removed afterwards:
+Every probe runs on its own copy of the database in ``--workdir``, with and without a client that
+repeats a search. During an edit, a second client posts one row every 100 ms to another namespace.
+``BENCHMARK_SWITCH_INTERVAL`` sets the server's ``sys.setswitchinterval`` in seconds.
 
-    delete_channel  delete_by_filter of one channel
-    patch_channel   patch_by_filter of one attribute on one channel
-    delete_older    delete_by_filter of the older half by time
-    ascii_folding   a schema change that rebuilds the text index
-    batches         5,120 rows in batches of 256
-
-During the first four, a second client posts one row every 100 ms to another namespace, from two
-seconds before the edit until two seconds after it; a post that cannot start on time starts late.
-Each probe runs without and with a client that repeats ``bm25_sentence`` on the edited namespace.
-
-The server is Reef with timers around its write phases. ``phases`` holds seconds of the edit:
-``wait_lock`` for SQLite's write lock, ``locked`` from getting it to the end of the commit, and
-inside that ``apply`` (reading, matching and changing rows; ``scan`` is its reading part), ``index``
-(all index maintenance; ``index_text`` and the like are its parts) and ``commit``. With ``batches`` they are sums over
-all requests. Phases of the posts are not recorded. ``BENCHMARK_SWITCH_INTERVAL`` in the environment
-sets the server's ``sys.setswitchinterval`` in seconds.
+``phases`` holds seconds of the edit: ``wait_lock`` for SQLite's write lock and ``locked`` from
+getting it to the end of the commit. Inside ``locked`` are ``apply`` with its reading part ``scan``,
+``index`` with parts such as ``index_text``, and ``commit``. For ``batches`` they are sums over all
+requests.
 """
 
 import argparse
@@ -134,7 +124,7 @@ def create_app():
 
 
 def message(position):
-    """A row like the chat messages, without a vector, for the other namespace."""
+    """Return a row like the chat messages, without a vector, for the other namespace."""
     return {"id": f"post{position}", "channel_id": "c00", "author_id": "p1", "text": "the mast is up"}
 
 
@@ -201,12 +191,12 @@ class Searcher:
 
 
 def before(events, begun):
-    """Summary in ms of the (start, end, status) events that ended before the edit began."""
+    """Summarize in ms the (start, end, status) events that ended before the edit began."""
     return latencies([event for event in events if event[1] <= begun], 0, begun)
 
 
 def latencies(events, begun, ended):
-    """Summary in ms of the (start, end, status) events that overlap an interval."""
+    """Summarize in ms the (start, end, status) events that overlap an interval."""
     during = [event for event in events if event[1] > begun and event[0] < ended]
     good = [1000 * (end - start) for start, end, status in during if status == 200]
     return {
@@ -225,7 +215,7 @@ def latencies(events, begun, ended):
 
 
 def phases_of(path, name):
-    """Sums of the recorded phases of all writes to a namespace, in seconds."""
+    """Return the sums of the recorded phases of all writes to a namespace, in seconds."""
     total = {}
     for line in path.read_text().splitlines():
         record = json.loads(line)
@@ -236,7 +226,7 @@ def phases_of(path, name):
 
 
 def run_edit(server, name, searching):
-    """One large edit beside a poster and, if asked, a searcher."""
+    """Measure one large edit beside a poster and, if asked, a searcher."""
     edit = EDITS[name]
     count = {"aggregate_by": {"n": ["Count"]}}
     if "delete_by_filter" in edit:
@@ -263,7 +253,7 @@ def run_edit(server, name, searching):
 
 
 def run_batches(server, bodies, searching):
-    """The batch writes, beside a searcher if asked."""
+    """Measure the batch writes, beside a searcher if asked."""
     connection = http.client.HTTPConnection("127.0.0.1", server.port, timeout=600)
     writes = []
     with Searcher(server, searching) as searcher:
@@ -287,13 +277,13 @@ def run_batches(server, bodies, searching):
 
 
 def batch_bodies(docs):
-    """Requests that add 5,120 messages after the seeded ones."""
+    """Return requests that add 5,120 messages after the seeded ones."""
     rows = ChatCorpus(docs, extra=BATCH_ROWS).later_rows()
     return [chat_write(rows[start : start + BATCH_SIZE]) for start in range(0, BATCH_ROWS, BATCH_SIZE)]
 
 
 def probe(args, name, searching, bodies, log):
-    """One probe on a fresh copy of the database."""
+    """Run one probe on a fresh copy of the database."""
     database, phases = args.workdir / "write.db", args.workdir / "phases.jsonl"
     leftovers = [args.workdir / f"write.db{suffix}" for suffix in ("", "-wal", "-shm", ".lock")]
     try:

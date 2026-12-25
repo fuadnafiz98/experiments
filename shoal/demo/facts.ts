@@ -7,7 +7,10 @@ export interface RecordFact { id: string; kind: string; statement: string; statu
 const messageColumns = "id, channel_id AS channelId, author_id AS authorId, ts, text, thread_id AS threadId, kind, topic";
 const recordColumns = "id, kind, statement, status, channel_id AS channelId, owner_id AS ownerId, ts, topic";
 
-/** They come from the app database and the generator's ground truth, never from Reef. */
+/**
+ * Reads the facts that a recording is checked against.
+ * They come from the app database and the generator's ground truth, never from Reef.
+ */
 export class Facts {
   private readonly db: DatabaseSync;
 
@@ -65,5 +68,5 @@ export function countBy<T>(items: T[], key: (item: T) => string): Map<string, nu
   return counts;
 }
 
-/** The entry with the highest count. */
+/** Returns the entry with the highest count. */
 export const most = (counts: Map<string, number>): [string, number] => [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]!;

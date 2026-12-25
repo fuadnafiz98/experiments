@@ -1,7 +1,7 @@
-"""Threads against the prototype, cell by cell in turn, so that other load hits every variant.
+"""Measure threads and the prototype cell by cell in turn, so that other load hits every variant.
 
-From reef/ of a copy with prototype.patch: python .../paired.py full.db paired.json <rounds> <seconds>
-Also writes the memory of every process to paired.json.memory.
+From reef/ of a copy with prototype.patch: python .../paired.py full.db paired.json <rounds>
+<seconds>. The memory of every process is written to paired.json.memory.
 """
 
 import json
@@ -29,7 +29,7 @@ MEASURES = ("Rss", "Pss", "Private_Dirty")
 
 
 def mixed(server, seconds):
-    """newest_in34 from one client while three others send bm25_sentence_in34."""
+    """Send newest_in34 from one client while three others send bm25_sentence_in34."""
     stop, fast, slow = time.perf_counter() + seconds, [], []
     jobs = [("newest_in34", fast)] + [("bm25_sentence_in34", slow)] * 3
     threads = [threading.Thread(target=sweep.client, args=(server, s, stop, into)) for s, into in jobs]

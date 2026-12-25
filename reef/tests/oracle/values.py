@@ -10,11 +10,11 @@ _ISO = re.compile(
 
 
 class Ambiguous(Exception):
-    """The reference does not pin down the semantics of this input."""
+    """Raised where the reference does not pin down the semantics of an input."""
 
 
 class Rejected(Exception):
-    """The reference answers this request with HTTP 400."""
+    """Raised where the reference answers a request with HTTP 400."""
 
 
 def kind(schema, name):
@@ -26,7 +26,7 @@ def kind(schema, name):
 
 
 def datetime_ms(text):
-    """Milliseconds since the epoch, UTC; a missing zone means UTC and sub-ms digits are dropped."""
+    """Return milliseconds since the epoch; a missing zone means UTC and sub-ms digits are dropped."""
     match = _ISO.fullmatch(text)
     if match is None:
         raise ValueError(f"not an ISO 8601 datetime: {text!r}")
@@ -40,7 +40,7 @@ def datetime_ms(text):
 
 
 def datetime_text(ms):
-    """The wire form of a datetime: UTC with nine fractional digits."""
+    """Return the wire form of a datetime: UTC with nine fractional digits."""
     days, rest = divmod(ms, 86_400_000)
     seconds, thousandths = divmod(rest, 1000)
     clock = f"{seconds // 3600:02}:{seconds // 60 % 60:02}:{seconds % 60:02}.{thousandths:03}000000Z"
@@ -48,12 +48,12 @@ def datetime_text(ms):
 
 
 def wire(value, typ):
-    """What a response shows for a comparable value."""
+    """Return what a response shows for a comparable value."""
     return datetime_text(value) if typ == "datetime" and value is not None else value
 
 
 def scalar(value, typ):
-    """Comparable form of one non-null scalar of the given attribute type."""
+    """Return the comparable form of one non-null scalar of the given attribute type."""
     if typ == "datetime":
         return datetime_ms(value)
     if typ == "float":

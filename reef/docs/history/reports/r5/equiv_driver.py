@@ -1,8 +1,7 @@
-"""Differential driver: python driver.py <checkout_project_dir> <out.json> <mode> [seed] [nqueries]
+"""Record answers: python driver.py <checkout_project_dir> <out.json> <mode> [seed] [nqueries].
 
-mode: fixed  -> deterministic cases for parts A and B
-      random -> seeded randomized differential (part C)
-Each query is executed with REEF_INDEX=1 (posting budget default and tiny) and REEF_INDEX=0.
+The mode is ``fixed`` for deterministic cases or ``random`` for seeded generated ones. Each query
+runs with REEF_INDEX=1, under the default and a tiny posting budget, and with REEF_INDEX=0.
 """
 
 import base64

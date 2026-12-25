@@ -1,20 +1,15 @@
 """Compare tla/Durability.tla with the durable writes and operations of the server.
 
-`Model` is a transcription of the actions of the specification. It is first checked against TLC: for
-small scenarios, TLC exports every reachable state and every transition, and both sets have to be
-those of the transcription. Then two parts run the real code and check that what it did is a
-behaviour of the transcription.
-
-The first part runs random histories. A forked process serves the real application and lets one
-thread at a time run its next transaction. The process is killed with signal 9 at a random SQL
-statement, just before a commit, just after it, or between two steps, and another one is started on
-the same database. After every step the stored rows and operations have to be those of the model.
-
-The second part kills a whole Uvicorn server while clients write, copy and measure recall.
+`Model`, a transcription of the specification, is first checked against every state and transition
+that TLC exports for small scenarios. Then random histories run on the real application in a forked
+process, which is killed with signal 9 at random points and started again on the same database.
+After every step the stored rows and operations must be those of the model. Last, a whole Uvicorn
+server is killed while clients write, copy and measure recall.
 
 REEF_DURABILITY_REFINE_SEED, REEF_DURABILITY_REFINE_TRACES and REEF_DURABILITY_REFINE_KILLS set the
-seed, the number of histories and the number of killed servers. TLA2TOOLS is the path of tla2tools.jar
-and JAVA the command that runs it; REEF_DURABILITY_REFINE_TLC=0 leaves out the check against TLC.
+seed, the number of histories and the number of killed servers. TLA2TOOLS is the path of
+tla2tools.jar and JAVA the command that runs it. REEF_DURABILITY_REFINE_TLC=0 leaves out the check
+against TLC.
 """
 
 import asyncio
@@ -145,7 +140,7 @@ NO_TX = Tx("none", 0, "none", 0, frozenset())
 
 
 def replaced(values, position, value):
-    """A tuple with another value at one position."""
+    """Return a tuple with another value at one position."""
     return (*values[:position], value, *values[position + 1 :])
 
 
@@ -405,7 +400,7 @@ class Model:
             yield state._replace(up=True, recovery="listing")
 
     def successors(self, state):
-        """Every state that `Next` allows after this one."""
+        """Return every state that `Next` allows after this one."""
         found = set()
         for r in self.requests:
             found.update(self.open_request(state, r))
@@ -422,14 +417,14 @@ class Model:
         return found
 
     def whole(self, state):
-        """The states after the transaction that is open has stored its rows and ended."""
+        """Return the states after the transaction that is open has stored its rows and ended."""
         for k in sorted(state.tx.left):
             (state,) = self.store_row(state, k)
         return {*self.commit_request(state), *self.refuse_request(state), *self.commit_run(state)}
 
 
 def parse(text):
-    """A TLA+ value as Python: records and functions as dict, sequences as tuple, sets as frozenset."""
+    """Return a TLA+ value as Python: records and functions as dict, sequences as tuple."""
     tokens = re.findall(r'"[^"]*"|\|->|:>|@@|<<|>>|[\[\](){},]|\w+', text)[::-1]
 
     def value():
@@ -463,7 +458,7 @@ def parse(text):
 
 
 def state_of(label):
-    """The State in the label of a node that TLC exported."""
+    """Return the State in the label of a node that TLC exported."""
     text = label.replace("\\n", "\n").replace('\\"', '"').replace("\\\\", "\\")
     found = {
         name: parse(value)
@@ -486,7 +481,7 @@ def state_of(label):
 
 
 def configuration(what, limits):
-    """(text of a module, text of its configuration) for one scenario."""
+    """Return the text of a module and of its configuration for one scenario."""
     shown = ", ".join(
         f'[kind |-> "{one.kind}", name |-> "{one.name}", keys |-> {{{", ".join(map(str, one.keys))}}}, '
         f'source |-> "{one.source}"]'
@@ -510,7 +505,7 @@ def configuration(what, limits):
 
 
 def exported(what, limits, directory):
-    """(states, transitions) that TLC reaches."""
+    """Return the states and the transitions that TLC reaches."""
     jar = Path(os.environ.get("TLA2TOOLS", "tla2tools.jar")).resolve()
     if not jar.is_file():
         raise SystemExit("Set TLA2TOOLS to the path of tla2tools.jar")
@@ -534,7 +529,7 @@ def exported(what, limits, directory):
 
 
 def check_transcription(what, limits):
-    """(differences from TLC, number of states, number of transitions) for one scenario."""
+    """Return the differences from TLC and the numbers of states and transitions for one scenario."""
     model = Model(what, *limits)
     with tempfile.TemporaryDirectory() as directory:
         states, transitions = exported(what, limits, Path(directory))
@@ -572,26 +567,26 @@ class Mismatch(Exception):
 
 
 def row_of(name, key, value):
-    """The stored form of one row of the specification; the vector shows it to a recall."""
+    """Return the stored form of one row of the specification; the vector shows it to a recall."""
     return {"id": key, "from": name, "vector": [float(key), float(value)]}
 
 
 def value_of(row):
-    """The request that wrote a row, or -1 if the row is not as any request sent it."""
+    """Return the request that wrote a row, or -1 if the row is not as any request sent it."""
     key, value = row.get("vector", (0, -1))
     whole = row["id"] == key and row.keys() == {"id", "from", "vector"}
     return int(value) if whole else -1
 
 
 def rows_of(rows):
-    """Rows as in the specification; a row with a key that nobody sent makes the tuple too long."""
+    """Return rows as in the specification; a key that nobody sent makes the tuple too long."""
     found = {row["id"]: row for row in rows}
     extra = (-1,) * len(found.keys() - set(KEYS))
     return tuple(value_of(found[key]) if key in found else 0 for key in KEYS) + extra
 
 
 def result_of(state):
-    """What an operation shows: running, or the code with the number of copied rows or the rows seen."""
+    """Return what an operation shows: running, or the code with the copied or seen rows."""
     result = state.get("result")
     if state["status"] != "finished" or result is None:
         return None if state["status"] == "running" and result is None else ("mixed",)
@@ -608,7 +603,7 @@ def result_of(state):
 
 
 def seen_disk(path, names=NAMES):
-    """What a new connection reads: live, life and rows by name, and the operations by token."""
+    """Return what a new connection reads: live, life and rows by name, and the operations by token."""
     store = Store(path, read_only=True)
     with store.transaction() as db:
         lives = dict(db.execute("SELECT name,generation FROM namespace_lifetimes"))
@@ -630,7 +625,7 @@ def seen_disk(path, names=NAMES):
 
 
 def shown_result(model, t, result):
-    """A result of the specification as `result_of` gives it."""
+    """Return a result of the specification as `result_of` gives it."""
     if not result.code:
         return None
     if result.code != 200:
@@ -641,7 +636,7 @@ def shown_result(model, t, result):
 
 
 def shown_disk(model, state, tokens, names=NAMES):
-    """The variable `disk` as `seen_disk` gives it, with the tokens of the requests."""
+    """Return the variable `disk` as `seen_disk` gives it, with the tokens of the requests."""
     disk, ops = state.disk, {}
     for t in model.tokens:
         op = disk.ops[t - 1]
@@ -654,7 +649,7 @@ def shown_disk(model, state, tokens, names=NAMES):
 
 
 def request_of(r, one, names=NAMES):
-    """(method, path, body, headers) of a request of the specification."""
+    """Return (method, path, body, headers) of a request of the specification."""
     name, source = names[NAMES.index(one.name)], names[NAMES.index(one.source)]
     asynchronous = {"Prefer": "respond-async"}
     if one.kind == "drop":
@@ -749,7 +744,7 @@ class Rig:
         threading.Thread(target=self.loop.run_forever, daemon=True).start()
 
     def actor(self):
-        """The request, or RECOVERY, that this thread works for; None for all others."""
+        """Return the request, or RECOVERY, that this thread works for; None for all others."""
         who = acting.get()
         if who is None and self.recovering and threading.current_thread().name == "reef-startup":
             return RECOVERY
@@ -818,7 +813,7 @@ class Rig:
             self.die("committed")
 
     async def call(self, who, method, path, body, headers):
-        """(status, body) of one request to the application."""
+        """Send one request to the application; return (status, body)."""
         raw = b"" if body is None else json.dumps(body).encode()
         headers = {"authorization": f"Bearer {KEY}", "content-type": "application/json", **headers}
         scope = {
@@ -895,7 +890,7 @@ class Rig:
         acting.reset(token)
 
     def choose(self, label):
-        """How the next step goes: mostly undisturbed."""
+        """Choose how the next step goes, which is mostly undisturbed."""
         kills, faults = self.plan
         write = label.endswith(":w")
         kinds = {"run": 80, "look": 5 if write else 0, "kill": 5 * kills}
@@ -921,7 +916,7 @@ class Rig:
         self.report("ran", self.fired and disturbed, who=who)
 
     def next_actor(self):
-        """Any waiting actor, but some are slow for their whole life."""
+        """Return any waiting actor, but some are slow for their whole life."""
         actors = sorted(self.blocked)
         for who in actors:
             self.pace.setdefault(who, 30 ** self.rng.random())
@@ -956,7 +951,7 @@ class Rig:
 
 
 def serve(*args):
-    """The forked process."""
+    """Run the forked process."""
     logging.disable(logging.CRITICAL)
     pipe = args[3]
     try:
@@ -1012,13 +1007,13 @@ class Follower:
         return shown_disk(self.model, state, lambda t: f"token-{t}")
 
     def at_work(self, state):
-        """The tokens that the recovery may work on now."""
+        """Return the tokens that the recovery may work on now."""
         phases = {t: self.model.runner(state, "recovery", t).phase for t in self.model.tokens}
         active = [t for t, phase in phases.items() if phase in ACTIVE]
         return active or [t for t, phase in phases.items() if phase == "listed"]
 
     def gates(self, state, w, t):
-        """Where the thread that runs an operation can wait for its turn."""
+        """Return where the thread that runs an operation can wait for its turn."""
         phase = self.model.runner(state, w, t).phase
         copying = self.model.asked(t).kind == "copy"
         return {
@@ -1046,7 +1041,7 @@ class Follower:
         return how == "new" or label is None
 
     def client_step(self, state, r, label, fault):
-        """The states after a step of the thread of a request, before its answer is out."""
+        """Return the states after a step of the thread of a request, before its answer is out."""
         model, how = self.model, state.client[r - 1]
         if label == "send":
             if how == "committed":
@@ -1062,7 +1057,7 @@ class Follower:
         return {state} if label.endswith(":r") else model.whole(opened)
 
     def runner_step(self, state, w, t, label, fault):
-        """The states after a step of the thread that runs an operation."""
+        """Return the states after a step of the thread that runs an operation."""
         model, phase = self.model, self.model.runner(state, w, t).phase
         if label not in self.gates(state, w, t):
             return set()
@@ -1181,7 +1176,7 @@ class Follower:
         return state
 
     def run(self):
-        """One history: lives that end in a kill, then one without kills that has to finish everything."""
+        """Run one history: lives that end in a kill, then one without kills that finishes everything."""
         for number in range(4):
             last = self.calm or number == 3
             faults = 0 if last else self.rng.choice((0, 4, 60, 900))
@@ -1199,7 +1194,7 @@ class Follower:
 
 
 def scenario(rng):
-    """(requests of a random history, whether it runs without kills and errors).
+    """Return the requests of a random history, and whether it runs without kills and errors.
 
     Only an undisturbed history is likely to replace a namespace while a recall reads it.
     """
@@ -1285,7 +1280,7 @@ class Client:
 
     @staticmethod
     def exchange(server, connection, method, path, body, headers):
-        """(status, body) of one request over the connection."""
+        """Send one request over the connection; return (status, body)."""
         raw = None if body is None else json.dumps(body).encode()
         connection.request(method, path, body=raw, headers={**server.headers(), **headers})
         response = connection.getresponse()
@@ -1328,7 +1323,7 @@ class Client:
             return shown_disk(model, state, lambda t: asked.get(t, t), self.names)
 
         def reduced(state):
-            """The state after steps that no client can see and that no other step depends on."""
+            """Return the state after steps that no client can see and that no other step depends on."""
             for t in model.tokens:
                 phase = model.runner(state, "task", t).phase
                 if phase == "start" or phase in ("begun", "seen") and not state.disk.ops[t - 1].pending:
@@ -1340,7 +1335,7 @@ class Client:
             return state._replace(history=())
 
         def settle(found):
-            """Every reduced state that the server reaches between two transactions."""
+            """Return every reduced state that the server reaches between two transactions."""
             found = {reduced(state) for state in found}
             frontier = list(found)
             while frontier:

@@ -1,7 +1,6 @@
-"""Scale check: one namespace of 50,000 docs with one text field; time Count and BM25.
+"""Time Count and BM25 on one namespace of 50,000 documents: python scale.py <workdir> <label>.
 
-Run from inside a checkout's reef/ directory so that checkout's `reef` package is imported.
-usage: python scale.py <workdir> <label>
+Run from a checkout's reef/ directory so that checkout's `reef` package is imported.
 """
 
 import hashlib

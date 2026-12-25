@@ -9,8 +9,7 @@ tally = Counter()
 def close(a, b):
     """Whether two scores are equal but for rounding.
 
-    The oracle rounds exact rationals once and the engine adds up float64, so a few ulps of drift
-    are expected.
+    The oracle rounds exact rationals once and the engine adds up float64, so they differ slightly.
     """
     return abs(a - b) <= REL_TOL * max(1.0, abs(a), abs(b))
 

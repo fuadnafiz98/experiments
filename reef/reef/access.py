@@ -1,6 +1,6 @@
 """Static service keys with explicit namespace grants.
 
-READ_DEPENDENT_WRITE_FIELDS need read permission too, because their results reveal document
+READ_DEPENDENT_WRITE_FIELDS also need read permission, because their results reveal document
 contents.
 """
 
@@ -71,7 +71,8 @@ class Grant:
     def change_answer(self, result, changed):
         """The answer to a change of metadata or schema: without read permission only the request itself.
 
-        The write permission covers changing them, but getting them takes the read permission.
+        The write permission covers changing them, but seeing their stored values takes the read
+        permission.
         """
         return result if self.allows("read") else dict(changed)
 

@@ -1,14 +1,13 @@
 """Compare tla/WorkerBuilder.tla with the background worker and the index builder.
 
-`successors` is a transcription of the actions of the specification. It is first checked against TLC:
-for small constants, TLC exports every reachable state and every transition, and both sets have to be
-those of the transcription. Then real stores with real background threads run random histories, in
-which this program decides which thread may make the next write transaction, and every transaction has
-to be a step of the transcription.
+`successors`, a transcription of the specification, is first checked against every state and
+transition that TLC exports for small constants. Then real stores with real background threads run
+random histories, in which this program decides which thread may make the next write transaction.
+Every transaction has to be a step of the transcription.
 
-REEF_WORKER_BUILDER_SEED and REEF_WORKER_BUILDER_TRACES set the seed and the number of traces;
-TLA2TOOLS is the path of tla2tools.jar and JAVA the command that runs it. With
-REEF_WORKER_BUILDER_TLC=0 the check against TLC is left out.
+REEF_WORKER_BUILDER_SEED and REEF_WORKER_BUILDER_TRACES set the seed and the number of traces.
+TLA2TOOLS is the path of tla2tools.jar and JAVA the command that runs it. REEF_WORKER_BUILDER_TLC=0
+leaves out the check against TLC.
 """
 
 import json
@@ -92,13 +91,13 @@ class Constants(NamedTuple):
 
 
 def subsets(items):
-    """Every subset of a collection, as sets."""
+    """Return every subset of a collection, as sets."""
     items = tuple(items)
     return [set(some) for size in range(len(items) + 1) for some in combinations(items, size)]
 
 
 def replaced(values, position, value):
-    """A tuple with another value at one position."""
+    """Return a tuple with another value at one position."""
     return (*values[:position], value, *values[position + 1 :])
 
 
@@ -113,7 +112,7 @@ class Model:
         self.no_rows = (self.empty,) * (constants.slots + 1)
 
     def documents(self):
-        """Every value of `docs`."""
+        """Return every value of `docs`."""
         return product((0, *self.c.values), repeat=self.c.keys)
 
     def entry(self, config, value):
@@ -151,7 +150,7 @@ class Model:
         return any(one.state in ("building", "leaving") for one in db.sets)
 
     def view(self, db):
-        """(slot, config) of the entries that a reader uses, or None."""
+        """Return (slot, config) of the entries that a reader uses, or None."""
         if not db.want or not self.valid(db):
             return None
         if serving := self.within("serving", db.sets):
@@ -168,7 +167,7 @@ class Model:
         return db._replace(meta="building", stale=False, cursor=0, sets=self.no_sets, rows=rows)
 
     def changed_sets(self, db, option):
-        """The sets after a change of the options, or None if the specification has no slot left."""
+        """Return the sets after a change of the options, or None if no slot is left."""
         if self.c.kind == "filters":
             return (One("building", option) if option else One("leaving"),)
         building = self.within("building", db.sets)
@@ -207,7 +206,7 @@ class Model:
         return tuple(rows)
 
     def touched(self, db, docs, row, config, last):
-        """A row in which the entries of the changed documents up to the key `last` are right."""
+        """Return a row in which the entries of the changed documents up to the key `last` are right."""
         return tuple(
             self.entry(config, docs[at]) if docs[at] != db.docs[at] and at < last else row[at]
             for at in range(self.c.keys)
@@ -233,7 +232,7 @@ class Model:
         return self.emptied(new, [slot for slot, row in enumerate(new.rows) if row == self.junk])
 
     def emptied(self, db, slots):
-        """The states in which any of these slots lost its rows."""
+        """Return the states in which any of these slots lost its rows."""
         return {
             db._replace(rows=tuple(self.empty if at in gone else row for at, row in enumerate(db.rows)))
             for gone in subsets(slots)
@@ -300,12 +299,12 @@ class Model:
         return found | {reached(key)._replace(cursor=key) for key in self.rest(db, db.cursor)}
 
     def initial(self):
-        """The initial states."""
+        """Yield the initial states."""
         for docs, option in product(self.documents(), range(self.c.options + 1)):
             yield State(Db(docs, option, "ok", False, 0, self.no_sets, self.only(docs, option)))
 
     def write(self, state, docs, option):
-        """The states after one write that leaves these documents and options."""
+        """Yield the states after one write that leaves these documents and options."""
         if not state.up or state.quiet:
             return
         for db in self.written(state.db, docs, option):
@@ -313,19 +312,19 @@ class Model:
             yield state._replace(db=db, owed=owed)
 
     def foreign(self, state, docs):
-        """A write, while the server is down, by a release that does not maintain the index."""
+        """Yield the states after a write by a release that does not maintain the index."""
         if state.up or state.quiet or state.db.meta == "none" or docs == state.db.docs:
             return
         rows = tuple(map(self.spoiled, state.db.rows))
         yield state._replace(db=state.db._replace(docs=docs, stale=True, cursor=0, rows=rows))
 
     def disabled(self, state, docs, option):
-        """A write by a server without an index."""
+        """Yield the states after a write by a server without an index."""
         if not state.up and not state.quiet:
             yield state._replace(db=Db(docs, option, "none", False, 0, self.no_sets, self.no_rows))
 
     def act(self, action, state):
-        """The states after an action without parameters."""
+        """Return the states after an action without parameters."""
         return getattr(self, "_" + action)(state) if state.up else ()
 
     def _submit(self, state):
@@ -410,7 +409,7 @@ class Model:
             yield State(state.db, up=False)
 
     def successors(self, state):
-        """Every state that Next allows after a state."""
+        """Return every state that Next allows after a state."""
         found = set()
         for action in ACTIONS:
             found.update(self.act(action, state))
@@ -447,7 +446,7 @@ TOKEN = re.compile(r'<<|>>|\|->|:>|@@|[\[\](){},]|"[^"]*"|\w+|-\d+')
 
 
 def parse(text):
-    """A value as TLC prints it: a function from 1 is a tuple, another function or a record a dict."""
+    """Return a value as TLC prints it; a function from 1 is a tuple, any other a dict."""
     tokens = TOKEN.findall(text)
     tokens.reverse()
 
@@ -496,7 +495,7 @@ def parse(text):
 
 
 def state_of(label):
-    """The State in the label of a node that TLC exported."""
+    """Return the State in the label of a node that TLC exported."""
     text = label.replace("\\n", "\n").replace('\\"', '"').replace("\\\\", "\\")
     found = {
         name: parse(value)
@@ -510,7 +509,7 @@ def state_of(label):
 
 
 def configuration(constants):
-    """The text of a TLC configuration without properties."""
+    """Return the text of a TLC configuration without properties."""
 
     def shown(items):
         return "{" + ", ".join(json.dumps(item) for item in items) + "}"
@@ -533,7 +532,7 @@ def configuration(constants):
 
 
 def exported(constants, directory):
-    """(states, transitions) that TLC reaches."""
+    """Return (states, transitions) that TLC reaches."""
     jar = Path(os.environ.get("TLA2TOOLS", "tla2tools.jar")).resolve()
     if not jar.is_file():
         raise SystemExit("Set TLA2TOOLS to the path of tla2tools.jar")
@@ -555,7 +554,7 @@ def exported(constants, directory):
 
 
 def check_transcription(constants):
-    """Problems with the transcription for some constants, and how much was compared."""
+    """Return problems with the transcription for some constants, and how much was compared."""
     with tempfile.TemporaryDirectory() as directory:
         states, transitions = exported(constants, Path(directory))
     model = Model(constants)
@@ -630,29 +629,29 @@ class Kind:
         self.set_kind = index_meta.TEXT if self.text else index_meta.FILTERS
 
     def schema(self, option):
-        """The schema of a write that asks for an option."""
+        """Return the schema of a write that asks for an option."""
         if self.text:
             return {"body": {"type": "string", "full_text_search": OPTIONS[option]}}
         return {"n": {"type": "int", "filterable": bool(option)}}
 
     def option(self, spec):
-        """The option that a stored schema asks for."""
+        """Return the option that a stored schema asks for."""
         if not self.text:
             return int(not isinstance(spec, dict) or spec.get("filterable") is not False)
         config = spec.get("full_text_search") if isinstance(spec, dict) else None
         return next(number for number, one in OPTIONS.items() if one == (config or False))
 
     def row(self, key, value):
-        """A document."""
+        """Return a document."""
         return {"id": key} | ({} if value == BLANK else {self.field: self.values[value]})
 
     def value(self, row):
-        """The number of the value of a stored document."""
+        """Return the number of the value of a stored document."""
         found = row.get(self.field)
         return BLANK if found is None else next(n for n, one in self.values.items() if one == found)
 
     def entries(self, db, stored, keys):
-        """{key: entry} of the rows under one stored name; WRONG where they fit no entry."""
+        """Return {key: entry} of the rows under one stored name; WRONG where they fit no entry."""
         if self.text:
             return self._words(db, stored, keys)
         found = {}
@@ -686,7 +685,7 @@ class Kind:
 
 
 def slot_of(kind, stored):
-    """The number of a stored name: the attribute is 0, `$n:attribute` is n."""
+    """Return the number of a stored name: the attribute is 0, `$n:attribute` is n."""
     if stored == kind.field:
         return 0
     found = re.fullmatch(rf"\$(\d+):{kind.field}", stored)
@@ -696,12 +695,12 @@ def slot_of(kind, stored):
 
 
 def stored_name(kind, slot):
-    """The value of the column `field` in the rows of a slot."""
+    """Return the value of the column `field` in the rows of a slot."""
     return f"${slot}:{kind.field}" if slot else kind.field
 
 
 def observe(db, kind, constants, model):
-    """The value of the variable `db` that a database stands for."""
+    """Return the value of the variable `db` that a database stands for."""
     docs = [0] * constants.keys
     query = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name=?"
     for key, body in db.execute(query, (NAME,)):
@@ -755,7 +754,7 @@ def observe(db, kind, constants, model):
 
 
 def others(kind, names):
-    """The stored names of the attribute under test; the ID has entries of its own."""
+    """Return the stored names of the attribute under test; the ID has entries of its own."""
     return {name for name in names if name != "id"}
 
 
@@ -763,7 +762,7 @@ PHASES = {"run_sets": "job", "run": "build", "_backfill_one": "check"}
 
 
 def phase():
-    """What the calling background thread is doing: a kind in `old`, or "other"."""
+    """Return what the calling background thread is doing: a kind in `old`, or "other"."""
     frame = sys._getframe(1)
     while frame is not None:
         found = PHASES.get(frame.f_code.co_name)
@@ -776,9 +775,8 @@ def phase():
 class Stepped(Store):
     """A store whose background threads wait for permission before each write transaction.
 
-    `crash` is None, "inside" for a crash after some instructions of SQLite or at the latest before
-    the commit, or "after" for one between the commit and what follows it. The files are copied at
-    that moment, and the thread ends.
+    `crash` is None, "inside" for a crash before the commit, or "after" for one between the commit
+    and what follows it. The files are copied at that moment, and the thread ends.
     """
 
     def __init__(self, path):
@@ -824,7 +822,7 @@ class Stepped(Store):
                     shutil.copy(source, f"{self.copied}{suffix}")
 
     def checkpoint_wal(self):
-        """The first thing after a commit."""
+        """Crash here if asked, because this is the first thing after a commit."""
         if self.crash == "after":
             self._copy()
             raise Crashed
@@ -887,7 +885,7 @@ class Rig:
         self.compare("create", {self.state})
 
     def threads(self):
-        """(current worker thread, current startup thread)."""
+        """Return (current worker thread, current startup thread)."""
         return self.startup.worker._thread, self.startup._thread
 
     def settle(self):
@@ -915,7 +913,7 @@ class Rig:
             return not jobs._waiting and len(jobs._running) == others
 
     def observed(self):
-        """The State that the store and its threads stand for."""
+        """Return the State that the store and its threads stand for."""
         with closing(sqlite3.connect(self.path)) as db:
             found = observe(db, self.kind, self.c, self.model)
         if not self.state.up:
@@ -929,7 +927,7 @@ class Rig:
         return State(found, True, waiting, running, False, old, backfill)
 
     def compare(self, action, allowed):
-        """The observed state has to be one of the allowed ones, or follow from one of them."""
+        """Check that the observed state is one of the allowed ones, or follows from one of them."""
         seen = self.observed()
         reached = pending = set(allowed)
         while pending:
@@ -962,12 +960,12 @@ class Rig:
 
     @contextmanager
     def store_transaction(self):
-        """A read transaction of the store."""
+        """Open a read transaction of the store."""
         with self.store.transaction() as db:
             yield db
 
     def write_body(self):
-        """(body, documents and option after it) of a random write."""
+        """Return (body, documents and option after it) of a random write."""
         rng, docs = self.rng, list(self.state.db.docs)
         option = self.state.db.want
         body = {}
@@ -1004,7 +1002,7 @@ class Rig:
         return body, tuple(docs), option
 
     def write(self, crash=None):
-        """One write in the thread of a client."""
+        """Make one write in the thread of a client."""
         body, docs, option = self.write_body()
         allowed = set(self.model.write(self.state, docs, option))
         self._crash_at(crash)
@@ -1086,7 +1084,7 @@ class Rig:
         self.compare("start", {self.state})
 
     def away(self):
-        """What other programs do to the documents while the server is down."""
+        """Make the changes that other programs do to the documents while the server is down."""
         choice = self.rng.random()
         if choice > 0.45:
             return
@@ -1114,7 +1112,7 @@ class Rig:
         self.readers.append((reader, db, self.state.db, len(self.history)))
 
     def end_read(self):
-        """Query in the oldest open read transaction: the answer is that of the state it began in."""
+        """Query in the oldest open read transaction and expect the answer of the state it began in."""
         reader, db, state, began = self.readers.pop(0)
         try:
             self._ask(db, state)
@@ -1144,7 +1142,7 @@ class Rig:
             self.counts["index answers" if view else "other answers"] += 1
 
     def questions(self, docs, config):
-        """(query, IDs of the answer or None for an error) of the entries of a configuration."""
+        """Yield (query, IDs of the answer or None for an error) for the entries of a configuration."""
         for word, matching in QUERIES.items() if self.kind.text else ():
             values = matching.get(config, ())
             wanted = [key for key, value in enumerate(docs, 1) if value in values]
@@ -1157,7 +1155,7 @@ class Rig:
             yield query, len(wanted) if config else None
 
     def act(self):
-        """One random event."""
+        """Do one random event."""
         rng = self.rng
         if not self.state.up:
             self.away()
@@ -1180,7 +1178,7 @@ class Rig:
             self._die("crash between steps", {self.state})
 
     def finish(self):
-        """Without further writes, every build ends and the wanted index is complete."""
+        """Check that without further writes every build ends and the wanted index is complete."""
         while self.readers:
             self.end_read()
         if not self.state.up:
@@ -1199,7 +1197,7 @@ class Rig:
         self.counts["ends"] += 1
 
     def run(self, steps):
-        """One random history; raises Mismatch, with the seed and the history in its notes."""
+        """Run one random history; raise Mismatch with the seed and the history in its notes."""
         for patch in self.patches:
             patch.start()
         try:
@@ -1222,12 +1220,12 @@ class Rig:
 
 
 def ids(result):
-    """The IDs of the rows of an answer, in order."""
+    """Return the IDs of the rows of an answer, in order."""
     return sorted(row["id"] for row in result["rows"])
 
 
 def distance(one, other):
-    """How many parts of two states differ."""
+    """Return how many parts of two states differ."""
     pairs = (*zip(one.db, other.db, strict=True), *zip(one[1:], other[1:], strict=True))
     return sum(a != b for a, b in pairs)
 

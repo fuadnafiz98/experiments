@@ -23,7 +23,7 @@ DIMS = 4
 
 
 def vector(text):
-    """The stand-in's vector for a text: different texts get different vectors."""
+    """Return the stand-in's vector for a text; different texts get different vectors."""
     return [float(len(text)), float(sum(text.encode())), 0.1, float(ord(text[-1]))]
 
 
@@ -76,7 +76,7 @@ class StandIn:
             daemon_threads = True
 
             def handle_error(self, *args):
-                """A client that gave up is part of these tests."""
+                """Ignore a client that gave up, which is part of these tests."""
 
         self.server = Server(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_port}/v1/embeddings"
@@ -90,7 +90,7 @@ class StandIn:
         return {"data": vectors, "usage": {"prompt_tokens": 10 * len(data["input"])}}
 
     def texts(self):
-        """The texts of every request, in the order of arrival."""
+        """Return the texts of every request, in the order of arrival."""
         return [data["input"] for data in self.requests]
 
 
@@ -169,7 +169,7 @@ def broken_chunk(handler):
 
 @contextmanager
 def client_present():
-    """What marks a query of the server even when it has no time limit."""
+    """Mark a query as one of the server, even when it has no time limit."""
     token = deadline.client_event.set(threading.Event())
     try:
         with deadline.until_client_leaves():
@@ -235,7 +235,7 @@ def test_retry_after_is_honoured_within_the_time_limit(stand_in, monkeypatch):
 
 
 def test_a_query_pauses_only_briefly(stand_in, monkeypatch):
-    """It holds an execution slot, for which other queries wait less than a second."""
+    """Check the pause of a query, which holds a slot that others wait for less than a second."""
     pauses = []
     monkeypatch.setattr(provider, "FIRST_PAUSE", 0.2)
     monkeypatch.setattr(provider.time, "sleep", pauses.append)
@@ -333,7 +333,7 @@ def test_a_token_that_cannot_be_sent_is_not_logged(stand_in, monkeypatch, caplog
 
 @pytest.fixture
 def silent(stand_in):
-    """A provider that does not answer until the test ends."""
+    """Start a provider that does not answer until the test ends."""
     release = threading.Event()
     stand_in.before = lambda data: release.wait(20)
     yield stand_in

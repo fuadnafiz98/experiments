@@ -4,7 +4,7 @@ import { Badge } from "@workspace/ui/components/badge";
 import type { AgentAnswer } from "../../lib/contract";
 import { useWorkspace } from "../workspace-provider";
 
-/** Says whether a model is writing the answers. The model's name is known once it has answered. */
+/** Says whether a model is writing the answers. The name of the model is only known once it has answered. */
 export function AgentMode({ answer }: { answer: AgentAnswer | undefined }) {
   const { session } = useWorkspace();
   const mode = answer?.mode ?? session?.mode;

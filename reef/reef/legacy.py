@@ -29,7 +29,8 @@ def filters(value):
 def translate(body):
     """An older request body in the current form.
 
-    Older SDKs send null for omitted options, and echo query distances in writes.
+    Older SDKs send null for omitted options and echo query distances in writes, so both are
+    accepted.
     """
     body = {key: value for key, value in body.items() if value is not None and key != "distances"}
     if "delete_by_filter" in body:

@@ -184,8 +184,8 @@ def bm25_filter(ctx):
 def hybrid(ctx):
     """Measure hybrid queries fused by reciprocal rank.
 
-    A mismatch can come from approximate ANN in the vector leg as well as from fusion, so read it
-    with the ANN recall.
+    A mismatch can come from approximate search in the vector leg as well as from fusion, so read it
+    with the recall of the vector workload.
     """
     n = ctx.count("hybrid")
     vectors = ctx.corpus.query_vectors(n, 20)

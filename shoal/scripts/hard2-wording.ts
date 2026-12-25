@@ -59,7 +59,7 @@ export const facts = { value, fix, decision, stated, all, words };
 
 export const capitalized = (text: string): string => `${text[0]!.toUpperCase()}${text.slice(1)}`;
 
-/** It is the wording of eval/hard2, which was played, so it never changes. */
+/** Holds the wording of eval/hard2. That set is frozen, so its wording must never change. */
 export const frozenWording: Wording = {
   leavesOut: false, hasSmoke: true, isTaken: () => false,
   multiStep: {

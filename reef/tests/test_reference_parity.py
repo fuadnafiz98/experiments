@@ -1,4 +1,4 @@
-"""Requests written from today's reference documentation: order_by, limit 0, roles, errors."""
+"""Requests written from the reference documentation: order_by, limit 0, roles, errors."""
 
 import base64
 import gzip
@@ -33,7 +33,7 @@ def auth(key):
 
 
 def serve(tmp_path, **options):
-    """A client of a server that holds ROWS in one namespace."""
+    """Return a client of a server that holds ROWS in one namespace."""
     client = TestClient(api.create_app(tmp_path / "parity.db", "admin"), headers=auth("admin"))
     body = {"schema": SCHEMA, "distance_metric": "cosine_distance", "upsert_rows": ROWS}
     response = client.post(V2, json=body | options)
@@ -77,7 +77,7 @@ def test_a_query_with_rank_by_and_order_by_is_refused(client):
 
 
 def test_order_by_is_read_by_the_v1_api_and_explain_query_too(client):
-    """Both used to ignore the field; v1 answered in ID order where a query had no ranking."""
+    """Check that the v1 API and explain_query read the field and report the errors of rank_by."""
     for path in (V1 + "/query", V2 + "/explain_query"):
         assert client.post(path, json={"order_by": NEWEST, "rank_by": None}).status_code == 422
         for value in (5, ["nope", "asc"]):
@@ -123,7 +123,7 @@ def harness(tmp_path_factory):
 
 
 def with_order_by(body):
-    """A query request with every rank_by renamed."""
+    """Return a query request with every rank_by renamed."""
     renamed = {"order_by" if name == "rank_by" else name: value for name, value in body.items()}
     if isinstance(body.get("queries"), list):
         renamed["queries"] = [
@@ -219,7 +219,7 @@ def test_other_limits_are_refused_as_before(client):
 
 
 def test_limit_0_agrees_with_the_scan(harness):
-    """Every family with its page replaced by one of no rows, on every path."""
+    """Check every request family with a page of no rows, on every path."""
 
     async def compare():
         for profile in differential.PROFILES:
@@ -294,7 +294,7 @@ OVERSIZED = {"rank_by": NEWEST, "limit": 1, "filters": ["cat", "Eq", "x" * 2000]
 
 
 def oversized(client):
-    """The responses to a query body that is too large as sent, and once decompressed."""
+    """Return the responses to a query body that is too large as sent, and once decompressed."""
     packed = gzip.compress(json.dumps(OVERSIZED).encode())
     headers = {"Content-Encoding": "gzip", "Content-Type": "application/json"}
     return [

@@ -1,12 +1,12 @@
 import type { Facet, Why } from "../../lib/contract";
 
-/** The days of a month as they are written into the date filter. */
+/** Returns the first and last day of a month as the date filter needs them. */
 export function monthRange(month: string): { from: string; to: string } {
   const [year, number] = month.split("-").map(Number) as [number, number];
   return { from: `${month}-01`, to: new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10) };
 }
 
-/** Every month between the first and the last, so that quiet ones leave a gap. */
+/** Returns every month between the first and the last, so that quiet months leave a gap. */
 export function everyMonth(values: Facet["values"]): { month: string; count: number }[] {
   const counts = new Map(values.map(({ value, count }) => [value, count]));
   const months = [...counts.keys()].sort();
@@ -23,7 +23,7 @@ export function everyMonth(values: Facet["values"]): { month: string; count: num
 
 const points = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 1 });
 
-/** Whole sentences, in the order in which the place came about. */
+/** Explains in whole sentences how a result got its place, in the order in which the place came about. */
 export function reasonsOf({ words, wordPlace, meaningPlace, within, fusedBy, points: parts, reranked }: Why): string[] {
   const among = within ? ` among the matches of ${within}` : "";
   const both = wordPlace !== null && meaningPlace !== null;

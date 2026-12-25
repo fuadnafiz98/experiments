@@ -2,11 +2,10 @@
 
 Run from reef/ with the virtual environment active:
 
-    python -m demo.capture            # or: python demo/capture.py
+    python -m demo.capture
 
-Every scene's code is executed exactly as shown (Python snippets with exec, shell
-commands with bash), and its output is what this checkout really printed. The API key
-is random per run and replaced by $REEF_API_KEY before anything is written.
+Every scene's code runs exactly as shown, and its output is what this checkout really printed. The
+API key is random per run and replaced by $REEF_API_KEY before anything is written.
 """
 
 import contextlib
@@ -633,7 +632,7 @@ sed -n '/^| Status | Rows/,/Total/p' COMPATIBILITY.md | cut -d'|' -f2,3
         )
 
     def reuse_tail(self):
-        """--skip-tests: keep the test scenes k* from the previous scenes.json."""
+        """Keep the test scenes k* from the previous scenes.json, for --skip-tests."""
         old = json.loads(OUT.read_text())["scenes"] if OUT.exists() else []
         self.scenes += [s for s in old if s["id"].startswith("k")]
         self.save()

@@ -4,7 +4,7 @@ import type { Expect, Request, Step } from "./hard2-types";
 
 type SearchOptions = Partial<SearchRequest> & { open?: boolean };
 
-/** A search as the page sends it. Words only, so that a set of results is exact with every embedding model. */
+/** Returns a search as the page sends it. It searches words only, so that a set of results is exact with every embedding model. */
 export function searching(query: string, { open, ...options }: SearchOptions = {}): Request {
   return { method: "POST", path: "/api/search", body: { query, scope: "messages", mode: "text", sort: "relevance", limit: 20, facets: false, ...(open ? {} : { to: lastDay }), ...options } };
 }
@@ -19,7 +19,7 @@ export const posting = (name: string, as: string, channelId: string, text: strin
   step(name, as, sending("POST", `/api/channels/${channelId}/messages`, { text, ...(threadId ? { threadId } : {}) }), { status: 200 }, { save });
 export const removing = (as: string, ...saved: string[]): Step[] => saved.map(name => step(`remove ${name}`, as, sending("DELETE", `/api/messages/${name}`), {}));
 
-/** Words that nobody has written, so that a search for one can only find what the scenario posted. */
+/** Gives words that nobody has written, so that a search for one can only find what the scenario posted. */
 export class InventedWords {
   private readonly used = new Set<string>();
   constructor(private readonly corpus: Corpus, private readonly syllables: string[]) {}
@@ -33,10 +33,10 @@ export class InventedWords {
   }
 }
 
-/** Phrases for the smoke set, so that it never types what the frozen set types. */
+/** Lists phrases for the smoke set, so that it never types what the frozen set types. */
 export const smokePhrases = ["next delivery", "quick update", "units checked", "second pair", "alert page", "before lunch", "took minutes", "good catch"];
 
-/** A phrase in a channel and a year that fits on one page. */
+/** Returns a phrase in a channel and a year whose results fit on one page. */
 export function smallSearch(corpus: Corpus, personId: string, from: string[], most = 60): { text: string; ids: string[] } {
   for (;;) {
     const phrase = corpus.random.pick(from);

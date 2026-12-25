@@ -1,8 +1,8 @@
 """An acknowledged write survives the death of the server process.
 
 REEF_DURABILITY_KILLS is the number of times the server is killed, REEF_DURABILITY_SEED the seed.
-Killing a process does not lose what the operating system holds in memory. The flush to the disk is
-SQLite's part, asked for with ``synchronous=FULL``; the first test checks that every write asks.
+Killing a process does not lose what the operating system holds in memory. The first test therefore
+checks that every write asks SQLite for a flush to disk with ``synchronous=FULL``.
 """
 
 import http.client
@@ -62,7 +62,7 @@ class Writer:
         self.refused = None
 
     def next_change(self):
-        """(id, row) to send: mostly a new row, sometimes an earlier id again; row None deletes it."""
+        """Return (id, row) to send, mostly a new row and sometimes an earlier id; None deletes it."""
         kind = self.rng.random()
         if self.rows and kind < 0.3:
             row_id = self.rng.choice(list(self.rows))
@@ -98,7 +98,7 @@ class Writer:
             connection.close()
 
     def settle(self, stored):
-        """Lost or altered ids; adopts the outcome of the unanswered request from `stored`."""
+        """Return lost or altered ids; adopts the outcome of the unanswered request from `stored`."""
         if self.unanswered:
             row_id, row = self.unanswered
             if stored.get(row_id) == row:

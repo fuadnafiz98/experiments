@@ -80,7 +80,7 @@ COUNTS = re.compile(
 
 
 def execute(command, **settings):
-    """The exit code and the whole output of a program that reads nothing."""
+    """Return the exit code and the whole output of a program that reads nothing."""
     done = subprocess.run(
         command,
         cwd=ROOT,
@@ -146,7 +146,7 @@ def check_comparison(name, arguments, settings):
 
 
 def plan(export):
-    """The name of every check with its function and arguments, the longest kinds first."""
+    """Return the name of every check with its function and arguments, the longest kinds first."""
     specified = {path.stem for path in (ROOT / "tla").glob("*.cfg")}
     scripts = {path.stem for path in (ROOT / "scripts").glob("refine_*.py")} | {"check_refinement"}
     if wrong := (specified ^ CONFIGURATIONS.keys()) | (scripts ^ COMPARISONS.keys()):

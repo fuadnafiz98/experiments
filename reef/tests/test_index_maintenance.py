@@ -28,7 +28,7 @@ from reef.store import Store
 
 
 def generations(store, name):
-    """Map of IVF generation to row count for one namespace."""
+    """Return a map of IVF generation to row count for one namespace."""
     with store.transaction() as db:
         return dict(
             db.execute("SELECT gen,count(*) FROM ivf WHERE name=? GROUP BY gen", (name,)).fetchall()
@@ -40,7 +40,7 @@ def vectors(start, stop):
 
 
 def test_training_publishes_while_another_writer_changes_the_row_count(tmp_path, monkeypatch, small):
-    """Every k-means run overlaps an insert by a second writer, yet centroids are published."""
+    """Check that centroids are published although a second writer inserts during every k-means run."""
     path = tmp_path / "reef.sqlite"
     store, other = Store(path), Store(path)
     kmeans = ivf._kmeans
@@ -63,7 +63,7 @@ def test_training_publishes_while_another_writer_changes_the_row_count(tmp_path,
 
 
 def test_generation_zero_drain_yields_the_write_lock_between_chunks(tmp_path, monkeypatch, small):
-    """Another connection can take the write lock at every pause between drain chunks."""
+    """Check that another connection can take the write lock at every pause between drain chunks."""
     path = tmp_path / "reef.sqlite"
     store = Store(path)
     free_at_pause = []
@@ -183,7 +183,7 @@ def both(store, name, body):
 
 
 def text_of_encoded_length(length, seed):
-    """A string whose JSON encoding is exactly `length` UTF-8 bytes, with a multi-byte character."""
+    """Return a string with a multi-byte character whose JSON encoding is `length` UTF-8 bytes."""
     body = "é" + str(seed) + "-"
     return body + "x" * (length - 2 - len(body.encode()))
 
@@ -276,7 +276,7 @@ def test_in_list_cap_counts_distinct_operands(tmp_path):
 
 
 def database_fingerprint(path):
-    """Schema text and file bytes, to prove a command left the database untouched."""
+    """Return schema text and file bytes, to prove a command left the database untouched."""
     with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as db:
         schema = db.execute("SELECT type,name,sql FROM sqlite_master ORDER BY name").fetchall()
     return schema, path.read_bytes()
@@ -330,7 +330,7 @@ def test_index_rebuild_cli_still_rebuilds(tmp_path, capsys):
 
 
 def test_index_rebuild_cli_works_beside_a_writer(tmp_path, monkeypatch, capsys):
-    """Another process writes between the steps, and its rows are in the finished index."""
+    """Check that rows written by another process between the steps are in the finished index."""
     path = tmp_path / "reef.sqlite"
     store = Store(path)
     write(store, "main", {"distance_metric": "cosine_distance", "upsert_rows": vectors(0, 100)})
@@ -360,7 +360,7 @@ def test_index_rebuild_cli_works_beside_a_writer(tmp_path, monkeypatch, capsys):
 
 
 def test_reclaim_leaves_the_checkpoint_out_of_its_turns(tmp_path):
-    """Copying the log into the database takes long, and writers wait for a turn, not between two."""
+    """Check that writers wait for one turn, and not for the long copy of the log into the database."""
     path = tmp_path / "reef.sqlite"
     store = Store(path)
     rows = [{"id": i, "text": f"{i:04}" * 1000} for i in range(3000)]
@@ -513,7 +513,7 @@ WAIT = 30
 
 @pytest.fixture
 def served(tmp_path, small):
-    """A store whose index maintenance runs on the worker, as in the server."""
+    """Open a store whose index maintenance runs on the worker, as in the server."""
     store = Store(tmp_path / "reef.sqlite")
     startup = Startup(store)
     startup.start()
@@ -530,7 +530,7 @@ def queued_only(store):
 
 
 def backlog(store, name="main"):
-    """How many rows are not in the newest generation."""
+    """Return how many rows are not in the newest generation."""
     with store.transaction() as db:
         newest = db.execute("SELECT max(gen) FROM centroids WHERE name=?", (name,)).fetchone()[0]
     return sum(count for gen, count in generations(store, name).items() if gen < newest)
@@ -583,7 +583,7 @@ def test_a_write_leaves_older_generations_to_the_worker(tmp_path, small):
 
 @pytest.mark.parametrize("seed", range(3))
 def test_writes_and_worker_steps_interleave(served, monkeypatch, seed):
-    """After every write the index is consistent and probing every cluster answers like the scan."""
+    """Check after every write that the index is consistent and answers like the scan."""
     monkeypatch.setenv("REEF_ANN_PROBES", "all")
     rng = random.Random(seed)
     monkeypatch.setattr(ivf, "_pause_between_chunks", lambda held: time.sleep(rng.random() / 200))
@@ -704,7 +704,7 @@ def test_steps_grow_and_shrink_towards_the_time_they_may_take():
 
 
 def test_a_drain_advances_where_every_step_is_slow(tmp_path, monkeypatch, small):
-    """The time of a step that does not depend on its rows must not shrink the steps to one row."""
+    """Check that the fixed time of a step does not shrink the steps to one row."""
     monkeypatch.setattr(worker, "STEP_SECONDS", 0.0)
     monkeypatch.setattr(small, "migrate", 2000)
     monkeypatch.setattr(small, "drain_pause", 0)
@@ -737,7 +737,7 @@ def recreate(store):
 
 @pytest.mark.parametrize("change", [rewrite_everything, recreate])
 def test_writes_pass_while_a_drain_step_finds_the_clusters(tmp_path, monkeypatch, small, change):
-    """A step computes without the write lock, and leaves alone what was written meanwhile."""
+    """Check that a step computes without the write lock, and leaves alone what was written meanwhile."""
     monkeypatch.setenv("REEF_ANN_PROBES", "all")
     path = tmp_path / "reef.sqlite"
     store, other = Store(path), Store(path)
@@ -776,7 +776,7 @@ def test_a_stop_ends_the_maintenance_before_the_next_part(tmp_path, monkeypatch,
 
 
 def test_a_stopped_server_starts_again_with_its_worker(tmp_path, small):
-    """The jobs that the stop gave up are found by the backfill of the second start."""
+    """Check that the backfill of the second start finds the jobs that the stop gave up."""
     store = Store(tmp_path / "reef.sqlite")
     startup = Startup(store)
     startup.start()
@@ -796,7 +796,7 @@ def test_a_stopped_server_starts_again_with_its_worker(tmp_path, small):
 
 
 def test_the_log_shrinks_again_after_a_reader_outlived_many_worker_steps(tmp_path, monkeypatch, small):
-    """Every step appends to the write-ahead log, which cannot be reused while the reader is open."""
+    """Check that the log shrinks again once the reader that kept it from being reused is gone."""
     limit = 64 * 1024
     monkeypatch.setenv("REEF_WAL_CHECKPOINT_BYTES", str(limit))
     monkeypatch.setattr(store_module, "WAL_CHECKPOINT_RETRY_SECONDS", 0.0)

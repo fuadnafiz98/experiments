@@ -60,13 +60,13 @@ SCALES = ("small", "full")
 
 
 def load(raw, name):
-    """One raw output, or None before it was measured."""
+    """Load one raw output, or None if it was not measured."""
     path = raw / f"{name}.json"
     return json.loads(path.read_text()) if path.exists() else None
 
 
 def number(value):
-    """A short decimal."""
+    """Format a number as a short decimal."""
     return "" if value is None else f"{value:.3g}" if value < 100 else f"{value:,.0f}"
 
 
@@ -78,7 +78,7 @@ def table(headers, rows):
 
 
 def shapes(raw):
-    """Median over rounds of each shape's p50 beside the finding."""
+    """Print the median over rounds of each shape's p50 beside the finding."""
     runs = {
         s: [json.loads(path.read_text()) for path in sorted(raw.glob(f"chat-{s}-*.json"))]
         for s in SCALES
@@ -100,7 +100,7 @@ def shapes(raw):
 
 
 def overlap(raw):
-    """The sweep, one table per scale."""
+    """Print the sweep, one table per scale."""
     for scale in SCALES:
         cells = load(raw, f"sweep-{scale}") or []
         found = {(c["shape"], c["clients"], c["max_concurrent_queries"]): c for c in cells}
@@ -126,7 +126,7 @@ def overlap(raw):
 
 
 def intervals(raw):
-    """Answers per second with four clients (and one) by interpreter switch interval."""
+    """Print answers per second with four clients (and one) by interpreter switch interval."""
     for scale in SCALES:
         rows = {}
         names = ["0.005", "0.001", "0.0001", "0.00001"]
@@ -138,7 +138,7 @@ def intervals(raw):
 
 
 def abandoned(raw):
-    """One-word BM25 after requests whose clients left."""
+    """Print one-word BM25 after requests whose clients left."""
     rows = []
     for scale in SCALES:
         for count in (1, 5):
@@ -149,7 +149,7 @@ def abandoned(raw):
 
 
 def writes(raw):
-    """Medians over repeats of the write probes."""
+    """Print medians over repeats of the write probes."""
     for scale in SCALES:
         runs = load(raw, f"write-{scale}") or []
         groups = {}
@@ -190,7 +190,7 @@ def writes(raw):
 
 
 def questions(raw):
-    """The remaining probes."""
+    """Print the remaining probes."""
     if found := load(raw, "connections"):
         table(
             ["Operation, p50 ms", *found],
