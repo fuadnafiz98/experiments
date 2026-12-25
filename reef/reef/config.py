@@ -45,7 +45,7 @@ def db_path():
 
 
 # Additions to the reference API that are switched on, read once at the start.
-extensions = env_names("REEF_EXTENSIONS", ("strict-filters", "date-units", "max-distance"))
+extensions = env_names("REEF_EXTENSIONS", ("strict-filters", "max-distance"))
 
 # Tunables of the derived index; tests and benchmarks change them in place.
 index_settings = SimpleNamespace(

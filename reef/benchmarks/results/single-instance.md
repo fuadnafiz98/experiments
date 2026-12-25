@@ -1,6 +1,6 @@
 # Single-instance benchmark
 
-**Current defaults since 2b90421.** Up to 100,000 vectors per column, ANN scans exactly unless probes are explicitly configured. Above that point it can use IVF. The pre-change tables below measure the former default. See the newer [10k](r3-gaussian-10k.json) and [100k](r3-gaussian-100k.json) runs and the [independent baseline](../../docs/INDEPENDENT-REVIEW-3.md).
+**Current defaults since 2b90421.** Up to 100,000 vectors per column, ANN scans exactly unless probes are explicitly configured. Above that point it can use IVF. The pre-change tables below measure the former default. See the newer [10k](r3-gaussian-10k.json) and [100k](r3-gaussian-100k.json) runs and the [independent baseline](../../docs/history/INDEPENDENT-REVIEW-3.md).
 
 ## Accuracy: what the recall figures mean
 

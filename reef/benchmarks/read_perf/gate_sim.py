@@ -2,7 +2,7 @@
 
 Seeded and offline: nothing is timed. RUNS holds the clean per-run k6 results
 (p50, p95, p99 in ms for count, ann, bm25, metadata, mixed) from the per-run
-table in docs/reports/r5/r5-perf.md: 20 candidate runs in 10 invocations and 14
+table in docs/history/reports/r5/r5-perf.md: 20 candidate runs in 10 invocations and 14
 base runs in 8 invocations (the four collapsed base runs are left out).
 
 Model, per revision and in log space: a simulated invocation (one server, as

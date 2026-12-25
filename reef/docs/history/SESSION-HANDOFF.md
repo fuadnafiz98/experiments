@@ -1,4 +1,4 @@
-> **Historical (2026-12-18).** Superseded by [HANDOFF.md](HANDOFF.md) and [docs/REVIEW-2.md](docs/REVIEW-2.md); figures and open items below describe the tree before 851e6fd and are not maintained.
+> **Historical (2026-12-18).** Superseded by [HANDOFF.md](../../HANDOFF.md) and [docs/history/REVIEW-2.md](REVIEW-2.md); figures and open items below describe the tree before 851e6fd and are not maintained.
 
 # Reef session handoff (2026-12-18)
 
@@ -7,8 +7,8 @@ Head when this was written: the commit that adds this file, directly after `5c41
 nothing is running.
 
 Read in this order: this file, [PLAN.md](PLAN.md) (design decisions, measured costs, open items),
-[COMPATIBILITY.md](COMPATIBILITY.md) (per-feature API coverage), [HANDOFF.md](HANDOFF.md) (original architecture
-walkthrough, with a status section added on 2026-12-14), [VERIFICATION.md](VERIFICATION.md).
+[COMPATIBILITY.md](../../COMPATIBILITY.md) (per-feature API coverage), [HANDOFF.md](../../HANDOFF.md) (original architecture
+walkthrough, with a status section added on 2026-12-14), [VERIFICATION.md](../../VERIFICATION.md).
 
 ## Your first task: review this session's work before building on it
 
@@ -40,7 +40,7 @@ What to check, most important first:
    - The first training now moves every vector in one write transaction. How long does that hold the write lock
      at 100k and 1M vectors?
 2. **`reef/reef/index.py` as a whole.** It is the largest and newest module. A three-reviewer pass found 14 real
-   defects in it; six are fixed, eight are open (listed below and in [docs/INDEX-REVIEW.md](docs/INDEX-REVIEW.md)).
+   defects in it; six are fixed, eight are open (listed below and in [docs/history/INDEX-REVIEW.md](INDEX-REVIEW.md)).
    Assume there are more.
 3. **Changes that touched existing tests.** No assertion was weakened, but confirm it:
    - `tests/test_contract.py::test_recall_detects_lost_candidate` gained `REEF_INDEX=0`.
@@ -179,14 +179,14 @@ disables and drops the index; `REEF_ANN_PROBES=all` makes ANN exact; `python -m 
    engine ranks them. This fixes the weak filtered-ANN numbers and speeds up filter-only queries.
 3. **BM25 inverted index (planned as S4).** `postings(name, field, term, key, tf, len)` with corpus statistics
    from the index. BM25 still re-tokenizes the whole corpus on every query.
-4. **Remaining index review findings** ([docs/INDEX-REVIEW.md](docs/INDEX-REVIEW.md), all confirmed):
+4. **Remaining index review findings** ([docs/history/INDEX-REVIEW.md](INDEX-REVIEW.md), all confirmed):
    - sharded namespaces lose the one-shard-at-a-time memory bound on exact kNN and any fallback;
    - rebuild and startup backfill hold all of a namespace's vectors in memory in one write transaction;
    - a branch now copies the whole vector sidecar;
    - a filter that errors only on some rows returns 200 through the index and 400 through the scan;
    - indexed queries keep the read transaction open across query-time embedding and rerank calls;
    - `$dist` last-bit differences above 8,192 dimensions; `--db <typo>` creates an empty database.
-5. **Remaining general review findings** ([docs/REVIEW-FINDINGS.md](docs/REVIEW-FINDINGS.md); 38 findings, 10
+5. **Remaining general review findings** ([docs/history/REVIEW-FINDINGS.md](REVIEW-FINDINGS.md); 38 findings, 10
    fixed). Three open ones are confirmed and low severity: enabling `filterable` over existing long strings; the
    1,024-attribute limit bypassed by null or `[]` values; copy into a pre-created namespace drops its pin. The
    other 25 were never adversarially verified, so verify each before fixing. Start with the high-severity one:

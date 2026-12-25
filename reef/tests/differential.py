@@ -830,10 +830,6 @@ def make_request(rng, world, family):
 
 
 DISTANCES = [0, 0.0, 0.5, 1, 1.0, 2, -1, 0.29289321881345254, 1e-9, 100, 10100.25, -0.5, 1e308]
-LONG_UNITS = {
-    "DateTrunc": ("week", "month", "quarter", "year"),
-    "DatePart": ("weekday", "month", "year"),
-}
 
 
 def extend_request(rng, body):
@@ -842,14 +838,10 @@ def extend_request(rng, body):
     for part in parts if isinstance(parts, list) else []:
         if not isinstance(part, dict):
             continue
-        rank, groups = part.get("rank_by"), part.get("group_by")
+        rank = part.get("rank_by")
         if isinstance(rank, list) and len(rank) == 3 and rank[1] in ("ANN", "kNN"):
             if _chance(rng, 0.8):
                 part["max_distance"] = rng.choice(DISTANCES)
-        for group in groups if isinstance(groups, list) else []:
-            for expr in group.values() if isinstance(group, dict) else []:
-                if isinstance(expr, list) and expr and expr[0] in LONG_UNITS and _chance(rng, 0.7):
-                    expr[1] = rng.choice(LONG_UNITS[expr[0]])
         if _chance(rng, 0.05):
             unknown = ["surprise", rng.choice(["Eq", "NotEq", "In"]), rng.choice([None, 1, ["a"]])]
             part["filters"] = ["And", [part["filters"], unknown]] if part.get("filters") else unknown
@@ -1250,7 +1242,7 @@ class Harness:
         """What the requests to a world are answered under."""
         allowed = config.extensions
         if self.mode == "extensions":
-            allowed = frozenset({"strict-filters", "date-units", "max-distance"})
+            allowed = frozenset({"strict-filters", "max-distance"})
         probes = "all" if profile == "shrunk" else None
         with (
             replaced(self.memory, (config, "extensions", allowed), *world.thresholds),

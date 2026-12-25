@@ -1,17 +1,14 @@
-"""Sampled recall of approximate vector searches, the loop on the probe count, and shadow comparison."""
+"""Sampled recall of approximate vector searches: the measurement, its metrics and the warning."""
 
 import logging
 import random
 import sqlite3
-import threading
 
 import numpy as np
 import pytest
-from conftest import API_KEY, settle, write
-from fastapi.testclient import TestClient
+from conftest import write
 
-from reef import ann, index, ivf, metrics, plan, recall, sampler, vector_cache
-from reef.api import create_app
+from reef import ann, metrics, recall, sampler, vector_cache
 from reef.config import index_settings as settings
 from reef.models import search
 from reef.source import IndexedSource, PlannedSource
@@ -49,13 +46,10 @@ class Served:
         return self.worker.sampler
 
     def ask(self, body, source=IndexedSource):
-        """The result of a query, offered for the shadow comparison as the server does."""
+        """The result of a query."""
         with self.store.transaction() as db:
             info = self.store.info(db, "ns")
-            asked = source(self.store, db, info)
-            result, _ = search(asked, body, info["schema"], info["metric"])
-            if source is IndexedSource and self.store.worker is not None:
-                self.store.worker.sampler.answered(asked, body, None, result)
+            result, _ = search(source(self.store, db, info), body, info["schema"], info["metric"])
         return result
 
     def nearest(self, number, **options):
@@ -72,10 +66,6 @@ class Served:
     def settle(self):
         assert self.worker.wait_idle(WAIT)
 
-    def tunings(self):
-        with self.store.transaction() as db:
-            return ann.tuned_columns(db)
-
 
 @pytest.fixture
 def served(tmp_path, monkeypatch, small):
@@ -85,8 +75,6 @@ def served(tmp_path, monkeypatch, small):
     monkeypatch.setenv("REEF_METRICS_NAMESPACES", "1")
     monkeypatch.setattr(settings, "min_probes", 1)
     monkeypatch.setattr(settings, "probe_fraction", 0.0)
-    # A set of its own: the shadow comparison may replace it.
-    monkeypatch.setattr(settings, "disabled", set())
     one = Served(tmp_path)
     yield one
     if one.worker is not None:
@@ -103,11 +91,8 @@ class Counted:
     @staticmethod
     def _keys():
         results = ("measured", "stale", "dropped", "overrun", "empty")
-        shadow = ("compared", "unaffected", "stale", "dropped", "overrun")
         return [
             *(("reef_ann_recall_samples_total", "result", one) for one in results),
-            *(("reef_shadow_samples_total", "result", one) for one in shadow),
-            *((f"reef_shadow_{one}_total", "path", "planted") for one in ("compared", "mismatch")),
             ("reef_ann_recall_low_total", None, None),
         ]
 
@@ -116,9 +101,9 @@ class Counted:
         now = metrics.REGISTRY.counter(name, **labels)
         return now - self.before.get((name, label, value), 0)
 
-    def samples(self, kind="ann_recall"):
+    def samples(self):
         """{result: samples} of those that have grown."""
-        name = f"reef_{kind}_samples_total"
+        name = "reef_ann_recall_samples_total"
         found = {key[2]: self.since(*key) for key in self._keys() if key[0] == name}
         return {result: count for result, count in found.items() if count}
 
@@ -134,7 +119,6 @@ def gauge(taker, name):
 
 
 def test_the_measured_recall_is_the_share_of_right_answers(served, monkeypatch):
-    monkeypatch.setattr(settings, "disabled", {"recall-loop"})
     # So that a filter is tested during the search, not answered from its few matches.
     monkeypatch.setattr(settings, "attribute_cap", 10)
     taker, counted, shares = served.start(), Counted(), []
@@ -293,17 +277,13 @@ def test_a_failed_check_does_not_hold_up_the_next(served, monkeypatch):
     assert counted.samples() == {"measured": 1}
 
 
-@pytest.mark.parametrize("kind", ["ann_recall", "shadow"])
-def test_a_failed_check_is_counted(shadowed, monkeypatch, kind):
-    shadowed.start()
-    name = f"reef_{kind}_samples_total"
+def test_a_failed_check_is_counted(served, monkeypatch):
+    served.start()
+    name = "reef_ann_recall_samples_total"
     before = metrics.REGISTRY.counter(name, result="failed")
-    monkeypatch.setattr(sampler, "exact_ids" if kind == "ann_recall" else "search", lambda *args: 1 / 0)
-    if kind == "ann_recall":
-        shadowed.nearest(0)
-    else:
-        shadowed.ask(count_request([1]))
-    shadowed.settle()
+    monkeypatch.setattr(sampler, "exact_ids", lambda *args: 1 / 0)
+    served.nearest(0)
+    served.settle()
     assert metrics.REGISTRY.counter(name, result="failed") - before == 1
 
 
@@ -313,11 +293,11 @@ def test_columns_beyond_the_named_ones_are_reported_together(served, monkeypatch
     with served.store.transaction() as db:
         identity = db.execute("SELECT identity FROM index_meta").fetchone()[0]
     for column, recalls in {"a": [1.0] * 3, "b": [0.5, 0.7], "c": [0.0]}.items():
-        one = taker._columns["ns", column] = sampler._Column((identity, None, 4))
+        one = taker._columns["ns", column] = sampler._Column((identity, 4))
         one.recalls.extend(recalls)
         one.samples = len(recalls)
     # An index that is gone.
-    taker._columns["old", "v"] = one = sampler._Column((b"", None, 4))
+    taker._columns["old", "v"] = one = sampler._Column((b"", 4))
     one.recalls.append(0.1)
     assert gauge(taker, "reef_ann_recall_rolling") == {
         ("ns", "a"): 1.0,
@@ -348,13 +328,12 @@ def test_no_namespace_is_named_unless_asked_for(served, monkeypatch):
     share = np.mean([recall for one in taker._columns.values() for recall in one.recalls])
     assert {name: (value, labels) for name, _, value, *labels in taker.gauges()} == {
         "reef_ann_recall_rolling": (pytest.approx(share), []),
-        "reef_ann_exact_by_recall": (0, []),
     }
     text = metrics.REGISTRY.render(served.worker.gauges())
     assert "namespace=" not in text and "column=" not in text
 
 
-# The alarm and the loop.
+# The alarm.
 
 
 def test_low_recall_warns_once_in_ten_minutes(served, monkeypatch, caplog):
@@ -375,234 +354,31 @@ def test_low_recall_warns_once_in_ten_minutes(served, monkeypatch, caplog):
         served.settle()
         assert len(caplog.records) == 2
     assert counted.since("reef_ann_recall_low_total", None, None) > 20
-    # An operator's own number of clusters stands.
-    with served.store.transaction() as db:
-        assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='ann_tuning'").fetchone()
 
 
-def run_loop(served, count):
-    """Ask `count` queries, one after the other's sample; how often the direction of the loop changed."""
-    probed, turns, last = [], 0, 0
-    for number in range(count):
+def test_low_recall_changes_no_search(served):
+    taker, counted = served.start(), Counted()
+    before = [served.nearest(number) for number in range(20)]
+    for number in range(sampler.WINDOW):
         served.nearest(number)
-        served.settle()
-        probed += [probes for _, probes, _ in served.tunings()] or [1]
-        step = np.sign(probed[-1] - probed[-2]) if len(probed) > 1 else 0
-        if step:
-            turns += bool(last) and step != last
-            last = step
-    return turns
-
-
-def test_low_recall_leads_to_more_clusters_or_a_scan(served, monkeypatch):
-    taker = served.start()
-    turns = run_loop(served, 400)
-    [(place, probes, scanned)] = served.tunings()
-    assert place == ("ns", "v") and probes > 1 and turns <= 1
-    assert scanned  # On vectors without any structure a quarter of the clusters does not hold enough.
-    assert gauge(taker, "reef_ann_exact_by_recall") == {place: 1}
-    assert gauge(taker, "reef_ann_probes") == {place: probes}
-    assert all(set(served.nearest(n)) == set(served.right(n)) for n in range(50))
-    # So do later processes, but not with the switch off, and the row goes with the namespace.
-    again = Store(served.store.path)
-    with again.transaction() as db:
-        assert ann.exact_planned(db, "ns", "v")
-        monkeypatch.setattr(settings, "disabled", {"recall-loop"})
-        assert not ann.exact_planned(db, "ns", "v") and ann.tuned_columns(db) == []
-    with again.transaction(write=True) as db:
-        db.execute("DELETE FROM namespaces WHERE name='ns'")
-        assert db.execute("SELECT count(*) FROM ann_tuning").fetchone()[0] == 0
-
-
-def test_a_scanned_column_is_probed_again_once_its_tuning_is_deleted(served):
+    served.settle()
+    assert taker._columns["ns", "v"].mean < taker.floor
+    assert [served.nearest(number) for number in range(20)] == before
+    served.settle()
+    assert counted.samples() == {"measured": 40 + sampler.WINDOW}
     with served.store.transaction() as db:
         k = ann.newest_clusters(db, "ns", "v")
-    with served.store.transaction(write=True) as db:
-        db.execute(ann.TUNING_DDL)
-        db.execute("INSERT INTO ann_tuning VALUES('ns','v',?,?,'')", (k, k))
-        # A rebuild trains as many clusters for as many vectors, and so keeps the scan.
-        index.rebuild(served.store, db, "ns")
-    ivf.maintain(served.store, "ns")
-    served.start()
-    counted = Counted()
-    assert served.nearest(0) == served.right(0)
-    served.settle()
-    assert served.tunings() == [(("ns", "v"), k, True)] and counted.samples() == {}
-    with served.store.transaction(write=True) as db:
-        db.execute("DELETE FROM ann_tuning WHERE name='ns' AND col='v'")
-    served.nearest(0)
-    served.settle()
-    assert served.tunings() == [] and counted.samples() == {"measured": 1}
+        assert ann.probes(k) == 1 and not ann.exact_planned(db, "ns", "v")
 
 
-def test_ample_recall_leads_to_fewer_clusters(served, monkeypatch):
-    monkeypatch.setattr(sampler, "WINDOW", 30)
-    monkeypatch.setattr(ann, "EXACT_PROBE_FRACTION", 1.0)
-    monkeypatch.setattr(settings, "probe_fraction", 0.95)
-    served.start()
-    with served.store.transaction() as db:
-        k = ann.newest_clusters(db, "ns", "v")
-    before = ann.probes(k)
-    assert not served.tunings()
-    run_loop(served, 31)
-    [(_, after, scanned)] = served.tunings()
-    assert after == int(before * 0.9) and not scanned
-
-
-def test_the_switch_leaves_the_probe_count_alone(served, monkeypatch):
-    monkeypatch.setattr(settings, "disabled", {"recall-loop"})
-    served.start()
-    counted = Counted()
-    for number in range(60):
-        served.nearest(number)
-    served.settle()
-    assert counted.samples() == {"measured": 60} and served.tunings() == []
-
-
-def test_samples_from_before_a_change_do_not_count_for_the_next(served, monkeypatch):
-    taker = served.start()
-    stats = held(served, monkeypatch)
-    for number in range(100):
-        served.nearest(number)
-    release(served, stats)
-    [(_, probes, _)] = served.tunings()
-    assert probes == 2  # Changed once: the later samples had probed one cluster.
-    assert not taker._columns["ns", "v"].recalls
-
-
-def test_a_probe_count_follows_the_number_of_clusters(monkeypatch):
+def test_the_probe_count_follows_the_number_of_clusters(monkeypatch):
     monkeypatch.setattr(settings, "min_probes", 4)
-    assert ann.probes(100, ann.Tuning(12, 100)) == 12
-    assert ann.probes(200, ann.Tuning(12, 100)) == 24
-    assert ann.probes(50, ann.Tuning(3, 100)) == 4
-    # A scan holds until the next training, and then the most that is probed is tried.
-    assert ann.probes(100, ann.Tuning(40, 100)) == 40
-    assert ann.probes(400, ann.Tuning(40, 100)) == 100 == ann.EXACT_PROBE_FRACTION * 400
+    monkeypatch.setattr(settings, "probe_fraction", 0.08)
+    assert [ann.probes(k) for k in (2, 10, 100, 1000)] == [2, 4, 8, 80]
     monkeypatch.setenv("REEF_ANN_PROBES", "7")
-    assert ann.probes(100, ann.Tuning(40, 100)) == 7
-
-
-# Shadow comparison.
-
-
-def planted(source, expr, schema):
-    """A path with a switch that forgets a match when there are many."""
-    count = counted_right(source, expr, schema)
-    if "planted" in settings.disabled or count is None:
-        return count
-    return count - (count > 300)
-
-
-counted_right = IndexedSource._count_filtered
-
-
-def count_request(cats):
-    return {"aggregate_by": {"n": ["Count"]}, "filters": ["Or", [["cat", "Eq", cat] for cat in cats]]}
-
-
-@pytest.fixture
-def shadowed(served, monkeypatch):
-    monkeypatch.setitem(plan.SWITCHES, "planted", plan.Switch("", frozenset({"count-index"})))
-    monkeypatch.setenv("REEF_SHADOW_PATHS", "planted, vector-cache")
-    monkeypatch.setattr(settings, "attribute_cap", 10)
-    return served
-
-
-def test_a_wrong_answer_of_a_shadowed_path_is_found(shadowed, monkeypatch, caplog):
-    monkeypatch.setattr(IndexedSource, "_count_filtered", planted)
-    monkeypatch.setenv("REEF_RECALL_SAMPLE", "0.5")
-    shadowed.start()
-    counted, asked = Counted(), 0
-    mismatch = "reef_shadow_mismatch_total", "path", "planted"
-    with caplog.at_level(logging.WARNING, logger="reef.sampler"):
-        while not counted.since(*mismatch) and asked < 500:
-            result = shadowed.ask(count_request([asked % 5, (asked + 1) % 5]))
-            assert result == {"aggregations": {"n": 479}}  # The planted fault: 480 are right.
-            shadowed.settle()
-            asked += 1
-    assert counted.since(*mismatch) == 1
-    assert "has another answer without the path planted: " in caplog.text
-    assert '"filters":["Or",[["cat","Eq",' in caplog.text
-
-
-def test_equal_answers_and_other_paths_raise_no_alarm(shadowed, monkeypatch, caplog):
-    monkeypatch.setattr(IndexedSource, "_count_filtered", planted)
-    shadowed.start()
-    counted = Counted()
-    assert shadowed.ask(count_request([1])) == {"aggregations": {"n": 240}}
-    shadowed.settle()
-    assert counted.samples("shadow") == {"compared": 1}
-    assert counted.since("reef_shadow_compared_total", "path", "planted") == 1
-    # A sort comes to neither switch, and an approximate search is not repeatable.
-    shadowed.ask({"rank_by": ["id", "asc"], "limit": 3})
-    shadowed.nearest(0)
-    shadowed.settle()
-    assert counted.samples("shadow") == {"compared": 1, "unaffected": 1}
-    shadowed.ask({"rank_by": ["v", "kNN", shadowed.queries[0]], "limit": 3})
-    shadowed.settle()
-    assert counted.samples("shadow") == {"compared": 2, "unaffected": 1}
-    assert counted.since("reef_shadow_mismatch_total", "path", "planted") == 0
-    assert caplog.records == []
-
-
-def test_a_query_after_a_write_is_not_compared(shadowed, monkeypatch):
-    shadowed.start()
-    counted, stats = Counted(), held(shadowed, monkeypatch)
-    shadowed.ask(count_request([1]))
-    write(shadowed.store, "ns", {"patch_rows": [{"id": 1, "cat": 3}]})
-    release(shadowed, stats)
-    assert counted.samples("shadow") == {"stale": 1}
-
-
-def test_a_path_is_switched_off_for_its_own_context_only(shadowed):
-    shadowed.start()
-    settings.disabled.add("other")
-    with sampler._switched_off("planted") as without:
-        assert "other" in settings.disabled and "x" not in settings.disabled
-        assert not without.reached
-        assert "planted" in settings.disabled and without.reached
-        # Another thread, such as that of a query, does not see it.
-        seen = []
-        thread = threading.Thread(target=lambda: seen.append("planted" in settings.disabled))
-        thread.start()
-        thread.join()
-        assert seen == [False]
-    assert "planted" not in settings.disabled
+    assert ann.probes(100) == 7
 
 
 def test_the_worker_has_a_job_for_samples(served):
     assert served.start() is served.worker.sampler
     assert SAMPLE in served.worker._jobs
-
-
-# Through the server.
-
-
-@pytest.fixture
-def server(served):
-    app = create_app(served.store.path, API_KEY)
-    with TestClient(app, headers={"Authorization": f"Bearer {API_KEY}"}) as client:
-        settle(client)
-        yield client
-
-
-def test_metadata_names_a_column_that_is_scanned_instead(served, server):
-    metadata = server.get("/v2/namespaces/ns/metadata").json()
-    assert "exact_vector_columns" not in metadata
-    for number in range(200):
-        body = {"rank_by": ["v", "ANN", served.queries[number]], "limit": 10}
-        path = server.post("/v2/namespaces/ns/query", json=body).headers["x-reef-plan"]
-        settle(server)
-    assert path == "vector-exact"
-    assert server.get("/v2/namespaces/ns/metadata").json() == metadata | {"exact_vector_columns": ["v"]}
-    assert 'reef_ann_exact_by_recall{namespace="ns",column="v"} 1' in server.get("/metrics").text
-
-
-def test_the_server_offers_queries_for_comparison(shadowed, server, monkeypatch):
-    monkeypatch.setattr(IndexedSource, "_count_filtered", planted)
-    counted = Counted()
-    for _ in range(3):
-        answer = server.post("/v2/namespaces/ns/query", json=count_request([1, 2]))
-        assert answer.json()["aggregations"] == {"n": 479}
-    settle(server)
-    assert counted.since("reef_shadow_mismatch_total", "path", "planted") == 3

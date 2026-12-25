@@ -1,7 +1,7 @@
 # Reef read latency
 
 Base: commit `80231e2` on `reef-self-hosted`. Candidate: the `reef-read-performance` change (`c3fd98b`) with the
-fixes from its independent review ([`docs/INDEPENDENT-REVIEW-5.md`](docs/INDEPENDENT-REVIEW-5.md)). One local
+fixes from its independent review ([`docs/history/INDEPENDENT-REVIEW-5.md`](docs/history/INDEPENDENT-REVIEW-5.md)). One local
 Uvicorn process serves a synthetic, read-only workload. Every number below comes from a file in
 [`benchmarks/read_perf/results/`](benchmarks/read_perf/results/), whose README gives the commands, host and
 software. No production trace, throughput target or production latency claim is involved.

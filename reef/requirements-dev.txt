@@ -1,4 +1,6 @@
 -r requirements.txt
 httpx==0.28.1
 pytest==9.2.0
-turbopuffer==3.2.2
+# 3.5.1 prints a namespace's schema under another key, which the pinned Blowfish harness of scripts.compat
+# does not read (docs/reports/r10/final/newest-sdks.md). Reef itself works with 3.5.1.
+turbopuffer==3.5.0

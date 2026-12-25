@@ -179,20 +179,20 @@ def error(response):
 
 
 def test_extensions_are_a_list_of_known_names(monkeypatch):
-    known = ("strict-filters", "date-units")
+    known = ("strict-filters", "max-distance")
     for value, names in [
         (None, set()),
         ("", set()),
         (" , ", set()),
-        ("date-units", {"date-units"}),
-        (" date-units , strict-filters,", {"date-units", "strict-filters"}),
+        ("max-distance", {"max-distance"}),
+        (" max-distance , strict-filters,", {"max-distance", "strict-filters"}),
     ]:
         if value is None:
             monkeypatch.delenv("REEF_EXTENSIONS", raising=False)
         else:
             monkeypatch.setenv("REEF_EXTENSIONS", value)
         assert config.env_names("REEF_EXTENSIONS", known) == names
-    monkeypatch.setenv("REEF_EXTENSIONS", "date-units,strict_filters")
+    monkeypatch.setenv("REEF_EXTENSIONS", "max-distance,strict_filters")
     with pytest.raises(ValueError, match="REEF_EXTENSIONS has unknown name 'strict_filters'; known"):
         config.env_names("REEF_EXTENSIONS", known)
 
@@ -256,7 +256,7 @@ def test_strict_filters_refuse_an_unknown_attribute(client, extend, filters):
     assert client.post(DOCS, json=MESSAGES).is_success
     counted = {"aggregate_by": {"n": ["Count"]}}
     before = [ask(client, part | {"filters": filters}) for part in (ORDER, counted)]
-    extend("date-units", "max-distance")
+    extend("max-distance")
     for part, response in zip((ORDER, counted), before, strict=True):
         again = ask(client, part | {"filters": filters})
         assert again.status_code == response.status_code
@@ -362,25 +362,6 @@ def test_strict_filters_cover_recall_and_the_legacy_query(client, extend):
         assert message == "Unknown attribute 'nope' in filters; known attributes: id, vector"
 
 
-def test_long_date_units_group_through_the_api(client, extend):
-    assert client.post(DOCS, json=MESSAGES).is_success
-    body = {
-        "group_by": [{"month": ["DateTrunc", "month", "ts"]}],
-        "aggregate_by": {"n": ["Count"], "weekday": ["Max", ["DatePart", "weekday", "ts"]]},
-    }
-    assert error(ask(client, body | {"aggregate_by": {"n": ["Count"]}})) == (
-        "Invalid date expression unit 'month': expected second, minute, hour or day"
-    )
-    extend("date-units")
-    response = ask(client, body)
-    assert response.status_code == 200, response.text
-    assert response.json()["aggregation_groups"] == [
-        {"month": None, "n": 1},
-        {"month": "2024-12-01T00:00:00.000000000Z", "n": 1, "weekday": 2},
-        {"month": "2025-01-01T00:00:00.000000000Z", "n": 1, "weekday": 3},
-    ]
-
-
 def vectors(rng, count=300):
     """Rows whose few different vectors give many equal distances."""
     points = [[rng.randint(-3, 3), rng.randint(-3, 3), 1] for _ in range(40)]
@@ -458,7 +439,7 @@ def test_max_distance_is_refused_where_it_has_no_meaning(client, extend):
     for body in [search, *others]:
         message = error(ask(client, body | {"max_distance": 0.6}))
         assert message == "Unsupported query option 'max_distance'"
-    extend("strict-filters", "date-units", "max-distance")
+    extend("strict-filters", "max-distance")
     for body in others:
         message = error(ask(client, body | {"max_distance": 0.6}))
         assert message == "max_distance requires a rank_by with ANN or kNN"

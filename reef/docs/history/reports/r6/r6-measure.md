@@ -16,7 +16,7 @@
 - A/A split even vs odd runs (3 v 3, compare prints the "sized for 5" note): base exit 0 (largest rise +9.2% count p95), candidate exit 0 (largest +22.5% metadata p95). Files compare-*.txt.
 
 ## M3 scale check (measured)
-- docs/reports/r5/scale.py unchanged, SCALE_N=50000, order base-1 candidate-1 base-2 candidate-2, run from each checkout with PYTHONPATH set to it. Saved to benchmarks/read_perf/results/r6-scale-50000/{base,candidate}-{1,2}.json + scale.log.
+- docs/history/reports/r5/scale.py unchanged, SCALE_N=50000, order base-1 candidate-1 base-2 candidate-2, run from each checkout with PYTHONPATH set to it. Saved to benchmarks/read_perf/results/r6-scale-50000/{base,candidate}-{1,2}.json + scale.log.
 - client p50: count 147.3/139.8 -> 9.4/11.8 ms; bm25 (2 rare terms) 7.0/7.2 -> 4.4/5.6; bm25_mid (18k postings) 97.3/88.8 -> 38.4/38.9; bm25_common (over budget) 201.6/221.4 -> 182.0/191.3 (unchanged path; difference within the base's own spread).
 - Response digests differ between runs of the SAME revision because last_included_write_at is wall-clock at seed time; the count body apart from performance is identical in all four (n=50000, billable bytes 3905620), BM25 id lists identical.
 
@@ -30,7 +30,7 @@
 - results total 244K; no absolute paths or emails in results or PERF.md (grep).
 
 ## M4 checks (done)
-- `ruff check .`: 6 errors, all in docs/reports/r5/gate_sim.py and perf_analyze.py (committed in f4e93fc, the review record; not touched by r6). `ruff check . --exclude docs/reports`: clean.
-- `ruff format --check .`: 5 files would be reformatted, all under docs/reports/r5; with `--exclude docs/reports`: 134 files already formatted.
+- `ruff check .`: 6 errors, all in docs/history/reports/r5/gate_sim.py and perf_analyze.py (committed in f4e93fc, the review record; not touched by r6). `ruff check . --exclude docs/reports`: clean.
+- `ruff format --check .`: 5 files would be reformatted, all under docs/history/reports/r5; with `--exclude docs/reports`: 134 files already formatted.
 - `python -m pytest -q` (default seeds, OPENBLAS_NUM_THREADS=1, run alone after all measurements): 978 passed, 12 subtests passed in 70.67 s. (The review's 998 came from scripts/verify.sh, which may collect more; not investigated.)
 - Files I touched: PERF.md, benchmarks/read_perf/results/** (new). No code edited; no harness bug found.

@@ -49,10 +49,6 @@ HELP = {
     "reef_ann_recall": "Recall of sampled approximate vector searches",
     "reef_ann_recall_low_total": "Sampled vector searches with a recall under REEF_RECALL_FLOOR",
     "reef_ann_recall_samples_total": "Sampled approximate vector searches by what became of the sample",
-    "reef_ann_tunings_total": "Changes of the number of clusters that a vector column probes",
-    "reef_shadow_samples_total": "Sampled queries for REEF_SHADOW_PATHS by what became of the sample",
-    "reef_shadow_compared_total": "Sampled queries that the path answered, answered again without it",
-    "reef_shadow_mismatch_total": "Sampled queries that had another answer without the path",
     "reef_index_maintenance_runs_total": "Post-commit vector index maintenance runs (drain and training)",
 }
 # The label of each counter that has one, and those of its values that are reported as 0 before their
@@ -66,16 +62,8 @@ LABELS = {
     ),
     "reef_ann_recall_samples_total": (
         "result",
-        ("measured", "tried", "empty", "stale", "overrun", "dropped", "failed"),
+        ("measured", "empty", "stale", "overrun", "dropped", "failed"),
     ),
-    "reef_ann_tunings_total": ("direction", ("more", "fewer")),
-    "reef_shadow_samples_total": (
-        "result",
-        ("compared", "unaffected", "stale", "overrun", "dropped", "failed"),
-    ),
-    # sampler.py reports the paths of REEF_SHADOW_PATHS from the start.
-    "reef_shadow_compared_total": ("path", ()),
-    "reef_shadow_mismatch_total": ("path", ()),
 }
 # (name, labels) of every counter that is reported as 0 before its first increment.
 ZEROS = [(name, ()) for name in HELP if name.endswith("_total") and name not in LABELS] + [

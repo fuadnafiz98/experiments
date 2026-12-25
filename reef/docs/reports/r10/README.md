@@ -14,7 +14,8 @@ The other packages wrote no report into this directory. Their results are in the
 | How fast is each request now, against the baseline | [README, How fast is it](../../../README.md#how-fast-is-it) |
 | Which targets were missed | [README, Targets that were missed](../../../README.md#targets-that-were-missed) |
 | What clients notice | [COMPATIBILITY](../../../COMPATIBILITY.md#what-changed-for-clients-since-the-release) |
-| Which packages and findings are open | [HANDOFF](../../../HANDOFF.md) |
+| Which packages are in the code | [HANDOFF](../../../HANDOFF.md#packages) |
+| What is still open | [NEXT](../../NEXT.md) |
 | How each gate works | [VERIFICATION](../../../VERIFICATION.md#the-gates) |
 
 ## Background of the figures

@@ -1,7 +1,7 @@
 # r6-harness report (benchmarks/read_perf and the read-performance CI job)
 
 Worktree branch reef-read-performance-review. Scratch: <scratch>/r6-harness.
-Inputs read: docs/INDEPENDENT-REVIEW-5.md, docs/reports/r5/r5-verify.md (4c, 5), r5-perf.md (per-run table, gate, fdtest), reports/r5/gate_sim.py.
+Inputs read: docs/history/INDEPENDENT-REVIEW-5.md, docs/history/reports/r5/r5-verify.md (4c, 5), r5-perf.md (per-run table, gate, fdtest), reports/r5/gate_sim.py.
 Note: another agent runs the test suite concurrently, so no latency conclusions are drawn from runs made here.
 
 ## H3 DeprecationWarning for "?1" bound with a sequence: FIXED

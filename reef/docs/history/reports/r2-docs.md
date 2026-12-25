@@ -132,7 +132,7 @@ workdir on local disk (scratchpad).
 
 ## Final state
 - Files changed (all owned): README.md, HANDOFF.md, VERIFICATION.md, PLAN.md, COMPATIBILITY.md, SESSION-HANDOFF.md,
-  docs/REVIEW-2.md, benchmarks/{generate,workloads,run}.py, benchmarks/README.md, benchmarks/results/single-instance.md,
+  docs/history/REVIEW-2.md, benchmarks/{generate,workloads,run}.py, benchmarks/README.md, benchmarks/results/single-instance.md,
   tests/test_benchmarks.py, compose.yaml, Dockerfile. New: benchmarks/results/r2-{clustered-10k,gaussian-10k,
   gaussian-100k,gaussian-10k-probes-64,-128,-all}.json. Old result files untouched. Nothing committed; git untouched.
   (`demo/` is untracked and not mine.)

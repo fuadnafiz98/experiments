@@ -1,7 +1,6 @@
 """Persistent attribute postings and conservative filter candidate selection."""
 
 import json
-import os
 from itertools import batched, chain
 
 from . import bulk
@@ -25,9 +24,6 @@ CREATE INDEX IF NOT EXISTS attrs_keys ON attrs(name, key);
 # Rows written, or keys deleted, by one SQL statement of a write. After every statement the thread may
 # lose the interpreter lock to a query, so a write of one statement per row crawls beside a search.
 WRITE_BATCH = 500
-# REEF_WRITE_BATCH=0 writes row by row and indexes a patched row like a new one, as releases before
-# this setting did. The stored rows are the same.
-BATCHED_WRITES = os.environ.get("REEF_WRITE_BATCH") != "0"
 # Key in the settings of an attribute of an effective schema (index_meta.effective): the entries for
 # its filters are still being built. No request can set a key that begins with $.
 UNBUILT = "$filters_unbuilt"
@@ -53,18 +49,13 @@ SCANNED_OPERANDS = 1000
 MAX_STREAM_OPERANDS = 1000
 
 
-def write_batch():
-    """How many rows one statement of a write covers."""
-    return WRITE_BATCH if BATCHED_WRITES else 1
-
-
 def _marks(values):
     return ",".join("?" for _ in values)
 
 
 def insert_rows(db, target, rows, verb="INSERT"):
     """Insert tuples of equal length into `target`, a table with or without a column list."""
-    for group in batched(rows, write_batch()):
+    for group in batched(rows, WRITE_BATCH):
         row = f"({_marks(group[0])})"
         values = ",".join([row] * len(group))
         db.execute(f"{verb} INTO {target} VALUES {values}", tuple(chain.from_iterable(group)))
@@ -72,7 +63,7 @@ def insert_rows(db, target, rows, verb="INSERT"):
 
 def select_keys(db, columns, source, args, keys, suffix=""):
     """Rows of `source`, a table with a WHERE clause taking `args`, that have one of the keys."""
-    for group in batched(keys, write_batch()):
+    for group in batched(keys, WRITE_BATCH):
         sql = f"SELECT {columns} FROM {source} AND key IN ({_marks(group)}){suffix}"
         yield from db.execute(sql, (*args, *group))
 
@@ -81,7 +72,7 @@ def delete_keys(db, source, args, keys):
     """Delete the rows of `source` (see select_keys) that have one of the keys; return their number."""
     return sum(
         db.execute(f"DELETE FROM {source} AND key IN ({_marks(group)})", (*args, *group)).rowcount
-        for group in batched(keys, write_batch())
+        for group in batched(keys, WRITE_BATCH)
     )
 
 

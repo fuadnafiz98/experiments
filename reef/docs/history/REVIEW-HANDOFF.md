@@ -13,7 +13,7 @@ Four commits on top of `ae4069c` (the previous agent's last commit):
 
 | Commit | What | How it was produced |
 | --- | --- | --- |
-| `fb1786a` | `docs/REVIEW-2.md`: 90 findings from nine reviewers on `6df9698..ae4069c` | Reviewers had to reproduce or prove each finding. Only the 3 attribute-index findings were re-verified by a second agent; a tenth reviewer (docs and compatibility) never ran |
+| `fb1786a` | `docs/history/REVIEW-2.md`: 90 findings from nine reviewers on `6df9698..ae4069c` | Reviewers had to reproduce or prove each finding. Only the 3 attribute-index findings were re-verified by a second agent; a tenth reviewer (docs and compatibility) never ran |
 | `851e6fd` | Request-path and index-maintenance hardening | Two implementing agents, each told to reproduce a finding before fixing it; one planning agent read both diffs and re-ran all checks |
 | `16b0e2a` | Query semantics and security fixes, query deadline, index module split | Same process |
 | `484a94d` | Demo video, benchmarks on non-clustered data, refreshed docs, compose limits | Same process; the planning agent read the compose/Dockerfile diff, looked at two screenshots, and re-ran the checks, but did not read every documentation line |
@@ -27,15 +27,15 @@ git diff ae4069c..484a94d -- reef/reef reef/tests
 ```
 
 The implementing agents' own reports (what they reproduced, what they changed, what they doubt) are in
-[docs/reports/](docs/reports). The review findings with a fixed / partly / open status each are in
-[docs/REVIEW-2.md](docs/REVIEW-2.md). Module layout: [HANDOFF.md](HANDOFF.md). Operations and every setting:
-[README.md](README.md), "Running Reef in production".
+[docs/reports/](../reports). The review findings with a fixed / partly / open status each are in
+[docs/history/REVIEW-2.md](REVIEW-2.md). Module layout: [HANDOFF.md](../../HANDOFF.md). Operations and every setting:
+[README.md](../../README.md), "Running Reef in production".
 
 **A fifth commit landed after this file was first written** (the one that updates this paragraph): ANN exact up
 to `REEF_ANN_EXACT_BELOW` (default 100,000), bounded-memory exact kNN, the query deadline on index paths,
 `/_debug/recall` from the vector sidecar; background startup, `/metrics` and access logging, SQLITE_FULL as 507,
 incremental auto-vacuum and `python -m reef.maintenance`, graceful shutdown, Dockerfile and compose changes. It is
-in scope too. Reports: `docs/reports/r2-recall-memory.md` and `docs/reports/r2-ops.md`. Points to check in it:
+in scope too. Reports: `docs/history/reports/r2-recall-memory.md` and `docs/history/reports/r2-ops.md`. Points to check in it:
 
 - The implementing agent set the default so that every default ANN query was exact at every size. The planning
   agent changed that to "exact up to 100,000 vectors, IVF probing at 8% of clusters above". Judge that default.
@@ -87,7 +87,7 @@ in scope too. Reports: `docs/reports/r2-recall-memory.md` and `docs/reports/r2-o
   `record.js` records `reef-demo.mp4` (3.9 min).
 - `benchmarks`: `--corpus gaussian`, recall over every query against exact float64 neighbours, BM25 ids compared
   with a numpy oracle. New result files `benchmarks/results/r2-*.json`.
-- `docs/REVIEW-2.md` status lines; `COMPATIBILITY.md` row updates; README production section; HANDOFF and
+- `docs/history/REVIEW-2.md` status lines; `COMPATIBILITY.md` row updates; README production section; HANDOFF and
   VERIFICATION rewritten; compose resource limits and `--limit-concurrency 64`.
 
 ## Where I would look hardest
@@ -184,7 +184,7 @@ OPENBLAS_NUM_THREADS=1 python -m benchmarks.run --docs 10000 --dims 384 --corpus
 
 ## Known open items at `484a94d`
 
-From `docs/REVIEW-2.md`: 35 fixed, 25 partly fixed, 30 open. The ones that matter most for production:
+From `docs/history/REVIEW-2.md`: 35 fixed, 25 partly fixed, 30 open. The ones that matter most for production:
 
 - Default ANN recall on non-clustered data (being addressed in the uncommitted batch).
 - Exact kNN memory grows with concurrency; `/_debug/recall` decodes the whole namespace (same batch).
