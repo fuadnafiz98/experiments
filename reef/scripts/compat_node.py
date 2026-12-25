@@ -9,6 +9,9 @@ from pathlib import Path
 
 from scripts.compat import REVISION, app
 
+# Newer than the version in Blowfish's lockfile, which still supplies the other packages.
+SDK = "@turbopuffer/turbopuffer@2.16.0"
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -31,7 +34,9 @@ def main():
                 ["git", "-C", str(args.reference), "show", f"{REVISION}:compat/smoke-ts/{filename}"]
             )
             (directory / filename).write_bytes(contents)
-        subprocess.run(["npm", "ci", "--no-audit", "--no-fund"], cwd=directory, check=True)
+        subprocess.run(
+            ["npm", "install", "--save-exact", "--no-audit", "--no-fund", SDK], cwd=directory, check=True
+        )
         local = dict(env, REEF_DB=str(directory / "main.sqlite3"))
         throttled = dict(env, REEF_DB=str(directory / "slow.sqlite3"), REEF_WRITE_BYTES_PER_SECOND="1")
         with app(args.port, local) as url, app(args.port + 1, throttled) as slow:

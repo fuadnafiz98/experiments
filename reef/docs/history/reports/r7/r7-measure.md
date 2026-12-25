@@ -16,7 +16,7 @@ Candidate = worktree (r7-read + r7-write uncommitted changes).
   (probed 0x7f800001, 0xffbfffff: both give ValueError "Expected a finite number"), so unreachable from clients.
   Suggest `np.errstate(over="ignore", invalid="ignore")`. Not fixed (engine code).
 ## Item 1: equivalence (in progress)
-Driver: copy of docs/reports/r5/equiv_driver.py + equiv_compare.py in scratch/equiv, extended:
+Driver: copy of docs/history/reports/r5/equiv_driver.py + equiv_compare.py in scratch/equiv, extended:
 - HITS counter "single_term" wrapping text_index._single_term_winners (exists only on the candidate).
 - default variants now idx1, idx0, idx1_b3 and idx1_b3_v5 (posting budget 3 AND VECTOR_BATCH=5, so the
   vectorised stream runs with many batches; on the base setting VECTOR_BATCH is a no-op).

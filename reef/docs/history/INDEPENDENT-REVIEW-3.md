@@ -12,17 +12,17 @@ The historical baseline is `484a94d` on top of `ae4069c`. The branch had advance
 
 The upstream branch advanced during review. Merge `4c1f26d` reconciled the ANN, API, recall and storage changes with this work. Review `git diff 2b90421..4c1f26d -- reef/reef reef/tests` at the repository root. Check the combined deadline, async recall timeout counters, namespace generation migration and background recovery first. The review checkpoint before integration passed 943 tests plus 12 subtests, expanded simulation and fuzz settings, Lean, SDK and TypeScript checks.
 
-* **Accuracy and cost.** Automatic ANN now uses an exhaustive scan through 100,000 vectors per column. On clean integration revision `92caf36` the [20-query Gaussian 10k run](../benchmarks/results/review3/integrated-gaussian-10k.json) reached 1.00 recall@10 for both ANN and kNN, with medians of 49.96 and 36.81 ms under concurrent verification. The same 20-query baseline ANN reached 0.47. I favor this default for a single instance. It trades latency for predictable recall, with a potential quality drop above the threshold. Do not extrapolate 1.00 past it. The 100k rerun below was on the old algorithm. Training still starts at 2,000, so small columns pay for an index the automatic path may never probe.
+* **Accuracy and cost.** Automatic ANN now uses an exhaustive scan through 100,000 vectors per column. On clean integration revision `92caf36` the [20-query Gaussian 10k run](../../benchmarks/results/review3/integrated-gaussian-10k.json) reached 1.00 recall@10 for both ANN and kNN, with medians of 49.96 and 36.81 ms under concurrent verification. The same 20-query baseline ANN reached 0.47. I favor this default for a single instance. It trades latency for predictable recall, with a potential quality drop above the threshold. Do not extrapolate 1.00 past it. The 100k rerun below was on the old algorithm. Training still starts at 2,000, so small columns pay for an index the automatic path may never probe.
 * **Memory.** The 1,080-case differential uses five-row batches, tied data, two metrics and three encodings. The running cutoff cannot increase. Keeping every key within the margin protects ties across batches. Distance matrices are bounded, but the candidate list can still grow with all tied rows or a broad filter. Recall sampling also lists keys. The debug ground truth and exact ANN can share sidecar data, so keep an independent document-based oracle and run index verification.
 * **Operations.** A direct Uvicorn smoke on the integrated source saw 200 with writable true and startup done, rejected unauthenticated metrics with 401, returned 77 metric samples with authentication and found the written ID 42. SIGTERM produced both the shutdown-complete and final-checkpoint messages, with Python return code -15 (shell 143). Preserve this signal and configure supervisors deliberately. Do not treat every 143 as clean. Compose configuration validated. Building and running the image still needs a larger Docker volume.
-* **Disk.** The 507 regression limits SQLite pages. It does not reproduce an exhausted filesystem that cannot extend its WAL. A delete can fail on such a volume. Preserve headroom and free unrelated space first. Old databases require the offline vacuum to enable incremental reclamation. An automatic rewrite on startup would require extra disk and downtime without operator scheduling. Follow the [operating guide](../README.md).
+* **Disk.** The 507 regression limits SQLite pages. It does not reproduce an exhausted filesystem that cannot extend its WAL. A delete can fail on such a volume. Preserve headroom and free unrelated space first. Old databases require the offline vacuum to enable incremental reclamation. An automatic rewrite on startup would require extra disk and downtime without operator scheduling. Follow the [operating guide](../../README.md).
 * **Documentation.** `92caf36` corrects upgrade, health, disk, access and supervision guidance, exposes the exact threshold through Compose and labels the older performance tables and recording. The MP4 has not been recaptured.
 
 ## Filtered BM25 follow-up
 
 In `50b1c4f`, broad filters that lack a selective attribute plan can use a small set of matching postings. The scalar equality stream retains priority. The bounded path requires a safe filter, at most 4,096 postings and the planner's smaller row and query budgets. It collects the union of matching documents and retains full-namespace scoring statistics. The engine applies the complete predicate before ranking and pagination. A query that could raise an error on an excluded row must still scan.
 
-Run `PYTHONPATH=. python docs/reports/r3_bm25.py` from reef. To compare older code, set PYTHONPATH to the absolute path of a separate checkout's reef directory at `a097862`. I measured both revisions. With 500 rows, 10 containing quartz, the range filter and conjunction each went from 500 decoded documents to 10. Both returned the same complete scores and pages as the exhaustive source. For coral, a term present in all 500 documents, both versions still examined 500 rows. This addresses rare terms, including supported combinations of BM25 leaves. It leaves broad common terms, unsupported expressions and some prefix searches on the scan path.
+Run `PYTHONPATH=. python docs/history/reports/r3_bm25.py` from reef. To compare older code, set PYTHONPATH to the absolute path of a separate checkout's reef directory at `a097862`. I measured both revisions. With 500 rows, 10 containing quartz, the range filter and conjunction each went from 500 decoded documents to 10. Both returned the same complete scores and pages as the exhaustive source. For coral, a term present in all 500 documents, both versions still examined 500 rows. This addresses rare terms, including supported combinations of BM25 leaves. It leaves broad common terms, unsupported expressions and some prefix searches on the scan path.
 
 ## Findings by historical commit
 
@@ -66,7 +66,7 @@ The MP4 reports H.264, 1280 × 720, 236.32 seconds via ffprobe. I did not regene
 
 ## Reproduction results
 
-The [five raw runs](../benchmarks/results/review3/) record the full baseline revision, options and machine. This host reported three visible cores with a two-CPU quota. I used one OpenBLAS thread. Some runs overlapped other checks, including a low-priority simulation during 100k ingest. Timings are descriptive, with no speedup claim.
+The [five raw runs](../../benchmarks/results/review3/) record the full baseline revision, options and machine. This host reported three visible cores with a two-CPU quota. I used one OpenBLAS thread. Some runs overlapped other checks, including a low-priority simulation during 100k ingest. Timings are descriptive, with no speedup claim.
 
 | Workload, seed 0, 384 dimensions | ANN queries | ANN recall@10 | ANN p50 | Exact kNN p50 |
 | --- | ---: | ---: | ---: | ---: |
@@ -95,7 +95,7 @@ scratch=$(mktemp -d)
 for rev in 851e6fd 16b0e2a; do
   mkdir "$scratch/$rev"
   git archive "$rev" reef | tar -xf - -C "$scratch/$rev"
-  PYTHONPATH="$scratch/$rev" python docs/reports/r3_split.py > "$scratch/$rev.jsonl"
+  PYTHONPATH="$scratch/$rev" python docs/history/reports/r3_split.py > "$scratch/$rev.jsonl"
 done
 wc -l "$scratch"/*.jsonl
 cmp "$scratch/851e6fd.jsonl" "$scratch/16b0e2a.jsonl"

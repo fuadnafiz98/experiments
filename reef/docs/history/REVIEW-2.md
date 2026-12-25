@@ -8,7 +8,7 @@ Nine of ten reviewers finished (docs-compat did not). Only the `attributes` find
 
 ## Status after the review-2 fixes (2026-12-19)
 
-Each finding below has a `Status (2026-12-19)` line under its verdict, decided from the four agent reports ([reports](reports/)) and the code. "Working tree after 16b0e2a" means the benchmark and documentation changes made after 16b0e2a and not yet committed.
+Each finding below has a `Status (2026-12-19)` line under its verdict, decided from the four agent reports ([reports](../reports/)) and the code. "Working tree after 16b0e2a" means the benchmark and documentation changes made after 16b0e2a and not yet committed.
 
 | Lens | Findings | Fixed | Partly fixed | Open |
 | --- | ---: | ---: | ---: | ---: |
@@ -1017,8 +1017,8 @@ Verification of the proposed refactors: I applied items 1, 2, 3 (Meta), the Pinn
 - Verdict: unverified
 - Status (2026-12-19): open (text.tokenize_positions is still unused)
 - Scenario: `tokenize_positions` (text.py:183-189) has no caller in reef, tests, benchmarks or scripts. `_attribute_type(name, schema)` (query.py:441-443) sits after the public `query()` at the bottom of the file, is used only by models.py:289 and 377, and is equivalent to `type_of(schema.get(name))`. `from .text import tokenize as tokenize` (ranking.py:13) exists only so filters.py:319 and tests/test_ranking.py:5 can import it from ranking.
-- Evidence: Verified. A scratch AST/grep script found tokenize_positions referenced once in reef/reef (its definition) and zero times elsewhere; docs/REVIEW-FINDINGS.md:354 also notes it "exists but is never called". refactor1.py replaces _attribute_type with type_of on the scratch copy and the suite passes (832 passed after refactor3.py).
-- Suggested fix: Delete tokenize_positions, or leave it with a comment pointing at the open phrase-position finding in docs/REVIEW-FINDINGS.md:354 if the owner plans to use it for that fix. Replace the two _attribute_type calls with `type_of(schema.get(...))` and delete the function. After item 1, import tokenize from reef.text in tests/test_ranking.py and drop the re-export.
+- Evidence: Verified. A scratch AST/grep script found tokenize_positions referenced once in reef/reef (its definition) and zero times elsewhere; docs/history/REVIEW-FINDINGS.md:354 also notes it "exists but is never called". refactor1.py replaces _attribute_type with type_of on the scratch copy and the suite passes (832 passed after refactor3.py).
+- Suggested fix: Delete tokenize_positions, or leave it with a comment pointing at the open phrase-position finding in docs/history/REVIEW-FINDINGS.md:354 if the owner plans to use it for that fix. Replace the two _attribute_type calls with `type_of(schema.get(...))` and delete the function. After item 1, import tokenize from reef.text in tests/test_ranking.py and drop the re-export.
 
 ### [low] Wall-clock assertions, one sleep-based ordering, and assertions on private state in tests
 - Where: reef/tests/test_reader_fixes.py:85

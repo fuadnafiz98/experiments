@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 # Kinds of jobs: drain and train a namespace's vector index; return free pages to the file system.
 MAINTAIN, RECLAIM = "maintain", "reclaim"
-# The kind of the job that every worker has: check an answered query again; see sampler.py.
+# The kind of the job that every worker has: check an approximate search again; see sampler.py.
 SAMPLE = "sample"
 # How long a job that found the database busy waits before it runs again.
 RETRY_SECONDS = 1.0

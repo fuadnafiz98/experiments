@@ -822,7 +822,7 @@ class Store:
         # What SQLite would assign: no other writer runs meanwhile.
         pid = db.execute("SELECT coalesce(max(pid),0)+1 FROM payloads").fetchone()[0]
         binary = False
-        for group in batched(rows, attributes.write_batch()):
+        for group in batched(rows, attributes.WRITE_BATCH):
             stored = [(pid + position, key, raw) for position, (key, raw) in enumerate(group)]
             binary = binary or any(bodies.is_binary(raw) for _, raw in group)
             attributes.insert_rows(
@@ -1274,8 +1274,7 @@ class Store:
             changed.pop(key, None)
         before = (old, previous) if info else None
         data_changed = bool(upserts or deletes)
-        narrow = attributes.BATCHED_WRITES and not dropped
-        patched = patched_attributes(body, schema) if narrow else None
+        patched = None if dropped else patched_attributes(body, schema)
         plan = Plan(before, schema, metric, changed, deletes, response, data_changed, patched)
         return plan, selected
 

@@ -1,12 +1,9 @@
 import random
-from calendar import monthrange
-from datetime import UTC, datetime, timedelta
 from fractions import Fraction
 
 import pytest
 from fastapi.testclient import TestClient
 
-from reef import config
 from reef.aggregate_expr import compile_expression
 from reef.api import create_app
 from reef.query import query
@@ -164,79 +161,21 @@ def test_api_aggregation_expressions_group_in_utc_and_omit_null_scores(tmp_path)
         assert invalid.status_code == 400 and "division by zero" in invalid.json()["error"]
 
 
-def _starts(day):
-    """The first day of the week, month, quarter and year of a date, from Python's calendar."""
-    year, week, _ = day.isocalendar()
-    quarter = next(month for month in (10, 7, 4, 1) if month <= day.month)
-    return {
-        # The year 1 begins on a Monday, so that no week begins before it.
-        "week": day.fromisocalendar(year, week, 1),
-        "month": day.replace(day=1),
-        "quarter": day.replace(month=quarter, day=1),
-        "year": day.replace(month=1, day=1),
-    }
-
-
-def _moments():
-    """The first and the last second of many days: ends of months and years, leap days, New Year."""
-    days = [datetime(1, 1, 1), datetime(9999, 12, 31), datetime(2000, 2, 29), datetime(1900, 2, 28)]
-    for year in (1969, 1970, 2020, 2024, 2025, 2026, 2027):
-        days += [datetime(year, 1, 1) + timedelta(days=offset) for offset in range(-7, 8)]
-        for month in range(1, 13):
-            days += [datetime(year, month, 1), datetime(year, month, monthrange(year, month)[1])]
-    for day in days:
-        yield day
-        yield day.replace(hour=23, minute=59, second=59, microsecond=999000)
-
-
-def test_long_date_units_follow_the_calendar(monkeypatch):
-    monkeypatch.setattr(config, "extensions", {"date-units"})
-    schema = {"at": "datetime"}
-    truncate = {
-        unit: compile_expression(["DateTrunc", unit, "at"], schema)
-        for unit in ("week", "month", "quarter", "year", "day")
-    }
-    parts = {
-        unit: compile_expression(["DatePart", unit, "at"], schema)
-        for unit in ("weekday", "month", "year", "day")
-    }
-    assert {kind for kind, _ in truncate.values()} == {"datetime"}
-    assert {kind for kind, _ in parts.values()} == {"uint"}
-    assert all(get({}) is None and get({"at": None}) is None for _, get in truncate.values())
-    assert all(get({}) is None for _, get in parts.values())
-    for moment in _moments():
-        row = {"at": moment.isoformat(timespec="milliseconds") + "Z"}
-        day = moment.date()
-        for unit, start in (_starts(day) | {"day": day}).items():
-            assert truncate[unit][1](row) == f"{start.isoformat()}T00:00:00.000000000Z", (unit, row)
-        expected = {"weekday": day.isoweekday(), "month": day.month, "year": day.year, "day": day.day}
-        assert {unit: get(row) for unit, (_, get) in parts.items()} == expected
-
-
-def test_long_date_units_are_in_utc(monkeypatch):
-    monkeypatch.setattr(config, "extensions", {"date-units"})
-    _, month = compile_expression(["DateTrunc", "month", "at"], {"at": "datetime"})
-    _, year = compile_expression(["DatePart", "year", "at"], {"at": "datetime"})
-    for text, utc in [
-        ("2025-01-01T00:30:00+02:00", datetime(2024, 12, 1, tzinfo=UTC)),
-        ("2024-12-31T23:30:00-02:00", datetime(2025, 1, 1, tzinfo=UTC)),
-    ]:
-        assert month({"at": text}) == utc.strftime("%Y-%m-%dT00:00:00.000000000Z")
-        assert year({"at": text}) == utc.year
-
-
-def test_long_date_units_are_an_extension(monkeypatch):
+def test_long_date_units_are_refused():
     schema = {"at": "datetime"}
     cases = [("DateTrunc", unit) for unit in ("week", "month", "quarter", "year")]
-    cases += [("DatePart", unit) for unit in ("weekday", "month", "year")]
+    cases += [("DatePart", unit) for unit in ("weekday", "month", "year", ["day"])]
     for op, unit in cases:
         with pytest.raises(ValueError, match="expected second, minute, hour or day$"):
             compile_expression([op, unit, "at"], schema)
-    monkeypatch.setattr(config, "extensions", {"date-units"})
-    for op, unit, expected in [
-        ("DateTrunc", "weekday", "day, week, month, quarter or year$"),
-        ("DatePart", "week", "day, weekday, month or year$"),
-        ("DatePart", ["month"], "day, weekday, month or year$"),
+
+
+def test_date_expressions_are_in_utc():
+    _, start = compile_expression(["DateTrunc", "day", "at"], {"at": "datetime"})
+    _, day = compile_expression(["DatePart", "day", "at"], {"at": "datetime"})
+    for text, expected in [
+        ("2025-01-01T00:30:00+02:00", "2024-12-31"),
+        ("2024-12-31T23:30:00-02:00", "2025-01-01"),
     ]:
-        with pytest.raises(ValueError, match=expected):
-            compile_expression([op, unit, "at"], schema)
+        assert start({"at": text}) == f"{expected}T00:00:00.000000000Z"
+        assert day({"at": text}) == int(expected[-2:])

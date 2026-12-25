@@ -219,16 +219,6 @@ def _keeps_last_word(value, config):
     return False
 
 
-def tokenize_positions(value, config=None):
-    """Preserve positions within a scalar string or a pre-tokenized array."""
-    config = config if isinstance(config, dict) else {}
-    if config.get("tokenizer") == "pre_tokenized_array":
-        return [(word, position) for position, word in enumerate(tokenize(value, config))]
-    if not isinstance(value, str):
-        raise ValueError("phrase text must be a string")
-    return [(word, position) for word, _, _, position in _analyze(value, config)]
-
-
 def tokenize_spans(value, config=None):
     """Return normalized tokens and half-open offsets into a scalar source string."""
     config = config if isinstance(config, dict) else {}

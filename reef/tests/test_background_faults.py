@@ -337,13 +337,13 @@ def test_abandoned_entries_do_not_pile_up_while_the_options_keep_changing(tmp_pa
 
 def test_labelled_counters_have_no_sample_without_their_label():
     registry = metrics.Registry()
-    registry.inc("reef_ann_tunings_total", direction="more")
+    registry.inc("reef_ann_recall_samples_total", result="measured")
     registry.inc("reef_http_requests_total", method="GET", route="/x", status="2xx")
     samples = [line for line in registry.render([]).splitlines() if not line.startswith("#")]
     names = [line.split()[0] for line in samples]
     assert not {*metrics.LABELS} & {*names} and len(names) == len({*names})
-    assert 'reef_ann_tunings_total{direction="more"} 1' in samples
-    assert 'reef_ann_tunings_total{direction="fewer"} 0' in samples
+    assert 'reef_ann_recall_samples_total{result="measured"} 1' in samples
+    assert 'reef_ann_recall_samples_total{result="stale"} 0' in samples
     assert 'reef_query_plans_total{path="scan"} 0' in samples
     assert "reef_index_rebuilds_total 0" in samples
 

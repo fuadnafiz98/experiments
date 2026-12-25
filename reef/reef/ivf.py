@@ -9,8 +9,8 @@ from typing import NamedTuple
 
 import numpy as np
 
-from . import bodies
-from .attributes import delete_keys, insert_rows, select_keys, write_batch
+from . import attributes, bodies
+from .attributes import delete_keys, insert_rows, select_keys
 from .bodies import matrix as _matrix
 from .config import index_settings as settings
 from .index_meta import Column, columns, enabled, valid
@@ -173,7 +173,7 @@ def _apply(db, name, col, dims, metric, gone, changed, log=True):
     replaced = []
     references = {}
     # In groups, so that the stored vectors of only one group are in memory.
-    for group in batched(pending, write_batch()):
+    for group in batched(pending, attributes.WRITE_BATCH):
         keys = [key for key, _ in group]
         references |= bodies.stored_references(db, name, keys)
         stored = dict(select_keys(db, "key,vec", VECTORS, (name, col), keys))

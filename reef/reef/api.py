@@ -26,7 +26,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
 
-from . import access, ann, index, legacy, metrics, operations, plan, readers, recall, vector_cache
+from . import access, index, legacy, metrics, operations, plan, readers, recall, vector_cache
 from .admission import LIMIT, QueryBusy, QueryLimit, env_count, is_knn, slots
 from .config import index_settings
 from .deadline import (
@@ -214,8 +214,6 @@ def metadata(db, info, v1=False, cache=None):
         result["last_write_at"] = info["last_write_at"]
     if info["read_only"]:
         result["read_only"] = True
-    if exact := [column for (_, column), _, scanned in ann.tuned_columns(db, info["name"]) if scanned]:
-        result["exact_vector_columns"] = sorted(exact)
     return result
 
 
@@ -844,8 +842,6 @@ def create_app(path=None, key=None):
                         result, model_stats = run_search(source, body, *args)
                     else:
                         (result, model_stats), hit = cache.search_indexed(source, pin, body, *args)
-                    if (sampler := startup.worker.sampler) is not None:
-                        sampler.answered(source, body, resolved, result)
                 total, examined, size = source.count, source.examined, source.size
                 paths = [record.path for record in source.plans]
             elif split is None:

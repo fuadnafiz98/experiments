@@ -1,6 +1,8 @@
 # Single-instance roadmap: turbopuffer's design inside one Reef process
 
-Status: proposal, 2026-12-23. Nothing in this document has been implemented and nothing was measured for it: the machine was in use, so Reef was read, not run. Every Reef-side latency below is a target or a calculation and is marked as such; every turbopuffer number is quoted from the page named next to it.
+> **Closed on 25 December 2026.** Rounds 0 to 5 are done and Rounds 6 to 12 are struck. Nothing in this document is a task any more, and words such as "open", "today" or "proposal" below describe the time when it was written. The only list of open work is [NEXT.md](NEXT.md); its section 3 says what would reopen a struck round.
+
+Status when written, 2026-12-23: proposal. Nothing in this document had been implemented and nothing was measured for it: the machine was in use, so Reef was read, not run. Every Reef-side latency below is a target or a calculation and is marked as such; every turbopuffer number is quoted from the page named next to it.
 
 What this is. `docs/IMPROVEMENT-PLAN.md` (packages P01 to P68, Rounds 0 to 6) removes what an application suffers from today, using the tables Reef already has. This document is the second programme: which parts of turbopuffer's storage and query design make sense for one Python process on one SQLite file, and how to bring them in. It adds packages P70 to P94. It does not change the text, the number or the file ownership of any existing package.
 

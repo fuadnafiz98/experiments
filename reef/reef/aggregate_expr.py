@@ -2,9 +2,8 @@
 
 import math
 import operator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
-from . import config
 from .schema import type_of
 
 NUMERIC = {"int", "uint", "float"}
@@ -18,11 +17,6 @@ _BINARY = {
     "Greatest": max,
 }
 _UNITS = ("day", "hour", "minute", "second")
-# What the extension "date-units" adds to them.
-_LONG_UNITS = {
-    "DateTrunc": ("week", "month", "quarter", "year"),
-    "DatePart": ("weekday", "month", "year"),
-}
 
 
 def _checked(value, kind):
@@ -61,18 +55,9 @@ def _wire_datetime(value):
 
 
 def _truncated(value, unit):
-    """The start of the unit of time that a UTC datetime lies in; a week starts on Monday."""
-    smaller = _UNITS[_UNITS.index(unit) + 1 :] if unit in _UNITS else _UNITS[1:]
-    value = value.replace(microsecond=0, **dict.fromkeys(smaller, 0))
-    if unit == "week":
-        return value - timedelta(days=value.weekday())
-    if unit == "month":
-        return value.replace(day=1)
-    if unit == "quarter":
-        return value.replace(month=value.month - (value.month - 1) % 3, day=1)
-    if unit == "year":
-        return value.replace(month=1, day=1)
-    return value
+    """The start of the unit of time that a UTC datetime lies in."""
+    smaller = _UNITS[_UNITS.index(unit) + 1 :]
+    return value.replace(microsecond=0, **dict.fromkeys(smaller, 0))
 
 
 def _binary(op, kind, a, b):
@@ -124,8 +109,6 @@ def compile_expression(expr, schema):
             return first, cast
         if op in ("DateTrunc", "DatePart"):
             units = _UNITS[::-1]
-            if "date-units" in config.extensions:
-                units += _LONG_UNITS[op]
             if first not in units:
                 raise ValueError(
                     f"Invalid date expression unit {first!r}: "
@@ -141,7 +124,7 @@ def compile_expression(expr, schema):
                     return None
                 parsed = _datetime(value)
                 if op == "DatePart":
-                    return parsed.isoweekday() if first == "weekday" else getattr(parsed, first)
+                    return getattr(parsed, first)
                 return _wire_datetime(_truncated(parsed, first))
 
             return ("uint" if op == "DatePart" else "datetime"), date

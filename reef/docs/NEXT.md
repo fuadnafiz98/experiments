@@ -25,7 +25,7 @@ Tasks 2, 4, 5 and 7 follow one another. Tasks 3 and 6 can run beside them. More 
 ### Task 1. Put the work in a safe place
 
 * **What.** Push the branches `reef-improvement-plan` and `shoal` without merging them. They contain the release too, so the remote's `master` stays as it is. Before that, raise the 20-minute limit of the job `verify`. The suite alone took 14 minutes, and the job runs more than the suite.
-* **Why.** By this repository's own record, 44 commits are on no remote: the whole improvement plan and all of Shoal. One broken disk loses them. The push also starts the automatic checks on this code for the first time. One of them builds and starts the container image, which nobody has managed so far: the last try ran out of disk space (`reef/docs/INDEPENDENT-REVIEW-3.md`).
+* **Why.** By this repository's own record, 44 commits are on no remote: the whole improvement plan and all of Shoal. One broken disk loses them. The push also starts the automatic checks on this code for the first time. One of them builds and starts the container image, which nobody has managed so far: the last try ran out of disk space (`reef/docs/history/INDEPENDENT-REVIEW-3.md`).
 * **Where.** `.github/workflows/reef.yml`, git.
 * **Done when.** Both branches are on the remote, and the jobs `verify` and `docker-smoke` have finished. What fails there goes into task 4.
 * **Against it.** The checks will probably find something. An image that fails now costs less than one that fails on the day of the merge. Check first who can read the remote. I searched the unpushed changes for common key formats and found none.
@@ -155,7 +155,7 @@ Keep: part of the product. Freeze: stays as it is, only defects get fixed. Remov
 | Automatic adjustment and trials | Remove | It changes answers by itself, reacts after weeks and has two open findings. This reverses recommendation 4 of the roadmap |
 | `date-units` | Remove | Nobody uses it, and the types of the official SDK do not allow it |
 | `REEF_WRITE_BATCH`, `tokenize_positions` | Remove | The first is only for comparisons, and the README already announces its end. The second has no caller |
-| Old plans and reviews as lists of work | Remove | Too many documents list open work. `reef/docs/REVIEW-2.md` still calls 30 findings open. By their titles the plan solved those that mattered, and the rest is style or minor. I checked two in the code, and both are fixed |
+| Old plans and reviews as lists of work | Remove | Too many documents list open work. `reef/docs/history/REVIEW-2.md` still calls 30 findings open. By their titles the plan solved those that mattered, and the rest is style or minor. I checked two in the code, and both are fixed |
 
 ### Binary vector format
 
@@ -193,7 +193,7 @@ The tests are now larger than the code and overlap. They are paid for and run by
 | Round 6 | P61 to P68 | Each waits for a need, and nobody has shown one. You accept one limit: while a large bulk edit runs, other writes wait 1 to 5 s | Your application cannot accept that wait (P62), needs boosted rankings under 200 ms (P63), or has sentence searches over 200 ms (P67) |
 | Rounds 7 to 12 | P75 to P94, a second index engine beside the first | The roadmap's own rule is to stop if SQLite meets the targets. P75 shrinks to task 7, P76 to one default in task 4 | Task 7 shows that the float32 pass is not enough for the size you need |
 | Missing features of turbopuffer | Word positions, queries over several namespaces, admin page, key reload without restart, audit log, copies across regions, key services, 409 while an index builds, more tokenizers | Of the ranked top 15 in `reef/docs/FEATURE-GAPS.md`, 1 to 11 are built and 12 is the memory limit of task 4. That leaves 13 to 15. Phrase search takes 42 ms without positions. Queries over several namespaces would be a new route outside the API. For keys a restart is enough. The rest is for fleets | Your application needs one. Tokenizers only for Chinese, Japanese or Korean texts |
-| Small open findings | B5-2, A-5, TEST-1, the v1 schema route, one quota for 256 pins | Documented, a gap in a test, or impossible through the API. B5-1 is fixed | It happens to you |
+| Small open findings | B5-2 (a stop during a backfill can wait its whole time limit), A-5 (null vectors in old data have only a unit test), TEST-1 (two edited tests, in `test_r8_validation.py` and `test_recall_memory.py`, cover less than before), the v1 schema route (shows the schema to a key with `write` but no `read`), one quota for 256 pins | Documented, a gap in a test, or impossible through the API. B5-1 is fixed | It happens to you |
 | Missed speed targets | Fuzzy filter 1.2 s, time decay 1.6 s, grouping by a list 1.6 s, and the rest of the README's table | Rare queries, and the README is honest about them | Your application uses one of them often |
 | More proof | New proofs, fuzzers, oracles, another review of everything | The last 95,000 requests found nothing. New tools bring findings about themselves | A wrong answer in real use |
 | Shoal | More scenario sets, stricter judges, more films, scores for the old sets, user management | It is a demonstration. New sets mostly measure Shoal's agent, not Reef | Real people use Shoal |

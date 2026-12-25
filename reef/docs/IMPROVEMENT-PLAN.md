@@ -1,5 +1,7 @@
 # Reef improvement plan
 
+> **Closed on 25 December 2026.** Rounds 0 to 5 are done and Rounds 6 to 12 are struck. Nothing in this document is a task any more, and words such as "open", "today" or "proposal" below describe the time when it was written. The only list of open work is [NEXT.md](NEXT.md); its section 3 says what would reopen a struck round.
+
 Status (2026-12-24): approved and largely implemented. The text below is the plan as it was approved, corrected after an adversarial review against the code (section 7 lists every defect the review found and where the plan now handles it). Words such as "today" mean the release `08db7a8`, and line numbers refer to it.
 
 | Round | Implemented | Open |
@@ -8,11 +10,11 @@ Status (2026-12-24): approved and largely implemented. The text below is the pla
 | 1 | P11, P12, P13, P14, P15, P16, P70, P71 | |
 | 2 | P21, P22, P23, P24 | |
 | 3 | P31, P32, P72 | |
-| 4 | P41, P42, P43, P44, P73 in part | P73: the server hands no query to the shadow comparison, and the metadata do not name columns compared exactly because of measured recall. P45: measured; a pool of reader processes is proposed and waits for the owner ([report](reports/r10/round-4/reader-processes.md)) |
+| 4 | P41, P42, P43, P44, P73 in part | P73: the server hands no query to the shadow comparison, and the metadata do not name columns compared exactly because of measured recall. P45: measured; a pool of reader processes was proposed and not built ([report](reports/r10/round-4/reader-processes.md)) |
 | 5 | P51, P52, P74 | |
-| 6 and 7 to 12 | | none started |
+| 6 and 7 to 12 | | none started; struck |
 
-The gate of section 4 has not been run over the final tree. The missed targets are listed in [README](../README.md#targets-that-were-missed), the open review findings in [HANDOFF](../HANDOFF.md#open-review-findings), and every change that clients see in [COMPATIBILITY](../COMPATIBILITY.md#what-changed-for-clients-since-the-release).
+The gate of section 4 has not been run over the final tree. The missed targets are listed in [README](../README.md#targets-that-were-missed), the open review findings in [NEXT](NEXT.md), and every change that clients see in [COMPATIBILITY](../COMPATIBILITY.md#what-changed-for-clients-since-the-release).
 
 Two settings named below do not exist in the code, because their packages are not built: `REEF_READ_PROCESSES` (P45) and `REEF_FILTER_WRITE_CHUNK_ROWS` (P62).
 
@@ -75,7 +77,7 @@ Expected end state at full scale, to be confirmed by the gates: every request of
 
 ## 2. Coverage
 
-Every finding from the application team, the review documents and the compatibility matrix is listed once: 175 rows in all (43 from `REEF-FINDINGS.md`, with finding 27 split into its measured rows, finding 29 into its three parts, and the two late additions to findings 1 and 22 as rows of their own; 56 open or partly fixed items of `docs/REVIEW-2.md`; 38 of `docs/REVIEW-FINDINGS.md`; 8 open items of the vector index review; 8 of `docs/INDEPENDENT-REVIEW-5.md`; 1 of `docs/INDEPENDENT-REVIEW-3.md`; 5 remaining-work items of `HANDOFF.md`; 2 leftovers of `PERF.md`; 2 items the review of this plan found without a row (a known gap of `PLAN.md` and the residue of a fixed review item); 12 partial or missing rows of `COMPATIBILITY.md`). The review counted the status lines of `docs/REVIEW-2.md` by script: 56 are open or partly fixed; the first version of this table had 55. "Package" names the work package of section 3. Other outcomes are *client* (the application does it, section 6), *not worth it* and *obsolete* (already fixed in today's code), each with its reason.
+Every finding from the application team, the review documents and the compatibility matrix is listed once: 175 rows in all (43 from `REEF-FINDINGS.md`, with finding 27 split into its measured rows, finding 29 into its three parts, and the two late additions to findings 1 and 22 as rows of their own; 56 open or partly fixed items of `docs/history/REVIEW-2.md`; 38 of `docs/history/REVIEW-FINDINGS.md`; 8 open items of the vector index review; 8 of `docs/history/INDEPENDENT-REVIEW-5.md`; 1 of `docs/history/INDEPENDENT-REVIEW-3.md`; 5 remaining-work items of `HANDOFF.md`; 2 leftovers of `PERF.md`; 2 items the review of this plan found without a row (a known gap of `docs/history/PLAN.md` and the residue of a fixed review item); 12 partial or missing rows of `COMPATIBILITY.md`). The review counted the status lines of `docs/history/REVIEW-2.md` by script: 56 are open or partly fixed; the first version of this table had 55. "Package" names the work package of section 3. Other outcomes are *client* (the application does it, section 6), *not worth it* and *obsolete* (already fixed in today's code), each with its reason.
 
 ### 2.1 Application findings (43 rows)
 
@@ -125,7 +127,7 @@ Every finding from the application team, the review documents and the compatibil
 | 29c General passages are near every query | client | A property of the embedding model and of the application's passages, not of the engine; the application can request the vectors with `include_attributes` |
 | 22, seventh row (added late; N1): vector search on the embedding source attribute with a ready vector answers "query vector dimension does not match stored vectors" | P13 | `reef/models.py:303-322` maps the source attribute to its vector attribute only for an `Embed` value; a literal vector keeps the source name and `reef/ranking.py:312-315` compares its length with a string (both re-opened) |
 
-### 2.2 `docs/REVIEW-2.md`, items open or partly fixed (56 rows)
+### 2.2 `docs/history/REVIEW-2.md`, items open or partly fixed (56 rows)
 
 | Item (short title; line of its status in the review) | Outcome | Reason or note |
 | --- | --- | --- |
@@ -186,7 +188,7 @@ Every finding from the application team, the review documents and the compatibil
 | Additive migrations hand-rolled twice (1034) | P15 | One helper, used by the revision table and later columns |
 | Long older functions (1042) | not worth it | |
 
-### 2.3 `docs/REVIEW-FINDINGS.md` (38 rows)
+### 2.3 `docs/history/REVIEW-FINDINGS.md` (38 rows)
 
 Still applying or not verified (14 rows):
 
@@ -209,7 +211,7 @@ Still applying or not verified (14 rows):
 
 Obsolete in today's code (24 rows; evidence in parentheses): untyped empty array then a scalar (`reef/schema.py:582-583`); vector schema from metadata rejected (`reef/schema.py:224-229`, not verified by a run); duplicate ids accepted (`reef/writes.py:118-122`); long strings after enabling `filterable` (`reef/store.py:673-687`; its cost under the lock goes to P42); attribute limit bypassed (`reef/writes.py:263-268`); async copy stranded (`reef/operations.py:248-283`); reader lock across a cold pinned scan (`reef/readers.py:200-217`); released snapshot re-installed (`reef/readers.py:214`, `:227`); async results outlive deletion (`reef/api.py:509-511`); `ForEachUnique` cross product unbounded (`reef/query.py:248-271`); 500 for arithmetic over a non-numeric attribute (`reef/ranking.py:374-378`); 500 for `Min`/`Max` on a sparse attribute (`reef/query.py:165-167`); `Dist` on a datetime with missing rows (`reef/ranking.py:379-395`); ascending order puts nulls last (`reef/ranking.py:440-446`); reversed `Product` rejected (`reef/ranking.py:368-369`); `["Count", "attr"]` rejected (`reef/query.py:155`); quadratic highlight pattern (`reef/highlight.py:27`); small gzip body stalls queries (`reef/api.py:59-112`); legacy routes reject old SDK payloads (`reef/legacy.py:76`, not verified by a run); legacy query ignores `rank_by` (`reef/legacy.py:83-91`); provider calls before validation (`reef/models.py:515-520`); write-only grant reads through conditions (`reef/access.py:14`); malformed provider responses give 500 (`reef/models.py:100-109`, `:185-198`); async operation stays running after a lock timeout (same fix as above); legacy delete answers `OK` (`reef/api.py:514`). That is 25 names for 24 findings because the stranded-operation fix closes two of them.
 
-### 2.4 Vector index review, open items in `PLAN.md` (8 rows)
+### 2.4 Vector index review, open items in `docs/history/PLAN.md` (8 rows)
 
 | Item | Outcome | Reason or note |
 | --- | --- | --- |
@@ -242,8 +244,8 @@ Obsolete in today's code (24 rows; evidence in parentheses): untyped empty array
 | Hand-off 5: code quality and matrix | P13 (matrix), rows of 2.2 | |
 | `PERF.md` r8: pinned namespaces decode everything on the first read | P43 | |
 | `PERF.md` r9: sorts the index cannot follow | P22 (negations, two keys), P44 (`limit.per`) | Text attributes: not worth it |
-| `PLAN.md`, known gaps: tokenizer parity with the analyzer the reference publishes; no object storage, replication or several nodes | P68 on request (tokenizers); out of scope (the rest) | A tokenizer change alters what is indexed and needs the background builder of P42; a single instance is the owner's choice. Row added by the review |
-| `docs/REVIEW-2.md` line 445, fixed with a residue: overlapping long readers can keep the write-ahead log from being truncated | P11, P24 | Queries get shorter and are cancelled; the worker of P24 adds steady small writes, so P24 exports the log size as a gauge and its test holds a reader open across builder steps. Row added by the review |
+| `docs/history/PLAN.md`, known gaps: tokenizer parity with the analyzer the reference publishes; no object storage, replication or several nodes | P68 on request (tokenizers); out of scope (the rest) | A tokenizer change alters what is indexed and needs the background builder of P42; a single instance is the owner's choice. Row added by the review |
+| `docs/history/REVIEW-2.md` line 445, fixed with a residue: overlapping long readers can keep the write-ahead log from being truncated | P11, P24 | Queries get shorter and are cancelled; the worker of P24 adds steady small writes, so P24 exports the log size as a gauge and its test holds a reader open across builder steps. Row added by the review |
 
 ### 2.6 `COMPATIBILITY.md`, partial and missing rows (12 rows)
 
@@ -311,8 +313,8 @@ Conventions for every package.
    - Runner: every request is sent through the HTTP app three times: with `REEF_INDEX=0` (the oracle), with the index and every new path disabled, and with everything enabled. The three response texts must be equal after zeroing `server_total_ms` and `query_execution_ms`, for 200 answers and for errors alike. The first run is exempt from the two accounting fields only for shapes listed in an explicit table of "differs today".
    - Deadline pass: the same requests with a deadline of 1 to 5 ms; each answer must be either the oracle's answer or 503, never different rows.
    - `REEF_DIFF_SEED` and `REEF_DIFF_QUERIES` (default 300 per family in the normal suite) select the run; a failure prints seed, family and request.
-3. `tests/test_index.py`: the index-against-scan helper catches every exception (review item, line 866 of `docs/REVIEW-2.md`). Change it to compare status and message of both paths, so a query that fails on both sides with different errors, or on one side only, fails the test.
-4. `tests/test_count_read.py`: add a count with two namespaces in one database, a count on an encrypted namespace, and a BM25 page with score ties across the page boundary (gaps named in `docs/INDEPENDENT-REVIEW-5.md`, finding 4).
+3. `tests/test_index.py`: the index-against-scan helper catches every exception (review item, line 866 of `docs/history/REVIEW-2.md`). Change it to compare status and message of both paths, so a query that fails on both sides with different errors, or on one side only, fails the test.
+4. `tests/test_count_read.py`: add a count with two namespaces in one database, a count on an encrypted namespace, and a BM25 page with score ties across the page boundary (gaps named in `docs/history/INDEPENDENT-REVIEW-5.md`, finding 4).
 5. Replace wall-clock assertions that fail under load with counters, only where P01's CI runs show them flaky.
 6. Additions from the review. (a) The oracle run with `REEF_INDEX=0` goes through the reader cache and reports `cache_hit_ratio` and `cache_temperature` that change from the first to the second read (`reef/api.py:599`, `:625-626`); the comparison zeroes these two fields for that run. The index is switched off for queries only: a write with `REEF_INDEX=0` drops the index (`reef/index.py:128-131`). (b) Each family runs twice: with the default thresholds and with every threshold of `index_settings` shrunk (chunks of 3, a tie band of 4, an estimate limit of 5, paging of 7), because with at most 400 documents no default threshold is ever crossed. (c) The generator also produces: `["And", []]` and `["Or", []]`; `In` and `ContainsAny` with an empty list; ids, attribute values and tokens that contain U+0000, quotes, backslashes, U+D7FF, U+E000 and characters outside the basic plane; float group values 0.0 and -0.0; arrays that are empty, null, and made only of strings over 256 bytes; a filter write whose limit is reached exactly and exceeded by one.
 
@@ -588,7 +590,7 @@ Plan record. New module `reef/plan.py`: `Record(path, reason)`, one per query pa
 
 *Files.* `reef/worker.py` (new), `reef/maintenance.py`, `reef/ivf.py`, `reef/index.py`, `reef/store.py` (the hand-over in `transaction`), `tests/test_index_maintenance.py`, `tests/test_operability.py`, `tests/test_vacuum_safety.py`, `tests/conftest.py` (the idle helper).
 
-*Tests.* After any interleaving of writes and worker steps `index.verify` is empty; a write during k-means still publishes; shutdown in the middle of a drain and restart resume it; the file shrinks after a large filter delete; a reclaim step that meets a busy lock gives up and is queued again; a database without auto-vacuum is left alone. The script `docs/review-6df9698/training_lock.py` shows the request no longer waits.
+*Tests.* After any interleaving of writes and worker steps `index.verify` is empty; a write during k-means still publishes; shutdown in the middle of a drain and restart resume it; the file shrinks after a large filter delete; a reclaim step that meets a busy lock gives up and is queued again; a database without auto-vacuum is left alone. The script `docs/history/review-6df9698/training_lock.py` shows the request no longer waits.
 
 *Abandon.* None. Tests that drive the server and assume maintenance has finished when a write returns call `worker.wait_idle()`.
 
@@ -647,7 +649,7 @@ Lane A: P31. Lane B: P32.
 
 *Files.* `reef/ann.py`, `reef/ivf.py`, `reef/vector_cache.py` (new), `reef/source.py`, `reef/index.py`, `reef/worker.py` (the pruning job), `reef/recall.py`, `tests/test_recall_memory.py`, `tests/test_index.py`, new `tests/test_vector_cache.py`, `tests/test_simulation.py` (the cache as a second configuration).
 
-*Tests.* Property: for random vectors of each element type, both metrics and random chunkings, chunked-and-merged `_dense` equals one `_dense` call bit for bit; a stub's vector equals the document's for f16, f32 and i8. Cache on against off under interleaved upserts, replacements, patches that null a vector, deletes, `delete_by_filter`, a rebuild and a branch, with readers holding old snapshots while writers advance. P02 family `vector_filter` with filters keeping 0%, 0.1%, 6%, 50% and 100%, ties at the cutoff among passing and failing rows, and a filter that would raise (must decline, as now at `reef/ann.py:241-242`). Edges: zero vectors under cosine; equal vectors with numeric and string ids; a base64 query; non-finite distances (must still decline, `reef/ann.py:146-147`); limit plus offset beyond the column. A delete and a re-insert of the same id between two queries; one deleted document among 10,000 (the cache must be kept and the row masked); the log pruned while a reader holds an older cache (it must reload); a filtered walk with ties at a chunk boundary, cache on against off, comparing the billing fields; an upgrade (`index.upgrade`) between two queries. Upgrade from a database written by `08db7a8`, and the way back: the older build writes vectors to the upgraded file and the new build then starts and answers correctly. `tracemalloc` on the selection step as `docs/reports/r2-recall-memory.md` did.
+*Tests.* Property: for random vectors of each element type, both metrics and random chunkings, chunked-and-merged `_dense` equals one `_dense` call bit for bit; a stub's vector equals the document's for f16, f32 and i8. Cache on against off under interleaved upserts, replacements, patches that null a vector, deletes, `delete_by_filter`, a rebuild and a branch, with readers holding old snapshots while writers advance. P02 family `vector_filter` with filters keeping 0%, 0.1%, 6%, 50% and 100%, ties at the cutoff among passing and failing rows, and a filter that would raise (must decline, as now at `reef/ann.py:241-242`). Edges: zero vectors under cosine; equal vectors with numeric and string ids; a base64 query; non-finite distances (must still decline, `reef/ann.py:146-147`); limit plus offset beyond the column. A delete and a re-insert of the same id between two queries; one deleted document among 10,000 (the cache must be kept and the row masked); the log pruned while a reader holds an older cache (it must reload); a filtered walk with ties at a chunk boundary, cache on against off, comparing the billing fields; an upgrade (`index.upgrade`) between two queries. Upgrade from a database written by `08db7a8`, and the way back: the older build writes vectors to the upgraded file and the new build then starts and answers correctly. `tracemalloc` on the selection step as `docs/history/reports/r2-recall-memory.md` did.
 
 *Abandon.* If `ann_10` misses 300 ms warm with the cache, add float32 preselection (score in float32, keep everything within a proven rounding bound of the cutoff, score only that band in float64) as a follow-up package with its own written error bound; do not lower the exact threshold instead. Drop item 3 if its differential run under concurrent writers cannot be made equal in three days; items 1 and 2 stand alone.
 
@@ -878,9 +880,9 @@ Defects found: 46 (coverage 6, causes and citations 4, equality with the scan 18
 
 | # | Defect | Handling |
 | --- | --- | --- |
-| C1 | `docs/REVIEW-2.md` has 56 open or partly fixed items (status lines counted by script); the table had 55. Missing: line 386, requests the reference calls invalid that answer 200 by design | Row added in 2.2 (not worth it) |
-| C2 | `PLAN.md` lists as a known gap that the tokenizers approximate the analyzer the reference publishes; no row. The same paragraph names object storage, replication and several nodes | Row added in 2.5 (P68 on request; out of scope) |
-| C3 | `docs/REVIEW-2.md` line 445 is "fixed" with a residue (overlapping long readers defer truncating the write-ahead log), which the steady small writes of the new worker and builder make more likely | Row added in 2.5; gauge and test in P24 |
+| C1 | `docs/history/REVIEW-2.md` has 56 open or partly fixed items (status lines counted by script); the table had 55. Missing: line 386, requests the reference calls invalid that answer 200 by design | Row added in 2.2 (not worth it) |
+| C2 | `docs/history/PLAN.md` lists as a known gap that the tokenizers approximate the analyzer the reference publishes; no row. The same paragraph names object storage, replication and several nodes | Row added in 2.5 (P68 on request; out of scope) |
+| C3 | `docs/history/REVIEW-2.md` line 445 is "fixed" with a residue (overlapping long readers defer truncating the write-ahead log), which the steady small writes of the new worker and builder make more likely | Row added in 2.5; gauge and test in P24 |
 | C4 | Finding 1 also reports BM25 without a filter falling from 225 to 81 answers per second. The first version changed only new paths and promised that "every request that is fast today takes exactly today's path", so this row had no package | New package P16 |
 | C5 | Asynchronous writes call `Store.write` directly (`reef/operations.py:208-220`) and would keep evaluating filters inside the write lock after P15 | P15 item 3 |
 | C6 | "`max_token_length` measured in bytes: not a defect, the reference says bytes" was stated as fact | Marked not verified |

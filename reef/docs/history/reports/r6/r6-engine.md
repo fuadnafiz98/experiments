@@ -127,7 +127,7 @@ Nothing changed.
 
 - `ruff check reef tests` / `ruff format --check reef tests`: clean. Full `python -m pytest -q` (default seeds): 978 passed, 12 subtests.
 - `scripts/verify.sh` as given FAILS at its first step, `ruff check .`, on files I do not own and did not touch:
-  docs/reports/r5/gate_sim.py and docs/reports/r5/perf_analyze.py (6 errors: unused imports, E731), committed in the
+  docs/history/reports/r5/gate_sim.py and docs/history/reports/r5/perf_analyze.py (6 errors: unused imports, E731), committed in the
   review commit f4e93fc. Not fixed (docs/ is out of my scope) - the planner must fix or exclude them.
   To get the remaining numbers I ran a scratch copy of verify.sh identical except `cd` to the project and
   `--exclude docs/reports` on the two ruff lines (scratch verify_nodocs.sh). Results below.

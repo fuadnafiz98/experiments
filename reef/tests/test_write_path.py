@@ -654,8 +654,11 @@ def tables(store, but=()):
 
 @contextmanager
 def row_by_row():
-    """Writes as they were before statements covered many rows and patches only what they change."""
-    with patch.object(attributes, "BATCHED_WRITES", False):
+    """Write one row per statement, and index a patched row like a new one."""
+    with (
+        patch.object(attributes, "WRITE_BATCH", 1),
+        patch("reef.store.patched_attributes", lambda body, schema: None),
+    ):
         yield
 
 

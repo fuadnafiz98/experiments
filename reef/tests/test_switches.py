@@ -1,12 +1,13 @@
 """plan.SWITCHES is the one list of the names that index_settings.disabled may hold."""
 
+import json
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
-import pytest
-
 from reef import plan
-from reef.sampler import SHADOW_VARIABLE, Sampler
 from tests import differential
 
 SOURCES = Path(plan.__file__).parent
@@ -29,8 +30,8 @@ def test_the_code_looks_up_exactly_the_registered_names():
     assert "text_index.py" in others and {*others} <= {"text_index.py", *NAMING_THE_SET}, others
 
 
-# sampler.py replaces the set for the shadow comparison; docstrings and comments of the others name it.
-NAMING_THE_SET = {"sampler.py", "plan.py", "config.py", "bulk.py"}
+# plan.py adds the names of REEF_DISABLE_PATHS; docstrings and comments of the others name the set.
+NAMING_THE_SET = {"plan.py", "config.py", "bulk.py"}
 
 
 def test_the_entries_and_the_tables_of_the_harness_are_consistent():
@@ -39,27 +40,91 @@ def test_the_entries_and_the_tables_of_the_harness_are_consistent():
     assert differential.CHANGES_PLAN | differential.DIFFERS_WHEN_ENABLED.keys() <= plan.SWITCHES.keys()
 
 
-def test_an_unknown_name_in_the_shadow_list_stops_the_start(monkeypatch):
-    monkeypatch.setenv(SHADOW_VARIABLE, "vector-cache, in-set")
-    assert Sampler(None, None).shadowed == ["in-set", "vector-cache"]
-    monkeypatch.setenv(SHADOW_VARIABLE, "vector-cash")
-    with pytest.raises(ValueError, match="vector-cash"):
-        Sampler(None, None)
+# Answers QUERIES in a new process, as the names are read once at the start.
+SERVER = """
+import json, sys
+from fastapi.testclient import TestClient
+from reef.api import create_app
 
-
-@pytest.mark.parametrize(
-    ("name", "looked_up", "paths", "expected"),
-    [
-        ("walk-predicate", {0}, ["ordered-walk"], True),
-        ("walk-predicate", {0}, ["scan"], False),
-        # The second part came to the switch, and the first is the one that has the path.
-        ("walk-predicate", {1}, ["ordered-walk", "candidates"], False),
-        ("in-set", {0}, ["scan"], True),
-        ("in-set", set(), ["scan"], False),
-        # Looked up after the plan of its part was recorded.
-        ("vector-stubs", {1}, ["candidates"], True),
-        ("walk-predicate", {1}, ["ordered-walk"], False),
+path, (body, queries) = sys.argv[1], json.load(sys.stdin)
+with TestClient(create_app(path, "k"), headers={"Authorization": "Bearer k"}) as client:
+    assert client.post("/v2/namespaces/ns", json=body).status_code == 200
+    assert client.app.state.startup.worker.wait_idle(30)
+    answers = {}
+    for name, query in queries.items():
+        answer = client.post("/v2/namespaces/ns/query", json=query)
+        assert answer.status_code == 200, answer.text
+        result = {key: answer.json().get(key) for key in ("rows", "aggregations", "aggregation_groups")}
+        answers[name] = [answer.headers["x-reef-plan"], result]
+print(json.dumps(answers))
+"""
+WORDS = ("amber", "birch", "cedar", "delta")
+BODY = {
+    "schema": {
+        "id": "uint",
+        "text": {"type": "string", "full_text_search": True},
+        **dict.fromkeys(("n", "group"), "uint"),
+    },
+    "distance_metric": "euclidean_squared",
+    "upsert_rows": [
+        {
+            "id": i,
+            "n": i * 7 % 101,
+            "group": i % 5,
+            "text": " ".join(WORDS[: i % 4 + 1]),
+            "vector": [i % 13, i % 17],
+        }
+        for i in range(3000)
     ],
-)
-def test_a_switch_answered_a_part_only_with_one_of_its_paths(name, looked_up, paths, expected):
-    assert plan.answered_by(name, looked_up, paths) == expected
+}
+# By the switch that each query depends on, and one that depends on none of them.
+QUERIES = {
+    "walk-predicate": {"rank_by": ["n", "asc"], "filters": ["group", "NotEq", 1], "limit": 5},
+    "walk-two-keys": {"rank_by": [["n", "asc"], ["group", "desc"]], "limit": 5},
+    "bm25-prefix": {
+        "rank_by": ["text", "BM25", "delta ce", {"last_as_prefix": True}],
+        "limit": 5,
+    },
+    "per-deepen": {
+        "rank_by": ["n", "desc"],
+        "limit": {"total": 6, "per": {"attributes": ["group"], "limit": 1}},
+    },
+    "none": {"rank_by": ["vector", "kNN", [3, 4]], "limit": 5},
+}
+
+
+def served(path, disabled):
+    """The process of a server started with REEF_DISABLE_PATHS; prints {name: [plan, answer]}."""
+    return subprocess.run(
+        [sys.executable, "-c", SERVER, str(path)],
+        input=json.dumps([BODY, QUERIES]),
+        cwd=SOURCES.parent,
+        env=os.environ | {"REEF_DISABLE_PATHS": disabled},
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+
+def test_disabled_paths_are_not_taken_and_the_answers_stay(tmp_path):
+    names = QUERIES.keys() - {"none"}
+    runs = served(tmp_path / "a.db", ""), served(tmp_path / "b.db", " , ".join(sorted(names)))
+    assert [run.returncode for run in runs] == [0, 0], runs
+    usual, other = (json.loads(run.stdout) for run in runs)
+    for name in names:
+        assert usual[name][0] in plan.SWITCHES[name].paths, name
+        assert other[name][0] not in plan.SWITCHES[name].paths, name
+    assert usual["none"][0] == other["none"][0] == "vector-exact"
+    assert {name: answer for name, (_, answer) in usual.items()} == {
+        name: answer for name, (_, answer) in other.items()
+    }
+
+
+def test_an_unknown_name_stops_the_start(tmp_path):
+    run = served(tmp_path / "a.db", "vector-cache,vector-cash")
+    assert run.returncode != 0
+    last = run.stderr.strip().splitlines()[-1]
+    assert last.startswith(
+        "ValueError: REEF_DISABLE_PATHS has unknown name 'vector-cash'; known names: "
+    )
+    assert "walk-predicate" in last
