@@ -1,4 +1,3 @@
-/** Kind 8: something changes, and the very next search has to know. Nothing waits and nothing is asked twice. */
 import { type Corpus, idSet } from "./hard2-corpus";
 import type { Draft } from "./hard2-find";
 import { exporting, type InventedWords, posting, reading, removing, searching, sending, step } from "./hard2-steps";
@@ -7,7 +6,10 @@ import type { Wording } from "./hard2-wording";
 
 const now = (text: string, more: Partial<SearchBody> = {}) => searching(text, { open: true, facets: true, ...more });
 
-/** `leaving` is the person whose messages all go at the end. They do nothing else in the set. */
+/**
+ * Makes the scenarios in which people write, change and delete.
+ * `leaving` is the person whose messages all go at the end. They do nothing else in the set.
+ */
 export function writes(corpus: Corpus, invented: InventedWords, leaving: string, { writes: own, hasSmoke }: Wording): Draft<ActionScenario>[] {
   const drafts: Draft<ActionScenario>[] = [];
   const channel = (name: string) => corpus.channel(name).id;
@@ -19,7 +21,6 @@ export function writes(corpus: Corpus, invented: InventedWords, leaving: string,
   const add = (title: string, as: string, pass: string, actions: Action[], cleanup: Step[], more: Partial<Draft<ActionScenario>> = {}) =>
     drafts.push({ kind: "write path", form: "actions", title, asker: corpus.asker(as), pass, actions, cleanup, ...more });
   const edit = (name: string, as: string, saved: string, text: string, version: number, status = 200): Step => step(name, as, sending("PATCH", `/api/messages/${saved}`, { text, version }), { status });
-  /** `beside` are the counts of the field that the search chooses a value of. They ignore that choice, so what is elsewhere stands there. */
   const gone = (name: string, as: string, word: string, more: Partial<SearchBody> = {}, beside?: Expect["facets"]) => step(name, as, now(word, more), { none: true, ...(beside ? { facets: beside } : {}) });
   const without = (counts: Record<string, number>, value: string) => Object.fromEntries(Object.entries(counts).filter(([key]) => key !== value));
 

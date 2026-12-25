@@ -1,10 +1,3 @@
-/**
- * Changes messages, threads, channels and the index in a browser: npm run build, then npm run e2e:writes
- *
- * It starts a Reef and a web app of its own with a new small company in a temporary folder, because it deletes channels and stops
- * Reef on the way. Private channels are encrypted there. Playwright must be installed globally. SHOAL_SHOTS names a folder for
- * screenshots, SHOAL_ONLY runs the steps whose name contains it.
- */
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -54,7 +47,6 @@ let log = "";
 web.stderr.on("data", (chunk) => { log = (log + chunk).slice(-6_000); });
 await answers(`${base}/api/session`);
 
-/** An administrator and somebody who is none. */
 const { people } = await (await fetch(`${base}/api/session`)).json();
 const found = {};
 for (const { id } of people) {
@@ -97,7 +89,6 @@ async function say(text) {
   await page.keyboard.press("Enter");
   await visible(row(text));
 }
-/** Hits that have every word, because the search also returns those with one of them. */
 const matches = async (query, session = person, scope = "messages") => {
   const { hits } = await (await send("POST", "/api/search", { query, scope, mode: "text", sort: "relevance" }, session)).json();
   return hits.filter(({ snippet }) => { const text = snippet.replace(/<\/?mark>/g, ""); return query.split(" ").every((item) => text.includes(item)); });
@@ -136,7 +127,6 @@ const steps = {
     await page.getByRole("button", { name: "Go on with my text" }).click();
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await visible(row(`${word} crate goes east`));
-    // The refused request is in the console of the browser.
     noise.length = 0;
   },
   async "nobody changes the message of somebody else or of a hidden channel"() {
@@ -280,7 +270,6 @@ const steps = {
     for (const [button, label] of [["Measure recall", "Measure recall"], ["Back up", "Back up"], ["Load into memory", "Load the index into memory"]]) await work(button, label);
     assert.equal(readdirSync(path.join(env.SHOAL_BACKUPS, readdirSync(env.SHOAL_BACKUPS)[0])).length, 2);
     const status = await get("/api/index/status", admin);
-    // The released Reef has no commands for these.
     if (status.canAddBackups) await work("Back up what is new", "Back up what is new");
     if (status.canExport) await work("Export", "Export the namespaces");
     await shoot("index");
@@ -318,18 +307,15 @@ const steps = {
     const reefFolder = process.env.SHOAL_REEF_DIR ? path.resolve(process.env.SHOAL_REEF_DIR) : path.resolve(root, "../reef");
     const virtual = path.join(reefFolder, ".venv/bin/python");
     const python = process.env.REEF_PYTHON || (existsSync(virtual) ? virtual : "python3");
-    // While a command runs, this script has to notice that the web app closes idle connections, so it may not block.
     const command = (...values) => new Promise((resolve, reject) => spawn(python, ["-m", ...values], { cwd: reefFolder, env, stdio: ["ignore", "ignore", "inherit"] })
       .on("error", reject).on("exit", (code) => code === 0 ? resolve() : reject(new Error(`${values[0]} ended with ${code}.`))));
     const restored = path.join(folder, "restored.sqlite3");
     const [manifest] = readdirSync(path.join(kept, "manifests")).sort().reverse();
     await command("reef.chunkstore", "restore", path.join(kept, "manifests", manifest), "--output", restored);
     await command("reef.index", "check", "--db", restored);
-    // An export can be loaded again, into the restored copy.
     const exported = path.join(env.SHOAL_BACKUPS, readdirSync(env.SHOAL_BACKUPS).find((name) => name.startsWith("export-")));
     const decisions = readdirSync(exported).find((name) => name.startsWith("shoal-decisions"));
     await command("reef.export", "load", "loaded-decisions", "--input", path.join(exported, decisions), "--db", restored);
-    // Reef starts with the restored database, and people find what they found before.
     const rows = async () => (await get("/api/index/status", admin)).namespaces.map(({ namespace, documents }) => `${namespace} ${documents}`);
     const found = async (session) => (await (await send("POST", "/api/search", { query: "gateway", scope: "messages", mode: "hybrid", sort: "relevance" }, session)).json()).hits.map(({ id }) => id);
     const before = [await rows(), await found(person), await found(admin)];
@@ -374,7 +360,6 @@ try {
       failures.push(name);
       await shoot("failure");
       console.log(`FAIL  ${name}\n${error.stack ?? error}\nat ${page.url()}\n${noise.join("\n")}`);
-      // Later steps build on earlier ones.
       break;
     }
   }

@@ -21,11 +21,6 @@ function Trace({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
-/*
-  A running line's title shimmers: a background-position loop that repaints every frame on the main
-  thread. will-change gives the title its own small layer, so each frame repaints those few pixels
-  instead of the whole scroller it sits in (the full page, measured).
-*/
 function TraceLine({
   className,
   status,

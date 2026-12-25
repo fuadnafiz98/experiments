@@ -2,16 +2,10 @@
 
 A Recorder keeps the rows each write should leave, inside that write's own transaction, so the order
 of the records is the commit order. An answer must equal the exhaustive evaluation of its query over
-one of the states between the newest one acknowledged when the request began and the newest one
-recorded when it ended. That covers torn reads, stale reads and lost updates at once.
-
-A change of text options is a commit of its own: queries follow the old options until the background
-worker has built the new postings. The step that switches is recorded like a write, so an answer under
-the old options is refused after it, and one under the new options before it.
-
-The threaded test draws its requests from the seed; the operating system still chooses the
-interleaving, so a failure prints the commits around it. The held-snapshot test interleaves old
-read transactions with writes in one thread, repeats exactly, and reduces its failures.
+a state between the newest one acknowledged when the request began and the newest one recorded when
+it ended. The step that switches queries to new text options is recorded like a write. The threaded
+test draws its requests from the seed, but the operating system chooses the interleaving. The
+held-snapshot test runs in one thread and repeats exactly.
 
 REEF_CONC_SEED is a comma-separated list of seeds, REEF_CONC_ROUNDS the rounds per seed, each on a
 new database, REEF_CONC_THREADS and REEF_CONC_STEPS the clients and their requests per round.
@@ -49,14 +43,12 @@ SEEDS = os.getenv("REEF_CONC_SEED", "1").split(",")
 ROUNDS = int(os.getenv("REEF_CONC_ROUNDS", "2"))
 THREADS = int(os.getenv("REEF_CONC_THREADS", "6"))
 STEPS = int(os.getenv("REEF_CONC_STEPS", "40"))
-# A round that takes longer than this has deadlocked; its threads' stacks are printed.
 WATCHDOG_SECONDS = float(os.getenv("REEF_CONC_WATCHDOG_SECONDS", "120"))
 
 KEY = "concurrency"
 NAMESPACES = ("a", "b", "c")
 COUNTER = "counter"
 IDS = range(40)
-# Written by one request each time, so a reader must never see two values among them.
 GROUP = range(100, 108)
 WORDS = "reef coral kelp tide wave".split()
 ANALYZERS = [True, {"stemming": True}, {"k1": 2.0, "b": 0.0}]
@@ -71,21 +63,17 @@ SCHEMA = {
 EVERYTHING = {"rank_by": ["id", "asc"], "limit": 9999, "include_attributes": True}
 
 
-# --------------------------------------------------------------------------------------------------
-# Committed states.
-
-
 class Recorded(NamedTuple):
     """One namespace of a state."""
 
     rows: dict
-    schema: dict  # What queries follow.
+    schema: dict
     metric: str | None
-    asked: object  # The options of `title` that clients asked for last; queries may not follow them yet.
+    asked: object
 
 
 def options_of(schema):
-    """The full-text options of `title` in a schema, None without the attribute."""
+    """Return the full-text options of `title` in a schema, None without the attribute."""
     return schema["title"]["full_text_search"] if "title" in schema else None
 
 
@@ -98,12 +86,9 @@ class Recorder:
 
     def __init__(self, store, rng=None, interrupts=0.0):
         self.store, self.rng, self.interrupts = store, rng, interrupts
-        # states[i] maps each namespace to its Recorded after i commits.
         self.states = [{}]
         self.commits = [("start", None)]
         self.visible = 0
-        # Changes of text options that nobody asked for. Kept here, because the worker logs what its
-        # jobs raise and goes on.
         self.faults = []
         self.open = self.peak = self.injected = 0
         self.lock = threading.Lock()
@@ -113,7 +98,7 @@ class Recorder:
 
     @contextmanager
     def transaction(self, write=False):
-        """Store.transaction, counted, with its record dropped before the lock is if it fails."""
+        """Run Store.transaction, counted; the record of a failed one is dropped before the lock is."""
         stack = self.local.__dict__.setdefault("stack", [])
         budget = None
         with self.lock:
@@ -131,7 +116,6 @@ class Recorder:
                     if budget:
                         db.set_progress_handler(self.interrupt, budget)
                     yield db
-                    # COMMIT itself is not interrupted: its outcome would be unknown here.
                     db.set_progress_handler(None, 0)
                     if write:
                         self.follow_options(db)
@@ -150,13 +134,13 @@ class Recorder:
                 self.open -= 1
 
     def interrupt(self):
-        """Progress handler that makes SQLite abort the running statement."""
+        """Make SQLite abort the running statement, as a progress handler."""
         with self.lock:
             self.injected += 1
         return 1
 
     def write(self, db, name, body, **options):
-        """Store.write, followed by the record of what it should have done."""
+        """Run Store.write, then record what it should have done."""
         answer = self.real_write(db, name, body, **options)
         state = self.states[-1]
         source = body.get("copy_from_namespace") or body.get("branch_from_namespace")
@@ -168,7 +152,6 @@ class Recorder:
             rows, select = before.rows if before else {}, None
             asked = options_of(body.get("schema", {})) or asked
             if snapshot := options.get("snapshot"):
-                # Filters read a state before the lock; only what they found there is looked at again.
                 found = {key for ids in snapshot.selection.ids.values() for key in ids}
 
                 def select(expr, rows=rows):
@@ -183,17 +166,16 @@ class Recorder:
         return answer
 
     def check_options(self, name, info, before, asked):
-        """The stored options are the ones asked for; queries follow those or go on with the old ones."""
+        """Check that the asked options are stored, and that queries follow those or the old ones."""
         stored, followed = options_of(info["wanted_schema"]), options_of(info["schema"])
         allowed = [asked, options_of(before.schema)] if before else [asked]
         if stored != asked or followed not in allowed:
             self.faults.append(f"{name}: {stored=} {asked=} {followed=} {allowed=}")
 
     def follow_options(self, db):
-        """Record it as a commit if the transaction makes queries follow other text options."""
+        """Record a commit if the transaction makes queries follow other text options."""
         for name, known in self.states[-1].items():
             info = self.store.info(db, name, optional=True)
-            # A namespace that is not there any more is a difference for the reads to find.
             if info and options_of(info["schema"]) != options_of(known.schema):
                 self.check_options(name, info, known, known.asked)
                 state = self.states[-1] | {name: known._replace(schema=info["schema"])}
@@ -210,12 +192,12 @@ class Recorder:
         self.record(name, "deleted", state)
 
     def between(self, first, last):
-        """The commits from one state to another, for a failure report."""
+        """Return the commits from one state to another, for a failure report."""
         return [f"{i}: {self.commits[i]}"[:400] for i in range(max(0, first - 1), last + 1)]
 
 
 def answer_of(state, name, body):
-    """(status, result) of a query over a recorded state, by exhaustive evaluation."""
+    """Return (status, result) of a query over a recorded state, by exhaustive evaluation."""
     if name not in state:
         return 404, None
     rows, schema, metric, _ = state[name]
@@ -224,10 +206,6 @@ def answer_of(state, name, body):
         return 200, json.loads(json.dumps(query(ordered, body, schema, metric)))
     except ValueError:
         return 400, None
-
-
-# --------------------------------------------------------------------------------------------------
-# Requests.
 
 
 def _row(rng, key):
@@ -252,7 +230,7 @@ def _filter(rng):
 
 
 def make_write(rng):
-    """A write that is valid whenever the namespace has the schema."""
+    """Return a write that is valid whenever the namespace has the schema."""
     created = {"schema": SCHEMA, "distance_metric": "euclidean_squared"}
     keys = rng.sample(IDS, 9)
     roll = rng.random()
@@ -269,7 +247,6 @@ def make_write(rng):
     if roll < 0.8:
         return {"deletes": keys[:3], "patch_rows": [{"id": keys[4], "title": "reef reef"}]}
     if roll < 0.88:
-        # The group is spared, so that it stays whole.
         return {"delete_by_filter": ["And", [["id", "Lt", 100], _filter(rng)]]}
     if roll < 0.95:
         return {"patch_by_filter": {"filters": _filter(rng), "patch": {"n": rng.randint(0, 9)}}}
@@ -302,14 +279,10 @@ def _part(rng):
 
 
 def make_query(rng):
-    """One query, or several that must all see the same state."""
+    """Return one query, or several that must all see the same state."""
     if rng.random() < 0.3:
         return {"queries": [_part(rng) for _ in range(rng.randint(2, 4))]}
     return _part(rng)
-
-
-# --------------------------------------------------------------------------------------------------
-# Threads over HTTP.
 
 
 class Round:
@@ -317,10 +290,8 @@ class Round:
 
     def __init__(self, seed, directory, uncaptured=nullcontext):
         rng = random.Random(seed)
-        # A context in which output passes pytest by, for the stacks of a deadlock.
         self.uncaptured = uncaptured
         self.seed = seed
-        # Without interruptions, a 503 is a failure too.
         interrupts = rng.choice([0.0, 0.08])
         self.app = create_app(Path(directory) / "concurrency.db", KEY)
         self.store = self.app.state.startup.store
@@ -349,7 +320,6 @@ class Round:
                 self.recorder.interrupts = self.interrupts
                 self.work()
                 self.recorder.interrupts = 0
-                # Background jobs hold transactions and connections of their own.
                 ensure(self.app.state.startup.worker.wait_idle(60), "background work does not finish")
                 if not self.failures:
                     self.settled()
@@ -376,11 +346,10 @@ class Round:
                 for ident, frame in sys._current_frames().items():
                     print(names.get(ident), "".join(traceback.format_stack(frame)), file=sys.stderr)
                 sys.stderr.flush()
-            # Leaving the client would wait for the same threads.
             os._exit(86)
 
     def client_thread(self, number):
-        """One client's requests, all drawn from the seed and its number."""
+        """Send one client's requests, all drawn from the seed and its number."""
         rng = random.Random(f"{self.seed}/client/{number}")
         for step in range(STEPS):
             if self.stop.is_set():
@@ -395,7 +364,7 @@ class Round:
                 self.stop.set()
 
     def post(self, name, tail, body, method="POST", version="v2"):
-        """The response to one request, with an undocumented status refused."""
+        """Return the response to one request, with an undocumented status refused."""
         path = f"/{version}/namespaces/{name}{tail}"
         response = self.client.request(method, path, json=body)
         with self.lock:
@@ -405,7 +374,7 @@ class Round:
         return response
 
     def act(self, rng):
-        """One random request."""
+        """Send one random request."""
         name = rng.choice(NAMESPACES)
         roll = rng.random()
         if roll < 0.45:
@@ -433,7 +402,7 @@ class Round:
             )
 
     async def abandon(self, path, body, delay):
-        """A client that goes away; its write may or may not happen, but only as a whole."""
+        """Act as a client that goes away; its write may or may not happen, but only as a whole."""
         transport = httpx.ASGITransport(self.app, raise_app_exceptions=False)
         headers = {"Authorization": f"Bearer {KEY}"}
         async with httpx.AsyncClient(
@@ -443,7 +412,7 @@ class Round:
                 await client.post(path, json=body)
 
     def read(self, name, body):
-        """The answer to a query is that of one committed state, no older than the request."""
+        """Check that the answer to a query is that of one committed state, no older than the request."""
         first = self.recorder.visible
         response = self.post(name, "/query", body)
         last = len(self.recorder.states) - 1
@@ -471,7 +440,7 @@ class Round:
         )
 
     def count(self, name):
-        """Metadata counts the rows of one committed state."""
+        """Check that metadata counts the rows of one committed state."""
         first = self.recorder.visible
         response = self.post(name, "/metadata", None, method="GET")
         states = self.recorder.states[first:]
@@ -496,10 +465,9 @@ class Round:
                 self.wins += 1
 
     def settled(self):
-        """Nothing is lost and nothing is left running, open or half done."""
+        """Check that nothing is lost and nothing is left running, open or half done."""
         recorder, store = self.recorder, self.store
         ensure(not recorder.faults, "text options that were not asked for", [], recorder.faults)
-        # A job that a statement's interruption ended is taken up by the next write or start.
         if not self.interrupts:
             for name, last in recorder.states[-1].items():
                 ensure(options_of(last.schema) == last.asked, "text options not in force", name, last)
@@ -525,7 +493,6 @@ class Round:
                 left = [tuple(row) for row in db.execute(sql)]
                 ensure(not left, f"left behind: {sql}", [], left)
         ensure(recorder.open == 0, "open transactions at the end", 0, recorder.open)
-        # A request may look at the namespace, admit the query and then read it.
         ensure(recorder.peak <= 3 * THREADS, "open transactions", 3 * THREADS, recorder.peak)
         ensure(store.query_limit.stats() == {"tickets": 0, "executing": 0}, "query slots still taken")
         ensure(not store.query_gate._active, "namespace slots still taken")
@@ -540,15 +507,17 @@ class Round:
 
 @contextmanager
 def _settings(seed, directory):
-    """The thresholds of a round; every cluster is probed, because the oracle is exact."""
+    """Set the thresholds of a round; every cluster is probed, because the oracle is exact.
+
+    pytest's hook is replaced, because it keeps the exceptions of failed finalizers, and with one of
+    them a cursor and its snapshot.
+    """
     rng = random.Random(f"{seed}/thresholds")
     thresholds = differential.draw_thresholds(rng, rng.choice(differential.PROFILES))
     with (
         differential.replaced(*thresholds),
         differential.environment(REEF_ANN_PROBES="all", REEF_INDEX=None, REEF_KEYS_FILE=None),
     ):
-        # pytest keeps the exceptions of failed finalizers. One of a generator over a cursor would keep
-        # the cursor, and with it the snapshot that a round expects to be gone.
         hook, sys.unraisablehook = sys.unraisablehook, _print_unraisable
         try:
             yield
@@ -568,7 +537,6 @@ def test_answers_are_of_committed_states(seed, pytestconfig):
     for number in range(ROUNDS):
         name = f"{seed}/{number}"
         with TemporaryDirectory(prefix="reef-conc-") as directory, _settings(name, directory):
-            # Threads change places thousands of times more often than usual.
             sys.setswitchinterval(random.Random(name).choice([1e-6, 1e-4, before]))
             try:
                 current = Round(name, directory, capture.global_and_fixture_disabled)
@@ -583,12 +551,8 @@ def test_answers_are_of_committed_states(seed, pytestconfig):
     assert tally["POST /query 200"] > ROUNDS * THREADS * STEPS * 0.2, tally
 
 
-# --------------------------------------------------------------------------------------------------
-# Old snapshots in one thread.
-
-
 def make_schedule(seed, length):
-    """Steps that hold up to four read transactions open across writes."""
+    """Return steps that hold up to four read transactions open across writes."""
     rng = random.Random(seed)
     steps = []
     for _ in range(length):
@@ -629,7 +593,7 @@ class Snapshots:
             self.close(args[0])
             transaction = self.store.transaction()
             db = transaction.__enter__()
-            db.execute("SELECT count(*) FROM namespaces").fetchone()  # The snapshot starts here.
+            db.execute("SELECT count(*) FROM namespaces").fetchone()
             self.held[args[0]] = transaction, db, self.recorder.states[-1]
         elif action == "ask":
             self.ask(*args)
@@ -654,7 +618,7 @@ class Snapshots:
                     index.rebuild(self.store, db, *args)
 
     def ask(self, slot, name, body):
-        """A query inside a held transaction, or in a new one when the slot is empty."""
+        """Query inside a held transaction, or in a new one when the slot is empty."""
         if slot not in self.held:
             with self.store.transaction() as db:
                 return self.check(db, self.recorder.states[-1], name, body)
@@ -662,7 +626,7 @@ class Snapshots:
         return self.check(db, state, name, body)
 
     def check(self, db, state, name, body):
-        """The indexed answer in this transaction equals the evaluation over its state."""
+        """Check that the indexed answer in this transaction equals the evaluation over its state."""
         info = self.store.info(db, name, optional=True)
         actual = 404, None
         if info:
@@ -679,7 +643,7 @@ class Snapshots:
 
 
 def run_schedule(seed, steps):
-    """(position, error) of the first step that fails, or None."""
+    """Return (position, error) of the first step that fails, or None."""
     with TemporaryDirectory(prefix="reef-snap-") as directory, _settings(seed, directory):
         snapshots = Snapshots(directory)
         try:
@@ -716,7 +680,7 @@ def test_held_snapshots_do_not_move(seed):
 
 
 def test_a_planted_stale_read_is_found(monkeypatch):
-    """Answers taken from a cache that a write does not empty are noticed."""
+    """Check that answers taken from a cache that a write does not empty are noticed."""
     monkeypatch.setattr(sys.modules[__name__], "THREADS", 3)
     cache = {}
     real = Round.post

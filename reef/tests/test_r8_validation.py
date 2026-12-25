@@ -30,7 +30,6 @@ COUNT = {"aggregate_by": {"n": ["Count"]}}
 ANN = {"rank_by": ["vec", "ANN", [1, 0]], "limit": 3}
 BASES = (ORDER, COUNT, ANN)
 
-# Rejected before the first document is needed, whatever else the query says.
 EARLY = [
     {"bogus": 1},
     {"distance_metric": "manhattan"},
@@ -66,7 +65,6 @@ EARLY = [
     {"rerank_by": {"model": "x"}},
     {"rerank_by": {"model": "nope", "query": "q", "attribute": "text"}},
 ]
-# The filter is checked before documents are read, and so is everything else when there is none.
 EARLY += [
     {"filters": ["cat", "Bogus", 1]},
     {"filters": ["cat"]},
@@ -82,7 +80,6 @@ EARLY += [
     {"group_by": ["nope"]},
     {"group_by": []},
 ]
-# Need documents first: a filter could fail on one, or ranking reports the error.
 LATE = [
     {"filters": ["cat", "Eq", "a"], "limit": -1},
     {"filters": ["cat", "Eq", "a"], "offset": -1, "limit": 3},
@@ -125,7 +122,7 @@ LEGACY = [
 
 
 def invalid_bodies():
-    """(body, whether it must fail without documents) for the v2 query route."""
+    """Yield (body, whether it must fail without documents) for the v2 query route."""
     for base in BASES:
         for change in EARLY:
             yield base | change, True
@@ -137,7 +134,7 @@ def invalid_bodies():
 
 @pytest.fixture
 def loads(monkeypatch):
-    """One entry per scan of a namespace."""
+    """Collect one entry per scan of a namespace."""
     seen = []
     scan = Store.scan
 
@@ -247,7 +244,7 @@ def test_embedding_queries_call_the_model_once(app, loads, monkeypatch):
 
 
 def test_an_invalid_query_leaves_a_cold_pin_cold(app, loads, monkeypatch):
-    monkeypatch.setenv("REEF_INDEX", "0")  # With an index nothing is loaded.
+    monkeypatch.setenv("REEF_INDEX", "0")
 
     def status():
         return app.get("/v1/namespaces/pinned/metadata").json()["pinning"]["status"]["ready_replicas"]

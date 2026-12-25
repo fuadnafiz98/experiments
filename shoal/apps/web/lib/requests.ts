@@ -1,4 +1,3 @@
-/** Schemas for request bodies and query strings. None names the person who asks, that is the session's part. */
 import { z } from "zod";
 import { isCursor } from "./cursor";
 import type { AgentQuestion, SearchRequest } from "./contract";
@@ -29,8 +28,9 @@ const searchFields = {
   rerank: z.boolean().optional(),
   nearest: z.boolean().optional(),
 };
+/** The body of a search request. No schema in this file names the person who asks, because only the session decides that. */
 export const searchSchema: z.ZodType<SearchRequest> = z.object(searchFields);
-/** `rewrite` lets a chat model put the query into other words. */
+/** The body of a request for help with a search. `rewrite` lets a chat model put the query into other words. */
 export const searchHelpSchema: z.ZodType<SearchRequest & { rewrite?: boolean }> = z.object({ ...searchFields, query: searchText.trim().min(1), rewrite: z.boolean().optional() });
 export const searchExportSchema: z.ZodType<SearchRequest & { format: "csv" | "json" }> = z.object({ ...searchFields, format: z.enum(["csv", "json"]) });
 
@@ -50,5 +50,5 @@ export const memoryQuerySchema = z.object({
   ownerId: idSchema.optional(), from: dateSchema.optional(), to: dateSchema.optional(), q: searchText.optional(), nearest: z.literal("true").transform(() => true).optional(),
 });
 
-/** Query string values as an object without empty entries. */
+/** Returns the values of the query string as an object, without empty ones. */
 export const queryOf = (request: Request) => Object.fromEntries([...new URL(request.url).searchParams].filter(([, value]) => value !== ""));

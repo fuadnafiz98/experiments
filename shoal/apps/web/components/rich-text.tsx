@@ -5,13 +5,12 @@ const INLINE = /(\*\*[^*]+\*\*|`[^`]+`|\[\d+(?:,\s*\d+)*\]|(?<!\w)@[a-z\d]+(?:[.
 
 type RenderCitation = (n: number) => React.ReactNode;
 
-/** Handles are shown as the person's name. */
 function Mention({ handle }: { handle: string }) {
   const person = useWorkspace().session?.people.find((candidate) => candidate.handle === handle.toLowerCase());
   return person ? <strong title={`@${handle}`}>{person.name}</strong> : `@${handle}`;
 }
 
-/** One line of text with bold, code, mentions and citations. */
+/** Shows one line of text with bold, code, mentions and citations. */
 export function InlineText({ text, citation }: { text: string; citation?: RenderCitation }) {
   return text.split(INLINE).map((part, index) => {
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) return <strong key={index}>{part.slice(2, -2)}</strong>;
@@ -23,8 +22,8 @@ export function InlineText({ text, citation }: { text: string; citation?: Render
 }
 
 /**
- * The small part of Markdown that messages, documents and answers use: headings, lists, quotes, code fences, bold and code.
- * Text never becomes HTML. `citation` renders [1] style markers.
+ * Shows text with the small part of Markdown that messages, documents and answers use.
+ * That part is headings, lists, quotes, code fences, bold and code. Text never becomes HTML. `citation` renders markers such as [1].
  */
 export function RichText({ text, citation }: { text: string; citation?: RenderCitation }) {
   const fences = text.split(/^```.*$/m);
@@ -68,11 +67,13 @@ function Block({ block: { kind, lines, start }, citation }: { block: TextBlock; 
   if (kind === "quote") return <blockquote className="border-l pl-3 whitespace-pre-wrap text-muted-foreground"><InlineText text={lines.join("\n")} citation={citation} /></blockquote>;
   const items = lines.map((line, index) => <li key={index}><InlineText text={line} citation={citation} /></li>);
   if (kind === "bullets") return <ul className="flex list-disc flex-col gap-1 pl-5">{items}</ul>;
-  // Text between two items splits a list, and the second part goes on counting.
   return <ol start={start} className="flex list-decimal flex-col gap-1 pl-5">{items}</ol>;
 }
 
-/** Search snippets arrive with <mark> around matched terms. Everything else in them is plain text. */
+/**
+ * Shows a search snippet with its matched terms marked.
+ * Snippets arrive with <mark> around those terms. Everything else in them is plain text.
+ */
 export function Highlighted({ snippet }: { snippet: string }) {
   return snippet.split(/(<mark>.*?<\/mark>)/gs).map((part, index) => part.startsWith("<mark>")
     ? <mark key={index} className="rounded-sm bg-warning-muted px-0.5 text-foreground">{part.slice(6, -7)}</mark>

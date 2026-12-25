@@ -77,7 +77,6 @@ class BM25Field:
 class BM25Corpus:
     population: int
     fields: dict[str, BM25Field]
-    # {id(clause): IDs} for clauses of the rank expression that match no other documents.
     matching: dict = dataclass_field(default_factory=dict)
 
 
@@ -120,15 +119,8 @@ class BM25Union:
 
     Each document has a slot. ``add`` must be called for each document's terms in the order of
     ``terms``, the order in which ``_bm25`` sums them; a term the document lacks is left out.
-
-    Why the result is exact: every contribution is computed by the same IEEE operations in the same
-    order as in ``_bm25``. ``_bm25`` adds them with the builtin ``sum``, which since Python 3.12
-    does not round after each float addition but carries the lost low-order part in a second
-    variable (Neumaier's algorithm) and adds it at the end. ``add`` performs that algorithm's step
-    per slot. ``sum`` starts from integer 0 and its first step returns the first contribution
-    unchanged with no compensation, which is also what the step yields from (0.0, 0.0).
-    Contributions are never negative (see _bm25_weights), so no signed zero can appear, and adding
-    the prefix score 0.0 is exact.
+    ``add`` carries the rounding error of each addition like the builtin ``sum`` of Python 3.12 and
+    later, which ``_bm25`` uses, so the results agree bit for bit.
     """
 
     def __init__(self, corpus, expr, schema, slots):
@@ -167,13 +159,12 @@ class BM25Union:
 
 
 def bm25_term_scores(frequencies, lengths, corpus, expr, schema):
-    """Scores of one exact-term BM25 leaf over indexed documents, equal to ``_bm25``.
+    """Scores of one exact-term BM25 leaf over indexed documents, bit-identical to ``_bm25``.
 
-    ``frequencies`` and ``lengths`` are float64 arrays with one entry per document, holding
-    the term frequency of the leaf's only distinct term (at least 1) and the document length.
-    Every operation is the same IEEE operation, in the same order, that ``_bm25`` applies to
-    one document, so each score is bit-identical. Non-finite scores raise ValueError like
-    ``rank``. A leaf with a prefix or more than one distinct term is not accepted.
+    ``frequencies`` and ``lengths`` are float64 arrays with one entry per document, holding the term
+    frequency of the leaf's only distinct term (at least 1) and the document length. Non-finite
+    scores raise ValueError like ``rank``. A leaf with a prefix or more than one distinct term is
+    not accepted.
     """
     field, _, query, *options = expr
     _, query_terms, prefix, k1, b, k3 = _bm25_query(field, query, schema, *options)
@@ -185,7 +176,6 @@ def bm25_term_scores(frequencies, lengths, corpus, expr, schema):
         return np.zeros(len(lengths))
     mean_length = stats.total / population or 1.0
     ((_, weight),) = _bm25_weights(query_terms, stats.frequencies, population, k3).items()
-    # `_bm25` adds this to an integer 0 and then the 0.0 prefix score; both are exact.
     return _require_finite(_bm25_contributions(weight, frequencies, lengths, mean_length, k1, b))
 
 
@@ -283,7 +273,10 @@ def dense_query(query, vector_type, dim):
 
 
 def dense_distances(matrix, query, metric):
-    # Row by row rather than BLAS matmul, whose rounding depends on how many rows are scored.
+    """The distances of the rows of a matrix from a query vector.
+
+    It goes row by row, as the rounding of a BLAS matmul depends on how many rows are scored.
+    """
     with np.errstate(over="ignore", invalid="ignore"):
         if metric == "euclidean_squared":
             squared = matrix - query
@@ -342,6 +335,11 @@ def _duration(value):
 
 
 def _score(rows, expr, schema, corpus, *, depth=0, guarded=False):
+    """The value of a score expression for each row.
+
+    An origin is cut to whole milliseconds like stored values, and a document without a value counts
+    as one at the epoch.
+    """
     if depth >= 64:
         raise ValueError("rank_by expression is nested too deeply")
 
@@ -384,8 +382,6 @@ def _score(rows, expr, schema, corpus, *, depth=0, guarded=False):
         ):
             if not isinstance(origin, str):
                 raise ValueError("Datetime Dist requires an ISO string origin")
-            # Whole milliseconds, like stored values and the operands of filters. A document without a
-            # value counts as one at the epoch.
             origin = _datetime(origin, operand[1])
             return [float(abs((_datetime(row.get(operand[1])) or 0) - origin)) for row in rows]
         origin = _number(origin)

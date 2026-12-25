@@ -26,7 +26,6 @@ const hidden = company.channels.find(channel => channel.kind === "private" && !c
 let fake: Awaited<ReturnType<typeof startFakeReef>>;
 
 before(async () => {
-  // Routes use the shared connection to this file.
   const db = database();
   db.exec("BEGIN");
   saveCompany(db, company);
@@ -141,7 +140,6 @@ test("requests from other sites are refused, also when the browser sends only an
   const accepted: Record<string, string>[] = [
     {},
     { Host: host, Origin: `http://${host}` },
-    // A proxy in front changed the host, and says what it was.
     { Host: "127.0.0.1:3000", "X-Forwarded-Host": "chat.example", Origin: "https://chat.example" },
     { "Sec-Fetch-Site": "same-origin", Host: "127.0.0.1:3000", Origin: "https://chat.example" },
   ];
@@ -210,6 +208,5 @@ test("the index status is for administrators", async () => {
   assert.equal((await call("index/status/route.ts", "GET", { cookie: cookieFor(outsider.id) }))!.status, 403);
   const response = await call("index/status/route.ts", "GET", { cookie: cookieFor(administrator.id) });
   assert.equal(response!.status, 200);
-  // The outsider searched in an earlier test.
   assert.deepEqual((await response!.json()).recent, []);
 });

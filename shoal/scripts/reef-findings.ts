@@ -1,7 +1,3 @@
-/**
- * Repeats the measured findings of REEF-FINDINGS.md that need no writes: npm run findings
- * The numbers are the numbers of that file. scripts/reef-probes-writes.ts repeats 7, 13, 15 and 16, scripts/reef-probes-errors.ts 16 to 22.
- */
 import type { Filter } from "@turbopuffer/turbopuffer/resources/custom";
 import { reef } from "../apps/web/lib/reef";
 import type { Query } from "../apps/web/lib/scoped";
@@ -45,7 +41,6 @@ await measure("9", "BM25 with Highlight", messages, { ...bm25("Saltmere", readab
 await measure("10", "BM25, one message per thread", messages, { ...bm25("photos", readable), limit: { total: 20, per: { attributes: ["thread_id"], limit: 1 } } });
 await measure("12", "four counts of a word in one multi-query", messages, ["channel_id", "author_id", "month", "kind"].map(attribute => count(attribute, hasWord)));
 await measure("14", "messages per person", messages, count("author_id", readable));
-/** What the search page counts beside its filters. */
 const facets = { queries: [{ ...count("channel_id", readable), group_by: ["channel_id", "kind"] }, { ...count("author_id", readable), group_by: ["author_id", "month"], limit: 10_000 }] };
 type Several = Parameters<ReturnType<ReturnType<typeof reef>["namespace"]>["multiQuery"]>[0];
 for (const left of [0, 1, 5]) {

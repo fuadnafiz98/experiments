@@ -1,4 +1,4 @@
-"""Answers that changed: IGlob, the last word as a prefix, and Dist from a date. Index and scan agree."""
+"""Answers of IGlob, of the last word as a prefix, and of Dist from a date, from index and scan alike."""
 
 import pytest
 
@@ -27,7 +27,7 @@ def filled(client):
 
 
 def both(client, monkeypatch, body):
-    """[(id, $dist or None)] of a query, the same from the index and from the scan."""
+    """Return [(id, $dist or None)] of a query, the same from the index and from the scan."""
     found = []
     for index in "10":
         monkeypatch.setenv("REEF_INDEX", index)

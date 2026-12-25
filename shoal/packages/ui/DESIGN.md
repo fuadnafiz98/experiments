@@ -20,6 +20,8 @@ Neutral only. Text is solid grey, measured on every surface it sits on: `title` 
 Surfaces: `background` → `panel` (wells, cards) → `chip` (secondary fills) → `chip-hover`.
 Hue is reserved for meaning: `success`, `warning`, `destructive` and their `-muted` fills.
 Dark mode keeps the same contrast; the sidebar sits a step darker than the inset panel.
+Behind the sidebar, `html` and `body` take its grey, because Safari 26 tints its tab bar from the background of `body`. `SidebarProvider` marks `html`
+with `data-sidebar-shell` for that; a `:has()` on `html` made Chrome restyle the whole page on every toggle, 8 to 9 ms.
 
 ## Shape
 
@@ -57,6 +59,7 @@ transitions, not keyframes, for anything that can be re-triggered (popups and di
 `data-starting-style` / `data-ending-style`); tooltips wait 400ms, then open instantly between
 triggers; nothing animates on load or on hover. Under `prefers-reduced-motion`, popups fade without scaling or
 sliding, sheets fade in place, the sidebar, toasts, drawers and presses stop moving.
+Only sidebar buttons with a tooltip read whether the sidebar is open: if all did, each toggle would render the whole menu before the first frame of the slide.
 
 ## Interaction
 

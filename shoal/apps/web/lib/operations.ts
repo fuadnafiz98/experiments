@@ -1,4 +1,3 @@
-/** Long work for administrators: it runs in the background of the web app, and its progress is kept in the app database. */
 import type { DatabaseSync } from "node:sqlite";
 import type { Id, Operation } from "./contract";
 import { describeError, RequestError } from "./route";
@@ -11,7 +10,10 @@ const shared = globalThis as { shoalOperations?: Set<number> };
 const running = (): Set<number> => shared.shoalOperations ??= new Set();
 const columns = "id, kind, label, state, stage, done, total, started AS startedMs, finished AS finishedMs, error, result";
 
-/** Starts work and returns at once. Two of the same kind at the same time would only get in each other's way. */
+/**
+ * Starts work in the background of the web app and returns at once.
+ * Two operations of the same kind cannot run at the same time. The progress is kept in the app database.
+ */
 export function startOperation(db: DatabaseSync, { kind, label, personId }: { kind: OperationKind; label: string; personId: Id | null }, work: (report: Report) => Promise<Record<string, unknown> | void>): { id: number; finished: Promise<void> } {
   if (operations(db).some(operation => operation.kind === kind && operation.state === "running")) throw new RequestError(409, "This is running already. Its progress is in the list of operations.");
   const id = Number(db.prepare("INSERT INTO operations (kind, label, person_id, state, started) VALUES (?, ?, ?, 'running', ?)").run(kind, label, personId, Date.now()).lastInsertRowid);
@@ -37,7 +39,7 @@ export function operations(db: DatabaseSync, limit = 20): Operation[] {
     .map(({ result, ...row }) => ({ ...row, result: result ? JSON.parse(result) as Record<string, unknown> : null }));
 }
 
-/** Work that was running when the app stopped. A rebuild goes on from where it was when it is started again. */
+/** Marks the work that was running when the app stopped. A rebuild goes on from where it was when it is started again. */
 export function markInterrupted(db: DatabaseSync): void {
   db.prepare("UPDATE operations SET state = 'interrupted', finished = ? WHERE state = 'running' AND id NOT IN (SELECT value FROM json_each(?))").run(Date.now(), JSON.stringify([...running()]));
 }

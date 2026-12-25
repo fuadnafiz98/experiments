@@ -1,8 +1,8 @@
 """Run k6 only against a disposable, loopback-only Reef process.
 
-Each k6 run writes run-N.json to --out. A run with dropped arrivals or response
-errors is printed as an invalid run and measured again once; the process exits 3
-when fewer than --runs valid runs were collected.
+Each k6 run writes run-N.json to --out. A run with dropped arrivals or response errors is invalid
+and is measured again once. The process exits with 3 when fewer than --runs valid runs were
+collected.
 """
 
 import argparse
@@ -30,7 +30,6 @@ NAMES = [f"catalog-{i:02}" for i in range(12)]
 EDITED = "catalog-edits"
 KINDS = ["count", "ann", "bm25", "metadata"]
 K6_THRESHOLDS_FAILED = 99
-# One invalid run (a stall with dropped arrivals or HTTP 429) is measured again once.
 RETRIES = 1
 INVALID_RUNS = 3
 
@@ -203,7 +202,6 @@ def measure(args, env, work, n):
         env={**env, "WORK": str(work), "DURATION": "36"},
         check=False,
     )
-    # k6 exits 99 when a threshold fails: dropped arrivals or wrong responses.
     if completed.returncode not in (0, K6_THRESHOLDS_FAILED) or not summary.exists():
         completed.check_returncode()
         raise RuntimeError("k6 wrote no summary")
@@ -234,7 +232,7 @@ def run(args, work):
     env = {k: v for k, v in os.environ.items() if not k.startswith("REEF_")}
     env.update(REEF_DB=str(db), REEF_API_KEY=ADMIN, REEF_READ_KEY=READER)
     with socket.socket() as sock:
-        # uvicorn wraps --fd as a Unix socket, so asyncio never sets TCP_NODELAY on
+        # Upstream fix: uvicorn wraps --fd as a Unix socket, so asyncio never sets TCP_NODELAY on
         # accepted connections; without it keep-alive clients wait ~40 ms for ACKs.
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         sock.bind(("127.0.0.1", 0))

@@ -1,6 +1,6 @@
 """The one place where the oracle touches Reef: its analyzer, taken as an input.
 
-Stemming, stopwords and folding are not what the oracle checks. Scoring and matching on the tokens is.
+The oracle checks scoring and matching on the tokens, not stemming, stopwords and folding.
 """
 
 from reef.text import tokenize

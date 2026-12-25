@@ -1,4 +1,3 @@
-/** Turns what somebody typed into the search box into a search: names become ids, and everything not understood is said. */
 import type { DatabaseSync } from "node:sqlite";
 import type { SearchRequest, UnderstoodPart } from "./contract";
 import { hasConditions, type ParsedQuery, parseQuery, periodOf, rankedText, type TextConditions } from "./query-syntax";
@@ -9,13 +8,12 @@ export interface Understood {
   request: SearchRequest & { conditions?: TextConditions; hasDocument?: boolean };
   understood: UnderstoodPart[];
   notices: string[];
-  /** Nothing can match, for example because no channel has the name. */
   impossible: boolean;
 }
 
 const quoted = (text: string) => `“${text}”`;
 
-/** Reads the operators of a query. A channel that the viewer cannot read is reported exactly like one that does not exist. */
+/** Reads the operators of a typed search. A channel that the viewer cannot read is reported exactly like one that does not exist. */
 export function understand(db: DatabaseSync, viewer: Viewer, original: SearchRequest): Understood {
   const parsed = parseQuery(original.query);
   const request: Understood["request"] = { ...original, query: parsed.words };
@@ -24,7 +22,6 @@ export function understand(db: DatabaseSync, viewer: Viewer, original: SearchReq
   let impossible = false;
   const say = (kind: UnderstoodPart["kind"], text: string) => { understood.push({ kind, text }); };
 
-  /** Choices made with the mouse and with the keyboard both have to hold. */
   const narrow = (field: "channelIds" | "authorIds", ids: string[]) => {
     const chosen = original[field];
     const both = chosen?.length ? ids.filter(id => chosen.includes(id)) : ids;
@@ -88,7 +85,7 @@ export function understand(db: DatabaseSync, viewer: Viewer, original: SearchReq
   return { request, understood, notices, impossible };
 }
 
-/** The end of a day when only a date is given, which includes the whole day. */
+/** Returns the end of a period, which includes the whole day when only a date is given. */
 export function dayAfter(to: string): string {
   const end = new Date(to);
   if (/^\d{4}-\d{2}-\d{2}$/.test(to)) end.setUTCDate(end.getUTCDate() + 1);
@@ -105,7 +102,7 @@ function sayConditions(parsed: ParsedQuery, say: (kind: UnderstoodPart["kind"], 
   for (const left of [...words, ...phrases.map(quoted), ...patterns.map(({ typed }) => typed)]) say("without", `without ${left}`);
 }
 
-/** Without the names that were only recognised by their shape, for when nothing contains them. Null when there are none. */
+/** Drops the names that were only recognised by their shape, for when nothing contains them. Null when there are none. */
 export function withoutGuesses({ request, understood, notices }: Understood): Understood | null {
   const guesses = request.conditions?.patterns?.filter(({ shape }) => shape !== "wildcard") ?? [];
   if (!guesses.length || !request.conditions) return null;

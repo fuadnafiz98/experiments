@@ -1,4 +1,4 @@
-"""Regression tests for request-path limits: global query cap, health probe, recall and startup."""
+"""Request-path limits: global query cap, health probe, recall and startup."""
 
 import sqlite3
 import threading
@@ -32,7 +32,7 @@ def write(client, name, rows):
 
 
 def block_searches(monkeypatch):
-    """Make every v2 search block until the returned event is set; count entries."""
+    """Make every v2 search block until the returned event is set, and count entries."""
     release = threading.Event()
     entered = threading.Semaphore(0)
     original = api.run_search
@@ -85,7 +85,6 @@ def test_global_query_cap_across_namespaces_keeps_writes_and_health(tmp_path, mo
             ]
             try:
                 assert entered.acquire(timeout=WAIT) and entered.acquire(timeout=WAIT)
-                # Each namespace is far below its own 16-slot budget; only the global cap applies.
                 busy = [f.result() for f in _first_done(futures, 3)]
                 assert sorted(r.status_code for r in busy) == [429, 429, 429]
                 assert busy[0].json()["status"] == "error"
@@ -181,7 +180,6 @@ def test_healthz_reports_write_lock_and_caches(tmp_path):
         holder = sqlite3.connect(tmp_path / "test.db")
         try:
             holder.execute("BEGIN IMMEDIATE")
-            # Cached for one second: still reports the previous result.
             assert writable() == "true"
             now[0] += 2
             assert writable() == "false"
@@ -221,7 +219,6 @@ def test_pinned_namespace_burst_is_bounded_and_gets_429(tmp_path, monkeypatch):
             try:
                 assert entered.acquire(timeout=WAIT)
                 rejected = [f for f in futures if _wait(f, 0.1)]
-                # Tickets are bounded: everything beyond executing + waiting is rejected at once.
                 assert len(rejected) >= burst - 4
                 assert all(f.result().status_code == 429 for f in rejected)
                 write(client, "other", [{"id": 2, "vector": [2, 2]}])
@@ -249,7 +246,6 @@ def test_legacy_full_namespace_reads_share_the_global_query_cap(tmp_path, monkey
                 assert entered.acquire(timeout=WAIT)
                 assert client.get("/v1/namespaces/big").status_code == 429
                 assert client.head("/v1/namespaces/big").status_code == 429
-                # A hint reads nothing itself and takes no slot.
                 assert client.get("/v1/namespaces/big/hint_cache_warm").status_code == 202
                 assert client.post("/v1/namespaces/big/query", json={"top_k": 1}).status_code == 429
             finally:
@@ -337,7 +333,7 @@ def test_failing_pending_operation_does_not_stop_startup(tmp_path, monkeypatch, 
     monkeypatch.setattr(Store, "write", full_disk)
     with caplog.at_level("ERROR", logger="reef"):
         app = api.create_app(path, KEY)
-        app.state.startup.start()  # The app lifespan starts recovery in the background.
+        app.state.startup.start()
         assert app.state.startup.wait(30)
     assert any(copy in record.getMessage() for record in caplog.records)
     with TestClient(app, headers=HEADERS) as client:
@@ -378,7 +374,6 @@ def test_query_route_rejects_amplified_gzip_bodies_before_parsing(tmp_path, monk
         assert client.post("/v2/namespaces/g/query", json=QUERY | {"x": "y" * 100}).status_code == 400
         monkeypatch.delenv("REEF_MAX_QUERY_BODY_BYTES")
         assert client.post("/v2/namespaces/g/query", json=QUERY).status_code == 200
-        # Write routes keep their own, larger limit and no container pre-check.
         assert api.body_limits(api.V2) == (api.DEFAULT_MAX_WRITE_BODY, None)
         many = b'{"upsert_rows":[' + b'{"id":1},' * 150_000 + b'{"id":2}]}'
         assert (

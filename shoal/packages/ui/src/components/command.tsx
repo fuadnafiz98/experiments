@@ -118,11 +118,7 @@ function CommandEmpty({
   )
 }
 
-/*
-  cmdk keeps the selected item in view with element.scrollIntoView(), which scrolls every scrollable
-  ancestor, the page included. It selects the first item on mount, so an inline command menu pulled the
-  page down to itself on every load. Items and group headings scroll only their own list instead.
-*/
+/* Upstream fix: cmdk calls element.scrollIntoView() on the selected item, which scrolls every ancestor and pulls the page down on mount. */
 function scrollWithinList(el: HTMLElement | null) {
   if (!el) return
   el.scrollIntoView = () => {

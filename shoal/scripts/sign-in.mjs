@@ -1,5 +1,5 @@
 /**
- * How scripts act as a person in a running Shoal: they sign in like everybody else and send the session cookie.
+ * Signs scripts in to a running Shoal as a person, so that they send a session cookie like everybody else.
  *
  *   const session = await signIn("http://127.0.0.1:3000", "Quill Coppergate");
  *   await fetch(`${base}/api/search`, { method: "POST", headers: { ...session.headers, "Content-Type": "application/json" }, body });
@@ -8,7 +8,6 @@
  * SHOAL_PASSPHRASE replaces the passphrase of the generated company.
  */
 
-/** Everybody in the generated company shares it, see apps/web/lib/session.ts. */
 const samplePassphrase = "shoal-sample";
 
 /** @param {string} base @param {string} person id or full name */

@@ -39,6 +39,5 @@ test("the comparison refuses limits that were not set by the calibration half", 
 test("both sides look at the same number of things", () => {
   const results = ["m1", "m2", "m3", "m4", "m5", "m6"];
   assert.deepEqual(viewed(results, [], 5), ["m1", "m2", "m3", "m4", "m5"]);
-  // Help takes the place of results, it does not come on top.
   assert.deepEqual(viewed(results, ["r-m9", "m2"], 5), ["r-m9", "m2", "m1", "m3", "m4"]);
 });

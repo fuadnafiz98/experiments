@@ -24,7 +24,6 @@ def _cast(value, typ):
     if typ == "float":
         return float(value)
     if isinstance(value, float):
-        # To the nearest integer, halfway cases away from zero.
         size = math.floor(abs(Fraction(value)) + Fraction(1, 2))
         value = -size if value < 0 else size
     return _in_range(value, typ)
@@ -39,7 +38,7 @@ def _divide(a, b, typ):
 
 
 def evaluate(expr, doc, schema):
-    """(type, value or None) of an expression; datetimes are milliseconds since the epoch."""
+    """Return (type, value or None) of an expression; datetimes are milliseconds since the epoch."""
     if isinstance(expr, str):
         typ = kind(schema, expr)
         return typ, comparable(doc.get(expr), typ)
@@ -85,7 +84,7 @@ def evaluate(expr, doc, schema):
 
 
 def _one(op, typ, values):
-    """The value of one aggregation over the non-null values, or None where it is omitted."""
+    """Return the value of one aggregation over the non-null values, or None where it is omitted."""
     if op == "Sum":
         if typ in _RANGES:
             return _in_range(sum(values), typ)
@@ -102,7 +101,7 @@ def _one(op, typ, values):
 
 
 def aggregate(docs, spec, schema):
-    """Nulls are ignored; Sum of nothing is 0 and Avg/Min/Max of nothing are omitted."""
+    """Aggregate the non-null values; Sum of nothing is 0 and Avg/Min/Max of nothing are omitted."""
     result = {}
     for label, (op, *args) in spec.items():
         if op == "Count":
@@ -117,8 +116,11 @@ def aggregate(docs, spec, schema):
 
 
 def group_aggregate(docs, spec, group_by, schema, *, limit=10_000, offset=0):
-    """Groups sorted by key, nulls first; ForEachUnique puts a document in one group per distinct
-    element (none for an empty array, the null group for a missing array)."""
+    """Aggregate per group, sorted by key with nulls first.
+
+    ForEachUnique puts a document in one group per distinct element: none for an empty array, and
+    the null group for a missing array.
+    """
     fields = [
         (entry, entry) if isinstance(entry, str) else next(iter(entry.items())) for entry in group_by
     ]

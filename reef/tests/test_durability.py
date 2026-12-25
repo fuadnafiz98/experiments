@@ -1,8 +1,8 @@
 """An acknowledged write survives the death of the server process.
 
 REEF_DURABILITY_KILLS is the number of times the server is killed, REEF_DURABILITY_SEED the seed.
-Killing a process does not lose what the operating system holds in memory. The flush to the disk is
-SQLite's part, asked for with ``synchronous=FULL``; the first test checks that every write asks.
+Killing a process does not lose what the operating system holds in memory. The first test therefore
+checks that every write asks SQLite for a flush to disk with ``synchronous=FULL``.
 """
 
 import http.client
@@ -24,10 +24,8 @@ WRITERS = 4
 NAMESPACE = "main"
 SCHEMA = {"text": {"type": "string", "full_text_search": True}}
 WORDS = "reef coral fish wave tide sand shell kelp".split()
-FULL = 2  # PRAGMA synchronous
-# Small enough that some kills hit a truncating checkpoint, which moves the only copy of a write.
+FULL = 2
 SETTINGS = {"REEF_WAL_CHECKPOINT_BYTES": str(256 * 1024)}
-# The server gets no other REEF_ variable of the caller.
 if "REEF_BODY_FORMAT" in os.environ:
     SETTINGS["REEF_BODY_FORMAT"] = os.environ["REEF_BODY_FORMAT"]
 
@@ -58,13 +56,13 @@ class Writer:
         self.number = number
         self.rng = random.Random(f"{seed}-{number}")
         self.count = 0
-        self.rows = {}  # id -> acknowledged row, None once deleted
-        self.unanswered = None  # (id, row or None) of the request the kill interrupted
+        self.rows = {}
+        self.unanswered = None
         self.acknowledged = 0
         self.refused = None
 
     def next_change(self):
-        """(id, row) to send: mostly a new row, sometimes an earlier id again; row None deletes it."""
+        """Return (id, row) to send, mostly a new row and sometimes an earlier id; None deletes it."""
         kind = self.rng.random()
         if self.rows and kind < 0.3:
             row_id = self.rng.choice(list(self.rows))
@@ -95,12 +93,12 @@ class Writer:
                 self.unanswered = None
                 self.acknowledged += 1
         except (OSError, http.client.HTTPException):
-            pass  # Killed: this request may or may not have been committed.
+            pass
         finally:
             connection.close()
 
     def settle(self, stored):
-        """Lost or altered ids; adopts the outcome of the unanswered request from `stored`."""
+        """Return lost or altered ids; adopts the outcome of the unanswered request from `stored`."""
         if self.unanswered:
             row_id, row = self.unanswered
             if stored.get(row_id) == row:
@@ -135,7 +133,7 @@ def test_acknowledged_writes_survive_sigkill(tmp_path, capsys):
     with open(tmp_path / "server.log", "w") as log:
         try:
             server = Server(path, free_port(), log, settings=SETTINGS)
-            server.__enter__()  # Waits until it is ready; it is killed, never stopped.
+            server.__enter__()
             for round_number in range(KILLS):
                 kill_while_writing(server, writers, rng.uniform(0.05, 1.5))
                 assert [writer.refused for writer in writers] == [None] * WRITERS

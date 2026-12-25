@@ -1,7 +1,3 @@
-/**
- * Storyboard of the walkthrough: every feature of Shoal, each with the API of Reef that it uses. Later scenes build on earlier ones where
- * they say so. The expected results come from the app database and never from Reef.
- */
 import { signIn } from "../../scripts/sign-in.mjs";
 import type { Operation, ReefCall } from "../../apps/web/lib/contract";
 import { statesAsCurrent } from "../../scripts/answer-checks";
@@ -17,14 +13,12 @@ const row = (film: Film, text: string) => channelMessages(film).getByRole("artic
 const conditions = ({ shoal }: Film) => shoal.by("list", { name: "Conditions" });
 const textsOf = ({ facts }: Film, hits: { id: string }[]) => hits.map(({ id }) => facts.message(id).text);
 
-/** Opens the menu of a message and chooses something in it. */
 async function choose(film: Film, message: any, name: string): Promise<void> {
   await message.hover();
   await film.shoal.click(message.getByRole("button", { name: /^Actions for/ }));
   await film.shoal.click(film.shoal.by("menuitem", { name, exact: true }));
 }
 
-/** Opens the menu of options on the search page, turns one on and closes it again. */
 async function option(film: Film, name: string): Promise<void> {
   await film.shoal.click(film.shoal.by("button", { name: "Options" }));
   await film.shoal.click(film.shoal.by("switch", { name }));
@@ -37,13 +31,11 @@ const why = async (film: Film): Promise<string> => {
   return await list.getByRole("listitem").first().innerText();
 };
 
-/** Opens a tab of the Index page. */
 async function indexTab(film: Film, name: string): Promise<void> {
   if (film.shoal.address() !== "/index-status") await film.shoal.openPage("Index");
   await film.shoal.click(film.shoal.by("tab", { name, exact: true }));
 }
 
-/** Starts work on the Index page and waits until its entry says "Done". Returns that entry. */
 async function work(film: Film, button: string, label: string, timeout = 120_000): Promise<string> {
   const { shoal } = film;
   await indexTab(film, "Status");
@@ -61,9 +53,12 @@ async function work(film: Film, button: string, label: string, timeout = 120_000
 
 const signing = "Signing in", search = "Search", writing = "Writing", memory = "Memory and agent", administration = "Administration";
 
-/** How many requests Reef had when the rebuild ended. The replaced namespaces are deleted a minute later, whichever scene plays then. */
 let rebuiltAt = 0;
 
+/**
+ * Lists the scenes that show the app's features one after the other.
+ * The expected results come from the app database and never from Reef.
+ */
 export const walkthrough: Scene[] = [
   {
     id: "sign-in", chapter: signing, title: "A wrong passphrase, then the right one", who: null, apis: [],
@@ -120,7 +115,6 @@ export const walkthrough: Scene[] = [
     },
   },
   {
-    // Reef does not filter by date here: the app checks the dates of the matches by words itself. The scene "filters" shows the date filter.
     id: "operators", chapter: search, title: "Operators for a phrase, a channel and a date", who: support, apis: ["phrase", "permission"],
     caption: "Quotation marks, in:, from:, before:, after: and has: become filters. The page shows what it understood.",
     rule: "the results are exactly the messages of the app database with the phrase, in support, from after June 2024",
@@ -337,7 +331,6 @@ export const walkthrough: Scene[] = [
       const message = row(film, "marlinspike lagoon");
       if (!await message.count()) await shoal.openChannel("mobile");
       await choose(film, message, "Edit");
-      // Hollis edits it in a second window meanwhile.
       const { id } = facts.one<{ id: string }>("SELECT id FROM messages WHERE text LIKE '%marlinspike lagoon%'");
       const { headers } = await signIn(stack.base, engineer);
       const { message: { state } } = await (await fetch(`${stack.base}/api/messages/${id}`, { headers })).json();
@@ -404,7 +397,6 @@ export const walkthrough: Scene[] = [
       const design = facts.channelId("design");
       await shoal.by("combobox", { name: "Channel" }).selectOption(design);
       const { id } = facts.one<{ id: string }>("SELECT id FROM messages WHERE text LIKE 'Which tile size%'");
-      // The page goes to the other channel as soon as the answer is there.
       await shoal.step("Move the thread", `/api/threads/${id}`, () => shoal.click(shoal.by("button", { name: "Move thread" })), { sent: "channelId" });
       const { hits } = await shoal.search('"spinnaker map view"');
       film.expect(hits.length > 0 && hits.every(hit => hit.href.includes(design)), "A result is still in the old channel");
@@ -756,4 +748,3 @@ export const walkthrough: Scene[] = [
     },
   },
 ];
-

@@ -1,4 +1,4 @@
-"""Shapes while another client writes: python contended.py <db> <out.json> <port>.
+"""Measure shapes while another client writes: python contended.py <db> <out.json> <port>.
 
 Run from a checkout's ``reef/`` directory. One client upserts batches of 500 documents with
 384-dimension vectors into a second namespace without a pause; another sends each shape 8 times.

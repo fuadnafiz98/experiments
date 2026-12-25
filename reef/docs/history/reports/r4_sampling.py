@@ -1,4 +1,4 @@
-"""Measure Python allocations during indexed recall sampling. See HANDOFF.md."""
+"""Measure Python allocations during indexed recall sampling."""
 
 import random
 import sqlite3
@@ -26,7 +26,6 @@ def measure(count, seed=123, draws=25):
             peak = tracemalloc.get_traced_memory()[1]
         finally:
             tracemalloc.stop()
-    # String keys sort lexically. Compare every draw with the original list-based algorithm.
     expected = random.Random(seed).choices(sorted(map(str, range(count))), k=draws)
     assert actual == [[float(key)] for key in expected]
     print(f"{count:,} vectors, {draws} matching draws, {peak:,} peak bytes")

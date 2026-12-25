@@ -26,7 +26,6 @@ export function useResource<T>(key: string | null, load: (signal: AbortSignal) =
     return () => controller.abort();
   }, [key, owner, attempt]);
 
-  /** Loads the same key again. Data stays on screen meanwhile; an error gives way to the loading state. */
   const reload = useCallback(() => {
     setLoaded((current) => current.error ? { key: null } : current);
     setAttempt((current) => current + 1);

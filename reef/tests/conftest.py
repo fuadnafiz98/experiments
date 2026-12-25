@@ -37,7 +37,7 @@ def write(store, name, body):
 
 
 def verified(store, name):
-    """Index inconsistencies of a namespace (an empty list when the index is consistent)."""
+    """Return the index inconsistencies of a namespace, an empty list when the index is consistent."""
     with store.transaction() as db:
         return index.verify(store, db, name)
 

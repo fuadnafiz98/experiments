@@ -1,4 +1,3 @@
-/** What the film of the realistic suite shows besides the app: which journeys, the comparisons with plain word search, and the closing cards. */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { SearchHelp, SearchHit, SearchResponse } from "../apps/web/lib/contract";
@@ -9,7 +8,7 @@ import { ms, percentile, remeasure } from "./report";
 import type { JourneyOutcome, JourneyRun } from "./report-realistic";
 import { checksVersion } from "./scenarios";
 
-/** Every kind of unsure person, and every journey that the scripted agent gets wrong. Chosen before filming. */
+/** Lists the journeys that the film shows. They cover every kind of unsure person and every journey that the scripted agent gets wrong. */
 export const filmed = [
   "cloudy-cameras", "unsigned-bills", "show-up-in-person", "dead-key-cards", "german-search", "lending-kit", "rubbish-signups", "bbq-with-kids", "rust-by-the-sea",
   "wrong-year", "wrong-author", "calling-too-often", "quiet-phones", "two-things", "spare-thingies", "spanish-logs", "person-with-rain-numbers", "keep-stuff",
@@ -17,15 +16,14 @@ export const filmed = [
   "stick-in-river", "blind-visitors", "current-too-strong", "did-the-maths", "refund-thing", "bring-my-dog", "senior-pay", "buying-a-firm", "buying-a-firm-inside",
 ];
 
-/** After these answers the film opens the first source, to show the passage it stands on. */
+/** Lists the journeys after whose answer the film opens the first source, to show the passage it stands on. */
 export const opensSource = new Set(["current-too-strong"]);
 
-/** After these journeys the film shows what plain word search and the app's own search or help give for the same text. */
 const compared: Record<string, "hybrid" | "help"> = { "cloudy-cameras": "hybrid", "dead-key-cards": "help", "rubbish-signups": "hybrid", "spanish-logs": "hybrid" };
 
 export interface Column { title: string; note: string; rows: { head: string; text: string; wanted: boolean }[] }
 
-/** Both columns for one typed text, asked from the running app at this moment. */
+/** Asks the running app for both columns of the comparison for one typed text. */
 export async function comparison(id: string, facts: Facts, base: string): Promise<{ text: string; columns: Column[] } | null> {
   const kind = compared[id];
   if (!kind) return null;
@@ -48,14 +46,14 @@ export async function comparison(id: string, facts: Facts, base: string): Promis
 
 const lastAgent = ({ timings }: JourneyOutcome) => timings.findLast(timing => timing.agent)?.agent;
 
-/** The verdict in the strip. It names what the person was after, and says when a right answer was only a guess. */
+/** Returns the verdict for the strip. It names what the person was after, and says when a right answer was only a guess. */
 export function filmVerdict(outcome: JourneyOutcome & { looksFor: string }): string {
   if (!outcome.correct) return `not found: ${outcome.looksFor}`;
   if (outcome.expectsNothing) return outcome.looksFor;
   return `${lastAgent(outcome)?.unsure ? "found, but only as one of its guesses" : "found"}: ${outcome.looksFor}`;
 }
 
-/** What brought the person there. */
+/** Says what brought the person to the right thing. */
 export function helped({ foundBy, attempt, plain, timings, correct }: JourneyOutcome): string {
   if (!correct || !foundBy) return "";
   const help = timings.findLast(timing => timing.help)?.help;
@@ -72,7 +70,10 @@ const stored = (name: string): JourneyRun | null => {
   return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as JourneyRun : null;
 };
 
-/** First and final scores of the stored runs per category. Those that the earlier checks counted are withdrawn. */
+/**
+ * Returns the first and final scores of the stored runs per category.
+ * A score that another version of the checks counted is shown as still to be measured again.
+ */
 export function scoreboard(): string[][] {
   const runs = ["demo-first", "demo-final", "live-paid-first", "live-paid-final"].map(stored);
   const share = (run: JourneyRun | null, belongs: (item: JourneyOutcome) => boolean) => {
@@ -87,7 +88,7 @@ export function scoreboard(): string[][] {
 
 const embeddingMs = ({ reef }: Timing) => reef.reduce((sum, call) => sum + (call.embeddingMs ?? 0), 0);
 
-/** Waiting times of the stored final runs. */
+/** Returns the waiting times of the stored final runs. */
 export function waits(): string[][] {
   const both = (values: number[]) => `${ms(percentile(values, 0.5))} / ${ms(percentile(values, 0.95))}`;
   const row = (name: string, run: string, belongs: (timing: Timing) => boolean) => {
@@ -101,14 +102,14 @@ export function waits(): string[][] {
     ...row("Scripted agent", "demo-final", timing => Boolean(timing.agent)), ...row("Agent with a chat model", "live-paid-final", timing => Boolean(timing.agent?.model))];
 }
 
-/** What the stored runs of all journeys with a chat model needed. */
+/** Says how many model calls the stored runs with a chat model took and what they cost. */
 export function liveCost(): string {
   const runs = ["live-paid-first", "live-paid-final"].map(stored).filter(run => run !== null);
   const calls = ({ outcomes }: JourneyRun) => outcomes.flatMap(item => item.timings).reduce((sum, { agent, help }) => sum + (agent?.modelCalls ?? 0) + (help?.model ? 1 : 0), 0);
   return `With the chat model, 54 journeys took ${runs.map(calls).join(" and ")} model calls and cost ${runs.map(run => `${(run.usd ?? 0).toFixed(3)}`).join(" and ")} USD, embeddings included.`;
 }
 
-/** The numbers come from ../eval/RESULTS-neural.md, hybrid search. */
+/** Compares search by words alone with hybrid search for each kind of vectors. The numbers come from ../eval/RESULTS-neural.md. */
 export const vectors: string[][] = [
   ["The right thing or its conversation among the first five", "Word search only", "Word-count vectors", "Neural vectors"],
   ["60 descriptions that share no word with their target", "4 of 60", "4 of 60", "51 of 60"],
@@ -118,7 +119,7 @@ export const vectors: string[][] = [
   ["Hybrid search over three years, p50", "", "211 ms", "810 ms"],
 ];
 
-/** Found with neural vectors. The numbers come from ../REEF-FINDINGS.md. */
+/** Lists the findings that came up with neural vectors. The numbers come from ../REEF-FINDINGS.md. */
 export const newlyExposed: string[][] = [
   ["What Reef lacks for unsure searches", "Measured at 20,000 messages", "Finding"],
   ["Embeds the same query again for every year it searches", "1.44 s, with a memory in between 0.82 s", "27"],

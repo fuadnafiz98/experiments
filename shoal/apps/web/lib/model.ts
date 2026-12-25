@@ -1,9 +1,8 @@
-/** Demo or live mode, and the OpenRouter chat models for live mode. */
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { type Extractor, modelExtractor, ruleExtractor } from "./extract";
 import { type ChatModel, fallbackModel } from "./fallback-model";
 
-/** Free models that chose tools and answered from their results when checked in December 2026, best first. */
+/** Free models that can choose tools and answer from their results, best first. */
 export const freeModels = [
   "nvidia/nemotron-3-ultra-550b-a55b:free",
   "nvidia/nemotron-3.5-super-vl:free",
@@ -14,9 +13,7 @@ export const freeModels = [
 
 export type ModelConfig = { mode: "demo" } | {
   mode: "live"; apiKey: string; modelIds: string[];
-  /** The longest an answer may take. */
   budgetMs: number;
-  /** Answer with the scripted planner when no model does. */
   demoFallback: boolean;
 };
 

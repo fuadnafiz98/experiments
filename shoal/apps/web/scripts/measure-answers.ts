@@ -1,8 +1,3 @@
-/**
- * How often the scripted agent cites the right record, and how often it says that it found nothing when there is nothing. For somebody in
- * no private channel. Needs the generated demo company and its index in a running Reef:
- * npx tsx apps/web/scripts/measure-answers.ts [--list]
- */
 import { runAgent } from "../lib/agent";
 import { database } from "../lib/db";
 import { answerable, laterAnswerable, laterUnanswerable, unanswerable } from "../lib/testing/answer-examples";

@@ -15,7 +15,7 @@ def load(name):
 
 
 def spread(values, places=1):
-    """The median, and the range where the values differ by more than 15 percent."""
+    """Format the median, with the range where the values differ by more than 15 percent."""
     text = f"{median(values):.{places}f}"
     if max(values) - min(values) > AGREE * median(values):
         text += f" ({min(values):.{places}f} to {max(values):.{places}f})"
@@ -46,7 +46,7 @@ def print_cells():
 
 
 def print_free():
-    """Four clients against one, for pairs that left at least 0.7 of a core unused."""
+    """Print four clients against one, for pairs that left at least 0.7 of a core unused."""
     found = {}
     for path in sorted(RAW.glob("sweep-*.json")):
         cells = {(c["shape"], c["limit"], c["clients"]): c for c in load(path.stem)}
@@ -60,7 +60,7 @@ def print_free():
 
 
 def print_paired():
-    """Ratios are taken within a round. `one` is one client of the same variant."""
+    """Print ratios taken within a round; `one` is one client of the same variant."""
     groups = by(load("paired"), "shape", "clients", "arm")
     for (shape, clients, arm), cells in groups.items():
         line = [shape, clients, arm, "|", spread(rates(cells))]
@@ -79,11 +79,11 @@ def print_paired():
 
 
 def print_cpu():
-    """CPU per answer, and what four cores give at that cost if a core does nothing else.
+    """Print the CPU time per answer, and what four cores give at that cost if they do nothing else.
 
     The ceiling is where parent, readers and clients use up four cores, or the parent uses up one.
-    The last figure is that ceiling against one client of the threads in the same runs, whose rate is
-    taken as one core used without a pause: it takes no account of cores that slow each other down.
+    The last figure compares it with one client of the threads in the same runs, taken as one core
+    in full use. It takes no account of cores that slow each other down.
     """
     cells = load("cpu-3") + load("cpu-4")
     print("load", min(cell["load"] for cell in cells), "to", max(cell["load"] for cell in cells))
@@ -107,10 +107,10 @@ def total_ms(cells):
 
 
 def print_pool():
-    """Four clients of a pool against one client of the threads, in the same round.
+    """Print four clients of a pool against one client of the threads, in the same round.
 
-    First cpu-3 and cpu-4, during which other programs used about one core, then the pairs of any run
-    in which they used at most half a core.
+    The first lines are cpu-3 and cpu-4, during which other programs used about one core. The others
+    are pairs of any run in which they used at most half a core.
     """
     print_pairs(("cpu-3", "cpu-4"), 4)
     print("other programs used at most half a core:")

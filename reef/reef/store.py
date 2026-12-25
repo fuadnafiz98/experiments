@@ -1,4 +1,9 @@
-"""One SQLite transaction per snapshot or mutation. Branches share immutable payloads."""
+"""One SQLite transaction per snapshot or mutation. Branches share immutable payloads.
+
+A throttled writer is told to retry after the rest of the BACKPRESSURE_WINDOW_MS, but never sooner
+than the minimum. New databases use auto_vacuum=incremental, which can only be set before the first
+table exists. RECLAIM_MIN_PAGES free pages stay for the next writes, however small the database is.
+"""
 
 import fcntl
 import json
@@ -112,41 +117,26 @@ copy_from_namespace branch_from_namespace sharding encryption
 )
 
 
-# Types of which one value has several valid forms: validation may store another than it was given.
 REWRITTEN_TYPES = {"float", "datetime", "uuid"}
 
 COPY_FIELDS = {"copy_from_namespace", "branch_from_namespace"}
 
 logger = logging.getLogger(__name__)
-# How long any connection waits for the SQLite write lock before reporting the database busy.
 BUSY_TIMEOUT_SECONDS = 15
-# How long a write waits for the other writers of this process (REEF_WRITE_WAIT_SECONDS).
 DEFAULT_WRITE_WAIT_SECONDS = 15
-# The shortest retry delay sent to a writer that waited in vain.
 MIN_WRITE_RETRY_MS = 200
-# REEF_FILTER_WRITES: filters read a snapshot before the write lock is taken, or run under the lock.
 FILTER_WRITES_SNAPSHOT, FILTER_WRITES_LOCKED = "snapshot", "locked"
-# Write backpressure: bytes are counted per window of this length; a throttled writer is told
-# to retry after the rest of the window, but never sooner than the minimum.
 BACKPRESSURE_WINDOW_MS = 1000
 MIN_RETRY_AFTER_MS = 500
-# Attempts at a write whose embedding schema changed while providers were called.
 EMBEDDING_WRITE_ATTEMPTS = 3
-# Longest time a WAL checkpoint holds off new writers while waiting for readers to finish.
 WAL_CHECKPOINT_WAIT_SECONDS = 0.1
-# Pause before retrying a WAL checkpoint that readers kept from completing.
 WAL_CHECKPOINT_RETRY_SECONDS = 1.0
-# How long the shutdown checkpoint waits for other connections to finish.
 FINAL_CHECKPOINT_TIMEOUT_SECONDS = 2.0
 
 
-# Permissions of a new database file; an existing one keeps its own.
 NEW_DATABASE_MODE = 0o600
-# PRAGMA auto_vacuum value of new databases: deleted pages can be returned with incremental_vacuum.
 AUTO_VACUUM_INCREMENTAL = 2
-# Free pages are returned to the disk once they exceed this many bytes, or a tenth of a database.
 RECLAIM_BYTES = 64 * 1024 * 1024
-# Fewer free pages than this are left for the next writes, however small the database is.
 RECLAIM_MIN_PAGES = 256
 
 
@@ -174,7 +164,6 @@ def worth_reclaiming(db):
         return False
 
 
-# Lock files this process holds, by resolved database path: [open file, number of stores].
 _claimed = {}
 _claim_lock = Lock()
 
@@ -186,13 +175,13 @@ class DatabaseInUse(RuntimeError):
 def claim_database(owner, path):
     """Take the advisory `<db>.lock` file so a second server process on the database fails fast.
 
-    Several stores in one process (tests, app factories) share the claim; the lock is released
-    when the last owning store is garbage collected.
+    Several stores in one process share the claim. The lock is released, and its file closed by
+    _release_database, when the last owning store is garbage collected.
     """
     resolved = Path(path).resolve()
     with _claim_lock:
         if resolved not in _claimed:
-            handle = open(f"{resolved}.lock", "a+")  # noqa: SIM115 - closed by _release_database
+            handle = open(f"{resolved}.lock", "a+")
             try:
                 fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
@@ -244,7 +233,6 @@ class WriteQueue:
         self.wait = wait
         self._lock = Lock()
         self._waiting = deque()
-        # When the current writer's turn began; None while there is none.
         self._since = None
 
     @contextmanager
@@ -270,7 +258,7 @@ class WriteQueue:
                 return
             with self._lock:
                 if ticket.is_set():
-                    return  # The turn came just as the wait ended.
+                    return
                 self._waiting.remove(ticket)
                 raise WriteBusy(time.monotonic() - self._since)
         except KeyboardInterrupt:
@@ -353,7 +341,6 @@ def stored_form(codec, key, raw):
     The size is None in format 1, where it is the length of the body.
     """
     body = codec.seal(key, raw)
-    # A seal adds the same number of bytes to either format.
     return (len(body) - len(raw) + bodies.size(raw) if bodies.is_binary(raw) else None), body
 
 
@@ -406,23 +393,19 @@ def embed_signature(schema):
     return json.dumps(sorted(embed_sources(schema)), sort_keys=True)
 
 
-# Embedding sources the vectors were computed for, their stats, and the original request size.
 Prepared = namedtuple("Prepared", "signature stats size")
 
 
 class Plan(NamedTuple):
     """Everything one write stores and answers, computed before the first row is changed."""
 
-    # (schema, metric) before the write, or None when it creates the namespace.
     before: tuple | None
     schema: dict
     metric: str | None
-    # Ids mapped to the final rows.
     changed: dict
     deletes: list
     response: dict
     data_changed: bool
-    # See index.IndexedWrite.
     patched: frozenset | None = None
 
 
@@ -456,14 +439,16 @@ class Rows:
         return default if row is None else row
 
     def _fetch(self, row_id):
-        """The stored row with this id, read by its key, or None."""
+        """The stored row with this id, read by its key, or None.
+
+        Keys are str(id), but the ID 1 never matches a stored "1".
+        """
         key = str(row_id)
         found = self.db.execute(
             "SELECT body FROM docs JOIN payloads USING(pid) WHERE name=? AND key=?",
             (self.name, key),
         ).fetchone()
         row = found and bodies.decode(self.codec.open(key, found[0]))
-        # Keys are str(id), but a dict keyed by id never matched 1 to a stored "1".
         return row if row and row["id"] == row_id else None
 
     def some(self, ids):
@@ -575,7 +560,9 @@ class Store:
     def __init__(self, path, *, clock=time.time, read_only=False, exclusive=False):
         """Open the database; a read_only store never creates, migrates or writes it.
 
-        An exclusive store (the server) first takes the per-database process lock.
+        An exclusive store (the server) first takes the per-database process lock. Generation rows
+        stay for deleted names too, so that a queued operation can tell continuous absence from a
+        create and delete.
         """
         self.read_only = read_only
         self.keys = load_keys()
@@ -588,17 +575,13 @@ class Store:
         self.filter_writes = os.environ.get("REEF_FILTER_WRITES") or FILTER_WRITES_SNAPSHOT
         if self.filter_writes not in (FILTER_WRITES_SNAPSHOT, FILTER_WRITES_LOCKED):
             raise ValueError("REEF_FILTER_WRITES must be snapshot or locked")
-        # The format of the documents that this store writes; it reads both.
         self.body_format = env_int(bodies.FORMAT_VARIABLE, bodies.JSON_FORMAT, minimum=1)
         if self.body_format not in bodies.FORMATS:
             raise ValueError(f"{bodies.FORMAT_VARIABLE} must be 1 or 2")
-        # Only the process that holds the database's lock file sees every change of a pin.
         self._pins = PinMemory() if exclusive else None
-        # The worker.Worker that maintains the indexes, while the server runs one.
         self.worker = None
         self._checkpoint_lock = Lock()
         self._next_checkpoint = 0.0
-        # Set when a write failed with SQLITE_FULL; cleared by the next committed write.
         self.full = False
         self.path = Path(path)
         if read_only:
@@ -609,11 +592,9 @@ class Store:
         if exclusive:
             claim_database(self, self.path)
         with suppress(FileExistsError):
-            # SQLite gives its -wal and -shm files the mode of the database.
             os.close(os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, NEW_DATABASE_MODE))
         with closing(sqlite3.connect(self.path, timeout=BUSY_TIMEOUT_SECONDS)) as db:
             if db.execute("SELECT count(*) FROM sqlite_master").fetchone()[0] == 0:
-                # Only possible before the first table exists; older databases keep their mode.
                 db.execute(f"PRAGMA auto_vacuum={AUTO_VACUUM_INCREMENTAL}")
             bodies.check_format(db)
             db.execute("PRAGMA journal_mode=WAL")
@@ -631,15 +612,15 @@ class Store:
                     )
                 index_meta.add_column(db, "pending", "lifetimes", "BLOB")
                 index_meta.install_revision(db)
-                # Retain generation rows for deleted names too. This lets a queued
-                # operation distinguish continuous absence from a create/delete cycle.
                 db.execute("INSERT OR IGNORE INTO namespace_lifetimes SELECT name,1 FROM namespaces")
 
     @contextmanager
     def transaction(self, write=False):
         """A connection in one read or write transaction.
 
-        Queued index maintenance runs after the commit: here, or on the worker if there is one.
+        Queued index maintenance runs after the commit: here, or on the worker if there was one at
+        the start of the transaction, as a stop may have taken it away since. synchronous=FULL makes
+        an acknowledged write durable, as some SQLite builds default to less.
         """
         worker, wasteful = self.worker, False
         connection = self._connect(write)
@@ -648,11 +629,8 @@ class Store:
             db.index_work, db.build_work = set(), set()
             db.execute("PRAGMA foreign_keys=ON")
             if write:
-                # The commit returns only after its WAL frames are flushed to the disk, so an
-                # acknowledged write is durable. Some SQLite builds default to less.
                 db.execute("PRAGMA synchronous=FULL")
             if write and self.wal_limit:
-                # A writer that restarts the WAL also truncates the file to this size.
                 db.execute(f"PRAGMA journal_size_limit={self.wal_limit}")
             if write:
                 with self._write_lock(db):
@@ -662,8 +640,6 @@ class Store:
                 with db:
                     db.execute("BEGIN")
                     yield db
-        # A rollback skips this point. Maintenance uses its own connections and cannot
-        # change the result of a write whose transaction has already committed.
         if write:
             self.full = False
             if self._pins is not None:
@@ -672,7 +648,6 @@ class Store:
         if wasteful:
             worker.submit(RECLAIM)
         for name in db.build_work:
-            # The worker of the start of the transaction: a stop may have taken it away since.
             if worker is not None and builder.BUILD in worker._jobs:
                 worker.submit(builder.BUILD, name)
             else:
@@ -689,7 +664,7 @@ class Store:
 
         That is so without a worker, and with one that has a job for it.
         """
-        worker = self.worker  # Read once: a stop may take it away meanwhile.
+        worker = self.worker
         return worker is None or builder.BUILD in worker._jobs
 
     @contextmanager
@@ -730,9 +705,9 @@ class Store:
     def checkpoint_wal(self):
         """Checkpoint and truncate the WAL once it exceeds the limit; never raises.
 
-        Readers holding older snapshots keep the WAL from restarting, so under overlapping
-        traffic it would grow without bound. TRUNCATE holds off new writers for at most
-        WAL_CHECKPOINT_WAIT_SECONDS while it waits for those readers to finish.
+        Readers holding older snapshots keep the WAL from restarting, so it could grow without
+        bound. TRUNCATE holds off new writers for at most WAL_CHECKPOINT_WAIT_SECONDS while it waits
+        for those readers.
         """
         if not self.wal_limit or time.monotonic() < self._next_checkpoint:
             return
@@ -819,7 +794,6 @@ class Store:
     @staticmethod
     def insert_all(db, name, codec, rows):
         """Store (id, encoded document) pairs like insert, many in one statement."""
-        # What SQLite would assign: no other writer runs meanwhile.
         pid = db.execute("SELECT coalesce(max(pid),0)+1 FROM payloads").fetchone()[0]
         binary = False
         for group in batched(rows, attributes.WRITE_BATCH):
@@ -910,7 +884,6 @@ class Store:
         if branching and defaults.encrypted and defaults.key_name != origin.key_name:
             raise ValueError("Branch destination encryption must match its source")
         if branching or not defaults.encrypted:
-            # Keep the destination's shard count; encryption comes from the source.
             defaults = defaults._replace(key_name=origin.key_name, salt=origin.salt)
 
         pin = db.execute("SELECT workers FROM pins WHERE name=?", (name,)).fetchone()
@@ -960,7 +933,6 @@ class Store:
             }
         codec = Codec(destination, self.keys)
         keys, size = [], 0
-        # The copy of an index refers to the vectors in the documents of format 2.
         encoders = [self._encoder(info["wanted_schema"], binary) for binary in (False, True)]
         opened = Codec(origin, self.keys).open
         sql = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name=?"
@@ -1053,7 +1025,10 @@ class Store:
             return info["wanted_schema"], info["metric"]
 
     def submit(self, name, body):
-        """Write one request, calling embedding providers before taking the write lock."""
+        """Write one request, calling embedding providers before taking the write lock.
+
+        Contention is reported like a busy database, so that the client gets a 503 and retries.
+        """
         for _ in range(EMBEDDING_WRITE_ATTEMPTS):
             with self.transaction() as db:
                 plan = self.prepare(db, name, body)
@@ -1077,7 +1052,6 @@ class Store:
                 continue
             result.setdefault("performance", {})["lock_wait_ms"] = round(1000 * waited)
             return result
-        # Storage-level contention, like a busy database: 503 tells clients to retry.
         raise sqlite3.OperationalError("Namespace embedding schema kept changing during the write")
 
     def _evaluate_filters(self, name, body, prepared):
@@ -1097,7 +1071,7 @@ class Store:
             self.window(db, name, body)
             merged = self.merged_schema(info, body)
             if merged.old.keys() - merged.schema.keys():
-                return None  # Every document may have to be stored again, whatever the filters say.
+                return None
             codec = Codec(read_layout(db, name), self.keys)
             with closing(FilterRows(db, name, codec, body, merged.schema)) as rows:
                 plan, selected = self._plan(db, name, info, merged, rows, body, prepared)
@@ -1131,9 +1105,9 @@ class Store:
     def _stored_strings_fit(self, db, name, body):
         """The state of the namespace if its strings are short enough for the filters a write enables.
 
-        That takes reading every document, which no other writer has to wait for here: the write
-        need not check documents of the same state again. None if there is nothing to check, or if
-        the write has to find out itself what is wrong.
+        It reads every document before the write lock is taken, and the write need not check
+        documents of the same state again. None if there is nothing to check, or if the write has to
+        find out itself what is wrong.
         """
         settings = body.get("schema") if isinstance(body, dict) else None
         if not isinstance(settings, dict) or not any(
@@ -1159,7 +1133,6 @@ class Store:
         sql = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name=?"
         for key, body in checked(db.execute(sql, (name,))):
             data = bodies.short_text(codec.open(key, body), vectors)
-            # No string is longer than the text it is in, and most documents are short.
             if len(data) > _FILTERABLE_STRING_LIMIT:
                 row = json.loads(data)
                 if row["id"] not in replaced:
@@ -1200,10 +1173,9 @@ class Store:
     def write(self, db, name, body, *, prepared=None, snapshot=None, fitting=None):
         """Apply one write request inside the caller's write transaction; return the write response.
 
-        With the Snapshot of an earlier read, its filters are not evaluated on every row again: its
-        plan is stored as it is if the namespace has not changed since, and otherwise the request is
-        applied to the rows that the filters found then. `fitting` is what _stored_strings_fit
-        returned.
+        With the Snapshot of an earlier read, its plan is stored as it is if the namespace has not
+        changed since; otherwise the request is applied to the rows that the filters found then.
+        `fitting` is what _stored_strings_fit returned.
         """
         info = self._check_request(db, name, body)
         if body.keys() & COPY_FIELDS:

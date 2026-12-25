@@ -5,7 +5,10 @@ import type {
 
 export const usesFixtures = process.env.NEXT_PUBLIC_SHOAL_FIXTURES === "1";
 
-/** Both are message ids: the page before one, or the page with one in the middle. */
+/**
+ * Which page of messages to load.
+ * Both ids name a message: `before` asks for the page before it, `around` for the page with it in the middle.
+ */
 export interface MessageQuery { before?: Id; around?: Id; limit: number }
 export interface MessagePage { messages: Message[]; hasMore: boolean; hasNewer?: boolean }
 export interface MemoryQuery { kind?: string; status?: string; channelId?: Id; ownerId?: Id; from?: string; to?: string; q?: string; nearest?: true }
@@ -13,12 +16,12 @@ export interface MemoryResponse { records: MemoryRecord[]; facets: Facet[]; degr
 
 const fixtures = async () => (await import("./fixtures")).fixtureApi;
 
-/** A failed request whose status says more than its text: 409 means that somebody else was faster. */
+/** A failed request whose status the caller has to look at. 409 means that somebody else changed the same thing first. */
 export class StatusError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }
 
-/** Leaves the page, so that nothing of the last person stays in memory. */
+/** Leaves the page for the sign-in page, so that nothing of the last person stays in memory. */
 export function goToSignIn(): void {
   if (window.location.pathname === "/sign-in") return;
   const here = window.location.pathname + window.location.search;
@@ -76,12 +79,12 @@ export async function search(body: SearchRequest, signal?: AbortSignal): Promise
   return usesFixtures ? (await fixtures()).search(body) : request("/api/search", {}, post(body, signal));
 }
 
-/** Says that somebody opened the search, so that Reef can load the index while they type. Nothing depends on it. */
+/** Tells the server that somebody opened the search, so that Reef can load the index while they type. Nothing depends on its success. */
 export function warmSearch(): void {
   if (!usesFixtures) void request("/api/search/warm", {}, post({})).catch(() => {});
 }
 
-/** All results of a search as a file. */
+/** Downloads all results of a search as a file. */
 export async function exportSearch(body: SearchRequest & { format: "csv" | "json" }): Promise<{ file: Blob; name: string; rows: number; truncated: boolean }> {
   if (usesFixtures) {
     const { hits } = await (await fixtures()).search(body);

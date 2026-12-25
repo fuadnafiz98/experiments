@@ -1,12 +1,3 @@
-/**
- * Opens every screen with fixture data, in light and dark and at desktop and phone size, and fails on missing
- * elements, sideways scrolling, layout shift, unnamed buttons or console errors.
- *
- *   NEXT_PUBLIC_SHOAL_FIXTURES=1 npx next dev --hostname 127.0.0.1 --port 3102      in one terminal
- *   node scripts/ui-check.mjs                                  in another
- *
- * SHOAL_UI_URL changes the address and SHOAL_UI_SHOTS the screenshot folder. Playwright must be installed globally.
- */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
@@ -25,7 +16,6 @@ const isPhone = (page) => page.viewportSize().width < 768;
 const visible = (locator) => locator.first().waitFor({ state: "visible", timeout: 15_000 });
 const textbox = (page, name) => page.getByRole("textbox", { name });
 
-/** Checks that run in every theme and size. Each one leaves the page in the state that is photographed. */
 const screens = {
   async channel(page) {
     await page.goto(`${base}/`);
@@ -114,7 +104,6 @@ const screens = {
   },
 };
 
-/** Behaviour that does not depend on theme. */
 const flows = {
   async "posting shows the index time"(page) {
     await page.goto(`${base}/c/c2`);
@@ -233,7 +222,6 @@ let passed = 0;
 async function run(name, options, check, shot) {
   const context = await browser.newContext(options);
   await context.addInitScript(() => {
-    // Counts movement while a page loads. Once someone types, clicks or scrolls, movement is expected.
     window.layoutShift = 0;
     const observer = new PerformanceObserver((list) => {
       for (const entry of list.getEntries()) window.layoutShift += entry.value;

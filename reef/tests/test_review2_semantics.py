@@ -1,4 +1,4 @@
-"""Regression tests for the second review's query-semantics and security findings."""
+"""Query semantics and access rules that a client can observe."""
 
 import json
 import time
@@ -19,7 +19,7 @@ KEY = "review2-key"
 
 @pytest.fixture
 def client(tmp_path):
-    """An admin client on a fresh database."""
+    """Yield an admin client on a fresh database."""
     app = create_app(tmp_path / "review2.db", KEY)
     with TestClient(app, headers={"Authorization": f"Bearer {KEY}"}) as test_client:
         yield test_client
@@ -122,7 +122,7 @@ SLOW_FILTER = ["missing", "In", list(range(20_000))]
 
 
 def _slow_rows(count):
-    """Rows whose scan against SLOW_FILTER takes seconds without a deadline."""
+    """Return rows whose scan against SLOW_FILTER takes seconds without a deadline."""
     return [{"id": key, "n": key} for key in range(count)]
 
 
@@ -298,7 +298,7 @@ VECTOR_SCHEMA = {"v": {"type": "[2]f32"}}
 
 
 def _embed_query(text):
-    """A remote-model ANN subquery for ``text``."""
+    """Return a remote-model ANN subquery for ``text``."""
     return {"rank_by": ["v", "ANN", ["Embed", text, {"model": "remote"}]], "top_k": 1}
 
 
@@ -352,7 +352,7 @@ INSPECTING_WRITES = [
 
 @pytest.fixture
 def scoped_client(tmp_path, monkeypatch):
-    """An admin client plus a write-only and a read-write grant on the ``team-`` prefix."""
+    """Yield an admin client plus a write-only and a read-write grant on the ``team-`` prefix."""
     grants = [
         {"key": "writer-only-key", "prefix": "team-", "permissions": ["write"]},
         {"key": "read-write-key", "prefix": "team-", "permissions": ["read", "write"]},
@@ -379,6 +379,21 @@ def test_write_only_grant_cannot_inspect_documents_through_writes(scoped_client,
         assert scoped_client.post(route, json=body, headers=both).status_code == 200, body
     plain = {"upsert_rows": [{"id": 4}], "return_affected_ids": False}
     assert scoped_client.post("/v2/namespaces/team-a", json=plain, headers=writer).is_success
+
+
+def test_write_only_grant_does_not_learn_the_schema_from_changing_it(scoped_client):
+    row = {"id": 1, "secret": "alpha"}
+    assert scoped_client.post("/v2/namespaces/team-a", json={"upsert_rows": [row]}).is_success
+    writer = {"Authorization": "Bearer writer-only-key"}
+    both = {"Authorization": "Bearer read-write-key"}
+    url = "/v1/namespaces/team-a/schema"
+    assert scoped_client.get(url, headers=writer).status_code == 403
+    for change in ({}, {"added": "string"}, {"secret": {"filterable": False}}):
+        response = scoped_client.post(url, json=change, headers=writer)
+        assert (response.status_code, response.json()) == (200, change)
+    shown = scoped_client.post(url, json={}, headers=both).json()
+    assert shown == scoped_client.get(url).json()
+    assert shown["added"]["type"] == "string" and shown["secret"]["filterable"] is False
 
 
 def test_short_admin_key_from_environment_is_refused(tmp_path, monkeypatch):

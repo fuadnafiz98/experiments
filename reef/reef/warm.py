@@ -2,7 +2,8 @@
 
 A run loads the vector columns that queries scan into vector_cache.py, and reads the parts of the
 index that queries start from, so that the operating system keeps them in memory. It reads no
-document and changes no data.
+document and changes no data. The statements name the primary key, since SQLite would otherwise
+count rows in a smaller index that few queries use.
 """
 
 import logging
@@ -28,13 +29,9 @@ from .store import Missing
 
 logger = logging.getLogger(__name__)
 
-# Tables whose rows of a namespace are read, in primary key order. SQLite would count the rows of most
-# of them in a smaller index that few queries use, so the statement names the primary key.
 TABLES = ("docs", "attrs", "ordered", "postings", "text_lengths")
 TOUCH = "SELECT count(*) FROM {table} INDEXED BY sqlite_autoindex_{table}_1 WHERE name=?"
-# A namespace is not warmed again for hints that arrive this soon after its last run.
 REPEAT_SECONDS = 5.0
-# Between two steps, a run waits up to this long for queries that wait for a slot.
 PATIENCE_SECONDS = 1.0
 PATIENCE_INTERVAL_SECONDS = 0.01
 
@@ -59,14 +56,12 @@ class Warmer:
         self._changed = threading.Condition()
         self._stop = threading.Event()
         self._waiting = deque()
-        # {namespace: time until which its hints are ignored}, without end while it waits or runs.
         self._ignored = {}
         self._thread = None
 
     def start(self):
         """Start the thread unless it runs."""
         if self._thread is None:
-            # An event of its own, so that a thread that stop() abandoned still ends.
             self._stop = threading.Event()
             self._thread = threading.Thread(
                 target=self._run, args=(self._stop,), name="reef-warm", daemon=True
@@ -110,7 +105,6 @@ class Warmer:
             return None if stop.is_set() else self._waiting.popleft()
 
     def _run(self, stop):
-        # A run stops like a query whose client has left.
         client_event.set(stop)
         while (name := self._next(stop)) is not None:
             metrics.inc("reef_warm_runs_total")
@@ -118,7 +112,7 @@ class Warmer:
                 with until_client_leaves():
                     self._warm(name)
             except (Missing, QueryCancelled):
-                pass  # The namespace was deleted after the hint, or the application stops.
+                pass
             except Exception:
                 metrics.inc("reef_warm_failures_total")
                 logger.exception("warming namespace %s failed", name)

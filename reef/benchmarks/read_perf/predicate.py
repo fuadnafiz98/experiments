@@ -4,9 +4,9 @@ Run over a database seeded with ``python -m benchmarks.read_perf.shapes seed <db
 
     python -m benchmarks.read_perf.predicate <db>
 
-Prints one line per filter: how many documents it matches, the time to compile it, the time per key
-of testing every document with ``probe``, the time to count ``members``, the time to read them as
-one value, and the time to walk the newest entries until 21 pass, with each form.
+Each printed line gives the matching documents of a filter, the time to compile it, the time per key
+of ``probe``, the time to count and to read ``members``, and the time to walk the newest entries
+until 21 pass.
 """
 
 import argparse
@@ -47,7 +47,7 @@ NEWEST = (
 
 
 def milliseconds(function, repeats):
-    """Median time of a call."""
+    """Return the median time of a call in milliseconds."""
     times = []
     for _ in range(repeats):
         started = time.perf_counter()

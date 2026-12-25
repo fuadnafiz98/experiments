@@ -16,12 +16,10 @@ from .store import encode
 RECALL_FIELDS = frozenset({"num", "top_k", "filters", "rank_by", "include_ground_truth"})
 MAX_NUM = 100
 MAX_TOP_K = 10_000
-# Sample size and result depth when the request leaves them out (num is 1 for a given rank_by).
 DEFAULT_NUM = 25
 DEFAULT_TOP_K = 10
 DEFAULT_MAX_ROWS = 10_000
 DEFAULT_MAX_RESULT_BYTES = 4 * 1024**2
-# Column sampled for query vectors when the request has no rank_by.
 SAMPLE_COLUMN = "vector"
 
 
@@ -80,7 +78,6 @@ def _evaluate(store, db, name, body):
         raise ValueError("Expected a vector ranking")
     indexed = readers.through_index(db, info, readers.pin_of(db, name))
     column = rank[0] if rank is not None else SAMPLE_COLUMN
-    # Indexed columns sample and score from the float32 sidecar; others decode every document.
     sidecar = columns(info["schema"], info["metric"]).get(column) if indexed else None
     rows = None if sidecar else list(store.documents(db, name))
     if rank is not None:
@@ -150,7 +147,6 @@ def _sidecar_sample(db, name, num, dims=None):
     count = ivf.stored_count(db, *params)
     if not count:
         return []
-    # Draw in the same index order as the original key list, then resolve ordinals in one pass.
     ordinals = random.choices(range(count), k=num)
     keys = [None] * num
     with closing(
@@ -175,8 +171,8 @@ def _sidecar_sample(db, name, num, dims=None):
 def exact_ids(store, db, info, part):
     """The IDs of the exact answer to a vector search, or None when only its documents can tell.
 
-    For part = {rank_by, limit} and possibly filters. Leaves no column in memory: the columns that
-    queries do not scan are the large ones, and would push out those they do.
+    `part` has rank_by, limit and possibly filters. No column is left in memory, because the columns
+    that queries do not scan are the large ones and would push out those that they do.
     """
     found = _sidecar_truth(store, db, info, part, whole=False)
     return None if found is None else [row["id"] for row in found]
@@ -185,10 +181,9 @@ def exact_ids(store, db, info, part):
 def _sidecar_truth(store, db, info, knn, whole=True):
     """Exact kNN rows from the bounded sidecar scan, or None when that scan cannot answer.
 
-    Unless `whole`, for a query that returns no attribute, and the column is not cached.
-
-    The scan never reads the IVF clusters, so the ground truth stays independent of the ANN
-    answer being measured; only documents the filter or the result needs are fetched.
+    Pass `whole` as false for a query that returns no attribute; the column is then not cached. The
+    scan never reads the IVF clusters, so the ground truth stays independent of the ANN answer being
+    measured.
     """
     schema, metric = info["schema"], info["metric"]
     source = IndexedSource(store, db, info)
@@ -196,7 +191,6 @@ def _sidecar_truth(store, db, info, knn, whole=True):
         candidates = ann.select(source, knn, schema, metric, cached=whole)
     except ann.Fallback:
         return None
-    # Below, the engine runs on plain rows, which have to hold the vectors it returns.
     if whole:
         candidates = source.complete(candidates, lambda name: True)
     return query(candidates, knn, schema, metric)["rows"]

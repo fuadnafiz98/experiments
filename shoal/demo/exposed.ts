@@ -1,4 +1,4 @@
-/** The findings shown at the end of a recording. The numbers come from ../REEF-FINDINGS.md. */
+/** Lists the findings shown at the end of a recording. The numbers come from ../REEF-FINDINGS.md. */
 export const exposed: string[][] = [
   ["What Reef needs", "20,000 messages", "200,000 messages"],
   ["Overlapping requests slow each other down: newest 20 messages, one client and four", "10 ms, 1.4 s", "46 ms, 10.7 s"],

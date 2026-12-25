@@ -2,6 +2,8 @@
 
 A pinned namespace with an index is read through it, by at most as many requests at once as it has
 workers. Without one (encrypted, or not indexed yet) its workers share a decoded read snapshot.
+
+`waited` counts the seconds of its time limit that a query spent waiting for a slot or for a worker.
 """
 
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -21,11 +23,8 @@ from .schema import embedding_aliases
 from .source import RowsNeeded, UnloadedSource, mentioned
 
 MAX_PINNED_NAMESPACES = 256
-# How often a request that waits for a worker looks whether its client has left or its time is over.
 WORKER_CHECK_SECONDS = 0.05
 
-# Seconds of its time limit that the current query spent waiting for others: for a slot, and for a
-# worker of a pinned namespace.
 waited = ContextVar("reef_waited", default=0.0)
 
 
@@ -68,11 +67,9 @@ def through_index(db, info, pin):
 def reject_invalid(store, db, info, body, run=search):
     """Raise the error of a query that is invalid whatever the documents, before loading them.
 
-    Runs the query up to its first use of a document. That is a prefix of the evaluation that
-    follows the load, depending only on the body and schema, so it raises exactly what the
-    evaluation would and nothing for a query that gets further. An unavailable namespace key
-    still wins, as it does when loading. Queries that embed text are left to the evaluation: their
-    model call comes before the documents and must happen once.
+    It runs the query up to its first use of a document, so it raises exactly what the evaluation
+    would. An unavailable namespace key still wins, as it does when loading. Queries that embed text
+    are left to the evaluation, as their model call comes before the documents and must happen once.
     """
     Codec(read_layout(db, info["name"]), store.keys)
     if "Embed" in mentioned(body):
@@ -162,9 +159,7 @@ class Readers:
         self.store = store
         self.lock = Lock()
         self.pools = {}
-        # {name: generation} of namespaces whose current generation was read through the index.
         self.warm = {}
-        # {(name, generation): the requests that read through the index, the waiting ones last}.
         self.reading = {}
         self.worker_freed = Condition(self.lock)
         self.loads = {}
@@ -226,7 +221,6 @@ class Readers:
             warm = self._is_warm(name, generation)
             epoch = self.releases
             if old := self.pools.pop(name, None):
-                # Loaded before the namespace had an index.
                 old.pool.shutdown(wait=False)
                 if warm:
                     self.warm[name] = generation
@@ -281,7 +275,7 @@ class Readers:
     def submit(self, db, info, body, *model_args):
         """Search the shared snapshot, or the documents of a namespace that is not pinned.
 
-        Check the persisted generation in the caller's SQLite snapshot before every reuse.
+        The persisted generation is checked in the caller's SQLite snapshot before every reuse.
         """
         name = info["name"]
         args = info["schema"], info["metric"], *model_args

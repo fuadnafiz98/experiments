@@ -4,7 +4,7 @@ import { formatMs, formatNumber } from "./format";
 
 const operations: Record<ReefCall["operation"], string> = { query: "Query", multi_query: "Multi-query", write: "Write", metadata: "Metadata" };
 
-/** The requests Shoal sent to Reef for one result, with what each one cost. */
+/** Shows the requests that Shoal sent to Reef for one result, with the cost of each. */
 export function ReefCallList({ calls }: { calls: ReefCall[] }) {
   if (!calls.length) return <p className="text-sm text-muted-foreground">No requests were sent to Reef.</p>;
   return (

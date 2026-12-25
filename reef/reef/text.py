@@ -73,17 +73,20 @@ def _stopwords(language):
 
 
 def _stemmer(language):
+    """A new Snowball stemmer.
+
+    It must not be shared between threads, as it keeps mutable state while it processes a token.
+    """
     import snowballstemmer
 
     if language not in snowballstemmer.algorithms():
         raise ValueError(f"unsupported stemming language: {language}")
-    # Snowball stemmers maintain mutable state while processing a token.
     return snowballstemmer.stemmer(language)
 
 
 @lru_cache(maxsize=65_536)
 def _stem(language, word):
-    # A new stemmer each time: it takes a hundredth of the time stemming does.
+    """The stem of one word, from a stemmer of its own."""
     return _stemmer(language).stemWord(word)
 
 
@@ -118,11 +121,14 @@ def _legacy_spans(part, tokenizer):
 
 
 def _raw_spans(part, tokenizer):
+    """The spans of the tokens in a part of a text.
+
+    concurrent=False keeps the regex module from giving up the interpreter lock in every match,
+    which would make tokenizing much slower beside a busy query.
+    """
     if tokenizer == "whitespace":
         yield from (match.span() for match in _NON_WHITESPACE.finditer(part))
     elif tokenizer in {"word_v3", "word_v4"}:
-        # The regex module gives up the interpreter lock in every match unless told not to. Beside a busy
-        # query that made tokenizing ten times slower.
         start = 0
         for boundary in _WORD_BOUNDARY.finditer(part, concurrent=False):
             end = boundary.start()
@@ -187,8 +193,8 @@ def tokenize(value, config=None):
 def tokenize_query(value, config=None, *, last_as_prefix=False):
     """Return the analyzed exact terms and optional final-token prefix.
 
-    There is no prefix if analysis drops the last word, as a stopword or because it is too long: the
-    word before it has been typed to its end.
+    There is no prefix if analysis drops the last word, as a stopword or because it is too long,
+    since the word before it has been typed to its end.
     """
     if value is None:
         raise ValueError("text query must be a string or an array of strings")
@@ -206,7 +212,6 @@ def _keeps_last_word(value, config):
         return True
     for part in reversed(value if isinstance(value, (tuple, list)) else [value]):
         if tokenizer in CJK_TOKENIZERS:
-            # These name punctuation too, which is not a word.
             words = [
                 position
                 for position, (_, start, end) in enumerate(dictionary_tokens(part, tokenizer))

@@ -12,9 +12,7 @@ from pathlib import Path
 
 from .config import db_path
 
-# Staging directories beside the database are named <prefix><pid>-<random>.
 STAGING_PREFIX = ".reef-backup-"
-# Exit status after SIGTERM, matching the shell convention 128 + signal number.
 TERMINATED_EXIT_CODE = 128 + signal.SIGTERM
 
 
@@ -55,9 +53,11 @@ def remove_stale_staging(directory):
 
 @contextmanager
 def staged_snapshot(source):
-    """The path of a checked snapshot of `source`, which exists only inside the `with` block."""
+    """The path of a checked snapshot of `source`, which exists only inside the `with` block.
+
+    The staging directory is on the database's volume, as the tmpfs of a container may be too small.
+    """
     remove_stale_staging(source.parent)
-    # Use the database volume instead of the smaller container tmpfs.
     prefix = f"{STAGING_PREFIX}{os.getpid()}-"
     with tempfile.TemporaryDirectory(prefix=prefix, dir=source.parent) as temp:
         target = Path(temp) / "snapshot.sqlite3"
@@ -75,7 +75,6 @@ def backup(source, output):
 def atomic_file(destination):
     """A path to write; it is flushed and renamed to `destination` unless the block fails."""
     partial = destination.with_name(f"{destination.name}.partial")
-    # A killed run may have left one, which SQLite would refuse to write to.
     partial.unlink(missing_ok=True)
     try:
         yield partial

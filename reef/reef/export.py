@@ -19,13 +19,14 @@ from .provider import ModelUnavailable
 from .store import Store, encode
 
 FORMAT = 1
-# One write request of `load` ends at so many documents or bytes, whichever comes first.
 LOAD_ROWS = 500
 LOAD_BYTES = 32 * 1024 * 1024
-# Deepest nesting of a line, as for the requests of clients. No document that Reef stores comes near.
 MAX_DEPTH = 96
-# A file holds the documents of an encrypted namespace in clear text: only its owner may read it.
 FILE_MODE = 0o600
+
+
+def _count(db, name):
+    return db.execute("SELECT count(*) FROM docs WHERE name=?", (name,)).fetchone()[0]
 
 
 def _describe(db, name):
@@ -36,7 +37,7 @@ def _describe(db, name):
         header["sharding"] = {"num_shards": layout.shards}
     if layout.encrypted:
         header["encryption"] = {"mode": "customer-managed", "key_name": layout.key_name}
-    header["documents"] = db.execute("SELECT count(*) FROM docs WHERE name=?", (name,)).fetchone()[0]
+    header["documents"] = _count(db, name)
     return header
 
 
@@ -49,7 +50,6 @@ def dump(store, name, output):
         rows = db.execute(
             "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name=? ORDER BY key", (name,)
         )
-        # The JSON text of a document has no line breaks.
         output.writelines(bodies.text(codec.open(key, body)) + b"\n" for key, body in rows)
     return header["documents"]
 
@@ -60,7 +60,6 @@ def _parse(line):
         value = json.loads(line)
     except RecursionError:
         raise ValueError("A line is nested too deeply") from None
-    # A line without that many brackets cannot be nested deeper.
     level = [value] if line.count(b"[") + line.count(b"{") > MAX_DEPTH else []
     for _ in range(MAX_DEPTH + 1):
         level = [
@@ -106,7 +105,7 @@ def _batches(lines):
 def _prepare_target(store, name, header):
     """Create the namespace, unless it exists with the same settings and without documents.
 
-    Returns whether it was created.
+    It returns whether the namespace was created.
     """
     with store.transaction() as db:
         exists = Store.info(db, name, optional=True) is not None
@@ -130,12 +129,11 @@ def _remove(store, name, loaded):
     """
     try:
         with store.transaction(write=True) as db:
-            if db.execute("SELECT count(*) FROM docs WHERE name=?", (name,)).fetchone()[0] != loaded:
+            if _count(db, name) != loaded:
                 return False
             db.execute("DELETE FROM namespaces WHERE name=?", (name,))
             operations.forget(db, name)
     except sqlite3.Error:
-        # The error that ended the load, which is about to be reported, says more.
         return False
     return True
 
@@ -143,7 +141,9 @@ def _remove(store, name, loaded):
 def load(store, name, lines):
     """Write the documents of a file, given as its lines, to an empty namespace; return how many.
 
-    If that fails, a namespace that did not exist before is deleted again.
+    If that fails, a namespace that did not exist before is deleted again. The documents are counted
+    at the end, since a repeated line replaces its first document and can hide a lost one.
+    Backpressure is off, as the limit on written bytes per second is for clients of the server.
     """
     lines = iter(lines)
     header = _read_header(next(lines, b""))
@@ -151,11 +151,13 @@ def load(store, name, lines):
     loaded, expected = 0, header["documents"]
     try:
         for batch in _batches(lines):
-            # The limit on written bytes per second is for clients of the server.
             store.submit(name, {"upsert_rows": batch, "disable_backpressure": True})
             loaded += len(batch)
         if loaded != expected:
             raise ValueError("The input is not complete, or has lines added")
+        with store.transaction() as db:
+            if _count(db, name) != loaded:
+                raise ValueError("The input has a document ID twice, or another client wrote meanwhile")
     except (ValueError, ModelUnavailable, sqlite3.Error) as error:
         if created and _remove(store, name, loaded):
             advice = "; the namespace was deleted again"
@@ -192,7 +194,6 @@ def main(argv=None):
     except (OSError, ValueError, KeyUnavailable, sqlite3.Error) as error:
         print(f"{args.command} failed: {error}", file=sys.stderr)
         return 1
-    # Not on stdout, which may be the file.
     print(f"{args.namespace}: {count} documents", file=sys.stderr)
     return 0
 

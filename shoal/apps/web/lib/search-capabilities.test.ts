@@ -1,4 +1,3 @@
-/** A newer Reef is asked in another way. The answers have to be the same as with the way for the released one. */
 import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
@@ -40,7 +39,6 @@ async function asReleased<T>(run: () => Promise<T>): Promise<T> {
   process.env.SHOAL_REEF_FEATURES = "released";
   try { return await run(); } finally { delete process.env.SHOAL_REEF_FEATURES; }
 }
-/** Without what cannot be the same. The score of a list by time is the time of a match or nothing, and nobody shows it. */
 const answerOf = ({ reef: _reef, tookMs: _tookMs, rerankMs: _rerankMs, hits, ...rest }: SearchResponse) =>
   ({ ...rest, hits: hits.map(hit => hit.score > 1e11 ? { ...hit, score: 0 } : hit) });
 
@@ -57,7 +55,6 @@ for (const key of [undefined, "private-channels"]) test(`answers are the same as
   if (key) { db.close(); db = await company(key); }
   forgetCapabilities();
   if (!(await capabilities()).fromIndex) return t.skip("This Reef is the released one.");
-  // One write waits, so that the app has to add its rows to both kinds of answer.
   await postMessage(db, { channelId: "c1", authorId: "p2", text: "A gauge for the coffee probe.", threadId: null });
   await real.halt();
   await postMessage(db, { channelId: "c2", authorId: "p2", text: "Another gauge, and a battery.", threadId: null });
@@ -97,7 +94,6 @@ test("a list by time loads its page and the counts, not every match", { skip }, 
   assert.doesNotMatch(calls, /BM25/);
   assert.match(calls, /order by ts desc, id asc/);
   assert.match(calls, /count by channel_id/);
-  // Seen by administrators only, because it can depend on rows of others.
   assert.ok(newer.reef.every(call => call.paths === undefined && call.exhaustiveSearchCount === null));
   const own = await ask(request, "p1");
   assert.ok(own.reef.every(call => call.paths?.length));

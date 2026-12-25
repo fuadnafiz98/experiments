@@ -4,7 +4,7 @@ from contextlib import contextmanager
 
 
 def whitespace(value, config):
-    """The tokens of lowercase words separated by blanks, where every word analyzer agrees."""
+    """Return the tokens of lowercase words separated by blanks, where every word analyzer agrees."""
     parts = [] if value is None else [value] if isinstance(value, str) else value
     if config.get("tokenizer") == "pre_tokenized_array":
         return list(parts)

@@ -18,10 +18,8 @@ from reef.layout import Codec
 WAIT = 5
 ROWS = 3000
 QUERY = "/v2/namespaces/ns/query"
-# Matches nothing and no index can answer it, so the query reads every document.
 SCAN = {"aggregate_by": {"n": ["Count"]}, "filters": ["text", "Glob", "*absent*"]}
 FIRST = {"rank_by": ["id", "asc"], "top_k": 1}
-# One statement that keeps SQLite busy for far more than two seconds and returns one row.
 LONG_STATEMENT = """WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200000000)
     SELECT count(*) FROM n"""
 
@@ -36,7 +34,7 @@ def seed(client, name="ns", rows=ROWS):
 
 
 def eventually(predicate, seconds=WAIT):
-    """Seconds until `predicate()` held; fails when it never does."""
+    """Return the seconds until `predicate()` held; fail when it never does."""
     started = time.monotonic()
     while not predicate():
         assert time.monotonic() - started < seconds, "condition was not reached"
@@ -95,7 +93,7 @@ class Leaver:
 
 @pytest.fixture
 def documents_read(monkeypatch):
-    """A list that grows by one per document read; each read takes a millisecond."""
+    """Return a list that grows by one per document read; each read takes a millisecond."""
     read = []
     original = Codec.open
 
@@ -244,7 +242,7 @@ def test_an_error_of_sqlite_is_not_reported_as_a_timeout(client, monkeypatch):
 
 
 def vtable_error():
-    """What SQLite may raise for an interrupt while it sets up json_each."""
+    """Return the error that SQLite may raise for an interrupt while it sets up json_each."""
     error = sqlite3.OperationalError("vtable constructor failed: json_each")
     error.sqlite_errorcode = sqlite3.SQLITE_ERROR
     return error
@@ -272,7 +270,7 @@ def test_any_error_of_a_statement_after_the_deadline_is_a_timeout(client, monkey
 
 
 def test_any_error_after_an_interrupt_is_a_timeout_whatever_the_clock_says(db, monkeypatch):
-    monkeypatch.setattr(deadline, "monotonic", lambda: 0.0)  # Never reaches the deadline.
+    monkeypatch.setattr(deadline, "monotonic", lambda: 0.0)
     with (
         pytest.raises(QueryTimeout),
         deadline.query_deadline(0.02),
@@ -289,7 +287,7 @@ def test_any_error_after_an_interrupt_is_a_timeout_whatever_the_clock_says(db, m
 def test_requests_sharing_a_pinned_load_survive_the_client_that_started_it(
     client, documents_read, monkeypatch
 ):
-    monkeypatch.setenv("REEF_INDEX", "0")  # With an index there is no load to share.
+    monkeypatch.setenv("REEF_INDEX", "0")
     seed(client, rows=300)
     pin = client.patch("/v1/namespaces/ns/metadata", json={"pinning": {"replicas": 1}})
     assert pin.status_code == 200
@@ -308,7 +306,7 @@ def test_requests_sharing_a_pinned_load_survive_the_client_that_started_it(
 
 
 def test_an_interrupted_query_ends_its_read_transaction(tmp_path):
-    """Its open cursors would keep the snapshot, and with it the write-ahead log, alive."""
+    """Check that open cursors do not keep the snapshot, and with it the write-ahead log, alive."""
     path = tmp_path / "test.db"
     with closing(sqlite3.connect(path)) as writer:
         writer.execute("PRAGMA journal_mode=WAL")
@@ -331,7 +329,7 @@ def test_an_interrupted_query_ends_its_read_transaction(tmp_path):
             db.execute("BEGIN")
             with deadline.watch(db):
                 query(db)
-        assert stopped.value is not None  # The exception, and so its traceback, is still alive.
+        assert stopped.value is not None
         writer.execute("INSERT INTO t VALUES(0)")
         writer.commit()
         writer.execute("PRAGMA busy_timeout=0")
@@ -339,7 +337,10 @@ def test_an_interrupted_query_ends_its_read_transaction(tmp_path):
 
 
 def test_a_statement_that_starts_after_the_deadline_is_interrupted_too(db):
-    """sqlite3_interrupt() has no effect between statements, so one interrupt is not enough."""
+    """Check that a later statement is interrupted too.
+
+    sqlite3_interrupt() has no effect between statements, so one interrupt is not enough.
+    """
     started = time.monotonic()
     with (
         pytest.raises(QueryTimeout),
@@ -353,7 +354,7 @@ def test_a_statement_that_starts_after_the_deadline_is_interrupted_too(db):
 
 
 def test_an_interrupted_statement_is_a_timeout_whatever_the_clock_says_later(db, monkeypatch):
-    monkeypatch.setattr(deadline, "monotonic", lambda: 0.0)  # Never reaches the deadline.
+    monkeypatch.setattr(deadline, "monotonic", lambda: 0.0)
     with (
         pytest.raises(QueryTimeout),
         deadline.query_deadline(0.02),
@@ -368,7 +369,7 @@ def test_without_a_deadline_a_query_still_stops_for_its_client(db, monkeypatch):
     event = threading.Event()
     token = deadline.client_event.set(event)
     try:
-        assert not deadline.active()  # Writes run like this.
+        assert not deadline.active()
         with deadline.until_client_leaves(), deadline.query_deadline():
             assert deadline.active()
             threading.Timer(0.05, deadline.client_left, [event]).start()

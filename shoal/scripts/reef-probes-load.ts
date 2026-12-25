@@ -1,8 +1,3 @@
-/**
- * Lets 1, 4, 16 and 32 people search at the same time: node --import tsx scripts/reef-probes-load.ts [--out file]
- * After the end of a round it waits for the requests that are still running, so the slow ones are counted as well.
- * REEF_PID, the process id of Reef, adds its memory and processor use (Linux only).
- */
 import { readFileSync } from "node:fs";
 import { reef } from "../apps/web/lib/reef";
 import type { Query } from "../apps/web/lib/scoped";
@@ -11,7 +6,6 @@ import { and, describeError, finish, percentile, readable, round } from "./reef-
 const years = ["2024", "2025", "2026"].map(year => `shoal-messages-${year}`);
 const words = ["photos", "gateway", "Saltmere", "customer", "barometer", "ticket", "turbidity", "status page", "export job", "relay mast"];
 const pick = (n: number) => words[n % words.length]!;
-/** What people do in a chat, in roughly this mix: search a word, the newest of a channel, count, open memory, search documents. */
 const kinds: ((n: number) => [string, string, Query])[] = [
   n => ["BM25 of a word", years[n % 3]!, { rank_by: ["text", "BM25", pick(n)], limit: 20, filters: readable, include_attributes: false }],
   n => ["BM25 of two words", years[n % 3]!, { rank_by: ["text", "BM25", `${pick(n)} ${pick(n + 3)}`], limit: 20, filters: readable, include_attributes: false }],
@@ -30,7 +24,6 @@ function processUse(): { residentMb: number; cpuSeconds: number } | null {
 }
 
 const results: unknown[] = [];
-/** The kinds that Reef answers from an index at every scale, to tell its own limit from the cost of the scans. */
 const cheap = kinds.filter((_, i) => [0, 2, 4].includes(i));
 for (const [mix, chosen] of [["cheap requests only", cheap], ["everything", kinds]] as const) for (const people of [1, 4, 16, 32]) {
   const seconds = 15;

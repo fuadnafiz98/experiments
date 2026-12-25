@@ -27,7 +27,7 @@ LEFT = "reef_index_backfill_namespaces_left"
 
 
 def seed(path, names, docs=30):
-    """A database with namespaces that have no index."""
+    """Create a database with namespaces that have no index."""
     store = Store(path)
     for name in names:
         rows = [{"id": i, "tag": f"t{i % 3}", "body": f"reef {i}"} for i in range(docs)]
@@ -51,7 +51,7 @@ def metric(client, name):
 
 
 def test_startup_goes_on_when_the_write_lock_is_free_again(tmp_path, monkeypatch):
-    """The first transaction of the backfill finds another process writing for longer than it waits."""
+    """Check a backfill whose first transaction waits in vain while another process writes."""
     path = tmp_path / "x.db"
     seed(path, "abc")
     monkeypatch.setattr(index, "RETRY_SECONDS", 0.02)
@@ -144,7 +144,6 @@ def test_a_worker_starts_again_after_a_job_outlived_its_stop(tmp_path):
         until(lambda: len(runs) == 2)
         assert runs[0][1].is_set() and not runs[1][1].is_set()
         assert dict((name, value) for name, _, value in one.gauges())["reef_worker_jobs_running"] >= 1
-        # The abandoned thread ends with its job, which the new one does again.
         release.set()
         until(lambda: [name for name, _ in runs] == ["a", "b", "a"])
         assert one.wait_idle(WAIT)
@@ -197,7 +196,7 @@ def start_twice_at_once(one):
 
 
 def slowly(make):
-    """`make` with a pause that lets another thread run between a check and what follows it."""
+    """Return `make` with a pause that lets another thread run between a check and what follows it."""
 
     def made(*args, **kwargs):
         time.sleep(0.1)
@@ -245,7 +244,7 @@ class Clock:
 
 @pytest.mark.parametrize("due", [True, False])
 def test_a_build_makes_way_for_maintenance_that_is_due(tmp_path, monkeypatch, due):
-    """By a clock that advances 0.1 s in every step, maintenance waits for one turn, not the build."""
+    """Check with a clock of 0.1 s per step that maintenance waits for one turn, not for the build."""
     monkeypatch.setattr(builder, "GROUP_ROWS", 4)
     monkeypatch.setattr(builder, "FIRST_WORK_MS", 0)
     monkeypatch.setattr(builder, "MIN_WORK_MS", 0)
@@ -268,7 +267,7 @@ def test_a_build_makes_way_for_maintenance_that_is_due(tmp_path, monkeypatch, du
 
     monkeypatch.setattr(builder, "_step_sets", step_of_a_tenth)
     one = Worker(store, {MAINTAIN: maintain, builder.BUILD: build}, clock=clock)
-    store.worker = one  # Its jobs run below, on this thread.
+    store.worker = one
     rows = [{"id": i, "body": f"reef {i}"} for i in range(80)]
     text = {"type": "string", "full_text_search": True}
     write(store, "ns", {"schema": {"body": text}, "upsert_rows": rows})
@@ -276,13 +275,12 @@ def test_a_build_makes_way_for_maintenance_that_is_due(tmp_path, monkeypatch, du
     write(store, "ns", {"schema": {"body": text | {"full_text_search": {"stemming": True}}}})
     assert [*one._waiting] == [(builder.BUILD, "ns")]
     one.submit(MAINTAIN, "other", 0.0 if due else 1000.0)
-    one._waiting = dict(sorted(one._waiting.items()))  # The build is first.
+    one._waiting = dict(sorted(one._waiting.items()))
     never = threading.Event()
     while any(at <= clock.now for at in one._waiting.values()):
         one._run_job(one._next(never), never)
     assert order.count("step") > 15
     if due:
-        # Three steps last longer than a turn. Then the build goes on to its end in one job.
         assert TURN_SECONDS == 0.25
         assert order[:6] == ["build", "step", "step", "step", "other", "build"]
         assert order.count("build") == 2
@@ -321,7 +319,6 @@ def test_abandoned_entries_do_not_pile_up_while_the_options_keep_changing(tmp_pa
     for number in range(20):
         options = {"k1": 1.0 + number, "stemming": bool(number % 2)}
         write(store, "ns", {"schema": {"body": {"type": "string", "full_text_search": options}}})
-        # Fewer steps than a build takes.
         for _ in range(8):
             with store.transaction(write=True) as db:
                 assert not builder._step_sets(store, db, "ns", 0.0)

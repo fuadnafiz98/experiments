@@ -27,7 +27,6 @@ export function FilterRail({ facets, filters, update }: { facets: Facet[] | unde
     return <div role="status" aria-label="Loading filters" className="flex flex-col gap-3">{[0, 1, 2, 3, 4, 5, 6].map((row) => <Skeleton key={row} className="h-5 w-full" />)}</div>;
   }
 
-  // A chosen value stays listed even when nothing in the current results carries it, so it can always be cleared.
   const optionsFor = (field: ListFilter): Option[] => {
     const found = facets.find((facet) => facet.field === field)?.values ?? [];
     const missing = filters[field].filter((value) => !found.some((option) => option.value === value));

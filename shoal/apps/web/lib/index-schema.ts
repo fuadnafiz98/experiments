@@ -1,4 +1,3 @@
-/** What Reef can do with each attribute, and changing it. */
 import type { AttributeSchemaConfig } from "@turbopuffer/turbopuffer/resources/namespaces";
 import type { DatabaseSync } from "node:sqlite";
 import { record } from "./audit";
@@ -15,10 +14,9 @@ import { routeOf, routes, sealedKeyName } from "./routing";
 import { pages } from "./store";
 
 const scopes: SearchScope[] = ["messages", "threads", "memory", "documents"];
-/** Permissions and dates depend on these, so they always stay filterable. */
 const fixed = new Set(["channel_id", "author_id", "thread_id", "document_id", "month", "revision", "text_hash"]);
 
-/** The namespaces of a kind that have been written to. A new company has no memory yet, for example. */
+/** Returns the namespaces of a kind that have been written to. There may be none, for example because a new company has no memory yet. */
 export async function namespacesOf(db: DatabaseSync, scope: SearchScope): Promise<string[]> {
   const names = scope === "messages" ? pages.years(db).map(messageNamespace) : [singleNamespace[scope]];
   const exist = await Promise.all(names.map(name => namespaceExists(routeOf(db, name).open)));
@@ -31,7 +29,6 @@ function changeableOptions(scope: SearchScope, name: string, type: string): Opti
   return ["filterable", "search", "fuzzy", "regex", "glob"];
 }
 
-/** Shoal's own schema asks Reef for what its searches, lists and removals use. Without one of these they would fail for everybody. */
 function isNeeded(scope: SearchScope, name: string, option: OptionName): boolean {
   const own = schemas[scope]()[name];
   return typeof own === "object" && (own as Partial<Record<OptionName, unknown>>)[option] === true;
@@ -39,7 +36,7 @@ function isNeeded(scope: SearchScope, name: string, option: OptionName): boolean
 
 const precisionOf = (type: string | undefined): string | null => type?.match(/(f32|f16|i8)$/)?.[1] ?? null;
 
-/** The schema that Reef has, from the newest namespace of each kind. */
+/** Reads the schema that Reef has, from the newest namespace of each kind. */
 export async function schemaView(db: DatabaseSync): Promise<SchemaView> {
   const attributes: AttributeView[] = [];
   for (const scope of scopes) {
@@ -59,7 +56,6 @@ export async function schemaView(db: DatabaseSync): Promise<SchemaView> {
       };
       attributes.push({
         scope, name: attribute, type, options, needsRebuild: precision !== null && (chosen.get(attribute)?.precision ?? "f32") !== precision,
-        // What is needed and off, for example since an earlier version, can be switched on.
         changeable: changeableOptions(scope, attribute, type).filter(option => !(isNeeded(scope, attribute, option) && options[option])),
       });
     }
@@ -78,8 +74,9 @@ function checked({ scope, attribute, option, value }: OptionChange): AttributeOp
 }
 
 /**
- * Applies an option to every namespace of its kind. Reef writes the new index inside the request, so the operation shows which
- * namespace is at it. The precision of vectors is fixed when a namespace is made, so that waits for the next rebuild.
+ * Applies an option to every namespace of its kind.
+ * Reef writes the new index inside the request, so the operation shows which namespace it is working on. The precision of vectors is fixed
+ * when a namespace is made, so that change waits for the next rebuild.
  */
 export function changeOption(db: DatabaseSync, personId: Id, change: OptionChange): { operation: number | null; finished: Promise<void> } {
   const { scope, attribute, option, value } = change;
@@ -95,7 +92,6 @@ export function changeOption(db: DatabaseSync, personId: Id, change: OptionChang
     return { operation: null, finished: Promise.resolve() };
   }
   const { id, finished } = startOperation(db, { kind: "schema", label: `Change ${option} of ${attribute} in ${scope}`, personId }, async report => {
-    // Later writes carry the whole schema, so the choice has to be known before the first namespace has it.
     save();
     const names = await namespacesOf(db, scope);
     const times: Record<string, number> = {};

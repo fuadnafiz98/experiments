@@ -17,20 +17,18 @@ from reef.source import IndexedSource, ListSource
 from reef.store import Store, encode
 from tests import differential
 
-# Every character class that JSON escapes or an implementation could cut, split or replace.
 TEXTS = [
     *("", "\0", "\0\0", "a\0b", '"', 'say "hi"', "\\", "back\\slash", '\\"', "\\u0000", "\\ud800"),
     *("\x01\x1f\x7f\x80", "\t\r\n\b\f", "\u2028\u2029", "é", "e\u0301", "\ud7ff", "\ue000", "\ufeff"),
     *("\uffff", "\U00010000", "\U0010ffff", "𝄞", "🐠" * 90, "[1]", '{"a":1}', "null", "1", "01", " "),
 ]
-# 17 significant digits are needed for these, and -0.0 and infinity have no JSON form.
 FLOATS = [0.30000000000000004, 0.1, -0.0, 0.0, 1.7976931348623157e308, 5e-324, 1 / 3, float("inf")]
 INTEGERS = [0, 1, -1, 2**53 + 1, 2**63 - 1, -(2**63)]
 
 
 @pytest.fixture
 def db():
-    """Tables shaped like the index tables, holding every text in every place of a sort."""
+    """Create tables shaped like the index tables, holding every text in every place of a sort."""
     rng = random.Random(16)
     db = sqlite3.connect(":memory:")
     db.execute(
@@ -53,7 +51,7 @@ def db():
 
 @pytest.fixture(params=["arrays", "rows because of SQLite", "rows because of the switch"])
 def form(request, monkeypatch, db):
-    """Each way of reading; afterwards, check that it was the one in use."""
+    """Use each way of reading; afterwards, check that it was the one in use."""
     statements = []
     db.set_trace_callback(statements.append)
     if request.param == "rows because of SQLite":
@@ -70,7 +68,7 @@ def rows(db, sql, params):
 
 
 def joined(pages, width):
-    """The rows of all pages, and the number of rows of each."""
+    """Return the rows of all pages, and the number of rows of each."""
     pages = list(pages)
     assert all(len(page) == width for page in pages)
     return [row for page in pages for row in zip(*page, strict=True)], [len(page[0]) for page in pages]
@@ -99,7 +97,7 @@ def test_pages_equal_the_rows_of_a_cursor(db, form, monkeypatch, size):
 
 @pytest.mark.parametrize("size", [1, 7, 34, 50_000])
 def test_pages_sorted_by_a_column_of_any_type(db, form, size):
-    """Equal values, some of different types, lie on both sides of a page boundary."""
+    """Check pages where equal values, some of different types, lie on both sides of a page boundary."""
     ends = [
         ("", ()),
         (" AND value>=? AND value<?", (0, "b")),
@@ -185,7 +183,7 @@ def test_an_expired_deadline_stops_before_the_next_statement(db, monkeypatch):
 
 
 def test_each_page_of_the_index_tables_is_a_seek(tmp_path, monkeypatch):
-    """Later pages neither sort nor read the earlier ones again."""
+    """Check that later pages neither sort nor read the earlier ones again."""
     store = Store(tmp_path / "x.db")
     schema = {
         "id": "uint",
@@ -222,7 +220,7 @@ def test_each_page_of_the_index_tables_is_a_seek(tmp_path, monkeypatch):
 
 
 def test_float_groups_and_sums_keep_every_bit(tmp_path, monkeypatch):
-    """SQLite writes floats into JSON with 15 digits, so the ordered values are not read in bulk."""
+    """Check that ordered floats keep every bit; SQLite writes only 15 digits of them into JSON."""
     monkeypatch.setattr(bulk, "PAGE", 7)
     monkeypatch.setattr(IndexedSource, "_columns_pay_off", lambda *args: True)
     store = Store(tmp_path / "x.db")
@@ -250,7 +248,6 @@ def test_float_groups_and_sums_keep_every_bit(tmp_path, monkeypatch):
 
     compare(taken=True)
     assert "0.30000000000000004" in answers[0] and "1.7976931348623157e+308" in answers[0]
-    # An entry that no document written by a request can have: the documents answer instead.
     with store.transaction(write=True) as db:
         odd = {"id": 1000, "f": 2, "n": 9}
         store.insert(db, "ns", Codec(read_layout(db, "ns"), store.keys), 1000, encode(odd))

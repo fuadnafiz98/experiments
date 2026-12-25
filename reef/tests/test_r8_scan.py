@@ -23,7 +23,6 @@ SCHEMA = {
     "tags": "[]string",
     "nums": "[]int",
     "long": "string",
-    # Its strings look like the start of an array member once the key's comma is in front of them.
     "x,": "string",
     "g": {"type": "string", "glob": True, "filterable": True},
     "text": {"type": "string", "full_text_search": True},
@@ -38,7 +37,7 @@ IDS = {"uint": int, "string": lambda i: f"k{i}é", "uuid": lambda i: f"{i:08x}-0
 
 
 def document(rng, key):
-    """A document with every vector, in random attribute order, and random missing or null scalars."""
+    """Return a document with every vector, in random order, and missing or null scalars."""
     row = {
         "cat": rng.choice("abcde"),
         "n": rng.choice([-5, 0, 1, 2, 2**60]),
@@ -112,7 +111,6 @@ FILTERS = [
     ["Or", [["cat", "Eq", "a"], ["n", "Eq", 2]]],
     ["Or", [["cat", "Eq", "a"], ["n", "Gt", 2]]],
     ["Not", ["cat", "Eq", "a"]],
-    # Fails on documents whose first number is 1, wherever the other clause puts them.
     ["And", [["cat", "Eq", "a"], ["nums", "Lt", [1, None]]]],
     ["And", [["nums", "Lt", [1, None]], ["cat", "Eq", "zzz"]]],
     ["cat", "Eq", 5],
@@ -129,7 +127,6 @@ SHAPES = [
     {"rank_by": ["cat", "asc"], "limit": {"total": 9, "per": {"attributes": ["small"], "limit": 1}}},
     {"rank_by": ["vec", "VectorDist", [1, 0, 0, 1]], "limit": 9, "include_attributes": [":"]},
     {"rank_by": ["text", "BM25", "coral reef"], "limit": 6, "include_attributes": True},
-    # A prefix always needs the scan, and its statistics every document.
     {"rank_by": ["text", "BM25", "coral re", {"last_as_prefix": True}], "limit": 6},
     {
         "rank_by": ["n", "asc"],
@@ -162,10 +159,9 @@ def compare(store, name, bodies):
 
 @pytest.fixture
 def paths(monkeypatch):
-    """Names of the read paths taken, with caps that let postings replace most filtered scans."""
+    """Collect the read paths taken, with caps that let postings replace most filtered scans."""
     monkeypatch.setattr(index_settings, "attribute_cap", 5)
     monkeypatch.setattr(source_module.attributes, "CANDIDATE_FRACTION", 1)
-    # Sorts and aggregations answered without reading documents have their own tests (test_r9_*).
     for name in ("_first_ordered", "_aggregate_rows", "count_matches", "count_values"):
         monkeypatch.setattr(IndexedSource, name, lambda *args: None)
     taken = []
@@ -211,7 +207,6 @@ def test_multi_queries_share_scans_and_account_once(tmp_path, paths):
     outer = {"rerank_by": ["RRF"], "limit": {"total": 9, "per": {"attributes": [":"], "limit": 1}}}
     compare(store, "ns", [outer | {"queries": rng.sample(ranked, 2)} for _ in range(60)])
     assert set(paths) == {"_matching", "_scan_partial", "all"}
-    # A part that reads a vector an earlier partial scan left out reads whole documents, once.
     paths.clear()
     compare(store, "ns", [{"queries": [SHAPES[4], SHAPES[8], SHAPES[4]]}])
     assert paths == ["_scan_partial", "all"]
@@ -229,7 +224,6 @@ def test_candidates_bill_like_the_path_they_replace(tmp_path, monkeypatch):
             source = IndexedSource(store, db, info)
             found[cap] = outcome(source, body, info)["aggregations"]["n"], source.examined, source.size
     matches, examined, size = found[1024]
-    # Below the cap, only the documents read were ever billed; above it, the whole namespace was.
     assert matches == examined < 60
     assert found[5][:2] == (matches, 240) and found[5][2] > size
 
@@ -237,7 +231,6 @@ def test_candidates_bill_like_the_path_they_replace(tmp_path, monkeypatch):
 def test_only_cut_text_that_must_be_a_vector_member():
     rng = random.Random(3)
     openings = unread_vectors({"rank_by": ["n", "asc"], "include_attributes": ["vec"]}, SCHEMA)
-    # A name that could follow a closing quote is ambiguous, so it is always decoded.
     assert set(openings) == VECTORS - {":"}
     for key in range(300):
         row = document(rng, key)
@@ -269,7 +262,7 @@ def test_a_named_vector_is_read(part):
 
 
 def test_http_answers_match_without_an_index(tmp_path, monkeypatch):
-    """Encrypted, sharded, pinned and plain namespaces against REEF_INDEX=0, performance included."""
+    """Check encrypted, sharded, pinned and plain namespaces against REEF_INDEX=0."""
     keys = tmp_path / "keys.json"
     keys.write_text(json.dumps({"local": base64.b64encode(bytes(range(32))).decode()}))
     monkeypatch.setenv("REEF_KEYS_FILE", str(keys))
@@ -306,7 +299,6 @@ def test_http_answers_match_without_an_index(tmp_path, monkeypatch):
                         assert answer["performance"].pop("server_total_ms") >= 0
                         assert answer["performance"].pop("query_execution_ms") >= 0
                         if "BM25" in str(shape) and name in ("plain", "sharded"):
-                            # The text index bills the documents it fetches, not a scan.
                             del answer["performance"]["exhaustive_search_count"]
                             del answer["billing"]["billable_logical_bytes_queried"]
                     answers.append((response.status_code, answer))
@@ -336,7 +328,7 @@ def test_compression_level_changes_only_the_encoding(client):
 
 
 def test_scan_order_is_the_order_of_sorted_keys(tmp_path, monkeypatch):
-    """Float sums depend on row order, so candidates must follow the scan's order."""
+    """Check that candidates follow the scan's order, because float sums depend on it."""
     store = Store(tmp_path / "x.db")
     values = [1e16, 1.0, -1e16, 1.0, 0.1, 0.7]
     rows = [{"id": f"{i}{'é' if i % 3 else 'z'}", "f": values[i % 6], "c": i % 3} for i in range(120)]

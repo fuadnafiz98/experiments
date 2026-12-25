@@ -1,4 +1,9 @@
-"""Durable asynchronous copies and recall evaluations. Completion and publication share a transaction."""
+"""Durable asynchronous copies and recall evaluations. Completion and publication share a transaction.
+
+Progress is kept in memory, because a copy is one transaction and nobody could see its progress in
+the database before the end. DOCUMENT_WEIGHT is how many index rows take as long to copy as one
+document.
+"""
 
 import json
 import logging
@@ -33,9 +38,7 @@ def enqueue(store, name, body):
 
 
 DEFAULT_MAX_PENDING_RECALLS = 4
-# Finished operations are kept this long for polling, then expired.
 OPERATION_TTL_SECONDS = 3600
-# Random bytes in an operation token.
 TOKEN_BYTES = 24
 
 
@@ -123,12 +126,8 @@ def forget(db, name):
     db.execute("DELETE FROM operations WHERE name=?", (name,))
 
 
-# Percentage done of the copies that this process is running, by operation token. It is not stored with
-# the operation, because a copy is one transaction, before whose end nobody would see it.
 _percent_done = {}
-# A copied document takes about as long as this many index rows (measured on 67,763 chat messages).
 DOCUMENT_WEIGHT = 80
-# SQLite instructions between two updates of a percentage: some thousand rows.
 PROGRESS_INTERVAL = 100_000
 
 
@@ -151,7 +150,6 @@ def _measured(db, token, documents, rows):
     total = documents * DOCUMENT_WEIGHT + rows
 
     def update():
-        # First the documents, two changed rows each, then the index.
         changes = db.total_changes - before
         copied = min(changes // 2, documents)
         done = copied * DOCUMENT_WEIGHT + changes - 2 * copied
@@ -196,8 +194,6 @@ def _failure(exc):
 
 
 def complete(store, token):
-    # Publish progress before the copy takes the writer lock. Readers can
-    # continue polling it from WAL snapshots until publication.
     """Run one pending operation and record its result; storage errors propagate for retry."""
     with store.transaction(write=True) as db:
         row = db.execute(

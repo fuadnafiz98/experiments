@@ -136,8 +136,6 @@ function CarouselContent({ className, ...props }: React.ComponentProps<"div">) {
     >
       <div
         className={cn(
-          // Embla moves this strip by writing transform from JS every frame. That is not a CSS
-          // animation, so without will-change the browser re-rasters the slides on each frame.
           "flex will-change-transform",
           orientation === "horizontal" ? "-ml-4" : "-mt-4 flex-col",
           className

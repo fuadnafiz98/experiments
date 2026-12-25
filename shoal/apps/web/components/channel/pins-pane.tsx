@@ -8,7 +8,10 @@ import { useResource } from "../use-resource";
 import { useWorkspace } from "../workspace-provider";
 import { MessageRow } from "./message-row";
 
-/** `version` changes when a pinned message in the channel's list does. */
+/**
+ * Shows the pinned messages of a channel.
+ * `version` has to change when a pinned message in the channel's list does, so that the pins load again.
+ */
 export function PinsPane({ channelId, version, onOpenThread, onOpenDocument, onChanged, onRemoved }: {
   channelId: Id; version: string; onOpenThread: (id: Id) => void; onOpenDocument: (id: Id) => void; onChanged?: (message: Message) => void; onRemoved?: (id: Id) => void;
 }) {

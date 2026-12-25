@@ -1,7 +1,7 @@
 /**
- * Searches to choose and to check when results count as weak, see `closeness.ts`. The first list asks for topics of the demo company in
- * the words that somebody would use who half remembers them. Nobody in the company ever wrote about what is in the second list, but
- * each has words that everybody uses. The limits were chosen with one half and measured with the other. No topic is in both.
+ * A search to choose and to check when results count as weak, see `closeness.ts`.
+ * One list asks for topics of the demo company in the words of somebody who half remembers them. The other asks for things that nobody
+ * wrote about, in words that everybody uses. No topic is in both.
  */
 export interface Example { topic: string; query: string }
 
@@ -58,7 +58,6 @@ export const present: Example[] = [
   { topic: "timestamp format", query: "local time or utc for readings" },
   { topic: "tool library", query: "shared heat gun" },
   { topic: "winter visits", query: "visiting frozen lakes in january" },
-  // Fewer shared words: most of the words are not the ones that were written.
   { topic: "alert escalation", query: "nobody reacts to an alert, who is called next" },
   { topic: "api rate limit", query: "maximum number of api calls per minute" },
   { topic: "desk policy", query: "mandatory office days per week" },
@@ -75,7 +74,6 @@ export const present: Example[] = [
   { topic: "login method", query: "sign in with hardware keys" },
   { topic: "office closure", query: "lease of the closed office" },
   { topic: "summer party", query: "party for families at the pond" },
-  // Whole sentences, in which most words are only there for the story.
   { topic: "gateway reboot loop", query: "I vaguely recall a bunch of estuary gateways that kept restarting overnight, did anybody work out the reason" },
   { topic: "flaky checkout test", query: "someone was annoyed with that renewal test which failed randomly and wanted to delete it" },
   { topic: "report memory", query: "monthly reports crashed in the middle and a pile of sites ended up without theirs" },
@@ -110,5 +108,5 @@ export const absent: string[] = [
   "who was the actor that visited us and signed the wall next to the kitchen", "we should thank the glassblower because he made vases for our customers without any payment",
 ];
 
-/** Every second example, so that each half has some of every kind. */
+/** Splits examples into every second one for tuning and the others for measuring, so that each half has some of every kind. */
 export const halves = <Item>(items: Item[]): { tuning: Item[]; heldOut: Item[] } => ({ tuning: items.filter((_, index) => index % 2 === 0), heldOut: items.filter((_, index) => index % 2 === 1) });

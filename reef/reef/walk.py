@@ -1,10 +1,12 @@
-"""The first page of an attribute sort over the documents that a predicate selects."""
+"""The first page of an attribute sort over the documents that a predicate selects.
+
+Starting from the keys of a filter costs less than testing all entries if it matches fewer than one
+document in SELECTIVE.
+"""
 
 from . import bulk, ordered
 from .config import index_settings
 
-# A filter is selective if it matches fewer documents than one in SELECTIVE: starting from its keys
-# then costs less than testing the entries of the whole namespace.
 SELECTIVE = 8
 
 
@@ -108,19 +110,22 @@ def two_sorts(reader, rank_by):
 def first_by_two(source, sorts, needed, uint_ids, predicate=None):
     """Keys of the first `needed` documents sorted by two attributes and then by ascending ID.
 
-    A missing value sorts below every value, as in SQLite and in rank(). The documents with a value
-    of the first attribute are read in the order of the index, so SQLite sorts only the documents
-    that tie on it, and stops after the last one that is needed. If the filter is selective, SQLite
-    looks up its documents and sorts them all.
+    A missing value sorts below every value, as in rank(). The documents are read in the order of
+    the first attribute, so SQLite sorts only those that tie on it; with a selective filter it looks
+    up the matching documents and sorts them all. Decimal IDs without leading zeros sort by their
+    length, then by their digits.
     """
     (first, way), (second, second_way) = sorts
-    # Decimal numbers without leading zeros sort by their length, then by their digits.
     ties = "length({0}),{0}" if uint_ids else "{0}"
     rows, params = predicate.members() if predicate else (None, [])
     few = predicate is not None and selective(predicate, source.count)
 
     def read(table, where, operands, order, key, count):
-        # The + keeps SQLite from looking up every matching key instead of following the order.
+        """Read keys in the order of the sort.
+
+        The + before the key keeps SQLite from looking up every matching key instead of following
+        the order.
+        """
         matching = f" AND {'' if few else '+'}{key} IN ({rows})" if rows else ""
         sql = f"""SELECT {key} AS key FROM {table} LEFT JOIN ordered AS other INDEXED BY ordered_keys
             ON other.name=? AND other.key={key} AND other.field=?

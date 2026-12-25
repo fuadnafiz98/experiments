@@ -46,19 +46,19 @@ class Served:
         return self.worker.sampler
 
     def ask(self, body, source=IndexedSource):
-        """The result of a query."""
+        """Return the result of a query."""
         with self.store.transaction() as db:
             info = self.store.info(db, "ns")
             result, _ = search(source(self.store, db, info), body, info["schema"], info["metric"])
         return result
 
     def nearest(self, number, **options):
-        """The IDs that an approximate search for one of the queries finds."""
+        """Return the IDs that an approximate search for one of the queries finds."""
         body = {"rank_by": ["v", "ANN", self.queries[number]], "limit": 10, **options}
         return [row["id"] for row in self.ask(body)["rows"]]
 
     def right(self, number, cat=None):
-        """The IDs of the ten nearest vectors, by arithmetic."""
+        """Return the IDs of the ten nearest vectors, by arithmetic."""
         distances = ((self.data - np.array(self.queries[number])) ** 2).sum(axis=1)
         order = np.argsort(distances).tolist()
         return [i for i in order if cat is None or i % 5 == cat][:10]
@@ -69,7 +69,7 @@ class Served:
 
 @pytest.fixture
 def served(tmp_path, monkeypatch, small):
-    """A Served whose approximate searches probe 1 cluster and are all sampled, without any rest."""
+    """Create a Served whose approximate searches probe 1 cluster and are all sampled."""
     monkeypatch.setenv("REEF_ANN_EXACT_BELOW", "0")
     monkeypatch.setenv("REEF_RECALL_SAMPLE", "1")
     monkeypatch.setenv("REEF_METRICS_NAMESPACES", "1")
@@ -82,7 +82,7 @@ def served(tmp_path, monkeypatch, small):
 
 
 class Counted:
-    """How much counters have grown since."""
+    """Reports how much counters have grown since it was made."""
 
     def __init__(self):
         self.before = {}
@@ -102,24 +102,20 @@ class Counted:
         return now - self.before.get((name, label, value), 0)
 
     def samples(self):
-        """{result: samples} of those that have grown."""
+        """Return {result: samples} of those that have grown."""
         name = "reef_ann_recall_samples_total"
         found = {key[2]: self.since(*key) for key in self._keys() if key[0] == name}
         return {result: count for result, count in found.items() if count}
 
 
 def gauge(taker, name):
-    """{(namespace, column): value} of a gauge."""
+    """Return {(namespace, column): value} of a gauge."""
     return {
         (labels[0][1], labels[1][1]): value for one, _, value, *labels in taker.gauges() if one == name
     }
 
 
-# Sampling and measuring.
-
-
 def test_the_measured_recall_is_the_share_of_right_answers(served, monkeypatch):
-    # So that a filter is tested during the search, not answered from its few matches.
     monkeypatch.setattr(settings, "attribute_cap", 10)
     taker, counted, shares = served.start(), Counted(), []
     for number in range(30):
@@ -158,7 +154,6 @@ def test_only_answers_of_approximate_searches_are_sampled(served):
         recall.evaluate(served.store, db, "ns", {"rank_by": ["v", "ANN", near], "top_k": 5})
     served.settle()
     assert counted.samples() == {}
-    # The recall endpoint leaves later searches of its thread as they were.
     served.nearest(0)
     served.settle()
     assert counted.samples() == {"measured": 1}
@@ -296,7 +291,6 @@ def test_columns_beyond_the_named_ones_are_reported_together(served, monkeypatch
         one = taker._columns["ns", column] = sampler._Column((identity, 4))
         one.recalls.extend(recalls)
         one.samples = len(recalls)
-    # An index that is gone.
     taker._columns["old", "v"] = one = sampler._Column((b"", 4))
     one.recalls.append(0.1)
     assert gauge(taker, "reef_ann_recall_rolling") == {
@@ -331,9 +325,6 @@ def test_no_namespace_is_named_unless_asked_for(served, monkeypatch):
     }
     text = metrics.REGISTRY.render(served.worker.gauges())
     assert "namespace=" not in text and "column=" not in text
-
-
-# The alarm.
 
 
 def test_low_recall_warns_once_in_ten_minutes(served, monkeypatch, caplog):

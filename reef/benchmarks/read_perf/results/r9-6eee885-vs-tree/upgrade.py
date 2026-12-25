@@ -1,8 +1,8 @@
-"""First start on a database another build wrote: python upgrade.py <db copy> <out.json> <port>.
+"""Measure a first start on the database of another build: python upgrade.py <db copy> <out.json> <port>.
 
-Run from a checkout's ``reef/`` directory. Starts Uvicorn, then until ``/healthz`` reports the startup
-work as done keeps sending three reads and one single-document upsert, each on its own thread.
-Prints when the server first answered, when the upgrade ended and the latencies during it and after.
+Run from a checkout's ``reef/`` directory. Three reads and one single-document upsert repeat, each
+on its own thread, until ``/healthz`` reports the startup work as done. The output tells when the
+server first answered, when the upgrade ended, and the latencies during and after it.
 """
 
 import json

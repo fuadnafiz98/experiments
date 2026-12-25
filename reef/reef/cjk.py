@@ -23,7 +23,6 @@ _KOREAN = local()
 
 
 def _normalize_width(text):
-    # Map each normalized code point to the original grapheme for highlighting.
     normalized = []
     offsets = []
     for grapheme in _GRAPHEME.finditer(text):

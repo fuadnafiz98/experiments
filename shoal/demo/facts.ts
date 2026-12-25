@@ -1,4 +1,3 @@
-/** What a correct answer looks like, worked out from the app database and the generator's ground truth, never from Reef. */
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 
 export interface MessageFact { id: string; channelId: string; authorId: string; ts: string; text: string; threadId: string | null; kind: string; topic: string | null }
@@ -8,6 +7,10 @@ export interface RecordFact { id: string; kind: string; statement: string; statu
 const messageColumns = "id, channel_id AS channelId, author_id AS authorId, ts, text, thread_id AS threadId, kind, topic";
 const recordColumns = "id, kind, statement, status, channel_id AS channelId, owner_id AS ownerId, ts, topic";
 
+/**
+ * Reads the facts that a recording is checked against.
+ * They come from the app database and the generator's ground truth, never from Reef.
+ */
 export class Facts {
   private readonly db: DatabaseSync;
 
@@ -19,7 +22,6 @@ export class Facts {
     return this.db.prepare(sql).all(...values) as T[];
   }
 
-  /** The planted fact behind a question of the evaluation. */
   truth(question: string): Truth {
     const [row] = this.all<{ viewerId: string; expected: string; forbidden: string; sources: string }>(
       "SELECT viewer_id AS viewerId, expected, forbidden, sources FROM ground_truth WHERE question = ?", question);
@@ -48,7 +50,6 @@ export class Facts {
       OR EXISTS (SELECT 1 FROM memberships m JOIN people p ON p.id = m.person_id WHERE m.channel_id = c.id AND p.name = ?)`, viewer).map(row => row.id));
   }
 
-  /** Messages a person may read, newest first, optionally narrowed by a word pattern and an SQL condition. */
   messages(viewer: string, pattern?: RegExp, where = "1", ...values: SQLInputValue[]): MessageFact[] {
     const readable = this.readable(viewer);
     return this.all<MessageFact>(`SELECT ${messageColumns} FROM messages WHERE ${where} ORDER BY ts DESC, id DESC`, ...values)
@@ -67,5 +68,5 @@ export function countBy<T>(items: T[], key: (item: T) => string): Map<string, nu
   return counts;
 }
 
-/** The entry with the highest count. */
+/** Returns the entry with the highest count. */
 export const most = (counts: Map<string, number>): [string, number] => [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]!;

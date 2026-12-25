@@ -1,8 +1,13 @@
 """Ordered index of scalar numeric and datetime attributes: ranges and order-by without a scan.
 
-The attribute postings (attributes.py) hold JSON text, which answers equality but does not sort
-like the values. This table holds the same attributes in a form SQLite compares exactly like the
-query engine does. A document without a value, or with null, has no entry.
+The attribute postings (attributes.py) hold JSON text, which does not sort like the values. This
+table holds the same attributes in a form that SQLite compares exactly like the query engine does. A
+document without a value, or with null, has no entry. `value` has no declared type, so that SQLite
+stores and compares integers, floats and text as given.
+
+MAX_CONDITIONS bounds one interval, as SQLite refuses expressions nested deeper than 1,000 terms.
+UNSORTABLE stands for a stored value that is not of the declared type, for which only the document
+itself can answer.
 """
 
 from collections.abc import Callable
@@ -19,10 +24,8 @@ from .deadline import checked
 from .filters import _datetime
 from .schema import _scalar, type_of
 
-# Indexed types and the Python type their stored values have.
 _KINDS = {"int": int, "uint": int, "float": float, "datetime": str}
 TABLES = {"ordered": "field,value,key"}
-# `value` has no declared type, so SQLite stores and compares integers, floats and text as given.
 DDL = """
 CREATE TABLE IF NOT EXISTS ordered(
     name TEXT REFERENCES namespaces ON DELETE CASCADE,
@@ -32,10 +35,7 @@ CREATE TABLE IF NOT EXISTS ordered(
 CREATE INDEX IF NOT EXISTS ordered_keys ON ordered(name, key);
 """
 _SQL_OPERATORS = {"Lt": "<", "Lte": "<=", "Gt": ">", "Gte": ">="}
-# First uint that does not fit a signed 64-bit SQLite integer.
 _SIGNED_LIMIT = 2**63
-# Comparisons read as one interval. SQLite refuses expressions nested deeper than 1,000 terms, which
-# a request can exceed; the rest is then intersected or left to the filter.
 MAX_CONDITIONS = 100
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
@@ -49,8 +49,6 @@ def fields(schema):
     }
 
 
-# Entry for a stored value that is not of the declared type. No request can store one, but a document
-# written past the API may hold it, and then only the document itself can answer for the attribute.
 UNSORTABLE = b""
 
 
@@ -64,10 +62,9 @@ def _well_formed(value, kind):
 def sortable(value, kind):
     """A stored value as SQLite sorts it: same order and same ties as the value has in Python.
 
-    Integers and floats are kept, and SQLite compares them exactly. A uint of 2**63 or more becomes
-    20 digits of text, which sorts after every integer and among such texts by value. A stored
-    datetime is a fixed-width UTC string with millisecond precision, so its milliseconds since 1970
-    (what filters compare) order it as the string does.
+    Integers and floats are kept. A uint of 2**63 or more becomes 20 digits of text, which sorts
+    after every integer. A stored datetime is a fixed-width UTC string with millisecond precision,
+    so its milliseconds since 1970 order it as the string does.
     """
     if kind == "datetime":
         return _datetime(value)
@@ -94,9 +91,7 @@ class Span(NamedTuple):
     """The documents whose `field` satisfies every one of `conditions`."""
 
     field: str
-    # (SQL comparison operator, sortable operand) pairs.
     conditions: tuple = ()
-    # Whether documents without a value match too: the engine sorts null below every value.
     missing: bool = False
 
     def both(self, other):
@@ -107,9 +102,9 @@ class Span(NamedTuple):
 def span(expr, kind_of):
     """The Span matching exactly what a validated comparison matches, or None if it is not one.
 
-    Only comparisons of a field whose type `kind_of` returns, with a non-null operand, qualify. The operand is converted
-    as compile_filter does, then clamped into 64 bits: a datetime may be compared with any integer,
-    but stored milliseconds are far inside that range, so the clamped operand compares the same.
+    Only comparisons of a field whose type `kind_of` returns, with a non-null operand, qualify. The
+    operand is converted as compile_filter does and clamped into 64 bits, which changes no
+    comparison, as stored milliseconds are far inside that range.
     """
     if len(expr) != 3 or expr[1] not in _SQL_OPERATORS or expr[2] is None:
         return None
@@ -134,7 +129,6 @@ class Order(NamedTuple):
 
     field: str
     descending: bool
-    # Turns a stored key into the ID it stands for, or into something that sorts like it.
     identity: Callable
 
 
@@ -242,7 +236,7 @@ class Reader:
     def values(self, field):
         """(key, stored value) of every document that has a value for the field.
 
-        Read row by row: bulk.py cannot carry floats.
+        The rows are read one by one, because bulk.py cannot carry floats.
         """
         decode = {"datetime": _stored_datetime, "uint": int}.get(self.kind(field))
         rows = self._select("key,value", Span(field))
@@ -252,7 +246,6 @@ class Reader:
         """(sortable value, key) of the documents in the Span that have a value, in value order."""
         direction = "DESC" if descending else "ASC"
         if self._is_key(found.field):
-            # The documents are stored in this order.
             return self.db.execute(
                 f"SELECT key,key FROM docs WHERE name=? ORDER BY key {direction}", (self.name,)
             )
@@ -262,8 +255,8 @@ class Reader:
         """Keys of the first `needed` documents of a Span in the given Order.
 
         `allowed` restricts them to a set of keys. Documents without a value come first ascending
-        and last descending. The sortable values tie exactly when the values do, so every group
-        of equal ones is one tie of rank(), which orders it by ID.
+        and last descending. Sortable values tie exactly when the values do, so ties are ordered by
+        ID as in rank().
         """
 
         def first(keys, count):

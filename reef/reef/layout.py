@@ -10,11 +10,9 @@ from typing import NamedTuple
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-# AES-256 key length, GCM nonce length, and the associated data of a namespace's key check.
 KEY_BYTES = 32
 NONCE_BYTES = 12
 KEY_CHECK_AAD = b"reef-key-check"
-# Largest num_shards a namespace may request.
 MAX_SHARDS = 256
 
 

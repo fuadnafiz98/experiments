@@ -155,7 +155,7 @@ DOCS = "/v2/namespaces/docs"
 
 @pytest.fixture(params=["1", "0"], ids=["index", "scan"])
 def client(request, tmp_path, monkeypatch):
-    """A server that answers through the index, and one that reads every document."""
+    """Start a server that answers through the index, and one that reads every document."""
     monkeypatch.setenv("REEF_INDEX", request.param)
     with TestClient(
         create_app(tmp_path / "docs.db", "local"), headers={"Authorization": "Bearer local"}
@@ -165,7 +165,7 @@ def client(request, tmp_path, monkeypatch):
 
 @pytest.fixture
 def extend(monkeypatch):
-    """Switches exactly the named extensions on."""
+    """Switch exactly the named extensions on."""
     return lambda *names: monkeypatch.setattr(config, "extensions", set(names))
 
 
@@ -247,7 +247,6 @@ WRONG = ["chanel_id", "Eq", "a"]
         ["chanel_id", "NotGlob", "a*"],
         ["chanel_id", "NotIGlob", "a*"],
         ["chanel_id", "Eq", None],
-        # Without the extension these are refused because the attribute is not set up for them.
         ["chanel_id", "ContainsAllTokens", "reef"],
         ["chanel_id", "Regex", "a"],
     ],
@@ -300,7 +299,6 @@ def test_strict_filters_leave_the_errors_of_a_malformed_filter(client, extend):
         nested = ["Not", nested]
     malformed = [
         *([], ["And"], ["And", 3], ["Not"], ["And", ["id", "Eq", 1]], ["id", "Bad", 1], "x", 3),
-        # These have a name that is not an attribute where a condition has its attribute.
         ["And", [["id", "Eq", 1]], "x"],
         ["chanel_id", 5, 1],
         ["chanel_id", "Bad", 1],
@@ -329,7 +327,6 @@ def test_strict_filters_list_a_bounded_number_of_attributes(client, extend):
 
 def test_strict_filters_do_not_apply_to_writes(client, extend):
     def write():
-        # The first of these runs before any document has the attribute.
         bodies = [
             MESSAGES | {"upsert_condition": ["seen", "Eq", None]},
             {"upsert_rows": [{"id": 4, "text": "kelp"}], "upsert_condition": ["seen", "Eq", None]},
@@ -363,7 +360,7 @@ def test_strict_filters_cover_recall_and_the_legacy_query(client, extend):
 
 
 def vectors(rng, count=300):
-    """Rows whose few different vectors give many equal distances."""
+    """Return rows whose few different vectors give many equal distances."""
     points = [[rng.randint(-3, 3), rng.randint(-3, 3), 1] for _ in range(40)]
     return [{"id": i, "vector": rng.choice(points), "kind": rng.randint(0, 3)} for i in range(count)]
 
@@ -387,7 +384,6 @@ def test_max_distance_cuts_the_order_before_the_page(client, extend, metric):
             every = response.json()["rows"]
             distances = sorted({row["$dist"] for row in every})
             assert len(distances) < len(every)
-            # Exactly a distance that several rows have, one between two, and beyond both ends.
             limits = [*rng.sample(distances, 3), sum(distances[:2]) / 2, distances[-1] + 1, 0, -1]
             for maximum in limits:
                 near = [row for row in every if row["$dist"] <= maximum]

@@ -1,9 +1,7 @@
 /**
- * Questions to choose and to check when the scripted agent answers, see `agent/support.ts`. The first list has questions that somebody
- * recorded an answer to, each with its topic in the memory of the demo company. The second has questions without one: some about things
- * that never came up, some about a known subject of which nobody wrote what is asked, and some whose answer is in private channels.
- * Every second question is for choosing, the others are for measuring, see `halves`. No topic is asked about twice, and the topics
- * of the questions in the ground truth that the present rules lost are left out. Measure with apps/web/scripts/measure-answers.ts.
+ * Questions that somebody recorded an answer to, each with its topic in the memory of the demo company.
+ * Every second question is for choosing the rules in `agent/support.ts` and the others are for measuring them, see `halves`. No topic is
+ * asked about twice. Measure with apps/web/scripts/measure-answers.ts.
  */
 export const answerable: { topic: string; question: string }[] = [
   { topic: "alert escalation", question: "How many minutes until an unanswered flood warning goes to the next person?" },
@@ -81,23 +79,20 @@ export const answerable: { topic: string; question: string }[] = [
 ];
 
 export const unanswerable: string[] = [
-  // Nobody ever spoke of these.
   "Which violinist played at the summer party?", "How much did the hammock in the office cost?", "Who won the pancake contest?", "When does the company choir rehearse?", "What did the astrologer say about our launch?",
   "Where can I park my tractor at the test pond?", "Which bakery supplies the croissants for the board?", "Who repairs the accordion of the support team?", "How many llamas live next to the warehouse?", "When is the beard contest of the field crews?",
   "What is the name of the office ghost?", "Did we buy the lighthouse by the harbour?", "Who designed the uniforms for the parade?", "What does a ticket for the staff opera cost?", "Which chess opening does the hardware team prefer?",
   "When do we launch our own brand of soap?", "How long is the zip line at the river site?", "Who taught the customers to juggle?", "Why did the balloon ride with the council end early?", "Which dentist treats our installers for free?",
-  // The subject is known, but nobody wrote what is asked.
   "What music is played while customers wait for the support desk?", "How heavy is the packed gateway?", "Who takes the photographs for the newsletter?", "What is the insurance number of the vans?", "Which bank handles the payroll?",
   "Who is the landlord of the warehouse?", "What does the trainer of the installer course earn?", "How many people have read the hydrology paper?", "Which hotel do we use for the river summit?", "What is the phone number of the auditor?",
   "How tall is the crate for a probe?", "Which paint is used on the probe housing?", "What is the menu for the summer party?", "How many buttons does the badge reader have?", "Who translated the field safety handbook into Welsh?",
   "What is the wifi password in the workshop?", "Which lawyer wrote the trial agreement?", "What is the licence plate of the oldest van?", "How loud is the pump at the test pond?", "Who sewed the bags for the sample bottles?",
-  // The answer is in channels that the person who asks cannot read.
   "What will the bonus pool be this year?", "Which firm do we want to buy before the summer?", "Which office are we giving up?", "How big is the next funding round?", "What does Heron do behind a flood front?",
   "Which flood board tests Heron for us?", "At what unit price will Heron be sold?", "What is the average raise this cycle?", "What is the most that a senior engineer can earn?", "With which castings company are we ending the contract?",
   "What do we pay for each pressure sensor?", "Which security hole in the gateway is still open?", "Whose access token got out?",
 ];
 
-/** A further set, written after one attempt at better rules had failed on the second half, to measure the next one with. */
+/** A further set of questions with a recorded answer, kept apart to measure new rules with. */
 export const laterAnswerable: { topic: string; question: string }[] = [
   { topic: "Harbour pilot", question: "When do the pilot probes go into the harbour?" },
   { topic: "Shoreline 4 launch", question: "Since when does every customer have Shoreline 4?" },

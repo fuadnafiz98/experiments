@@ -1,4 +1,9 @@
-"""Differential tests: every engine execution path must agree with the independent tests/oracle."""
+"""Differential tests: every engine execution path must agree with the independent tests/oracle.
+
+With stemming and stopword removal off, the default analyzer reduces the VOCAB of plain ASCII words
+to str.split(), which is the oracle's tokenizer. The recorded turbopuffer responses are the compat
+fixtures of Blowfish.
+"""
 
 import copy
 import os
@@ -20,8 +25,6 @@ SEEDS = [int(seed) for seed in os.getenv("REEF_ORACLE_SEEDS", "0,1,2,3,4,5").spl
 QUERIES_PER_FAMILY = 7
 METRIC = "cosine_distance"
 DIMS = 4
-# Plain lowercase ASCII words, none of them stopwords. With stemming and stopword removal off,
-# the default word_v4 analyzer reduces to str.split(), which is what the oracle tokenizer does.
 VOCAB = (
     "amber apple apricot basil bramble cedar cobalt copper delta dune "
     "ember fable fern garnet gale harbor hazel indigo iris jade"
@@ -53,7 +56,6 @@ def exhaustive(store, namespace, body):
 
 
 def sharded(store, namespace, body):
-    # Same order as reef.api.search: shard-local top-k merge when eligible, else a full scan.
     with store.transaction() as db:
         info = store.info(db, namespace)
         split = readers.partitioned(store, db, info, body)
@@ -63,8 +65,6 @@ def sharded(store, namespace, body):
     return search(rows, body, info["schema"], info["metric"])[0]
 
 
-# Register new execution paths (persistent ANN, inverted indexes, ...) here. LAYOUTS holds the
-# extra namespace-creation options each engine's corpus is written with.
 def indexed(store, namespace, body):
     with store.transaction() as db:
         info = store.info(db, namespace)
@@ -78,17 +78,10 @@ LAYOUTS = {"exhaustive": {}, "sharded": {"sharding": {"num_shards": 4}}, "indexe
 
 @pytest.fixture(scope="module", autouse=True)
 def small_ivf():
-    # Train IVF on the ~200-document corpora, migrate in small steps, and probe every cluster so
-    # ANN through the index is exact and comparable with the oracle.
     saved = vars(vector_index.settings).copy()
     vars(vector_index.settings).update(train_min=32, migrate=8, min_probes=10**6)
     yield
     vars(vector_index.settings).update(saved)
-
-
-# ---------------------------------------------------------------------------------------------
-# Corpus generation. The script is generated once per seed while tracking the expected state in
-# plain dicts, then replayed through Store.write into each engine's namespaces.
 
 
 def _vector(rng, pool, field):
@@ -116,8 +109,11 @@ def _datetime(rng):
 
 
 def _text(rng, pool, field):
-    # Never null: whether null text counts toward BM25's N and mean length is unspecified by the
-    # reference (Reef counts it with length 0, Blowfish excludes it), so that class is left out.
+    """Return a random text value.
+
+    Text is never null, because the reference does not say whether null text counts toward the
+    statistics of BM25.
+    """
     if pool and rng.random() < 0.1:
         return rng.choice(pool)[field]
     weights = [1 / (rank + 1) for rank in range(len(VOCAB))]
@@ -140,7 +136,7 @@ def _document(rng, key, pool):
     doc["body"] = _text(rng, pool, "body")
     for field in [name for name, value in doc.items() if value is None]:
         if rng.random() < 0.5:
-            del doc[field]  # missing and explicit null must behave the same
+            del doc[field]
     return doc
 
 
@@ -163,7 +159,7 @@ def _mutations(rng, state, script, side, scale):
     script.append((side, {"upsert_rows": rows}))
     state.update((row["id"], _plain(row)) for row in rows)
     patches = [_patch(rng, key, pool) for key in rng.sample(sorted(state), scale)]
-    patches.append({"id": 10_000, "n": 1})  # patches never create documents
+    patches.append({"id": 10_000, "n": 1})
     script.append((side, {"patch_rows": patches}))
     for patch in patches:
         if patch["id"] in state:
@@ -215,10 +211,6 @@ def worlds(tmp_path_factory):
         return cache[seed]
 
     return get
-
-
-# ---------------------------------------------------------------------------------------------
-# Query generation, one generator per family. Each returns a list of request bodies.
 
 
 def _leaf(rng):
@@ -294,7 +286,6 @@ def vector_queries(rng, docs, count):
         elif field == "v8":
             target = [rng.randint(-4, 4) for _ in range(DIMS)]
         else:
-            # Exactly representable in f16, so storing or not rounding the query cannot matter.
             target = [rng.randint(-8, 8) / 8 for _ in range(DIMS)]
         body = {"rank_by": [field, rng.choice(["ANN", "ANN", "kNN"]), target]}
         if rng.random() < 0.5:
@@ -309,7 +300,7 @@ def _bm25(rng, field=None):
     field = field or rng.choice(["title", "body"])
     words = rng.choices(VOCAB, k=rng.randint(1, 3))
     if rng.random() < 0.2:
-        words.append(words[0])  # repeated query term
+        words.append(words[0])
     if rng.random() < 0.1:
         words.append("zzz")
     if rng.random() < 0.25:
@@ -473,7 +464,7 @@ def test_corpus_exercises_the_interesting_cases(worlds):
         assert 150 < len(rows) < 260
         assert sum("n" not in row for row in rows) > 10
         assert sum(row.get("tags") == [] for row in rows) > 3
-        assert len({tuple(row["v8"]) for row in rows}) < len(rows)  # duplicate vectors tie
+        assert len({tuple(row["v8"]) for row in rows}) < len(rows)
         assert any(not any(row["vector"]) for row in rows)
     with world.store.transaction() as db:
         assert read_layout(db, "b-sharded")[0] == 4
@@ -482,10 +473,6 @@ def test_corpus_exercises_the_interesting_cases(worlds):
         assert readers.partitioned(world.store, db, info, body) is not None
     assert world.docs["p"] != world.docs["b"]
 
-
-# ---------------------------------------------------------------------------------------------
-# The oracle itself, checked against recorded turbopuffer responses (Blowfish compat fixtures at
-# 937ca88, compat/fixtures/*.json; requests from compat/src/compat/cli.py register()).
 
 FIXTURE_ROWS = [
     {
@@ -573,8 +560,6 @@ def test_oracle_rankings_match_recorded_turbopuffer(name):
     page = oracle_run(FIXTURE_ROWS, FIXTURE_SCHEMA, METRIC, body)["page"]
     assert [entry[0] for entry in page] == ids
     if name in FIXTURE_SCORES:
-        # Recorded values are float32 renderings, and turbopuffer's cosine arithmetic looks
-        # float32 too (ann differs by 4e-8 absolute near zero), so allow 1e-7 absolute here.
         assert [entry[1] for entry in page] == pytest.approx(FIXTURE_SCORES[name], rel=1e-6, abs=1e-7)
 
 
@@ -610,7 +595,7 @@ def test_oracle_primitives_against_stdlib():
         value = rng.uniform(-65000, 65000) * 10 ** rng.randint(-12, 0)
         for dtype, fmt in (("f32", "<f"), ("f16", "<e")):
             assert round_to(value, dtype) == struct.unpack(fmt, struct.pack(fmt, value))[0]
-    assert round_to(2**-24 * 1.5, "f16") == 2**-23  # subnormal, ties to even
+    assert round_to(2**-24 * 1.5, "f16") == 2**-23
     assert cosine_distance([0, 0], [1, 2]) == 1.0
     for _ in range(500):
         text = "".join(rng.choices("ab-c", k=rng.randint(0, 6)))
@@ -619,10 +604,6 @@ def test_oracle_primitives_against_stdlib():
         )
         assert glob(pattern, text) == fnmatchcase(text, pattern), (pattern, text)
     assert glob("{ab,c}*", "cz") and not glob("{ab,c}*", "az")
-
-
-# ---------------------------------------------------------------------------------------------
-# Targeted semantics on small corpora written through the real write path.
 
 
 def _small(store, engine, name, rows, schema):
@@ -634,8 +615,6 @@ def _small(store, engine, name, rows, schema):
 
 @pytest.mark.parametrize("engine", ENGINES)
 def test_bm25_statistics_span_the_whole_namespace_under_filters(tmp_path, engine):
-    # Corpus statistics are namespace-wide (Blowfish DESIGN.md "Corpus statistics", bf-engine
-    # README "Corpus statistics are global"); the turbopuffer docs only say filters pre-filter.
     schema = {
         "id": "uint",
         "vector": {"type": "[2]f32", "ann": True},
@@ -658,8 +637,6 @@ def test_bm25_statistics_span_the_whole_namespace_under_filters(tmp_path, engine
 
 
 def test_rows_without_vectors_are_not_candidates():
-    # Dense columns always have ann=true in Reef, so upserts must carry them and vector columns
-    # cannot be added later: this input class is only reachable below the write path.
     from reef.query import query
 
     schema = {"id": "uint", "vector": {"type": "[2]f32", "ann": True}}

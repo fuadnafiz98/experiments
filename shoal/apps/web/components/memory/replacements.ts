@@ -2,7 +2,10 @@ import type { Id, MemoryRecord } from "../../lib/contract";
 
 export interface Replacements { replacedBy: Map<Id, MemoryRecord>; replaces: Map<Id, MemoryRecord> }
 
-/** The same record may be passed more than once. Records do not name their successor: a superseded decision was replaced by the next later decision on the same topic. */
+/**
+ * Links each superseded decision to the one that replaced it.
+ * Records do not name their successor, so it is the next later decision on the same topic. The same record may be passed more than once.
+ */
 export function linkReplacements(records: MemoryRecord[]): Replacements {
   const replacedBy = new Map<Id, MemoryRecord>();
   const replaces = new Map<Id, MemoryRecord>();

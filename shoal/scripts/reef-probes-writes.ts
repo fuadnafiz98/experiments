@@ -1,7 +1,3 @@
-/**
- * Writes, edits, deletes and changes the schema of a copy of one year of messages, and searches at the same time:
- * node --import tsx scripts/reef-probes-writes.ts [--out file]. The copy is deleted at the end.
- */
 import type { Filter } from "@turbopuffer/turbopuffer/resources/custom";
 import type { AttributeSchema, AttributeSchemaConfig } from "@turbopuffer/turbopuffer/resources/namespaces";
 import { messageRow, schemas } from "../apps/web/lib/namespaces";
@@ -23,7 +19,6 @@ async function timed<T>(run: () => Promise<T>): Promise<[number, T | string]> {
   const result = await run().catch(describeError);
   return [round(performance.now() - started), result];
 }
-/** Runs a query until the condition holds and says how long that took and how often it asked. */
 async function until(query: Query, holds: (rows: number) => boolean): Promise<{ ms: number; asked: number }> {
   const started = performance.now();
   for (let asked = 1; ; asked++) {
@@ -32,7 +27,6 @@ async function until(query: Query, holds: (rows: number) => boolean): Promise<{ 
     if (performance.now() - started > 30_000) return { ms: Infinity, asked };
   }
 }
-/** Keeps searching, and keeps posting to another namespace, until it is called again. Says how long the slowest took. */
 function meanwhile(): () => Promise<object> {
   let busy = true;
   const slowest = { slowestSearchMeanwhile: 0, slowestPostMeanwhile: 0, failedPosts: "" };
@@ -54,7 +48,6 @@ const [copyMs, copied] = await timed(() => client.write({ copy_from_namespace: m
 note("copy", "copy a year of messages to work on", { ms: copyMs, error: typeof copied === "string" ? copied : null });
 const total = Number((await client.query({ aggregate_by: { count: ["Count"] } })).aggregations?.count);
 
-// --- One message at a time, as people post ---
 const [sample] = pages.messages(database, "2025", 0, 1);
 const base = messageRow(sample!.item);
 const posts: number[] = [];
@@ -67,7 +60,6 @@ for (let i = 0; i < 20; i++) {
 }
 note("post", "write one message, then find it by a new word", { writeP50: percentile(posts, 0.5), writeMax: Math.max(...posts), findP50: percentile(visible, 0.5), findMax: Math.max(...visible) });
 
-// --- A burst of writes while somebody searches ---
 const rows = pages.messages(database, "2025", 0, 5_120).map(({ item }, index) => ({ ...messageRow(item), id: `burst-${index}` }));
 const query = search("photos customer");
 const idle: number[] = [];
@@ -93,7 +85,6 @@ note("burst", "search while 5,120 messages are written in batches of 256", {
   rowsPerSecond: Math.round(rows.length / seconds), batchP50: percentile(batches, 0.5), batchMax: Math.max(...batches),
 });
 
-// --- Editing and removing ---
 const [editMs, edited] = await timed(() => client.write({ patch_rows: [{ id: "probe-1", text: "This message was removed by its author." }] }, once));
 note("patch-text", "change the text of one message with patch_rows", { ms: editMs, error: typeof edited === "string" ? edited : null, oldTextFound: (await client.query(search("quokka1x"))).rows?.length });
 const [patchMs, patched] = await timed(() => client.write({ patch_rows: [{ id: "probe-2", kind: "decision" }] }, once));
@@ -124,7 +115,6 @@ await whole("rename-channel", "move a channel's messages with patch_by_filter", 
 await whole("delete-channel", "delete a channel's messages with delete_by_filter", second.id, { delete_by_filter: ["channel_id", "Eq", second.id], delete_by_filter_allow_partial: true }, ["channel_id", "Eq", second.id]);
 await whole("delete-old", "delete everything before June (retention)", third.id, { delete_by_filter: ["ts", "Lt", "2025-06-01T00:00:00Z"], delete_by_filter_allow_partial: true }, ["ts", "Lt", "2025-06-01T00:00:00Z"]);
 
-// --- Changing the schema of a namespace in use ---
 const probe = async (id: string, what: string, schema: Record<string, AttributeSchema>, query: Query) => {
   const [before] = await timed(() => client.query(search("Saltmere")));
   const during = meanwhile();

@@ -1,4 +1,9 @@
-"""Float32 vector sidecar and persistent IVF index: writing, training, migration and draining."""
+"""Float32 vector sidecar and persistent IVF index: writing, training, migration and draining.
+
+A drain moves at least MIN_DRAIN_ROWS per step, so that it advances even where every commit is slow.
+The LOG_TABLES describe the history of one index, so a copy of it starts without them. A log above
+LOG_ROWS is cut to its newest half.
+"""
 
 import logging
 import math
@@ -17,17 +22,12 @@ from .index_meta import Column, columns, enabled, valid
 from .worker import MAINTAIN, next_size
 
 logger = logging.getLogger(__name__)
-# Rows x centroids scored per block when assigning clusters, so memory stays bounded.
 NEAREST_BLOCK_ELEMENTS = 4_000_000
-# Cluster count of a training run: CLUSTERS_PER_ROOT * sqrt(rows), within these bounds.
 MIN_CLUSTERS = 16
 MAX_CLUSTERS = 4096
 CLUSTERS_PER_ROOT = 2
-# Rows moved by the first step of a drain; later steps are sized by the time it took.
 DRAIN_ROWS = 200
-# Most rows that one step of cutting a log deletes: each is a few bytes, and no index follows it.
 CUT_ROWS = 20_000
-# Later steps move at least this many, so that a drain advances even where every commit is slow.
 MIN_DRAIN_ROWS = 50
 DDL = """
 CREATE TABLE IF NOT EXISTS vectors(
@@ -62,18 +62,11 @@ TABLES = {
     "centroids": "col,gen,k,trained,data",
     "ivf_state": "col,count",
 }
-# For vector_cache.py: the keys whose vector a write inserted, replaced or removed, with the revision
-# of the namespace after it, and the revision after which that log is complete (0 without a row).
-# They describe the history of one index, so a copy of it starts without them.
 LOG_TABLES = ("vector_changes", "vector_change_floor")
-# A log with more rows than this is cut to the newest half.
 LOG_ROWS = 100_000
-# Every vector of a column in key order.
 SCAN = "SELECT key,vec FROM vectors WHERE name=? AND col=? ORDER BY key"
-# One column's vectors and cluster entries, as sources for attributes.delete_keys.
 VECTORS = "vectors WHERE name=? AND col=?"
 PLACES = "ivf INDEXED BY ivf_keys WHERE name=? AND col=?"
-# Namespaces (per database file) whose maintenance is running, so it never runs twice at once.
 _training_lock = Lock()
 _training = set()
 
@@ -121,6 +114,10 @@ def _nearest(data, centroids, metric):
 
 
 def _kmeans(data, k, metric):
+    """Train the centroids of a column.
+
+    An empty cluster keeps its previous centroid.
+    """
     if metric == "cosine_distance":
         norms = np.linalg.norm(data, axis=1, keepdims=True)
         data = np.divide(data, norms, out=np.zeros_like(data), where=norms > 0)
@@ -131,7 +128,6 @@ def _kmeans(data, k, metric):
         present = np.flatnonzero(counts)
         starts = np.concatenate(([0], np.cumsum(counts[present])[:-1]))
         sums = np.add.reduceat(data[np.argsort(labels, kind="stable")], starts, axis=0, dtype=np.float64)
-        # An empty cluster keeps its previous centroid.
         centroids[present] = (sums / counts[present, None]).astype(np.float32)
     return centroids
 
@@ -158,7 +154,8 @@ def stored_count(db, name, col):
 def _apply(db, name, col, dims, metric, gone, changed, log=True):
     """Write the column's vectors for upserted rows and remove those of deleted or nulled rows.
 
-    Without `log` the changes are not logged, for an index that no query can have read before.
+    Without `log` the changes are not logged, for an index that no query can have read before. A
+    vector stored as a reference to a replaced document counts as changed, as its old value is gone.
     """
     removed = list(gone)
     pending = []
@@ -172,7 +169,6 @@ def _apply(db, name, col, dims, metric, gone, changed, log=True):
     fresh = []
     replaced = []
     references = {}
-    # In groups, so that the stored vectors of only one group are in memory.
     for group in batched(pending, attributes.WRITE_BATCH):
         keys = [key for key, _ in group]
         references |= bodies.stored_references(db, name, keys)
@@ -180,7 +176,6 @@ def _apply(db, name, col, dims, metric, gone, changed, log=True):
         for key, blob in group:
             if key not in stored:
                 fresh.append((key, blob))
-            # The document that a reference led to is gone, and nobody knows its vector any more.
             elif stored[key] != blob or key in references:
                 replaced.append((key, blob))
     if fresh or replaced:
@@ -216,7 +211,6 @@ def _log(db, name, col, keys):
     The documents of the write are stored already, so that is the revision its readers will see.
     """
     found = keys and db.execute("SELECT rev FROM namespace_sizes WHERE name=?", (name,)).fetchone()
-    # Without a revision nothing is cached (index_meta.state_stamp).
     if found:
         rows = ((name, col, found[0], key) for key in keys)
         insert_rows(db, "vector_changes", rows, verb="INSERT OR IGNORE")
@@ -226,7 +220,6 @@ def _log_is_long(db, name, col):
     """Whether the column's log has more than LOG_ROWS rows."""
     of_column = "FROM vector_changes WHERE name=? AND col=?"
     revision = "(SELECT rev FROM namespace_sizes WHERE name=?)"
-    # Every row stands for at least one document change since the oldest, so this is usually enough.
     changes = db.execute(f"SELECT {revision}-min(rev) {of_column}", (name, name, col)).fetchone()[0]
     if changes is None or changes < LOG_ROWS - 1:
         return False
@@ -237,8 +230,8 @@ def _log_is_long(db, name, col):
 def restart_logs(db):
     """Empty the logs of a database that is being opened, and say so in every column's floor.
 
-    A build that knows no log may have written in between. This also stops another Store that has the
-    file open from relying on the rows that go.
+    A build that knows no log may have written in between. Raising the floor also stops another
+    Store that has the file open from relying on the deleted rows.
     """
     db.execute("DELETE FROM vector_changes")
     db.execute(
@@ -262,7 +255,7 @@ def insert(db, name, found, rows):
 def update(db, name, found, deleted, changed, migrate=True):
     """Apply one write to every indexed column; True when post-commit maintenance is due.
 
-    With `migrate`, the write also moves a chunk of rows out of older generations. Without, a
+    With `migrate`, the write also moves a chunk of rows out of older generations. Without it, a
     worker moves all of them.
     """
     gone = [str(key) for key in deleted]
@@ -276,7 +269,6 @@ def update(db, name, found, deleted, changed, migrate=True):
                 moving = _older(db, name, col, gen, settings.migrate)
                 _migrate(db, name, col, gen, _assign(moving, newest, column.dims, column.metric))
             _drop_drained(db, name, col, gen)
-            # Resume a drain that failed or was interrupted after the centroids were published.
             due |= _has_rows_before(db, name, col, 1 if migrate else gen)
         due |= _training_due(stored_count(db, name, col), trained)
         due |= _log_is_long(db, name, col)
@@ -375,11 +367,11 @@ def _migrate(db, name, col, gen, labels):
     """Move the rows in `labels` to the newest generation `gen`.
 
     A row that has left the older generations since its label was computed keeps its new place. A
-    row still there has the vector it had, because a write places every vector it changes anew.
+    row still there has its old vector, because a write places every vector it changes anew. Rows
+    are counted in bulk, because other threads can take the interpreter between two rows while the
+    write lock is held.
     """
     older, args = f"{PLACES} AND gen<?", (name, col, gen)
-    # Usually all are still there. Counting them is one row per statement, and between two rows
-    # other threads can take the interpreter while this one holds the write lock.
     if sum(count for (count,) in select_keys(db, "count(*)", older, args, labels)) < len(labels):
         labels = {key: labels[key] for (key,) in select_keys(db, "key", older, args, labels)}
     delete_keys(db, older, args, labels)
@@ -430,11 +422,10 @@ def _drain_target(store, db, name, col):
 def _drain(store, name, col, stop):
     """Move the rows of older generations to the newest in short write transactions.
 
-    Each step reads the rows and finds their clusters before it takes the write lock, so the lock
-    is held only for the move itself. Other writers get the lock between two steps. Without a
-    worker only generation zero is drained, and the writes themselves move the rows of later
-    generations. An interrupted drain is resumed by the next write to the namespace or by startup
-    backfill.
+    The clusters are found before a step takes the write lock. Without a worker only generation zero
+    is drained, and writes move the rows of later generations. The next write or startup backfill
+    resumes an interrupted drain. No step looks at the centroids afterwards, because SQLite reads
+    all of a generation to find its row.
     """
     rows = min(DRAIN_ROWS, settings.migrate)
     loaded = newest = None
@@ -452,9 +443,6 @@ def _drain(store, name, col, stop):
         column, _ = target
         labels = _assign(moving, newest, column.dims, column.metric)
         with store.transaction(write=True) as db:
-            # After a rebuild the next step starts from the new centroids. Another training needs
-            # no check: it begins only once no row is left to move. The centroids are not looked at,
-            # because SQLite reads all of a generation (up to 25 MB) to find its row.
             if _drain_target(store, db, name, col) == target:
                 oldest = _oldest(db, name, col)
                 _migrate(db, name, col, gen, labels)
@@ -467,8 +455,8 @@ def _drain(store, name, col, stop):
 def _cut_log(store, name, col, stop):
     """Drop the older half of a log that has grown too long, in short write transactions.
 
-    The floor rises first. Cached columns older than that are read again, so a step that never
-    comes only leaves rows behind, which count towards the next cut.
+    The floor rises first, so an interrupted cut only leaves rows behind, which count towards the
+    next one. Cached columns older than the floor are read again.
     """
     of_column = "vector_changes WHERE name=? AND col=?"
     with store.transaction() as db:
@@ -477,7 +465,6 @@ def _cut_log(store, name, col, stop):
     with store.transaction(write=True) as db:
         if not _log_is_long(db, name, col):
             return
-        # All rows of one write have one revision and go together.
         newest = f"SELECT rev FROM {of_column} ORDER BY rev DESC LIMIT 1 OFFSET ?"
         floor = db.execute(newest, (name, col, LOG_ROWS // 2)).fetchone()[0]
         db.execute(
@@ -488,7 +475,6 @@ def _cut_log(store, name, col, stop):
     rows = min(DRAIN_ROWS, settings.migrate)
     while not _stopped(stop):
         with store.transaction(write=True) as db:
-            # Read again: a new index has a new log, and a new namespace new revisions.
             floor = db.execute(
                 "SELECT rev FROM vector_change_floor WHERE name=? AND col=?", (name, col)
             ).fetchone()
@@ -509,10 +495,8 @@ def _cut_log(store, name, col, stop):
 def run_maintenance(store, name, stop=None):
     """Drain and train the vector columns of a namespace, unless another thread is doing it.
 
-    Also cuts their logs of changes.
-
-    `stop` is an optional threading.Event checked between steps. A training run that has begun
-    clustering is not interrupted.
+    It also cuts their logs of changes. `stop` is an optional threading.Event checked between steps.
+    A training run that has begun clustering is not interrupted.
     """
     if not enabled():
         return

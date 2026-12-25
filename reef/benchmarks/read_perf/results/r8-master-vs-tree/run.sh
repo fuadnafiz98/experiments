@@ -1,8 +1,4 @@
 #!/bin/bash
-# Alternating base/candidate measurements for r8. Run from the candidate's reef/ directory:
-#   benchmarks/read_perf/results/r8-master-vs-tree/run.sh <base reef dir> <work dir> <seeded db>
-# <base reef dir>: `git archive cc982be reef` with this tree's benchmarks/read_perf copied in.
-# <seeded db>: `python -m benchmarks.read_perf.shapes seed <db>` (read-only afterwards).
 set -euo pipefail
 base=$1
 work=$2
@@ -11,13 +7,13 @@ out=benchmarks/read_perf/results/r8-master-vs-tree
 export OPENBLAS_NUM_THREADS=1 GOMAXPROCS=2
 mkdir -p "$out/base" "$out/candidate" "$out/shapes" "$out/shapes-no-index"
 
-in_rev() {  # in_rev <base|candidate> <command...>
+in_rev() {
     local rev=$1
     shift
     if [ "$rev" = base ]; then (cd "$base" && "$@"); else "$@"; fi
 }
 
-order() {  # base first in even rounds, candidate first in odd rounds
+order() {
     if (($1 % 2 == 0)); then echo "base candidate"; else echo "candidate base"; fi
 }
 

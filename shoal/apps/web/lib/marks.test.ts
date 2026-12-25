@@ -1,4 +1,3 @@
-/** Marks that Shoal finds itself. Anybody can write the texts and the searches, so no pair of them may keep the server busy. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { markRanges, type Range } from "./highlight";
@@ -11,7 +10,6 @@ const milliseconds = (work: () => unknown): number => { const started = performa
 test("a wildcard with many stars takes no longer than one", () => {
   const text = `${"a".repeat(50)}b and then ${"a".repeat(50)} again`;
   assert.deepEqual(marked(text, `${"a*".repeat(9)}b`), [[0, 51]]);
-  // An expression with nine stars takes seconds here, and each further one more than three times as long.
   assert.ok(milliseconds(() => marked(text, `${"a*".repeat(9)}b`)) < 100);
   assert.ok(milliseconds(() => marked("a".repeat(8_000), `${"a*".repeat(400)}b`)) < 500);
 });
@@ -40,7 +38,6 @@ test("names are still marked as they were typed", () => {
 test("a long message full of matches is cut and marked quickly", () => {
   const text = "ab ".repeat(2_700);
   assert.ok(milliseconds(() => { for (let i = 0; i < 100; i++) appMarker("ab").snippet("m", text); }) < 1_000);
-  // The part with the most matches is shown, as before.
   assert.match(markRanges(`x ${"word ".repeat(200)}x x x`, [[0, 1], [1_002, 1_003], [1_004, 1_005], [1_006, 1_007]]), /^….*<mark>x<\/mark> <mark>x<\/mark> <mark>x<\/mark>$/);
 });
 

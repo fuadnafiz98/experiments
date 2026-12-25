@@ -1,11 +1,3 @@
-/**
- * Walks through Shoal in a browser against a running web app and Reef, without fixtures, and fails on wrong behaviour
- * or console errors. It posts messages, so run it on a generated small database: npm run setup && npm run build && npm start
- *
- *   npm run e2e
- *
- * SHOAL_URL changes the address. SHOAL_PASSPHRASE replaces the passphrase of the generated company. SHOAL_SHOTS names a folder for the README screenshots. Playwright must be installed globally.
- */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
@@ -30,14 +22,11 @@ const post = async (route, body, session = outsider) => {
 
 const passphrase = process.env.SHOAL_PASSPHRASE ?? "shoal-sample";
 const { outsider, member, privateChannel } = await findPeople("compensation");
-/** A planted fact that only members of the private channel may learn. */
 const secret = { question: "What is the top of the senior engineer salary band?", answer: "118,400" };
-/** Words that occur nowhere else, so a search result can only be the message this run posted. */
 const stamp = Date.now().toString(36);
 const publicWord = `kestrel${stamp}`;
 const privateWord = `marten${stamp}`;
 
-/** A member of the private channel who is no administrator, and an administrator who cannot read it. */
 async function findPeople(channelName) {
   const { people } = await (await fetch(`${base}/api/session`)).json();
   const found = {};
@@ -79,7 +68,6 @@ async function searchFor(text) {
   await visible(searchStatus.filter({ hasText: /results? in/ }));
 }
 
-/** Only text matches have a total: a neural model always returns its nearest rows, related or not. */
 async function matchByText() {
   await page.getByRole("button", { name: "Text", exact: true }).click();
   await page.waitForURL((url) => url.searchParams.get("mode") === "text");
@@ -123,7 +111,6 @@ const steps = {
     await shoot("sign-in");
     await fillSignIn(outsider, "not the passphrase");
     await visible(page.getByText("This passphrase is not correct."));
-    // The browser reports every refused request.
     noise.length = 0;
     await fillSignIn(outsider);
     await page.waitForURL("**/memory?kind=problem");
@@ -255,7 +242,6 @@ const steps = {
     await searchFor(privateWord);
     await visible(results.getByText(privateWord));
     await changeTo(outsider);
-    // The member had a result list open, so nothing of it may stay behind.
     await page.goBack();
     await gone(results.getByText(privateWord));
     await searchFor(privateWord);

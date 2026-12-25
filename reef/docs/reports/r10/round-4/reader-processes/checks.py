@@ -1,4 +1,4 @@
-"""Checks of the prototype: equal answers, consistency, start, a killed reader, the write-ahead log.
+"""Check equal answers, consistency, start, a killed reader and the write-ahead log of the prototype.
 
 From reef/ of a copy with prototype.patch, with a chat database of any scale:
 
@@ -24,7 +24,7 @@ SCHEMA = {"text": {"type": "string", "full_text_search": True}, "vector": "[2]f3
 
 
 def same_answers(database):
-    """Every chat shape, answered by threads and by two readers."""
+    """Check that threads and two readers answer every chat shape alike."""
     found = {}
     for readers in ("0", "2"):
         settings = {"REEF_READ_PROCESSES": readers}
@@ -59,13 +59,13 @@ def round_trips():
 
 
 def row(number):
-    """A row that a word, a vector and the newest-first order all find at once."""
+    """Return a row that a word, a vector and the newest-first order all find at once."""
     angle = [float(number), 1.0]
     return {"id": number, "n": number, "text": f"common word{number}", "vector": angle}
 
 
 def read_back(store, pipes):
-    """Each acknowledged write is in the next answer of every reader, on four read paths."""
+    """Check that each acknowledged write is in the next answer of every reader, on four read paths."""
     write = {"schema": SCHEMA, "distance_metric": "euclidean_squared"}
     store.submit("probe", write | {"upsert_rows": [row(number) for number in range(ROWS)]})
     seen, paths = 0, set()
@@ -136,7 +136,6 @@ def main():
     os.environ["READER_CACHE"] = "1"
     pool = Pool(copy, 4)
     pipes = [pool.free.get() for _ in range(4)]
-    # The server has connections of its own; without one, closing the last connection empties the log.
     with closing(sqlite3.connect(copy)) as held:
         held.execute("SELECT count(*) FROM namespaces").fetchone()
         read_back(store, pipes)

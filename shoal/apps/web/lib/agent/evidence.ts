@@ -1,6 +1,6 @@
-/** Numbered sources. Tools register what they return, answers refer to it as [n]. */
 import type { Citation } from "../contract";
 
+/** Collects what tools return, so that answers can refer to it as [n]. */
 export class Evidence {
   private readonly items: Citation[] = [];
 
@@ -16,7 +16,6 @@ export class Evidence {
     return this.items[n - 1];
   }
 
-  /** The sources an answer refers to, in order of first mention. */
   citedIn(answer: string): Citation[] {
     const numbers = [...answer.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g)].flatMap(match => match[1].split(",").map(Number));
     return [...new Set(numbers)].flatMap(n => this.items.find(item => item.n === n) ?? []);
@@ -36,18 +35,16 @@ const marker = /\s?[[【]\s*(?:citations?\s*:?\s*)?(\d+(?:\s*[,;]\s*\d+)*)\s*(?:
 
 export const withoutCitations = (text: string) => text.replace(marker, "");
 
-/** Models sometimes write the tags of their own tool format into the answer. */
 const toolTag = /<\/?(?:invoke|parameter|function|tool_call|function_calls)\b[^>\n]*>/gi;
 
 /**
- * Tidies the text of a model while it streams. The first source mentioned becomes [1], and numbers that no
- * tool returned are dropped, because nothing could be opened for them. So are sources that do not state the claim before the number,
- * which `supports` decides. A marker may arrive in pieces, so an open bracket waits.
+ * Tidies the citations in the text of a model while it streams.
+ * The first source mentioned becomes [1]. Numbers that no tool returned are dropped, and so are sources that do not state the claim before
+ * the number, which `supports` decides. A marker may arrive in pieces, so an open bracket is held back until it closes.
  */
 export function answerFilter(evidence: Evidence, supports: (source: Citation, claim: string) => boolean = () => true) {
   const citations: Citation[] = [];
   let waiting = "";
-  /** The text so far, up to the last sentence. */
   let written = "";
   const claimBefore = (text: string): string => (written + text).replace(/[\s[\]\d]+$/, "").split(/(?<=[.!?])\s+(?!\[)|\n+/).at(-1) ?? "";
   const numberOf = (source: Citation): number => {

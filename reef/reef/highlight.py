@@ -24,7 +24,7 @@ def _run_end(text, position, characters):
 
 
 def _sentence_ranges(text):
-    """Split like the former sentence regex without its quadratic backtracking."""
+    """Yield the (start, end) of each sentence in linear time."""
     size = len(text)
     start = 0
     while start < size:
@@ -161,6 +161,10 @@ def _occurrences(text, term):
 
 
 def _fuzzy_spans(text, term, distance, sensitive):
+    """Spans of the text within the distance of the query.
+
+    A substring within d edits keeps at least one of d + 1 disjoint blocks exactly.
+    """
     offsets = None
     if not sensitive:
         folded = [char.casefold() for char in text]
@@ -171,7 +175,6 @@ def _fuzzy_spans(text, term, distance, sensitive):
     if not distance:
         ranges = [(start, start + size) for start in _occurrences(text, term)]
     else:
-        # A substring within d edits retains at least one of d+1 disjoint exact blocks.
         starts = set()
         for i in range(distance + 1):
             left, right = size * i // (distance + 1), size * (i + 1) // (distance + 1)
@@ -293,7 +296,6 @@ def highlight(rows, expr, default_rank, schema, metric):
     if not clauses:
         raise ValueError("Highlight requires a text ranking expression for the highlighted attribute")
     fragment_schema = schema | {"$fragment": field, "$document_id": schema.get("id", {})}
-    # Validate the expression and index configuration even when no documents are returned.
     rank([], expression, fragment_schema, metric)
     matchers = [_matcher(clause, fragment_schema, unit) for clause in clauses]
     results = {}

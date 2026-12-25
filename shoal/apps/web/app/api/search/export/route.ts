@@ -21,6 +21,5 @@ export async function POST(request: Request): Promise<Response> {
     });
     return null;
   });
-  // Errors are answered like everywhere else.
   return file ?? answer;
 }

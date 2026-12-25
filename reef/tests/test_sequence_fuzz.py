@@ -1,14 +1,14 @@
 """Seeded sequences of requests over the HTTP application, checked against a dictionary model.
 
 A sequence is a plain list of requests, so a failure is reduced by replaying shorter lists on a
-fresh database. After every request: no undocumented status, a body of the documented shape, reads
-that see each committed write, no trace of a refused one, no change to other namespaces, the same
-answer with REEF_INDEX=0, and a clean index verifier.
+fresh database. After every request the test checks for an undocumented status or body shape, reads
+that miss a committed write, traces of a refused one, changes to other namespaces, a different
+answer with REEF_INDEX=0, and an index that the verifier refuses.
 
 REEF_SEQ_SEED is a comma-separated list of seeds, REEF_SEQ_STEPS the number of requests per seed,
 REEF_SEQ_LENGTH the length of one sequence. REEF_SEQ_REPLAY names a file holding the JSON object
-that a failure prints; it is then the only sequence that runs. That object, unlike the seed, stays valid
-when the request generator in tests/differential.py changes.
+that a failure prints; it is then the only sequence that runs. That object, unlike the seed, stays
+valid when the request generator in tests/differential.py changes.
 """
 
 import base64
@@ -40,18 +40,16 @@ SEEDS = os.getenv("REEF_SEQ_SEED", "1,2,3").split(",")
 STEPS = int(os.getenv("REEF_SEQ_STEPS", "80"))
 LENGTH = int(os.getenv("REEF_SEQ_LENGTH", "80"))
 REPLAY = os.getenv("REEF_SEQ_REPLAY")
-# Bounds of one reduction.
 REDUCTION_SECONDS = float(os.getenv("REEF_SEQ_REDUCE_SECONDS", "90"))
 
 NAMESPACES = ("n0", "n1", "n2", "n3")
-# Written through the v1 routes, whose rows have one implicit vector attribute.
 OLD = "old"
 KEY = "sequence"
 EVERYTHING = {"rank_by": ["id", "asc"], "limit": 9999, "include_attributes": True}
 
 
 class Request(NamedTuple):
-    """One HTTP request. A `body` that is a string is sent as it is; RESTART reopens the server."""
+    """One HTTP request; a string `body` is sent as it is, and RESTART reopens the server."""
 
     method: str
     path: str
@@ -60,7 +58,7 @@ class Request(NamedTuple):
 
 
 class Broken(AssertionError):
-    """An invariant does not hold; `kind` tells one defect from another while reducing."""
+    """Raised when an invariant does not hold; `kind` tells one defect from another while reducing."""
 
     def __init__(self, kind, expected=None, actual=None):
         self.kind = kind
@@ -78,12 +76,8 @@ def ensure(condition, kind, expected=None, actual=None):
         raise Broken(kind, expected, actual)
 
 
-# --------------------------------------------------------------------------------------------------
-# The model: rows by id, and what a write does to them. Independent of reef.writes and reef.filters.
-
-
 def canonical(row):
-    """A row as any correct store may return it: no nulls or empty arrays, one form per value."""
+    """Return a row as any correct store may: no nulls or empty arrays, one form per value."""
     result = {}
     for name, value in row.items():
         if value is None or value == []:
@@ -98,7 +92,7 @@ def canonical(row):
             elif name == "sparse":
                 value = {key: float(np.float16(weight)) for key, weight in value.items()}
         except (TypeError, ValueError, OverflowError):
-            pass  # A mutated or re-inferred attribute of another type, compared as it is.
+            pass
         result[name] = value
     return result
 
@@ -111,7 +105,7 @@ def _moment(text):
 
 
 class Unknown(Exception):
-    """The model cannot tell; the caller asks the scan or adopts the stored state."""
+    """Raised when the model cannot tell; the caller asks the scan or adopts the stored state."""
 
 
 _COMPARE = {
@@ -139,7 +133,6 @@ def matches(expr, row, new=None):
         return not matches([name, op.removeprefix("Not"), operand], row)
     if op == "In":
         return value in operand
-    # A missing value sorts before every other one.
     if value is None or operand is None:
         value, operand = value is not None, operand is not None
     return _COMPARE[op](value, operand)
@@ -154,7 +147,7 @@ def _listed(body, action):
 
 
 def predict(rows, body, select=None):
-    """(rows after an accepted write, affected ids by action); `select` finds a filter's ids."""
+    """Return (rows after an accepted write, affected ids by action); `select` finds a filter's ids."""
     select = select or (lambda expr: [key for key, row in rows.items() if matches(expr, row)])
     dropped = [name for name, spec in body.get("schema", {}).items() if spec == {"drop": True}]
     rows = {key: {n: v for n, v in row.items() if n not in dropped} for key, row in rows.items()}
@@ -190,17 +183,13 @@ def predict(rows, body, select=None):
 
 
 def translated(body):
-    """A v1 write of `upserts` as the v2 body that means the same."""
+    """Return a v1 write of `upserts` as the v2 body that means the same."""
     documents = body["upserts"]
     kept = [doc for doc in documents if doc["vector"] is not None]
     return {
         "upsert_rows": [{"id": d["id"], "vector": d["vector"]} | d["attributes"] for d in kept],
         "deletes": [doc["id"] for doc in documents if doc["vector"] is None],
     }
-
-
-# --------------------------------------------------------------------------------------------------
-# Generation. Requests are drawn without looking at any response; small pools make them meet.
 
 
 class World:
@@ -227,7 +216,6 @@ class World:
 def _document(rng, key):
     row = differential._document(rng, key)
     if rng.random() < 0.2:
-        # Not in any schema: its type is inferred from the first write.
         row["x0"], row["x1"] = rng.choice([1.5, 2.5, None]), rng.choice([["a"], ["b", "a"], None])
         if rng.random() < 0.05:
             row["x0"] = rng.choice(["text", True, [1, 2]])
@@ -266,7 +254,7 @@ def _columns(rows):
 
 
 def write_body(rng, world):
-    """A v2 write of one to three operations, some of them conditional."""
+    """Return a v2 write of one to three operations, some of them conditional."""
     body = {}
     ids = rng.sample(world.ids, min(len(world.ids), rng.choice([3, 6, 40])))
     if rng.random() < 0.05:
@@ -349,7 +337,7 @@ def _creation(rng, world, name):
 
 
 def _plain_creation(rng, world, name):
-    """An upsert without a schema, so that every type is inferred."""
+    """Return an upsert without a schema, so that every type is inferred."""
     rows = [
         {"id": key, "n": rng.randint(-3, 3), "s": rng.choice("wxy"), "x0": rng.random()}
         for key in rng.sample(world.ids, 4)
@@ -408,7 +396,7 @@ def _recall(rng, world):
 
 
 def make_step(rng, world):
-    """One random request."""
+    """Return one random request."""
     name = rng.choice(NAMESPACES)
     v1, v2 = f"/v1/namespaces/{name}", f"/v2/namespaces/{name}"
     roll = rng.random()
@@ -446,7 +434,6 @@ def make_step(rng, world):
         family = rng.choice(list(FAMILIES))
         request = Request("POST", f"{v2}/explain_query", make_request(rng, world, family))
     elif roll < 0.975:
-        # Mostly undone, or a sequence would soon have nothing left that can be written.
         change = rng.choice(
             [{"read_only": True}, *[{"read_only": False}] * 3, {"pinning": True}, {"pinning": None}]
         )
@@ -470,21 +457,16 @@ def make_step(rng, world):
 
 
 def make_sequence(seed, length):
-    """The requests of one sequence, beginning with namespaces to work on."""
+    """Return the requests of one sequence, beginning with namespaces to work on."""
     rng = random.Random(seed)
     world = World(rng)
     start = [_creation(rng, world, name) for name in NAMESPACES[:3]]
     start.append(Request("POST", "/v2/namespaces/n3", {"branch_from_namespace": "n0"}))
     start.append(_old_write(rng))
     steps = start + [make_step(rng, world) for _ in range(length - len(start))]
-    # Through JSON: parts may share objects, and the report has to say what was sent.
     return [Request(*json.loads(json.dumps(step))) for step in steps[:length]]
 
 
-# --------------------------------------------------------------------------------------------------
-# Running and checking.
-
-# The accounts of a query, which differ between paths by design; tests/differential.py checks them.
 ACCOUNTS = ("billing", "performance")
 DUMPED = ("namespaces", "docs", "branches", "pins", "layouts", *index.TABLES)
 
@@ -515,7 +497,7 @@ class Machine:
             self.client = None
 
     def send(self, request):
-        """The response to one request; an exception the application does not handle is raised."""
+        """Return the response to one request; an exception the application does not handle is raised."""
         data = request.body
         if data is not None:
             data = (data if isinstance(data, str) else json.dumps(data)).encode()
@@ -525,7 +507,7 @@ class Machine:
         return self.client.request(request.method, request.path, content=data, headers=headers)
 
     def ask(self, name, body, scan=False):
-        """(status, result without its accounts) of a query."""
+        """Return (status, result without its accounts) of a query."""
         with differential.environment(REEF_INDEX="0" if scan else None):
             response = self.send(Request("POST", f"/v2/namespaces/{name}/query", body))
         result = response.json()
@@ -535,7 +517,7 @@ class Machine:
         return response.status_code, result
 
     def dump(self):
-        """{namespace: {table: rows}} of everything stored for each namespace, at rest.
+        """Return {namespace: {table: rows}} of everything stored for each namespace, at rest.
 
         The background jobs of earlier writes also change tables, so they end first.
         """
@@ -560,7 +542,6 @@ class Machine:
         if request.method == "RESTART":
             before = self.dump()
             self.open()
-            # A start indexes what is not indexed, for example after DELETE .../index.
             self.unchanged(before, "a restart", but=tuple(index.TABLES))
             for name in self.model:
                 self.verify(name)
@@ -609,7 +590,7 @@ class Machine:
         self.commit(request, name, tail, answer, expected)
 
     def unchanged(self, before, what, but=()):
-        """Everything stored is as `before`, except for a namespace or for some tables."""
+        """Check that everything stored is as `before`, except for a namespace or for some tables."""
         after = self.dump()
         skipped = (but,) if isinstance(but, str) else but
         for name in (before.keys() | after.keys()) - set(skipped):
@@ -623,7 +604,7 @@ class Machine:
                 )
 
     def expectation(self, request, version, name, tail):
-        """(rows, affected ids or None) if the write is accepted, or None when only the store can say."""
+        """Predict (rows, affected ids or None) of an accepted write, or None if only the store can."""
         body = request.body
         rows = self.model.get(name, {})
         try:
@@ -648,7 +629,7 @@ class Machine:
                     return None
                 return predict(rows, body, lambda _: [row["id"] for row in answer["rows"]])
         except (Unknown, KeyError, TypeError, ValueError, AttributeError, IndexError):
-            return None  # A mutated body that the model does not understand.
+            return None
 
     def commit(self, request, name, tail, answer, expected):
         """Check an accepted write by reading it back both ways, then adopt it."""
@@ -679,13 +660,13 @@ class Machine:
         self.verify(name)
 
     def verify(self, name):
-        """The index of a namespace holds exactly what its documents call for."""
+        """Check that the index of a namespace holds exactly what its documents call for."""
         with self.store.transaction() as db:
             problems = index.verify(self.store, db, name)
         ensure(not problems, "index verifier", [], problems)
 
     def check_report(self, body, answer, affected):
-        """The counts and ids a write response gives for the documents it changed."""
+        """Check the counts and ids a write response gives for the documents it changed."""
         total = sum(map(len, affected.values()))
         ensure(answer["rows_affected"] == total, "rows_affected", total, answer)
         for action, ids in affected.items():
@@ -697,7 +678,7 @@ class Machine:
                 ensure(same, f"{action}_ids", list(ids), answer)
 
     def check_read(self, request, name, tail, answer):
-        """An accepted read agrees with the model."""
+        """Check that an accepted read agrees with the model."""
         rows = self.model.get(name, {})
         if request.path.startswith("/v1/namespaces?"):
             names = [item["id"] for item in answer["namespaces"]]
@@ -724,7 +705,7 @@ class Machine:
             self.check_query(name, request.body, (200, answer))
 
     def check_old_query(self, body, rows, answer):
-        """A v1 answer holds the right number of documents, with their stored values."""
+        """Check that a v1 answer holds the right number of documents, with their stored values."""
         ids = [item["id"] for item in answer]
         ensure(len(set(ids)) == len(ids) and set(ids) <= rows.keys(), "v1 ids", sorted(rows), ids)
         for item in answer:
@@ -732,7 +713,7 @@ class Machine:
                 ensure(rows[item["id"]].get(key) == value, "v1 value", rows[item["id"]], item)
 
     def check_query(self, name, body, answer):
-        """The scan gives the same answer, and related questions have consistent answers."""
+        """Check that the scan gives the same answer, and related questions have consistent answers."""
         scanned = self.ask(name, body, scan=True)
         ensure(scanned == answer, "index and scan disagree", scanned, answer)
         status, result = answer
@@ -756,7 +737,7 @@ class Machine:
             self.check_complement(name, body["filters"])
 
     def check_complement(self, name, expr):
-        """A filter and its negation split the documents."""
+        """Check that a filter and its negation split the documents."""
         count = {"aggregate_by": {"n": ["Count"]}}
         counts = [self.ask(name, count | {"filters": e}) for e in (expr, ["Not", expr])]
         if all(status == 200 for status, _ in counts):
@@ -765,7 +746,7 @@ class Machine:
             ensure(total == size, "a filter and its negation do not split the rows", size, total)
 
     def check_rows(self, name, body, result):
-        """Stored values, no repeated document, the limits kept, and pages cut from one order."""
+        """Check stored values, no repeated document, the limits, and pages cut from one order."""
         ensure(result.keys() == {"rows"}, "shape of a ranked query", "rows", result)
         rows, stored = result["rows"], self.model[name]
         ids = [row["id"] for row in rows]
@@ -786,7 +767,6 @@ class Machine:
             groups = Counter(
                 json.dumps([stored[key].get(attribute) for attribute in names], sort_keys=True)
                 for key in ids
-                # The model does not tell an empty array from a missing one, which form two groups.
                 if not any(a in differential.ARRAYS and a not in stored[key] for a in names)
             )
             ensure(not groups or max(groups.values()) <= most, "limit.per", most, groups)
@@ -822,7 +802,7 @@ def _kind(error):
 
 
 def run(seed, requests, tally=None):
-    """The Failure of a sequence on a fresh database, or None."""
+    """Return the Failure of a sequence on a fresh database, or None."""
     rng = random.Random(f"{seed}/thresholds")
     thresholds = differential.draw_thresholds(rng, rng.choice(differential.PROFILES))
     with TemporaryDirectory(prefix="reef-seq-") as directory:
@@ -848,7 +828,7 @@ def run(seed, requests, tally=None):
 
 
 def reduce(requests, fails):
-    """A shorter list with smaller bodies that still `fails`, by delta debugging within a time limit."""
+    """Return a shorter list with smaller bodies that still `fails`, found within a time limit."""
     stop = time.monotonic() + REDUCTION_SECONDS
 
     def still(candidate):
@@ -871,7 +851,7 @@ def reduce(requests, fails):
 
 
 def _shorter(items, still):
-    """A list without the runs of items that are not needed, long runs tried first."""
+    """Return a list without the runs of items that are not needed, long runs tried first."""
     size = len(items)
     while size:
         start = 0
@@ -886,7 +866,7 @@ def _shorter(items, still):
 
 
 def _smaller(node, still):
-    """A JSON value without the parts that are not needed, at any depth."""
+    """Return a JSON value without the parts that are not needed, at any depth."""
     if isinstance(node, list):
         while len(node) == 2 and node[0] in ("And", "Or", "Not") and isinstance(node[1], list):
             children = [node[1]] if node[0] == "Not" else node[1]
@@ -943,7 +923,6 @@ def test_sequences(seed):
         name = f"{seed}/{number}"
         check_sequence(name, make_sequence(name, min(LENGTH, STEPS - start)), tally)
     print(f"seed {seed}: {dict(sorted(tally.items()))}")
-    # A run of refused requests would show little; a short one may begin with an unlucky delete.
     accepted = sum(count for name, count in tally.items() if name.endswith(" 200"))
     assert STEPS < 400 or accepted > STEPS * 0.4, tally
 
@@ -956,7 +935,7 @@ def test_replay():
 
 
 def test_a_planted_fault_is_reduced(monkeypatch):
-    """A delete that leaves its document in place is found and cut down to a few requests."""
+    """Check that a delete that leaves its document in place is found and cut down to a few requests."""
     from reef.store import Store
 
     real = Store.write

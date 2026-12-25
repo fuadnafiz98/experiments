@@ -56,7 +56,6 @@ QUERIES = [
     {"rank_by": ["id", "asc"], "limit": 9, "filters": ["title", "ContainsTokenSequence", "the reef"]},
     {"aggregate_by": {"n": ["Count"]}, "filters": ["title", "ContainsAnyToken", "tide uber"]},
 ]
-# Valid only while the attributes are filterable or searchable.
 OPTIONAL = [
     {"rank_by": ["plain", "BM25", "cafe reef"], "limit": 5},
     {"rank_by": ["id", "asc"], "limit": 50, "filters": ["plain", "ContainsAllTokens", "reef"]},
@@ -72,7 +71,7 @@ OPTIONAL = [
 
 @pytest.fixture
 def store(tmp_path, monkeypatch):
-    """A store whose worker queues builds but does not run them: `step` does."""
+    """Create a store whose worker queues builds but does not run them: `step` does."""
     monkeypatch.setattr(builder, "GROUP_ROWS", 4)
     monkeypatch.setattr(builder, "CLEAR_ROWS", 7)
     store = Store(tmp_path / "x.db")
@@ -85,7 +84,7 @@ def sentence(rng, most=6):
 
 
 def row(rng, number):
-    """A document, some without the attributes or with empty ones."""
+    """Return a document, some without the attributes or with empty ones."""
     found = {"id": number, "tag": rng.choice("ab"), "body": sentence(rng), "title": sentence(rng)}
     found["words"] = [sentence(rng, 2) for _ in range(rng.randint(0, 3))]
     found["plain"] = rng.choice(["reef", "cafe reef", "", None])
@@ -101,7 +100,7 @@ def filled(store, rng, count=60):
 
 
 def step(store, name="ns"):
-    """One step of the build with as little work as possible; return whether nothing was left."""
+    """Run one step of the build with as little work as possible; return whether nothing was left."""
     with store.transaction(write=True) as db:
         return builder._step_sets(store, db, name, 0.0)
 
@@ -115,7 +114,7 @@ def finish(store, name="ns"):
 
 
 def states(store, name="ns"):
-    """{(kind, field): sorted states} of the sets in the database."""
+    """Return {(kind, field): sorted states} of the sets in the database."""
     found = {}
     with store.transaction() as db:
         for one in field_sets(db, name):
@@ -136,7 +135,7 @@ def answer(rows, body, info):
 
 
 def assert_like_the_scan(store, name="ns", queries=(*QUERIES, *OPTIONAL)):
-    """The index is consistent and answers like the documents under the effective schema."""
+    """Check that the index is consistent and answers like the documents under the effective schema."""
     with store.transaction() as db:
         info = store.info(db, name)
         assert index.current(db, info)
@@ -148,7 +147,7 @@ def assert_like_the_scan(store, name="ns", queries=(*QUERIES, *OPTIONAL)):
 
 
 def path(store, body, name="ns"):
-    """How the first part of a query is answered: (path, reason)."""
+    """Return how the first part of a query is answered: (path, reason)."""
     with store.transaction() as db:
         info = store.info(db, name)
         source = IndexedSource(store, db, info)
@@ -157,7 +156,7 @@ def path(store, body, name="ns"):
 
 
 def entries(store, name="ns"):
-    """Every index row, with the names of the attributes in place of the stored ones."""
+    """Return every index row, with the names of the attributes in place of the stored ones."""
     with store.transaction() as db:
         names = {one.stored: one.field for one in field_sets(db, name)}
         return {
@@ -247,7 +246,6 @@ def test_the_old_options_keep_serving_until_the_switch(store):
         if step(store):
             break
     serving = [one for one in seen if one[1] == "updating"]
-    # One step for each four documents, and one that finds no more.
     assert serving == [(30, "updating", left) for left in range(60, -1, -4)]
     assert set(seen[len(serving) :]) == {(60, "up-to-date", None)}
     assert_like_a_rebuild(store)
@@ -280,9 +278,7 @@ def test_a_second_change_abandons_the_running_build(store):
         for _ in range(3 + number):
             step(store)
         assert_like_the_scan(store)
-    # Half of each step deletes what the abandoned builds left: the first of the two is gone already.
     assert states(store) == {(TEXT, "body"): ["building", "leaving", "serving"]}
-    # Asking for the options in force ends all builds.
     write(store, "ns", {"schema": {"body": {"type": "string", "full_text_search": True}}})
     assert states(store) == {(TEXT, "body"): ["leaving"] * 2}
     finish(store)
@@ -305,7 +301,6 @@ def test_filters_switched_off_and_on_during_the_build(store):
 def test_entries_that_were_left_alone_are_deleted_before_a_set_is_built_again(store):
     filled(store, random.Random(19))
     write(store, "ns", {"schema": {"tag": {"type": "string", "filterable": False}}})
-    # Nothing maintains the entries that are only waiting for their deletion.
     write(store, "ns", {"patch_by_filter": {"filters": ["id", "Gte", 0], "patch": {"tag": "c"}}})
     write(store, "ns", {"schema": {"tag": {"type": "string", "filterable": True}}})
     assert states(store) == {(FILTERS, "tag"): [BUILDING_SET]}
@@ -394,7 +389,6 @@ def test_a_store_without_a_worker_builds_before_the_write_returns(tmp_path):
     write(store, "ns", {"schema": {"body": {"type": "string", "full_text_search": OPTIONS[1]}}})
     assert states(store) == {(TEXT, "body"): [SERVING]}
     assert info_of(store)["schema"]["body"]["full_text_search"] == OPTIONS[1]
-    # The next change gets the name of the attribute back.
     write(store, "ns", {"schema": {"body": {"type": "string", "full_text_search": OPTIONS[2]}}})
     assert states(store) == {}
     assert_like_a_rebuild(store)
@@ -428,11 +422,10 @@ def test_a_restart_goes_on_with_a_build(store, tmp_path):
 @pytest.mark.parametrize("changed", ["body", "share"])
 @pytest.mark.parametrize("when", ["building", "built"])
 def test_an_older_release_distrusts_the_index_and_leaves_no_trace(store, when, changed):
-    """What it does: compare its signature of the stored schema, and rebuild under the plain names."""
+    """Check an older release, which compares its schema signature and rebuilds under the plain names."""
     filled(store, random.Random(13))
     change = {
         "body": {"type": "string", "full_text_search": OPTIONS[1]},
-        # The older signature does not mention floats.
         "share": {"type": "float", "filterable": True},
     }
     write(store, "ns", {"schema": {changed: change[changed]}})
@@ -443,7 +436,6 @@ def test_an_older_release_distrusts_the_index_and_leaves_no_trace(store, when, c
         info = store.info(db, "ns")
         plain = index.signature(info["wanted_schema"], None)
         meta = "SELECT signature FROM index_meta WHERE name='ns'"
-        # Only a complete set under the name of its attribute is what the older release expects.
         trusted = (when, changed) == ("built", "share")
         assert (db.execute(meta).fetchone()[0] == plain) is trusted
         for table in (*index.TABLES, "index_builds"):
@@ -492,7 +484,6 @@ def test_long_strings_are_refused_when_filters_are_enabled(store, monkeypatch):
     with pytest.raises(ValueError, match="Invalid value for plain: String exceeds"):
         store.update_schema("ns", enable)
     assert states(store) == {}
-    # The document that would not fit is replaced by the same write.
     store.submit("ns", {"schema": enable, "upsert_rows": [{"id": 30, "plain": "short"}]})
     assert states(store) == {(FILTERS, "plain"): [BUILDING_SET]}
 
@@ -591,3 +582,46 @@ def test_the_server_answers_a_schema_change_before_it_is_built(client, monkeypat
         may_build.set()
     settle(client)
     assert shown() == ({"status": "up-to-date"}, 60)
+
+
+RETYPED = {
+    "string": ["reef", "kelp"],
+    "int": [3, 4],
+    "float": [1.5, 2.5],
+    "bool": [True, False],
+    "datetime": ["2025-01-31T10:00:00Z", "2025-02-28T10:00:00Z"],
+    "[]string": [["reef", "kelp"], ["tide"]],
+    "[]int": [[1, 2], [3]],
+}
+
+
+@pytest.mark.parametrize("pending", [False, True])
+@pytest.mark.parametrize("old", ["text", "words", *RETYPED])
+def test_an_attribute_may_be_dropped_and_come_back_with_another_type(store, old, pending):
+    """Check that the new type is the one its values show, also while the index is still being built."""
+    kind = {"text": "string", "words": "[]string"}.get(old, old)
+    for new, values in RETYPED.items():
+        if new == "datetime":
+            continue
+        name = f"{old.removeprefix('[]')}-{len(old)}-{new.removeprefix('[]')}-{len(new)}"
+        rows = [{"id": i, "a": RETYPED[kind][i % 2]} for i in range(12)]
+        spec = {"type": kind, "filterable": True}
+        if old in ("text", "words"):
+            spec["full_text_search"] = True
+        write(store, name, {"schema": {"id": "uint", "a": spec}, "upsert_rows": rows})
+        if pending:
+            changed = spec | ({"full_text_search": OPTIONS[1]} if old in ("text", "words") else {})
+            changed["filterable"] = False
+            write(store, name, {"schema": {"a": changed}})
+            write(store, name, {"schema": {"a": spec}})
+        again = [{"id": i, "a": values[i % 2]} for i in range(3)]
+        write(store, name, {"schema": {"a": {"drop": True}}, "upsert_rows": again})
+        write(store, name, {"upsert_rows": [{"id": 20, "a": values[0]}]})
+        builder.run_sets(store, name)
+        assert verified(store, name) == []
+        body = {"rank_by": ["id", "asc"], "limit": 50, "include_attributes": True}
+        with store.transaction() as db:
+            info = store.info(db, name)
+            assert info["schema"]["a"]["type"] == new
+            found = search(IndexedSource(store, db, info), body, info["schema"], info["metric"])
+        assert [row["id"] for row in found[0]["rows"] if row.get("a") is not None] == [0, 1, 2, 20]

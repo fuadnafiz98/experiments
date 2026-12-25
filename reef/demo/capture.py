@@ -2,11 +2,10 @@
 
 Run from reef/ with the virtual environment active:
 
-    python -m demo.capture            # or: python demo/capture.py
+    python -m demo.capture
 
-Every scene's code is executed exactly as shown (Python snippets with exec, shell
-commands with bash), and its output is what this checkout really printed. The API key
-is random per run and replaced by $REEF_API_KEY before anything is written.
+Every scene's code runs exactly as shown, and its output is what this checkout really printed. The
+API key is random per run and replaced by $REEF_API_KEY before anything is written.
 """
 
 import contextlib
@@ -27,7 +26,7 @@ from pathlib import Path
 
 import httpx
 
-ROOT = Path(__file__).resolve().parents[1]  # reef/
+ROOT = Path(__file__).resolve().parents[1]
 DEMO = ROOT / "demo"
 OUT = DEMO / "scenes.json"
 MAX_LINES = 18
@@ -108,12 +107,11 @@ def clean_env():
 class Capture:
     def __init__(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="reef-demo-"))
-        self.key = secrets.token_hex(16)  # random 32-hex value, never written out
+        self.key = secrets.token_hex(16)
         self.scenes = []
         self.servers = []
         self.globals = {"__name__": "__demo__"}
 
-    # ---- helpers ---------------------------------------------------------------------
     def scrub(self, text):
         text = text.replace(self.key, "$REEF_API_KEY").replace(str(self.tmp), "$DEMO_DIR")
         text = text.replace(str(ROOT), "reef").replace(sys.executable, "python")
@@ -184,7 +182,6 @@ class Capture:
         assert self.key not in text, "API key leaked into scenes.json"
         OUT.write_text(text + "\n")
 
-    # ---- run -------------------------------------------------------------------------
     def run(self, skip_tests=False):
         try:
             self.scenes_all(skip_tests)
@@ -211,7 +208,6 @@ class Capture:
         G = self.globals
         G["demo"] = self
 
-        # a. What Reef is -------------------------------------------------------------
         diagram = """\
   official turbopuffer SDK (Python / Node)
         |  HTTP + JSON, Authorization: Bearer $REEF_API_KEY
@@ -240,7 +236,6 @@ class Capture:
             extra={"duration": 14.0},
         )
 
-        # b. Start the server ------------------------------------------------------------
         main.start()
         time.sleep(0.3)
         log = self.scrub((self.tmp / "server.log").read_text())
@@ -261,7 +256,6 @@ curl -si http://127.0.0.1:$PORT/healthz
             lang="bash",
         )
 
-        # c. SDK write -----------------------------------------------------------------
         os.environ.pop("TURBOPUFFER_REGION", None)
         os.environ["TURBOPUFFER_BASE_URL"] = main.url
         os.environ["TURBOPUFFER_API_KEY"] = self.key
@@ -297,7 +291,6 @@ print(f"wrote {N} docs in {time.perf_counter() - t0:.2f}s")
             self.py(code_c),
         )
 
-        # d. ANN -------------------------------------------------------------------------
         code_d = """
 q = (vectors[42] + 0.1 * rng.normal(size=DIM)).tolist()
 r = ns.query(rank_by=("vector", "ANN", q), top_k=5, include_attributes=["category"])
@@ -317,7 +310,6 @@ for k in ["server_total_ms", "query_execution_ms", "exhaustive_search_count",
             self.py(code_d),
         )
 
-        # e. kNN + filter, BM25, hybrid -----------------------------------------------------
         code_e1 = """
 r = ns.query(rank_by=("vector", "kNN", q), top_k=5,
              filters=("category", "Eq", "tidal"), include_attributes=["category"])
@@ -364,7 +356,6 @@ for row in r.results[0].rows:
             self.py(code_e3),
         )
 
-        # f. filters and aggregates --------------------------------------------------------
         code_f1 = """
 r = ns.query(filters=("tenant", "Eq", "t3"), rank_by=("id", "asc"), top_k=6, include_attributes=["tenant", "category"])
 for row in r.rows:
@@ -394,7 +385,6 @@ print("tenant t3 total:", r.aggregations)
             self.py(code_f2),
         )
 
-        # g. patch, conditional write, delete by filter --------------------------------------
         code_g1 = """
 ns.write(patch_rows=[{"id": 7, "category": "archived"}])
 cond = ("version", "Lt", {"$ref_new": "version"})   # only apply newer versions
@@ -434,7 +424,6 @@ print("rows left for t9:", len(r.rows))
             self.py(code_g2),
         )
 
-        # h. branch ----------------------------------------------------------------------
         code_h = """
 branch = client.namespace("articles-experiment")
 r = branch.write(branch_from_namespace="articles")
@@ -456,7 +445,6 @@ for name in ["articles", "articles-experiment"]:
             self.py(code_h),
         )
 
-        # i. operations ------------------------------------------------------------------
         code_i1 = """
 python -m reef.index check --db $REEF_DB
 python -m reef.backup --output $DEMO_DIR/backup.sqlite3 && ls -lh $DEMO_DIR/backup.sqlite3 | awk '{print $5, $9}'
@@ -525,7 +513,6 @@ print("main server:", r.status_code, len(r.json()["aggregation_groups"]), "group
         )
         slow.stop()
 
-        # j. crash safety ------------------------------------------------------------------
         G["main"] = main
         code_j = """
 import threading
@@ -567,7 +554,6 @@ print(f"after restart: {n} rows; acknowledged {len(acked) * 100}; whole batches:
         )
         main.stop()
 
-        # k. tests -----------------------------------------------------------------------
         if skip_tests:
             self.reuse_tail()
         else:
@@ -646,7 +632,7 @@ sed -n '/^| Status | Rows/,/Total/p' COMPATIBILITY.md | cut -d'|' -f2,3
         )
 
     def reuse_tail(self):
-        """--skip-tests: keep the test scenes k* from the previous scenes.json."""
+        """Keep the test scenes k* from the previous scenes.json, for --skip-tests."""
         old = json.loads(OUT.read_text())["scenes"] if OUT.exists() else []
         self.scenes += [s for s in old if s["id"].startswith("k")]
         self.save()

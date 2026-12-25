@@ -1,5 +1,6 @@
 """Seeded differential tests using small independent reference implementations."""
 
+import itertools
 import math
 import random
 
@@ -209,3 +210,23 @@ def test_random_bm25_matches_reference_with_statistics_before_filtering():
 def test_query_rejects_nonstring_consistency_levels(value):
     with pytest.raises(ValueError, match="consistency"):
         query([], {"consistency": {"level": value}, "rank_by": ["id", "asc"], "limit": 1}, {}, None)
+
+
+def test_the_order_of_the_subqueries_does_not_decide_a_tie_of_a_fusion():
+    """Check two documents with the ranks 1, 2 and 7, whose terms add up differently in another order."""
+    ranks = {"a": (1, 2), "b": (2, 7), "c": (7, 1)}
+    rows = [{"id": number} for number in range(1, 10)]
+    for name, first in ranks.items():
+        places = [*first, *(place for place in range(1, 10) if place not in first)]
+        for row, place in zip(rows, places, strict=True):
+            row[name] = place
+    schema = {"id": "uint", "a": "int", "b": "int", "c": "int"}
+    scores = set()
+    for order in itertools.permutations(ranks):
+        queries = [{"rank_by": [name, "asc"], "limit": 9} for name in order]
+        body = {"queries": queries, "rerank_by": ["RRF"], "limit": 9}
+        found = query(rows, body, schema, None)["results"][0]["rows"]
+        tied = [(row["id"], row["$dist"]) for row in found if row["id"] < 3]
+        assert [key for key, _ in tied] == [1, 2]
+        scores.update(score for _, score in tied)
+    assert len(scores) == 1

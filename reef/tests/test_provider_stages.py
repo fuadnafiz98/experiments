@@ -69,7 +69,7 @@ def docs(client, remote):
 
 @pytest.fixture
 def snapshots(monkeypatch):
-    """The number of read transactions open now, as a list with one entry each."""
+    """Return the read transactions open now, as a list with one entry each."""
     open_now = []
     transaction = Store.transaction
 
@@ -180,7 +180,7 @@ def replace(client, dims=2):
 
 
 def test_a_namespace_replaced_while_the_provider_answers(docs, remote):
-    """The vector fits what the query finds: the same shape is used as it is, another asked for again."""
+    """Check that a vector of the same shape is used as it is, and another is asked for again."""
     remote.before = lambda *call: len(remote.calls) == 1 and replace(docs)
     assert ids(ask(docs, embedded("one"))) == [1] and len(remote.calls) == 1
     remote.calls.clear()
@@ -195,7 +195,7 @@ def test_a_namespace_replaced_while_the_provider_answers(docs, remote):
 
 
 def test_a_namespace_replaced_again_and_again_is_still_answered(docs, remote):
-    """After one repeat the query keeps its snapshot while it asks the provider, as writes cannot stop it."""
+    """Check that writes cannot stop a query, which keeps its snapshot after one repeat."""
     remote.before = lambda *call: len(remote.calls) < 3 and replace(docs, 2 + len(remote.calls))
     assert ids(ask(docs, embedded("moving"))) == [1]
     assert [data["dimensions"] for _, data in remote.calls] == [2, 3, 4]
@@ -257,7 +257,7 @@ def test_the_models_of_one_query_are_called_side_by_side(docs, remote):
 
 
 def test_a_reranked_answer_is_the_same_in_stages(docs, monkeypatch):
-    """The stages of the server give what one call of the library gives, texts and accounts included."""
+    """Check that the stages of the server give what one library call gives, accounts included."""
     limit = {"total": 2, "per": {"attributes": ["text"], "limit": 1}}
     parts = [embedded(include_attributes=["text"], limit=2), BM25 | {"include_attributes": ["text"]}]
     body = {"queries": parts, "rerank_by": RERANK, "limit": limit}
@@ -271,5 +271,4 @@ def test_a_reranked_answer_is_the_same_in_stages(docs, monkeypatch):
         name: count for name, count in stats.items() if name.endswith("tokens")
     }
     assert answer["performance"].keys() >= stats.keys()
-    # The scoring attribute has to be read, and billed, as before: both documents, once.
     assert answer["performance"]["exhaustive_search_count"] == 2

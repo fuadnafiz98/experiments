@@ -1,7 +1,3 @@
-/**
- * The strip above the app in a recording. The app runs in a frame below it, so nothing of the app is covered or changed.
- * It is part of the recording only.
- */
 import type { Timing } from "./driver";
 import type { Column } from "./film";
 
@@ -57,7 +53,6 @@ const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>
     };
   </script></body></html>`;
 
-/** Shows where the mouse is, because recordings do not contain it. */
 function pointer(): void {
   if (window === window.top) return;
   let dot: HTMLElement | undefined;
@@ -69,13 +64,15 @@ function pointer(): void {
 
 const escape = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
 
+/**
+ * Shows what the recording says around the app.
+ * It is part of the recording only. The app runs in a frame below, so nothing of it is covered or changed.
+ */
 export class Overlay {
   private page: any;
 
-  /** `speed` is how much faster than real time the film plays. The strip always says so, and which chat model answers. */
   constructor(private readonly speed: number, private readonly chatModel: string | null = null) {}
 
-  /** Opens the strip and returns the frame that the app runs in. */
   async mount(page: any, base: string): Promise<any> {
     this.page = page;
     await page.addInitScript(pointer);
@@ -89,13 +86,10 @@ export class Overlay {
   private call = (name: string, ...values: unknown[]): Promise<void> => this.page.evaluate(([method, args]: [string, unknown[]]) => (window as any).strip[method](...args), [name, values]);
 
   scenario = (scenario: { title: string; remembers?: string; ask: string; outcome: string }) => this.call("scenario", { title: scenario.title, remembers: scenario.remembers ?? "", ask: scenario.ask, outcome: scenario.outcome });
-  /** What stands in the text field, letter by letter. */
   typed = (text: string) => this.call("typed", text);
   start = (action: string) => void this.call("start", action);
-  /** Starts the stopwatch, after the last key or click. */
   run = () => void this.call("run", null);
   stop = ({ firstMs, doneMs, reefMs, reef, agent, help }: Timing) => void this.call("stop", { firstMs, doneMs, reefMs, embeddingMs: reef.reduce((sum, call) => sum + (call.embeddingMs ?? 0), 0), requests: reef.length, agent, help });
-  /** `problem` says what was wrong and takes the place of the expected outcome. */
   verdict = (text: string, problem?: string, helped = "") => this.call("verdict", text, problem ?? "", helped);
 
   async title(name: string, lines: string[]): Promise<void> {
@@ -108,7 +102,6 @@ export class Overlay {
     await this.page.waitForTimeout(1_600);
   }
 
-  /** The same text in two searches, next to each other. */
   async sides(text: string, columns: Column[], ms: number): Promise<void> {
     const hit = ({ head, text, wanted }: Column["rows"][number]) => `<div class="hit${wanted ? " wanted" : ""}"><p>${escape(head)}${wanted ? ". This is the one" : ""}</p><p>${escape(text.length > 150 ? `${text.slice(0, 149)}…` : text)}</p></div>`;
     await this.call("card", `<p>The same text, searched twice</p><h1 style="font-size:28px">"${escape(text)}"</h1>
@@ -116,7 +109,6 @@ export class Overlay {
     await this.page.waitForTimeout(ms);
   }
 
-  /** A heading, some lines and a table. The first row is the head. */
   async table(title: string, lines: string[], rows: string[][], ms: number): Promise<void> {
     const [head, ...body] = rows.map(row => row.map(escape));
     await this.call("card", `<h1>${escape(title)}</h1>${lines.map(line => `<p>${escape(line)}</p>`).join("")}

@@ -175,7 +175,6 @@ def test_pending_copy_cannot_replace_new_destination_lifetime(tmp_path, transien
     token = operations.enqueue(store, "dst", {"copy_from_namespace": "src"})
     store.submit("dst", {"create_namespace": True, "schema": {"id": "uint"}})
     if transient:
-        # Keep the operation row to exercise the lifetime check independently of API deletion.
         with store.transaction(write=True) as db:
             db.execute("DELETE FROM namespaces WHERE name='dst'")
     operations.complete(store, token)

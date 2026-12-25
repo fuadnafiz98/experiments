@@ -108,13 +108,11 @@ def test_sentence_ranges_linear_on_pathological_input(text):
 MARKED = ["Highlight", "text"]
 CORAL = ["text", "BM25", "coral"]
 NEAR = ["other", "VectorDist", [1, 0]]
-# Requests whose page the index finds, and what they compute for it.
 PAGES = [
     {"rank_by": CORAL, "compute_attributes": {"mark": MARKED}},
     {"rank_by": CORAL, "offset": 3, "compute_attributes": {"mark": MARKED, "far": NEAR}},
     {"rank_by": CORAL, "filters": ["cat", "Eq", "a"], "compute_attributes": {"mark": MARKED}},
     {"rank_by": CORAL, "filters": ["cat", "In", ["a", "b"]], "compute_attributes": {"far": NEAR}},
-    # The score reads an attribute that neither the projection nor the highlight names.
     {
         "rank_by": ["Sum", [CORAL, ["note", "BM25", "kelp"]]],
         "compute_attributes": {"mark": MARKED},
@@ -135,7 +133,6 @@ PAGES = [
     {"rank_by": ["v", "kNN", [1, 1]], "filters": ["n", "Gt", 9], "compute_attributes": {"far": NEAR}},
     {"rank_by": CORAL, "compute_attributes": {}},
 ]
-# Computed scores need the statistics of every document, and mistakes the messages of the engine.
 SCANNED = [
     {"rank_by": CORAL, "compute_attributes": {"mark": MARKED, "score": ["text", "BM25", "kelp"]}},
     {"rank_by": CORAL, "compute_attributes": {"score": ["Product", 2, ["note", "BM25", "kelp"]]}},
@@ -171,13 +168,12 @@ def reefs(client):
 
 
 def _ask(client, monkeypatch, body, **settings):
-    """(status, answer without its times, whether it scanned)."""
+    """Return (status, answer without its times, whether it scanned)."""
     scans = []
     scan = IndexedSource.scan
 
     def spy(source, *args):
         rows = scan(source, *args)
-        # _first_ordered answers inside scan() without reading every document.
         scans.append(source.scanned is not None or source.partial is not None)
         return rows
 

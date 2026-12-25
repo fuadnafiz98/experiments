@@ -1,7 +1,3 @@
-/**
- * Storyboard of the realistic journeys: turns the scenarios of a set into scenes. Who, what and when it is right all come from the set.
- * The film types the texts, and scripts/hard2-judge.ts decides, exactly as in the measurement. There is no rule of its own here.
- */
 import type { SearchResponse } from "../../apps/web/lib/contract";
 import { agentProblems, type Answer, cannotBeTyped, listedIn, lookProblems, rowsRead, takenFrom, typedText } from "../../scripts/hard2-judge";
 import { type PrivateText, statedBy } from "../../scripts/hard2-private";
@@ -12,7 +8,7 @@ import { textOf } from "./scenario-file";
 
 const short = (text: string, length: number) => text.length > length ? `${text.slice(0, length - 1).trimEnd()}…` : text;
 
-/** The rule for a text in words, for the strip. */
+/** Says in words, for the strip, when the results for a text are right. */
 export function describeLook({ find }: Look, facts: Pick<Facts, "all">): string {
   if (find === "nothing") return "Passes if the search gives no result, no count and no other spelling";
   const names = find.map(id => `"${short(facts.all<{ title: string }>("SELECT title FROM documents WHERE id = ?", id)[0]?.title ?? textOf(facts as Facts, id) ?? id, find.length > 1 ? 45 : 80)}"`);
@@ -27,18 +23,14 @@ export function describeAnswer(wanted: AgentAnswerWanted | "nothing"): string {
   return short(`Passes if the answer ${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]}`, 190);
 }
 
-/** Lines of a stream and whole responses, read as JSON where they are. */
 const parsed = (body: string): unknown[] => body.split("\n").map(line => { try { return JSON.parse(line.replace(/^data: /, "")) as unknown; } catch { return line; } });
 
-/** A request of the page as the judge reads it, for the numbers that belong to it. */
 function requestOf(path: string, sent: string): Request {
   try { return { method: "POST", path, body: JSON.parse(sent) as unknown }; } catch { return { method: "GET", path }; }
 }
 
-/** What reached the browser of this person although only others may know it. The same rule holds for every response in the measurement. */
 async function shownInPrivate(film: Film, { asker }: FindScenario, since: number, typed: string[], secrets: PrivateText): Promise<string[]> {
   const received = (await film.shoal.received()).slice(since);
-  // Only what the person typed may come back. The page also asks for things that a response has named, and those could be leaked ones.
   const typedAll = typed.join("\n");
   return [...new Set(received.flatMap(({ path, sent, body }) => {
     const stated = statedBy({}, requestOf(path, sent));
@@ -46,9 +38,7 @@ async function shownInPrivate(film: Film, { asker }: FindScenario, since: number
   }))];
 }
 
-/** The parts of a response of the browser that say how it went. */
 interface Seen { url(): string; status(): number; request(): { postData(): string | null } }
-/** Runs `act` and notes the status of every answer that the page gets meanwhile. `statusOf` gives the one for a text, and 0 when nothing answered it. */
 async function watched<T>(film: Film, act: (statusOf: (path: string, text: string) => number) => Promise<T>): Promise<T> {
   const seen: { path: string; sent: string; status: number }[] = [];
   const note = (response: Seen) => { seen.push({ path: new URL(response.url()).pathname, sent: response.request().postData() ?? "", status: response.status() }); };
@@ -58,6 +48,10 @@ async function watched<T>(film: Film, act: (statusOf: (path: string, text: strin
   } finally { film.shoal.page.off("response", note); }
 }
 
+/**
+ * Makes the scenes of the film from the scenarios of a set.
+ * Who, what and when it is right all come from the set, and scripts/hard2-judge.ts decides exactly as in the measurement.
+ */
 export const journeyScenes = (scenarios: FindScenario[], facts: Pick<Facts, "all">, secrets: PrivateText): Scene[] => scenarios.flatMap((scenario): Scene[] => {
   const { id, kind, title, asker, pass, looks, question, answer } = scenario;
   const people = facts.all<{ id: string; name: string; handle: string }>("SELECT id, name, handle FROM people");
@@ -78,7 +72,6 @@ export const journeyScenes = (scenarios: FindScenario[], facts: Pick<Facts, "all
         const text = typedText(look, known);
         if (text === null) { film.expect(false, about(cannotBeTyped)); continue; }
         typed.push(text);
-        // As the runner sends it: hybrid, best first, twenty results, with the counts beside them.
         const { response } = !index || look.scope !== looks[index - 1]!.scope ? await film.shoal.search(text, { scope: look.scope, filtersFirst: true }) : await film.shoal.retype(text);
         const received: Answer = { status: statusOf("/api/search", text), body: response, ...listedIn(response) };
         const problems = lookProblems(received, look, text);

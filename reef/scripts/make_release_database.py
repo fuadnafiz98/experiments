@@ -1,8 +1,8 @@
 """Write tests/data/release-08db7a8.{db,json}.gz with the code of release 08db7a8.
 
-PYTHONPATH=<release tree>/reef python scripts/make_release_database.py <directory>. The first file is a
-database, the second the queries that the release was asked and its answers, without costs and times.
-tests/test_release_database.py reads them.
+Run with PYTHONPATH=<release tree>/reef python scripts/make_release_database.py <directory>. The
+first file is a database, the second the queries that the release was asked and its answers.
+tests/test_release_database.py reads both.
 """
 
 import base64
@@ -16,7 +16,6 @@ import tempfile
 from contextlib import closing
 from pathlib import Path
 
-# What a later release may do better, or a scan otherwise.
 VOLATILE = "billing", "performance"
 ROWS = 90
 SCHEMA = {
@@ -97,7 +96,7 @@ def writes():
 
 
 def settled(answer):
-    """An answer without its costs and times."""
+    """Return an answer without its costs and times."""
     if isinstance(answer, dict):
         return {name: settled(value) for name, value in answer.items() if name not in VOLATILE}
     return [settled(value) for value in answer] if isinstance(answer, list) else answer
@@ -110,7 +109,6 @@ def main():
     from reef.api import create_app
 
     target = Path(sys.argv[1])
-    # Few rows, yet trained centroids.
     index.settings.train_min, index.settings.migrate = 32, 16
     with tempfile.TemporaryDirectory() as directory:
         keys, path = Path(directory, "keys.json"), Path(directory, "x.db")

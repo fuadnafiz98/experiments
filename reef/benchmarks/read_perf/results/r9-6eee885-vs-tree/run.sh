@@ -1,21 +1,17 @@
 #!/bin/bash
-# Alternating base/candidate measurements for r9. Usage:
-#   run.sh <base reef dir> <candidate reef dir> <work dir> <seeded db> <results dir>
-# <base reef dir>: `git archive 6eee885 reef` with the candidate's benchmarks/read_perf copied in.
-# <seeded db>: written by the base (`python -m benchmarks.read_perf.shapes seed <db>` in its directory).
 set -euo pipefail
 base=$1 candidate=$2 work=$3 db=$4 out=$5
 here=$(cd "$(dirname "$0")" && pwd)
 export OPENBLAS_NUM_THREADS=1 GOMAXPROCS=2
 mkdir -p "$work" "$out"/{base,candidate,shapes,ingest-numeric,upgrade}
 
-in_rev() {  # in_rev <base|candidate> <command...>
+in_rev() {
     local rev=$1
     shift
     (cd "${!rev}" && PYTHONPATH=. "$@")
 }
 
-order() {  # base first in even rounds, candidate first in odd rounds
+order() {
     if (($1 % 2 == 0)); then echo "base candidate"; else echo "candidate base"; fi
 }
 
@@ -30,7 +26,7 @@ for round in 0 1 2; do
 done
 
 echo "== shapes: 3 rounds, up to 30 timed requests or 25 s per shape, started $(date -u +%FT%TZ)"
-for rev in base candidate; do cp "$db" "$work/$rev.db"; done  # The candidate upgrades its copy once.
+for rev in base candidate; do cp "$db" "$work/$rev.db"; done
 for round in 0 1 2; do
     for rev in $(order "$round"); do
         echo "-- round $round $rev"

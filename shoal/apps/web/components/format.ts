@@ -59,13 +59,12 @@ export const threadHref = (threadId: Id) => `/t/${encodeURIComponent(threadId)}`
 
 export const recordInListHref = (recordId: Id) => `/memory?record=${encodeURIComponent(recordId)}`;
 
-/** The longest unbroken line of a snippet or quote, which is enough to find its passage in the document again. */
 function passageOf(quote: string): string {
   const lines = quote.replace(/<\/?mark>|…/g, "").split("\n").map((line) => line.trim());
   return lines.reduce((longest, line) => line.length > longest.length ? line : longest, "").slice(0, 160);
 }
 
-/** Where a search hit or a citation leads: the message, thread or document passage it was found in. */
+/** Returns the address of the message, thread or document passage that a search hit or a citation was found in. */
 export function sourceHref(source: SearchHit | Citation): string {
   const { scope, id, channelId, threadId } = source;
   if (scope === "documents") return channelHref(channelId, { document: id, quote: passageOf("quote" in source ? source.quote : source.snippet) });

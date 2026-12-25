@@ -36,7 +36,7 @@ WORDS = "red reef coral corals tide ab abc the".split()
 
 
 def document(rng, key):
-    """A document with many ties, nulls, missing attributes and values without a posting."""
+    """Return a document with many ties, nulls, missing attributes and values without a posting."""
     row = {
         "cat": rng.choice("aab"),
         "long": rng.choice(["s", "é", LONG, LONG + "b"]),
@@ -63,14 +63,14 @@ def store(tmp_path):
 
 @pytest.fixture(autouse=True)
 def wide(monkeypatch):
-    """Limits that let a namespace of a few hundred documents use every path."""
+    """Set limits that let a namespace of a few hundred documents use every path."""
     monkeypatch.setattr(attributes, "CANDIDATE_FRACTION", 1)
     monkeypatch.setattr(index_settings, "attribute_cap", 3)
 
 
 @pytest.fixture(params=[0, 1, 10**6], ids=["keys-first", "mixed", "entries-first"])
 def driver(request, monkeypatch):
-    """Whether statements start from the matching keys or from the entries of the namespace."""
+    """Choose whether statements start from the matching keys or from the entries of the namespace."""
     monkeypatch.setattr(walk, "SELECTIVE", request.param)
 
 
@@ -81,7 +81,6 @@ def seed(store, kind="uint", count=200):
     rows = [document(rng, key) for key in ids]
     body = {"distance_metric": "cosine_distance", "schema": {"id": kind, **SCHEMA}}
     write(store, "ns", body | {"upsert_rows": rows})
-    # The same keys with other values: no statement may read them.
     others = [document(rng, key) | {"cat": "z", "text": "red reef"} for key in ids]
     write(store, "neighbour", body | {"upsert_rows": others})
     assert verified(store, "ns") == []
@@ -89,7 +88,7 @@ def seed(store, kind="uint", count=200):
 
 
 def paths(store, body, name="ns"):
-    """(paths that answer, number of documents read)."""
+    """Return (paths that answer, number of documents read)."""
     read = []
     with store.transaction() as db:
         info = store.info(db, name)
@@ -100,7 +99,6 @@ def paths(store, body, name="ns"):
     return [record.path for record in source.plans], len(read)
 
 
-# Each is answered by a predicate without a residual, and none by few candidates.
 FILTERS = [
     ["n", "Gte", 0],
     ["cat", "NotEq", "b"],
@@ -168,7 +166,7 @@ def test_two_sorts(store, driver, kind):
 
 
 def test_a_value_that_does_not_sort_is_left_to_the_documents(store, driver):
-    """A document written past the API holds an integer as its float."""
+    """Check a document written past the API that holds an integer as its float."""
     from reef import index
     from reef.layout import Codec, read_layout
     from reef.store import encode
@@ -214,7 +212,6 @@ def test_groups(store, driver, kind):
     pages = [{}, {"limit": 3}, {"limit": 2, "offset": 2}, {"limit": 5, "offset": 500}]
     compare(store, [body | pages[i % 4] for i, body in enumerate(bodies)])
     for body in bodies[::13]:
-        # A long string counts in one group more, and only its document tells in which.
         if ["CountDistinct", "long"] not in body["aggregate_by"].values():
             assert paths(store, body)[0] == ["group-index"], body
 
@@ -244,7 +241,7 @@ def test_distinct_counts_without_groups(store, driver):
 
 
 def test_a_short_posting_limit_leaves_out_other_types_too(store, monkeypatch):
-    """REEF_ATTRIBUTE_POSTING_MAX_BYTES also applies to numbers and UUIDs, but not in `ordered`."""
+    """Check that the posting limit also applies to numbers and UUIDs, but not in `ordered`."""
     monkeypatch.setattr(attributes, "MAX_POSTING_BYTES", 6)
     seed(store)
     fields = ["long", "u", "at", "cat"]
@@ -265,7 +262,7 @@ def test_counts_read_no_document(store, driver):
 
 
 def test_without_the_paths_a_count_is_answered_as_before(store, monkeypatch):
-    """The empty range settles the count, although the index cannot answer the other condition."""
+    """Check that an empty range settles the count beside a condition the index cannot answer."""
     monkeypatch.setattr(attributes, "CANDIDATE_FRACTION", 4)
     seed(store)
     names = {"walk-predicate", "walk-two-keys", "count-predicate", "group-predicate"}
@@ -277,7 +274,7 @@ def test_without_the_paths_a_count_is_answered_as_before(store, monkeypatch):
 
 
 def test_the_deepest_filter_of_a_predicate_fits_into_every_statement(store, driver):
-    """Releases of SQLite before 3.46 limit how deep the parentheses of a statement nest."""
+    """Check the deepest filter, because SQLite before 3.46 limits how deep parentheses nest."""
     seed(store)
     for deepest in (FILTERS[8], FILTERS[9]):
         expr = deepest
@@ -302,7 +299,7 @@ def test_the_deepest_filter_of_a_predicate_fits_into_every_statement(store, driv
 
 @pytest.mark.parametrize("most", [predicate.MAX_NODES, predicate.MAX_NODES + 1])
 def test_the_widest_filter_of_a_predicate_fits_into_every_statement(store, driver, most):
-    """SQLite limits the depth of an expression, to which every condition of an And or Or adds."""
+    """Check the widest filter, because every condition of an And or Or adds to the depth in SQLite."""
     seed(store, count=60)
     parts = [COUNT, COUNT | {"group_by": ["flag", "long", "u"]}, {"rank_by": ["id", "asc"], "limit": 9}]
     parts += [{"aggregate_by": {"d": ["CountDistinct", "long"], "e": ["CountDistinct", "n"]}}]
@@ -324,7 +321,6 @@ def test_the_widest_filter_of_a_predicate_fits_into_every_statement(store, drive
     compare(store, [part | {"filters": expr} for expr in filters for part in parts])
 
 
-# An Or, or a comparison that a missing value satisfies, which few documents match.
 FEW = [
     ["Or", [["n", "Lt", -9], ["u", "Eq", 77]]],
     ["Or", [["n", "Gt", 1], ["nums", "ContainsAny", [2, 3]]]],
@@ -339,7 +335,7 @@ FEW = [
 
 @pytest.mark.parametrize("kind", ["uint", "string"])
 def test_filters_without_a_lookup_start_from_their_keys(store, driver, kind):
-    """Otherwise the first page tests every document of the namespace."""
+    """Check that such filters do not test every document of the namespace for the first page."""
     seed(store, kind)
     parts = [COUNT, COUNT | {"group_by": ["cat"]}, {"aggregate_by": {"d": ["CountDistinct", "u"]}}]
     parts += [{"rank_by": [field, way]} for field in ("n", "u", "id") for way in ("asc", "desc")]
@@ -361,7 +357,7 @@ def test_keys_that_older_json_functions_cut_are_not_passed_as_json(store):
 
 
 def test_a_filtered_sort_reads_only_the_range_of_its_attribute(store, monkeypatch):
-    """The newest page before some time must not test every later entry."""
+    """Check that the newest page before some time does not test every later entry."""
     monkeypatch.setattr(walk, "SELECTIVE", 10**6)
     rows = [{"id": i, "n": None if i % 50 == 0 else i, "cat": "ab"[i % 2]} for i in range(200)]
     write(store, "ns", {"upsert_rows": rows})
@@ -391,7 +387,6 @@ def test_a_filtered_sort_reads_only_the_range_of_its_attribute(store, monkeypatc
 def test_what_postings_cannot_group_is_left_to_the_documents(store):
     seed(store)
     declined = [
-        # An array can hold a long string beside short ones.
         COUNT | {"group_by": [{"tag": ["ForEachUnique", "tags"]}]},
         COUNT | {"group_by": ["tags"]},
         COUNT | {"group_by": ["f", "cat"]},
@@ -425,7 +420,7 @@ def test_a_filter_with_few_candidates_keeps_its_billing(store, monkeypatch):
 
 
 def test_group_limits_give_the_errors_of_the_engine(store, monkeypatch):
-    """The engine limits the groups of one document; the index only knows sums."""
+    """Check the group limits, which the engine applies per document while the index only knows sums."""
     from reef import query
 
     numbers = list(range(30))
@@ -436,7 +431,6 @@ def test_group_limits_give_the_errors_of_the_engine(store, monkeypatch):
     bodies += [body | {"filters": ["n", "Gte", 1]} for body in bodies]
     assert paths(store, bodies[1])[0] == ["group-index"]
     compare(store, bodies)
-    # 900 groups for each document, and 17,980 memberships beyond one for each document.
     for limits in ({"GROUP_COMBINATIONS": 899}, {"GROUP_MEMBERSHIPS": 17_000}):
         with monkeypatch.context() as patch:
             for name, value in limits.items():
@@ -462,10 +456,6 @@ def test_too_many_groups_or_unposted_values_are_left_to_the_documents(store, mon
         info = store.info(db, "ns")
         for body in (many, unposted, grouped):
             assert IndexedSource(store, db, info).count_groups(body, info["schema"]) is None
-
-
-# --------------------------------------------------------------------------------------------------
-# Words.
 
 
 def test_a_phrase_reads_only_the_documents_with_its_words(store):
@@ -508,7 +498,7 @@ def test_words_of_a_text_that_became_searchable_later(store):
 
 
 def test_the_recipe_for_the_number_of_text_results(store):
-    """BM25 returns exactly the documents that ContainsAnyToken matches."""
+    """Check that BM25 returns exactly the documents that ContainsAnyToken matches."""
     seed(store)
     queries = ["red", "red reef", "the corals", "", "tide tide", "nothing", "ab red coral"]
     with store.transaction() as db:
@@ -520,10 +510,6 @@ def test_the_recipe_for_the_number_of_text_results(store):
             both, _ = search(source, {"queries": [ranking, total]}, info["schema"], info["metric"])
             ranked, counted = both["results"]
             assert counted["aggregations"]["n"] == len(ranked["rows"]), (query, expr)
-
-
-# --------------------------------------------------------------------------------------------------
-# What a predicate promises to the paths above.
 
 
 def test_the_engine_drops_no_document_that_an_exact_predicate_chose(store, driver):
@@ -539,7 +525,7 @@ def test_the_engine_drops_no_document_that_an_exact_predicate_chose(store, drive
 
 
 def test_another_condition_never_makes_a_request_read_more(store, driver):
-    """Among conditions that the index answers and that leave more than a few candidates."""
+    """Check pairs of conditions that the index answers and that leave more than a few candidates."""
     seed(store)
     exact = [expr for expr in FILTERS if expr[0] != "And"]
     parts = [{"rank_by": ["n", "desc"], "limit": 10}, {"rank_by": [["n", "asc"], ["u", "asc"]]}]
@@ -561,7 +547,7 @@ STATEMENTS = [
 
 @pytest.mark.parametrize(("body", "scanned"), STATEMENTS)
 def test_statements_follow_the_order_of_the_entries(store, monkeypatch, body, scanned):
-    """Otherwise SQLite sorts every entry before the first one is returned."""
+    """Check that SQLite does not sort every entry before it returns the first one."""
     monkeypatch.setattr(walk, "SELECTIVE", 10**6)
     seed(store)
     statements = []
@@ -571,7 +557,6 @@ def test_statements_follow_the_order_of_the_entries(store, monkeypatch, body, sc
         source = IndexedSource(store, db, info)
         search(source, body | {"filters": FILTERS[1]}, info["schema"], info["metric"])
         db.set_trace_callback(None)
-        # A trace shows values in place of parameters, which changes nothing in the plan's order.
         plans = [
             json.dumps([row["detail"] for row in db.execute(f"EXPLAIN QUERY PLAN {statement}")])
             for statement in statements

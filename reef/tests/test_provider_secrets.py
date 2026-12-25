@@ -26,7 +26,7 @@ def client(monkeypatch):
 
 
 def shown(client, caplog, text):
-    """The refusal's text for the client; the log line must have the same."""
+    """Return the refusal's text for the client; the log line must have the same."""
     with caplog.at_level(logging.WARNING, "reef.provider"):
         error = client._refusal(401, None, text.encode())
     message = str(error).partition("answered 401: ")[2]

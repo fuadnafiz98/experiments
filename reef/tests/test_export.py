@@ -36,7 +36,7 @@ SCHEMA = {
 
 
 def rich_row(row_id, number):
-    """A document with a value of every kind, some of which are stored in another form."""
+    """Return a document with a value of every kind, some of which are stored in another form."""
     return {
         "id": row_id,
         "title": f'Line one\nline "two" \u2028 naïve 🙂 {number}',
@@ -156,7 +156,7 @@ def test_an_empty_namespace_can_be_dumped_and_filled(store):
     assert dumped(store, "two") == empty
     write(store, "one", {"upsert_rows": [{"id": 1, "a": "x"}]})
     full = dumped(store, "one")
-    assert load(store, "two", full) == 1  # exists, with the same settings and no documents
+    assert load(store, "two", full) == 1
     assert dumped(store, "two") == full
 
 
@@ -185,6 +185,15 @@ def test_load_reports_a_file_that_is_not_complete(store):
             load(store, "bad", data)
     with pytest.raises(Missing):
         store.snapshot("bad")
+
+
+@pytest.mark.parametrize("apart", [1, 600])
+def test_load_refuses_a_file_with_a_repeated_line_in_the_place_of_a_lost_one(store, apart):
+    write(store, "one", {"upsert_rows": [{"id": n, "a": "x"} for n in range(700)]})
+    lines = dumped(store, "one").splitlines(keepends=True)
+    lines[1 + apart] = lines[1]
+    with pytest.raises(ValueError, match="twice|[Dd]uplicate"):
+        load(store, "two", b"".join(lines))
 
 
 def test_load_checks_the_first_line_before_it_creates_the_namespace(store):
@@ -263,7 +272,7 @@ def test_a_running_server_answers_from_a_loaded_namespace(client):
         found = [client.post(f"/v2/namespaces/{name}/query", json=query) for query in queries]
         return [response.json().get("rows") for response in found]
 
-    assert answers("two") == [None] * 3  # the server has asked for it before it exists
+    assert answers("two") == [None] * 3
     path = client.app.state.startup.store.path
     assert run(path, "load", "two", input=run(path, "dump", "one").stdout).returncode == 0
     assert answers("two") == answers("one") and all(answers("two"))

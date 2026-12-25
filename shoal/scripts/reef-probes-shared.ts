@@ -1,4 +1,3 @@
-/** What the Reef probes share: the connection, the filters of a real viewer, timing and output. */
 import { APIError } from "@turbopuffer/turbopuffer";
 import type { Filter } from "@turbopuffer/turbopuffer/resources/custom";
 import { writeFileSync } from "node:fs";
@@ -16,11 +15,11 @@ export const database = openDatabase();
 export const viewerId = people(database)[0]!.id;
 export const readable: Filter = ["channel_id", "In", readableChannelIds(database, viewerId)];
 export const messages = "shoal-messages-2025";
-/** The probes write to copies with these names and delete them again. */
+/** Names the copies that the probes write to and delete again. */
 export const scratch = "probe-messages";
 
 export const and = (...filters: Filter[]): Filter => ["And", filters];
-/** The setting of a Fuzzy filter that allows one wrong letter in words of six letters or more. */
+/** Sets a Fuzzy filter to allow one wrong letter in words of six letters or more. */
 export const oneTypo = { max_edit_distance: [{ min_query_chars: 6, distance: 1 }] };
 export const percentile = (values: number[], share: number) => values.toSorted((a, b) => a - b)[Math.min(values.length - 1, Math.ceil(values.length * share) - 1)] ?? 0;
 export const round = (value: number) => Math.round(value * 10) / 10;
@@ -60,7 +59,6 @@ export function print({ id, what, ms, slowestMs, examined, rows, error }: Measur
   console.log(`${id.padEnd(26)} ${what.padEnd(66)} ${String(ms).padStart(8)} ms  max ${String(slowestMs).padStart(8)}  ${String(examined ?? "-").padStart(6)} examined  ${String(rows).padStart(5)} rows${error ? `  ${error.slice(0, 200)}` : ""}`);
 }
 
-/** Lists of readable channel ids make a request unreadable in a report, so long lists are shortened. */
 const shorten = (_: string, value: unknown) => Array.isArray(value) && value.length > 8 && value.every(item => typeof item === "string") ? `[${value.length} ids]` : value;
 
 export function finish(results: unknown): void {

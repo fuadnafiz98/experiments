@@ -121,7 +121,6 @@ function CodeBlockCopyButton({
         }}
         {...props}
       >
-        {/* the two icons cross-fade in place (scale and a slight blur hide the swap); reduced motion keeps the fade */}
         <span aria-hidden="true" className="grid place-items-center *:col-start-1 *:row-start-1 *:transition-[opacity,scale,filter] *:duration-200 *:ease-out">
           <CheckIcon className={copied ? "opacity-100" : "scale-50 opacity-0 blur-[2px] motion-reduce:scale-100 motion-reduce:blur-none"} />
           <CopyIcon className={copied ? "scale-50 opacity-0 blur-[2px] motion-reduce:scale-100 motion-reduce:blur-none" : "opacity-100"} />
@@ -201,7 +200,6 @@ function CodeBlockLine({
   children,
   ...props
 }: React.ComponentProps<"span"> & VariantProps<typeof codeBlockLineVariants>) {
-  // An empty line holds a newline so copying a selection keeps blank lines.
   const empty =
     children === undefined ||
     children === null ||

@@ -27,7 +27,7 @@ def directory(tmp_path, store):
 
 @pytest.fixture
 def outside(tmp_path):
-    """A folder with files that look like chunks and files that do not."""
+    """Create a folder with files that look like chunks and files that do not."""
     folder = tmp_path / "outside"
     folder.mkdir()
     for name in ("notes.txt", "x.partial", "0" * 64):
@@ -89,7 +89,7 @@ def plant(directory, data):
 
 @pytest.fixture
 def written(monkeypatch):
-    """The sizes of the files that restore() gave up."""
+    """Collect the sizes of the files that restore() gave up."""
     sizes = []
     original = chunkstore.atomic_file
 

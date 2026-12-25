@@ -1,6 +1,6 @@
-"""A pinned namespace is read through its index: the same answers as unpinned, and what pinning promises.
+"""A pinned namespace read through its index gives the same answers as an unpinned one.
 
-REEF_DIFF_QUERIES and REEF_DIFF_SEED as in test_differential.py.
+REEF_DIFF_QUERIES and REEF_DIFF_SEED are used as in test_differential.py.
 """
 
 import base64
@@ -22,10 +22,8 @@ URL = "/v2/namespaces/docs"
 PIN_URL = "/v1/namespaces/docs/metadata"
 WAIT = 5
 SEED = int(os.getenv("REEF_DIFF_SEED", "1"))
-# Requests per family and profile; each is sent three times.
 QUERIES = int(os.getenv("REEF_DIFF_QUERIES", "300")) // 5
 NEWEST = {"rank_by": ["n", "desc"], "limit": 2}
-# No index can answer it, so it reads every document.
 SCAN = {"aggregate_by": {"n": ["Count"]}, "filters": ["text", "Glob", "*m*"]}
 CACHE = re.compile(rb'"cache_hit_ratio":([0-9.]+),"cache_temperature":"([a-z]+)"')
 COLD, HOT = [(b"0.0", b"cold")], [(b"1.0", b"hot")]
@@ -43,7 +41,7 @@ def harness(tmp_path_factory):
 
 
 async def compare(harness, profile, family, count):
-    """Each generated request, unpinned, then on a new pin, then again; and how many had answers."""
+    """Send each request unpinned, then on a new pin, then again; return how many had answers."""
     answered = 0
     async for number, _, namespace, body in harness.cases(profile, family, 0, count):
         usual = await harness.ask(namespace, body)
@@ -80,7 +78,7 @@ def test_a_pinned_namespace_answers_like_an_unpinned_one(harness, profile, famil
 
 @pytest.fixture
 def pinned(client, monkeypatch):
-    """(client, the namespaces decoded whole) with one pinned namespace of 40 documents."""
+    """Return (client, the namespaces decoded whole) with one pinned namespace of 40 documents."""
     decoded = []
     scan = Store.scan
 
@@ -150,7 +148,7 @@ def test_each_version_is_cold_once(pinned):
 
 
 def hold_searches(monkeypatch):
-    """Make searches with `limit` 2 wait; returns (their number so far, the event that ends the wait)."""
+    """Make searches with `limit` 2 wait; return (their number so far, the event that ends the wait)."""
     entered, release = threading.Semaphore(0), threading.Event()
     original = readers.search
 
@@ -175,14 +173,12 @@ def test_as_many_requests_read_as_there_are_workers(pinned, monkeypatch):
             assert entered.acquire(timeout=WAIT) and entered.acquire(timeout=WAIT)
             assert not entered.acquire(timeout=0.2), "a third request got a worker"
             assert status(client) == {"ready_replicas": 2, "replicas": 2, "utilization": 1.0}
-            # A write starts another version, whose workers are free.
             assert client.post(URL, json={"deletes": [6]}).is_success
             assert status(client)["ready_replicas"] == 0
             assert temperature(ask(client, NEWEST | {"limit": 1})) == "cold"
         finally:
             release.set()
         assert {tuple(row["id"] for row in r.result(WAIT).json()["rows"]) for r in requests} == {(6, 13)}
-    # The requests on the old version have not replaced what is known about the new one.
     assert temperature(ask(client)) == "hot"
     assert status(client)["utilization"] == 0
 
@@ -218,7 +214,6 @@ def test_without_the_path_or_an_index_the_snapshot_answers(pinned, monkeypatch):
     new = ask(client)
     assert new.headers["x-reef-plan"] == "ordered-walk" and temperature(new) == "hot"
     assert new.json()["rows"] == old[0].json()["rows"]
-    # The snapshot was dropped: without an index it has to be loaded again.
     monkeypatch.setenv("REEF_INDEX", "0")
     assert ask(client).json()["rows"] == new.json()["rows"]
     assert decoded == ["docs", "docs"]

@@ -43,7 +43,6 @@ test("a post during a longer pause is saved, says that it is being indexed, and 
   assert.deepEqual([queueStatus(db).waiting, queueStatus(db).problem], [1, "Reef is overloaded."]);
   failure = undefined;
   fake.writes.length = 0;
-  // As after a restart, when the time has come.
   db.exec("UPDATE index_jobs SET next_attempt = 0");
   resumeQueue(db);
   await until(() => queueStatus(db).waiting === 0);

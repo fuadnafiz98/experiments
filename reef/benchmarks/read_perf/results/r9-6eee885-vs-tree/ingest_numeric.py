@@ -1,8 +1,8 @@
-"""Write cost of five numeric attributes over HTTP: python ingest_numeric.py <workdir> <out.json> <port>.
+"""Measure writes of numeric attributes over HTTP: python ingest_numeric.py <workdir> <out.json> <port>.
 
-Run from a checkout's ``reef/`` directory. Posts 10,000 documents with a 384-dimension vector and int,
-uint, two float and datetime attributes in batches of 1,000, then 300 single upserts of existing
-documents, then 4 batches that overwrite documents; reports rates, latencies and database size.
+Run from a checkout's ``reef/`` directory. Posts 10,000 documents in batches of 1,000, then 300
+single upserts of existing documents, then 4 batches that overwrite documents. The output holds
+rates, latencies and the database size.
 """
 
 import datetime
@@ -32,7 +32,7 @@ SCHEMA = {
 
 
 def document(rng, key):
-    """One document; every numeric attribute is present."""
+    """Return one document in which every numeric attribute is present."""
     moment = EPOCH + datetime.timedelta(seconds=rng.randrange(10**8))
     return {
         "id": key,

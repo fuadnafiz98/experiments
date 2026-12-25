@@ -6,7 +6,7 @@ import type { Replacements } from "./replacements";
 
 export interface RecordListProps { records: MemoryRecord[]; replacements: Replacements; linked: string | null; onReplaced: () => void }
 
-/** Leads to the other decision in the list, or to its conversation when the filters hide it. */
+/** Links to the other decision in the list, or to its conversation when the filters hide it. */
 export function ReplacementLink({ record, records, replacements }: { record: MemoryRecord; records: MemoryRecord[]; replacements: Replacements }) {
   const next = replacements.replacedBy.get(record.id);
   const earlier = replacements.replaces.get(record.id);

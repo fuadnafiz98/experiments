@@ -9,7 +9,6 @@ from pathlib import Path
 
 from scripts.compat import REVISION, app
 
-# Newer than the version in Blowfish's lockfile, which still supplies the other packages.
 SDK = "@turbopuffer/turbopuffer@2.16.0"
 
 

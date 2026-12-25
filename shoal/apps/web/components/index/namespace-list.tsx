@@ -12,10 +12,9 @@ import { useResource } from "../use-resource";
 
 const prefixes = [["shoal-", "All"], ["shoal-messages-", "Messages by year"], ["shoal-sandbox", "Agent drafts"]] as const;
 
-/** Every namespace of Shoal in Reef, a page at a time: the live ones, copies in the making and leftovers. */
+/** Shows every namespace that Shoal has in Reef, a page at a time. The list has the live namespaces, copies in the making and leftovers. */
 export function NamespaceList() {
   const [prefix, setPrefix] = useState<string>("shoal-");
-  /** Where each page that was opened starts. The first one starts without a cursor. */
   const [cursors, setCursors] = useState<string[]>([]);
   const cursor = cursors.at(-1);
   const { data, previous, error, reload } = useResource(`${prefix} ${cursor ?? ""}`, (signal) => getNamespaces({ prefix, cursor }, signal), prefix);

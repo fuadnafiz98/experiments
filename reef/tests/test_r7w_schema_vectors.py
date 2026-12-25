@@ -10,7 +10,6 @@ from reef import schema
 from reef.schema import _dense_vector, _f32_fast, _precision
 
 F32_MAX = struct.unpack("<f", struct.pack("<f", 3.4028234663852886e38))[0]
-# Halfway between FLT_MAX and the next (unrepresentable) float32 step: struct overflows from here.
 F32_HALF_ULP_ABOVE_MAX = F32_MAX + 2.0**103
 
 EDGE_VALUES = [
@@ -35,7 +34,7 @@ EDGE_VALUES = [
 
 
 def reference(values, dtype="f32"):
-    """The per-coordinate path, the reference the fast path must match."""
+    """Run the per-coordinate path, the reference the fast path must match."""
     return [_precision(point, dtype) for point in values]
 
 
@@ -48,7 +47,7 @@ def outcome(function, *args):
 
 
 def same_floats(left, right):
-    """Equal lists including the sign of zero."""
+    """Whether two lists are equal, including the sign of zero."""
     return len(left) == len(right) and all(
         a == b and math.copysign(1, a) == math.copysign(1, b) for a, b in zip(left, right)
     )

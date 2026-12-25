@@ -1,21 +1,13 @@
 """Simulate the compare.py latency gate from measured run-to-run spread.
 
-Seeded and offline: nothing is timed. RUNS holds the clean per-run k6 results
-(p50, p95, p99 in ms for count, ann, bm25, metadata, mixed) from the per-run
-table in docs/history/reports/r5/r5-perf.md: 20 candidate runs in 10 invocations and 14
-base runs in 8 invocations (the four collapsed base runs are left out).
+RUNS holds clean per-run k6 results from docs/history/reports/r5/r5-perf.md: p50, p95 and p99 in ms
+for count, ann, bm25, metadata and mixed. The simulation is seeded and times nothing. Run it with
+python -m benchmarks.read_perf.gate_sim [--runs 5] [--trials 20000].
 
-Model, per revision and in log space: a simulated invocation (one server, as
-in CI) draws one invocation offset, then each of its runs adds the residual of a
-measured run drawn with replacement (that run minus the revision median). Whole
-vectors are drawn, so operations and percentiles keep their correlation and the
-skew of the tails. Offsets are the measured invocation means minus the median,
-scaled down per metric so their variance excludes the run noise in a two-run
-mean (one-way random-effects moments). A residual still contains its own
-invocation's offset, so the offset model is conservative; "runs only" drops the
-offsets and treats all runs as exchangeable.
-
-Run: python -m benchmarks.read_perf.gate_sim [--runs 5] [--trials 20000]
+In log space, a simulated invocation draws one offset, and each of its runs adds the residual of a
+measured run. Whole vectors are drawn, so operations and percentiles keep their correlation. A
+residual still contains the offset of its own invocation, so the model overstates the spread; "runs
+only" drops the offsets and treats all runs as exchangeable.
 """
 
 import argparse
@@ -368,7 +360,7 @@ def failures(base, new):
 
 
 def rate(rng, fitted, args, shift=None, check=None):
-    """Fraction of simulated jobs that fail, or that fail on one operation."""
+    """Return the fraction of simulated jobs that fail, or that fail on one operation."""
     hits = 0
     for _ in range(args.trials):
         failed = failures(
@@ -379,7 +371,7 @@ def rate(rng, fitted, args, shift=None, check=None):
 
 
 def old_rule(rng, fitted, trials=20000):
-    """Job failure rate of the previous rule: both candidate p99 above both baseline p99."""
+    """Return the failure rate of a simpler rule: both candidate p99 above both baseline p99."""
     hits = 0
     for _ in range(trials):
         base, new = invocation(rng, fitted, 2, {}), invocation(rng, fitted, 2, {})

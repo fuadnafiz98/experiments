@@ -1,8 +1,3 @@
-/**
- * Searches for 60 things by their gist, with queries that share no word with them, and for the known questions with typing errors:
- * npm run eval:paraphrases -- [--label neural]
- * Then it measures how long a search takes when the embedding model has not seen its text before.
- */
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -19,7 +14,7 @@ import { groundTruth } from "./grading";
 import { pickTargets, sharedWords } from "./paraphrase-targets";
 
 export type SearchMode = SearchRequest["mode"];
-export interface SearchOutcome { set: "paraphrase" | "typing errors"; scope: SearchScope; id: string; query: string; mode: SearchMode; /** Of the thing or another message of its thread. */ rank: number | null; /** Of the thing itself. */ exactRank: number | null; ms: number; embeddingMs: number; embeddingCalls: number }
+export interface SearchOutcome { set: "paraphrase" | "typing errors"; scope: SearchScope; id: string; query: string; mode: SearchMode; rank: number | null; exactRank: number | null; ms: number; embeddingMs: number; embeddingCalls: number }
 export interface SearchTime { scope: SearchScope; mode: SearchMode; ms: number; embeddingMs: number; embeddingCalls: number }
 export interface ParaphraseEvaluation { label: string; date: string; embedding: string; outcomes: SearchOutcome[]; times: SearchTime[] }
 
@@ -61,7 +56,6 @@ const questions = groundTruth(db).filter(item => item.category !== "count").slic
 for (const scope of ["messages", "threads", "memory", "documents"] as const) {
   for (const truth of questions) {
     for (const mode of modes) {
-      // Punctuation changes the text for the embedding model, so nothing on the way can remember it, but not the words.
       const query = `${truth.question} ${Array.from({ length: 10 }, () => ".!?,;"[Math.floor(Math.random() * 5)]).join("")}`;
       const response = await search(db, viewerFor(db, viewerId), { query, scope, mode, sort: "relevance", limit: 20 }, { facets: false, correct: false });
       times.push({ scope, mode, ms: response.tookMs, ...embeddingOf(response.reef) });
@@ -80,7 +74,6 @@ for (const set of ["paraphrase", "typing errors"] as const) {
 }
 db.close();
 
-/** Which passage holds a fact depends on how documents are split. */
 function withoutPassage({ scope, id }: { scope: SearchScope; id: string }): string {
   return scope === "documents" ? id.split("-")[0]! : id;
 }
@@ -93,13 +86,11 @@ async function searchAll(set: SearchOutcome["set"], viewer: string, scope: Searc
   }
 }
 
-/** What Reef spent on embeddings for one search, and in how many of its requests. */
 function embeddingOf(calls: ReefCall[]): Pick<SearchTime, "embeddingMs" | "embeddingCalls"> {
   const waits = calls.flatMap(call => call.embeddingMs ?? []);
   return { embeddingMs: waits.reduce((sum, ms) => sum + ms, 0), embeddingCalls: waits.length };
 }
 
-/** Reef stems words by its own rules, so its text index must not connect the query with the target either. */
 async function checkWithReef(scope: SearchScope, id: string, year: string, query: string): Promise<void> {
   const calls: ReefCall[] = [];
   const namespace = scope === "messages" ? messageNamespace(year) : singleNamespace[scope];
@@ -107,7 +98,6 @@ async function checkWithReef(scope: SearchScope, id: string, year: string, query
   if (found.length) throw new Error(`Reef finds ${id} by a word of "${query}"`);
 }
 
-/** Swaps, drops or doubles a letter in the two longest words, never the first letter. */
 function withTypingErrors(text: string, random: Random): string {
   const longest = [...new Set(text.match(/\p{L}{5,}/gu) ?? [])].sort((a, b) => b.length - a.length).slice(0, 2);
   return longest.reduce((result, word) => {

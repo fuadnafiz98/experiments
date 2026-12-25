@@ -23,13 +23,17 @@ if [[ $(ruff --version) != 'ruff 0.17.7' ]]; then
     printf 'Install Ruff 0.17.7 before running verification.\n' >&2
     exit 1
 fi
+if [[ ! -f ${TLA_TOOLS_JAR:-} ]]; then
+    printf 'Set TLA_TOOLS_JAR to the path of tla2tools.jar 1.8.0 before running verification.\n' >&2
+    exit 1
+fi
 
 ruff check .
 ruff format --check .
 "$python" -m pytest -q
 verify_work=$(mktemp -d)
 trap 'rm -rf -- "$verify_work"' EXIT
-"$python" -m scripts.check_refinement --export "$verify_work/contract-v1.jsonl"
+"$python" -m scripts.check_models --export "$verify_work/contract-v1.jsonl"
 gzip -cd -- proofs/contract-v1.jsonl.gz | cmp - "$verify_work/contract-v1.jsonl"
 
 if [[ -z $reference ]]; then

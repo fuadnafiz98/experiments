@@ -1,12 +1,3 @@
-/**
- * Sets who can sign in: npm run passphrases -- <handle>... | --everyone | --sample
- *
- *   <handle>...   gives these people a new random passphrase and prints it once
- *   --everyone    the same for all people
- *   --sample      gives everybody without a passphrase the public one of the generated company
- *
- * The app database keeps salted hashes only. A new passphrase ends the person's sessions.
- */
 import { randomBytes } from "node:crypto";
 import { parseArgs } from "node:util";
 import { openDatabase } from "../apps/web/lib/db";

@@ -9,22 +9,14 @@ Run from a checkout's ``reef/`` directory so that checkout's ``reef`` package is
     python -m benchmarks.read_perf.shapes measure <db> <out.json> --port <port> --corpus chat
     python -m benchmarks.read_perf.shapes summary <results dir>
 
-``seed`` writes one namespace ``big`` of 50,000 documents (Zipf text over 5,000 terms, five
-categories, 500 tags, a 384-dimension f32 vector). ``measure`` starts Uvicorn on ``--port`` over
-that database, sends warm-up requests and then sequential timed requests per shape on one
-keep-alive connection, and writes client p50/p95 per shape plus a digest of the response body
-without its ``performance`` block. A shape stops early once its timed requests took
-``--max-seconds`` (never before 5 of them), so ``n`` can be below ``--requests``. ``ingest`` posts 20,000 such documents in batches of 1,000
-to an empty database and reports rows per second. Uncompressed responses are requested, except
-by the shapes in ``GZIP``; ``wire_bytes`` is the body size as sent, and decompressing is not timed.
-``--no-index`` serves with ``REEF_INDEX=0``. ``summary`` prints, from ``shapes/{base,candidate}-N.json``
-and ``ingest/{base,candidate}-N.json`` of a results directory, the median over rounds of each
-shape's p50 and p95 and of the ingest rate, and whether every round returned the same body.
+``measure`` writes client p50 and p95 per shape in ms and a digest of the response body without its
+``performance`` block. A shape stops early after ``--max-seconds``, so ``n`` can be below
+``--requests``. ``wire_bytes`` is the body size as sent, and the time to decompress is not included.
+``summary`` compares the medians of ``{base,candidate}-N.json`` in the ``shapes`` and ``ingest``
+directories.
 
-``--corpus chat`` uses the chat messages of ``benchmarks.generate.ChatCorpus`` instead: ``--scale
-full`` is 67,764 messages and ``small`` 6,750, in the namespaces ``chat`` and ``chat-ties``, with
-the shapes of ``CHAT_SHAPES``. Those shapes may answer 503 when the query time limit ends them; the
-output counts such answers in ``timeouts`` and their latency is included. ``n`` is at least 3 there.
+With ``--corpus chat`` a shape may answer 503 when the query time limit ends it. Such answers are
+counted in ``timeouts`` and their latency is included.
 """
 
 import argparse
@@ -59,8 +51,6 @@ SCHEMA = {
     "vec": {"type": "[384]f32", "ann": True},
 }
 QUERY_VECTOR = [round(((i * 37) % 200 - 100) / 100, 2) for i in range(384)]
-# Shapes named after the r7 read-path report: a = one common term (over the posting budget),
-# b = common plus rare term, c = BM25 with a filter, g = ANN, h = ID lookup.
 SHAPES = {
     "a_bm25_common": {"rank_by": ["text", "BM25", "t0"], "limit": 10},
     "a_bm25_common_offset": {"rank_by": ["text", "BM25", "t0"], "limit": 10, "offset": 90},
@@ -81,8 +71,7 @@ SHAPES = {
     "h_id_lookup": {"filters": ["id", "In", [1, 2, 3]], "rank_by": ["id", "asc"], "limit": 10},
 }
 COUNT = {"aggregate_by": {"n": ["Count"]}}
-CAT = ["cat", "Eq", "red"]  # 20% of the documents
-# Shapes added in r8: reads that scanned the namespace, multi-term BM25, large pages, a rejection.
+CAT = ["cat", "Eq", "red"]
 SHAPES |= {
     "count_eq": {**COUNT, "filters": CAT},
     "count_range": {**COUNT, "filters": ["price", "Lt", 50000]},
@@ -115,8 +104,6 @@ SHAPES |= {
     },
     "invalid_limit": {"rank_by": ["price", "asc"], "limit": -1},
 }
-# Shapes added in r9: ranges, sorts, groups and sums an ordered index can answer, deep pages, and
-# (from count_not) neighbours of those paths that still read documents.
 SHAPES |= {
     "count_range_1": {**COUNT, "filters": ["price", "Lt", 1000]},
     "count_range_99": {**COUNT, "filters": ["price", "Gte", 1000]},
@@ -158,8 +145,6 @@ SHAPES |= {
 SHAPES |= {f"{name}_gzip": SHAPES[name] for name in ("page_1000_vectors", "page_1000_plain")}
 GZIP = {"page_1000_vectors_gzip", "page_1000_plain_gzip"}
 REJECTED = {"invalid_limit"}
-# Shapes of the chat corpus, one per measured row of the improvement plan's findings. IN34 is the
-# permission filter an application adds to every request; it keeps about 86% of the messages.
 CHAT = "chat"
 CHAT_TIES = "chat-ties"
 IN34 = ["channel_id", "In", CHAT_READABLE]
@@ -173,14 +158,12 @@ WORD_IN34 = ["And", [IN34, WORD]]
 FUZZY = ["text", "Fuzzy", "barometar", {"max_edit_distance": [{"min_query_chars": 6, "distance": 1}]}]
 PHRASE = ["text", "ContainsTokenSequence", "relay mast"]
 NEAREST = {"rank_by": ["vector", "ANN", [round(x, 6) for x in text_vector(SENTENCE).tolist()]]}
-# Most texts lack this word, so in the chat-ties namespace they are all equally far from it.
 NEAREST_WORD = {"rank_by": ["vector", "ANN", word_count_vector("password").tolist()]}
 RECENT = ["Decay", ["Dist", ["Attribute", "ts"], "2026-01-01T00:00:00Z"], {"midpoint": "30d"}]
 CHAT_SHAPES = {
     "newest_in34": {**NEWEST, "filters": IN34},
     "bm25_word": {"rank_by": BM25_WORD, "limit": 20},
     "bm25_word_in34": {"rank_by": BM25_WORD, "limit": 20, "filters": IN34},
-    # In about one text of 60: few enough postings for a filtered search to load.
     "bm25_selective_word_in34": {"rank_by": ["text", "BM25", "harbor"], "limit": 20, "filters": IN34},
     "bm25_word_all_matches": {"rank_by": BM25_WORD, "limit": 10000},
     "bm25_sentence": {"rank_by": BM25_SENTENCE, "limit": 20},
@@ -211,7 +194,6 @@ CHAT_SHAPES = {
     },
     "bm25_prefix": {"rank_by": ["text", "BM25", "barome", {"last_as_prefix": True}], "limit": 20},
     "fuzzy_filter": {**NEWEST, "filters": FUZZY},
-    # Reads every document for the cheapest filter without an index: the floor of the scanning shapes.
     "scan_floor": {**NEWEST, "filters": ["kind", "Glob", "deci*"]},
     "bm25_highlight": {
         "rank_by": BM25_WORD,
@@ -280,7 +262,6 @@ CHAT_SHAPES = {
     "ann_20_one_channel": {**NEAREST, "limit": 20, "filters": ["channel_id", "Eq", "c01"]},
 }
 CHAT_TIES_SHAPES = {"ann_100_ties"}
-# Fewest timed requests of a shape that runs into --max-seconds; its warm-up is cut to 2 requests.
 MIN_REQUESTS = 5
 MIN_WARMUP = 2
 CHAT_MIN_REQUESTS = 3
@@ -288,7 +269,7 @@ CHAT_MIN_WARMUP = 1
 
 
 def documents(start, stop, rng):
-    """Documents ``start`` to ``stop - 1`` drawn from ``rng``."""
+    """Return documents ``start`` to ``stop - 1`` drawn from ``rng``."""
     return [
         {
             "id": i,
@@ -303,7 +284,7 @@ def documents(start, stop, rng):
 
 
 def write_body(rows, first):
-    """An upsert request; the first one also sets the schema and the distance metric."""
+    """Return an upsert request; the first one also sets the schema and the distance metric."""
     body = {"upsert_rows": rows, "distance_metric": "cosine_distance"}
     if first:
         body["schema"] = SCHEMA
@@ -348,7 +329,7 @@ class Server:
     """A Uvicorn process serving ``db`` on ``port``, stopped on exit."""
 
     def __init__(self, db, port, log, no_index=False, settings=None, app="reef.api:create_app"):
-        """``settings`` are extra environment variables; ``app`` is the application factory."""
+        """Start the server with environment variables ``settings`` and the factory ``app``."""
         self.port = port
         env = {key: value for key, value in os.environ.items() if not key.startswith("REEF_")}
         env.update(REEF_DB=str(db), REEF_API_KEY=ADMIN)
@@ -385,14 +366,13 @@ class Server:
         }
 
     def request(self, method, path, body=None, connection=None, encoding="identity"):
-        """(status, headers, body bytes as sent) of one request, on ``connection`` when given."""
+        """Send one request, on ``connection`` when given; return (status, headers, body as sent)."""
         own = connection is None
         connection = connection or http.client.HTTPConnection("127.0.0.1", self.port, timeout=600)
         headers = self.headers(encoding)
         payload = None
         if body is not None:
             payload = json.dumps(body).encode()
-        # http.client sends headers and body in one send(), avoiding a Nagle/delayed-ACK stall.
         connection.request(method, path, body=payload, headers=headers)
         response = connection.getresponse()
         data = response.read()
@@ -410,7 +390,7 @@ def digest(text):
 
 
 def timed(send, count, max_seconds, minimum):
-    """Latencies in ms of up to ``count`` calls, stopping after ``max_seconds`` and ``minimum`` calls."""
+    """Return latencies in ms of up to ``count`` calls; after ``minimum``, ``max_seconds`` ends them."""
     latencies = []
     began = time.perf_counter()
     while len(latencies) < count:
@@ -428,7 +408,7 @@ def chat_path(name):
 
 
 def measure(server, requests, warmup, only, max_seconds, chat=False):
-    """Client latency summary per shape."""
+    """Return a client latency summary per shape."""
     result = {}
     connection = http.client.HTTPConnection("127.0.0.1", server.port, timeout=600)
     least_requests = CHAT_MIN_REQUESTS if chat else MIN_REQUESTS
@@ -471,7 +451,7 @@ def measure(server, requests, warmup, only, max_seconds, chat=False):
 
 
 def ingest(server, count, batch):
-    """Rows per second for ``count`` documents posted in batches of ``batch``."""
+    """Return the rows per second for ``count`` documents posted in batches of ``batch``."""
     rng = random.Random(11)
     bodies = [
         write_body(documents(start, min(start + batch, count), rng), start == 0)
@@ -510,7 +490,7 @@ def summary(results):
                 cells.append(f"{statistics.median(run[name][stat] for run in runs):.1f}")
         digests = {run[name]["digest"] for run in base + candidate}
         cells.append(str(len(digests) == 1))
-        for field in ("n", "wire_bytes"):  # Absent or constant in results from before r8.
+        for field in ("n", "wire_bytes"):
             cells.append(
                 " vs ".join(
                     "/".join(str(value) for value in dict.fromkeys(run[name].get(field) for run in runs))

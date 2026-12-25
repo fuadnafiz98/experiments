@@ -1,4 +1,3 @@
-/** Search features whose results depend on how Reef splits, compares and marks texts, against a real one. */
 import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
@@ -51,7 +50,6 @@ after(async () => { delete process.env.SHOAL_PRIVATE_KEY_NAME; if (!skip) await 
 
 const ask = (query: string, change: Partial<SearchRequest> = {}, personId = "p3"): Promise<SearchResponse> =>
   searchTyped(db, viewerFor(db, personId), { query, scope: "messages", mode: "hybrid", sort: "relevance", ...change }, { facets: true, correct: true, wordsInstead: true, forPage: true });
-/** Words and ids that many rows have make the released Reef read a whole namespace, which takes seconds for the long texts of documents. */
 test("no search makes Reef read all documents, and no list of ids is longer than Reef looks up", { skip }, async () => {
   const { fromIndex } = await capabilities();
   for (const query of ["report", "report gauge numbers"]) {
@@ -85,7 +83,6 @@ test("ticket numbers, file names and error codes are found exactly", { skip }, a
   assert.deepEqual(ids(await ask("ERR_CONN_RESET")), ["x3"]);
   assert.deepEqual(ids(await ask("deploy-*.yaml")), ["x3"]);
   assert.match((await ask("ABC-1234")).hits[0]!.snippet, /<mark>ABC-1234<\/mark>/);
-  // A member of the private channel finds that message too.
   assert.deepEqual(ids(await ask("ABC-1234", {}, "p2")), ["x1", "x7"]);
 });
 
@@ -142,7 +139,6 @@ test("a minus leaves texts out, with or without other words, in every mode and c
   for (const mode of ["hybrid", "text", "semantic"] as const) {
     const ids = async (query: string) => (await ask(query, { mode })).hits.map(({ id }) => id).sort();
     assert.deepEqual(await ids("turbine"), ["x10", "x11", "x8", "x9"], mode);
-    // In any form, like in a search for the word.
     assert.deepEqual(await ids("turbine -quiet"), ["x10", "x11"], mode);
     assert.deepEqual(await ids("turbine -blades"), ["x10", "x8", "x9"], mode);
     assert.deepEqual(await ids("turbine -\"quiet at night\""), ["x10", "x11", "x8"], mode);
@@ -167,9 +163,7 @@ test("without distances the words say whether a result is only the nearest", { s
   assert.deepEqual([weak.hits.length, weak.total, weak.withheld], [4, 4, undefined], "all of them on request");
   assert.deepEqual(weak.notices, ["Nothing here matches “wedding” or “speech” from this search. These results only share “turbine” with it, so they are probably about something else."]);
   assert.ok(weak.hits.every(hit => hit.weak), "each of them is marked");
-  // Half of the words, and nobody ever used the other one.
   assert.equal((await ask("turbine yacht")).fit, "weak");
-  // Both words are used, only not together.
   assert.equal((await ask("turbine calibrated")).fit, null);
   for (const query of ["turbine", "quiet turbine", "+turbine yacht horoscope", ""]) assert.deepEqual([(await ask(query)).fit, (await ask(query)).notices], [null, []], query);
 });
@@ -181,7 +175,6 @@ test("a search for what never happened finds nothing, and the nearest results on
     assert.deepEqual(notices, ["Nothing that comes near this search has “wedding” or “speech”. The nearest results only share “turbine” with it."]);
   }
   assert.equal((await exportSearch(db, "p3", { query: "wedding speech for the turbine", scope: "messages", mode: "hybrid", sort: "relevance" })).rows.length, 0);
-  // Short, vague and exact searches, and languages that Shoal cannot split into words.
   for (const query of ["turbine", "quiet turbine", "blade that broke", "loud turbine by day", "turbine calibrated", "+turbine yacht horoscope", "\"alert page\" horoscope", "压力传感器", "压力传感器 校准"]) {
     const { hits, withheld } = await ask(query);
     assert.ok(hits.length && !withheld, query);
@@ -210,7 +203,6 @@ test("finding nothing says nothing about private texts that have all the words",
 test("a misspelled word is put right before a search says that it found nothing", { skip }, async () => {
   const { hits, correctedQuery, withheld } = await ask("turbine barometrs");
   assert.deepEqual([hits.map(({ id }) => id).sort(), correctedQuery, withheld], [["x10", "x11", "x6", "x8", "x9"], "turbine barometers", undefined]);
-  // Nobody wrote anything like "yachtsman", so there is nothing to put right.
   assert.deepEqual([(await ask("turbine yachtsman")).correctedQuery, (await ask("turbine yachtsman")).withheld], [null, true]);
 });
 
@@ -219,7 +211,6 @@ test("Reef marks words, prefixes, near misses and Chinese text", { skip }, async
   assert.match(await marked("barom*"), /All <mark>barometers<\/mark> were/);
   assert.match(await marked("\"alert page\""), /the <mark>alert<\/mark> <mark>page<\/mark> of/);
   assert.match(await marked("压力传感器"), /<mark>压力传感器<\/mark>的校准/);
-  // The words before it find the text, and the misspelled one is marked where it is meant.
   assert.match(await marked("folder calibrated barometrs"), /<mark>barometers<\/mark>/);
 });
 
@@ -300,7 +291,6 @@ test("a year whose only channel is archived does not stop the search after a reb
   db = await company();
   try {
     db.prepare("INSERT INTO channels (id, name, kind, topic) VALUES ('c6', 'old-project', 'public', '')").run();
-    // Nothing is from 2022 and 2023.
     store.insertMessage(db, { id: "x20", channelId: "c6", authorId: "p2", ts: "2021-06-01T09:00:00.000Z", text: "The turbine of the old project.", threadId: null, isRoot: false, replyCount: 0, kind: "message", topic: null, documentId: null });
     const rebuild = async () => { await dropIndex(db); await indexAll(db); };
     await rebuild();
@@ -314,7 +304,6 @@ test("a year whose only channel is archived does not stop the search after a reb
     }
     assert.ok((await exportSearch(db, "p3", { query: "turbine", scope: "messages", mode: "hybrid", sort: "relevance" })).rows.length > 0);
     assert.deepEqual((await countMessages(db, viewerFor(db, "p3"), "year", {})).counts.map(({ value }) => value), ["2024", "2025"]);
-    // Search asks for the year again as soon as the channel is back, also before its rows are.
     await changeChannel(db, "p1", "c6", { archived: false });
     await ask("turbine");
     assert.equal(await drainQueue(db, 10_000), 0);

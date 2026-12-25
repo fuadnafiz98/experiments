@@ -17,7 +17,7 @@ NAMES = [f"ns{number}" for number in range(8)]
 
 @pytest.fixture
 def store(tmp_path, monkeypatch):
-    """Eight namespaces, and a memory limit that is just enough for the column of one."""
+    """Create eight namespaces, and a memory limit that is just enough for the column of one."""
     store = Store(tmp_path / "x.db")
     for name in NAMES:
         body = {"schema": SCHEMA, "distance_metric": "cosine_distance"}
@@ -33,8 +33,7 @@ def test_searches_that_load_at_once_take_the_limit_once(store):
         sources = [IndexedSource(store, db, store.info(db, name)) for name in NAMES]
         loads = [stack.enter_context(vector_cache.loading(one, "v", 4)) for one in sources]
         taken = sum(load.matrix.nbytes for load in loads if load is not None)
-        assert taken == 50 * 4 * 4  # Eight times as much before there was a limit.
-        # A search that may not keep its column answers all the same.
+        assert taken == 50 * 4 * 4
         scanned = answer(store, db, NEAR, frozenset({"vector-cache"}), "ns7")
         assert answer(store, db, NEAR, name="ns7") == scanned
         assert vector_cache.used(store) == 0

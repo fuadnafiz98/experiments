@@ -26,7 +26,7 @@ PERMISSIONS = {"channel": "string", "author": "string", "when": "datetime", "peo
 
 
 def selected(db, name, found):
-    """The keys that `members` selects, after checking that `probe` accepts exactly those."""
+    """Return the keys that `members` selects, after checking that `probe` accepts exactly those."""
     members, params = found.members()
     keys = [row[0] for row in db.execute(members, params)]
     assert len(keys) == len(set(keys)), "a key selected twice"
@@ -37,7 +37,7 @@ def selected(db, name, found):
 
 
 def agree(source, rows, expr, schema):
-    """Compile a filter and compare it with the engine; 'invalid', 'refused', 'exact' or 'residual'."""
+    """Compare a filter with the engine; return 'invalid', 'refused', 'exact' or 'residual'."""
     try:
         accepts = compile_filter(expr, schema, allow_ref_new=False)
     except ValueError as error:
@@ -46,7 +46,6 @@ def agree(source, rows, expr, schema):
         assert str(raised.value) == str(error)
         return "invalid"
     if source.covered and source._exact_matches(expr, schema) is None:
-        # A source declines a filter before reading postings only where no key is lost by it.
         assert not attributes.matching_keys(source, expr, schema, source.ranges)
     if (found := predicate.compile(source, expr, schema)) is None:
         return "refused"
@@ -102,10 +101,7 @@ def test_generated_filters_select_what_the_engine_accepts(harness, profile):
     assert outcomes["residual"], outcomes
 
 
-# --------------------------------------------------------------------------------------------------
-# Chosen values.
-
-LIMIT = attributes.MAX_POSTING_BYTES - 2  # The quotes of the encoded value count.
+LIMIT = attributes.MAX_POSTING_BYTES - 2
 TEXT = {"type": "string", "full_text_search": {"tokenizer": "whitespace", "case_sensitive": True}}
 SCHEMA = {
     "id": "string",
@@ -137,7 +133,7 @@ ROWS = [
 
 @pytest.fixture
 def source(tmp_path):
-    """The rows in a namespace, beside one with the same keys and other values."""
+    """Open the rows in a namespace, beside one with the same keys and other values."""
     store = Store(tmp_path / "predicate.db")
     write(store, "main", {"schema": SCHEMA, "upsert_rows": ROWS})
     other = [{"id": row["id"], "s": "w", "tags": ["p"], "n": 1, "text": "red coral"} for row in ROWS]
@@ -258,7 +254,6 @@ def test_an_unsortable_entry_keeps_ranges_of_its_attribute_in_the_residual(tmp_p
         info = store.info(db, "main")
         layout, row = (info["schema"], info["metric"]), {"id": "b", "n": 5, "f": -12345}
         values = (layout, *layout, {"b": row}, [], {}, True)
-        # Attributes added to the plan of a write later on mean nothing special here.
         store._persist(db, "main", {}, Plan(*values, *[None] * (len(Plan._fields) - len(values))))
         unsortable = "SELECT count(*) FROM ordered WHERE field='f' AND value=?"
         assert db.execute(unsortable, (ordered.UNSORTABLE,)).fetchone()[0] == 1
@@ -269,12 +264,11 @@ def test_an_unsortable_entry_keeps_ranges_of_its_attribute_in_the_residual(tmp_p
 
 
 def test_the_largest_filters_are_within_the_limits_of_sqlite(source):
-    """The deepest and the longest filter that is compiled run; a little more is refused."""
+    """Check that the deepest and longest compiled filters run, and a little more is refused."""
 
     def nested(depth, negate):
         expr = ["n", "Eq", 5]
         for _ in range(depth):
-            # The nested part comes last: then every level needs room on the stack of SQLite's parser.
             expr = ["Not", expr] if negate else [
                 "Or", [["n", "Eq", -1], ["And", [["n", "NotEq", 7], expr]]]
             ]  # fmt: skip
@@ -311,9 +305,6 @@ def test_members_can_be_read_in_bulk(source, monkeypatch):
     assert bulk.keys(source.db, f"({members}) WHERE 1", params) == ["c", "d", "f"]
 
 
-# --------------------------------------------------------------------------------------------------
-# Statements.
-
 BY_KEY = "_keys (name=? AND key=? AND field=?"
 PLANS = {
     "equal": (["s", "Eq", "w"], " AND value=?)"),
@@ -330,7 +321,7 @@ PLANS = {
 
 @pytest.mark.parametrize("form", PLANS)
 def test_every_lookup_seeks_the_intended_index(source, form):
-    """A lookup that reads all entries of a namespace, or of a key, would cost thousands of times more."""
+    """Check that no lookup reads all entries of a namespace or of a key, which would be far slower."""
     expr, end = PLANS[form]
     found = predicate.compile(source, expr, SCHEMA)
 
@@ -346,12 +337,8 @@ def test_every_lookup_seeks_the_intended_index(source, form):
         assert len(reads) == 1 and "PRIMARY KEY (name=? AND field=? AND " in reads[0], reads
 
 
-# --------------------------------------------------------------------------------------------------
-# Permission filters.
-
-
 def permission_filter(rng):
-    """What an application adds to a search: the channels of the reader and a few choices of theirs.
+    """Return what an application adds to a search: the reader's channels and a few choices.
 
     The choices are the filters of CHAT_SHAPES in benchmarks/read_perf/shapes.py and near relatives.
     """
@@ -374,7 +361,7 @@ def permission_filter(rng):
 
 
 def test_most_permission_filters_have_no_residual(tmp_path):
-    """Above a third with a residual, the design of the paths that use predicates would not hold."""
+    """Check that at most a third have one, which the design of the paths that use predicates assumes."""
     store = Store(tmp_path / "permissions.db")
     schema = PERMISSIONS | {"text": {"type": "string", "full_text_search": True, "fuzzy": True}}
     write(store, "main", {"schema": schema, "upsert_rows": [{"id": 1, "channel": "c1"}]})

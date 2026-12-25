@@ -16,7 +16,7 @@ PATHS = {name: getattr(text_index, name) for name in ("bm25_page", "_stream")}
 
 
 def page(client, monkeypatch, body, path, budget=None):
-    """Rows of one query, asserting which indexed path selected the page."""
+    """Return the rows of one query, asserting which indexed path selected the page."""
     used = []
     for name, original in PATHS.items():
 

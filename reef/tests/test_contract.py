@@ -92,13 +92,12 @@ def test_async_recall_and_polling(client):
     assert result["ground_truth"][0]["query_vector"] == [1, 0]
     assert result["ground_truth"][0]["nearest_neighbors"][0]["id"] == 1
     assert result["avg_ann_count"] == result["avg_exhaustive_count"] == result["avg_recall"] == 1
-    # Invalid recall requests are rejected before anything is stored (the server may answer synchronously).
     failure = client.post(RECALL, headers=ASYNC, json={"num": 0})
     assert failure.status_code == 400 and "location" not in failure.headers
 
 
 def test_recall_detects_lost_candidate(client, monkeypatch):
-    monkeypatch.setenv("REEF_INDEX", "0")  # The indexed path is covered in test_index.py.
+    monkeypatch.setenv("REEF_INDEX", "0")
     monkeypatch.setattr(readers, "partitioned", lambda *args: ({"rows": [{"id": 1}]}, 1, 2))
     measurement = client.post(RECALL, json={"num": 2, "top_k": 2}).json()
     assert measurement == {"avg_ann_count": 1, "avg_exhaustive_count": 2, "avg_recall": 0.5}

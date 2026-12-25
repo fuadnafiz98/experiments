@@ -1,4 +1,3 @@
-/** Turns the stored runs of the realistic suite into RESULTS-realistic.md. The text about the method is in realistic-method.md. */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Level } from "../scripts/answer-checks";
@@ -9,7 +8,7 @@ import { cell, ms, type Outcome, percentile, remeasure, type Run, table } from "
 import { checksVersion } from "./scenarios";
 
 export interface JourneyOutcome extends Outcome { foundBy?: FoundBy | null; attempt?: number; reached?: Reached | null; startsAt?: string; plain?: PlainSearch | null }
-export interface JourneyRun extends Omit<Run, "outcomes"> { label: string; corrected?: string; /** What a run with a chat model cost, by the provider's own count. */ usd?: number; ownWords: { texts: number; words: number; withoutSharedWord: number }; outcomes: JourneyOutcome[] }
+export interface JourneyRun extends Omit<Run, "outcomes"> { label: string; corrected?: string; usd?: number; ownWords: { texts: number; words: number; withoutSharedWord: number }; outcomes: JourneyOutcome[] }
 
 const both = (values: number[]) => values.length ? `${ms(percentile(values, 0.5))} / ${ms(percentile(values, 0.95))}` : "";
 const embeddingMs = ({ reef }: Timing) => reef.reduce((sum, call) => sum + (call.embeddingMs ?? 0), 0);
@@ -24,9 +23,9 @@ const judgedNow = (item: JourneyOutcome) => item.checks === checksVersion;
 const inSight = (rank: number | null | undefined) => typeof rank === "number" && rank <= looksAt;
 
 /**
- * What the first typed text had found after each step. Null when the journey looks for no single thing. Each step includes the ones
- * before it, because the person had them on screen. Somebody who starts at the agent sees neither the search nor the help: what they
- * would have shown is asked for beside the journey, and says nothing about the answer. The agent then counts only by its own answer.
+ * Returns what the first typed text had found after each step, or null when the journey looks for no single thing.
+ * Each step includes the ones before it, because the person had them on screen. For somebody who starts at the agent, the search and the
+ * help are only asked for beside the journey, so the agent counts by its own answer alone.
  */
 export function steps(item: JourneyOutcome): Levels | null {
   const { reached, plain } = item;
@@ -38,7 +37,7 @@ export function steps(item: JourneyOutcome): Levels | null {
 
 const range = (values: number[]) => Math.min(...values) === Math.max(...values) ? String(values[0]) : `${Math.min(...values)} to ${Math.max(...values)}`;
 
-/** One table line per way to start, with the lowest and highest count when there are several runs. */
+/** Returns one table line per way to start, with the lowest and highest count when there are several runs. */
 export function threeNumbers(runs: JourneyRun[]): string {
   const row = (name: string, belongs: (item: JourneyOutcome) => boolean): string[] => {
     const perRun = runs.map(run => run.outcomes.filter(belongs).flatMap(item => steps(item) ?? []));
@@ -72,7 +71,6 @@ function latency(outcomes: JourneyOutcome[]): string {
   }));
 }
 
-/** What the chat models were asked and what it cost. */
 function modelUse(run: JourneyRun): string {
   const timings = run.outcomes.flatMap(item => item.timings);
   const answers = timings.flatMap(timing => timing.agent ?? []);
@@ -94,7 +92,7 @@ function everything(run: JourneyRun): string {
   }));
 }
 
-/** Runs of the same version of the app belong together: "final", "final-2" and "final-3". */
+/** Returns the name that runs of the same version of the app share. Runs labelled "final", "final-2" and "final-3" belong together. */
 export const groupOf = ({ mode, label }: Pick<JourneyRun, "mode" | "label">): string => `${mode} ${label.replace(/-\d+$/, "")}`;
 
 function currentGroup(runs: JourneyRun[]): string {
@@ -110,7 +108,6 @@ function currentGroup(runs: JourneyRun[]): string {
   ].join("\n\n");
 }
 
-/** Of a run that the earlier checks judged only the ranks of the plain search and the times still say something. */
 function withdrawn(runs: JourneyRun[]): string {
   const name = ({ mode, label }: JourneyRun) => `${mode === "live" ? "Live" : "Demo"} mode, ${label}`;
   const plain = (run: JourneyRun) => run.outcomes.flatMap(item => item.plain ?? []);
@@ -129,7 +126,6 @@ function withdrawn(runs: JourneyRun[]): string {
 
 const results = path.join(import.meta.dirname, "results");
 
-/** Further runs of the same version, stored by `--label final-2` and so on. */
 function repeatsOf(runs: JourneyRun[]): JourneyRun[] {
   const known = new Set(runs.map(({ mode, label }) => `${mode}-${label}`));
   return runs.flatMap(({ mode, label }) => Array.from({ length: 9 }, (_, index) => `${mode}-${label}-${index + 2}`).filter(name => !known.has(name)).map(name => path.join(results, `realistic-${name}.json`)))

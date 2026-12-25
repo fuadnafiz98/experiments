@@ -20,7 +20,6 @@ from reef.worker import MAINTAIN, Worker
 
 ROWS = 150
 WAIT = 30
-# Starts a server's background work and kills its own process at a certain step of it.
 CHILD = """
 import os
 import signal
@@ -82,7 +81,7 @@ QUERIES = [
 
 
 def seed(path, work):
-    """A database that still needs the work."""
+    """Create a database that still needs the work."""
     rng, store = random.Random(1), Store(path)
     words = "reef reefs Coral coral running run tide kelp".split()
     rows = [
@@ -159,7 +158,6 @@ def test_a_killed_process_leaves_work_that_the_next_start_ends(
         waiting = builder.unfinished_sets(db, "ns")
         generations = {gen for (gen,) in db.execute("SELECT DISTINCT gen FROM ivf")}
         trained = db.execute("SELECT count(*) FROM centroids").fetchone()[0]
-    # The process died where it should have.
     if work == "build":
         assert (building is not None and building.docs > 0) == (number > 1 or point == "after-commit")
     elif work == "text options":
@@ -169,7 +167,6 @@ def test_a_killed_process_leaves_work_that_the_next_start_ends(
     else:
         assert trained == 1
         assert generations == ({0} if (number, point) == (1, "before-commit") else {0, 1})
-    # Queries are right before anything is resumed, and after.
     before = answers(store)
     startup = Startup(store)
     startup.start()
@@ -187,7 +184,6 @@ def test_a_killed_process_leaves_work_that_the_next_start_ends(
         assert len(field_sets(db, "ns")) == (work == "text options")
         assert {gen for (gen,) in db.execute("SELECT DISTINCT gen FROM ivf")} == {1}
         assert ivf.stored_count(db, "ns", "v") == ROWS
-    # The same as with the index switched off.
     monkeypatch.setenv("REEF_INDEX", "0")
     with store.transaction() as db:
         info, rows = store.info(db, "ns"), list(store.documents(db, "ns"))

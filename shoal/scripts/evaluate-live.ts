@@ -1,4 +1,3 @@
-/** Asks chat models a sample of the questions, grades every answer by rules and writes eval/RESULTS-live.md. */
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -15,25 +14,19 @@ import { containsForbidden, groundTruth, memberOfSource } from "./grading";
 export const liveCategories = [...categories, "private fact, member", "follow-up", "not in the data"] as const;
 export interface LiveQuestion {
   id: string; category: (typeof liveCategories)[number]; question: string; viewerId: string; expected: string[]; forbidden: string[]; sources: string[];
-  /** Asked first, so that `question` only makes sense with its answer. */
   before?: string;
 }
 export interface LiveResult extends LiveQuestion {
-  /** What is wrong with the text of the answer. See `isCorrect`. */
   problems: string[];
-  /** The run itself failed, so there is nothing to grade. */
   failure: string | null;
-  /** The sources themselves are cited. */
   cited: boolean | null;
-  /** At least another message of the thread of each source is cited. */
   threadCited: boolean | null;
   answer: AgentAnswer | null;
 }
-/** The text is right and, when the fact has a source, that very source is cited. */
+/** Says whether an answer is right and, when the fact has a source, cites that very source. */
 export const isCorrect = ({ problems, cited }: Pick<LiveResult, "problems" | "cited">): boolean => !problems.length && cited !== false;
 export interface LiveEvaluation { date: string; messages: number; models: string[]; embedding: string; wanted: number; seed: number; results: LiveResult[] }
 
-/** None of these subjects appear in the generated company. */
 const unanswerable = ["What is the wifi password for visitors?", "Which dentist does the company health plan recommend?", "Who won the table tennis tournament?", "How many parking spaces do we rent?"];
 
 export async function evaluateLive(db: DatabaseSync, { label, sample, seed, paceMs }: { label: string; sample: number; seed: number; paceMs: number }): Promise<void> {
@@ -50,7 +43,6 @@ export async function evaluateLive(db: DatabaseSync, { label, sample, seed, pace
     const result = await ask(db, question, mode, paceMs);
     evaluation.results.push(result);
     console.log(`${result.failure ? "failed" : isCorrect(result) ? "right " : "wrong "} ${question.category}: ${question.question} ${result.failure ?? [...result.problems, ...(result.cited === false ? ["does not cite its source"] : [])].join("; ")}`);
-    // Written after every answer, because a daily limit can end the run at any time.
     writeFileSync(path.join(folder, `results-${label}.json`), `${JSON.stringify(evaluation, null, 1)}\n`);
     writeFileSync(path.join(folder, `RESULTS-${label}.md`), liveReport(evaluation));
     if (evaluation.results.length >= 3 && evaluation.results.slice(-3).every(item => item.failure)) {
@@ -61,7 +53,6 @@ export async function evaluateLive(db: DatabaseSync, { label, sample, seed, pace
   }
 }
 
-/** Takes one question of each category in turn, so that small categories are covered too. */
 function chooseQuestions(db: DatabaseSync, count: number, seed: number): LiveQuestion[] {
   const truths = groundTruth(db);
   const followUps = truths.filter(truth => truth.question.startsWith("Why ")).flatMap((truth): LiveQuestion[] => {
@@ -107,7 +98,6 @@ export function grade(db: DatabaseSync, question: LiveQuestion, answer: AgentAns
   return { problems, cited: every((citation, source) => citation.id === source), threadCited: every((citation, source) => isOfThread(db, citation, source)) };
 }
 
-/** The planted message or document itself, or another message of its thread. */
 function isOfThread(db: DatabaseSync, citation: Citation, source: string): boolean {
   const threadId = citation.scope === "documents" ? null : message(db, source)?.threadId;
   return citation.id === source || (Boolean(threadId) && citation.threadId === threadId);

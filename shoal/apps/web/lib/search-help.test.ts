@@ -17,13 +17,11 @@ const { db, company } = testDatabase();
 const secret = company.groundTruth.find(item => item.category === "private fact")!;
 const outsider = secret.viewerId;
 let fake: Awaited<ReturnType<typeof startFakeReef>>;
-/** What the vectors of a namespace find: ids with their distances. */
 let near: Record<string, [id: string, distance: number][]> = {};
 
 const ts = "2025-01-01T00:00:00Z";
 const rows = ({ namespace, query }: RecordedQuery) => {
   if (query.rank_by?.[1] === "ANN") return (near[namespace] ?? []).map(([id, $dist]) => ({ id, $dist, ts }));
-  // The agent reads all records of the topics it found.
   const topics = JSON.stringify(query.filters).includes('"topic"') ? company.memory.filter(item => near[namespace]?.some(([id]) => company.memory.find(other => other.id === id)?.topic === item.topic)) : [];
   return topics.toSorted((a, b) => b.ts.localeCompare(a.ts)).map(({ id }) => ({ id, $dist: 0, ts }));
 };

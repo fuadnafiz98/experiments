@@ -21,7 +21,6 @@ export const options = {
 
 export default function () {
   const i = exec.scenario.iterationInTest;
-  // Rotate through every valid request and replay one contract case every fourth cycle.
   const cycle = Math.floor(i / 4);
   const probe = cycle % 4 === 3;
   const contracts = Math.floor(cycle / 4);

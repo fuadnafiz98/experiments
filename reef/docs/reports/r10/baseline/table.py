@@ -5,7 +5,6 @@ import statistics
 import sys
 from pathlib import Path
 
-# Milliseconds the application measured at small and at full scale, and the finding's number.
 FINDINGS = {
     "newest_in34": (1, 10, 46),
     "bm25_word": (1, None, 17),
@@ -47,11 +46,11 @@ FINDINGS = {
     "ann_100_ties": (6, 640, 695),
     "ann_20_one_channel": (6, 38, 970),
 }
-OVERLAP = {  # Finding 1: answers per second of newest_in34 by number of clients.
+OVERLAP = {
     "small": {1: 101, 2: 28, 4: 2.9, 8: 2.9},
     "full": {1: 21, 2: 3.5, 4: 0.4, 8: 0.3},
 }
-EDITS = {  # Finding 7 and 13: seconds of the edit.
+EDITS = {
     "delete_channel": (1.5, 12.3),
     "patch_channel": (2.8, 17.0),
     "delete_older": (3.5, 25.0),
@@ -61,13 +60,13 @@ SCALES = ("small", "full")
 
 
 def load(raw, name):
-    """One raw output, or None before it was measured."""
+    """Load one raw output, or None if it was not measured."""
     path = raw / f"{name}.json"
     return json.loads(path.read_text()) if path.exists() else None
 
 
 def number(value):
-    """A short decimal."""
+    """Format a number as a short decimal."""
     return "" if value is None else f"{value:.3g}" if value < 100 else f"{value:,.0f}"
 
 
@@ -79,7 +78,7 @@ def table(headers, rows):
 
 
 def shapes(raw):
-    """Median over rounds of each shape's p50 beside the finding."""
+    """Print the median over rounds of each shape's p50 beside the finding."""
     runs = {
         s: [json.loads(path.read_text()) for path in sorted(raw.glob(f"chat-{s}-*.json"))]
         for s in SCALES
@@ -90,7 +89,6 @@ def shapes(raw):
         for scale, value in zip(SCALES, theirs):
             ours = statistics.median(run[name]["p50"] for run in runs[scale] if name in run)
             ratio = f"{ours / value:.2f}" if value else ""
-            # The request ended at the 30 s time limit, so its true time is unknown.
             stopped = any(run[name]["timeouts"] for run in runs[scale] if name in run)
             row += [number(value), number(ours) + (" (503)" if stopped else ""), ratio]
         rows.append(row)
@@ -102,7 +100,7 @@ def shapes(raw):
 
 
 def overlap(raw):
-    """The sweep, one table per scale."""
+    """Print the sweep, one table per scale."""
     for scale in SCALES:
         cells = load(raw, f"sweep-{scale}") or []
         found = {(c["shape"], c["clients"], c["max_concurrent_queries"]): c for c in cells}
@@ -128,7 +126,7 @@ def overlap(raw):
 
 
 def intervals(raw):
-    """Answers per second with four clients (and one) by interpreter switch interval."""
+    """Print answers per second with four clients (and one) by interpreter switch interval."""
     for scale in SCALES:
         rows = {}
         names = ["0.005", "0.001", "0.0001", "0.00001"]
@@ -140,7 +138,7 @@ def intervals(raw):
 
 
 def abandoned(raw):
-    """One-word BM25 after requests whose clients left."""
+    """Print one-word BM25 after requests whose clients left."""
     rows = []
     for scale in SCALES:
         for count in (1, 5):
@@ -151,7 +149,7 @@ def abandoned(raw):
 
 
 def writes(raw):
-    """Medians over repeats of the write probes."""
+    """Print medians over repeats of the write probes."""
     for scale in SCALES:
         runs = load(raw, f"write-{scale}") or []
         groups = {}
@@ -192,7 +190,7 @@ def writes(raw):
 
 
 def questions(raw):
-    """The remaining probes."""
+    """Print the remaining probes."""
     if found := load(raw, "connections"):
         table(
             ["Operation, p50 ms", *found],

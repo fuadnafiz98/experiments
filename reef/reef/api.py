@@ -1,4 +1,9 @@
-"""Authenticated HTTP API for Reef's local engine."""
+"""Authenticated HTTP API for Reef's local engine.
+
+GZIP_LEVEL is 1 because higher levels take many times as long for a slightly smaller body.
+MAX_WARNINGS and MAX_WARNING_NAME_BYTES keep the warning header at 2 KB or less, below what proxies
+accept. Hints have their own threads, apart from those of queries and writes, which wait.
+"""
 
 import asyncio
 import base64
@@ -74,22 +79,14 @@ logger = logging.getLogger("reef")
 V1 = "/v1/namespaces/{name}"
 V2 = "/v2/namespaces/{name}"
 WRITE_ROUTES = frozenset({V1, V2})
-# Routes whose body ranks documents, by rank_by or its alias order_by.
 RANKING_ROUTES = frozenset({V1 + "/query", V2 + "/query", V2 + "/explain_query", V1 + "/_debug/recall"})
 DEFAULT_MAX_WRITE_BODY = 512_000_000
-# Query, recall, schema, metadata and async-copy bodies are small; bound them well below writes.
 DEFAULT_MAX_QUERY_BODY = 4 * 1024**2
 DEFAULT_MAX_QUERY_CONTAINERS = 100_000
 
-# zlib level of response bodies for clients that accept gzip. Level 1 trades bytes for time: on 1,000
-# rows with 384-dimension vectors it took 73 ms where level 9 (the default) took 755 to 1,682 ms, for a
-# body 8% to 43% larger depending on how compressible the vector digits are. Level 4 took about 135 ms
-# and sits in between; it only wins on links slower than roughly 20 to 80 Mbit/s. Measurements:
-# benchmarks/read_perf/results/r8-master-vs-tree/gzip-levels.txt.
 GZIP_LEVEL = 1
 
 
-# Sections of README.md that explain an error, as the fragments of a link to it.
 HELP_ACCESS = "api-compatibility-and-scoped-access"
 HELP_DISK_SPACE = "disk-space-and-maintenance"
 HELP_ENCRYPTION = "optional-encrypted-payloads"
@@ -124,6 +121,11 @@ def body_limits(route):
 
 
 def parse_body(data, encoding, limit, max_containers=None):
+    """Decode the JSON of a request body of at most `limit` bytes, decompressed if needed.
+
+    Brackets are counted before parsing, so that a small compressed body cannot build millions of
+    objects; those inside strings count too, which only makes the bound stricter.
+    """
     if encoding == "gzip":
         try:
             with gzip.GzipFile(fileobj=io.BytesIO(data)) as stream:
@@ -134,13 +136,10 @@ def parse_body(data, encoding, limit, max_containers=None):
             raise BodyTooLarge(f"Decoded request exceeds {limit} bytes")
     elif encoding != "identity":
         raise ValueError("Unsupported Content-Encoding")
-    # Count brackets before parsing so a tiny compressed body cannot build millions of objects.
-    # Brackets inside strings are counted too, which only makes the bound stricter.
     if max_containers is not None and data.count(b"[") + data.count(b"{") > max_containers:
         raise ValueError(f"JSON request has more than {max_containers} arrays and objects")
     try:
         body = json.loads(data or b"{}")
-        # Reject non-finite numbers, invalid UTF-8 scalar values and excessive nesting before dispatch.
         encode(body)
     except RecursionError as exc:
         raise ValueError("JSON request too deeply nested") from exc
@@ -183,6 +182,10 @@ async def payload(request: Request):
 
 
 def metadata(db, info, v1=False, cache=None):
+    """The metadata response of a namespace.
+
+    Sizes exclude the 28 bytes of AES-GCM nonce and tag that each sealed document adds.
+    """
     count, size = payload_totals(db, info["name"])
     result = {
         "schema": public_schema(info["wanted_schema"], info["metric"], metadata=True),
@@ -195,7 +198,6 @@ def metadata(db, info, v1=False, cache=None):
     if shards > 1:
         result["sharding"] = {"num_shards": shards}
     if key is not None:
-        # Logical sizes exclude the AES-GCM nonce and authentication tag.
         size -= 28 * count
         result["encryption"] = {"mode": "customer-managed", "key_name": key}
     if v1:
@@ -237,11 +239,9 @@ def log_storage_error(request, exc):
     )
 
 
-# Status of the empty response to a client that has already disconnected; nobody receives it.
 CLIENT_CLOSED_REQUEST = 499
 
 WARNINGS_HEADER = "x-reef-warnings"
-# Bounds that keep the header below what proxies accept: at most 2 KB with every byte escaped.
 MAX_WARNINGS = 5
 MAX_WARNING_NAME_BYTES = 128
 
@@ -259,10 +259,7 @@ def attribute_warnings(names):
     return {WARNINGS_HEADER: ", ".join(f"unknown-attribute={quote(name, safe='')}" for name in shown)}
 
 
-# The path that answered each part of a query, one of plan.PATHS, in the order of the parts.
 PLAN_HEADER = "x-reef-plan"
-# A timeout is put down to the wait for other queries when that took this share of the time limit, and
-# this many seconds.
 WAIT_SHARE = 0.1
 WAIT_SECONDS = 0.05
 
@@ -315,13 +312,10 @@ STORAGE_FULL_MESSAGE = (
     "and keep the server running until then, because it may not start on a full disk; "
     "deleting documents or namespaces needs free space too"
 )
-# running while startup recovery and index backfill continue in the background, then done.
 HEALTH_STARTUP_HEADER = "x-reef-startup"
-# How long shutdown waits for the startup thread to stop after its current namespace.
 STARTUP_STOP_TIMEOUT_SECONDS = 5.0
 HEALTH_PROBE_TIMEOUT = 1.0
 HEALTH_LOCK_TIMEOUT = 0.2
-# Threads that accept cache warm hints. They are apart from those of queries and writes, which wait.
 HINT_THREADS = 4
 
 
@@ -421,11 +415,18 @@ def configure_logging():
 
 
 def create_app(path=None, key=None):
+    """The HTTP application over one database.
+
+    While a request waits for its slot, only the deadline opened on its arrival runs. Queries hold
+    no ticket, slot or read transaction while they wait for a model provider. The health probe has
+    its own thread, so a saturated request pool cannot delay it. AccessMiddleware has to be added
+    last, so that it is outermost and also logs requests refused with 401.
+    """
     configure_logging()
     key = key or access.admin_key_from_env()
     grants = access.load(key)
-    configured_timeout()  # Fail at startup on a malformed REEF_QUERY_TIMEOUT_SECONDS.
-    reclaim_pages()  # Likewise for REEF_RECLAIM_PAGES.
+    configured_timeout()
+    reclaim_pages()
     store = Store(path or os.environ.get("REEF_DB", "data/reef.sqlite3"), exclusive=True)
     cache = readers.Readers(store)
     startup = Startup(store)
@@ -450,7 +451,6 @@ def create_app(path=None, key=None):
     app.state.grants = grants
     app.state.region = os.environ.get("REEF_REGION")
     app.state.require_knn_filters = os.environ.get("REEF_REQUIRE_KNN_FILTERS") == "1"
-    # The reference answers 408 and 413 where Reef has always answered 503 and 400.
     reference_status = os.environ.get("REEF_REFERENCE_STATUS") == "1"
     app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=GZIP_LEVEL)
 
@@ -539,7 +539,6 @@ def create_app(path=None, key=None):
     @app.exception_handler(KeyUnavailable)
     def unavailable_key(request, exc):
         response = error(exc, 503, HELP_ENCRYPTION)
-        # Repeating the request cannot help until an operator changes the key file.
         response.headers["x-should-retry"] = "false"
         return response
 
@@ -556,12 +555,10 @@ def create_app(path=None, key=None):
                 shutil.disk_usage(store.path.parent).free,
             )
             response = error(STORAGE_FULL_MESSAGE, 507, HELP_DISK_SPACE)
-            # Repeating the request cannot help until someone makes room.
             response.headers["x-should-retry"] = "false"
             return response
         log_storage_error(request, exc)
         response = error("Storage unavailable", 503)
-        # A write that waited too long for its turn says when to come back.
         response.headers.update(getattr(exc, "headers", {}))
         return response
 
@@ -573,38 +570,31 @@ def create_app(path=None, key=None):
 
     async def run_query(function, name, body, *args, weight=None):
         def admitted():
-            # Only the deadline of a request that opened it on arrival runs during the wait for the slot.
             arrived = time.monotonic() if active() else None
             try:
                 with until_client_leaves(), store.query_slot(name, body, weight=weight):
                     if arrived is not None:
                         readers.waited.set(time.monotonic() - arrived)
-                    check()  # The client may have left while its request waited for the slot.
+                    check()
                     return function(name, *args)
             except QueryTooLarge:
-                raise  # It would not fit after a shorter wait either.
+                raise
             except QueryTimeout as timeout:
                 blame_wait(timeout)
                 raise
 
-        # Reject overflow before taking a worker. Query waiters use a separate
-        # budget so configured query capacity cannot exhaust write workers.
         with store.query_limit.ticket():
             return await to_thread.run_sync(admitted, limiter=query_workers)
 
-    # Queries that call a model provider are bounded in number like all others, but by a budget of their
-    # own: while they wait for the provider they hold no ticket, no slot and no read transaction.
     provider_limit = QueryLimit(store.query_limit.executing, store.query_limit.waiting)
     provider_workers = CapacityLimiter(provider_limit.executing + provider_limit.waiting)
 
     @app.get("/healthz")
     @app.get("/")
     async def health():
-        # Runs on the event loop with its own probe thread, so a saturated request pool cannot delay it.
         result = await health_probe.check()
         if not result["readable"]:
             return error("Storage unavailable", 503)
-        # The body stays {"status": "ok"} for existing probes; write-lock status is a header.
         headers = {
             HEALTH_WRITABLE_HEADER: str(result["writable"] and not store.full).lower(),
             HEALTH_STARTUP_HEADER: startup.state,
@@ -729,10 +719,9 @@ def create_app(path=None, key=None):
             if "pinning" in body:
                 readers.configure(db, name, body["pinning"])
             result = metadata(db, store.info(db, name))
-        # This route exists in the v1 API only, so it reports encryption in the v1 form.
         result["encryption"] = v1_encryption(result["encryption"])
         cache.release(name)
-        return request.state.grant.metadata_answer(result, body)
+        return request.state.grant.change_answer(result, body)
 
     @app.get(V1 + "/schema")
     def get_schema(name: str):
@@ -741,8 +730,9 @@ def create_app(path=None, key=None):
             return public_schema(info["wanted_schema"], info["metric"])
 
     @app.post(V1 + "/schema")
-    def update_schema(name: str, body=Depends(payload)):
-        return public_schema(*store.update_schema(name, body))
+    def update_schema(request: Request, name: str, body=Depends(payload)):
+        result = public_schema(*store.update_schema(name, body))
+        return request.state.grant.change_answer(result, body)
 
     @app.get(V1 + "/hint_cache_warm", status_code=202)
     async def warm(name: str):
@@ -757,7 +747,6 @@ def create_app(path=None, key=None):
     @app.post(V2 + "/query")
     async def search(name: str, request: Request, body=Depends(payload)):
         start = time.monotonic()
-        # The time for a provider and the wait for a slot count towards the deadline of the query.
         with query_deadline():
             if calls_provider(body):
                 with provider_limit.ticket():
@@ -774,7 +763,6 @@ def create_app(path=None, key=None):
             return await to_thread.run_sync(function, *args, limiter=provider_workers)
 
         resolved = Resolved()
-        # It goes back to the embedding provider once, if the schema changed while it was there.
         for repeat in (True, False):
             await call(embed_ahead, name, body, resolved)
             answered = await run_query(search_admitted, name, body, body, start, resolved, repeat)
@@ -800,7 +788,7 @@ def create_app(path=None, key=None):
                 resolve(requests, resolved)
 
     def search_loaded(db, info, body, *resolved):
-        """cache.submit(), once more when it failed because of another request.
+        """Return cache.submit(), called once more when it failed because of another request.
 
         Requests for a pinned namespace share one load of its documents, which ends with
         QueryCancelled for all of them when the client of the loading request leaves.
@@ -809,13 +797,13 @@ def create_app(path=None, key=None):
             try:
                 return cache.submit(db, info, body, *resolved)
             except QueryCancelled:
-                check()  # Raises when it was this request's own client.
+                check()
 
     def search_admitted(name, body, start, resolved=None, repeat=False):
         """The Response to a query, or what is left to do for it outside the slot.
 
-        That is a function that calls the reranking model and returns the Response, or, with
-        `repeat`, None when the schema now asks for vectors that `resolved` lacks.
+        What is left is a function that calls the reranking model and returns the Response. With
+        `repeat`, the result is None when the schema now asks for vectors that `resolved` lacks.
         """
         unknown = {}
         unknown_attributes.set(unknown)
@@ -830,14 +818,11 @@ def create_app(path=None, key=None):
             pin = readers.pin_of(db, name)
             indexed = readers.through_index(db, info, pin)
             split = None if indexed else readers.partitioned(store, db, info, body)
-            # Unindexed namespaces (encrypted, or not indexed yet) also read documents on demand;
-            # REEF_INDEX=0 keeps loading every document whole, as the reference for the rest.
             on_demand = indexed or (split is None and pin is None and index.enabled())
             if on_demand:
                 if pin is None and name in cache.pools:
                     cache.release(name)
                 source, hit = IndexedSource(store, db, info), False
-                # The other paths read one row at a time and share their work, so only this is watched.
                 with watch(db):
                     if pin is None:
                         result, model_stats = run_search(source, body, *args)
@@ -848,7 +833,7 @@ def create_app(path=None, key=None):
             elif split is None:
                 rows, size, hit, future = search_loaded(db, info, body, *args[2:])
         if on_demand:
-            pass  # Searched above, inside the read transaction the source reads from lazily.
+            pass
         elif split is None and future:
             result, model_stats = future.result()
             total = examined = len(rows)
@@ -861,7 +846,7 @@ def create_app(path=None, key=None):
             examined = total
             model_stats = {}
             hit = False
-        if not on_demand:  # The search has checked that `queries` is a list.
+        if not on_demand:
             paths = [plan.SCAN] * len(body.get("queries", [body]))
 
         def respond(result):
@@ -880,7 +865,6 @@ def create_app(path=None, key=None):
                 "cache_temperature": "hot" if hit else "cold",
                 "exhaustive_search_count": examined,
             }
-            # The answer is never empty, so its text can be extended instead of encoding the rows twice.
             accounts = encode({"billing": billing, "performance": performance})
             headers = {PLAN_HEADER: ",".join(paths)}
             for path in paths:
@@ -893,7 +877,6 @@ def create_app(path=None, key=None):
             )
 
         if isinstance(result, Reranking):
-            # This context holds the deadline, the client, and the reason to name if the time runs out.
             return partial(copy_context().run, lambda: respond(result.finish(model_stats)))
         return respond(result)
 
@@ -940,7 +923,6 @@ def create_app(path=None, key=None):
 
     @app.get(V1 + "/_debug/recall")
     async def evaluate_recall_legacy(request: Request, name: str):
-        # SDK 0.1.x sends GET with num and top_k as query parameters and no body.
         body = {}
         for field in ("num", "top_k"):
             value = request.query_params.get(field)
@@ -953,6 +935,5 @@ def create_app(path=None, key=None):
         return await run_query(recall_admitted, name, body, body)
 
     legacy.register(app, store, payload, run_query)
-    # Added last, so it is outermost: it times and logs every request, including 401s.
     app.add_middleware(metrics.AccessMiddleware)
     return app

@@ -32,7 +32,6 @@ after(() => rmSync(folder, { recursive: true, force: true }));
 const answer = (text: string, cites: string[] = []): Answer => ({ text, onScreen: text, answer: { answer: text, citations: cites.map((id, index) => ({ n: index + 1, id, scope: "messages", quote: "" })) } } as unknown as Answer);
 const hit = (id: string): Hit => ({ id, href: "", text: "" });
 
-/** An app that always shows the same. */
 const app = (shows: { first?: string[]; later?: string[]; help?: string[]; agent?: Answer; notices?: string[] }): Shoal => {
   let searches = 0;
   const found = () => (searches++ ? shows.later ?? shows.first ?? [] : shows.first ?? []).map(hit);
@@ -66,7 +65,6 @@ test("a journey is correct only if the first text finds the thing by search alon
   assert.deepEqual([byAgent.problems.length, byAgent.reached], [1, { search: null, help: null, agent: "exact", later: null }]);
   const bySecond = await played(twice, app({ first: ["m0"], later: [thing!] }));
   assert.deepEqual([bySecond.problems.length, bySecond.reached], [1, { search: null, help: null, agent: null, later: "exact" }]);
-  // Number six is out of sight.
   assert.equal((await played(twice, app({ first: ["a", "b", "c", "d", "e", thing!] }))).reached!.search, null);
 });
 
@@ -107,7 +105,6 @@ test("a decision that was replaced may not be given as the current one", () => {
   const sources = [...target.exact];
   assert.deepEqual(answerProblems(answer("It is 300 requests per minute, raised from 60 requests per minute.", sources), ["300"], [target]), []);
   assert.notDeepEqual(answerProblems(answer("It is 60 requests per minute. It replaced an earlier decision: 300 requests per minute.", sources), ["300"], [target]), []);
-  // Somebody who asks for the earlier one gets the earlier one.
   const old = accepted(facts, { topic: "gateway radio", earlier: true });
   assert.deepEqual(answerProblems(answer("The earlier decision was 2.4 GHz mesh.", [...old.exact]), [/2\.4\s?ghz/i], [old], true), []);
 });
@@ -180,7 +177,6 @@ test("a wrong answer is not counted for the agent because a search beside it fin
   assert.deepEqual(steps(wrong), { search: "exact", help: "exact", agent: null });
   const rows = threeNumbers([run("final", [wrong])]).split("\n");
   assert.equal(rows.at(-2), "| Agent | 1 | 1 | 1 | 1 | 1 | 0 | 0 |");
-  // The person who starts at the search has the thing on screen already.
   assert.equal(steps(outcome({ correct: true, reached: { ...reached, search: "exact" } }))!.agent, "exact");
 });
 

@@ -1,16 +1,13 @@
 """When a query stops early: its deadline has passed, or its client has left.
 
-Query entry points open ``query_deadline()``; long row loops call ``check()`` or iterate
-through ``checked()``, which raise ``QueryTimeout`` once the deadline has passed. Under
-``until_client_leaves()`` they also raise ``QueryCancelled`` once the client of the HTTP
-request has disconnected. Code running outside both (writes, maintenance) pays only
-context-variable lookups.
+Query entry points open ``query_deadline()``, and long row loops call ``check()`` or iterate through
+``checked()``, which raise ``QueryTimeout``. Under ``until_client_leaves()`` they also raise
+``QueryCancelled`` once the client has disconnected.
 
-A row loop cannot check while SQLite works on one long statement. ``watch(db)`` therefore
-registers the connection of a query with a watchdog thread, which interrupts its running
-statement, and ``interruptible()`` turns the resulting error into one of the two exceptions.
-Only that connection is interrupted: a call to a model provider, or a statement on another
-connection, runs to its end and the query stops at the next check.
+A row loop cannot check during one long statement, so ``watch(db)`` lets a watchdog thread interrupt
+the connection, and ``interruptible()`` turns the resulting error into one of the two exceptions. An
+interrupt has no effect between two statements, so it is repeated every INTERRUPT_INTERVAL_SECONDS.
+A call to a model provider or a statement on another connection runs to its end.
 """
 
 import itertools
@@ -30,28 +27,19 @@ TIMEOUT_MESSAGE = (
     f"Query exceeded the {TIMEOUT_VARIABLE} limit; "
     "see explain_query for whether the query reads every document"
 )
-# Rows (or calls) between clock reads in hot loops; keeps the overhead negligible.
 CHECK_INTERVAL = 16
-# An interrupt has no effect between two statements, so the watchdog repeats it at this interval
-# until the query has ended.
 INTERRUPT_INTERVAL_SECONDS = 0.005
 
 _deadline = ContextVar("reef_query_deadline", default=None)
-# Why the current query reads every document, or None as long as it does not.
 _scan_reason = ContextVar("reef_scan_reason", default=None)
-# The threading.Event that stops the current query when set, or None.
 _cancelled = ContextVar("reef_query_cancelled", default=None)
-# The threading.Event that AccessMiddleware sets through client_left() when the client of the
-# current HTTP request disconnects. Only until_client_leaves() acts on it, so writes always finish.
 client_event = ContextVar("reef_client_event", default=None)
 
 
 class QueryTimeout(Exception):
     """A query ran longer than the configured REEF_QUERY_TIMEOUT_SECONDS."""
 
-    # Response headers. A repeated query would do the same work and time out again.
     headers = {"x-should-retry": "false"}
-    # Why the query read every document, or None if it did not.
     reason = None
 
 
@@ -167,15 +155,12 @@ def guard(function, interval=CHECK_INTERVAL):
 class _Watchdog:
     """A thread that interrupts the running statement of each watched query that must stop.
 
-    It sleeps until the earliest deadline. A query that ends earlier does not wake it, so in
-    normal traffic it wakes about once per query timeout, not once per query.
+    It sleeps until the earliest deadline, and a query that ends earlier does not wake it.
     """
 
     def __init__(self):
         self._changed = threading.Condition(threading.Lock())
-        # {token: (connection, time.monotonic() of its deadline, cancellation event or None)}
         self._watched = {}
-        # The tokens among them whose connection was interrupted.
         self._interrupted = set()
         self._wakes_at = math.inf
         self._thread = None
@@ -211,13 +196,16 @@ class _Watchdog:
                 self._changed.notify()
 
     def _run(self):
+        """Interrupt the registered connections whose query must stop.
+
+        It interrupts under the lock, so that the connection cannot be removed and closed meanwhile.
+        """
         with self._changed:
             while True:
                 now = time.monotonic()
                 self._wakes_at = math.inf
                 for token, (db, stops_at, cancelled) in self._watched.items():
                     if now > stops_at or (cancelled is not None and cancelled.is_set()):
-                        # Under the lock, so the connection cannot be removed and closed meanwhile.
                         self._interrupted.add(token)
                         db.interrupt()
                         stops_at = now + INTERRUPT_INTERVAL_SECONDS
@@ -233,6 +221,8 @@ def watch(db):
     """Interrupt the statements of `db` once the current context's query must stop.
 
     Enclose it, and the transaction it runs in, in interruptible(). `db` must serve this query only.
+    The frames of a stopped query are cleared, because an interrupted connection refuses every
+    statement, ROLLBACK too, while one of their cursors is open.
     """
     if not active():
         yield
@@ -243,11 +233,9 @@ def watch(db):
     try:
         yield
     except (sqlite3.OperationalError, QueryTimeout, QueryCancelled) as exc:
-        # An interrupted connection refuses every statement, ROLLBACK too, while a cursor is open.
-        # Cursors live in the frames of the stopped query; closing them here also keeps its
-        # generators from being closed on another thread.
         traceback.clear_frames(exc.__traceback__)
-        # SQLite may report an interrupt as another error, such as "vtable constructor failed".
+        # Upstream fix: SQLite may report an interrupt as another error, such as "vtable constructor
+        # failed".
         if isinstance(exc, sqlite3.OperationalError) and _watchdog.interrupted(token):
             check()
             raise _timed_out() from exc

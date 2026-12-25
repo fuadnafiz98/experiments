@@ -9,7 +9,10 @@ const config = {
   rest: { label: "Network and client", color: "var(--chart-1)" },
 } satisfies ChartConfig;
 
-/** One bar per request, oldest first. The full height is the time Shoal waited; the darker part was spent inside Reef. */
+/**
+ * Shows one bar per request, oldest first.
+ * The full height is the time that Shoal waited. The darker part is the time spent inside Reef.
+ */
 export function LatencyChart({ calls }: { calls: ReefCall[] }) {
   const data = calls.map((call, index) => ({
     index, name: call.namespace, server: call.serverMs ?? 0, rest: Math.max(0, call.clientMs - (call.serverMs ?? 0)),

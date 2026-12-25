@@ -1,4 +1,3 @@
-/** The texts and dates that the search page derives from an answer. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { everyMonth, monthRange, reasonsOf } from "../components/search/describe-search";
@@ -8,7 +7,6 @@ const why: Why = { words: [], wordPlace: null, meaningPlace: null, within: null,
 
 test("the reasons for a place are whole sentences", () => {
   assert.deepEqual(reasonsOf({ ...why, words: ["pressure", "sensor"], wordPlace: 2, meaningPlace: 4, within: "2024", fusedBy: "reef" }), ["Contains pressure, sensor.", "Place 2 by words and 4 by similarity among the messages of 2024 that contain any of the words. Reef combined the two."]);
-  // Only a neural model compares meaning, and with one Shoal combines the lists.
   assert.deepEqual(reasonsOf({ ...why, wordPlace: 2, meaningPlace: 4, fusedBy: "app" }), ["Place 2 by words and 4 by meaning. Shoal combined the two."]);
   assert.deepEqual(reasonsOf({ ...why, wordPlace: 2, meaningPlace: 4, fusedBy: "reef" }), ["Place 2 by words and 4 by similarity among the texts that contain any of the words. Reef combined the two."]);
   assert.deepEqual(reasonsOf({ ...why, wordPlace: 1, points: [{ label: "Match", points: 10 }, { label: "Decision", points: 6 }], reranked: { from: 3, score: 0.5 } }),

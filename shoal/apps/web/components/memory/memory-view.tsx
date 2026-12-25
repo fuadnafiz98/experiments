@@ -39,14 +39,12 @@ export function MemoryView() {
   const [text, setText] = useState("");
   const [shown, setShown] = useState(SHOWN);
   const query = useDebounced(text.trim(), 250);
-  /** The search whose nearest records somebody wants to see although nothing speaks for them. */
   const [nearestFor, setNearestFor] = useState<string>();
   const viewerId = session?.viewer.id;
 
   const shared = { status: filters.status || undefined, channelId: filters.channelId || undefined, ownerId: filters.ownerId || undefined, from: filters.from || undefined, to: filters.to || undefined, q: query, nearest: query !== "" && nearestFor === query ? true as const : undefined };
   const every = useRecords(viewerId, shared);
   const narrowed = useRecords(kind === "all" ? undefined : viewerId, { ...shared, kind });
-  // Replaced decisions name their successor whatever the filters hide, so the decisions are also loaded on their own.
   const decisions = useRecords(viewerId, { kind: "decision" });
   const { response, error, reload } = kind === "all" ? every : narrowed;
   const known = [...decisions.response?.records ?? [], ...every.response?.records ?? [], ...response?.records ?? []];
@@ -133,13 +131,11 @@ export function MemoryView() {
   );
 }
 
-/** While the next answer loads, the last one stays in place so nothing jumps. */
 function useRecords(viewerId: Id | undefined, query: MemoryQuery) {
   const { data, previous, error, loading, reload } = useResource(viewerId ? JSON.stringify({ viewerId, ...query }) : null, (signal) => getMemory(query, signal), viewerId);
   return { response: data ?? (loading ? previous : undefined), error, reload };
 }
 
-/** The server returns a limited number of records, so say when the list was picked from only the newest or best ones. */
 function summary(listed: number, { records, facets, total, correctedQuery }: MemoryResponse): string {
   const matching = total ?? facets.find((facet) => facet.field === "kind")?.values.reduce((sum, { count }) => sum + count, 0) ?? records.length;
   const found = matching > records.length ? `${plural(listed, "record")} from the first ${records.length} of ${matching}` : plural(listed, "record");

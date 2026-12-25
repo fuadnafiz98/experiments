@@ -1,12 +1,3 @@
-/**
- * Measures searches of Shoal on two versions of Reef, one after the other, with the same company:
- *
- *   node --import tsx scripts/compare-reefs.ts --folder <empty folder> --other <folder of the other Reef> [--rounds 40] [--seconds 40] [--only released|improved]
- *
- * It starts each Reef itself (SHOAL_REEF_DIR for the second), indexes a copy of the app database at SHOAL_DB and calls the search of the
- * app directly, without a web server. The first Reef is the one of the repository. It prints a table and writes the numbers to
- * <folder>/results.json.
- */
 import { spawn } from "node:child_process";
 import { copyFileSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
@@ -51,7 +42,6 @@ async function measure(reef: Results["reef"]): Promise<Results> {
   await capabilities();
   const people = store.people(db).slice(0, 8).map(({ id }) => id);
   const channelsOf = new Map(people.map(id => [id, store.channels(db, id).filter(({ kind }) => kind === "public").toSorted((a, b) => b.messageCount - a.messageCount)]));
-  // What the search page sends.
   const page = async (personId: string, request: Partial<SearchRequest>) =>
     (await searchTyped(db, viewerFor(db, personId), { query: "", scope: "messages", mode: "hybrid", sort: "relevance", limit: 20, ...request }, { facets: true, correct: true, wordsInstead: true, forPage: true })).reef;
   const word = (round: number) => words[round % words.length]!;
@@ -133,7 +123,6 @@ async function runOn(reef: Results["reef"], reefFolder: string | undefined): Pro
 if (values.measure === "released" || values.measure === "improved") {
   writeFileSync(path.join(folder, values.measure, "results.json"), JSON.stringify(await measure(values.measure)));
 } else {
-  // With the setting of SHOAL_REEF_QUERIES, how many requests Shoal sends at a time can be tried out on one of them.
   if (!values.other) throw new Error("--other names the folder of the Reef to compare with.");
   const source = new DatabaseSync(databasePath());
   source.exec("PRAGMA wal_checkpoint(TRUNCATE)");

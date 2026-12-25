@@ -53,7 +53,6 @@ export function ExportMenu({ request, onNotice }: { request: SearchRequest; onNo
       link.href = URL.createObjectURL(file);
       link.download = name;
       link.click();
-      // The browser needs the address until it has begun to save.
       setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
       onNotice(truncated ? `The file has the first ${formatNumber(rows)} results. Add filters to export the others.` : `Exported ${plural(rows, "result")}.`);
     } catch (error) {

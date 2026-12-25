@@ -9,7 +9,10 @@ import { ErrorState, LoadingRows } from "../states";
 import { useResource } from "../use-resource";
 import { useWorkspace } from "../workspace-provider";
 
-/** `quote` is text from the passage a link points at. That passage is marked and scrolled into view. */
+/**
+ * Shows a document in the side pane.
+ * `quote` is text from the passage that a link points at. That passage is marked and scrolled into view.
+ */
 export function DocumentPane({ documentId, quote }: { documentId: Id; quote: string | null }) {
   const { session, person } = useWorkspace();
   const viewerId = session?.viewer.id;
@@ -18,7 +21,6 @@ export function DocumentPane({ documentId, quote }: { documentId: Id; quote: str
   useEffect(() => { passage.current?.scrollIntoView({ block: "center" }); }, [data, quote]);
   if (error) return <ErrorState title="This document did not load" message={error} onRetry={reload} />;
   if (!data) return <div className="p-4"><LoadingRows rows={4} label="Loading document" /></div>;
-  // Documents repeat their title as the first heading.
   const body = data.body.replace(/^#\s+(.+)\n+/, (heading, title: string) => title.trim() === data.title ? "" : heading);
   const paragraphs = body.split(/\n{2,}/);
   const quoted = quote ? paragraphs.findIndex((paragraph) => paragraph.includes(quote)) : -1;

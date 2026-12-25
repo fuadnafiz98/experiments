@@ -1,8 +1,3 @@
-/**
- * Does help find what the search itself does not? Somebody types each description of the evaluation half (evaluate-split.ts) once and looks at
- * the same number of things either way: the first results, or the help and the results below it. Only the described thing itself counts;
- * another message of its thread is reported apart. Vectors only, no chat model: npm run eval:help
- */
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { runAgent } from "../apps/web/lib/agent";
@@ -30,7 +25,6 @@ const db = database();
 const viewer = viewerFor(db, viewerId);
 const { evaluation } = splitDescriptions(descriptions(), unrelatedTexts, splitSeed);
 
-/** A message and the record made from it are the same thing in two scopes. */
 function targetOf({ scope, id }: Description): { exact: Set<string>; conversation: Set<string> } {
   if (scope === "documents") return { exact: new Set([id.split("-")[0]!]), conversation: new Set() };
   const source = id.replace(/^r-/, "");
@@ -39,7 +33,6 @@ function targetOf({ scope, id }: Description): { exact: Set<string>; conversatio
   return { exact: new Set(scope === "threads" ? [id] : [source, `r-${source}`]), conversation: new Set(messages) };
 }
 
-/** Searches where the described thing is, which favours the search without help. */
 async function look(query: string, scope: SearchScope): Promise<{ results: string[]; help: string[]; offered: boolean; searchMs: number; helpMs: number | null }> {
   const request: SearchRequest = { query, scope, mode: "hybrid", sort: "relevance", limit: 20 };
   const plain = await search(db, viewer, request, { facets: true, correct: true });

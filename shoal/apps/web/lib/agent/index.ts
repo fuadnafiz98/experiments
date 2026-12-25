@@ -1,4 +1,3 @@
-/** Runs one question in demo or live mode, either to completion or as a UI message stream. */
 import { createUIMessageStream, type UIMessage } from "ai";
 import type { DatabaseSync } from "node:sqlite";
 import type { AgentAnswer, AgentRequest, Citation, ModelCall, ToolStep } from "../contract";
@@ -18,7 +17,7 @@ import { type AgentContext, channelNamesOf, channelProblem } from "./tools";
 
 export type AgentMessage = UIMessage<never, { step: ToolStep; answer: AgentAnswer }>;
 
-/** The mode of a run. Tests pass their own models. */
+/** The mode of a run, with the models to use in live mode. */
 export type AgentMode = { mode: "demo" } | { mode: "live"; models: ChatModel[]; budgetMs: number; demoFallback: boolean };
 
 export function configuredMode(): AgentMode {
@@ -28,12 +27,15 @@ export function configuredMode(): AgentMode {
 
 interface Listener { onStep?: (step: ToolStep) => void; onText?: (delta: string) => void; signal?: AbortSignal }
 
+/**
+ * Answers one question of a person with the scripted agent or a chat model.
+ * No model is asked when no tool may answer. What tools return is the same in both modes, because answers become history.
+ */
 export async function runAgent(db: DatabaseSync, asked: AgentRequest, mode: AgentMode, { onStep, onText, signal }: Listener = {}): Promise<AgentAnswer> {
   const started = performance.now();
   const modelCalls: ModelCall[] = [];
   let firstTextMs: number | null = null;
   const viewer = viewerFor(db, asked.viewerId, signal);
-  // Everything a tool returns goes to the model. The scripted agent that may take over sees the same, because its answers become history.
   const context: AgentContext = { db, viewer: mode.mode === "live" ? readingForChatModel(viewer) : viewer, evidence: new Evidence(), steps: [], onStep };
   const readable = channelNamesOf(context);
   const accepted = acceptedOffer(asked, readable);
@@ -62,7 +64,6 @@ export async function runAgent(db: DatabaseSync, asked: AgentRequest, mode: Agen
   if (mode.mode === "demo") return demo();
   const own = channelsNamed(request.question, readable);
   context.named = own.length ? own : channelsNamed(wholeQuestion(request), readable);
-  // No model is asked when no tool may answer, so the words are the same every time.
   if (context.named.length && context.named.every(({ channel }) => !channel)) {
     const answer = channelProblem(context, context.named[0].name);
     write(answer);
@@ -78,13 +79,11 @@ export async function runAgent(db: DatabaseSync, asked: AgentRequest, mode: Agen
   }
 }
 
-/** The sentence of the document that comes closest to what the answer cites it for, so that opening the source shows the right place. */
 function documentQuote(db: DatabaseSync, { id, n, quote }: Citation, answer: string): string {
   const claims = answer.split(/(?<=[.!?\]])\s+(?!\[\d)/).filter(sentence => sentence.includes(`[${n}]`)).join(" ");
   return bestSentence(claims, sharedDocument(db, id)?.body ?? "") || quote;
 }
 
-/** Everything that a source says, with who and when. */
 function sourceText(db: DatabaseSync, { scope, id, label, ts, quote }: Citation): string {
   const text = scope === "documents" ? sharedDocument(db, id)?.body : scope === "threads" ? threadsByIds(db, [id]).get(id)?.summary : message(db, id)?.text;
   return `${label} ${ts.slice(0, 10).replaceAll("-", " ")} ${ts.slice(0, 10)} ${text ?? ""} ${quote}`;
@@ -92,7 +91,6 @@ function sourceText(db: DatabaseSync, { scope, id, label, ts, quote }: Citation)
 
 interface Output { write: (text: string) => void; onCall: (call: ModelCall) => void; signal?: AbortSignal }
 
-/** The text is passed on while it arrives, so it is final from the first word. */
 async function askModels(context: AgentContext, request: AgentRequest, { models, budgetMs }: Extract<AgentMode, { mode: "live" }>, { write, onCall, signal }: Output): Promise<Pick<AgentAnswer, "answer" | "citations">> {
   const budget = AbortSignal.timeout(budgetMs);
   const { fullStream: stream } = await liveAnswer(context, request, {
@@ -111,7 +109,6 @@ async function askModels(context: AgentContext, request: AgentRequest, { models,
       const text = filter.push(part.text);
       add(answer && !answer.endsWith("\n") ? text : text.trimStart());
     } else if (part.type === "start-step") {
-      // Text written before a tool call is a separate paragraph.
       add(filter.end().trimEnd());
       if (answer && !answer.endsWith("\n")) add("\n\n");
     } else if (part.type === "error") {
@@ -124,7 +121,7 @@ async function askModels(context: AgentContext, request: AgentRequest, { models,
   return { answer, citations: filter.citations };
 }
 
-/** `data-step` parts as tools finish, text parts for the answer, and one `data-answer` part at the end. */
+/** Streams an answer as `data-step` parts while tools finish, text parts, and one `data-answer` part at the end. */
 export function streamAgent(db: DatabaseSync, request: AgentRequest, mode: AgentMode, signal?: AbortSignal) {
   return createUIMessageStream<AgentMessage>({
     onError: error => {

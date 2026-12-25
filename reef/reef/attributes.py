@@ -1,4 +1,11 @@
-"""Persistent attribute postings and conservative filter candidate selection."""
+"""Persistent attribute postings and conservative filter candidate selection.
+
+A write changes WRITE_BATCH rows per statement, because after every statement the thread may lose
+the interpreter lock to a query. No request can set a key that begins with $, such as UNBUILT.
+
+Reading a key costs far less than scanning its document, hence MATCHING_KEY_BUDGET. Looking up an
+operand costs more than testing a document in a scan, hence FREE_OPERANDS and SCANNED_OPERANDS.
+"""
 
 import json
 from itertools import batched, chain
@@ -21,31 +28,15 @@ CREATE INDEX IF NOT EXISTS attrs_keys ON attrs(name, key);
 """
 
 
-# Rows written, or keys deleted, by one SQL statement of a write. After every statement the thread may
-# lose the interpreter lock to a query, so a write of one statement per row crawls beside a search.
 WRITE_BATCH = 500
-# Key in the settings of an attribute of an effective schema (index_meta.effective): the entries for
-# its filters are still being built. No request can set a key that begins with $.
 UNBUILT = "$filters_unbuilt"
-# Longer values (chunk text, long URLs) are not posted: a filter on one falls back to the scan.
 MAX_POSTING_BYTES = env_int("REEF_ATTRIBUTE_POSTING_MAX_BYTES", 256, minimum=1)
-# Bytes of the longest encoded value other than a string: a UUID in quotes.
 LONGEST_FIXED_VALUE = 38
-# Candidate sets larger than 1/CANDIDATE_FRACTION of the namespace are cheaper to scan.
 CANDIDATE_FRACTION = 4
-# Most keys one leaf of a filter may contribute when only keys are needed, not documents. Reading a
-# key takes about 0.4 us and 60 bytes, a hundredth of what scanning its document takes.
 MATCHING_KEY_BUDGET = 500_000
-# A list with more operands than this is looked up, one operand after the other, only if the namespace
-# has at least OPERAND_FRACTION documents for each: a lookup takes about twice as long as reading and
-# testing a document in a scan.
 FREE_OPERANDS = 1000
 OPERAND_FRACTION = 2
-# A filter whose lists together have more operands than this, and than the namespace has documents, is
-# left to the scan, which looks each document up in the lists: the index has to look each operand up.
-# At 3,000 and at 20,000 documents, as many operands as documents took about as long either way.
 SCANNED_OPERANDS = 1000
-# Most operands of an In whose matches scalar_equality_keys reads as one stream.
 MAX_STREAM_OPERANDS = 1000
 
 
@@ -80,10 +71,10 @@ def outdated(table, name, old, deleted, changed, patched, stored=None):
     """(source, args, keys) for delete_keys of the entries that a write removes or replaces.
 
     `old` are the fields the table held before the write. If `patched` is not None, only those
-    attributes may differ in the changed rows, and the entries of their other fields stay. `stored`
-    maps the fields that the table knows under another name to that name.
+    attributes may differ in the changed rows, and the entries of other fields stay. `stored` maps
+    fields to the other names under which the table knows them. The source names its index, as
+    SQLite may otherwise read all entries of a namespace for each key.
     """
-    # SQLite otherwise sometimes reads all entries of a namespace for each key.
     source = f"{table} INDEXED BY {table}_keys WHERE name=?"
     if not old:
         return
@@ -122,7 +113,10 @@ def filterable(spec):
 
 
 def _value(value):
-    # Text preserves all 64 bits of uint and keeps booleans distinct from integers.
+    """The JSON text under which a value is posted.
+
+    Text keeps all 64 bits of a uint, and booleans distinct from integers.
+    """
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -294,7 +288,6 @@ class _Planner:
         array = kind.startswith("[]")
         kind = kind.removeprefix("[]")
         if op == "Eq" and array:
-            # The postings hold the elements but not their order or number.
             if not expected or self.exact:
                 return None
             values = expected
@@ -302,14 +295,12 @@ class _Planner:
             values = expected if op in ("In", "ContainsAny") else (expected,)
         if not array and None in values:
             return None
-        # Before the work of encoding them. Repeated operands count once.
         if len(values) > self.most_operands and len(set(values)) > self.most_operands:
             return None
         encoded = {
             _value(_scalar(value, kind, False) if value is not None else None)
             for value in checked(values)
         }
-        # Count distinct operands: repeated values resolve to the same postings.
         if len(encoded) > self.cap or not all(postable(value) for value in encoded):
             return None
         return self.combine(
@@ -320,8 +311,9 @@ class _Planner:
 def candidates(source, part, schema, cap, ranges=None):
     """Return bounded candidate keys, or None when a query needs the regular row source.
 
-    The query engine has validated the filter: doing it again takes long for a long list. `ranges` is passed only where candidates replace a scan: elsewhere the number of candidates is
-    billed, so range comparisons must stay out of it.
+    The filter must have been validated by the query engine. Pass `ranges` only where candidates
+    replace a scan: elsewhere the number of candidates is billed, and range comparisons would change
+    it.
     """
     expr = part.get("filters")
     if expr is None or needs_corpus(part) or _uses_corpus(part.get("rank_by")):
@@ -345,9 +337,8 @@ def matching_keys(source, expr, schema, ranges):
     """The keys of precisely the documents a valid filter matches, or None when the index cannot tell.
 
     Every leaf has to be a range, or an Eq, In, Contains or ContainsAny whose operands have
-    postings: those answer exactly (see scalar_equality_keys), and so do their unions and
-    intersections. A filter that a document can make fail is refused: an intersection stops at an
-    empty part, which would hide the failure the scan reports.
+    postings. A filter that a document can make fail is refused: an intersection stops at an empty
+    part, which would hide the failure that the scan reports.
     """
     if not candidate_safe(expr, schema):
         return None
@@ -358,8 +349,8 @@ def matching_keys(source, expr, schema, ranges):
 def scalar_equality_keys(source, expr, schema):
     """Stream exact matches, in key order, for a validated Eq or In on a scalar attribute, or None.
 
-    A document has one value, so it has a posting under at most one operand of an In: no key comes
-    twice, and exactly the documents with such a posting match.
+    No key comes twice, since a document has one value. The result is None for a value too long for
+    a posting, because callers treat the stream as the exact match set.
     """
     expr = normalised(expr)
     if len(expr) != 3:
@@ -378,7 +369,6 @@ def scalar_equality_keys(source, expr, schema):
         return None
     encoded = {_value(_scalar(operand, kind, False)) for operand in operands}
     if not all(map(postable, encoded)):
-        # Callers treat the stream as the exact match set, and long values have no postings.
         return None
     if op == "Eq":
         rows = source.db.execute(
@@ -412,7 +402,6 @@ def values(source, field):
     encoded = value = None
     for texts, keys in bulk.pages(source.db, postings, (source.name, field), names, order=order):
         for text, key in zip(texts, keys, strict=True):
-            # Equal values follow each other, so each is decoded once.
             if text != encoded:
                 encoded, value = text, json.loads(text)
             yield key, value

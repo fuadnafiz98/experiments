@@ -1,4 +1,3 @@
-/** What search still shows while Reef has not heard of a change yet, and whether encryption changes the order. Against a real Reef. */
 import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
@@ -32,7 +31,6 @@ async function company(key?: string, fill?: (db: DatabaseSync) => void): Promise
   return db;
 }
 
-/** Runs a change while no write reaches Reef, then `check` while they wait, and again after all of them were sent. */
 async function whileWaiting(db: DatabaseSync, change: () => Promise<unknown>, check: () => Promise<void>): Promise<void> {
   let release = () => {};
   const held = new Promise<void>(resolve => { release = resolve; });
@@ -50,14 +48,12 @@ const everything = { facets: true, correct: true, wordsInstead: true, forPage: t
 const ask = (db: DatabaseSync, person: string, query: string, change: Partial<SearchRequest> = {}): Promise<SearchResponse> =>
   searchTyped(db, viewerFor(db, person), { query, scope: "messages", mode: "hybrid", sort: "relevance", ...change }, everything);
 
-/** Every way to see messages, each with the ids it shows and the number it counts. */
 async function seen(db: DatabaseSync, person: string, query: string): Promise<Record<string, { ids: string[]; total: number }>> {
   const found: Record<string, { ids: string[]; total: number }> = {};
   for (const text of [query, ""]) for (const change of [{}, { mode: "text" }, { mode: "semantic" }, { sort: "newest" }, { sort: "decisions" }, { onePerThread: true }] satisfies Partial<SearchRequest>[]) {
     const { hits, total, facets } = await ask(db, person, text, { limit: 100, ...change });
     const ids = hits.map(({ id }) => id).sort();
     const counted = facets.map(({ values }) => values.reduce((sum, { count }) => sum + count, 0));
-    // A search by meaning has no total.
     assert.ok(counted.every(count => count === (total ?? counted[0])), `${text} ${JSON.stringify(change)}: ${counted} and ${total}`);
     found[`"${text}" ${JSON.stringify(change)}`] = { ids, total: total ?? counted[0]! };
   }
@@ -67,7 +63,6 @@ async function seen(db: DatabaseSync, person: string, query: string): Promise<Re
   return found;
 }
 
-/** The messages that this person may find, from the app database alone. */
 const findable = (db: DatabaseSync, person: string, gone: string[]) =>
   (db.prepare("SELECT m.id, m.channel_id AS channelId FROM messages m JOIN channels c ON c.id = m.channel_id WHERE m.removed_ts IS NULL AND c.archived_ts IS NULL").all() as { id: string; channelId: string }[])
     .filter(({ id, channelId }) => store.canRead(db, person, channelId) && !gone.includes(id)).map(({ id }) => id).sort();
@@ -82,7 +77,6 @@ async function assertGone(db: DatabaseSync, person: string, query: string, gone:
   }
 }
 
-/** Every way to search and to count gives exactly what the app database has for this person, whether or not Reef heard of the last change. */
 async function assertLikeTheApp(db: DatabaseSync, person: string, word: string): Promise<void> {
   const all = findable(db, person, []);
   const matching = all.filter(id => new RegExp(`\\b${word}`, "i").test(store.message(db, id)!.text));
@@ -139,7 +133,6 @@ test("a thread that moved is found in its new channel, by those who can read it"
 });
 
 test("a restored channel is back in every answer as soon as the request returns, also before its removal was sent", { skip }, async () => {
-  // Everybody was looked at above, so here one person without the private channel and one with it are enough.
   const people = ["p2", "p3"];
   for (const key of keys) {
     const db = await company(key);
@@ -210,11 +203,9 @@ test("a channel that somebody left is out of the next search", { skip }, async (
   assert.equal((await ask(db, "p2", "zebrafinch")).total, 2);
   db.exec("DELETE FROM memberships WHERE person_id = 'p2' AND channel_id = 'c3'");
   await assertGone(db, "p2", "zebrafinch", ["m7"]);
-  // Also for a request that began before.
   assert.deepEqual((await search(db, viewer, { query: "zebrafinch", scope: "messages", mode: "text", sort: "relevance" })).hits.map(({ id }) => id), ["m8"]);
 });
 
-/** Many public messages with the words of one private message, which has both of them. */
 function manyBudgets(db: DatabaseSync): void {
   const say = (id: string, channelId: string, text: string, day: number) => store.insertMessage(db, {
     id, channelId, authorId: "p2", ts: `2025-05-${String(1 + day % 28).padStart(2, "0")}T09:00:00.000Z`, text, threadId: null, isRoot: false, replyCount: 0, kind: "message", topic: null, documentId: null,

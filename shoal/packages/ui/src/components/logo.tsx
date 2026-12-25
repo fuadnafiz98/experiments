@@ -1,6 +1,6 @@
 import type * as React from "react"
 
-/** The brand mark. Draws in currentColor, so it follows text colour in light and dark. */
+/** Shows the brand mark. It draws in currentColor, so it follows the text colour in light and dark. */
 function Logo({ title = "Logo", ...props }: React.ComponentProps<"svg"> & { title?: string }) {
   return (
     <svg viewBox="6 6 33 33" fill="none" role="img" aria-label={title} {...props}>

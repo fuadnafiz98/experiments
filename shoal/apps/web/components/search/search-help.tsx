@@ -9,12 +9,14 @@ import type { Id, SearchHelp as Help, SearchRequest } from "../../lib/contract";
 import { useDebounced, useResource } from "../use-resource";
 import { ResultItem } from "./result-item";
 
-/** Models answer slowly and their requests are limited, so they get a text only when nobody has typed for this long. */
 const restMs = 900;
 
 export interface SearchHelpState { help: Help | undefined; loading: boolean }
 
-/** Help comes in two steps: what vectors find at once, then what the searches of a chat model add. Pass null for no help. */
+/**
+ * Loads help for a search in two steps.
+ * What vectors find comes at once, and what the searches of a chat model add comes later. Pass null for no help.
+ */
 export function useSearchHelp(request: SearchRequest | null, viewerId: Id | undefined): SearchHelpState {
   const key = request && viewerId ? JSON.stringify({ viewerId, ...request }) : null;
   const first = useResource(key, (signal) => searchHelp(request!, signal), viewerId);
@@ -22,11 +24,10 @@ export function useSearchHelp(request: SearchRequest | null, viewerId: Id | unde
   const rewrites = first.data?.modelAvailable === true;
   const second = useResource(rewrites && rested === key ? key : null, (signal) => searchHelp({ ...request!, rewrite: true }, signal), viewerId);
   if (!key) return { help: undefined, loading: false };
-  // Help for the text before this one is not kept on screen: "Maybe you mean" would then point at something else.
   return { help: second.data ?? first.data, loading: first.loading || (rewrites && !second.data && !second.error) };
 }
 
-/** What may be meant when the words match nothing well. */
+/** Shows what may be meant when the words match nothing well. */
 export function SearchHelp({ help, loading, onSearch }: SearchHelpState & { onSearch: (query: string) => void }) {
   if (!loading && !help?.hits.length && !help?.searches.length) return null;
   const corrected = help?.searches.find(({ by }) => by === "spelling");

@@ -1,4 +1,3 @@
-/** The agent's tools. Both the scripted planner and the model call them, always as one viewer. */
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import type { Id, MemoryRecord, ReefCall, SearchHit, SearchRequest, SearchScope, ToolStep } from "../contract";
@@ -20,16 +19,13 @@ export interface AgentContext {
   evidence: Evidence;
   steps: ToolStep[];
   onStep?: (step: ToolStep) => void;
-  /** How rare the words of the searches so far are in what this person can read. */
   rarity?: Partial<Record<SearchScope, Rarity>>;
-  /** The channels that the question names. When one of them cannot be found, no tool answers from another one. */
   named?: NamedChannel[];
 }
 
-/** An input the caller can correct. Its message goes back to the model. */
+/** An input that the caller can correct, with a message that goes back to the model. */
 export class ToolInputError extends Error {}
 
-/** Remembers the rarity of the words of a search. */
 const learning = (context: AgentContext, scope: SearchScope) => ({ onRarity: ({ frequencies, texts }: Rarity) => {
   const known = context.rarity?.[scope]?.frequencies ?? [];
   context.rarity = { ...context.rarity, [scope]: { frequencies: new Map([...known, ...frequencies]), texts } };
@@ -43,9 +39,12 @@ interface Tool<Input extends z.ZodType, Result> {
 }
 const defineTool = <Input extends z.ZodType, Result>(tool: Tool<Input, Result>) => tool;
 
-/** How well a hit fits by its meaning. "close" ones say something like the query, "loose" ones are only the nearest there are. */
+/** How well a hit fits by its meaning. A "close" hit says something like the query, a "loose" one is only among the nearest there are. */
 export type Closeness = "close" | "loose";
-/** `weak` ones share only ordinary words with the query and are no evidence. */
+/**
+ * One thing that a tool found, with the number under which it is cited.
+ * A `weak` item shares only ordinary words with the query and is no evidence.
+ */
 export interface FoundItem { citation: number; id: Id; closeness?: Closeness; weak?: true; title?: string; channel: string; author: string | null; date: string; text: string; threadId: Id | null; kind: string | null; moreInThread?: number }
 export interface FoundRecord { citation: number; closeness?: Closeness; weak?: true; kind: MemoryRecord["kind"]; status: MemoryRecord["status"]; statement: string; topic: string; owner: string | null; channel: string; date: string; threadId: Id | null }
 
@@ -57,7 +56,6 @@ const filterInputs = {
   from: day.optional().describe("First day, inclusive"),
   to: day.optional().describe("Last day, inclusive"),
 };
-/** What a text has to contain, apart from being about the query. */
 const textInputs = {
   exact: z.array(z.string().trim().min(2).max(120)).max(5).optional().describe("Phrases, ticket numbers, file names or error codes that have to occur exactly as written, for example ABC-1234"),
   allWords: z.array(z.string().trim().min(2).max(40).regex(/^[\p{L}\p{N}]+$/u, "must be single words")).max(8).optional().describe("Words that all have to occur, in any order and form"),
@@ -85,18 +83,16 @@ export const channelNamesOf = ({ db, viewer }: Pick<AgentContext, "db" | "viewer
   return viewer.channelIds.flatMap(id => names.get(id) ?? []);
 };
 
-/** Why no tool can look into a channel. One the person cannot read is reported exactly like one that does not exist. */
+/** Says why no tool can look into a channel. A channel that the person cannot read is reported exactly like one that does not exist. */
 export function channelProblem(context: Pick<AgentContext, "db" | "viewer" | "named">, typed: string): string {
   const { db, viewer: { personId } } = context;
   const name = typed.trim().replace(/^#/, "").toLowerCase();
   if (store.archivedChannels(db, personId).some(channel => channel.name.toLowerCase() === name)) return `${name} is archived. Search leaves archived channels out.`;
   const names = store.channelNames(db);
-  // They can read it, but `readingForChatModel` left it out. A model that guesses the name is not told that the channel exists.
   if (context.named?.some(one => one.name === name) && store.searchedChannelIds(db, personId).some(id => names.get(id)?.toLowerCase() === name)) return `${name} is a private channel. The agent leaves private channels out, because their messages do not go to the chat model.`;
   return channelNotFound(name, channelNamesOf(context));
 }
 
-/** A model can answer a question about a channel that it cannot find from a similar one, or from all of them. The tools do not let it. */
 function requireNamedChannel(context: AgentContext, input: unknown): void {
   const missing = context.named?.find(({ channel }) => !channel);
   if (!missing) return;
@@ -134,7 +130,6 @@ function describe({ db }: AgentContext) {
   return {
     channel: (id: Id) => channels.get(id) ?? id,
     person: (id: Id | null) => (id && people.get(id)?.name) || null,
-    /** Replaces @handles with names. */
     mentions: (text: string) => text.replace(/@([\w-]+(?:\.[\w-]+)*)/g, (match, handle: string) => byHandle.get(handle) ?? match),
   };
 }
@@ -157,14 +152,11 @@ function foundItem(context: AgentContext, hit: SearchHit, query: string, names: 
   };
 }
 
-/** Messages in full, threads as their summary, documents as the passage that matched. */
 function fullText({ db }: AgentContext, hit: SearchHit, query: string): string {
   if (hit.scope === "messages") return store.message(db, hit.id)?.text ?? "";
   if (hit.scope === "threads") return store.threadsByIds(db, [hit.id]).get(hit.id)?.summary ?? "";
   const passages = documentChunks(store.sharedDocument(db, hit.id)?.body ?? "");
-  // A vector found this very passage, which need not share a word with the query.
   if (hit.distance !== null && hit.passage !== undefined) return passages[hit.passage] ?? "";
-  // The title sits in the first passage only and would always favor it.
   return orderByRelevance(query, passages, passage => passage.replace(/^# .*/, ""))[0] ?? "";
 }
 
@@ -173,13 +165,11 @@ function toFoundRecord(context: AgentContext, record: MemoryRecord, hit?: Search
   const statement = names.mentions(record.statement);
   const channel = names.channel(record.channelId);
   return {
-    // The record is derived, so the citation points at the message it came from.
     citation: context.evidence.add({ scope: "messages", id: record.sourceMessageId, channelId: record.channelId, threadId: record.threadId, ts: record.ts, label: `${record.kind[0].toUpperCase()}${record.kind.slice(1)} in ${channel}`, quote: clip(statement, 240) }),
     ...(hit ? closenessOf(hit) : {}), kind: record.kind, status: record.status, statement, topic: record.topic, owner: names.person(record.ownerId), channel, date: record.ts.slice(0, 10), threadId: record.threadId,
   };
 }
 
-/** Every readable record of the given topics, newest first. */
 async function recordsOfTopics({ db, viewer }: AgentContext, topics: string[], calls: ReefCall[]): Promise<MemoryRecord[]> {
   const [found] = await scopedQuery(calls, viewer, singleNamespace.memory, [{ rank_by: ["ts", "desc"], limit: 50, filters: ["topic", "In", topics], include_attributes: false }]);
   const ids = (found.rows ?? []).map(row => String(row.id));
@@ -197,21 +187,16 @@ const searchInput = z.object({ query: z.string().trim().max(500).default("").des
 /** One thing that a question may be about: a topic of the memory with all its records, a document or a message. */
 export interface Subject {
   closeness: Closeness;
-  /** Distance beyond the limit for "close". The lower, the closer. */
   far: number;
   topic?: string;
-  /** Newest first. Replaced decisions are among them. */
   records?: FoundRecord[];
-  /** The conversation behind a problem, because records leave out its cause. */
   conversation?: { citation: number; author: string | null; date: string; text: string }[];
   document?: FoundItem;
   message?: FoundItem;
 }
 
-/** Some of each, because small talk is near every casual question and would crowd out what was decided or written down. */
 const subjectsShown = { topics: 4, documents: 3, messages: 3 };
 
-/** Everything about the closest topics, documents and messages, so that one search is often enough for an answer. */
 async function subjectsNear(context: AgentContext, input: { query: string; channel?: string; from?: string; to?: string }): Promise<Outcome<Subject[]>> {
   const { db, viewer } = context;
   const filters = resolveFilters(context, input);
@@ -251,7 +236,6 @@ async function subjectsNear(context: AgentContext, input: { query: string; chann
   return { summary: `${close} close and ${result.length - close} loose matches for "${clip(input.query, 60)}"`, result, reef };
 }
 
-/** Messages per author, by meaning where vectors tell it. Otherwise those with all words of the topic, or if there are none, the closest that share more than ordinary words. */
 async function authorsOn({ db, viewer }: AgentContext, topic: string): Promise<{ counts: { value: string; count: number }[]; reef: ReefCall[]; byMeaning: boolean }> {
   if (measuresMeaning()) {
     const { hits, fit, reef } = await search(db, viewer, { query: topic, scope: "messages", mode: "semantic", sort: "relevance", limit: 100 }, { facets: false, correct: false });
@@ -269,7 +253,6 @@ async function authorsOn({ db, viewer }: AgentContext, topic: string): Promise<{
   return { counts: [...authors].map(([value, hits]) => ({ value, count: hits.length })).sort((a, b) => b.count - a.count), reef: [...reef, ...near.reef], byMeaning: false };
 }
 
-/** Refuses threads that the viewer cannot read. */
 function readThread(context: AgentContext, threadId: Id) {
   const thread = store.thread(context.db, threadId);
   requireReadable(context, thread?.channelId, "thread");
@@ -281,6 +264,10 @@ function readThread(context: AgentContext, threadId: Id) {
   return { threadId, channel: names.channel(thread!.channelId), summary: thread!.summary, status: thread!.status, messages };
 }
 
+/**
+ * The tools that the scripted planner and the model call, always as one viewer.
+ * No tool answers from another channel when the named one cannot be found.
+ */
 export const tools = {
   search_by_meaning: defineTool({
     description: "Search memory, documents and messages at once by meaning. Use it for vague questions and when you do not know the company's word for something: describe the thing. Each result says whether it is close or only the nearest there is, and brings everything recorded about its topic, replaced decisions included.",
@@ -312,7 +299,6 @@ export const tools = {
     async run(context, input): Promise<Outcome<FoundRecord[]>> {
       const { hits, reef } = await search(context.db, context.viewer, { ...resolveFilters(context, input), query: input.query, scope: "memory", mode: modeOf[input.match], sort: input.query ? "relevance" : "newest", kinds: input.kinds, statuses: input.statuses, limit: input.limit }, { facets: false, correct: false, ...learning(context, "memory") });
       const found = store.memoryByIds(context.db, hits.map(hit => hit.id));
-      // Records are added by topic, and those must lie in the period too.
       const inPeriod = (record: MemoryRecord) => (!input.from || record.ts.slice(0, 10) >= input.from) && (!input.to || record.ts.slice(0, 10) <= input.to);
       let records = hits.flatMap(hit => found.get(hit.id) ?? []);
       if (input.relatedOnly && records.length) {
@@ -398,7 +384,6 @@ export async function runTool<Name extends ToolName>(context: AgentContext, name
   };
   try {
     const parsed = tool.input.parse(input);
-    // Ids come from the results of other tools.
     if (name !== "get_thread" && name !== "get_document") requireNamedChannel(context, parsed);
     const outcome = await tool.run(context, parsed);
     record(outcome.summary, outcome.reef);

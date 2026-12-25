@@ -1,4 +1,3 @@
-/** What both evaluations share: the questions, how an answer is compared with the known facts, and percentiles. */
 import type { DatabaseSync } from "node:sqlite";
 import type { AgentAnswer, SearchHit } from "../apps/web/lib/contract";
 import type { GroundTruth } from "./company/generate";
@@ -21,7 +20,7 @@ export function containsForbidden(value: (SearchHit | AgentAnswer)[], truth: Pic
   return truth.forbidden.some(secret => mentions(text, secret));
 }
 
-/** A member of the private channel that a fact was posted in. */
+/** Returns a member of the private channel that a fact was posted in. */
 export function memberOfSource(db: DatabaseSync, source: string): string {
   return (db.prepare("SELECT person_id AS id FROM memberships WHERE channel_id = (SELECT channel_id FROM messages WHERE id = ?) ORDER BY person_id LIMIT 1").get(source) as { id: string }).id;
 }

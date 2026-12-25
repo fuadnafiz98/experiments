@@ -40,7 +40,6 @@ class FiltersTest(unittest.TestCase):
         self.assertTrue(matches(row, ["missing", "NotContainsAny", [1]]))
 
     def test_iglob_folds_like_the_reference(self):
-        # Step 8 of the pinned SDK fixture m7_regex_glob, and the same in a character class.
         for pattern in ("STRING.*", "[S]tring.*", "[a-z]tring.*", "\\string.*"):
             self.assertFalse(matches({"s": "ſtring.TXT"}, ["s", "IGlob", pattern]), pattern)
             self.assertTrue(matches({"s": "ſtring.TXT"}, ["s", "NotIGlob", pattern]), pattern)
@@ -159,7 +158,6 @@ def test_membership_equals_the_comparison_with_every_operand(monkeypatch, kind, 
     rng = random.Random(12)
     stored = [None, *values]
     if kind == "string":
-        # Never written through the API, but a filter must not fail on them.
         stored += [1, True, 1.0, ["a"], {"a": 1}, ["a", None]]
     schema = {"one": kind, "many": f"[]{kind}"}
     rows = [{}] + [{"one": value, "many": [value, rng.choice(values)]} for value in stored]
@@ -179,7 +177,7 @@ def test_membership_equals_the_comparison_with_every_operand(monkeypatch, kind, 
 
 
 def _edited(rng, text, edits):
-    """`text` after a number of random insertions, deletions and replacements."""
+    """Return `text` after a number of random insertions, deletions and replacements."""
     for _ in range(edits):
         place = rng.randrange(len(text) + 1)
         text = text[:place] + rng.choice(["", "x", "é", "ß"]) + text[place + rng.randint(0, 1) :]
@@ -190,7 +188,6 @@ def _edited(rng, text, edits):
 @pytest.mark.parametrize("sensitive", [True, False])
 def test_fuzzy_pieces_reject_no_text_that_matches(monkeypatch, distance, sensitive):
     rng = random.Random(f"{distance}{sensitive}")
-    # Case folding makes ß, İ and the ligature longer.
     words = [
         "barometer",
         "Straße am Fluß",

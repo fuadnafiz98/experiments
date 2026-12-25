@@ -1,12 +1,7 @@
-/- Why an index path returns what the scan returns. Documents are a list in key order; a filter is a
-   Boolean function of a document. scripts/check_refinement.py runs `main` against reef/predicate.py,
-   reef/attributes.py and reef/source.py. -/
 import Lean
 
 namespace ReadPaths
 variable {α : Type}
-
-/- Candidate supersets. -/
 
 theorem superset_filter (docs : List α) (candidate f : α → Bool)
     (superset : ∀ d ∈ docs, f d = true → candidate d = true) :
@@ -234,8 +229,6 @@ theorem before_order (score : α → Int) (id : α → Nat) (docs : List α)
     simp only [before, decide_eq_true_eq]
     intro x y
     exact unique a ha b hb (by omega)
-
-/- What the index answers of a filter, and what is left to the engine. -/
 
 theorem and_residual (docs : List α) (key : α → Nat) (keys : List Nat) (g h : α → Bool)
     (exact : ∀ d ∈ docs, keys.contains (key d) = g d) :
@@ -467,8 +460,6 @@ theorem split_scan (eval : L → α → Bool) (cover : L → Cover α) (sound : 
       cases u : (split eval cover f).2.all (fun r => holds eval r d) <;>
       rw [t, u] at h <;> simp only [List.filter, t, u, ← h] <;> simp [ih]
 
-/- A limit per group. -/
-
 def occurrences (g : Nat) : List Nat → Nat
   | [] => 0
   | x :: xs => (if x = g then 1 else 0) + occurrences g xs
@@ -590,8 +581,6 @@ theorem deepening (group : α → Nat) (p needed growth : Nat) (ranked : List α
   cases deepen_answers group p needed growth (ranked.length + 1 + count) ranked grows (by omega)
     (ranked.length + 2) count positive (by omega) (by omega) with
   | intro found h => rw [h, deepen_page group p needed growth _ ranked _ count found h]
-
-/- Executable states. Their order is part of the interchange format. -/
 
 structure Doc where
   id : Nat

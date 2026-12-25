@@ -1,4 +1,3 @@
-/** A real Reef in a folder of its own, for tests of what the stand-in cannot know: conditions, branches, copies and encryption. */
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -13,18 +12,18 @@ import * as store from "../store";
 const folder = reefFolder() ?? "";
 const python = reefPython(folder);
 
-/** The reason to skip these tests, or false. With SHOAL_REQUIRE_REEF=1, as in continuous integration, they fail instead. */
+/** The reason to skip the tests that need Reef, or false. With SHOAL_REQUIRE_REEF=1, as in continuous integration, they fail instead. */
 export const withoutReef: string | false = folder && spawnSync(python, ["-c", "import uvicorn, fastapi"], { cwd: folder }).status === 0
   ? false : "needs ../reef, or another in SHOAL_REEF_DIR, and its Python environment (REEF_PYTHON)";
 if (withoutReef && process.env.SHOAL_REQUIRE_REEF === "1") throw new Error(`SHOAL_REQUIRE_REEF is set, but there is no Reef to test with: a Python with uvicorn and fastapi is needed. REEF_PYTHON is ${process.env.REEF_PYTHON ? "set to one without them" : "not set"}.`);
 
-/** Reef refuses short keys. */
 const apiKey = "key-of-the-tests-only";
 
 const freePort = () => new Promise<number>(resolve => {
   const server = createServer().listen(0, "127.0.0.1", () => { const { port } = server.address() as AddressInfo; server.close(() => resolve(port)); });
 });
 
+/** Starts Reef for tests of what the stand-in cannot know: conditions, branches, copies and encryption. */
 export async function startRealReef(environment: Record<string, string> = {}) {
   const data = mkdtempSync(path.join(tmpdir(), "shoal-reef-"));
   const port = await freePort();
@@ -36,7 +35,6 @@ export async function startRealReef(environment: Record<string, string> = {}) {
     const { REEF_EMBED_URL: _url, REEF_EMBED_MODEL: _model, ...inherited } = process.env;
     const started = spawn(python, ["-m", "uvicorn", "reef.api:create_app", "--factory", "--host", "127.0.0.1", "--port", String(port), "--no-access-log", "--log-level", "error"], {
       cwd: folder, stdio: ["ignore", "ignore", "pipe"], env: { ...inherited, REEF_DB: database, REEF_API_KEY: apiKey, REEF_KEYS_FILE: path.join(data, "keys.json"), OPENBLAS_NUM_THREADS: "1",
-        // A misspelled attribute in a filter is an error then. The released Reef does not know the setting and ignores it.
         REEF_EXTENSIONS: "strict-filters,max-distance", ...environment },
     });
     started.stderr.on("data", (chunk: Buffer) => { log = (log + chunk.toString()).slice(-2_000); });
@@ -57,15 +55,15 @@ export async function startRealReef(environment: Record<string, string> = {}) {
   await ready();
   return {
     database, folder: data, halt,
-    /** Starts it again with the same data. */
     resume: async () => { child = run(); await ready(); },
     stop: async () => { if (child.exitCode === null && child.signalCode === null) await halt(); rmSync(data, { recursive: true, force: true }); },
   };
 }
 
 /**
- * A few people and channels. p1 is an administrator. p1 and p2 are in the private channel c3 and in the direct message c4, p3 is in
- * neither. A thread in c1 decides about the sampling interval, and c2 has old and new messages.
+ * Creates a few people and channels.
+ * p1 is an administrator. p1 and p2 are in the private channel c3 and in the direct message c4, p3 is in neither. A thread in c1 decides
+ * about the sampling interval, and c2 has old and new messages.
  */
 export function smallCompany() {
   const db = openDatabase(":memory:");

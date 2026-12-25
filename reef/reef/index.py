@@ -2,8 +2,8 @@
 
 Four derived structures are kept per namespace: attribute postings (attributes.py), the ordered
 numeric index (ordered.py), BM25 postings (text_index.py) and the float32 vector sidecar with its
-IVF index (ivf.py); ann.py plans vector queries over them. Payload bodies stay the source of truth: everything here can
-be dropped, rebuilt and verified.
+IVF index (ivf.py); ann.py plans vector queries over them. Stored documents stay the source of
+truth, so everything here can be dropped, rebuilt and verified.
 """
 
 import logging
@@ -40,6 +40,7 @@ from .index_meta import (
 )
 from .ivf import maintain
 from .layout import read_layout
+from .schema import type_of
 from .worker import RETRY_SECONDS, is_busy
 
 logger = logging.getLogger(__name__)
@@ -68,11 +69,8 @@ DDL = (
     + builder.DDL
     + index_meta.FIELD_SETS_DDL
 )
-# Documents decoded and indexed per step of a rebuild.
 REBUILD_BATCH_ROWS = 1000
-# The longest pause before a backfill tries a namespace again that it could not index.
 MAX_RETRY_SECONDS = 60.0
-# {Store: {name: None} of the namespaces that its latest backfill has not finished}
 _left = WeakKeyDictionary()
 TABLES = {
     **index_meta.TABLES,
@@ -84,13 +82,16 @@ TABLES = {
 
 
 def install(db):
-    """Create the index tables; the triggers count document changes made by any build."""
+    """Create the index tables; the triggers count document changes made by any build.
+
+    Indexes without the triggers count as changed, since the build that wrote them may have left
+    them stale.
+    """
     with db:
         db.executescript("BEGIN IMMEDIATE;\n" + DDL)
         fields = {row[1] for row in db.execute("PRAGMA table_info(index_meta)")}
         if "changes" not in fields:
             db.execute("ALTER TABLE index_meta ADD COLUMN changes INTEGER NOT NULL DEFAULT 0")
-            # Before the triggers existed, writes from older builds could leave the sidecar stale.
             db.execute("UPDATE index_meta SET changes=1")
         if "identity" not in fields:
             db.execute("ALTER TABLE index_meta ADD COLUMN identity BLOB")
@@ -102,9 +103,9 @@ def install(db):
 def indexed(db, info):
     """Whether queries on the namespace may use its derived index now.
 
-    An index still in UPGRADABLE_FORMAT counts: it holds everything but the structures the upgrade
-    adds, and `current` tells whether those may be used too. Otherwise every query would scan
-    until the first start after an upgrade had gone through all namespaces.
+    An index still in UPGRADABLE_FORMAT counts, so that queries need not scan until it is upgraded.
+    It lacks only the structures that the upgrade adds, and `current` tells whether those may be
+    used too.
     """
     return enabled() and (valid(db, info) or valid(db, info, UPGRADABLE_FORMAT))
 
@@ -126,17 +127,12 @@ class IndexedWrite(NamedTuple):
     """One write as index maintenance sees it, after its documents were stored."""
 
     encrypted: bool
-    # (schema, metric) before the write, or None when the write created the namespace. The schemas
-    # are the ones that clients asked for, not the effective ones.
     before: tuple | None
     schema: dict
     metric: str | None
     deleted: list
-    # Ids mapped to the final upserted rows.
     changed: dict
-    # How many stored documents the write deleted or replaced.
     removed: int
-    # The only attributes that may differ in the changed rows, if the write patched them, else None.
     patched: frozenset | None
 
 
@@ -152,14 +148,17 @@ def request_maintenance(db, name):
 
 
 def update(store, db, name, write):
-    """Maintain every derived structure of a namespace for one write, or drop or rebuild them."""
+    """Maintain every derived structure of a namespace for one write, or drop or rebuild them.
+
+    An index never maintained for this schema is dropped, so that a later coincidence cannot make it
+    trusted.
+    """
     meta = read_meta(db, name)
     if not enabled() or write.encrypted:
         if meta:
             drop(db, name)
         return
     schema, metric, changed = write.schema, write.metric, write.changed
-    # Every write's document changes are counted by the triggers; maintenance accounts for them.
     accounted = write.removed + len(changed)
     sets, before = [], None
     if write.before is not None:
@@ -169,26 +168,27 @@ def update(store, db, name, write):
         drop(db, name)
         current = signature(schema, metric)
         db.execute("INSERT INTO index_meta VALUES(?,?,0,?,0,randomblob(16))", (name, FORMAT, current))
-        # A new namespace: its documents are all in this write, so the change count matches.
         meta = IndexMeta(FORMAT, docs=0, signature=current, changes=accounted)
         track_size(db, name)
     elif meta is None:
         return
     elif meta.version == BUILDING:
-        # The build has yet to reach the other documents, and queues the maintenance at its end.
         if passed := builder.follow(db, name, meta, write, accounted):
             _maintain(store, db, name, passed, sets)
         return
     elif meta.version not in (FORMAT, UPGRADABLE_FORMAT) or meta.signature != signature(*before):
-        # Never maintained for this schema: it must not become trusted by a later coincidence.
         drop(db, name)
         return
     elif meta.changes != accounted or (
         write.before != (schema, metric) and columns(*write.before) != columns(schema, metric)
     ):
-        # Vector representation changed, or documents changed without index maintenance.
         rebuild(store, db, name)
         return
+    if retyped := _retyped(write):
+        builder.forget_fields(db, name, retyped)
+        sets = field_sets(db, name)
+        kept = {field: spec for field, spec in write.before[0].items() if field not in retyped}
+        write = write._replace(before=(kept, write.before[1]))
     db.execute(
         "UPDATE index_meta SET docs=?,changes=0 WHERE name=?",
         (meta.docs - write.removed + len(changed), name),
@@ -198,7 +198,6 @@ def update(store, db, name, write):
     if _maintain(store, db, name, write, sets):
         request_maintenance(db, name)
     if write.before is not None and write.before != (schema, metric):
-        # A few documents, or an index that an upgrade works on, are brought up to date at once.
         later = meta.version == FORMAT and store.builds_later() and not builder.small(db, name)
         builder.change_sets(store, db, name, write.before[0], schema, later)
         sets = field_sets(db, name)
@@ -206,6 +205,18 @@ def update(store, db, name, write):
         db.execute("UPDATE index_meta SET signature=? WHERE name=?", (described, name))
     if sets:
         request_sets(db, name)
+
+
+def _retyped(write):
+    """The attributes that a write dropped and gave back with another type.
+
+    To the index these attributes left and new ones came, since the old type says nothing about the
+    new values.
+    """
+    if write.before is None:
+        return set()
+    old, new = write.before[0], write.schema
+    return {field for field in old.keys() & new.keys() if type_of(old[field]) != type_of(new[field])}
 
 
 def _maintain(store, db, name, write, sets):
@@ -225,7 +236,6 @@ def _maintain(store, db, name, write, sets):
     builder.follow_sets(db, name, sets, write)
     vectors = columns(write.schema, write.metric)
     if write.patched is not None and not write.patched & vectors.keys():
-        # The vectors are unchanged. The write still moves the index on, and may find training due.
         changed = {}
     return ivf.update(db, name, vectors, write.deleted, changed, migrate=store.worker is None)
 
@@ -260,12 +270,11 @@ def rebuild(store, db, name):
 def upgrade(store, db, name):
     """Bring a valid UPGRADABLE_FORMAT index to FORMAT by adding only what that format lacks.
 
-    A rebuild would also recreate the text index and retrain the vectors, all while holding the
-    write lock. Runs in the caller's transaction, so a crash leaves the old format, which queries
-    do not use and the next start upgrades again.
+    This avoids recreating the text index and retraining the vectors under the write lock. It runs
+    in the caller's transaction, so a crash leaves the old format, which the next start upgrades.
+    The rows of `ordered` are deleted first, as an older build may have left stale ones.
     """
     builder.forget(db, name)
-    # An older build that dropped or rebuilt a newer index does not know this table.
     db.execute("DELETE FROM ordered WHERE name=?", (name,))
     indexed = ordered.fields(store.info(db, name)["schema"])
     for rows in batched(store.documents(db, name), REBUILD_BATCH_ROWS):
@@ -302,7 +311,10 @@ def status(db, info, rows, size):
 
 
 def clone(store, db, source, name):
-    """Leave an unencrypted copy or branch destination indexed, sharing the source's training."""
+    """Leave an unencrypted copy or branch destination indexed, sharing the source's training.
+
+    The size of a copy is measured, because its documents are encoded again.
+    """
     if not enabled() or read_layout(db, name).encrypted:
         return
     if not valid(db, store.info(db, source)):
@@ -322,7 +334,6 @@ def clone(store, db, source, name):
         (name, name, source),
     )
     request_sets(db, name)
-    # A copy encodes its documents again, so their size is measured rather than assumed equal.
     track_size(db, name)
     request_maintenance(db, name)
 
@@ -331,10 +342,9 @@ def backfill(store, stop=None):
     """Index every unindexed, unencrypted namespace in short write transactions.
 
     `stop` is an optional threading.Event checked between namespaces and between the steps of a
-    build, which the next start resumes. Each build is logged with its position and duration.
-
-    With `stop`, a namespace that fails is tried again, after pauses that grow, until it succeeds:
-    another writer may only have held the write lock for too long. Without, the error is raised.
+    build, which the next start resumes. With `stop`, a namespace that fails is tried again, after
+    pauses that grow, until it succeeds, as another writer may have held the write lock for too
+    long. Without it, the error is raised.
     """
     left = _left[store] = {}
     if not enabled():
@@ -360,7 +370,7 @@ def backfill(store, stop=None):
                     logger.info(
                         "index backfill of namespace %s found the database busy; will retry", name
                     )
-                    break  # So would the next namespace.
+                    break
                 logger.exception("index backfill of namespace %s failed; will retry", name)
                 continue
             rebuilt += complete
@@ -387,7 +397,7 @@ def backfill_left(store):
 def _backfill_one(store, name, position, total, stop=None):
     """Rebuild or upgrade one namespace's index if it is not valid, else queue its maintenance.
 
-    Returns whether the index was not valid and is now.
+    It returns whether the index was not valid and is now.
     """
     started = time.monotonic()
     with store.transaction(write=True) as db:
@@ -395,7 +405,7 @@ def _backfill_one(store, name, position, total, stop=None):
         if not info or read_layout(db, name).encrypted:
             return False
         if valid(db, info):
-            builder.forget(db, name)  # Left by an older release that replaced the index.
+            builder.forget(db, name)
             builder.forget_void_sets(db, name)
             request_sets(db, name)
             request_maintenance(db, name)
@@ -439,13 +449,11 @@ def _build(store, name, stop):
 class _Expected:
     """What the derived structures should hold, collected in one pass over the documents."""
 
-    # The one that clients asked for.
     schema: dict
     found: dict
     attribute_fields: dict
     ordered_fields: dict
     text_fields: dict
-    # text_index.stored_names of these fields, and the FieldSets that lack some documents.
     stored: dict
     building: list
     docs: int = 0
@@ -615,7 +623,7 @@ def verify(store, db, name):
     info = store.info(db, name)
     meta = read_meta(db, name)
     if meta and meta.version == BUILDING:
-        return []  # Its rows are neither complete nor in use.
+        return []
     if read_layout(db, name).encrypted or not valid(db, info):
         counts = {
             table: db.execute(f"SELECT count(*) FROM {table} WHERE name=?", (name,)).fetchone()[0]
@@ -656,7 +664,6 @@ def verify(store, db, name):
 
 
 if __name__ == "__main__":
-    # `python -m reef.index check|rebuild`: the command line lives in index_cli, which imports this module.
     from .index_cli import main
 
     sys.exit(main())

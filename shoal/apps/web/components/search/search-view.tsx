@@ -30,11 +30,11 @@ import { activeFilterCount, modes, noFilters, scopes, sortsFor, useFilters, type
 
 const PAGE = 20;
 
+/** Shows the search page. Its own address updates arrive late and must not undo newer typing. */
 export function SearchView() {
   const { session, error: sessionError, reload: reloadSession } = useWorkspace();
   const { filters, update } = useFilters();
   const viewerId = session?.viewer.id;
-  /** The search whose nearest results somebody wants to see although nothing speaks for them. */
   const [nearestFor, setNearestFor] = useState<string>();
   const request: SearchRequest = {
     query: filters.query, scope: filters.scope, mode: filters.mode, sort: filters.sort, channelIds: filters.channel, authorIds: filters.author,
@@ -45,10 +45,8 @@ export function SearchView() {
   const [exported, setExported] = useState<{ key: string; text: string; failed: boolean }>();
   const { data, previous, error, loading, reload } = useResource(viewerId ? JSON.stringify({ viewerId, ...request }) : null,
     (signal) => search(request, signal), viewerId);
-  // While the next answer loads, the last one stays in place so nothing jumps.
   const response = data ?? (loading ? previous : undefined);
   const chosen = activeFilterCount(filters);
-  // Words that match well need no help, unless filters may hide what is meant.
   const unsure = data !== undefined && filters.query !== "" && data.fit !== null && (data.fit !== "words" || chosen > 0);
   const help = useSearchHelp(unsure ? { ...request, facets: false, nearest: undefined } : null, viewerId);
   const resultsKey = JSON.stringify({ viewerId, ...request });
@@ -126,7 +124,6 @@ export function SearchView() {
 }
 
 function describeResults({ hits, total, threads, fit, correctedQuery, tookMs, rerankMs }: SearchResponse): string {
-  // Messages without replies count as a thread of one.
   const count = total === null ? `Best ${hits.length} results` : `${plural(total, "result")}${threads ? ` in ${plural(threads, "thread")}` : ""}`;
   if (fit === "weak" && hits.length) return `Nothing close found. The nearest ${hits.length} in ${formatMs(tookMs)}`;
   return `${count}${correctedQuery ? ` for “${correctedQuery}”` : ""} in ${formatMs(tookMs)}${typeof rerankMs === "number" ? `, reranking took ${formatMs(rerankMs)} of it` : ""}`;
@@ -138,7 +135,6 @@ function QueryInput({ query, onChange }: { query: string; onChange: (query: stri
   const [sent, setSent] = useState(query);
   const settled = useDebounced(text.trim(), 250);
 
-  // Following a link changes the address without typing. Our own updates also arrive here, late, and must not undo newer typing.
   if (query !== seen) {
     setSeen(query);
     if (query !== sent) { setSent(query); setText(query); }
@@ -161,7 +157,6 @@ function QueryInput({ query, onChange }: { query: string; onChange: (query: stri
   );
 }
 
-/** The next page begins where the last one ended, also when new messages arrive in between. */
 function Results({ first, request }: { first: SearchResponse; request: SearchRequest }) {
   const [more, setMore] = useState<SearchHit[]>([]);
   const [cursor, setCursor] = useState(first.nextCursor ?? null);

@@ -1,4 +1,4 @@
-"""Ranked pages read only what they need: BM25 pages parse the documents they return, billed as before."""
+"""Ranked pages read only what they need: BM25 pages parse only the documents they return."""
 
 import json
 import random
@@ -53,7 +53,7 @@ PROJECTIONS = [
 
 
 def make_rows(kind):
-    """Documents with ties, nulls, missing attributes and members in varying order."""
+    """Return documents with ties, nulls, missing attributes and members in varying order."""
     rng = random.Random(3)
     rows = []
     for i in range(SIZE):
@@ -82,7 +82,7 @@ def docs(client, request):
 
 @pytest.fixture
 def parsed(monkeypatch):
-    """Keys of the documents whose body is read on demand, in order; a scan adds "scan"."""
+    """Collect the keys of the documents whose body is read on demand, in order; a scan adds "scan"."""
     seen = []
     body, scan = IndexedSource._body, Store.scan
 
@@ -100,25 +100,24 @@ def parsed(monkeypatch):
 
 
 def ask(client, body):
-    """(rows or results, bytes queried, documents examined) of a query."""
+    """Return (rows or results, bytes queried, documents examined) of a query."""
     response = client.post(f"{URL}/query", json=body)
     assert response.status_code == 200, response.text
     answer = response.json()
     billed = answer["billing"]["billable_logical_bytes_queried"]
     examined = answer["performance"]["exhaustive_search_count"]
-    # Text, not values: the order of the attributes in a hit is part of the response.
     return json.dumps(answer.get("rows", answer.get("results"))), billed, examined
 
 
 def reference(client, monkeypatch, body):
-    """Rows of a query as the exhaustive engine answers it."""
+    """Return the rows of a query as the exhaustive engine answers it."""
     with monkeypatch.context() as patch:
         patch.setenv("REEF_INDEX", "0")
         return ask(client, body)[0]
 
 
 def stored_sizes(client):
-    """Length by key of the JSON text of each document, which is what is billed in either format."""
+    """Return the length by key of the JSON text of each document, which is billed in either format."""
     with client.app.state.startup.store.transaction() as db:
         sql = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name='docs'"
         return {key: len(bodies.text(body)) for key, body in db.execute(sql)}
@@ -148,11 +147,9 @@ def test_deep_pages_parse_only_the_returned_documents(docs, monkeypatch, parsed,
             parsed.clear()
             rows, billed, examined = ask(docs, page)
         assert rows == expected, page
-        # A page of IDs and scores needs no document.
         included = projection.get("include_attributes", "exclude_attributes" in projection)
         shown = included if isinstance(included, bool) else {*included} - {"id"}
         assert parsed == (order[offset : offset + limit] if shown else [])
-        # As if every document up to the end of the page had been read.
         billable = order[: offset + limit]
         assert (billed, examined) == (sum(map(sizes.get, billable)), len(billable)), page
 
@@ -167,7 +164,6 @@ def test_filtered_and_composed_pages_match_the_scan(docs, monkeypatch, path):
         CORAL | {"filters": ["And", [["cat", "Eq", "b"], ["n", "Gte", 1]]]},
         TWO | {"filters": ["text", "ContainsAllTokens", "kelp"]},
     )
-    # 11 projections and 6 bodies: every body meets four projections.
     for body, projection in zip(bodies * 4, cycle(PROJECTIONS)):
         page = body | {"offset": 6, "limit": 9} | projection
         expected = reference(docs, monkeypatch, page)
@@ -193,7 +189,6 @@ def test_filtered_pages_leave_vectors_out_of_the_parse(docs, monkeypatch):
         rows = json.loads(ask(docs, body)[0])
         assert len(rows) > 10 and all(wanted in row for row in rows)
         assert not any(b'"other":[' in text for text in texts)
-        # Only the page is read a second time, for the vector it returns.
         assert sum(b'"vec":[' in text for text in texts) == (len(rows) if wanted == "vec" else 0)
 
 
@@ -254,7 +249,6 @@ def test_postings_without_a_document_are_skipped(docs, monkeypatch):
         keys = [str(ranked[0]["id"]), "absent" if schema["id"] != "uint" else "3", str(ranked[1]["id"])]
         assert text_index._stubs(reader, keys, schema) == [{"id": hit["id"]} for hit in ranked[:2]]
         assert reader.examined == 2
-        # Already billed documents, in the same or another form, are not billed again.
         size = reader.size
         text_index._stubs(reader, keys, schema)
         assert len(reader.fetch(keys)) == 2 and len(reader.fetch(keys, {"vec": b',"vec":['})) == 2

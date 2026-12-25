@@ -2,7 +2,7 @@
 
 Run from `reef/` with the development requirements installed. Node.js 20.18.1 or later and npm are required for the TypeScript suite. Use the pinned Blowfish checkout described in the [verification guide](../VERIFICATION.md#official-sdk-comparison).
 
-Run both SDK suites and the regression and Lean checks with `scripts/verify.sh /path/to/blowfish`. If you omit the path, the script fetches the pinned checkout.
+Run both SDK suites and the regression and formal model checks with `scripts/verify.sh /path/to/blowfish`. If you omit the path, the script fetches the pinned checkout.
 
 ## TypeScript smoke test
 

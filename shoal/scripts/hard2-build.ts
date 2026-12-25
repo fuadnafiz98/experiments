@@ -1,13 +1,3 @@
-/**
- * Builds a hard scenario set from the corpus. The same seed gives the same bytes.
- *   node --import tsx scripts/hard2-build.ts --check                           compares eval/hard2 with what the builder makes, and changes nothing
- *   node --import tsx scripts/hard2-build.ts --seed 4173 --out eval/hard3      another set: the same nine kinds, another company and its own wording
- *   node --import tsx scripts/hard2-build.ts --out eval/hard3 --check          the same comparison for that one, with the seed that it names
- * The wording of another set is eval/hard3-private/wording.ts, which is not in git. eval/hard3/wording.sha256 has its SHA-256. Without that
- * file --check can only compare the set with its own SHA-256, says so, and ends with status 2.
- * A set that was played is never built again, and neither is one whose scenarios.json exists. Nothing of a new set is printed but its
- * SHA-256 and the number of scenarios.
- */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -25,12 +15,15 @@ import { frozenWording, type Wording } from "./hard2-wording";
 import { writes } from "./hard2-writes";
 
 const frozenSeed = 7;
-/** Fewer than this in a kind says little about it. */
 const fewest = 12;
 
+/**
+ * Builds the measured set and the smoke set.
+ * The same seed gives the same bytes. Never build a set again that was played, and print nothing of a new one but its SHA-256 and the
+ * number of scenarios.
+ */
 export function buildSets(seed = frozenSeed, wording = frozenWording, name = "hard2"): { measured: ScenarioSet; smoke: ScenarioSet } {
   const corpus = new Corpus(seed, "small");
-  // Each kind draws from its own source, so that a change in one leaves the others as they are.
   const from = <T>(source: number, make: () => T): T => { corpus.random = new Random(20261224 + source + (seed === frozenSeed ? 0 : seed * 100)); return make(); };
   const leaving = from(0, () => corpus.random.pick(corpus.outsiders()));
   const invented = new InventedWords(corpus, wording.syllables);
@@ -55,17 +48,23 @@ export function buildSets(seed = frozenSeed, wording = frozenWording, name = "ha
 
 export type MakeWording = (isTaken: (text: string) => boolean) => Wording;
 const wordingFile = (name: string): string => path.join(`${folderOf(name)}-private`, "wording.ts");
-/** The wording of a set after eval/hard2, or null where it is not at hand. With `sum` it has to be the file of that SHA-256. */
+/**
+ * Loads the wording of a set, or returns null when it is not on this machine.
+ * Sets after eval/hard2 have their own wording. It throws when the file does not have the SHA-256 `sum`.
+ */
 export async function wordingOf(name: string, sum?: string): Promise<MakeWording | null> {
   const file = wordingFile(name);
   if (!existsSync(file)) return null;
   if (sum && sha256(readFileSync(file, "utf8")) !== sum) throw new Error(`The wording of ${name} is not the one that its set was built from. Its SHA-256 differs.`);
   return (await import(pathToFileURL(file).href) as { wording: MakeWording }).wording;
 }
-/** The SHA-256 of the wording that a stored set was built from. */
+/** Returns the SHA-256 of the wording that a stored set was built from. */
 export const wordingSum = (name: string): string => readFileSync(path.join(folderOf(name), "wording.sha256"), "utf8").slice(0, 64);
 
-/** A set after eval/hard2. It types nothing that `before` types, the sets that exist already. */
+/**
+ * Builds a set after eval/hard2.
+ * It throws when the set types a text that one of the existing sets in `before` types, or when the seed gives too few scenarios.
+ */
 export function buildFresh(seed: number, name: string, before: ScenarioSet[], wording: MakeWording): ScenarioSet {
   if (seed === frozenSeed) throw new Error(`Seed ${frozenSeed} is the company of eval/hard2. A new set needs another one.`);
   const typed = new Set(before.flatMap(typedIn));
@@ -80,7 +79,7 @@ export function buildFresh(seed: number, name: string, before: ScenarioSet[], wo
   return measured;
 }
 
-/** One scenario on each line, so that a difference is readable. */
+/** Writes a set with one scenario on each line, so that a difference is readable. */
 export const written = ({ scenarios, ...rest }: ScenarioSet): string => `${JSON.stringify(rest).slice(0, -1)},"scenarios":[\n${scenarios.map(scenario => JSON.stringify(scenario)).join(",\n")}\n]}\n`;
 
 const read = (file: string): ScenarioSet => JSON.parse(readFileSync(file, "utf8")) as ScenarioSet;
@@ -102,7 +101,6 @@ if (process.argv[1] === import.meta.filename) {
   } else {
     const seed = Number(values.seed ?? (values.check ? read(stored).corpus.seed : NaN));
     if (!Number.isSafeInteger(seed) || seed < 1) throw new Error("A new set needs --seed with a whole number.");
-    // Only sets with a smaller number count as earlier, so that a later one does not change what --check builds.
     const number = (set: string) => Number(set.slice(4));
     const before = readdirSync(path.dirname(folder)).filter(other => /^hard\d+$/.test(other) && number(other) < number(name)).flatMap(other => ["scenarios.json", "smoke.json"].map(file => path.join(folderOf(other), file))).filter(existsSync).map(read);
     const wording = await wordingOf(name, values.check ? wordingSum(name) : undefined);

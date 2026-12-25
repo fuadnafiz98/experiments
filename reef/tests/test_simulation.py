@@ -99,7 +99,7 @@ def assert_state(store, model, ancestry):
 
 
 def assert_nearest(store, model, vector):
-    """Exact searches agree with the model, whatever the state of the vector cache."""
+    """Check that exact searches agree with the model, whatever the state of the vector cache."""
     body = {"rank_by": ["vector", "kNN", vector], "top_k": 3, "include_attributes": True}
     with store.transaction() as db:
         for name, rows in model.items():
@@ -117,7 +117,7 @@ def assert_nearest(store, model, vector):
 
 
 def storage_state(store):
-    """Include metadata and physical payloads in the rollback comparison."""
+    """Return the stored state, with metadata and physical payloads, for the rollback comparison."""
     with store.transaction() as db:
         return (
             [tuple(row) for row in db.execute("SELECT * FROM namespaces ORDER BY name")],

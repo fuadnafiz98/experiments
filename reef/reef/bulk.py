@@ -1,13 +1,13 @@
 """Keys and small integers read from SQLite as one value per column instead of row by row.
 
-The sqlite3 module releases and takes back the interpreter lock for every row, also in fetchall().
-When several queries read keys at once, handing over that lock costs far more than the reading. Here
-SQLite collects each column of a statement into one JSON array, so any number of rows is one step.
+The sqlite3 module releases and takes back the interpreter lock for every row, which is slow when
+several queries read at once. Here SQLite collects each column into one JSON array, so any number of
+rows is one step. PAGE bounds one statement, as the deadline is checked between statements and
+decoding holds up other threads.
 
 Only TEXT and INTEGER columns may be read this way: JSON has no blobs, and SQLite writes floats into
-it with 15 digits, which changes them. Older SQLite releases may end a text at a zero byte there;
-AVAILABLE tells whether this one returns every text unchanged. If it does not, or with "bulk" in
-`index_settings.disabled`, the same statements are read row by row.
+it with 15 digits. If AVAILABLE is false, because this SQLite ends a text at a zero byte, or with
+"bulk" in `index_settings.disabled`, the same statements are read row by row.
 """
 
 import json
@@ -20,10 +20,7 @@ from .deadline import check, checked
 
 logger = logging.getLogger(__name__)
 
-# Most rows read by one statement. The deadline is checked between statements, and decoding this
-# many keys keeps other threads waiting for a few milliseconds.
 PAGE = 50_000
-# Characters that JSON escapes or that a careless implementation cuts, splits or replaces.
 _PROBES = ["", 'a\0b"c\\d\x01\x7f\n', "é\ud7ff\ue000\uffff", "\U0001f41a\U0010ffff", "[1]", "0"]
 
 
@@ -73,7 +70,7 @@ def _read(db, sql, params, names, greatest=()):
 def columns(db, sql, params, names):
     """One list per column of a statement that selects exactly `names`, in the order of its rows.
 
-    For statements that return few rows; see pages().
+    This is for statements that return few rows; see pages() for others.
     """
     return _read(db, sql, params, names)[0]
 
@@ -81,11 +78,11 @@ def columns(db, sql, params, names):
 def pages(db, source, params, names, *, order=("key",), rest="", rest_params=(), limit=None, size=None):
     """Yield one list per column in `names`, for at most `size` rows (PAGE if not given) at a time.
 
-    The rows are those of `SELECT names FROM source rest`, the first `limit` of them if given, sorted
-    by the columns in `order`, which must identify a row. `source` is a table with its conditions,
-    `rest` further conditions on the columns in `order`. The start of a page is put before those,
-    because SQLite seeks to the first of several lower bounds and filters by the others. Columns in
-    `order` that are not in `names` may hold any type; the last one must be in `names`.
+    The rows are the first `limit` of `SELECT names FROM source rest`, sorted by the columns in
+    `order`, which must identify a row. `source` is a table with its conditions, `rest` further
+    conditions on the columns in `order`. The last column in `order` must be in `names`; those not
+    in `names` may hold any type. The start of a page precedes `rest`, because SQLite seeks to the
+    first of several lower bounds.
     """
     size = size or PAGE
     outside = [name for name in order if name not in names]

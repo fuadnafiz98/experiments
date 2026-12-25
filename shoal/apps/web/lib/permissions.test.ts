@@ -16,7 +16,6 @@ const { db, company } = testDatabase();
 const random = new Random(99);
 let fake: Awaited<ReturnType<typeof startFakeReef>>;
 
-/** A hostile index: it ignores filters and returns arbitrary rows, private ones included. */
 const anyRows = ({ namespace }: RecordedQuery) => {
   const ids = namespace === "shoal-threads" ? company.threads.map(item => item.id)
     : namespace === "shoal-decisions" ? company.memory.map(item => item.id)
@@ -29,7 +28,6 @@ const anyRows = ({ namespace }: RecordedQuery) => {
 before(async () => { fake = await startFakeReef({ rows: anyRows }); });
 after(() => fake.stop());
 
-/** The filter must be a top-level conjunct: `X` or `And [X, ...]`. Anywhere else it would not restrict the result. */
 function assertScoped(personId: string): void {
   const readable = store.readableChannelIds(db, personId);
   assert.ok(fake.queries.length > 0, "expected at least one Reef query");
@@ -49,12 +47,10 @@ test("every search query carries the viewer's channels, and unreadable rows neve
     const request: SearchRequest = {
       query: random.pick(["", "salary band", "Which office is going to close?", "x", "gateway \" ] }", "\"salary band\"", "sala*", "+salary +band", "salary|band", "ABC-1234", "report.pdf", "has:document", "budget after:2024 before:2026-02"]),
       scope: random.pick(["messages", "threads", "memory", "documents"]), mode: random.pick(["hybrid", "text", "semantic"]), sort: random.pick(["relevance", "recent", "decisions", "newest", "oldest"]), onePerThread: random.chance(0.3), rerank: random.chance(0.3),
-      // Any channel may be requested, readable or not.
       channelIds: maybe(() => random.sample(company.channels, 3).map(channel => channel.id)), authorIds: maybe(() => [random.pick(company.people).id]),
       from: maybe(() => "2024-06-01"), to: maybe(() => "2025-06-30"), kinds: maybe(() => ["decision"]), limit: random.int(1, 50), offset: random.int(0, 5),
     };
     const { hits } = await searchTyped(db, viewer, request, { facets: true, correct: true, forPage: true });
-    // A search in channels that nobody may read asks nothing.
     if (!request.channelIds || request.channelIds.some(id => viewer.channelIds.includes(id))) assertScoped(viewer.personId);
     assert.ok(hits.every(hit => viewer.channelIds.includes(hit.channelId)));
     if (i % 10) continue;

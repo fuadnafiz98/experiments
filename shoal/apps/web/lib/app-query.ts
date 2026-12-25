@@ -1,7 +1,3 @@
-/**
- * Answers a query of Reef from rows of the app database, for the few rows whose write still waits in the queue. It knows the filters,
- * orders and counts that Shoal uses and nothing more.
- */
 import type { Filter } from "@turbopuffer/turbopuffer/resources/custom";
 import type { Row } from "@turbopuffer/turbopuffer/resources/namespaces";
 import type { DatabaseSync } from "node:sqlite";
@@ -20,11 +16,9 @@ type Values = Record<string, unknown>;
 type Scored = { id: string; $dist: number };
 
 const ideographs = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
-/** Words as they are in the index: without the most common ones, and Chinese and Japanese characters by themselves. */
 const tokensOf = (text: string): string[] => indexedWords(text).flatMap(word => ideographs.test(word) ? word.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|[^\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+/gu)! : [word]).filter(word => !notIndexed.has(word));
 
 const formOf = (word: string): string => indexTerms(word)[0] ?? word;
-/** The same word in another form. "calibration" and "calibrate" are one word in the index. */
 const isSameWord = (a: string, b: string): boolean => a === b || formOf(a) === formOf(b);
 
 const has = (tokens: string[], word: string) => tokens.some(token => isSameWord(token, word));
@@ -32,12 +26,10 @@ const has = (tokens: string[], word: string) => tokens.some(token => isSameWord(
 function matchesPattern(text: string, value: string): boolean {
   const ignoreCase = value.startsWith("(?i)");
   const source = ignoreCase ? value.slice(4) : value;
-  // A star inside a name, see `wildcardParts`. JavaScript would try every way to share the text among several.
   if (source.includes("\\S*")) return wildcardRanges(text, "", source.split("\\S*")).length > 0;
   return new RegExp(source, ignoreCase ? "i" : "").test(text);
 }
 
-/** Order of two values of an attribute. Times are written in one format everywhere, but compared as times anyway. */
 function compare(a: unknown, b: unknown): number {
   if (typeof a === "number" && typeof b === "number") return a - b;
   const times = [Date.parse(String(a)), Date.parse(String(b))];
@@ -45,7 +37,7 @@ function compare(a: unknown, b: unknown): number {
   return String(a) < String(b) ? -1 : Number(String(a) > String(b));
 }
 
-/** Whether a row meets a filter. The attributes have the names of the index. */
+/** Whether a row meets a filter, with attributes named as in the index. */
 export function meets(row: Values, filter: Filter): boolean {
   if (filter[0] === "And") return (filter[1] as Filter[]).every(one => meets(row, one));
   if (filter[0] === "Or") return (filter[1] as Filter[]).some(one => meets(row, one));
@@ -67,7 +59,6 @@ export function meets(row: Values, filter: Filter): boolean {
   const typed = String(value);
   switch (operator) {
     case "Regex": return matchesPattern(text, typed);
-    // Shoal only asks for a name anywhere in the text.
     case "Glob": return text.includes(typed.slice(1, -1));
     case "IGlob": return text.toLowerCase().includes(typed.slice(1, -1).toLowerCase());
   }
@@ -82,7 +73,6 @@ export function meets(row: Values, filter: Filter): boolean {
   throw new Error(`Shoal cannot answer the filter ${operator} itself.`);
 }
 
-/** Reef's local model counts words, so the angle between two texts follows from their words alone. */
 function wordDistance(a: string, b: string): number {
   const counts = (text: string) => { const found = new Map<string, number>(); for (const word of text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) found.set(word, (found.get(word) ?? 0) + 1); return found; };
   const [first, second] = [counts(a), counts(b)];
@@ -90,7 +80,6 @@ function wordDistance(a: string, b: string): number {
   return 1 - [...first].reduce((sum, [word, count]) => sum + count * (second.get(word) ?? 0), 0) / (length(first) * length(second));
 }
 
-/** The sums that `boosts.ts` asks for. */
 function valueOf(row: Values, expression: unknown): number {
   const [name, first, second] = expression as [string, unknown, unknown];
   if (name === "Sum") return (first as unknown[]).reduce<number>((sum, part) => sum + valueOf(row, part), 0);
@@ -103,10 +92,8 @@ function valueOf(row: Values, expression: unknown): number {
   return Number(meets(row, expression as Filter));
 }
 
-/** Matches of Reef whose scores show how its numbers compare with those that Shoal computes. */
 const comparedScores = 40;
 
-/** BM25 for the rows that wait. Reef's own rows say how rare each word is, and that both count alike. */
 function scoreByWords(db: DatabaseSync, scope: SearchScope, namespace: string, rows: Row[], typed: string, known: Scored[], channelIds: Id[]): Scored[] {
   const attribute = textAttribute[scope];
   const words = [...new Map(tokensOf(typed).map(word => [formOf(word), word])).values()];
@@ -123,15 +110,15 @@ function scoreByWords(db: DatabaseSync, scope: SearchScope, namespace: string, r
   return [...matching].map(id => ({ id, $dist: (scores.get(id) ?? 0) * scale }));
 }
 
-/** The order of a list by attributes, as Reef takes it: ["ts", "desc"] or [["ts", "desc"], ["id", "asc"]]. Null for any other order. */
 function attributesOf(rank: unknown): [string, "asc" | "desc"][] | null {
   const keys = (Array.isArray((rank as unknown[])[0]) ? rank : [rank]) as [string, "asc" | "desc"][];
   return keys.every(key => key.length === 2 && (key[1] === "asc" || key[1] === "desc")) ? keys : null;
 }
 
 /**
- * One result out of what Reef said and what the app knows better. `result` has only rows that passed the second check, with the
- * attributes that the app has for them.
+ * Completes a result of Reef with the rows that the app knows better, because their writes still wait.
+ * `result` may only have rows that passed the permission check, with the attributes that the app has for them. Only the filters, orders
+ * and counts that Shoal uses are supported.
  */
 export function completed(db: DatabaseSync, scope: SearchScope, namespace: string, query: Query, result: Result, waiting: Waiting, channelIds: Id[]): Result {
   const rank = query.rank_by as unknown[] | undefined;
@@ -151,7 +138,6 @@ export function completed(db: DatabaseSync, scope: SearchScope, namespace: strin
     let scored: Scored[];
     if (method === "BM25") scored = scoreByWords(db, scope, namespace, rows, String(typed), known, channelIds);
     else if (method === "ANN") {
-      // What a neural model makes of a text is not known before it has it. Until then the text is found by its words.
       const wanted = String((typed as unknown[])[1]);
       scored = embeddingModel() === localEmbeddingModel ? rows.map(row => ({ id: String(row.id), $dist: wordDistance(wanted, String(row[attribute])) })) : [];
     } else scored = rows.map(row => ({ id: String(row.id), $dist: valueOf(row, rank) }));
@@ -170,7 +156,6 @@ export function completed(db: DatabaseSync, scope: SearchScope, namespace: strin
   return { ...result, rows: limited.slice(0, total) };
 }
 
-/** Counts of the rows that wait. */
 function groupsOf(db: DatabaseSync, scope: SearchScope, namespace: string, query: Query, rows: Row[], waiting: Waiting): NonNullable<Result["aggregation_groups"]> {
   const fields = [query.group_by ?? []].flat().map(String);
   const groups = Map.groupBy(rows, row => JSON.stringify(fields.map(field => row[field] ?? null)));
@@ -185,7 +170,6 @@ function groupsOf(db: DatabaseSync, scope: SearchScope, namespace: string, query
   })) as NonNullable<Result["aggregation_groups"]>;
 }
 
-/** Whether Reef has another row of the same thread in the same group, so that it counted the thread already. */
 function countedByReef(db: DatabaseSync, scope: SearchScope, namespace: string, query: Query, waiting: Waiting, attribute: string, value: unknown, group: [string, unknown][]): boolean {
   if (scope !== "messages" || attribute !== "conversation_id") return false;
   const others = (db.prepare("SELECT id FROM messages WHERE (thread_id = ? OR id = ?) AND substr(ts, 1, 4) = ?").all(String(value), String(value), namespace.slice(-4)) as { id: Id }[]).map(({ id }) => id).filter(id => !waiting.ids.has(id));

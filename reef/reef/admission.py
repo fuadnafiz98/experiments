@@ -1,4 +1,8 @@
-"""Per-namespace and process-wide query admission for one app instance."""
+"""Per-namespace and process-wide query admission for one app instance.
+
+A refused client is told to wait up to RETRY_SPREAD_MS longer, at random, so that clients do not
+return together.
+"""
 
 import random
 import time
@@ -10,13 +14,9 @@ from threading import Condition
 from .config import env_int
 
 LIMIT = 16
-# How long a query waits for its namespace's slots before QueryBusy (HTTP 429).
 ADMISSION_TIMEOUT_SECONDS = 0.8
-# Refused clients are told to wait this much longer, at random, so they do not return together.
 RETRY_SPREAD_MS = 400
 
-# Seconds the current request waited at its QueryGate. They extend its wait for an executing slot:
-# otherwise a request that queued behind a larger one would reach QueryLimit with no time left.
 _gate_wait = ContextVar("reef_gate_wait", default=0.0)
 
 
@@ -53,7 +53,6 @@ class QueryGate:
     def __init__(self, timeout=ADMISSION_TIMEOUT_SECONDS):
         self.timeout = timeout
         self._active = {}
-        # {namespace: deque of waiting requests, first come first}; no entry when none wait.
         self._waiting = {}
         self._changed = Condition()
 
@@ -103,7 +102,7 @@ class QueryGate:
         finally:
             queue.remove(place)
             if queue:
-                self._changed.notify_all()  # The next in line may fit as well.
+                self._changed.notify_all()
             else:
                 del self._waiting[name]
 
@@ -120,10 +119,10 @@ def env_count(variable, default, minimum=1):
 class QueryLimit:
     """Process-wide cap on executing queries and on request threads waiting to execute.
 
-    A request first takes a ticket (executing + waiting is bounded, so queries can never
-    occupy more than ``executing + waiting`` worker threads), then passes the per-namespace
-    QueryGate, then waits for one of the ``executing`` slots until a deadline that does not
-    count the wait at the gate.
+    A request takes a ticket, passes the QueryGate of its namespace and then waits for an executing
+    slot. Tickets bound executing and waiting queries together, and so the worker threads that
+    queries occupy. The wait at the gate does not count against the deadline for a slot, since a
+    request that queued behind a larger one would otherwise have no time left.
     """
 
     def __init__(self, executing=DEFAULT_MAX_EXECUTING, waiting=DEFAULT_MAX_WAITING):

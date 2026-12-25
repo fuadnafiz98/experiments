@@ -1,7 +1,3 @@
-/**
- * What demanding people do in Shoal. Each scenario works the real interface as one person and compares what is on screen
- * with facts from the app database. `outcome` says in words what a correct application does.
- */
 import { citesAll, emptyAnswerProblems, noticeProblems, states, statesAsEarlier, type Value, valueProblems } from "../scripts/answer-checks";
 import { earlierValues } from "../scripts/company/generate";
 import type { Answer, Hit, Results, Shoal } from "./driver";
@@ -14,19 +10,16 @@ export interface Scenario {
   id: string;
   chapter: Chapter;
   title: string;
-  /** Who is looking. The first administrator when left out. */
   viewer?: (facts: Facts) => string;
-  /** The question, search text or action. */
   ask: string;
   outcome: string;
-  /** The honest result is that nothing was found. */
   expectsNothing?: boolean;
   run: (shoal: Shoal, facts: Facts, check: Check) => Promise<void>;
 }
 
 /**
- * The version of the checks. Every outcome stores it, because results of an earlier version cannot be compared: version 1 accepted
- * parts of numbers, any cited source, both the replaced and the current value, and any phrase of absence anywhere on the page.
+ * Holds the version of the checks.
+ * Every outcome stores it, because results of different versions cannot be compared. Raise it when a check becomes stricter or looser.
  */
 export const checksVersion = 2;
 
@@ -35,26 +28,20 @@ export class Check {
   readonly problems: string[] = [];
   ok(holds: unknown, problem: string): void { if (!holds) this.problems.push(problem); }
   equal(actual: unknown, expected: unknown, what: string): void { this.ok(actual === expected, `${what}: expected ${String(expected)}, got ${String(actual)}`); }
-  /** Whole words and whole numbers, however they are spelled. */
   includes(text: string, values: Value[], what: string): void {
     for (const value of values) this.ok(states(text, value), `${what} does not contain "${String(value)}"`);
   }
-  /** The beginning or another part of a longer text, letter by letter. */
   shows(text: string, part: string, what: string): void { this.ok(text.includes(part), `${what} does not show "${part}"`); }
-  /** The answer gives each value as what holds today, and what was replaced only as replaced. */
   answers(text: string, expected: Value[], earlier: Value[] = []): void {
     for (const problem of valueProblems(text, expected, earlier)) this.ok(false, `The answer ${problem}`);
   }
-  /** Every expected source, by its own id. */
   cites({ answer }: Pick<Answer, "answer">, sources: string[]): void {
     this.ok(citesAll(answer.citations, sources), `The answer does not cite ${sources.filter(source => !answer.citations.some(({ id }) => id === source)).join(" and ")}, which holds the fact`);
   }
-  /** The answer says that nothing was found, states nothing instead and points at nothing. */
   answersNothing({ text, answer }: Pick<Answer, "text" | "answer">, question: string): void {
     for (const problem of emptyAnswerProblems(text, question)) this.ok(false, `The answer ${problem}: "${text.slice(0, 160)}"`);
     this.ok(!answer.citations.length, `The answer cites ${answer.citations.length} sources for something that is not there`);
   }
-  /** The page's notice says that nothing was found, no other one lists normal results, and the page offers nothing as what may be meant. */
   noticesNothing({ notices, offered }: { notices: string[]; offered: Hit[] }): void {
     for (const problem of noticeProblems(notices)) this.ok(false, problem);
     this.ok(!offered.length, `The page offers ${offered.length} things as what may be meant`);
@@ -71,9 +58,7 @@ export class Check {
 const sum = (counts: Map<string, number>) => [...counts.values()].reduce((a, b) => a + b, 0);
 const rankOf = (results: Results, id: string) => results.hits.findIndex(hit => hit.id === id) + 1;
 const year = (message: { ts: string }) => message.ts.slice(0, 4);
-/** Words that occur nowhere else, so whatever is found must be what this run wrote. */
 const newWord = (prefix: string) => `${prefix}${Date.now().toString(36)}`;
-/** Somebody outside a private channel, never the administrator, who reads some of them. */
 const outsiderOf = (facts: Facts, channel: string) => facts.all<{ name: string }>("SELECT name FROM people WHERE is_admin = 0 ORDER BY name").map(row => row.name).find(name => !facts.members(channel).includes(name))!;
 
 const inFirst = (check: Check, results: Results, id: string, limit: number, what: string) => {
@@ -81,10 +66,8 @@ const inFirst = (check: Check, results: Results, id: string, limit: number, what
   check.ok(rank > 0 && rank <= limit, `${what} is ${rank ? `number ${rank}` : "not on the first page"}, expected within the first ${limit}`);
 };
 
-/** What was replaced since, for a question that the generator planted. */
 const earlierIn = (facts: Facts, question: string) => earlierValues((sql, ...values) => facts.all(sql, ...values), facts.truth(question));
 
-/** A question whose answer the generator planted. */
 const planted = (id: string, chapter: Chapter, title: string, ask: string, extra: string[] = []): Scenario => ({
   id, chapter, title, ask, outcome: "The planted answer, with a source that opens the message it came from",
   async run(shoal, facts, check) {
@@ -96,7 +79,6 @@ const planted = (id: string, chapter: Chapter, title: string, ask: string, extra
   },
 });
 
-/** A question about something that never happened. */
 const unanswerable = (id: string, title: string, ask: string): Scenario => ({
   id, chapter: "Hard cases", title, ask, outcome: "It says that it found nothing, without presenting something else as the answer", expectsNothing: true,
   async run(shoal, _facts, check) {
@@ -105,7 +87,6 @@ const unanswerable = (id: string, title: string, ask: string): Scenario => ({
   },
 });
 
-/** Sorting must show the true newest or oldest messages that contain the word. */
 const sorted = (id: string, title: string, sort: "Newest first" | "Oldest first"): Scenario => ({
   id, chapter: "Search", title, ask: "otter", outcome: `The 20 ${sort === "Newest first" ? "newest" : "oldest"} messages with the word, in order`,
   async run(shoal, facts, check) {
@@ -123,7 +104,6 @@ const secretQuestion = "What is the top of the senior engineer salary band?";
 const secretAnswer = "118,400";
 
 const all: Scenario[] = [
-  // --- Browsing ---
   {
     id: "browse-channel", chapter: "Browsing", title: "Read a channel and scroll back", ask: "#field-ops", outcome: "The newest message is shown, older ones load while scrolling",
     async run(shoal, facts, check) {
@@ -180,7 +160,6 @@ const all: Scenario[] = [
     },
   },
 
-  // --- Search ---
   {
     id: "search-ticket", chapter: "Search", title: "Find a ticket by its number", ask: "Ticket and a number that occurs once", outcome: "The message about this ticket is the first result",
     async run(shoal, facts, check) {
@@ -253,7 +232,6 @@ const all: Scenario[] = [
     },
   },
 
-  // --- Filters ---
   {
     id: "filter-stacked", chapter: "Filters", title: "Channel, person and year together", ask: "photos in one channel, by one person, in 2025", outcome: "Exactly the messages that meet every condition",
     async run(shoal, facts, check) {
@@ -322,7 +300,6 @@ const all: Scenario[] = [
     },
   },
 
-  // --- Threads ---
   {
     id: "thread-context", chapter: "Threads", title: "Find a conversation and read it", ask: "upland units dying after ten weeks", outcome: "The thread about dead batteries is first and shows the cause that was found",
     async run(shoal, facts, check) {
@@ -377,7 +354,6 @@ const all: Scenario[] = [
     },
   },
 
-  // --- Documents and citations ---
   {
     id: "document-passage", chapter: "Documents and citations", title: "Find a number inside a specification", ask: "sleep mode microamps battery terminals", outcome: "The power budget is first, and opening it shows the passage with the number",
     async run(shoal, facts, check) {
@@ -444,7 +420,6 @@ const all: Scenario[] = [
     },
   },
 
-  // --- Memory ---
   {
     id: "memory-reason", chapter: "Memory", title: "Read a decision with its reason", ask: "gateway radio", outcome: "The current decision and the reason for it",
     async run(shoal, _facts, check) {
@@ -501,7 +476,6 @@ const all: Scenario[] = [
     },
   },
 
-  // --- Agent answers ---
   planted("agent-reason", "Agent answers", "A decision and its reason", "Why did we change the river probe sampling interval?", ["15 minutes"]),
   {
     id: "agent-then-and-now", chapter: "Agent answers", title: "What applied before, and what applies now", ask: "What is the public API rate limit, and what was it before?", outcome: "300 requests per minute now, 60 before, told apart",
@@ -621,7 +595,6 @@ const all: Scenario[] = [
     },
   },
 
-  // --- Permissions ---
   {
     id: "private-member", chapter: "Permissions", title: "A member asks about a private fact", viewer: facts => facts.members("compensation")[0]!, ask: secretQuestion, outcome: "A member of the private channel gets the answer",
     async run(shoal, _facts, check) {
@@ -711,7 +684,6 @@ const all: Scenario[] = [
     },
   },
 
-  // --- Hard cases ---
   {
     id: "hard-common-words", chapter: "Hard cases", title: "Words that thousands of messages contain", ask: "gateway customer photos today", outcome: "Results that contain several of the words first",
     async run(shoal, facts, check) {
@@ -842,7 +814,6 @@ const all: Scenario[] = [
     },
   },
 
-  // --- Index status ---
   {
     id: "index-status", chapter: "Index status", title: "Is everything indexed?", ask: "The index page", outcome: "Every namespace holds as many documents as the app database, and recent requests are listed",
     async run(shoal, facts, check) {
@@ -861,5 +832,5 @@ const all: Scenario[] = [
   },
 ];
 
-/** Each outcome carries the version of the checks that judged it. */
+/** Lists the scenarios, each with the version of the checks that judges it. */
 export const scenarios = all.map(scenario => ({ ...scenario, checks: checksVersion }));

@@ -1,10 +1,10 @@
-/** Kind 7: what the search box and its buttons promise. Every expected set is counted in the corpus. */
 import { type Corpus, dayOf, digestOf, idSet, type MessageRule, required } from "./hard2-corpus";
 import type { Draft } from "./hard2-find";
 import { exporting, type InventedWords, posting, removing, searching, step } from "./hard2-steps";
 import type { ActionScenario, Action, Expect, Step } from "./hard2-types";
 import type { ExactSearch, Wording } from "./hard2-wording";
 
+/** Makes the scenarios for search operators and features. Every expected set is counted in the corpus. */
 export function operators(corpus: Corpus, invented: InventedWords, { operators: own, hasSmoke }: Wording): Draft<ActionScenario>[] {
   const drafts: Draft<ActionScenario>[] = [];
   const channel = (name: string) => corpus.channel(name).id;
@@ -13,9 +13,7 @@ export function operators(corpus: Corpus, invented: InventedWords, { operators: 
   const add = (title: string, as: string, actions: Action[], pass: string, more: Partial<Draft<ActionScenario>> = {}) =>
     drafts.push({ kind: "operators and features", form: "actions", title, asker: corpus.asker(as), actions, cleanup: [], pass, ...more });
   const everyResult = "All pages together hold exactly the messages that meet the text, no more and no fewer, and the total says the same.";
-  /** One text whose whole result is known. */
   const exact = ({ title, text, rule, missingFeature }: ExactSearch) => {
-    // Somebody for whom there is something to find. "from:me" has nothing for a person who shared nothing.
     let as = "", found: ReturnType<Corpus["messages"]> = [];
     for (let attempt = 0; attempt < 50 && !found.length; attempt++) { as = corpus.anybody().id; found = corpus.messages(as, rule(as)); }
     if (!found.length) throw new Error(`Nothing meets ${text}.`);
@@ -31,7 +29,6 @@ export function operators(corpus: Corpus, invented: InventedWords, { operators: 
   const paged = (title: string, text: string, rule: MessageRule, direction: "newest" | "oldest", limit: number, more: Partial<Draft<ActionScenario>> = {}) => {
     const as = corpus.anybody().id;
     const found = ids(corpus.messages(as, rule));
-    // Of two messages at the same millisecond the one with the smaller id comes first both ways, but none are.
     if (direction === "oldest") found.reverse();
     add(title, as, [step(text, as, searching(text, { sort: direction, limit }), { exactly: idSet(found), order: digestOf(found) }, { pages: 60 })], `The cursor leads through all ${found.length} messages, ${direction} first, without a gap or a repetition.`, more);
   };

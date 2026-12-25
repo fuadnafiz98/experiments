@@ -1,7 +1,6 @@
-"""Scale check: one namespace of 50,000 docs with one text field; time Count and BM25.
+"""Time Count and BM25 on one namespace of 50,000 documents: python scale.py <workdir> <label>.
 
-Run from inside a checkout's reef/ directory so that checkout's `reef` package is imported.
-usage: python scale.py <workdir> <label>
+Run from a checkout's reef/ directory so that checkout's `reef` package is imported.
 """
 
 import hashlib
@@ -24,8 +23,6 @@ WORDS = [f"w{i}" for i in range(1000)]
 QUERIES = {
     "count": {"aggregate_by": {"n": ["Count"]}},
     "bm25": {"rank_by": ["text", "BM25", "w17 w523"], "top_k": 10},
-    # extra: a term present in every document -> 50k postings, above the 20k posting budget
-    # extra: term in 36% of docs (18,000 postings), inside the 20,000 posting budget -> heap path in CANDIDATE
     "bm25_mid": {"rank_by": ["text", "BM25", "mid"], "top_k": 10},
     "bm25_common": {"rank_by": ["text", "BM25", "common w17"], "top_k": 10},
 }
@@ -77,7 +74,8 @@ def main():
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
         sock.listen()
-    # --port instead of --fd: with --fd, keep-alive Python clients saw a constant ~44 ms extra per request
+    # Upstream fix: --port instead of --fd, with which uvicorn never sets TCP_NODELAY and keep-alive
+    # clients wait ~44 ms more per request.
     cmd = [
         sys.executable,
         "-m",
@@ -107,14 +105,12 @@ def main():
                 raise RuntimeError("not ready")
             for name, q in QUERIES.items():
                 url = "/v2/namespaces/big/query"
-                for _ in range(5):  # warm-up
+                for _ in range(5):
                     r = c.post(url, json=q, headers=headers)
                     assert r.status_code == 200, r.text[:300]
                 norm = re.sub(
                     r'("(?:server_total_ms|query_execution_ms)":)[0-9.eE+-]+', r"\g<1>0", r.text
                 )
-                # timed loop: http.client sends headers+body in one send() (avoids the
-                # Nagle/delayed-ACK ~40 ms stall seen with httpx in the first attempt)
                 import http.client
 
                 hc = http.client.HTTPConnection("127.0.0.1", port)

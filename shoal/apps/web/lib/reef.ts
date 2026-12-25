@@ -1,4 +1,3 @@
-/** The official SDK pointed at Reef. Every request goes through `measured`, which records it for the UI. */
 import { APIConnectionError, Turbopuffer } from "@turbopuffer/turbopuffer";
 import type { Namespace } from "@turbopuffer/turbopuffer/resources/namespaces";
 import { forgetCapabilities } from "./capabilities";
@@ -10,29 +9,29 @@ import { reefUrl } from "./reef-url";
 import { routeOf } from "./routing";
 
 const recentLimit = 50;
-/** By person, because the requests of one say what they looked for. Requests of scripts belong to nobody and are not kept. */
 const recent = new Map<Id, ReefCall[]>();
 let shared: Turbopuffer | undefined;
 
 export { reefUrl };
 
-/** Reef's server closes a connection that was idle for five seconds. Shoal gives it up before that, so that no request goes into a closed one. */
 const idleMs = 3_000;
 
+/**
+ * Returns the client for Reef that this process shares.
+ * Reef closes a connection that was idle for five seconds, so the client gives it up before that.
+ */
 export function reef(): Turbopuffer {
   shared ??= new Turbopuffer({ baseURL: reefUrl(), apiKey: process.env.REEF_API_KEY?.trim() || "missing-key", timeout: 60_000, maxRetries: 0, idleTimeout: idleMs });
   return shared;
 }
 
-/** The latest requests that Shoal made for one person, newest first. */
+/** Returns the latest requests that Shoal made for one person, newest first. */
 export const recentCalls = (personId: Id): ReefCall[] => [...recent.get(personId) ?? []];
 
 interface Outcome { performance?: { server_total_ms?: number; exhaustive_search_count?: number; embedding_ms?: number } }
 
-/** How Reef found the answers of one request. A request to a namespace with an encrypted part becomes two. */
 interface Work { paths: string[]; explain: (() => Promise<string>)[] }
 
-/** Notes the path that Reef names in the header of each answer, and how to ask for the whole plan of the same query. */
 function noting(id: string, work: Work): Namespace {
   const namespace = reef().namespace(id);
   const note = async <T>(sent: { withResponse: () => Promise<{ data: T; response: Response }> }, body: unknown): Promise<T> => {
@@ -49,7 +48,6 @@ function noting(id: string, work: Work): Namespace {
   });
 }
 
-/** Where to read a namespace of Shoal. A rebuild may have moved it, and private channels can have an encrypted part of their own. */
 function namespaceToRead(name: string, work: Work): Namespace {
   const db = openedDatabase();
   const part = (id: string) => noting(id, work);
@@ -59,17 +57,8 @@ function namespaceToRead(name: string, work: Work): Namespace {
   return emptyWhileWaiting(namespace, () => db.prepare("SELECT 1 FROM index_jobs WHERE lane = ?").get(name) !== undefined);
 }
 
-/**
- * Queries that Shoal sends at the same time, of all people together. Reef is one Python process. In the released one, queries that run
- * side by side slow each other down so much that eight people get their results three times faster when one follows the other, and
- * Reef turns queries away when many wait. Next to a neural model a query mostly waits for the provider, so some may run together.
- * A Reef that works from its index lets queries in in order, but two at a time still get no more done than one, and four get half as
- * much: long lists of matches slow each other down. So it is asked the same way. SHOAL_REEF_QUERIES changes it.
- */
 const queriesTogether = () => Math.max(1, Number(process.env.SHOAL_REEF_QUERIES) || (embeddingModel() !== localEmbeddingModel ? 4 : 1));
-/** After this time the next query goes on beside one that takes long. */
 const patienceMs = 2_000;
-/** On the global object, because Next.js loads this module once per bundle. */
 const line = globalThis as { shoalLine?: { running: number; waiting: (() => void)[] } };
 
 async function inLine<T>(run: () => Promise<T>): Promise<T> {
@@ -77,19 +66,21 @@ async function inLine<T>(run: () => Promise<T>): Promise<T> {
   if (state.running < queriesTogether()) state.running++;
   else await new Promise<void>(resolve => state.waiting.push(resolve));
   let isLeft = false;
-  // Whoever leaves hands its place to the next in line.
   const leave = () => { if (isLeft) return; isLeft = true; const next = state.waiting.shift(); if (next) next(); else state.running--; };
   const timer = setTimeout(leave, patienceMs);
   try { return await run(); } finally { clearTimeout(timer); leave(); }
 }
 
-/** Runs one SDK call and appends its description and timing to `calls`. `read` turns the answer into what the caller may use, and counts that. */
+/**
+ * Runs one SDK call and appends its description and timing to `calls`.
+ * `read` turns the answer into what the caller may use, and only that is counted. Queries are sent one after the other, because they slow
+ * each other down in the one Python process of Reef. With a neural model some run together. SHOAL_REEF_QUERIES sets the number.
+ */
 export async function measured<T, Value>(
   calls: ReefCall[],
   call: Pick<ReefCall, "namespace" | "operation" | "description">,
   run: (namespace: Namespace) => Promise<T>,
   read: (result: T) => { value: Value; rows: number },
-  /** Who the request is for. `showsWork` tells them how many rows Reef read and on which path. Both can depend on rows they may not read, so without a person nobody is told. */
   person?: { id: Id; showsWork: boolean; explains?: boolean },
 ): Promise<Value> {
   let started = performance.now();
@@ -103,7 +94,6 @@ export async function measured<T, Value>(
   });
   const timing = (result as Outcome).performance;
   const plans: string[] = [];
-  // The released Reef describes a scan for every query, whatever it does.
   if (person?.explains && showsWork && work.paths.length) for (const explain of work.explain) plans.push(await explain());
   const { value, rows } = read(result);
   const entry: ReefCall = {
@@ -120,7 +110,6 @@ export async function measured<T, Value>(
   return value;
 }
 
-/** Requests of work that runs side by side, until they have their place in the list of the search. */
 const apart = new WeakMap<ReefCall[], { entry: ReefCall; personId?: Id }[]>();
 
 function note(calls: ReefCall[], entry: ReefCall, personId?: Id): void {
@@ -131,8 +120,8 @@ function note(calls: ReefCall[], entry: ReefCall, personId?: Id): void {
 }
 
 /**
- * Runs work side by side. Each part notes its requests in a list of its own, and those are joined in the order of the parts. In the order
- * in which the answers came, the list would tell how long each request took, and with that something about rows that a person cannot read.
+ * Runs work side by side and joins the requests of each part in the order of the parts.
+ * The order in which the answers came would tell how long each request took, and with that something about rows that a person cannot read.
  */
 export async function sideBySide<Part, T>(calls: ReefCall[], parts: Part[], work: (part: Part, index: number, calls: ReefCall[]) => Promise<T>): Promise<T[]> {
   const lists = parts.map((): ReefCall[] => []);
@@ -148,18 +137,26 @@ interface Backoff { attempts: number; baseMs: number; isTransient: (error: unkno
 
 const statusOf = (error: unknown) => (error as { status?: number }).status;
 
-/** The connection ended before an answer came, as when the server closes an idle one at the moment a request goes out. */
 function wasCutOff(error: unknown): boolean {
   for (let cause = error; cause instanceof Error; cause = cause.cause) if (["UND_ERR_SOCKET", "ECONNRESET", "EPIPE"].includes((cause as NodeJS.ErrnoException).code ?? "")) return true;
   return false;
 }
 
-/** Queries retry when Reef has no free slot or the connection was cut, because reading twice does no harm. A 503 means the query ran out of time and would do so again. */
+/**
+ * The retries of queries, for when Reef has no free slot or the connection was cut.
+ * A 503 is not retried, because the query ran out of time and would do so again.
+ */
 export const queryBackoff: Backoff = { attempts: 4, baseMs: 100, isTransient: error => statusOf(error) === 429 || wasCutOff(error) };
-/** Bulk writes are idempotent and nobody waits for them, so they outlast a busy or restarting Reef. */
+/**
+ * The retries of bulk writes, which are long enough to outlast a busy or restarting Reef.
+ * Repeating such a write does no harm, and nobody waits for it.
+ */
 export const bulkBackoff: Backoff = { attempts: 8, baseMs: 250, isTransient: error => error instanceof APIConnectionError || [429, 502, 503].includes(statusOf(error) ?? 0) };
 
-/** The SDK's own retries are off, because they do not tell these cases apart. */
+/**
+ * Runs a call again after errors that `isTransient` accepts, with growing pauses.
+ * The retries of the SDK are off, because they do not tell these cases apart.
+ */
 export async function withBackoff<T>(run: () => Promise<T>, { attempts, baseMs, isTransient }: Backoff): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {

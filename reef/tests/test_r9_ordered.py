@@ -45,7 +45,6 @@ VALUES = {
         "9999-12-31T23:59:59.999999Z",
     ],
 }
-# Operands of another type than the attribute, or outside what it can hold.
 FOREIGN = {
     "n": [None],
     "u": [None],
@@ -58,7 +57,7 @@ COUNT = {"aggregate_by": {"n": ["Count"]}}
 
 
 def document(rng, key):
-    """A document with many ties and boundary values, and nulls or missing attributes."""
+    """Return a document with many ties and boundary values, and nulls or missing attributes."""
     row = {name: rng.choice(values) for name, values in VALUES.items()}
     row |= {
         "cat": rng.choice("ab"),
@@ -95,7 +94,7 @@ def store(tmp_path):
 
 @pytest.fixture
 def taken(monkeypatch):
-    """Names of the index-only paths that answered, with limits that let small namespaces use them."""
+    """Collect the index-only paths that answered, with limits that let small namespaces use them."""
     monkeypatch.setattr(attributes, "CANDIDATE_FRACTION", 1)
     monkeypatch.setattr(index_settings, "attribute_cap", 5)
     monkeypatch.setattr(source_module, "WALKED_PER_READ", 10**9)
@@ -244,7 +243,7 @@ GROUPS = [
 
 
 def part(rng, kind=None):
-    """A random sort, aggregation or grouped aggregation."""
+    """Return a random sort, aggregation or grouped aggregation."""
     kind = kind or rng.choice(["sort", "aggregate", "group"])
     body = {"filters": filters(rng)} if rng.random() < 0.7 else {}
     if kind == "sort":
@@ -286,7 +285,6 @@ def test_random_queries_equal_a_full_scan(store, taken, kind):
 
 @pytest.mark.parametrize("way", ["asc", "desc"])
 def test_a_page_ends_inside_ties_and_nulls(store, taken, way):
-    # Text keys sort 10 before 2; IDs do not. Five nulls, then ties of three.
     rows = [{"id": i, "n": None if i % 4 == 0 else i % 3, "m": 1} for i in range(20)]
     write(store, "ns", {"upsert_rows": rows})
     pages = [
@@ -327,7 +325,7 @@ def test_no_document_is_read_beyond_the_page(store, monkeypatch, taken):
 
 
 def test_computed_scores_still_see_every_document(store, taken):
-    """BM25 statistics cover all documents, so a sort that computes a score must not read a page only."""
+    """Check that a sort with a BM25 score reads all documents, which its statistics cover."""
     text = {"text": {"type": "string", "full_text_search": True}}
     rows = [{"id": i, "n": i, "text": "coral " * (i % 4) + "reef"} for i in range(40)]
     write(store, "ns", {"schema": text, "upsert_rows": rows})
@@ -337,7 +335,7 @@ def test_computed_scores_still_see_every_document(store, taken):
 
 
 def test_ranges_do_not_narrow_what_few_candidates_bill(store):
-    """Below the candidate cap the documents read are billed, so a range must not reduce them."""
+    """Check that a range does not reduce the documents read and billed below the candidate cap."""
     write(store, "ns", {"upsert_rows": [{"id": i, "cat": str(i % 10), "n": i} for i in range(200)]})
     for body in (COUNT, {"aggregate_by": {"s": ["Sum", "n"]}}, {"rank_by": ["n", "asc"], "limit": 2}):
         expr = ["And", [["cat", "Eq", "3"], ["n", "Lt", 50]]]
@@ -346,7 +344,6 @@ def test_ranges_do_not_narrow_what_few_candidates_bill(store):
             source = IndexedSource(store, db, info)
             search(source, body | {"filters": expr}, info["schema"], info["metric"])
             assert source.examined == 20 and not source.accounted
-            # A range alone was always a scan.
             source = IndexedSource(store, db, info)
             search(source, body | {"filters": ["n", "Lt", 2]}, info["schema"], info["metric"])
             assert source.examined == 200 and source.accounted
@@ -365,7 +362,6 @@ def test_groups_with_values_too_long_for_postings(store, taken, monkeypatch):
     compare(store, bodies + filtered)
     assert taken == ["count_values"] * 8 + ["_aggregate_rows"] * 8
     index_settings.disabled.clear()
-    # Too many to look at: the query scans.
     attributes.CANDIDATE_FRACTION = 4
     taken.clear()
     compare(store, bodies)
@@ -408,7 +404,7 @@ def test_an_aborted_write_leaves_index_and_sizes(store):
 
 
 def as_format_4(store):
-    """Turn a database into what the build before the ordered index wrote."""
+    """Turn a database into what a release without the ordered index, format 4, wrote."""
     with store.transaction(write=True) as db:
         for name in ("size_insert", "size_delete"):
             db.execute(f"DROP TRIGGER {name}")
@@ -429,12 +425,11 @@ def test_upgrade_adds_only_what_format_4_lacks(tmp_path, monkeypatch, taken):
     rng = random.Random(6)
     bodies = [part(rng) for _ in range(120)]
     compare(upgraded, bodies, scans=False)
-    assert taken == []  # Not trusted before the backfill.
+    assert taken == []
     rebuilt = []
     original = index.rebuild
     monkeypatch.setattr(index, "rebuild", lambda *args: rebuilt.append(args[2]) or original(*args))
     index.backfill(upgraded)
-    # A write that no index update accounted for makes the old index unusable, not upgradable.
     assert rebuilt == ["stale"]
     for name in ("ns", "stale"):
         assert verified(upgraded, name) == []
@@ -467,7 +462,6 @@ def test_sort_of_few_matches_reads_them_instead_of_walking(store, monkeypatch, t
             patch.setattr(index_settings, "disabled", {"walk-predicate"})
             compare(store, [body])
         assert taken == ["_first_ordered"] * walked
-        # A predicate sorts the few keys itself, so only the page is read.
         taken.clear()
         compare(store, [body])
         assert taken == ["_first_ordered"]
@@ -479,7 +473,6 @@ def test_aggregations_use_columns_only_where_they_cost_less(store):
     with store.transaction() as db:
         source = IndexedSource(store, db, store.info(db, "ns"))
         assert [source._columns_pay_off(1000, columns) for columns in (1, 3, 4)] == [True, True, False]
-        # A quarter of the documents can be read by key.
         assert source._columns_pay_off(250, 1) and not source._columns_pay_off(250, 2)
         assert source._columns_pay_off(251, 2) and not source._columns_pay_off(10, 1)
 
@@ -493,7 +486,7 @@ def test_an_and_of_very_many_comparisons(store, taken):
 
 
 def test_values_of_another_type_are_left_to_the_documents(store, taken):
-    """Documents written past the API: the index must neither fail on them nor hide them."""
+    """Check that the index neither fails on documents written past the API nor hides them."""
     seed(store)
     odd = [{"id": 1, "f": 2, "at": "2024-01-01T00:00:00Z", "full": 3}, {"id": 2, "n": 1.5, "full": 3}]
     with store.transaction(write=True) as db:
@@ -507,7 +500,6 @@ def test_values_of_another_type_are_left_to_the_documents(store, taken):
     odd_part += [{"rank_by": [name, "asc"], "limit": 90} for name in ("n", "f", "at")]
     odd_part += [{"aggregate_by": {"m": ["Max", name]}} for name in ("f", "at")]
     compare(store, odd_part)
-    # The equality postings hold any value of `n` as JSON; the other two have no other index.
     assert taken == ["_aggregate_rows"]
     taken.clear()
     compare(store, [COUNT | {"filters": ["full", "Lt", 7]}, {"rank_by": ["u", "asc"], "limit": 90}])
@@ -515,7 +507,7 @@ def test_values_of_another_type_are_left_to_the_documents(store, taken):
 
 
 def test_a_filter_a_document_can_fail_is_left_to_the_scan(tmp_path, monkeypatch):
-    """An empty range must not hide a comparison that fails on a stored array."""
+    """Check that an empty range does not hide a comparison that fails on a stored array."""
     store = Store(tmp_path / "x.db")
     rows = [{"id": i, "p": i, "a": [1, 2] if i % 50 == 3 else [5]} for i in range(400)]
     write(store, "ns", {"schema": {"id": "uint", "p": "int", "a": "[]int"}, "upsert_rows": rows})
@@ -546,7 +538,7 @@ def test_a_filter_a_document_can_fail_is_left_to_the_scan(tmp_path, monkeypatch)
 
 
 def test_a_format_4_index_serves_and_follows_writes_until_it_is_upgraded(tmp_path, monkeypatch, taken):
-    """Before the upgrade the old index answers what it always could, and writes keep it usable."""
+    """Check that a format 4 index answers what it could and that writes keep it usable."""
     store = Store(tmp_path / "x.db")
     seed(store)
     as_format_4(store)
@@ -560,12 +552,12 @@ def test_a_format_4_index_serves_and_follows_writes_until_it_is_upgraded(tmp_pat
     rng = random.Random(8)
     bodies = [part(rng) for _ in range(120)]
     compare(old, bodies, scans=False)
-    assert taken == []  # Nothing reads the structures that format 4 lacks.
+    assert taken == []
     rebuilt = []
     original = index.rebuild
     monkeypatch.setattr(index, "rebuild", lambda *args: rebuilt.append(args[2]) or original(*args))
     index.backfill(old)
-    assert rebuilt == []  # The light upgrade was enough: the write had kept the index valid.
+    assert rebuilt == []
     assert verified(old, "ns") == []
     with old.transaction() as db:
         assert index.current(db, old.info(db, "ns"))

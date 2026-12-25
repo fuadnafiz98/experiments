@@ -118,7 +118,6 @@ def test_a_reclaim_that_meets_a_busy_lock_is_queued_again(tmp_path, monkeypatch,
     fill(store)
     write(store, "docs", {"delete_by_filter": ["id", "Lt", ROWS // 2]})
     startup = maintenance.Startup(store)
-    # The commits of the start must not queue the job already.
     monkeypatch.setattr(store_module, "worth_reclaiming", lambda db: False)
     startup.start()
     try:

@@ -7,8 +7,9 @@ import { Sheet, SheetContent, SheetTitle } from "@workspace/ui/components/sheet"
 import { useIsMobile } from "@workspace/ui/hooks/use-mobile";
 
 /**
- * The main column with an optional pane on the right: a resizable panel on wide screens, a sheet on narrow ones.
- * The server cannot know the width, so styles hide the panel on narrow screens until the sheet takes over.
+ * Shows the main column with an optional pane on the right.
+ * The pane is a resizable panel on wide screens and a sheet on narrow ones. The server cannot know the width, so styles hide the panel on
+ * narrow screens until the sheet takes over.
  */
 export function WithSidePane({ children, title, pane, onClose }: { children: React.ReactNode; title: string; pane: React.ReactNode; onClose: () => void }) {
   const isMobile = useIsMobile();

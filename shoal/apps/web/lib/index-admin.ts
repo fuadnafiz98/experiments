@@ -1,4 +1,3 @@
-/** What administrators can ask about the index and start on it. None of it returns a text. */
 import type { DatabaseSync } from "node:sqlite";
 import { record } from "./audit";
 import { exportNamespaces, makeBackup, makeIncrementalBackup } from "./backups";
@@ -23,14 +22,17 @@ const once = { maxRetries: 0 } as const;
 
 type Metadata = Awaited<ReturnType<ReturnType<ReturnType<typeof reef>["namespace"]>["metadata"]>> & { branching?: { parent: string } };
 
+/**
+ * Describes a namespace from the metadata of Reef.
+ * `waitingRows` is null for the released version, which only says how many bytes are left.
+ */
 export const namespaceStatus = (namespace: string, metadata: Metadata): NamespaceStatus => ({
   namespace, documents: metadata.approx_row_count, bytes: metadata.approx_logical_bytes, indexStatus: metadata.index.status,
-  // The released Reef only says how many bytes are left.
   waitingRows: "unindexed_rows" in metadata.index ? metadata.index.unindexed_rows : null,
   lastWriteMs: metadata.last_write_at ? Date.parse(metadata.last_write_at) : null,
 });
 
-/** One page of the namespaces in Reef whose name starts with `prefix`, each with its size and what Shoal uses it for. */
+/** Lists one page of the namespaces in Reef whose name starts with `prefix`, with their size and what Shoal uses them for. */
 export async function listNamespaces(db: DatabaseSync, { prefix = "shoal-", cursor, pageSize = 10 }: { prefix?: string; cursor?: string; pageSize?: number }): Promise<NamespacePage> {
   if (!prefix.startsWith("shoal-")) throw new RequestError(400, "The namespaces of Shoal start with shoal-.");
   const page = await reef().namespaces({ prefix, cursor, page_size: pageSize }, once);
@@ -45,12 +47,10 @@ export async function listNamespaces(db: DatabaseSync, { prefix = "shoal-", curs
   const useOf = (name: string): Pick<StoredNamespace, "use" | "holds"> => {
     if (uses.has(name)) return uses.get(name)!;
     if (replaced.has(name)) return { use: "replaced", holds: "" };
-    // An index from before Shoal kept a list of its namespaces.
     try { return known.some(({ name: listed }) => listed === name) ? { use: "replaced", holds: "" } : { use: "live", holds: (scopeOf(name), name) }; } catch { return { use: "unknown", holds: "" }; }
   };
   const namespaces: StoredNamespace[] = [];
   for (const { id } of page.namespaces) {
-    // It may have been deleted since the list was read.
     const metadata = await reef().namespace(id).metadata({}, once).catch(error => { if ((error as { status?: number }).status === 404) return null; throw error; }) as Metadata | null;
     if (metadata) namespaces.push({ ...namespaceStatus(id, metadata), ...useOf(id), parent: metadata.branching?.parent ?? null });
   }
@@ -66,14 +66,12 @@ const liveNamespaces = async (db: DatabaseSync): Promise<string[]> => {
 const liveParts = async (db: DatabaseSync): Promise<string[]> =>
   [...new Set((await liveNamespaces(db)).flatMap(name => { const { open, sealed } = routeOf(db, name); return [open, ...sealed ? [sealed] : []]; }))];
 
-/** On the global object, because Next.js loads this module once per bundle. */
 const shared = globalThis as { shoalHintedAt?: number };
-/** People open the search more often than an index falls out of memory. */
 const hintEveryMs = 30_000;
 
 /**
- * Tells Reef that somebody is about to search, so that it loads the index while they type. Nobody waits for it. The released Reef reads
- * every row before it answers a hint and keeps others waiting meanwhile, so it gets none.
+ * Tells Reef that somebody is about to search, so that it loads the index while they type.
+ * Nobody waits for it. The released Reef gets no hint, because it reads every row before it answers one and keeps other requests waiting.
  */
 export async function hintWarm(db: DatabaseSync): Promise<boolean> {
   if (Date.now() - (shared.shoalHintedAt ?? 0) < hintEveryMs) return false;
@@ -83,7 +81,6 @@ export async function hintWarm(db: DatabaseSync): Promise<boolean> {
     await Promise.all((await liveParts(db)).map(name => reef().namespace(name).hintCacheWarm({}, once)));
     return true;
   } catch (error) {
-    // The search that follows says what is wrong.
     console.error("Reef was not told to warm up", error instanceof Error ? error.message : error);
     return false;
   }
@@ -101,18 +98,16 @@ export async function warmIndex(db: DatabaseSync, report: (progress: Progress) =
     milliseconds[name] = Math.round(performance.now() - started);
   }
   report({ stage: "", done: names.length });
-  // A newer Reef answers at once and goes on in the background, so the times say nothing.
   return (await capabilities()).fromIndex ? { accepted: names.length } : { milliseconds };
 }
 
-/** Rows whose vectors are looked up again, per namespace. */
 const recallSamples = 10;
 const recallDepth = 10;
 
 /**
- * How many of the ten nearest rows a vector search finds, compared with a full scan. Reef draws samples itself only from an
- * attribute named "vector". Shoal's vectors are generated and named after their text, so it takes some and asks about each, with the
- * filter that searches have. Encrypted namespaces are left out: Reef has no vector index for them and always does a full scan.
+ * Measures how many of the ten nearest rows a vector search finds, compared with a full scan.
+ * Reef draws samples itself only from an attribute named "vector", which Shoal does not have, so Shoal picks some vectors and asks about
+ * each with the filter of a search. Encrypted namespaces are left out, because Reef always scans them fully.
  */
 export async function measureRecall(db: DatabaseSync, personId: Id, report: (progress: Progress) => void): Promise<Record<string, unknown>> {
   const viewer = readingWithVectors(viewerFor(db, personId));
@@ -127,7 +122,6 @@ export async function measureRecall(db: DatabaseSync, personId: Id, report: (pro
     const attribute = `embed_${textAttribute[scopeOf(name)]}`;
     const vectors = await scopedVectors([], reader, name, attribute, recallSamples);
     let sum = 0;
-    // By default the SDK asks for an operation and looks a second later whether it is done. Reef needs milliseconds.
     for (const vector of vectors) sum += (await reef().namespace(open).recall({ num: 1, top_k: recallDepth, rank_by: [attribute, "ANN", vector], filters: viewerFilter(reader) }, { ...once, headers: { prefer: null } })).avg_recall;
     recall[name] = vectors.length ? sum / vectors.length : null;
   }
@@ -136,10 +130,10 @@ export async function measureRecall(db: DatabaseSync, personId: Id, report: (pro
 }
 
 /**
- * How Reef runs a search, as somebody typed it: the search is run again for the person who asks, and a newer Reef says for each of its
- * requests how it found the rows, and why it read all of them if it did. The released one only has a plan for the general case. That
- * is asked for as the search itself would be: with the same reading of what was typed, only the channels that are left of those the
- * person can read, and only the namespaces that have something of them. A search that nothing can match has no plan.
+ * Explains how Reef runs a search as somebody typed it, with the permissions of the person who asks.
+ * A newer Reef says for each request how it found the rows, or why it read all of them. The released version only has a plan for the
+ * general case, which is asked for with the same words, channels and namespaces as the search. A search that nothing can match has no
+ * plan.
  */
 export async function explainSearch(db: DatabaseSync, personId: Id, { query, scope }: { query: string; scope: SearchScope }): Promise<QueryExplanation & { notices: string[] }> {
   const viewer = { ...viewerFor(db, personId), explains: true };
@@ -159,7 +153,6 @@ export async function explainSearch(db: DatabaseSync, personId: Id, { query, sco
     const inSealed = sealed ? reader.channelIds.filter(id => !publicIds.has(id)) : [];
     for (const [part, channelIds] of [[open, inOpen], [sealed, inSealed]] as const) {
       if (!part || !channelIds.length) continue;
-      // A plan has no rows, so there is nothing to check afterwards.
       const filters = viewerFilter({ ...reader, channelIds });
       const explain = async (request: string, rank: ["BM25", string] | ["ANN", ["Embed", string]]) => {
         const { plan_text: plan } = await reef().namespace(part).explainQuery({ rank_by: [attribute, ...rank] as never, limit: 20, filters }, once);
@@ -175,6 +168,10 @@ export async function explainSearch(db: DatabaseSync, personId: Id, { query, sco
 
 export type AdministratorWork = Exclude<OperationKind, "schema">;
 
+/**
+ * Starts long work for an administrator in the background.
+ * `operation` is its id for the list of operations, and `finished` settles when it ends.
+ */
 export function startWork(db: DatabaseSync, personId: Id, kind: AdministratorWork): { operation: number; finished: Promise<void> } {
   const work = {
     rebuild: { label: "Rebuild the index", run: async (report: (progress: Progress) => void) => ({ ...await rebuildIndex(db, report) }) },

@@ -1,4 +1,3 @@
-/** The write and admin features against a real Reef. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -308,7 +307,6 @@ test("recall, plans and warming work on the live index", { skip }, async () => {
   assert.equal(recall["shoal-messages-2024"], 1);
   const { plans, reef: calls } = await explainSearch(db, "p1", { query: "photo uploads", scope: "messages" });
   const { fromIndex } = await capabilities();
-  // A newer Reef explains the requests that were really sent.
   assert.equal(plans.length, fromIndex ? 0 : 4);
   assert.ok(plans.every(({ plan }) => plan.length > 10) && calls.length > 0);
   const warmed = await warmIndex(db, () => {});
@@ -381,7 +379,6 @@ test("later backups add what is new, exports leave encrypted channels out, and b
     assert.match(texts, /photo uploads/);
     assert.doesNotMatch(texts, /zebrafinch/);
 
-    // The older backup does not know the later message.
     const rows = (await reef().namespace(routeOf(db, "shoal-messages-2025").open).metadata()).approx_row_count;
     const python = reefPython(reefFolder()!);
     const target = path.join(real.folder, "restored.sqlite3");
@@ -419,7 +416,6 @@ test("with a key, private channels are in encrypted namespaces, and members find
   const { message } = await postMessage(db, { channelId: "c3", authorId: "p1", text: "The zebrafinch plan is ready.", threadId: null });
   assert.equal((await found(db, "p2", "zebrafinch")).length, 3);
   await removeMessage(db, "p1", message.id);
-  // A public thread that goes to a private channel leaves the open namespace.
   await moveThreadTo(db, "p1", "m1", "c3");
   assert.ok(!(await ids("shoal-messages-2024")).includes("m1") && (await ids("shoal-messages-2024-private")).includes("m1"));
   assert.deepEqual([await found(db, "p2", "river"), await found(db, "p3", "river")], [["m1"], []]);

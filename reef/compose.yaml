@@ -6,15 +6,10 @@ services:
     ports:
       - "127.0.0.1:8787:8787"
     environment:
-      # Every setting of README "Settings" is passed on. A name without a value takes the value of the
-      # shell or of an .env file beside this file; if it has none, the server uses its default.
-      # Not listed: REEF_DB is set by the image, REEF_KEYS_FILE and REEF_ACCESS_FILE by
-      # compose.keys.yaml and compose.access.yaml, which also mount the files.
       REEF_API_KEY: "${REEF_API_KEY:?Set REEF_API_KEY to a long random secret}"
       REEF_ALLOW_WEAK_KEY:
       REEF_READ_KEY:
       REEF_REGION:
-      # Index and vector search
       REEF_INDEX:
       REEF_DISABLE_PATHS:
       REEF_ANN_PROBES:
@@ -24,18 +19,15 @@ services:
       REEF_VECTOR_CACHE_BYTES:
       REEF_INDEX_DRAIN_PAUSE_MS:
       REEF_ATTRIBUTE_POSTING_MAX_BYTES:
-      # Writes and disk space
       REEF_BODY_FORMAT:
       REEF_FILTER_WRITES:
       REEF_WRITE_WAIT_SECONDS:
       REEF_WRITE_BYTES_PER_SECOND:
       REEF_WAL_CHECKPOINT_BYTES:
       REEF_RECLAIM_PAGES:
-      # Query admission and limits
       REEF_MAX_CONCURRENT_QUERIES:
       REEF_MAX_QUEUED_QUERIES:
       REEF_QUERY_TIMEOUT_SECONDS:
-      # On here, off in the server: without it four exact searches took 5.7 GB, above mem_limit. 0 switches it off.
       REEF_QUERY_MEMORY_BYTES: "${REEF_QUERY_MEMORY_BYTES:-33554432}"
       REEF_MAX_WRITE_BODY_BYTES:
       REEF_MAX_QUERY_BODY_BYTES:
@@ -43,14 +35,12 @@ services:
       REEF_RECALL_MAX_ROWS:
       REEF_RECALL_MAX_RESULT_BYTES:
       REEF_MAX_PENDING_RECALLS:
-      # API behavior and monitoring
       REEF_REQUIRE_KNN_FILTERS:
       REEF_EXTENSIONS:
       REEF_REFERENCE_STATUS:
       REEF_HELP_URL:
       REEF_LEGACY_I8:
       REEF_METRICS_NAMESPACES:
-      # Model providers
       REEF_EMBED_URL:
       REEF_EMBED_MODEL:
       REEF_EMBED_MODELS:
@@ -70,21 +60,14 @@ services:
       REEF_MODEL_ERROR_DETAIL:
     volumes:
       - data:/data
-    # SIGTERM first; uvicorn finishes in-flight requests (up to --timeout-graceful-shutdown 20 s),
-    # stops startup work and checkpoints the WAL before this grace period ends in SIGKILL.
     stop_grace_period: 30s
     logging:
       driver: json-file
       options:
         max-size: 10m
         max-file: "3"
-    # Conservative resource limits for one instance; size them with README "Running Reef in production".
-    # The vector cache takes up to 512 MB (REEF_VECTOR_CACHE_BYTES).
-    # Large tie sets, filters, decoded documents and pinned snapshots can add more.
     mem_limit: 4g
-    # Queries execute mostly on one core; the second leaves room for SQLite, the health probe and the OS.
     cpus: 2.0
-    # Allow for 40 default AnyIO tokens, 24 query and 24 provider query tokens by default, and 1-8 reader threads per pinned namespace.
     pids_limit: 512
     read_only: true
     tmpfs:

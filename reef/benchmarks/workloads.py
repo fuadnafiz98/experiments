@@ -120,7 +120,6 @@ def _vector(ctx, name, mode, kind=None, stream=0):
     )
     if kind:
         metrics["selectivity"] = round(float(np.mean([m.mean() for m in masks])), 5)
-    # recall@100 uses every query of the workload (earlier versions used only a fifth of them).
     latencies, wall, results = timed(ctx.server, QUERY, bodies(100, n))
     truth = ground_truth(ctx.corpus.vectors, vectors, 100, masks)
     metrics |= _recall_detail("recall_at_100", [_ids(r) for r in results], truth)
@@ -183,6 +182,11 @@ def bm25_filter(ctx):
 
 
 def hybrid(ctx):
+    """Measure hybrid queries fused by reciprocal rank.
+
+    A mismatch can come from approximate search in the vector leg as well as from fusion, so read it
+    with the recall of the vector workload.
+    """
     n = ctx.count("hybrid")
     vectors = ctx.corpus.query_vectors(n, 20)
     texts = ctx.corpus.text_queries(n, 20)
@@ -201,8 +205,6 @@ def hybrid(ctx):
     ]
     latencies, wall, results = timed(ctx.server, QUERY, bodies)
     hits = [len(r["results"][0]["rows"]) for r in results]
-    # Expected: RRF of the exact vector top-10 and the exact BM25 top-10. A mismatch can come from
-    # approximate ANN in the vector leg as well as from fusion, so read it with the ANN recall.
     expected = [
         rrf(pair, 10)
         for pair in zip(

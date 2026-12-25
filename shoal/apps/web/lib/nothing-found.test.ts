@@ -1,7 +1,3 @@
-/**
- * When a search says that it found nothing. The rule is measured on the sample company: on its messages with a ranking by words that is
- * computed here, and on its records with a real Reef, which also tells whether the memory page keeps to phrases.
- */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { onlyNearest } from "./closeness";
@@ -21,7 +17,6 @@ const { db, company } = testDatabase();
 const personId = "p1";
 const names = new Set(company.people.flatMap(({ name }) => queryWords(name).map(stem)));
 
-/** What a ranking by words puts first, and in how many texts each word is. */
 const readable = new Set(store.readableChannelIds(db, personId));
 const messages = company.messages.filter(({ channelId }) => readable.has(channelId));
 const lengths: number[] = [];
@@ -49,7 +44,6 @@ function look(query: string) {
   return { first, nothing: !first.length || onlyNearest(query, { frequencies, texts: messages.length }, names, first.map(({ text }) => text)) };
 }
 
-/** Of the searches that show what was looked for among the first five, those that would show nothing instead. */
 function hiddenAmong(searches: { query: string; ids: string[] }[]) {
   const seen = searches.map(({ query, ids }) => ({ query, ids, ...look(query) })).filter(({ first, ids }) => first.slice(0, 5).some(({ id }) => ids.includes(id)));
   return { seen: seen.length, hidden: seen.filter(({ nothing }) => nothing).map(({ query }) => query) };
@@ -127,7 +121,6 @@ test("vague and misspelled searches in memory still show the record", { skip: wi
   const typing = { seen: 0, hidden: [] as string[], corrected: 0 };
   for (const { question, sources, category } of company.groundTruth) {
     if (["count", "private fact", "document"].includes(category)) continue;
-    // A letter is missing in the two longest words.
     const words = queryWords(question).filter(word => word.length >= 6 && !/\d/.test(word)).sort((a, b) => b.length - a.length).slice(0, 2);
     const q = words.reduce((text, word) => text.replace(new RegExp(word, "i"), word.slice(0, 3) + word.slice(4)), question);
     const isIt = (records: { id: string }[]) => records.slice(0, 5).some(({ id }) => sources.includes(id.replace(/^r-/, "")));

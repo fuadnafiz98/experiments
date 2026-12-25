@@ -11,10 +11,6 @@ function Progress({
   max = 100,
   ...props
 }: ProgressPrimitive.Root.Props) {
-  /*
-    The bar fills by scaling a full-width indicator instead of transitioning Base UI's inline width,
-    so a value change animates on the compositor and never re-lays out the track.
-  */
   const fraction = value == null ? null : Math.min(1, Math.max(0, (value - min) / (max - min)))
   return (
     <ProgressPrimitive.Root

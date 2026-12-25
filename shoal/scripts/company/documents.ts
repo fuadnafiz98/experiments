@@ -1,4 +1,3 @@
-/** Long-form shared documents, some of which carry a planted fact. */
 import { type DocumentFact, documentFacts, problems, type ProblemFact } from "./facts";
 import { paragraph } from "./chatter";
 import type { Random } from "./random";

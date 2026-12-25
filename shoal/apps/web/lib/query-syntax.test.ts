@@ -42,7 +42,6 @@ test("a star inside a name stands for the rest of it", () => {
   const [pattern] = parseQuery("deploy-*.yaml").patterns;
   const expression = new RegExp(pattern!.value.replace("(?i)", ""), "i");
   assert.deepEqual(["see deploy-eu.yaml", "deploy- eu.yaml", "deploy-eu.yml"].map(text => expression.test(text)), [true, false, false]);
-  // Signs of regular expressions are plain text.
   assert.doesNotThrow(() => new RegExp(parseQuery("a(b[c*d.e").patterns[0]!.value.replace("(?i)", "")));
 });
 

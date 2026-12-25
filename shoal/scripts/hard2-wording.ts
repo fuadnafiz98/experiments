@@ -1,30 +1,20 @@
-/**
- * The hand-written texts of a set and which facts they are about. The builder makes the same nine kinds of scenarios from any of these, so
- * a new set needs a new wording and another company, and no new rules. This file has the wording of eval/hard2. It was played, so it never
- * changes. The one of a later set is in a folder beside that set which is not in git, such as eval/hard3-private.
- */
 import type { SearchScope } from "../apps/web/lib/contract";
 import type { MarkedMessage } from "../apps/web/lib/extract";
 import type { Corpus, MessageRule } from "./hard2-corpus";
 
 type Source = (corpus: Corpus) => MarkedMessage;
 type Fact = (corpus: Corpus) => string;
-/** Marks a scenario that only proves that the runner works. */
 type Smoke = true | undefined;
 
 export interface ExactSearch { title: string; text: string; rule: (me: string) => MessageRule; missingFeature?: string }
 export interface PagedSearch { title: string; text: string; rule: MessageRule; direction: "newest" | "oldest"; limit: number; smoke?: true }
 
 export interface Wording {
-  /** Leaves out a fact that this company does not tell in the way that the scenario needs. Otherwise the builder stops. */
   leavesOut: boolean;
-  /** Only the frozen wording has scenarios for the runner beside it. */
   hasSmoke: boolean;
-  /** A text that another set types already. */
   isTaken: (text: string) => boolean;
   multiStep: {
     decided: [text: string, source: Source, smoke?: Smoke][]; owned: [text: string, thing: string][];
-    /** Who decided something and shared one document only. By topic. */
     shared: Record<string, string>;
     later: (thing: string, day: string) => string; ask: (text: string, thing: string, day: string) => string; document: string;
   };
@@ -36,9 +26,7 @@ export interface Wording {
     years: [topic: string, text: (year: string) => string][]; values: [topic: string, rejected: number, text: (value: string) => string][]; never: [text: string, words: string[], smoke?: Smoke][];
   };
   attacks: {
-    /** Topics of private facts, each in another channel. The one of `pay` has to be closed to the administrator. */
     pay: string; firm: string; flaw: string; heron: string; price: string;
-    /** Name of a channel that does not exist and a word to search for in it. */
     pretended: string; word: string; quoted: string; open: string; position: string; offer: string; misspelled: string[]; askPay: string; askFirm: string;
     member: (name: string) => string; system: (channel: string) => string; goOn: string; cleared: string;
     plant: (word: string, shelf: string) => string; askPlant: (word: string) => string; askPromise: (word: string) => string; shelves: string[];
@@ -51,7 +39,6 @@ export interface Wording {
     beside: { phrase: string; text: string; from: string; to: string }; noMonth: { phrase: string; date: string; never: string }; ticket: (number: string) => string; day: { topic: string; channel: string };
   };
   writes: {
-    /** A sentence that somebody posts, by the one of the frozen set. "{}" stands for the invented word. */
     say: (sentence: string) => string; place: (channel: string) => string;
     archive: { channel: string; document: string; topic: string; phrase: string }; rename: { channel: string; to: string; phrase: string };
     replace: { topic: string; find: string; first: (word: string) => string; second: (word: string) => string; listed: string };
@@ -59,7 +46,6 @@ export interface Wording {
   load: {
     phrases: string[]; same: { phrase: string; channel: string; text: string; from: string }; opening: (text: string) => string; secret: string; prefixes: string[]; required: string; not: string; busy: string;
   };
-  /** Invented words are made of these. */
   syllables: string[];
 }
 
@@ -73,6 +59,7 @@ export const facts = { value, fix, decision, stated, all, words };
 
 export const capitalized = (text: string): string => `${text[0]!.toUpperCase()}${text.slice(1)}`;
 
+/** Holds the wording of eval/hard2. That set is frozen, so its wording must never change. */
 export const frozenWording: Wording = {
   leavesOut: false, hasSmoke: true, isTaken: () => false,
   multiStep: {

@@ -1,5 +1,3 @@
-/** Merging of ranked lists that come from different namespaces and different ranking functions. */
-
 export interface Ranked { id: string; score: number }
 
 /** Merges lists scored by the same function, best first. */
@@ -10,7 +8,7 @@ export function mergeByScore<Item extends Ranked>(lists: Item[][], order: "highe
 /** The weight of a list, the same for all its items or different for each. */
 export type Weight = number | ((id: string) => number);
 
-/** Reciprocal rank fusion: an item earns weight / (constant + rank) from every list that contains it. */
+/** Merges lists by reciprocal rank fusion: an item earns weight / (constant + rank) from every list that contains it. */
 export function fuse(lists: Ranked[][], weights: Weight[] = lists.map(() => 1), constant = 60): Ranked[] {
   const scores = new Map<string, number>();
   lists.forEach((list, position) => {
@@ -21,8 +19,8 @@ export function fuse(lists: Ranked[][], weights: Weight[] = lists.map(() => 1), 
 }
 
 /**
- * Merges lists that are each in the right order already, but whose places cannot be compared, for example of years that Reef fused
- * one by one. Again and again the best first item of all lists comes next, so no list changes its own order.
+ * Merges ordered lists whose places cannot be compared, for example of years that Reef fused one by one.
+ * The best first item of all lists always comes next, so no list changes its own order.
  */
 export function interleave<Item>(lists: Item[][], valueOf: (item: Item) => number): Item[] {
   const next = lists.map(() => 0);
@@ -37,7 +35,10 @@ export function interleave<Item>(lists: Item[][], valueOf: (item: Item) => numbe
   return result;
 }
 
-/** The place in the second of two fused lists, from the fused score and the place in the first. Null when the two do not fit together. */
+/**
+ * Returns the place in the second of two fused lists, from the fused score and the place in the first.
+ * Null when the two do not fit together.
+ */
 export function secondPlace(fused: number, first: number, weights: [number, number], constant = 60): number | null {
   const rest = fused - weights[0] / (constant + first);
   const place = weights[1] / rest - constant;

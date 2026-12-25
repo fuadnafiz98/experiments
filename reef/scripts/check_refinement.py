@@ -52,7 +52,6 @@ AGGREGATE_VALUES = {
 }
 AGGREGATE_OPS = ("Add", "Sub", "Mul", "Div", "Least", "Greatest")
 
-# The states and filters of ReadPaths.lean, in its order.
 READ_SCHEMA = {
     "n": "int",
     "text": {
@@ -92,7 +91,6 @@ READ_PAGES = (
     {"rank_by": ["n", "asc"], "limit": 1},
     {"rank_by": ["id", "asc"], "limit": {"total": 2, "per": {"attributes": ["n"], "limit": 1}}},
 )
-# (rows per group, limit, offset)
 GROUP_SHAPES = [(per, *page) for per in (1, 2) for page in ((1, 0), (2, 0), (2, 1), (3, 0))]
 
 
@@ -156,7 +154,10 @@ def observe_admission(initial, trace):
 
 
 def evaluate(lean, filename):
-    # Lean allows unfinished declarations with warnings. Fail on any diagnostic.
+    """Run a Lean program and return the lines it prints.
+
+    Any diagnostic fails, because Lean only warns about unfinished declarations.
+    """
     result = subprocess.run(
         [lean, "-DwarningAsError=true", "--run", str(Path("proofs") / filename)],
         text=True,
@@ -193,7 +194,6 @@ def store_rows(store, db, state):
         for number, value in enumerate(state, 1)
         if value is not None
     ]
-    # A namespace without documents has had one.
     first = rows or [{"id": 1, "n": 0, "text": "x"}]
     store.write(db, "reads", {"schema": READ_SCHEMA, "upsert_rows": first})
     if not rows:
@@ -201,7 +201,7 @@ def store_rows(store, db, state):
 
 
 def observe_read(store, db, info, scan, expr, paths):
-    """One line of ReadPaths.observe, from the index alone; `scan` has every document."""
+    """Return one line of ReadPaths.observe from the index alone; `scan` has every document."""
 
     def rows_of(keys):
         return [row for row in scan if str(row["id"]) in keys]
@@ -228,7 +228,6 @@ def observe_read(store, db, info, scan, expr, paths):
     if compiled is None:
         line += ["-", "-"]
     else:
-        # Also the form that starts from known keys.
         for form in (compiled, predicate.from_keys(index, compiled, expr, schema)):
             members, params = form.members()
             keys = set(bulk.keys(db, f"({members}) AS matching WHERE 1", params))
@@ -264,7 +263,7 @@ def observe_read(store, db, info, scan, expr, paths):
 
 
 def observe_deepening(depth, growth, most, ranked, shape):
-    """IndexedSource._deepened and query._page over a ranking given as the group of each row."""
+    """Run IndexedSource._deepened and query._page over a ranking given as the group of each row."""
     per, limit, offset = shape
     rows = [{"id": number, "group": group} for number, group in enumerate(ranked)]
     limits = {"total": limit, "per": {"attributes": ["group"], "limit": per}}
@@ -307,7 +306,6 @@ def compare_reads(expected):
     if not paths.keys() - {plan.SCAN}:
         raise AssertionError("No page came from the index")
     words = [groups for size in range(8) for groups in itertools.product((0, 1), repeat=size)]
-    # Rankings that need several rounds with the steps of the production code.
     long = [(0,) * leading + groups for leading in (4, 8, 16, 33) for groups in words if len(groups) < 4]
     settings = [(1, 2, 100, words), (1, 2, 3, words), (source.PER_DEPTH, source.PER_GROWTH, 100, long)]
     pages = 0

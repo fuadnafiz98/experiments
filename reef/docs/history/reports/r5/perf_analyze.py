@@ -90,7 +90,6 @@ for label, ref, new in [
     print(f"all-pairs gate {label}: {fail}/{total} combinations fail; per op {per}")
 
 
-# within-invocation pairs (exactly what CI would do: run-0/run-1 of one invocation)
 def inv(runs):
     d = {}
     for name, r in runs:
@@ -110,7 +109,6 @@ for a in bi:
             per[op] += 1
 print(f"within-invocation pairs base->cand: {fail}/{total} fail; per op {per}")
 
-# claimed improvements: slower run on each revision, per invocation pairing and over medians
 print("\n## Slower-run p99 change (PERF.md method) for each base-inv x cand-inv")
 for op in OPS:
     ch = [

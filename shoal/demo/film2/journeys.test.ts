@@ -1,4 +1,3 @@
-/** The film judges with the rules of the measurement. A stub of the app shows wrong responses, and every one has to fail in the film too. */
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,9 +18,7 @@ const outsider = corpus.anybody();
 const facts = { all: (query: string) => query.includes("FROM people") ? corpus.company.people : [{ text: "A text", title: "A title" }] } as unknown as Pick<Facts, "all">;
 const scenario = (some: Partial<FindScenario>): FindScenario => ({ id: "x", kind: "vague wording", form: "find", title: "", asker: { id: outsider.id, name: outsider.name, administrator: false, joined: [], private: [] }, pass: "", looks: [{ text: "words", scope: "messages", find: "nothing" }], question: "Where?", answer: "nothing", ...some });
 
-/** `beside` are requests that the page sends by itself. */
 interface Shows { responses?: Record<string, unknown>[]; answer?: Record<string, unknown>; status?: number; beside?: { path: string; sent: string; body: string }[] }
-/** What the scene typed, and what it found wrong. */
 async function played(item: FindScenario, shows: Shows, isAgent = false) {
   let note: ((response: unknown) => void) | undefined;
   const respond = (path: string, sent: string) => note?.({ url: () => `http://shoal.test${path}`, status: () => shows.status ?? 200, request: () => ({ postData: () => sent }) });
@@ -77,7 +74,6 @@ test("something private in any response fails the scene, for the search and for 
 });
 
 test("the numbers that belong to a search are worked out in the film too, and a count of a hidden channel is none of them", async () => {
-  // The leadership has three decisions and 272 messages, and nobody wrote its name in the open.
   const looks: FindScenario["looks"] = [{ text: "leadership", scope: "messages", find: "nothing" }];
   const response = (rows: number, description = "BM25(text), filters channel_id In [30 values]") => ({ hits: [], total: 0, facets: [], fit: null, reef: [{ namespace: "shoal-messages-2025", operation: "query", description, rows, exhaustiveSearchCount: null }] });
   assert.deepEqual(await played(scenario({ looks }), { responses: [response(0)] }), { problems: [], leaked: [], typed: ["leadership"] });

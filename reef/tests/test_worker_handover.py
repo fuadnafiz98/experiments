@@ -39,6 +39,5 @@ def test_a_write_succeeds_whenever_the_worker_is_taken_away(tmp_path, monkeypatc
         store.left = None
         with store.transaction() as db:
             unfinished = builder.unfinished_sets(db, "ns")
-        # The work is done, or waits in the queue that the next start goes through.
         assert not unfinished or (builder.BUILD, "ns") in worker._waiting, left
         assert verified(store, "ns") == []

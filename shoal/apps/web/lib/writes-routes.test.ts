@@ -1,4 +1,3 @@
-/** The routes that change something, as a browser meets them: the session decides who asks, and only administrators look after the index. */
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -131,7 +130,6 @@ test("messages of hidden channels look as if they did not exist", async () => {
 });
 
 test("the second of two edits is refused and changes nothing", async () => {
-  // Not by the route, which goes on after its answer in a way that exists only inside Next.js.
   await editMessage(db, "p3", "m4", { text: "First edit.", version: 1 });
   const second = await call(message, "PATCH", "p3", "m4", { text: "Second edit.", version: 1 });
   assert.equal(second.status, 409);

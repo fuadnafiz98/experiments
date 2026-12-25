@@ -1,6 +1,7 @@
 """The two forms in which a document is stored, before a namespace's key seals it.
 
-Format 1 is the JSON text of the document. Format 2 keeps its dense vectors as binary numbers:
+Format 1 is the JSON text of the document. Format 2 keeps its dense vectors as little-endian
+numbers:
 
     1 byte     MARK, which cannot begin a JSON text, so the formats are told apart per document
     2 bytes    length of the header
@@ -9,10 +10,10 @@ Format 1 is the JSON text of the document. Format 2 keeps its dense vectors as b
     JSON text  the document, with the number 0 in the place of each of these vectors
     vectors    in the order of the header, in the declared precision
 
-All numbers are little-endian. The vectors are at the end, so that an index can refer to one by its
-distance from there (see reference), which no change of another attribute moves. Either form gives
-the other back byte for byte: a document of which that is not true stays in format 1. What Reef
-reports as the size of a document is the length of its JSON text in both.
+The vectors are at the end, so that a change of another attribute does not move the distance from
+there by which an index refers to them. A document that format 2 would not give back byte for byte
+stays in format 1. The reported size of a document is the length of its JSON text in both formats.
+PRAGMA user_version is 0, or the highest format that documents of the database may have.
 """
 
 import json
@@ -32,17 +33,11 @@ FORMAT_VARIABLE = "REEF_BODY_FORMAT"
 MARK = b"\x02"
 _PREFIX = struct.Struct("<cH")
 _LENGTH_BYTES = 4
-# Element types as numpy names them.
 _ELEMENTS = {"f32": "<f4", "f16": "<f2", "i8": "i1"}
-# The same by the bytes of one number.
 _BY_WIDTH = {np.dtype(name).itemsize: name for name in _ELEMENTS.values()}
-# The length of a vector in a reference takes this many bits; the rest is its distance from the end.
 _REFERENCE_BITS = 20
-# What a stored payload counts as, in SQL: the bytes it takes, or would take, in format 1.
 SIZE = "coalesce(size,length(body))"
-# The binary documents among those of a namespace, as a source for attributes.select_keys.
 _BINARY = "docs JOIN payloads USING(pid) WHERE name=? AND size IS NOT NULL"
-# The first bytes of a body, which nearly always hold its header.
 _HEAD_BYTES = 256
 
 
@@ -50,17 +45,14 @@ class _Vector(NamedTuple):
     """One vector of the header of a body."""
 
     name: str
-    # The JSON text from the comma before the attribute to the bracket that opens its vector.
     opening: bytes
     dtype: str
-    # Where its bytes begin and end, counted from the end of the body: start > stop >= 0.
     start: int
     stop: int
 
 
 class _Header(NamedTuple):
     vectors: tuple
-    # Bytes from the start of the body to the JSON text, and of all vectors.
     before: int
     after: int
     lengths: struct.Struct
@@ -98,15 +90,14 @@ def _packed(value, dtype, dims):
     exact = np.array(value, dtype=np.float64)
     with np.errstate(over="ignore", invalid="ignore"):
         stored = exact.astype(_ELEMENTS[dtype])
-    # A number whose sign alone was lost would compare equal, but the conversion keeps signs.
     return stored.tobytes() if np.array_equal(stored.astype(np.float64), exact) else None
 
 
 def encode_binary(row, vectors):
     """A document in format 2, given dense(schema), or in format 1 if it has no vector for it.
 
-    Also in format 1 if one of its vectors is not made of numbers of the declared type, as an early
-    release may have stored it.
+    It is also in format 1 if one of its vectors is not made of numbers of the declared type, which
+    stored documents may contain.
     """
     header, lengths, packed, short = [], [], [], None
     for name, dtype, dims in vectors:
@@ -146,17 +137,22 @@ def _parse(described):
 
 
 def _header(data):
-    # The text of a document cut short does not parse either: it lacks bytes at its end.
     if len(data) < _PREFIX.size:
         raise ValueError("A stored document is damaged")
     _, length = _PREFIX.unpack_from(data)
     return _parse(data[_PREFIX.size : _PREFIX.size + length])
 
 
+def _whole_header(data):
+    """The _Header of a body that has room for its text and vectors, unlike one that was cut short."""
+    header = _header(data)
+    if len(data) <= header.before + header.after:
+        raise ValueError("A stored document is damaged")
+    return header
+
+
 def _lengths(data, header):
     """The JSON text length of each vector."""
-    if len(data) < header.before:
-        raise ValueError("A stored document is damaged")
     return header.lengths.unpack_from(data, header.before - header.lengths.size)
 
 
@@ -164,8 +160,7 @@ def size(data):
     """The length of the JSON text of an encoded document."""
     if not is_binary(data):
         return len(data)
-    header = _header(data)
-    # A placeholder is one byte long.
+    header = _whole_header(data)
     texts = sum(_lengths(data, header)) - len(header.vectors)
     return len(data) - header.before - header.after + texts
 
@@ -173,14 +168,10 @@ def size(data):
 def without_members(data, openings):
     """An encoded document without the flat numeric arrays that start with one of `openings`.
 
-    For format 1; `openings` are `,"name":[` texts. Bodies are compact JSON, where a quote inside a
-    string always follows a backslash, so the quote after the comma opens or closes a string. It
-    cannot close one: the name would have to start with one of source.AFTER_STRING, which
-    source._separable excludes. So it opens a string that is exactly the name, and the colon makes it
-    a key holding an array. Only a top-level attribute can match: the only nested objects are sparse
-    vectors, whose values are numbers. A dense vector holds numbers only, so the first `]` ends it,
-    and removing the text from the leading comma to that bracket leaves the other members byte for
-    byte. A vector that is null, or written any other way, does not match and is simply decoded.
+    This is for format 1; `openings` are `,"name":[` texts of attributes that source._separable
+    accepts. Only a top-level key of a compact JSON body can match such a text, and the first `]`
+    ends the array. A vector that is null, or written any other way, does not match and is decoded
+    as usual.
     """
     for opening in openings:
         start = data.find(opening)
@@ -204,7 +195,7 @@ def short_text(data, openings):
     """
     if not is_binary(data):
         return without_members(data, openings)
-    header = _header(data)
+    header = _whole_header(data)
     return data[header.before : len(data) - header.after]
 
 
@@ -216,14 +207,13 @@ def read(data, openings=()):
     if not is_binary(data):
         data = without_members(data, openings)
         return json.loads(data), len(data)
-    header = _header(data)
+    header = _whole_header(data)
     end = len(data)
     length = end - header.before - header.after
     row = json.loads(data[header.before : end - header.after])
     for vector, text in zip(header.vectors, _lengths(data, header), strict=True):
         if vector.opening in openings:
             del row[vector.name]
-            # The opening and the placeholder, but not the bracket of the opening.
             length -= len(vector.opening)
         else:
             stored = data[end - vector.start : end - vector.stop]
@@ -254,7 +244,7 @@ def converted(data, vectors, wanted):
     try:
         binary = encode_binary(json.loads(data), vectors)
     except ValueError:
-        return data  # Not a document that Reef writes, which could hold NaN.
+        return data
     return binary if text(binary) == data else data
 
 
@@ -273,8 +263,6 @@ def _reference(start, stop):
     return start << _REFERENCE_BITS | start - stop
 
 
-# The column `vec` of the table `vectors`: the bytes of a vector, float32 numbers in the table or, for
-# a reference, those of the document in its declared precision.
 VECTOR = f"""CASE typeof(vec) WHEN 'integer' THEN
     (SELECT substr(body,-(vec>>{_REFERENCE_BITS}),vec&{(1 << _REFERENCE_BITS) - 1})
     FROM payloads JOIN docs USING(pid) WHERE docs.name=vectors.name AND docs.key=vectors.key)
@@ -290,7 +278,6 @@ def resolved(db, sql):
 def matrix(blobs, dims):
     """float32 rows from the bytes of vectors as `resolved` statements give them."""
     data = b"".join(blobs)
-    # The widest type, so this is so only if every vector has it.
     if len(data) == 4 * dims * len(blobs):
         return np.frombuffer(data, dtype="<f4").reshape(-1, dims)
     return np.array([vector(blob, dims) for blob in blobs], dtype=np.float32).reshape(-1, dims)
@@ -325,7 +312,6 @@ def refer(db, name, found):
 
     `found` maps the keys of the documents to their references().
     """
-    # Another vector in place of the same one: no reader can tell, so nothing else has to know.
     db.executemany(
         "UPDATE vectors SET vec=? WHERE name=? AND col=? AND key=? AND typeof(vec)<>'integer'",
         [
@@ -347,10 +333,6 @@ def hold(db, name, key, row, data):
 def binary_keys(db, name, keys):
     """The keys of those documents of a namespace that have format 2."""
     return {key for (key,) in select_keys(db, "key", _BINARY, (name,), keys)}
-
-
-# PRAGMA user_version is the highest format that documents of the database may have. It is 0 in a
-# database without documents of format 2, as in every one written by a release that lacks this module.
 
 
 class UnknownFormat(ValueError):
@@ -394,7 +376,7 @@ def add_sizes(db):
 
 
 def install(db):
-    """Give the database of an earlier release the column payloads.size and triggers that read it."""
+    """Add the column payloads.size and the triggers that read it to a database that lacks them."""
     if not has_sizes(db):
         db.execute("ALTER TABLE payloads ADD COLUMN size INTEGER")
     triggers = db.execute(

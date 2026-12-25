@@ -1,4 +1,3 @@
-/** What Shoal asks a newer Reef for next to a neural model, and what it reads out of its metrics. */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { SearchRequest } from "./contract";

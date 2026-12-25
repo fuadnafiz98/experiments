@@ -1,4 +1,4 @@
-"""Findings of the security review in the routes: errors, permissions and the cost of long lists."""
+"""Security of the routes: errors, permissions and the cost of long lists."""
 
 import json
 
@@ -13,7 +13,7 @@ ADMIN = "k" * 20
 
 @pytest.fixture
 def scoped(tmp_path, monkeypatch):
-    """A function that sends a request with a key named after its permissions."""
+    """Yield a function that sends a request with a key named after its permissions."""
     grants = [
         {"key": "+".join(some), "prefix": prefix, "permissions": some}
         for prefix, some in (("team-", ["write"]), ("team-", ["read", "write"]), ("", ["metrics"]))
@@ -54,7 +54,7 @@ def test_a_metadata_change_without_read_permission_shows_no_metadata(scoped):
 
 
 def test_the_write_role_ends_read_only_mode_and_deletes(scoped):
-    """The documented role table; see Key roles in COMPATIBILITY.md."""
+    """Check the documented role table; see Key roles in COMPATIBILITY.md."""
     metadata, documents = "/v1/namespaces/team-a/metadata", "/v2/namespaces/team-a"
     assert scoped("write", "PATCH", metadata, json={"read_only": True}).is_success
     assert scoped("write", "POST", documents, json={"upsert_rows": [{"id": 2}]}).status_code == 400
@@ -69,7 +69,7 @@ def test_a_metrics_key_reads_no_names(scoped):
 
 @pytest.fixture
 def lookups(monkeypatch):
-    """How many operands the planner looked up."""
+    """Count how many operands the planner looked up."""
     counted = []
     lookup = attributes._Planner.lookup
 

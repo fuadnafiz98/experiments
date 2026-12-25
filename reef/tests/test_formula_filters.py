@@ -37,7 +37,7 @@ def answer(client, body):
 
 
 def answers(client, body):
-    """The answers through the index, without the path for clauses, and with REEF_INDEX=0."""
+    """Return the answers through the index, without the path for clauses, and with REEF_INDEX=0."""
     found = [answer(client, body)]
     with replaced((index_settings, "disabled", {"rank-clause-candidates"})):
         found.append(answer(client, body))
@@ -74,7 +74,7 @@ def test_a_valid_clause_still_uses_the_index(indexed, monkeypatch):
 
 
 def malformed(rng):
-    """A filter that mentions a word operator, broken in one place."""
+    """Return a filter that mentions a word operator, broken in one place."""
     operator = rng.choice(["ContainsAllTokens", "ContainsAnyToken", "ContainsTokenSequence"])
     junk = rng.choice([None, 1, -1.5, True, "", "x", [], {}, [[]], ["x"], [None], ["And"], {"a": 1}])
     leaf = rng.choice(
@@ -131,5 +131,4 @@ def test_malformed_filters_get_the_error_of_the_scan(indexed):
         found = answers(indexed, body)
         assert found[0] == found[1] == found[2], text
         statuses[found[0][0]] += 1
-    # A few of the breaks give a valid filter, and an unknown operator is a 422.
     assert statuses.keys() <= {200, 400, 422} and statuses[400] >= 200, statuses

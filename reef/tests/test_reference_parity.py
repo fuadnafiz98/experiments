@@ -1,4 +1,4 @@
-"""Requests written from today's reference documentation: order_by, limit 0, roles, errors."""
+"""Requests written from the reference documentation: order_by, limit 0, roles, errors."""
 
 import base64
 import gzip
@@ -33,7 +33,7 @@ def auth(key):
 
 
 def serve(tmp_path, **options):
-    """A client of a server that holds ROWS in one namespace."""
+    """Return a client of a server that holds ROWS in one namespace."""
     client = TestClient(api.create_app(tmp_path / "parity.db", "admin"), headers=auth("admin"))
     body = {"schema": SCHEMA, "distance_metric": "cosine_distance", "upsert_rows": ROWS}
     response = client.post(V2, json=body | options)
@@ -49,9 +49,6 @@ def client(tmp_path):
 def ids(response):
     assert response.status_code == 200, response.text
     return [row["id"] for row in response.json()["rows"]]
-
-
-# order_by.
 
 
 def test_order_by_is_accepted_wherever_rank_by_is(client):
@@ -80,7 +77,7 @@ def test_a_query_with_rank_by_and_order_by_is_refused(client):
 
 
 def test_order_by_is_read_by_the_v1_api_and_explain_query_too(client):
-    """Both used to ignore the field; v1 answered in ID order where a query had no ranking."""
+    """Check that the v1 API and explain_query read the field and report the errors of rank_by."""
     for path in (V1 + "/query", V2 + "/explain_query"):
         assert client.post(path, json={"order_by": NEWEST, "rank_by": None}).status_code == 422
         for value in (5, ["nope", "asc"]):
@@ -99,7 +96,6 @@ def test_order_by_errors_are_those_of_rank_by(client):
         assert answers[0].json() == answers[1].json()
     for body in ({"queries": 5}, {"queries": [5]}, {"queries": [], "order_by": NEWEST}):
         assert client.post(V2 + "/query", json=body).status_code == 400
-    # A write is not a query: there it stays an unknown field, or an attribute of a row.
     row = {"id": 9, "vec": [1, 1], "order_by": "x"}
     assert client.post(V2, json={"upsert_rows": [row]}).is_success
     assert client.post(V2, json={"order_by": NEWEST}).status_code == 400
@@ -127,7 +123,7 @@ def harness(tmp_path_factory):
 
 
 def with_order_by(body):
-    """A query request with every rank_by renamed."""
+    """Return a query request with every rank_by renamed."""
     renamed = {"order_by" if name == "rank_by" else name: value for name, value in body.items()}
     if isinstance(body.get("queries"), list):
         renamed["queries"] = [
@@ -147,8 +143,6 @@ def test_order_by_answers_exactly_as_rank_by(harness, family, profile):
 
     harness.run(compare())
 
-
-# limit 0.
 
 RANKINGS = [
     ["id", "asc"],
@@ -215,7 +209,6 @@ def test_other_limits_are_refused_as_before(client):
     for limit in (-1, 10_001, 0.0, False, None, "0"):
         response = client.post(V2 + "/query", json={"rank_by": NEWEST, "limit": limit})
         assert (response.status_code, response.json()["error"]) == (400, message)
-    # A page without rows still has to be a valid query.
     for body in (
         {"rank_by": ["vec", "ANN", [1]], "limit": 0},
         {"rank_by": NEWEST, "limit": 0, "include_attributes": ["nope"]},
@@ -226,7 +219,7 @@ def test_other_limits_are_refused_as_before(client):
 
 
 def test_limit_0_agrees_with_the_scan(harness):
-    """Every family with its page replaced by one of no rows, on every path."""
+    """Check every request family with a page of no rows, on every path."""
 
     async def compare():
         for profile in differential.PROFILES:
@@ -242,9 +235,6 @@ def test_limit_0_agrees_with_the_scan(harness):
     harness.statuses.clear()
     harness.run(compare())
     assert harness.statuses[200] > harness.statuses.total() / 2
-
-
-# Roles.
 
 
 def test_roles_follow_the_reference_table(tmp_path, monkeypatch):
@@ -279,9 +269,6 @@ def test_roles_follow_the_reference_table(tmp_path, monkeypatch):
     assert denied == {"status": "error", "error": "read or write permission required"}
 
 
-# The v1 encryption form.
-
-
 def test_the_metadata_patch_answers_the_v1_encryption_form(tmp_path, monkeypatch):
     keys = tmp_path / "keys.json"
     keys.write_text(json.dumps({"local": base64.b64encode(bytes(32)).decode()}))
@@ -298,19 +285,16 @@ def test_the_metadata_patch_answers_the_v1_encryption_form(tmp_path, monkeypatch
         url = f"/v1/namespaces/{name}/metadata"
         patched = client.patch(url, json={"read_only": True}).json()
         assert patched.pop("encryption") == v1
-        # Everything else is what the v2 GET returns, which keeps its own form.
         read = client.get(f"/v2/namespaces/{name}/metadata").json()
         assert read.pop("encryption") == v2
         assert patched == read
 
 
-# Status codes and help links.
-
 OVERSIZED = {"rank_by": NEWEST, "limit": 1, "filters": ["cat", "Eq", "x" * 2000]}
 
 
 def oversized(client):
-    """The responses to a query body that is too large as sent, and once decompressed."""
+    """Return the responses to a query body that is too large as sent, and once decompressed."""
     packed = gzip.compress(json.dumps(OVERSIZED).encode())
     headers = {"Content-Encoding": "gzip", "Content-Type": "application/json"}
     return [
@@ -363,7 +347,6 @@ def test_errors_link_to_the_published_documentation(tmp_path, monkeypatch):
     sections = [api.HELP_LIMITS, api.HELP_ACCESS, api.HELP_LIMITS]
     for response, section in zip(failures(), sections, strict=True):
         assert response.json()["help_url"] == f"{address}#{section}"
-    # An error that no section explains has no link.
     missing = client.post("/v2/namespaces/missing/query", json={"rank_by": NEWEST, "limit": 1})
     assert missing.status_code == 404 and "help_url" not in missing.json()
 
