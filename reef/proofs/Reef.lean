@@ -1,6 +1,3 @@
-/- A namespace is a finite-support partial map from document IDs to versions.
-   Separate maps represent parent and child. Every mutation here corresponds to
-   a write in scripts/check_refinement.py. A batch has one commit boundary. -/
 import Lean
 
 namespace Reef
@@ -101,7 +98,6 @@ theorem frame (s t : State) (xs : List Op) (i : Nat)
     | newer k v =>
       exact (ih (advance s k v) tail success).trans (other_key s k i _ head)
 
--- A reference-counted payload is live if a namespace still names it.
 abbrev Owners := Nat → Option Nat
 def live (refs : Owners) (p : Nat) := ∃ n, refs n = some p
 
@@ -110,8 +106,6 @@ theorem shared_payload_survives (refs : Owners) (writer reader p : Nat)
     live (set refs writer replacement) p := by
   exact ⟨reader, (other_key refs writer reader replacement different).trans owns⟩
 
--- Candidates use a deterministic total order (distance, ID). Count all hits
--- that precede the target, and then only the ones from its own partition.
 def preceding {α : Type} (before : α → Bool) : List α → Nat
   | [] => 0
   | a :: xs => (if before a then 1 else 0) + preceding before xs
@@ -130,7 +124,6 @@ theorem global_hit_survives_local_cut {α : Type} (before sameShard : α → Boo
     preceding (fun x => before x && sameShard x) xs < k :=
   Nat.lt_of_le_of_lt (shard_rank_bound before sameShard xs) hit
 
--- Executable bounded bridge. Order is part of the interchange format.
 def alphabet : List Op := [.put 0 1, .put 1 2, .newer 0 2, .newer 0 1, .erase 0, .erase 1, .reject]
 def traces : Nat → List (List Op)
   | 0 => [[]]

@@ -5,7 +5,7 @@ import math
 import random
 import statistics
 
-pairs = {  # PERF.md p99 base and final run pairs
+pairs = {
     "count": [(69.34, 75.61), (19.85, 25.15)],
     "ann": [(26.67, 41.08), (36.68, 23.96)],
     "bm25": [(34.63, 34.54), (23.82, 22.24)],
@@ -13,7 +13,7 @@ pairs = {  # PERF.md p99 base and final run pairs
     "mixed": [(55.00, 54.38), (24.36, 21.09)],
 }
 d = [abs(math.log(a / b)) for v in pairs.values() for a, b in v]
-sigma = statistics.mean(d) * math.sqrt(math.pi) / 2  # E|X1-X2| = 2 sigma / sqrt(pi)
+sigma = statistics.mean(d) * math.sqrt(math.pi) / 2
 print(f"pooled per-run log sigma of p99 ~ {sigma:.3f} (from {len(d)} pairs)")
 rng = random.Random(1)
 N = 200000

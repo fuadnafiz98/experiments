@@ -1,4 +1,3 @@
-/** Chooses what the paraphrase test looks for, and checks that a query shares no word with its target. */
 import type { DatabaseSync } from "node:sqlite";
 import type { SearchScope } from "../apps/web/lib/contract";
 import { queryWords, stem } from "../apps/web/lib/highlight";
@@ -11,7 +10,6 @@ export interface Target { scope: SearchScope; id: string; channel: string; year:
 
 const wanted: Record<SearchScope, number> = { messages: 24, threads: 12, memory: 12, documents: 12 };
 
-/** Everything a person could remember: planted facts with one current version. Everyday chatter repeats itself, so it has no right answer. */
 function candidates(db: DatabaseSync, viewerId: string): Target[] {
   const readable = new Set(readableChannelIds(db, viewerId));
   const channels = new Map((db.prepare("SELECT id, name FROM channels").all() as { id: string; name: string }[]).map(({ id, name }) => [id, name]));
@@ -26,7 +24,6 @@ function candidates(db: DatabaseSync, viewerId: string): Target[] {
   return [
     ...memory.map(item => describe("messages", item.sourceMessageId, item.channelId, item.ts, item.topic, (message.get(item.sourceMessageId) as { text: string }).text)),
     ...memory.map(item => describe("memory", item.id, item.channelId, item.ts, item.topic, String(memoryRow(item).statement))),
-    // Only threads whose summary tells the story. Other summaries repeat the first message.
     ...threads.filter(item => threadTopics.has(item.id) && item.summary.includes("Outcome: ")).map(item => describe("threads", item.id, item.channelId, item.lastTs, threadTopics.get(item.id)!, String(threadRow(item).summary))),
     ...pages.documents(db, 0, 10_000).flatMap(({ item }) => {
       const fact = sentences.find(({ title }) => title === item.title);
@@ -41,7 +38,6 @@ export function pickTargets(db: DatabaseSync, viewerId: string, seed: number): T
   const random = new Random(seed);
   const all = candidates(db, viewerId);
   const used = new Set<string>();
-  // Threads and documents first, because they have the fewest candidates.
   return (["threads", "documents", "memory", "messages"] as const).flatMap(scope => {
     const pool = random.sample(all.filter(target => target.scope === scope), all.filter(target => target.scope === scope).length);
     const years = [...new Set(pool.map(target => target.year))].sort();
@@ -61,4 +57,3 @@ export function sharedWords(query: string, text: string): string[] {
   const inText = queryWords(text).map(word => ({ word, stem: stem(word) }));
   return queryWords(query).filter(word => inText.some(other => other.stem === stem(word) || (word.length >= 5 && other.word.length >= 5 && word.slice(0, 5) === other.word.slice(0, 5))));
 }
-

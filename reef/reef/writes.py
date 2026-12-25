@@ -32,10 +32,8 @@ FILTER_FIELDS = {"patch_by_filter", "delete_by_filter"}
 class Selection(NamedTuple):
     """What the filter operations of a write found in a snapshot read before the write lock."""
 
-    # Operation mapped to the ids that matched its filter.
     ids: dict
     rows_remaining: bool
-    # Logical bytes of every row of the snapshot, which the filters are billed for.
     queried: int
 
 
@@ -118,6 +116,10 @@ def apply(rows, body, schema, metric, *, embedded=None, selection=None):
 
     With a Selection the filters are evaluated again, but only on the rows it names: a row that no
     longer matches is skipped, and one that began to match is left for the next request.
+
+    The overlay lets operations see earlier writes without changing the snapshot; None in it is a
+    staged deletion. A later row can establish the implicit vector column for the entire batch. Null
+    and empty arrays cannot establish a type or reserve a stored attribute.
     """
     for name in BOOLEAN_FIELDS:
         if name in body and not isinstance(body[name], bool):
@@ -134,11 +136,8 @@ def apply(rows, body, schema, metric, *, embedded=None, selection=None):
     if not isinstance(deletes, list):
         raise ValueError("deletes must be an array")
 
-    # The overlay allows operations to see earlier writes without copying rows
-    # or changing the input snapshot. None represents a staged deletion.
     overlay = {}
     affected = {"upserted": {}, "patched": {}, "deleted": {}}
-    # Ids of the stored rows that matched a filter or met a condition, with their logical size.
     read = {}
     selected = {}
     seen = set()
@@ -170,7 +169,6 @@ def apply(rows, body, schema, metric, *, embedded=None, selection=None):
             response.setdefault("rows_remaining", selection is not None and selection.rows_remaining)
         candidates = rows.items() if selection is None else rows.some(selection.ids[operation])
         for row_id, row in candidates:
-            # Before the filters run, only a filter has staged anything: the deletion of a row.
             if row_id not in overlay and predicate(row):
                 if len(found) == limit:
                     if not body.get(f"{operation}_allow_partial"):
@@ -182,7 +180,6 @@ def apply(rows, body, schema, metric, *, embedded=None, selection=None):
         return found
 
     def note_read(row):
-        # A row that a filter already changed was counted as it was stored.
         if row["id"] not in read:
             read[row["id"]] = logical_size(row, schema)
 
@@ -233,7 +230,6 @@ def apply(rows, body, schema, metric, *, embedded=None, selection=None):
             working_schema.update(row_schema)
             stage(row_id, row, "upserted")
 
-    # A later row can establish the implicit vector column for the entire batch.
     vector = working_schema.get("vector")
     if (
         isinstance(vector, dict)
@@ -296,12 +292,10 @@ def apply(rows, body, schema, metric, *, embedded=None, selection=None):
             "billable_logical_bytes_returned": sum(read.values()),
         }
 
-    # Null and empty-array values cannot establish a type or reserve a stored attribute.
     final_upserts = [
         {name: value for name, value in row.items() if name in working_schema}
         for row in overlay.values()
         if row is not None
     ]
-    # Only a stored row is ever staged as deleted.
     physical_deletes = [row_id for row_id, row in overlay.items() if row is None]
     return Applied(final_upserts, physical_deletes, response, working_schema, selected)

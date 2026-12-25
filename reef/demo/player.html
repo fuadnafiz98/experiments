@@ -70,7 +70,7 @@
 (function () {
   "use strict";
   const params = new URLSearchParams(location.search);
-  const speed = Number(params.get("speed") || 1);  // >1 plays faster, for previews
+  const speed = Number(params.get("speed") || 1);
   const $ = (id) => document.getElementById(id);
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms / speed));
   const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -79,7 +79,7 @@
   async function loadData() {
     const inline = $("scenes-data").textContent.trim();
     if (inline && !inline.startsWith("/*")) return JSON.parse(inline);
-    return (await fetch("scenes.json")).json();  // unbuilt preview over http only
+    return (await fetch("scenes.json")).json();
   }
 
   function highlight(line, lang) {
@@ -95,7 +95,6 @@
   }
 
   function fit() {
-    // Keep the bottom of the content visible: scroll the code up when code + output overflow.
     const body = $("termbody"), sc = $("scroller");
     const room = body.clientHeight - 24;
     const out = $("out");

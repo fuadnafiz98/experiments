@@ -1,7 +1,3 @@
-/**
- * Typed sample data for working on the interface without a server (NEXT_PUBLIC_SHOAL_FIXTURES=1).
- * Set localStorage "shoal.fixtures" to "empty" or "error" to see those states on every screen.
- */
 import type {
   AgentAnswer, AgentQuestion, Channel, Citation, Facet, Id, IndexStatus, MemoryRecord, Message, Person, ReefCall,
   SearchHit, SearchHelp, SearchRequest, SearchResponse, Session, SharedDocument, SignInOptions, Thread,
@@ -58,7 +54,6 @@ function history(channelId: Id, count: number): Message[] {
   }));
 }
 
-// As on the server, a thread has the id of its first message.
 const threads: Thread[] = [
   {
     id: "m1", channelId: "c2", status: "resolved",
@@ -164,6 +159,10 @@ const citations: Citation[] = [
   { n: 3, scope: "memory", id: "r2", channelId: "c2", threadId: "m1", ts: "2024-03-12T14:00:00Z", label: "Superseded decision, March 2024", quote: "Background jobs run on a polling worker that checks every five seconds." },
 ];
 
+/**
+ * Sample data for working without a server (NEXT_PUBLIC_SHOAL_FIXTURES=1). Set localStorage "shoal.fixtures" to "empty" or "error" to see
+ * those states.
+ */
 export const fixtureApi = {
   async signInOptions(): Promise<SignInOptions> {
     await respond();

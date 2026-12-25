@@ -1,4 +1,3 @@
-/** Settings of channels, and the removal of many messages at once. Every removal is counted first and recorded in the audit. */
 import type { Filter } from "@turbopuffer/turbopuffer/resources/custom";
 import type { DatabaseSync } from "node:sqlite";
 import { record } from "./audit";
@@ -23,7 +22,6 @@ export function managedChannel(db: DatabaseSync, personId: Id, channelId: Id): C
 }
 
 const all = <T>(db: DatabaseSync, sql: string, ...values: (string | number)[]) => db.prepare(sql).all(...values) as T[];
-/** Deletes and patches go month by month, so that messages people post meanwhile get in between. */
 const monthsOf = (db: DatabaseSync, condition: string, ...values: (string | number)[]) => all<{ month: string }>(db, `SELECT DISTINCT substr(ts, 1, 7) AS month FROM messages WHERE ${condition} ORDER BY month DESC`, ...values).map(({ month }) => month);
 
 export interface ChannelChange { name?: string; topic?: string; archived?: boolean; retentionDays?: number | null }
@@ -35,7 +33,6 @@ export async function changeChannel(db: DatabaseSync, personId: Id, channelId: I
   const jobs = transaction(db, () => {
     const requests: Request[] = [];
     if (name !== undefined && name !== channel.name) {
-      // Only with names that the asker can see, because the answer would tell them that a private channel exists.
       if (all<{ id: Id }>(db, "SELECT id FROM channels WHERE name = ? AND id <> ?", name, channelId).some(({ id }) => canRead(db, personId, id))) throw new RequestError(409, "Another channel has this name.");
       record(db, personId, "channel renamed", channelId, publicChannelIds(db).has(channelId) ? { to: name } : {});
       renameChannel(db, channelId, name);
@@ -56,13 +53,8 @@ export async function changeChannel(db: DatabaseSync, personId: Id, channelId: I
   return { reef: await flush(db, jobs) };
 }
 
-/**
- * Messages that one request may delete. Each takes Reef half a second, however few rows it is about, so a small channel leaves with one
- * request per year. A large one goes month by month, because no other write gets through while Reef deletes.
- */
 const deletedTogether = 1_000;
 
-/** Takes a channel out of the index with filters. */
 function wholeChannel(db: DatabaseSync, channelId: Id, asker: Request["asker"]): Request[] {
   const own: Filter = ["channel_id", "Eq", channelId];
   return [
@@ -85,16 +77,8 @@ const cutoffOf = (days: number) => new Date(Date.now() - days * 86_400_000).toIS
 
 interface Selection { messages: { id: Id; channelId: Id }[]; cutoff: string }
 
-/**
- * Everybody can remove all that they wrote themselves, wherever it is now. Of others only what the asker can read goes, so that the
- * count they confirm has all of it.
- */
 const onlyReadable = (personId: Id, rule: RemovalRule): boolean => rule.kind === "person" && rule.personId !== personId;
 
-/**
- * What a rule covers in the app when this person applies it. A thread expires as a whole, once its last reply is old enough, because
- * an answer without its question helps nobody.
- */
 function select(db: DatabaseSync, personId: Id, rule: RemovalRule): Selection {
   const columns = "SELECT id, channel_id AS channelId FROM messages WHERE";
   if (rule.kind === "channel") return { messages: all(db, `${columns} channel_id = ?`, rule.channelId), cutoff: "" };
@@ -114,7 +98,6 @@ function requireMayRemove(db: DatabaseSync, personId: Id, rule: RemovalRule): vo
 
 const single: Filter = ["thread_id", "Eq", null];
 const allOf = (...filters: Filter[]): Filter => filters.length === 1 ? filters[0]! : ["And", filters];
-/** Ids in one filter. */
 const idsPerFilter = 500;
 
 /** Counts what a rule would remove, in the app and with the same conditions in Reef. Nothing changes. */
@@ -136,7 +119,6 @@ export async function previewRemoval(db: DatabaseSync, personId: Id, rule: Remov
   for (const year of years) {
     indexed += await indexedIn(messageNamespace(year), rule.kind === "channel" ? undefined : rule.kind === "person" ? allOf(["author_id", "Eq", rule.personId], ["ts", "Lte", cutoff]) : allOf(single, ["ts", "Lt", cutoff]));
   }
-  // The threads know how many messages they have, so their replies need no list of ids here.
   if (rule.kind === "expired" && messages.length) indexed += await indexedIn(singleNamespace.threads, ["last_ts", "Lt", cutoff], "message_count");
 
   const perChannel = new Map<Id, number>();
@@ -147,12 +129,14 @@ export async function previewRemoval(db: DatabaseSync, personId: Id, rule: Remov
     records: count("SELECT COUNT(*) AS n FROM memory WHERE drafted_by IS NULL AND source_message_id IN (SELECT value FROM json_each(?))", ids),
     documents: rule.kind === "channel" ? count("SELECT COUNT(*) AS n FROM documents WHERE channel_id = ?", rule.channelId) : 0,
     channels: [...perChannel].map(([id, found]) => ({ id, name: channelSettings(db, id)!.name, messages: found })).sort((a, b) => b.messages - a.messages),
-    // Said whether or not there are any, because the difference would tell.
     elsewhere: onlyReadable(personId, rule),
   };
 }
 
-/** Removes what the preview counted. `expected` is its number of messages, so nobody deletes more than they were shown. */
+/**
+ * Removes what the preview counted. `expected` is its number of messages, so nobody deletes more than they were shown. Each delete takes
+ * Reef half a second however few rows it is about, and no other write gets through meanwhile, so large channels go month by month.
+ */
 export async function applyRemoval(db: DatabaseSync, personId: Id, rule: RemovalRule, expected: number): Promise<{ messages: number; reef: ReefCall[] }> {
   requireMayRemove(db, personId, rule);
   return removeSelected(db, personId, rule, expected);
@@ -182,7 +166,6 @@ async function removeSelected(db: DatabaseSync, personId: Id, rule: RemovalRule,
   return { messages: count, reef: await flush(db, jobs) };
 }
 
-/** The filters that delete the messages of a rule from the index. They have to be made before the app forgets the messages. */
 function removalFilters(db: DatabaseSync, personId: Id, rule: RemovalRule, messages: Selection["messages"], cutoff: string, asker: Request["asker"]): Request[] {
   if (rule.kind === "channel") return wholeChannel(db, rule.channelId, asker);
   const perMonth = (months: string[], filter: Filter) => months.map((month): Request => ({ lane: messageNamespace(month), work: { type: "delete", filter: allOf(["month", "Eq", month], filter) }, asker, background: true }));

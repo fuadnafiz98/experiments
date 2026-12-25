@@ -19,6 +19,7 @@ interface MessageListProps extends MessageHandlers {
   onLoadOlder: () => void; onShowLatest: () => void; onOpenThread: (id: Id) => void; onOpenDocument: (id: Id) => void;
 }
 
+/** The scroller keeps its place on prepend only when the first child of the content changes, so what stands above the list is outside of it. */
 export function MessageList(props: MessageListProps) {
   if (!props.messages.length) return <EmptyState icon={SendIcon} title="No messages yet" description="Write the first message in this channel." />;
   return (
@@ -53,7 +54,6 @@ function Messages({ messages, hasMore, olderError, target, onLoadOlder, onOpenTh
 
   return (
     <MessageScrollerViewport ref={viewport} preserveScrollOnPrepend aria-label="Messages" tabIndex={0}>
-      {/* Outside the content: the scroller keeps its place on prepend only when the first child of the content changes. */}
       <div ref={top} className="flex h-12 shrink-0 items-center justify-center text-xs text-muted-foreground">
         {olderError ? <Button size="xs" variant="outline" onClick={onLoadOlder}>Older messages did not load. Try again</Button>
           : hasMore ? <Spinner aria-label="Loading older messages" /> : "This is the start of the channel."}

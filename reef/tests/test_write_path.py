@@ -109,7 +109,6 @@ def test_point_lookup_billing(populated):
 
 
 def test_ids_of_another_type_do_not_match(tmp_path):
-    # docs.key is str(id). The eager {id: row} map never matched 7 to a stored "7"; neither do lookups.
     store = Store(tmp_path / "types.db")
     with store.transaction(write=True) as db:
         store.write(db, "ns", {"upsert_rows": [{"id": 1, "v": 1}]})
@@ -344,7 +343,6 @@ def provider(tmp_path, monkeypatch):
         name: {"default_dims": dims, "default_dtype": "f32"} for name, dims in (("m4", 4), ("m3", 3))
     }
     monkeypatch.setenv("REEF_EMBED_MODELS", json.dumps(models))
-    # These tests count provider calls per write; tests/test_provider.py covers the repeats.
     monkeypatch.setenv("REEF_MODEL_RETRIES", "0")
     yield server
     server.release.set()
@@ -483,7 +481,7 @@ def test_backpressure_rejects_before_embedding(provider, monkeypatch):
 
 
 def test_retries_are_bounded(provider, monkeypatch):
-    monkeypatch.setenv("REEF_EMBED_CACHE_BYTES", "0")  # Every attempt shall reach the provider.
+    monkeypatch.setenv("REEF_EMBED_CACHE_BYTES", "0")
     store = Store(provider.path)
     signatures = iter(range(100))
     monkeypatch.setattr("reef.store.embed_signature", lambda schema: str(next(signatures)))
@@ -546,7 +544,6 @@ MAIL = {
         "at": "datetime",
     },
 }
-# Ids that a query built from text, or a pattern, would misread.
 IDS = [
     "it's",
     'say "x"',
@@ -620,7 +617,6 @@ def mail_write(rng):
     if rng.random() < 0.1:
         body["patch_condition"] = ["rank", "Gte", 0]
     if rng.random() < 0.1:
-        # Indexes, or stops indexing, an attribute of rows that the same write may patch.
         body["schema"] = rng.choice(
             [
                 {"channel": {"type": "string", "filterable": rng.random() < 0.5}},
@@ -694,10 +690,8 @@ def test_patches_leave_the_index_of_a_rebuilt_copy(tmp_path):
     write(store, "ns", {**MAIL, "upsert_rows": rows})
     for _ in range(40):
         write(store, "ns", {"patch_rows": [{"id": i, **mail_values(rng)} for i in rng.sample(IDS, 9)]})
-    # The two counters say how the state was reached, not what it is.
     counters = ("rev", "changes")
     before = tables(store, but=counters)
-    # So does the log of changed vectors, which starts again with the new identity of the index.
     logged = {table: before.pop(table) for table in ivf.LOG_TABLES}
     assert logged["vector_changes"]
     with store.transaction(write=True) as db:
@@ -732,7 +726,6 @@ def test_a_batch_takes_one_statement_per_table(tmp_path):
     write(store, "ns", {**MAIL, "upsert_rows": rows(0)})
     counts = index_statements(store, {"upsert_rows": rows(1000)})
     assert counts["payloads"] == counts["vectors"] == counts["ivf"] == 1
-    # One INSERT, and one DELETE of entries the new rows might replace; attrs has 600 rows.
     assert counts["postings"] == counts["ordered"] == 2 and counts["attrs"] == 3
 
 
@@ -747,10 +740,8 @@ def test_a_patch_touches_only_the_index_of_its_attributes(tmp_path):
     counts = index_statements(store, {"patch_rows": [{"id": "r1", "rank": 5}]})
     assert counts["ordered"] == counts["attrs"] == 2 and counts["postings"] == 0
     assert index_statements(store, {"patch_rows": [{"id": "r1"}]})["attrs"] == 0
-    # A row that is written whole keeps its vector's place if the vector is the same.
     counts = index_statements(store, {"upsert_rows": rows[2:5]})
     assert counts["postings"] == 2 and counts["vectors"] == counts["ivf"] == 0
-    # Its other attributes are all indexed again, whatever else the write does.
     counts = index_statements(
         store, {"upsert_rows": [{**rows[2], "title": "sail"}], "patch_rows": [{"id": "r1", "rank": 6}]}
     )

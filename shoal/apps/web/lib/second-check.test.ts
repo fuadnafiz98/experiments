@@ -1,4 +1,3 @@
-/** What a wrong index can do: it ignores the permission filter and returns rows, counts and texts of a channel the person cannot read. */
 import assert from "node:assert/strict";
 import { after, afterEach, before, test } from "node:test";
 import { Evidence } from "./agent/evidence";
@@ -22,7 +21,6 @@ const hidden = company.channels.find(channel => channel.id === store.message(db,
 const member = hidden.memberIds.find(id => id !== outsider)!;
 const readableMessages = company.messages.filter(message => message.channelId === "c1" && message.ts.startsWith("2025")).slice(0, 3);
 
-/** Occurs in the hidden channel only. */
 const hiddenWord = "zebrafinch";
 const planted: MarkedMessage = { id: "m-hidden", channelId: hidden.id, authorId: member, ts: "2025-05-05T10:00:00.000Z", text: `The ${hiddenWord} budget is approved.`, threadId: "m-hidden", isRoot: true, replyCount: 0, kind: "decision", topic: hiddenWord, documentId: null };
 store.insertMessage(db, planted);
@@ -30,7 +28,6 @@ store.saveThread(db, { id: planted.id, channelId: hidden.id, startedTs: planted.
 store.saveMemory(db, { id: "r-m-hidden", kind: "decision", statement: planted.text, status: "resolved", channelId: hidden.id, threadId: planted.id, ownerId: member, ts: planted.ts, topic: hiddenWord, sourceMessageId: planted.id });
 db.prepare("INSERT INTO documents (id, channel_id, author_id, ts, title, body) VALUES (?, ?, ?, ?, ?, ?)").run("dhidden", hidden.id, member, planted.ts, hiddenWord, planted.text);
 
-/** A number that nothing else in an answer has. */
 const hiddenCount = 77_777;
 const ids: Record<string, { hidden: string; open: string[] }> = {
   "shoal-threads": { hidden: planted.id, open: company.threads.filter(thread => thread.channelId === "c1").slice(0, 3).map(({ id }) => id) },
@@ -38,11 +35,9 @@ const ids: Record<string, { hidden: string; open: string[] }> = {
   "shoal-documents": { hidden: "dhidden-0", open: company.documents.filter(document => store.canRead(db, outsider, document.channelId)).slice(0, 3).map(({ id }) => `${id}-0`) },
 };
 const idsOf = (namespace: string) => ids[namespace] ?? { hidden: planted.id, open: namespace.endsWith("2025") ? readableMessages.map(({ id }) => id) : [] };
-/** The attributes are wrong as well: also rows that may be read claim to be from the hidden channel. */
 const lies = { channel_id: hidden.id, author_id: hiddenWord, owner_id: hiddenWord, kind: hiddenWord, status: hiddenWord, month: hiddenWord, topic: hiddenWord, document_id: hiddenWord, conversation_id: planted.id, pinned: true, has_document: true, text: planted.text, summary: planted.text, statement: planted.text, ts: planted.ts, last_ts: planted.ts };
 const rows = ({ namespace }: RecordedQuery) => {
   const { hidden: wrong, open } = idsOf(namespace);
-  // It also sends the hidden text as a match to be marked, for every row.
   const highlight = [{ text: planted.text, fragment_range: [0, planted.text.length], match_ranges: [[0, 40]], array_index: 0 }];
   return [wrong, ...open].map((id, index) => ({ ...lies, id, $dist: 0.1 + index / 10, words: highlight, similar: highlight }));
 };
@@ -84,7 +79,6 @@ test("results, counts, totals and measurements contain nothing of a hidden chann
   }
 });
 
-/** Every feature of the search page, each with a query that Reef answers with rows of the hidden channel. */
 const typed: Partial<SearchRequest>[] = [
   { query: "budget" }, { query: "budget", sort: "recent" }, { query: "budget", sort: "decisions" }, { query: "", sort: "decisions" }, { query: "budget", onePerThread: true }, { query: "", onePerThread: true },
   { query: "budget", rerank: true }, { query: "\"budget is approved\"" }, { query: "budg*" }, { query: "+budget +approved" }, { query: "budget|approved" }, { query: "ABC-1234 budget" }, { query: "report.pdf" }, { query: "E1042" }, { query: "deploy-*.yaml" }, { query: "bu*g*t" },
@@ -99,7 +93,6 @@ test("no feature of the search page shows anything of a hidden channel", async (
       const request: SearchRequest = { query: "", scope, mode, sort: "relevance", ...change };
       const what = `${scope} ${mode} ${JSON.stringify(change)}`;
       const answer = await searchTyped(db, viewer, request, { facets: true, correct: true, wordsInstead: true, forPage: true });
-      // What somebody typed comes back to them and tells nothing.
       const { notices, ...rest } = answer;
       assertNothingHidden(change.query?.includes("in:") ? rest : { ...rest, notices }, what);
       if (answer.nextCursor) assertNothingHidden(Buffer.from(answer.nextCursor, "base64url").toString(), `the cursor of ${what}`);
@@ -139,7 +132,6 @@ test("counts of a text search are counts of the rows that may be read", async ()
 
 test("without a text, each facet counts every readable group once", async () => {
   const { facets } = await search(db, viewerFor(db, outsider), { query: "", scope: "threads", mode: "text", sort: "newest" });
-  // The group of c1 with values that do not exist still belongs to c1, so only its values are left out.
   const values = Object.fromEntries(facets.map(({ field, values: found }) => [field, found.map(({ value, count }) => [value, count])]));
   assert.deepEqual({ author: values.author, year: values.year, kind: values.kind }, { author: [["p2", 2]], year: [["2025", 2]], kind: [["open", 2]] });
   assert.deepEqual(values.channel!.map(([value]) => value), ["c1"]);
@@ -150,7 +142,6 @@ test("every count asks for the channel, so that it can be checked", async () => 
   const viewer = viewerFor(db, outsider);
   for (const by of ["channel", "author", "month", "year", "kind"] as const) {
     const { counts } = await countMessages(db, viewer, by, {});
-    // The wrong group of c1 is part of the count of c1. It is not from a hidden channel.
     if (by !== "channel") assertNothingHidden(counts, `the count by ${by}`);
     assert.ok(!counts.some(({ value }) => value === hidden.id));
     assertNothingHidden((await countMessages(db, viewer, by, {}, "budget")).counts, `the count by ${by} with a text`);
@@ -216,7 +207,6 @@ test("a search says when it matched words only", async () => {
   const semantic = await search(db, viewer, { ...request, mode: "semantic", channelIds: ["c1"] }, options);
   assert.deepEqual([semantic.degraded, semantic.hits.length, semantic.total], [{ reason: "embedding_failed" }, 3, 3]);
   assert.deepEqual((await listMemory(db, viewer, { q: "budget" })).degraded, { reason: "embedding_failed" });
-  // The agent and the help need distances and handle the failure themselves.
   await assert.rejects(search(db, viewer, { ...request, mode: "semantic" }));
   assert.equal((await search(db, viewer, { ...request, mode: "text" }, options)).degraded, null);
   failing = undefined;

@@ -1,4 +1,8 @@
-"""Which way each part of a query is answered, and why one reads every document."""
+"""Which way each part of a query is answered, and why one reads every document.
+
+The differential harness, REEF_DISABLE_PATHS and the README go by SWITCHES, and
+tests/test_switches.py compares it with the names that the code looks up.
+"""
 
 from typing import NamedTuple
 
@@ -7,9 +11,6 @@ from .config import env_names, index_settings
 from .ranking import _bm25_query
 from .schema import type_of
 
-# The documents of a filter (or more), a sort read in index order, counts and aggregates from the
-# index, words ranked from their postings without and with a filter, all vectors or some clusters of
-# them compared, and every document read.
 PATHS = (
     "candidates",
     "ordered-walk",
@@ -27,9 +28,7 @@ SCAN = "scan"
 class Switch(NamedTuple):
     """A name that index_settings.disabled can hold, which switches a way of answering queries off."""
 
-    # What it does while it is on.
     text: str
-    # The PATHS of the query parts that it takes part in, or None if any.
     paths: frozenset | None = None
 
 
@@ -37,8 +36,6 @@ def _switch(text, *paths):
     return Switch(text, frozenset(paths) or None)
 
 
-# Every name of index_settings.disabled. The differential harness, REEF_DISABLE_PATHS and the README
-# go by this list, and tests/test_switches.py compares it with the names that the code looks up.
 SWITCHES = {
     "bm25-filter": _switch("ranks one text query under a filter from its postings", "bm25-filtered"),
     "bm25-filter-composite": _switch(
@@ -95,10 +92,8 @@ SWITCHES = {
 }
 
 
-# For emergencies: the operator's list of ways that are off for the whole server, read once at the start.
 index_settings.disabled |= env_names("REEF_DISABLE_PATHS", SWITCHES)
 
-# Reasons for a scan that concern the namespace, not the query.
 NOT_IN_USE = "the index is switched off (REEF_INDEX=0)"
 ENCRYPTED = "an encrypted namespace has no index"
 NOT_BUILT = "the index is not built"

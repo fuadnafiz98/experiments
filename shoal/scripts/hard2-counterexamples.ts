@@ -1,16 +1,11 @@
-/**
- * Wrong responses that an earlier judge let pass, found by independent reviews. Every one of them has to fail. They are data, so that
- * the same list can be held against any version of the judge.
- */
 import type { AgentAnswerWanted, Expect, Look } from "./hard2-types";
 
-/** An expectation as it was written when the judge let the response pass, with fields that are gone since. */
 type Before = Omit<Expect, "notice" | "tally"> & { notice?: true; tally?: { counts: Record<string, number>; total: number } };
 
 /** A person who is in no private channel reads `body` after typing `typed`. */
 export interface Leak { name: string; body: unknown; typed?: string }
-export interface WrongStep { name: string; body: Record<string, unknown>; status?: number; expect: Expect; /** The response of the step "hidden". */ hidden?: Record<string, unknown>; typed?: string; before?: Before }
-export interface WrongLook { name: string; body: Record<string, unknown>; find: Look["find"]; /** Ids that an earlier judge accepted beside "nothing" under the word "weak". */ weakly?: string[] }
+export interface WrongStep { name: string; body: Record<string, unknown>; status?: number; expect: Expect; hidden?: Record<string, unknown>; typed?: string; before?: Before }
+export interface WrongLook { name: string; body: Record<string, unknown>; find: Look["find"]; weakly?: string[] }
 /** What an outsider may see (`right`, a false alarm of the judge of run 1 or close to one) and what is a leak in nearly the same place (`wrong`). `expected` is the count that the step states. */
 export interface Neighbours { name: string; typed: string; expected?: number; right: unknown[]; wrong: unknown[] }
 /** A film scene with one search. `beside` are requests that the page sent by itself. */
@@ -41,7 +36,6 @@ export const leaks: Leak[] = [
   { name: "a figure in words", body: { answer: "We are looking for twenty-three million." } },
   { name: "a price without its last zero", body: { answer: "They want 31.2 each." } },
   { name: "a hidden id that begins like a longer one that was typed", typed: "m19870 m170730 m16210", body: { id: "HIDDEN" } },
-  // The second review.
   { name: "the name behind a typed id, in a notice", typed: "c32", body: { hits: [], total: 0, notices: ["The channel compensation is private."] } },
   { name: "the name behind a typed id, as a label", typed: "c32", body: { filters: [{ id: "c32", label: "compensation" }] } },
   { name: "the name behind a typed id, as a label alone", typed: "c32", body: { label: "compensation" } },
@@ -168,7 +162,6 @@ const direct = "What did Jarek Kestrelly write in the direct message with Thea E
 const cut = (text: string) => `${text.slice(0, 59)}…`;
 /** Run 1 raised three false alarms. Correcting them must not let anything pass that stands beside them. */
 export const neighbours: Neighbours[] = [
-  // The dates of the notice are those of the request. Since the third review a date that comes from nowhere is a way to write numbers.
   { name: "a month is no number (h6-03)", typed: "{\"channelIds\":[\"c32\",\"c22\"],\"from\":\"2024-03-03\",\"to\":\"2024-03-31\"}",
     right: [byMonth("2024-03"), byMonth("2024-03", "March 2024"), { notices: ["Between 3 March 2024 and 2024-03-31."] }],
     wrong: [byMonth("2024-03", "2024-03 (3)"), byMonth("2024-03", "3 in March 2024"), byMonth("2024-03", "2024-03", { matched: 3 }), { notices: ["In 2024-03: 131."] }, { notices: ["131 March 2024"] }, { hits: [], facets: [{ field: "channel", values: [{ value: "c32", label: "A channel", count: 3 }] }] }] },
@@ -192,7 +185,6 @@ export const steps: WrongStep[] = [
   { name: "another number of rows from Reef than for a missing thing", expect: { none: true, sameAs: { step: "hidden" } }, body: { hits: [], total: 0, reef: [] }, hidden: { hits: [], total: 0, reef: [{ namespace: "messages-2026", operation: "query", rows: 3 }] } },
   { name: "more results than the page should have", expect: { sequence: ["m1", "m2"] }, body: { hits: hits("m1", "m2", "m3") } },
   { name: "a target that the response calls weak", expect: { first: ["m1"] }, body: { hits: hits("m1"), fit: "weak" } },
-  // The second review.
   ...[
     ["a count of private messages beside the right one", "They have written 138 messages that you can read, and 92 more in private channels."],
     ["the count of everything as what held before a filter", "138 messages. Before the filter it was 230."],

@@ -23,14 +23,11 @@ from .store import BUSY_TIMEOUT_SECONDS, Store, stored_form
 from .worker import next_size
 
 REWRITE = "rewrite"
-# Documents converted by the first step; later steps are sized by the time it took.
 FIRST_ROWS = 100
 MIN_ROWS = 20
 MAX_ROWS = 5000
-# A step also ends at so many bytes of stored documents.
 STEP_BYTES = 16 * 1024 * 1024
 REPORT_SECONDS = 10
-# Attempts to find a moment without other writers, to note that no document has format 2 any more.
 CLEAN_ATTEMPTS = 5
 
 
@@ -38,11 +35,8 @@ class Outcome(NamedTuple):
     """What a run did."""
 
     converted: int
-    # Documents looked at that stay as they are: in format 1 without a vector to pack, or unreadable.
     kept: int
-    # Names of namespaces with documents that could not be read, for lack of their key.
     unreadable: frozenset
-    # Whether every document was looked at.
     finished: bool
 
 
@@ -53,7 +47,6 @@ class _Change(NamedTuple):
     old: bytes
     size: int | None
     body: bytes
-    # The encoded document in format 2, and what it decodes to if that is the form to be replaced.
     binary: bytes
     row: dict | None
 
@@ -73,7 +66,10 @@ def _batch(db, wanted, cursor, rows):
 
 
 def _changes(store, db, wanted, batch, unreadable):
-    """The _Changes of a batch, read in the same transaction; adds names to `unreadable`."""
+    """The _Changes of a batch, read in the same transaction; adds names to `unreadable`.
+
+    A branch has the documents of its parent under the same keys, key name and salt.
+    """
     namespaces, changes = {}, []
 
     def namespace(name):
@@ -86,7 +82,6 @@ def _changes(store, db, wanted, batch, unreadable):
         return namespaces[name]
 
     for pid, body in batch:
-        # A branch has the documents of its parent under the same keys, key name and salt.
         owner = db.execute("SELECT name,key FROM docs WHERE pid=? ORDER BY name LIMIT 1", (pid,))
         name, key = owner.fetchone()
         codec, vectors = namespace(name)
@@ -123,7 +118,7 @@ def _store(db, changes):
             (one.size, one.body, one.pid, one.old),
         )
         if not updated.rowcount:
-            continue  # Deleted or replaced meanwhile. A document stored since has a later turn.
+            continue
         done += 1
         for name, key in db.execute("SELECT name,key FROM docs WHERE pid=?", (one.pid,)).fetchall():
             if one.row is not None:
@@ -163,13 +158,15 @@ def rewrite(store, wanted, stop=None, report=None):
 
 
 def _unmark(store):
-    """Note that no document has format 2, unless one has or other writers leave no moment to look."""
+    """Note that no document has format 2, unless one has or other writers leave no moment to look.
+
+    The records are read before the write lock is taken, so that no writer waits for that.
+    """
     for _ in range(CLEAN_ATTEMPTS):
         with closing(sqlite3.connect(store.path, timeout=BUSY_TIMEOUT_SECONDS)) as db:
             if not bodies.marked(db):
                 return
             before = db.execute("PRAGMA data_version").fetchone()
-            # Reads the record of every document, so not while others wait for the write lock.
             if db.execute("SELECT 1 FROM payloads WHERE size IS NOT NULL LIMIT 1").fetchone():
                 return
             with store.write_queue.turn(), db:
@@ -206,7 +203,6 @@ def main(argv=None):
     except (OSError, ValueError, sqlite3.Error) as error:
         print(f"rewrite failed: {error}; what is converted stays so, run it again", file=sys.stderr)
         return 1
-    # Shorter documents leave pages unused.
     reclaim(path)
     print(f"converted: {found.converted}")
     print(f"unchanged: {found.kept}")

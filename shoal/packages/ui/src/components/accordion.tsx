@@ -40,7 +40,6 @@ function AccordionTrigger({
         {...props}
       >
         {children}
-        {/* one chevron that turns with the panel (200ms ease-out, like the panel's height), not an up/down swap */}
         <ChevronDownIcon data-slot="accordion-trigger-icon" className="pointer-events-none shrink-0 transition-transform duration-200 ease-out group-aria-expanded/accordion-trigger:rotate-180" />
       </AccordionPrimitive.Trigger>
     </AccordionPrimitive.Header>

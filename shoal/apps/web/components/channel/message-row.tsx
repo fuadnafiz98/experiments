@@ -20,7 +20,6 @@ import { DocumentAttachment } from "./document-attachment";
 import { MessageActions, Reactions } from "./message-actions";
 
 export interface MessageHandlers {
-  /** Without these, as in an archived channel, a message can only be read. */
   onChanged?: (message: Message) => void;
   onRemoved?: (id: Id) => void;
 }
@@ -77,7 +76,6 @@ export function MessageRow({ message, author, highlighted, onOpenThread, onOpenD
   );
 }
 
-/** Asks again until Reef has the message. */
 function useIndexing({ id, state }: Message, onChanged: MessageHandlers["onChanged"]) {
   const indexing = state?.indexing ?? false;
   useEffect(() => {
@@ -92,7 +90,6 @@ function useIndexing({ id, state }: Message, onChanged: MessageHandlers["onChang
 
 function MessageEditor({ message, onDone }: { message: Message; onDone: (edited: Message | null) => void }) {
   const [text, setText] = useState(message.text);
-  /** The version that the text starts from. Saving succeeds only if nobody changed it since. */
   const [base, setBase] = useState(message);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string>();

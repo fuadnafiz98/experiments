@@ -24,11 +24,9 @@ from .config import db_path
 
 FORMAT = 1
 CHUNK_BYTES = 64 * 1024
-# Manifests are named by time, so that their names sort in the order of the backups.
 NAME_FORMAT = "%Y%m%dT%H%M%S.%fZ"
 NAME = re.compile(r"\d{8}T\d{6}\.\d{6}Z\.json")
 DIGEST = re.compile(r"[0-9a-f]{64}")
-# Backups hold everything the database holds, so only their owner may read them.
 FILE_MODE, DIRECTORY_MODE = 0o600, 0o700
 
 
@@ -86,14 +84,26 @@ def _new_manifest_path(directory, taken):
     return directory / "manifests" / f"{taken.strftime(NAME_FORMAT)}.json"
 
 
+def _holds(path, chunk):
+    """Whether a file has exactly the content of a chunk."""
+    try:
+        with path.open("rb") as stream:
+            return stream.read(len(chunk) + 1) == chunk
+    except FileNotFoundError:
+        return False
+
+
 def _store_chunks(directory, stream):
-    """Write the chunks of a file that are missing or cut short; return all digests and the bytes written."""
+    """Write the chunks of a file that are missing or damaged; return all digests and the bytes written.
+
+    Every chunk that is reused is read, since a backup that names a damaged one could not be restored.
+    """
     digests, written, folders = [], 0, set()
     while chunk := stream.read(CHUNK_BYTES):
         digest = hashlib.sha256(chunk).hexdigest()
         digests.append(digest)
         path = _chunk_path(directory, digest)
-        if path.exists() and path.stat().st_size == len(chunk):
+        if _holds(path, chunk):
             continue
         path.parent.mkdir(mode=DIRECTORY_MODE, exist_ok=True)
         _write(path, chunk)
@@ -105,7 +115,10 @@ def _store_chunks(directory, stream):
 
 
 def backup(source, directory):
-    """Add a backup of the database `source`; return its manifest's path and the bytes written."""
+    """Add a backup of the database `source`; return its manifest's path and the bytes written.
+
+    The manifest is written last, so that it never names a chunk that is not on the disk.
+    """
     for folder in (directory, directory / "chunks", directory / "manifests"):
         folder.mkdir(mode=DIRECTORY_MODE, parents=True, exist_ok=True)
     with _locked(directory), staged_snapshot(source) as snapshot:
@@ -119,11 +132,9 @@ def backup(source, directory):
             "taken": taken.isoformat(),
             "size": snapshot.stat().st_size,
             "page_size": page_size,
-            # A snapshot that fails the check raises before it gets here.
             "integrity_check": "ok",
             "chunks": digests,
         }
-        # Last, so that a manifest never names a chunk that is not on the disk.
         path = _new_manifest_path(directory, taken)
         _write(path, json.dumps(manifest).encode())
         _flush_directory(path.parent)
@@ -143,14 +154,15 @@ def restore(manifest_path, output):
     """Write the database file of one backup to the new file `output`, checking every chunk.
 
     The directory may come from another machine, so no more than the manifest's size is written.
+
+    An existing write-ahead log is refused, because SQLite would apply it to the restored database.
+    The partial file is opened as immutable, so that SQLite creates no files beside it.
     """
     for path in (output, Path(f"{output}-wal"), Path(f"{output}-shm")):
-        # SQLite would apply the log of another database to the restored one.
         if path.exists():
             raise FileExistsError(f"{path} exists; restore to a new path")
     manifest = _read_manifest(manifest_path)
     directory, left = manifest_path.parent.parent, manifest["size"]
-    # Every chunk but the last has CHUNK_BYTES bytes.
     if len(manifest["chunks"]) != (left + CHUNK_BYTES - 1) // CHUNK_BYTES:
         raise ValueError(f"The chunks of {manifest_path} do not add up to its size")
     if left > (free := shutil.disk_usage(output.absolute().parent).free):
@@ -162,7 +174,6 @@ def restore(manifest_path, output):
                 chunk = _read_chunk(directory, digest, min(left, CHUNK_BYTES))
                 stream.write(chunk)
                 left -= len(chunk)
-        # Immutable: SQLite then creates no files beside the one it reads.
         uri = f"{partial.resolve().as_uri()}?mode=ro&immutable=1"
         with closing(sqlite3.connect(uri, uri=True)) as db:
             check_integrity(db)
@@ -193,8 +204,11 @@ def _delete_unused(chunks, used):
 def prune(directory, keep):
     """Delete all but the newest `keep` backups and unused chunks; return how many of each.
 
-    A manifest that was given another name is not counted, and is kept with its chunks. Files that no
+    A manifest that was given another name, of any ending, is not counted, and is kept with its
+    chunks. Any other file in the manifests folder stops the run. Files that no
     backup wrote are kept too, and symbolic links are not followed.
+
+    The kept manifests are read before anything is deleted, so that a damaged one stops the run.
     """
     if keep < 1:
         raise ValueError("At least one backup must be kept")
@@ -205,13 +219,11 @@ def prune(directory, keep):
             raise ValueError(f"{folder} is a symbolic link; prune the directory it belongs to")
     with _locked(directory):
         old = _backups(directory)[:-keep]
-        kept = set((directory / "manifests").glob("*.json")).difference(old)
-        # Read before anything is deleted, so that a damaged manifest stops the run.
+        kept = {path for path in (directory / "manifests").iterdir() if path.is_file()}.difference(old)
         used = {digest for path in kept for digest in _read_manifest(path)["chunks"]}
         for path in old:
             path.unlink()
         _flush_directory(directory / "manifests")
-        # Includes the chunks and partial files of backups that did not finish.
         unused = _delete_unused(directory / "chunks", used)
     return len(old), unused
 

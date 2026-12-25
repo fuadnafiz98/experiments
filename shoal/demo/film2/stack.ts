@@ -1,4 +1,3 @@
-/** Starts Reef, the tap and the web app for one recording, on a copy of prepared data, so that a film can be recorded again from the same start. */
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, openSync, rmSync, writeFileSync } from "node:fs";
@@ -22,14 +21,12 @@ async function answers(url: string, headers: Record<string, string> = {}): Promi
 }
 
 export interface StackOptions {
-  /** Holds `prepared` with both databases, made when missing, and `run`, a copy that this recording changes. */
   data: string;
-  /** The built web app, apps/web of a checkout. */
   app: string;
-  /** Of the generated company. Prepared data belong to one seed. */
   seed: number;
 }
 
+/** It works on a copy of prepared data, so that a film can be recorded again from the same start. */
 export class Stack {
   private constructor(readonly base: string, readonly tap: Tap, readonly database: string, private readonly env: NodeJS.ProcessEnv, private readonly folder: string) {}
   private reef: ChildProcess | undefined;
@@ -43,7 +40,6 @@ export class Stack {
     const environment = (place: string): NodeJS.ProcessEnv => ({
       ...process.env, SHOAL_DB: path.join(place, "shoal.db"), REEF_DB: path.join(place, "reef.sqlite3"), SHOAL_BACKUPS: path.join(place, "backups"),
       REEF_API_KEY: process.env.REEF_API_KEY || "local-development-key", REEF_URL: `http://127.0.0.1:${reefPort}`, REEF_KEYS_FILE: path.join(data, "keys.json"),
-      // Empty, so that settings in apps/web/.env.local do not decide what the film shows.
       OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY ?? "", REEF_EMBED_URL: process.env.REEF_EMBED_URL ?? "", REEF_EMBED_MODEL: process.env.REEF_EMBED_MODEL ?? "", SHOAL_PRIVATE_KEY_NAME: "",
     });
     if (!existsSync(path.join(data, "keys.json"))) writeFileSync(path.join(data, "keys.json"), JSON.stringify({ [keyName]: randomBytes(32).toString("base64") }), { mode: 0o600 });
@@ -57,7 +53,6 @@ export class Stack {
         maker.script("generate.ts", "--seed", String(seed));
         maker.script("passphrases.ts", "--sample");
         await maker.startReef();
-        // Without the key, so that the rebuild in the film moves private channels into encrypted namespaces.
         maker.script("index.ts");
       } finally {
         await maker.stopReef();

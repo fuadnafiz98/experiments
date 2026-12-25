@@ -1,6 +1,85 @@
 # How to verify Reef
 
-Run these commands from `reef/` with Python 3.12, the development requirements and Lean 4.8.0 installed. The `lean-toolchain` file selects that release when using elan. Use an isolated test environment without production keys. The HTTP tests need loopback sockets.
+## What "formally verified" means here
+
+The models are proven in Lean or checked exhaustively within stated bounds by the TLA+ model checker TLC, and the code is checked against the models on generated traces. This is not a machine-checked proof of the Python or TypeScript source.
+
+So a theorem holds for the model in every case, or in every state of the listed bounds. For the code, the comparison is a test: it shows that the code and the model gave the same answers in the cases that were run. SQLite, Python, NumPy, the operating system and the disk are assumed to do what they document.
+
+`python -m scripts.check_models` checks all of it; see [Formal models](#formal-models).
+
+## Coverage of every module
+
+The sizes are those of `scripts.check_models`. Files under `proofs/` are Lean, files under `tla/` are TLA+. "Tests" names what covers a module instead. "Model only" means that no script compares the model with the code.
+
+| Module | What is formally modelled | How it is tied to the code | Not covered and why |
+| --- | --- | --- | --- |
+| `access.py` | `proofs/Access.lean`: by a table of the endpoints written by hand, a key without `write` or `admin` changes nothing, a key reaches only names below its prefix, the source of a copy must be readable, one more key never takes access away, a key without `read` gets no stored content. The first two assume that an endpoint changes only the namespace in its path | `refine_access`: 17,280 decisions, 3,024 HTTP requests to 12 servers, which also test that assumption | Timing of the key comparison, HTTP parsing. What counts and error texts tell a key without `read`: whether an ID exists, the type of an attribute |
+| `admission.py` | `proofs/Admission.lean`, `proofs/ArrivalOrder.lean`, `tla/QueryAdmission.tla`: never more than the slots, every slot comes back, no lost wake-up, arrival order, a stopped query never starts | `check_refinement`: 2,187 schedules. `refine_admission_deadline`: 1,500 traces, every step. `ArrivalOrder.lean`: model only | The order of waiting for an executing slot, which has none. Python's own locks |
+| `aggregate_expr.py` | `proofs/AggregateInt.lean`: results, bounds, nulls, signs and division of 64-bit integers | `check_refinement`: 1,248 cases | The parser, datetimes, casts and floating point. Tests: `test_aggregate_expr.py` |
+| `ann.py` | None. `tla/VectorCache.tla` covers the cached column that its exact scan reads | `refine_vector_cache` compares the vectors that such a scan sees | Floating point distances and the choice of clusters, whose answer is approximate by design. Tests: `test_differential.py`, `test_index.py`, `test_recall_memory.py`, the recall benchmark |
+| `api.py` | Only parts: the table of 24 endpoints and what each may change or show (`Access.lean`), `run_query` (`QueryAdmission.tla`), the moment of an answer (`Durability.tla`) | `refine_access`, `refine_admission_deadline`, `refine_durability`, all through the real application | Routing, validation, encoding and compression of HTTP, which belong to FastAPI and Starlette or are plain plumbing. Tests: `test_api.py`, `test_contract.py`, `test_wire_fuzz.py`, the SDK comparison, the locked responses |
+| `attributes.py` | `proofs/ReadPaths.lean`: filtering a superset of the matches gives the same answer, for any And, Or and Not | `check_refinement`: 20,000 filter traces | Which superset a single condition reads is an input of the model. Tests: `test_predicate.py`, `test_many_operands.py`, `test_differential.py` |
+| `backup.py` | None: the model of a plain backup is the identity | `refine_backup` compares plain backups with SQLite's own copy byte for byte | SQLite's backup function does the work. Tests: `test_index_maintenance.py`, `test_api.py` |
+| `bodies.py` | `proofs/Bodies.lean`: both formats give the document back bit for bit, the billed size and the references computed from a whole body are right | `refine_bodies`: 3,003 documents, 3,000 odd or damaged texts, 278 documents written in format 2 | `stored_references`, which a write uses and which reads only the first 256 bytes, is compared and not modelled. Damaged binary bodies, reads that leave vectors out, rounding. Tests: `test_body_format.py` |
+| `builder.py` | `tla/WorkerBuilder.tla`: readers always have a complete index, old or new; a build goes on after a crash; every build is finished in the end | `refine_worker_builder`: 200 histories with crashes | Several attributes at once, format upgrades, the rebuild command. Tests: `test_text_rebuild.py`, `test_index.py`, `test_kill_background.py` |
+| `bulk.py` | None | Only used by `check_refinement` and `refine_ordered_walk` on their way | It relies on how SQLite writes and Python reads JSON. Tests: `test_bulk.py` |
+| `chunkstore.py` | `proofs/Backup.lean`: a listed backup restores after any sequence of backups, prunes and interruptions; a new one restores whatever was damaged before; a damaged one is refused and never restored wrongly | `refine_backup`: 250 directories, compared after every command | SHA-256 is taken as free of collisions. Power loss. Two programs in one directory |
+| `cjk.py` | None | None | Dictionaries of third parties (rjieba, janome, MeCab), without a specification. Tests: `test_text_and_date_answers.py` for one of the three; the output was not compared with the hosted service |
+| `config.py` | None | None | It only reads settings. Tests: `test_switches.py`, `test_limits.py`, `test_operability.py` |
+| `counts.py` | None | None | The counts are SQL over the index; a model would restate SQLite. Tests: `test_group_counts.py`, `test_count_read.py`, `test_differential.py` |
+| `deadline.py` | `tla/QueryWatchdog.tla`: a query that must stop is interrupted and ends, no other is, the thread never sleeps past a time limit | `refine_query_watchdog`: 1,500 traces, every step; `refine_admission_deadline` | How SQLite reacts to an interrupt. Tests: `test_cancellation.py`, `test_timeout_after_waiting.py` |
+| `export.py` | `proofs/Backup.lean`: loading a dump gives the namespace back, an accepted load holds every document of the file, a cut file leaves nothing, a namespace with documents is never overwritten | `refine_backup`: 300 files, unchanged and edited | After a refused load of a file with a doubled ID the namespace that it created can stay. Another client that writes meanwhile |
+| `filters.py` | `proofs/ReadPaths.lean` has And, Or and Not over conditions that it takes as given | `check_refinement`: 20 filters over 1,000 states | The meaning of each operator (globs, fuzzy words, dates). Tests: `test_filter_properties.py` and the second implementation in `tests/oracle/` |
+| `highlight.py` | None | None | Passage scores are floating point over tokenized text. Tests: `test_highlight_limits.py`, `test_highlight_one_document.py` |
+| `index.py` | None of its own: it calls the modules that `WorkerBuilder.tla`, `VectorCache.tla` and `OrderedWalk.lean` cover | `refine_worker_builder` and `refine_backup` call its verifier | Dropping, cloning and trust after a failure. Tests: `test_index.py`, `test_index_maintenance.py`, `test_background_faults.py` |
+| `index_cli.py` | None | None | A thin command. Tests: `test_index_maintenance.py`. A rare failure is known: see [Findings](#findings-of-the-models) |
+| `index_meta.py` | `tla/WorkerBuilder.tla` has the state, the signature and the cursor of an index; `tla/VectorCache.tla` its identity and revision | `refine_worker_builder`, `refine_vector_cache` | The upgrade of older formats and the size triggers. Tests: `test_release_database.py`, `test_index.py` |
+| `ivf.py` | `proofs/WorkerStep.lean`: a drain that applies rows only if they have not changed gives the index of a full rebuild. `tla/VectorCache.tla`: the log of changed vectors | `WorkerStep.lean`: model only. `refine_vector_cache` for the log | k-means, centroids and distances are floating point. Tests: `test_index_maintenance.py`, `test_vector_cache.py`, the recall benchmark |
+| `layout.py` | None. `RankingMerge.lean` proves that the best of the shards' best are the best of all, but nothing compares it with the shards of this module | `refine_backup` and `refine_bodies` store sharded and encrypted namespaces on their way | AES-GCM is a third-party library. Tests: `test_layout.py`, `test_oracle.py` |
+| `legacy.py` | None | Only the permissions of its routes, in `refine_access` | It translates an old request format. Tests: `test_legacy_sdk.py`, the SDK comparison |
+| `maintenance.py` | `tla/WorkerBuilder.tla` (the backfill) and `tla/Durability.tla` (the recovery of operations) model `Startup` | `refine_worker_builder`, `refine_durability` | Vacuum and statistics, which are SQLite's work. Tests: `test_vacuum_safety.py`, `test_operability.py` |
+| `metrics.py` | None | None | Counters and log lines decide nothing. Tests: `test_operability.py`, `test_r7w_metrics.py` |
+| `models.py` | None | `refine_vector_cache` sends its searches through it | Local lexical models and floating point. Tests: `test_models.py`, `test_provider_stages.py` |
+| `operations.py` | `tla/Durability.tla`: a copy or recall finishes once, never takes effect twice, never shows a result before it is complete, and survives crashes | `refine_durability`: 120 histories with kills at random SQL statements, 3 servers under load | Branches and copies between regions. Tests: `test_operations.py`, `test_operation_fixes.py` |
+| `ordered.py` | `proofs/OrderedWalk.lean`: the walk returns the first documents of the sort, ties by ID; no match lies outside the derived range | `refine_ordered_walk`: 5,000 queries, 15,760 pages | `UNSORTABLE` values and more than 100 conditions. Tests: `test_r9_ordered.py`, `test_differential.py` |
+| `plan.py` | None. `OrderedWalk.lean` and `ReadPaths.lean` say that each path they cover gives the same answer, whichever is chosen | None for `plan.py` itself: `refine_ordered_walk` switches paths off and shrinks thresholds at random, not the thresholds of the product | The choice affects speed only, as long as every path is right. Tests: `test_plan_record.py`, `test_switches.py`, `test_differential_modes.py` |
+| `predicate.py` | `proofs/ReadPaths.lean`: splitting a filter into index conditions and a residual selects a superset, or exactly the matches | `check_refinement`: 20,000 filter traces | The generated SQL of the other operators. Tests: `test_predicate.py`, `test_differential.py` |
+| `provider.py` | None | None | A client for servers of others over HTTP. Tests: `test_provider.py`, `test_provider_secrets.py`, `test_provider_stages.py` |
+| `query.py` | `proofs/RankingMerge.lean`: pages and rank fusion with exact scores. `proofs/ReadPaths.lean`: `limit.per` | `refine_ranking_merge`: 9,000 cases. `check_refinement`: 4,560 rankings | Rounded scores: see [Findings](#findings-of-the-models). Projections and grouping. Tests: `test_query.py`, `tests/oracle/` |
+| `ranking.py` | `proofs/RankingMerge.lean`: the heap gives the first documents of the full sort in every arrival order | `refine_ranking_merge`, with scores put in | The scores: BM25, distances and formulas are floating point. Tests: `test_ranking.py`, `test_search_properties.py`, `tests/oracle/` |
+| `readers.py` | None | None | Not modelled in this round. Tests: `test_pinned_index.py`, `test_reader_fixes.py`, `test_pinning_status.py` |
+| `recall.py` | None. `Durability.tla` covers when a recall operation finishes, not its number | `refine_durability` runs it | A measured share over floating point distances. Tests: `test_recall_memory.py`, `test_index.py` |
+| `rewrite.py` | Only `bodies.converted`, which it calls for each document (`proofs/Bodies.lean`): there and back restores the original bytes, a second run changes nothing | `rewrite.py` is tested, not modelled: `refine_bodies` converts 450 stored documents in small steps | Its cursor, SQL and index references have no theorem. A stop between two steps and writers beside it. Tests: `test_body_format.py` |
+| `sampler.py` | None | None | It only measures and warns. Tests: `test_recall_sampler.py` |
+| `schema.py` | `proofs/Schema.lean`: a type never changes without a drop, limits hold, the schema can be sent back if the ID has no text index (for the schema endpoint also without `sparse_knn`) | `refine_schema`: 7,367 requests in 1,708 histories. It also shows that a refused request changes nothing, which the model has by definition | `embed`, parsing of dates and UUIDs, conversion of values. Tests: `test_schema.py`, `test_schema_properties.py` |
+| `source.py` | `proofs/ReadPaths.lean`: pages from candidates equal pages from all documents, also with `limit.per` | `check_refinement`: 20,000 filters, 4,560 rankings; `refine_ordered_walk` | BM25 and vector paths, billing. Tests: `test_differential.py`, `test_source.py` |
+| `store.py` | `proofs/Reef.lean`: rollback, conditional writes, shared payloads. `tla/Durability.tla`: an acknowledged write survives a crash. `tla/FilterWrites.tla`: no lost write | `check_refinement`: 7,203 traces. `refine_durability`: 120 histories. `refine_filter_writes`: 1,000 traces from four threads | Branches beyond ownership, write backpressure, power loss. Tests: `test_simulation.py`, `test_durability.py`, `test_storage_edges.py` |
+| `text.py` | None | None | The regex module, Unicode tables and Snowball stemmers have no specification to prove against. Tests: `test_text_and_date_answers.py`, `test_filters.py`, `test_filter_properties.py` |
+| `text_index.py` | `proofs/RankingMerge.lean`: keeping the best documents from batch to batch gives the full ranking. `tla/WorkerBuilder.tla`: the switch of options | `refine_ranking_merge`: 1,500 batched pages of one term; `refine_worker_builder` | Bounds for several terms rest on floating point. Tests: `test_bm25_page.py`, `test_bm25_filtered.py`, `test_r8t_bm25_union.py` |
+| `vector_cache.py` | `tla/VectorCache.tla`: a search sees exactly the vectors of its snapshot, memory stays bounded, a later column is never replaced by an older one | `refine_vector_cache`: 1,000 traces of threads, replayed by TLC | A missing lock would not show, because one thread runs at a time. Tests: `test_vector_cache.py` |
+| `walk.py` | `proofs/OrderedWalk.lean`: the walk under a filter and by two attributes | `refine_ordered_walk`: 5,000 queries | That the chosen path is the fastest |
+| `warm.py` | Only its loads, as readers of `tla/VectorCache.tla` | `refine_vector_cache` | The queue of hints, which changes no data. Tests: `test_warm_hint.py` |
+| `worker.py` | `tla/WorkerBuilder.tla`: no unfinished build is forgotten, also after a stop or crash | `refine_worker_builder`: 200 histories | Vector drains, space reclaiming and hand-over of time. A failed step is not tried again: see [Findings](#findings-of-the-models). Tests: `test_worker_handover.py`, `test_background_faults.py` |
+| `writes.py` | `tla/FilterWrites.tla`: a filter holds at the commit, conditions are tested at the commit. `proofs/Reef.lean`: order of conditional writes | `refine_filter_writes`: 1,000 traces, 8,000 requests | Patches of vectors and embedding. Tests: `test_writes.py`, `test_filter_write_phases.py` |
+| Shoal: `apps/web/lib/scoped.ts` | `shoal/proofs/Scope.lean`: no row, count, marked text or suggestion of a channel that the person may not read, whatever the index answers, if no message with a waiting write moves to another channel during the request (it is then shown once under its old channel) | `npm run verify:scope`: 4,000 cases, 28,072 comparisons | Maintenance queries of `rebuild.ts` and `index-admin.ts`, which do not go through it. The meaning of word conditions, sessions and sign-in, reads of the app database without a search. The rest of Shoal has no model; `npm test` covers it |
+
+`reef/__init__.py` is empty.
+
+### Findings of the models
+
+The models describe the code as it is. These are not fixed; the text of each model says what to change with a fix.
+
+- **Rounding can decide a tie in rank fusion.** Documents whose equal exact scores come from different ranks or weights can differ in the last bit and are then not ordered by ID ([README-ranking_merge.md](proofs/README-ranking_merge.md)). The comparison counts these cases and accepts them; `REEF_RANKING_STRICT=1` refuses them.
+- **Schemas:** the schema of a searchable ID cannot be sent back, and `ann: {}` is half on ([README-schema.md](proofs/README-schema.md)).
+- **An operation can stay pending until the next start** after five storage errors in a row ([README-durability.md](tla/README-durability.md)).
+- **A text index build that fails once waits for the next write or start,** and `reef.index rebuild` can leave an emptied namespace without a valid index ([README-worker_builder.md](tla/README-worker_builder.md)).
+
+Fixed since, each with a test: a key with only `write` could read the schema; the order of the subqueries could swap tied documents of a fusion; a load accepted a file with a document lost and another one doubled; a backup kept a damaged piece of the right size; a body in format 2 that was cut short could be read; and giving an attribute another type in one request answered 500 or left old entries in the index.
+
+## How to run it
+
+Run these commands from `reef/` with Python 3.12, the development requirements, Lean 4.8.0, Java 11 or later and [`tla2tools.jar` 1.8.0](https://github.com/tlaplus/tlaplus/releases/tag/v1.8.0) installed. The `lean-toolchain` file selects that release when using elan. Use an isolated test environment without production keys. The HTTP tests need loopback sockets.
 
 ## Full verification
 
@@ -8,13 +87,13 @@ Install the tools in a Python 3.12 virtual environment. Install Node.js 20.18.1 
 
 ```sh
 python -m pip install -r requirements-dev.txt ruff==0.17.7
-export OPENBLAS_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1 TLA_TOOLS_JAR=/path/to/tla2tools.jar
 export REEF_TEST_SEEDS="$(seq -s, 0 31)" REEF_TEST_STEPS=512
 export REEF_WIRE_SEED=82 REEF_WIRE_STEPS=3000
 scripts/verify.sh
 ```
 
-The runner checks lint and formatting, runs pytest and the Lean comparisons, verifies the versioned replay corpus against its checked-in gzip contents, and runs the SDK suites. It fetches the pinned Blowfish revision by default. Pass a local checkout with `scripts/verify.sh /path/to/blowfish`. The TypeScript checks require Node and npm and install their dependencies through npm.
+The runner checks lint and formatting, runs pytest and [all formal models](#formal-models), verifies the versioned replay corpus against its checked-in gzip contents, and runs the SDK suites. It fetches the pinned Blowfish revision by default. Pass a local checkout with `scripts/verify.sh /path/to/blowfish`. The TypeScript checks require Node and npm and install their dependencies through npm.
 
 ### Last results
 
@@ -80,7 +159,7 @@ Which checks are still to run, and on which commit, is in [docs/NEXT.md](docs/NE
 | [Sequence and concurrency fuzzers](#fuzz-campaigns) | Whole request histories, and clients that overlap | `scripts/fuzz_campaign.sh 1000 8 DIR` | short |
 | [Durability](#durability) | An acknowledged write survives `kill -9` | `REEF_DURABILITY_KILLS=100 python -m pytest -q tests/test_durability.py` | short |
 | [Independent oracle](#independent-oracle) | Index and scan give the answers of a second implementation | `python -m pytest -q tests/test_oracle.py tests/test_oracle_http.py tests/test_oracle_edges.py` | yes |
-| [Lean](#lean-specification-and-executable-comparison) | Theorems, and traces of the model against the code | `python -m scripts.check_refinement` | yes |
+| [Formal models](#formal-models) | Theorems and model checking, and traces of the models against the code | `python -m scripts.check_models` | yes |
 | [Official SDKs](#official-sdk-comparison) | Recorded client scenarios | `python scripts/compat.py CHECKOUT` | yes |
 
 "Short" means that the suite runs it with a small default length. Raise the variables for a gate.
@@ -166,7 +245,16 @@ The campaign script takes the first seed, the number of seeds and an output dire
 
 Neither fuzzer covers embedding and reranking providers, write backpressure, access keys other than the administrator's, approximate recall (every cluster is probed), or more than a few dozen documents per namespace. The sequence model does not tell an empty array from a missing attribute. Billing is compared by the differential tests, not here.
 
-## Lean specification and executable comparison
+## Formal models
+
+```sh
+TLA_TOOLS_JAR=/path/to/tla2tools.jar python -m scripts.check_models
+TLA_TOOLS_JAR=/path/to/tla2tools.jar python -m scripts.check_models 'tla/Vector*' scripts/refine_access.py
+```
+
+The command runs every Lean file of `proofs/` with warnings as errors and refuses the words `sorry`, `axiom` and `native_decide` in them (no file declares an axiom of its own, so there is no list of exceptions); every configuration of `tla/` with TLC, of which five have to violate a named property; and every comparison script. It prints one line for each and exits with 1 on any failure, also if a file is in none of its tables. The last run, on 25 December 2026, passed 52 of 52 checks in 14 minutes on four cores, about nine of them in TLC. `REEF_CHECK_JOBS` (default 2) is the number of checks at once, each TLC run with two threads, and `REEF_CHECK_LOGS` a directory for the whole output. The sizes in `scripts/check_models.py` are small; for longer runs start a script by itself with the variables that its README names. The scripts that need TLC then take the jar from `TLA2TOOLS`.
+
+Each model has a page with its theorems or invariants, its bounds, the faults planted to test the comparison, and what it leaves out: [access](proofs/README-access.md), [backups and exports](proofs/README-backup.md), [stored bodies](proofs/README-bodies.md), [ordered walk](proofs/README-ordered_walk.md), [ranking and fusion](proofs/README-ranking_merge.md), [schema](proofs/README-schema.md), [query slots and time limits](tla/README-admission_deadline.md), [durability](tla/README-durability.md), [filter writes](tla/README-filter_writes.md), [vector cache](tla/README-vector_cache.md), [worker and builder](tla/README-worker_builder.md), and [Shoal's permissions](../shoal/proofs/README.md). The six older Lean files are described here:
 
 [Reef.lean](proofs/Reef.lean) contains 12 theorems over a partial map of integer document IDs to versions, an ownership relation and partition ranks. They cover batch rejection, rollback, read-after-write, untouched keys, commuting independent writes, monotonic and order-independent conditional updates, survival of shared references, and why a global top-k candidate survives a shard-local cut given the same deterministic total order.
 
@@ -180,7 +268,7 @@ The [comparison runner](scripts/check_refinement.py), about one minute long, com
 
 [WorkerStep.lean](proofs/WorkerStep.lean) adds ten theorems about a background step that reads rows without the write lock and applies them later only if they have not changed: for every interleaving with one writer, an index without older entries is that of a full rebuild. It covers the vector drain of `reef/ivf.py`. Index builds work under the lock and are not two-phase. [ArrivalOrder.lean](proofs/ArrivalOrder.lean) adds 31 theorems about the queue of the query gate: if running requests finish, every accepted request gets its slots or gives up by itself, at the latest after as many finished requests as there are slots and queue places. The command checks both files but does not compare them with Python. The wait for an executing slot in `QueryLimit` has no order, and no theorem covers it.
 
-The six files have 102 theorems, helper lemmas included, without `sorry` or axioms beyond Lean's `propext`, `Quot.sound` and `Classical.choice`. The replay corpus holds the traces of the first three files only.
+These six files have 102 theorems and all twelve have 568, helper lemmas included, without `sorry` or axioms beyond Lean's `propext`, `Quot.sound` and `Classical.choice`. The replay corpus holds the traces of the first three files only.
 
 See the [Python reference review](docs/PYTHON-CONTRACT.md) for what a future implementation must preserve.
 

@@ -131,5 +131,4 @@ def test_malformed_filters_get_the_error_of_the_scan(indexed):
         found = answers(indexed, body)
         assert found[0] == found[1] == found[2], text
         statuses[found[0][0]] += 1
-    # A few of the breaks give a valid filter, and an unknown operator is a 422.
     assert statuses.keys() <= {200, 400, 422} and statuses[400] >= 200, statuses

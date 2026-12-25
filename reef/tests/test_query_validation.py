@@ -156,7 +156,6 @@ def test_invalid_limit_is_rejected_before_documents_are_read(client, monkeypatch
     response = client.post(url + "/query", json={"aggregate_by": {"n": ["Count"]}, "limit": -1})
     assert (response.status_code, response.json()["error"]) == (400, message)
     assert scans == []
-    # A filter is still validated first, so its error wins over the limit's.
     response = client.post(url + "/query", json={"rank_by": ["id", "asc"], "top_k": -1, "filters": "x"})
     assert (response.status_code, response.json()["error"]) == (400, "Invalid filter expression")
 
@@ -164,7 +163,6 @@ def test_invalid_limit_is_rejected_before_documents_are_read(client, monkeypatch
 NEWEST = {"rank_by": ["n", "desc"], "limit": 2}
 COUNT = {"aggregate_by": {"c": ["Count"]}}
 WORD = {"rank_by": ["t", "BM25", "coral"], "limit": 2}
-# (request, whether it is refused before any part of it is planned)
 REFUSED = [
     ({"rank_by": ["n", "desc"], "top_k": -1}, True),
     ({"rank_by": ["n", "desc"], "top_k": -1, "filters": ["s", "Glob", "a*"]}, True),
@@ -177,7 +175,6 @@ REFUSED = [
     ({"queries": [NEWEST, COUNT | {"group_by": ["s"]}], "rerank_by": ["RRF"]}, True),
     ({"queries": [NEWEST, WORD], "rerank_by": ["RRF", {"weights": [1]}]}, True),
     ({"queries": [NEWEST, WORD], "limit": 2}, True),
-    # A document could make the first part fail, and its error would come first.
     ({"queries": [{"aggregate_by": {"m": ["Sum", "n"]}}, NEWEST | {"limit": -1}]}, False),
     ({"rank_by": ["n", "desc"], "top_k": -1, "filters": ["tags", "Lt", ["x", None]]}, False),
 ]
@@ -258,7 +255,6 @@ def messages(request, client, monkeypatch):
     return lambda body: client.post("/v2/namespaces/docs/query", json=body)
 
 
-# (query, the text before the package that explained it, what follows that text now)
 EXPLAINED = [
     (
         ordered("ts", "Gte", "last week"),
@@ -379,7 +375,6 @@ UNKNOWN = [
         (COUNT | {"filters": ["chanel", "Eq", "a"]}, "chanel"),
         (ORDER | {"filters": UNKNOWN}, "b a"),
         ({"queries": [ordered("one", "Eq", 1), ORDER, ordered("two", "Eq", 1)]}, "one two"),
-        # Checked twice, before the text is embedded and after it, but reported once.
         (
             {
                 "rank_by": ["text", "ANN", ["Embed", "coral"]],

@@ -1,4 +1,9 @@
-"""Row sources: the documents each query part is evaluated over."""
+"""Row sources: the documents each query part is evaluated over.
+
+WALKED_PER_READ compares 0.5 us for an index entry with 8 us for a document read by key. READ_COST
+and SCAN_COST are in units of about 1 us: a document read by key took 7 to 11 us, one read by a
+scan 3.9 to 7.5.
+"""
 
 import json
 from collections import Counter
@@ -14,7 +19,6 @@ from .index_meta import measured_totals
 from .layout import Codec, read_layout
 from .schema import _DENSE, is_vector_type, type_of
 
-# Query options that name attributes only to choose what a hit returns; see unread_vectors.
 PROJECTIONS = {"include_attributes", "exclude_attributes"}
 
 
@@ -27,7 +31,6 @@ def payload_totals(db, name):
     return tracked or measured_totals(db, name)
 
 
-# What can follow the closing quote of a string in compact JSON; see bodies.without_members.
 AFTER_STRING = (",", ":", "]", "}")
 
 
@@ -72,20 +75,11 @@ def unread_vectors(part, schema):
     }
 
 
-# Most bytes of documents that one query may decode (0: no limit).
 MEMORY_VARIABLE = "REEF_QUERY_MEMORY_BYTES"
-# Keys whose stored sizes one statement reads.
 SIZE_BATCH = 1000
-# Index entries a sort can walk in the time it takes to read one document by key: 0.5 against 8 us.
-# With few matches it reads them all rather than walk past everything else.
 WALKED_PER_READ = 16
-# Costs of aggregating without documents and with them, in units of one attribute value or one row
-# built from the index (about 1 us). Measured on 50,000 documents of 170 and of 7,700 bytes: a
-# document read by key took 7 to 11 us, one read by a scan 3.9 and 7.5.
 READ_COST = 8
 SCAN_COST = 4
-# A page with limit.per is looked for in its first PER_DEPTH rows per wanted row, then in PER_GROWTH
-# times as many, and so on.
 PER_DEPTH = 4
 PER_GROWTH = 4
 
@@ -187,30 +181,19 @@ class IndexedSource:
         self.name = info["name"]
         self.codec = Codec(read_layout(db, self.name), store.keys)
         self.indexed = index.indexed(db, info)
-        # Whether the ordered index and the tracked sizes exist too (not while a format upgrade waits).
         self.current = self.indexed and index.current(db, info)
         self.examined = self.size = self.vectors = 0
         self.fetched = {}
-        # Rows fetched without some vectors: {names left out: {key: row}}.
         self.light = {}
-        # Keys of the documents already in `examined` and `size`.
         self.billed = set()
         self.scanned = None
-        # (names of the vectors left out, every row without them) after a partial scan.
         self.partial = None
-        # (filter and the vectors left out, rows) of the last _matching that read documents.
         self.matched = None
-        # What _once has computed: {(what, exact text of the filter): (filter, result)}.
         self.filtered = {}
-        # Vector attributes that rows handed out by scan() or fetch() may lack.
         self.omitted = set()
-        # Whether examined and size already cover the whole namespace.
         self.accounted = False
-        # A plan.Record of every query part answered so far, in their order.
         self.plans = []
-        # Why the text or vector planner declined the current part, if the part alone does not tell.
         self.declined_reason = None
-        # Bytes of documents that the query may still decode, or None without a limit.
         self.memory = env_int(MEMORY_VARIABLE, 0) or None
 
     def _planned(self, path):
@@ -318,7 +301,6 @@ class IndexedSource:
             rows = self.scan(part, schema)
             return rows, rows
         if "compute_attributes" in part:
-            # Such a query has always read, and been billed, every document.
             self.account_scan()
         return selected
 
@@ -331,7 +313,6 @@ class IndexedSource:
                 rows = list(self.fetch(sorted(keys)).values())
             return rows, rows
         many = self._many_operands(part)
-        # Both planners below decline a limit.per, and the first one reads every document then.
         if (
             not many
             and _limits_groups(part)
@@ -343,7 +324,6 @@ class IndexedSource:
             self, part, schema, metric, index_settings.posting_budget, index_settings.attribute_cap
         )
         if selected is not None:
-            # A ranking that needs every document has recorded its scan.
             if len(self.plans) == recorded:
                 self._planned("bm25-stream" if part.get("filters") is None else "bm25-filtered")
             return selected
@@ -372,9 +352,10 @@ class IndexedSource:
         """compute(), which depends on nothing but a filter, once for all parts that have the filter.
 
         All of them read one snapshot. `what` names the computation.
+
+        The filter is kept with its result, so that its identity cannot pass to another object.
         """
         shared = "filter-memo" not in index_settings.disabled
-        # The filter is kept with its result, so its identity cannot pass to another object.
         key = what, json.dumps(expr) if shared else id(expr)
         if key not in self.filtered:
             self.filtered[key] = expr, compute()
@@ -427,7 +408,7 @@ class IndexedSource:
             rows, params = selected.members()
             encoded = json.dumps(bulk.keys(self.db, f"({rows}) AS matching WHERE 1", params))
             if "\\u0000" in encoded:
-                # Older SQLite releases end a text of a JSON array there.
+                # Upstream fix: older SQLite releases end a text of a JSON array at U+0000.
                 return selected
             return selected._replace(
                 members=lambda: ("SELECT value AS key FROM json_each(?)", [encoded])
@@ -538,6 +519,9 @@ class IndexedSource:
         They are every row, or for a filtered part at least every row its filter matches, in the
         order of a full scan. They may lack dense vectors that evaluating the part cannot read;
         complete() adds those back to the hits.
+
+        There is at most one partial scan, so that 16 subqueries reading different vectors do not
+        repeat it.
         """
         if self.scanned is not None:
             self._declined(plan.ALREADY_READ)
@@ -559,7 +543,6 @@ class IndexedSource:
                 reason = plan.MANY_OPERANDS
             self._declined(reason or plan.declined(part, schema))
             self.matched = None
-            # At most one partial scan: 16 subqueries reading different vectors must not repeat it.
             rows = self._scan_partial(unread) if unread and self.partial is None else self.all()
         return rows
 
@@ -574,12 +557,14 @@ class IndexedSource:
         compares UTF-8 bytes, which is code point order), so order-dependent float sums agree.
         Unlike the smaller candidate sets of select(), these replace a scan and are billed as one, so
         ranges can narrow them without changing what a query costs.
+
+        Only one result is kept, and dropped before the next is read, as rows are most of the
+        memory.
         """
         if not self.indexed or part.get("filters") is None:
             return None
         cap = attributes.candidate_cap(index_settings.filter_budget, self.count)
         keys = attributes.candidates(self, part, schema, cap, self.ranges)
-        # Words and negations are unknown to candidates(): a predicate may leave fewer documents.
         if keys is None or plan.unanswered(attributes.normalised(part["filters"]), schema) is not None:
             keys = self._selected_keys(part, schema, cap if keys is None else len(keys), keys)
         if keys is None:
@@ -587,7 +572,6 @@ class IndexedSource:
         self._planned("candidates")
         shared = json.dumps([part["filters"], sorted(unread)])
         if self.matched is None or self.matched[0] != shared or "filter-memo" in index_settings.disabled:
-            # Only one is kept, and dropped before the next is read: rows are most of the memory.
             self.matched = None
             self.matched = shared, self._read_scanned(sorted(keys), unread)
         return self.matched[1]
@@ -685,7 +669,6 @@ class IndexedSource:
                 selected := self._exact_predicate(expr, schema)
             ):
                 self._planned("ordered-walk")
-                # Entries outside the range that the filter sets for the attribute need no test.
                 spans, _ = self.ranges.spans(predicate.conjuncts(expr))
                 walked = next((one for one in spans if one.field == order.field), walked)
                 return walk.FilteredReader(self, selected).first_keys(order, needed, walked)
@@ -705,16 +688,15 @@ class IndexedSource:
         uint_ids = type_of(schema.get("id")) == "uint"
         return walk.first_by_two(self, sorts, needed, uint_ids, selected)
 
-    # A page with limit.per ends at a row that depends on the groups of the rows before it. The planners
-    # need that number, so they are asked for the page of the same part without limit.per, a longer
-    # one each time, until it holds the wanted one. The first rows of a ranking settle which of them
-    # are kept, so what comes after them cannot change the page.
-
     def _first_per_group(self, part, schema, metric):
         """What select() returns for BM25 or vector ranking with limit.per, or None to read documents.
 
         A vector search compares all vectors, as reading every document does, also if ANN would not.
         Accounted for as a scan.
+
+        The planners need the number of rows, so they are asked for ever longer pages without
+        limit.per until one holds the wanted page; the first rows settle which are kept, so later
+        ones cannot change it.
         """
         from .query import rank
 
@@ -769,7 +751,6 @@ class IndexedSource:
         recorded = len(self.plans)
 
         def leading(count):
-            # A walk records its plan each time.
             del self.plans[recorded:]
             keys = self._first_sorted(_without_per(part, count), count, schema)
             return None if keys is None else self._stubs(keys, schema)
@@ -798,7 +779,6 @@ class IndexedSource:
         if per is None or needed > most:
             return None
         if any(is_vector_type(type_of(schema.get(name))) for name in per[0]):
-            # The planners return rows without vectors.
             return None
         count = min(needed * PER_DEPTH, most)
         while (rows := leading(count)) is not None:
@@ -832,7 +812,6 @@ class IndexedSource:
     def _values_of(self, name, keys, schema):
         """{key: value} of an attribute of the documents under `keys`, from the index if it can tell."""
         column = counts._column(self, schema, name)
-        # bulk.py cannot carry floats.
         if column is None or column.kind == "float":
             read = self.fetch(keys, unread_vectors({}, schema))
             return {key: row.get(name) for key, row in read.items()}
@@ -932,7 +911,6 @@ class IndexedSource:
         row and is not billed twice.
         """
         if not any(map(wanted, self.info["schema"].keys() - {"id"})):
-            # The page shows IDs and scores only.
             return rows
         whole = all(len(row) > 1 and not isinstance(row, ann.Stub) for row in rows)
         if whole and not any(map(wanted, self.omitted)):
@@ -955,7 +933,6 @@ class IndexedSource:
         """Every row, scanned once and cached."""
         if self.scanned is None:
             self.scanned = []
-            # A scan reads every document once, including any fetched by key before it.
             self.fetched.clear()
             self.partial = None
             self.accounted = True

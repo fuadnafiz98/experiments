@@ -115,11 +115,7 @@ def gauge(taker, name):
     }
 
 
-# Sampling and measuring.
-
-
 def test_the_measured_recall_is_the_share_of_right_answers(served, monkeypatch):
-    # So that a filter is tested during the search, not answered from its few matches.
     monkeypatch.setattr(settings, "attribute_cap", 10)
     taker, counted, shares = served.start(), Counted(), []
     for number in range(30):
@@ -158,7 +154,6 @@ def test_only_answers_of_approximate_searches_are_sampled(served):
         recall.evaluate(served.store, db, "ns", {"rank_by": ["v", "ANN", near], "top_k": 5})
     served.settle()
     assert counted.samples() == {}
-    # The recall endpoint leaves later searches of its thread as they were.
     served.nearest(0)
     served.settle()
     assert counted.samples() == {"measured": 1}
@@ -296,7 +291,6 @@ def test_columns_beyond_the_named_ones_are_reported_together(served, monkeypatch
         one = taker._columns["ns", column] = sampler._Column((identity, 4))
         one.recalls.extend(recalls)
         one.samples = len(recalls)
-    # An index that is gone.
     taker._columns["old", "v"] = one = sampler._Column((b"", 4))
     one.recalls.append(0.1)
     assert gauge(taker, "reef_ann_recall_rolling") == {
@@ -331,9 +325,6 @@ def test_no_namespace_is_named_unless_asked_for(served, monkeypatch):
     }
     text = metrics.REGISTRY.render(served.worker.gauges())
     assert "namespace=" not in text and "column=" not in text
-
-
-# The alarm.
 
 
 def test_low_recall_warns_once_in_ten_minutes(served, monkeypatch, caplog):

@@ -24,7 +24,6 @@ os.makedirs(work, exist_ok=True)
 for f in os.listdir(work):
     os.remove(os.path.join(work, f))
 
-# test-only key material generated deterministically, not a secret
 keyfile = os.path.join(work, "keys.json")
 json.dump({"k1": base64.b64encode(bytes(range(32))).decode()}, open(keyfile, "w"))
 access = os.path.join(work, "access.json")
@@ -116,7 +115,6 @@ COUNT = {"aggregate_by": {"n": ["Count"]}}
 
 
 def fixed():
-    # ---------- A. Count ----------
     q("A.missing", "nope", COUNT)
     write("emptyns", {"upsert_rows": [{"id": 1, "t": "x"}]})
     write("emptyns", {"deletes": [1]})
@@ -235,7 +233,6 @@ def fixed():
     r = call("PATCH", "/v1/namespaces/pinned/metadata", {"pinning": {"replicas": 1}})
     RESULTS.append({"id": "A.pinned.set", "write": True, "resp": r})
     q("A.pinned", "pinned", COUNT)
-    # string / uuid ids, null-heavy docs
     write("nulls", {"upsert_rows": [{"id": str(uuid.UUID(int=i)), "a": None} for i in range(20)]})
     q("A.nulls_strids", "nulls", COUNT)
     write(
@@ -246,11 +243,9 @@ def fixed():
         },
     )
     q("A.uuid_ids", "uuids", COUNT)
-    # deadline
     os.environ["REEF_QUERY_TIMEOUT_SECONDS"] = "0.000000001"
     q("A.deadline_tiny", "a1", COUNT)
     os.environ.pop("REEF_QUERY_TIMEOUT_SECONDS")
-    # metadata (payload_totals refactor)
     for ns in ("a1", "a1branch", "unicode", "enc", "emptyns", "shard"):
         RESULTS.append(
             {
@@ -260,7 +255,6 @@ def fixed():
             }
         )
 
-    # ---------- B. BM25 ----------
     texts = [
         "coral reef fish",
         "coral reef",
@@ -392,13 +386,11 @@ def fixed():
                 "limit": {"per": {"attributes": ["w"], "limit": 2}, "total": 6},
             },
         )
-        # updates after indexing
         write(ns, {"patch_rows": [{"id": mk(i), "t": "coral"} for i in range(1, 121, 9)]})
         write(ns, {"deletes": [mk(i) for i in range(2, 121, 11)]})
         write(ns, {"upsert_rows": [{"id": mk(i), "w": 3} for i in range(3, 121, 13)]})
         for lim in (1, 10, 40, 500):
             q(f"B.{kind}.after_upd.lim{lim}", ns, {"rank_by": ["t", "BM25", "coral reef"], "limit": lim})
-    # ids 2 vs 10 ties
     write("ties_int", {"upsert_rows": [{"id": i, "t": "same text"} for i in (2, 10, 1, 100, 20, 3)]})
     write(
         "ties_str",
@@ -408,7 +400,6 @@ def fixed():
         for lim in (1, 2, 3, 6):
             q(f"B.{ns}.lim{lim}", ns, {"rank_by": ["t", "BM25", "same"], "limit": lim})
             q(f"B.{ns}.lim{lim}.off1", ns, {"rank_by": ["t", "BM25", "same"], "limit": lim, "offset": 1})
-    # FTS options
     for opt_name, cfg in {
         "stem": {"stemming": True, "remove_stopwords": True},
         "case": {"case_sensitive": True},
@@ -436,7 +427,6 @@ def fixed():
                 q(f"B.{ns}.{text}.{lim}", ns, {"rank_by": ["t", "BM25", text], "limit": lim})
             if cfg == "pre":
                 q(f"B.{ns}.{text}.list", ns, {"rank_by": ["t", "BM25", text.split()], "limit": 10})
-    # many identical docs large enough for streaming batches
     write(
         "bulk",
         {
@@ -481,7 +471,7 @@ def randomized():
     for nsi in range(6):
         kind = ["uint", "string", "uuid", "inferred_int", "inferred_str", "uint"][nsi]
         ndocs = rng.randint(200, 3000)
-        texts_pool = [gen_text(rng, vocab) for _ in range(rng.randint(3, 25))]  # heavy duplicates
+        texts_pool = [gen_text(rng, vocab) for _ in range(rng.randint(3, 25))]
 
         def mk(i, kind=kind):
             if kind in ("uint", "inferred_int"):
@@ -596,7 +586,6 @@ def fixed2():
             "resp": call("GET", "/v1/namespaces/unicode/metadata"),
         }
     )
-    # large namespace + small timeout
     rows = [{"id": 100000 + i, "t": "constant width text"} for i in range(40000)]
     for k in range(0, len(rows), 5000):
         write("large", {"upsert_rows": rows[k : k + 5000]})
@@ -604,7 +593,6 @@ def fixed2():
         os.environ["REEF_QUERY_TIMEOUT_SECONDS"] = t
         q(f"A2.large_timeout_{t}", "large", COUNT)
     os.environ.pop("REEF_QUERY_TIMEOUT_SECONDS")
-    # concurrency: writes of identical-size docs while counting
     stop = threading.Event()
 
     def writer():
@@ -682,7 +670,6 @@ def fixed3():
                 ns,
                 {"rank_by": ["t", "BM25", "same"], "limit": lim, "offset": 5},
             )
-    # attribute composite with uint attribute, zero/negative constants
     docs = [
         {"id": i, "t": ["coral reef", "coral", "reef fish", "kelp"][i % 4], "w": i % 3}
         for i in range(1, 80)
@@ -731,7 +718,6 @@ def fixed3():
         "comp",
         {"rank_by": ["t", "BM25", "coral zzzz"], "filters": ["w", "Eq", 1], "limit": 5},
     )
-    # posting budget boundary: "coral" has 40 postings (i%4 in 0,1 -> 1..79 => 39 or 40)
     write(
         "budget",
         {
@@ -739,7 +725,6 @@ def fixed3():
             "upsert_rows": [{"id": i, "t": "coral reef" if i < 30 else "reef"} for i in range(100)],
         },
     )
-    # coral: 30 postings, reef: 100 postings
     q(
         "F3.budget.coral",
         "budget",

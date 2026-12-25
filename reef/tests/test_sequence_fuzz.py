@@ -40,11 +40,9 @@ SEEDS = os.getenv("REEF_SEQ_SEED", "1,2,3").split(",")
 STEPS = int(os.getenv("REEF_SEQ_STEPS", "80"))
 LENGTH = int(os.getenv("REEF_SEQ_LENGTH", "80"))
 REPLAY = os.getenv("REEF_SEQ_REPLAY")
-# Bounds of one reduction.
 REDUCTION_SECONDS = float(os.getenv("REEF_SEQ_REDUCE_SECONDS", "90"))
 
 NAMESPACES = ("n0", "n1", "n2", "n3")
-# Written through the v1 routes, whose rows have one implicit vector attribute.
 OLD = "old"
 KEY = "sequence"
 EVERYTHING = {"rank_by": ["id", "asc"], "limit": 9999, "include_attributes": True}
@@ -78,10 +76,6 @@ def ensure(condition, kind, expected=None, actual=None):
         raise Broken(kind, expected, actual)
 
 
-# --------------------------------------------------------------------------------------------------
-# The model: rows by id, and what a write does to them. Independent of reef.writes and reef.filters.
-
-
 def canonical(row):
     """A row as any correct store may return it: no nulls or empty arrays, one form per value."""
     result = {}
@@ -98,7 +92,7 @@ def canonical(row):
             elif name == "sparse":
                 value = {key: float(np.float16(weight)) for key, weight in value.items()}
         except (TypeError, ValueError, OverflowError):
-            pass  # A mutated or re-inferred attribute of another type, compared as it is.
+            pass
         result[name] = value
     return result
 
@@ -139,7 +133,6 @@ def matches(expr, row, new=None):
         return not matches([name, op.removeprefix("Not"), operand], row)
     if op == "In":
         return value in operand
-    # A missing value sorts before every other one.
     if value is None or operand is None:
         value, operand = value is not None, operand is not None
     return _COMPARE[op](value, operand)
@@ -199,10 +192,6 @@ def translated(body):
     }
 
 
-# --------------------------------------------------------------------------------------------------
-# Generation. Requests are drawn without looking at any response; small pools make them meet.
-
-
 class World:
     """The ids and the schema shared by the namespaces of one sequence."""
 
@@ -227,7 +216,6 @@ class World:
 def _document(rng, key):
     row = differential._document(rng, key)
     if rng.random() < 0.2:
-        # Not in any schema: its type is inferred from the first write.
         row["x0"], row["x1"] = rng.choice([1.5, 2.5, None]), rng.choice([["a"], ["b", "a"], None])
         if rng.random() < 0.05:
             row["x0"] = rng.choice(["text", True, [1, 2]])
@@ -446,7 +434,6 @@ def make_step(rng, world):
         family = rng.choice(list(FAMILIES))
         request = Request("POST", f"{v2}/explain_query", make_request(rng, world, family))
     elif roll < 0.975:
-        # Mostly undone, or a sequence would soon have nothing left that can be written.
         change = rng.choice(
             [{"read_only": True}, *[{"read_only": False}] * 3, {"pinning": True}, {"pinning": None}]
         )
@@ -477,14 +464,9 @@ def make_sequence(seed, length):
     start.append(Request("POST", "/v2/namespaces/n3", {"branch_from_namespace": "n0"}))
     start.append(_old_write(rng))
     steps = start + [make_step(rng, world) for _ in range(length - len(start))]
-    # Through JSON: parts may share objects, and the report has to say what was sent.
     return [Request(*json.loads(json.dumps(step))) for step in steps[:length]]
 
 
-# --------------------------------------------------------------------------------------------------
-# Running and checking.
-
-# The accounts of a query, which differ between paths by design; tests/differential.py checks them.
 ACCOUNTS = ("billing", "performance")
 DUMPED = ("namespaces", "docs", "branches", "pins", "layouts", *index.TABLES)
 
@@ -560,7 +542,6 @@ class Machine:
         if request.method == "RESTART":
             before = self.dump()
             self.open()
-            # A start indexes what is not indexed, for example after DELETE .../index.
             self.unchanged(before, "a restart", but=tuple(index.TABLES))
             for name in self.model:
                 self.verify(name)
@@ -648,7 +629,7 @@ class Machine:
                     return None
                 return predict(rows, body, lambda _: [row["id"] for row in answer["rows"]])
         except (Unknown, KeyError, TypeError, ValueError, AttributeError, IndexError):
-            return None  # A mutated body that the model does not understand.
+            return None
 
     def commit(self, request, name, tail, answer, expected):
         """Check an accepted write by reading it back both ways, then adopt it."""
@@ -786,7 +767,6 @@ class Machine:
             groups = Counter(
                 json.dumps([stored[key].get(attribute) for attribute in names], sort_keys=True)
                 for key in ids
-                # The model does not tell an empty array from a missing one, which form two groups.
                 if not any(a in differential.ARRAYS and a not in stored[key] for a in names)
             )
             ensure(not groups or max(groups.values()) <= most, "limit.per", most, groups)
@@ -943,7 +923,6 @@ def test_sequences(seed):
         name = f"{seed}/{number}"
         check_sequence(name, make_sequence(name, min(LENGTH, STEPS - start)), tally)
     print(f"seed {seed}: {dict(sorted(tally.items()))}")
-    # A run of refused requests would show little; a short one may begin with an unlucky delete.
     accepted = sum(count for name, count in tally.items() if name.endswith(" 200"))
     assert STEPS < 400 or accepted > STEPS * 0.4, tally
 

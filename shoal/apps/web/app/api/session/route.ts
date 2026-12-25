@@ -14,6 +14,7 @@ export const GET = () => respond((): SignInOptions => {
   return { people: people(db).map(({ id, name }) => ({ id, name })), samplePassphrase: everybodyUsesSamplePassphrase(db) ? samplePassphrase : null };
 });
 
+/** Every failure gets the same answer, so that it does not tell who has a passphrase. */
 export async function POST(request: Request): Promise<Response> {
   let token: string | null = null;
   const response = await respond(async () => {
@@ -21,11 +22,9 @@ export async function POST(request: Request): Promise<Response> {
     const db = database();
     const viewer = person(db, personId);
     if (viewer && !mayAttempt(personId)) throw new RequestError(429, "Too many attempts for this person. Try again in five minutes.");
-    // One answer for every reason, so that it does not tell who has a passphrase.
     if (!viewer || !await passphraseMatches(db, personId, passphrase)) throw new RequestError(401, "This passphrase is not correct.");
     forgetAttempts(personId);
     token = createSession(db, personId);
-    // Most people search soon after.
     void hintWarm(db);
     return { viewer };
   });

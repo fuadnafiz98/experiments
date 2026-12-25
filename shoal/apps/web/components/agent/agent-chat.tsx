@@ -33,7 +33,6 @@ export function AgentChat({ channel }: { channel?: Channel }) {
   const { session, error, reload } = useWorkspace();
   if (error) return <ErrorState title="Shoal did not load" message={error} onRetry={reload} />;
   if (!session) return <div className="p-4"><LoadingRows rows={4} label="Loading the agent" /></div>;
-  // Even the name of the channel would go to the provider with the question.
   if (channel && channel.kind !== "public" && !session.agentReadsPrivate) {
     return <EmptyState icon={BotIcon} title="The agent does not read this channel" description="Its answers come from a model provider, and text of private channels and direct messages is not sent there." />;
   }

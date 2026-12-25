@@ -1,24 +1,3 @@
-/**
- * Records one of the two films of demo/film2: npx tsx --tsconfig demo/film2/tsconfig.json scripts/film2-record.mts --film walkthrough
- *
- *   --film walkthrough | journeys   which storyboard to play
- *   --scenarios file   the set of the journeys, see demo/film2/scenario-file.ts. Its SHA-256 has to lie beside it. Default: the stand-in of six.
- *                      A frozen set such as eval/hard2 is refused until run 1 of all kinds is finished in its runs.jsonl, and every film or
- *                      rehearsal of it is written there too. The last card shows run 1 and the latest development run side by side. --check plays nothing and is always possible
- *   --only a,b         ids of scenes or scenarios, in the order of the storyboard
- *   --speed 1.3        how much faster than real time the film plays. The strip shows it, every time in it is real
- *   --out file.mp4     default data/film2/<film>.mp4. The results go next to it as .json
- *   --data folder      the databases, prepared once and copied for every recording. Default data/film2,
- *                      and data/film2-seed-<n> for a set of another company
- *   --app folder       a built apps/web, default the one of this checkout. Run npm run build there first
- *   --stills 6         saves this many pictures of the film next to it, evenly spread
- *   --check            only checks that the scenarios fit the database and that every text fits the strip, plays nothing
- *   --rehearse         plays without filming and without pauses, to see what passes
- *
- * It starts Reef and the web app itself. Without settings both work in demo mode and nothing leaves the machine. For neural embeddings
- * and a chat model set the variables of .env.example in the shell. Prepared data belong to one embedding model, so use another --data
- * for another model. Needs Playwright, installed globally, and ffmpeg.
- */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -53,13 +32,11 @@ const pictures = `${out.replace(/\.mp4$/, "")}-recording`;
 mkdirSync(path.dirname(out), { recursive: true });
 const seconds = (ms: number) => ms < 1_000 ? `${Math.round(ms)} ms` : `${(ms / 1_000).toFixed(2)} s`;
 
-// Before anything starts: is it the set that it says, and may it be seen already?
 const journeys = isWalkthrough ? null : readJourneys(path.resolve(values.scenarios));
 const measured = journeys?.home && !values.check ? measuredFirst(journeys.home) : null;
 const developed = measured && latestDevelopmentRun(journeys!.home!);
 const seed = journeys?.seed ?? 7;
 
-/** The film types texts of a set that was measured before, so its score is worth no more than that of a development run. */
 const seenBefore = "This film plays a set whose failures have been read. Its score is a development figure, no measurement of something unseen.";
 
 console.log("Starting Reef and the web app");
@@ -127,7 +104,6 @@ async function record(): Promise<boolean> {
     if (isWalkthrough && scene.chapter !== chapter) await strip.card(chapter = scene.chapter, [scenes.filter(item => item.chapter === chapter).map(({ title }) => title).join(". ")], pause(1_800));
     const outcome = await film.play(scene, index + 1, scenes.length);
     console.log(`${outcome.passed ? "pass" : "FAIL"} ${scene.id.padEnd(22)} ${outcome.passed ? outcome.found.replace(/\s+/g, " ").slice(0, 130) : outcome.problems.join(" | ").slice(0, 400)}`);
-    // What a failed scene left open, a menu or a dialog, must not be in the way of the next one.
     if (!outcome.passed && index < scenes.length - 1) await shoal.visit(scene.who ? "/search" : "/sign-in").catch(() => undefined);
   }
   await ending(strip, film.outcomes, leftOut, status, pause, journeys);
@@ -153,13 +129,11 @@ async function record(): Promise<boolean> {
   return passed < scenes.length || strip.problems.size > 0 || errors.size > 0;
 }
 
-/** The headline of the runner for the searches of this film. As there, something private in the answer of the agent fails the search too. */
 function scoreOf(outcomes: Outcome[]): string {
   const searches = outcomes.filter(({ isAgent }) => !isAgent);
   return searches.length ? headline(searches.map(({ id, kind, passed }) => ({ kind: kind!, pass: passed && !outcomes.some(other => other.id === `${id}-agent` && other.leaked) }))) : "The film has no searches, only answers of the agent";
 }
 
-/** The score, the waiting times and, for the walkthrough, which scene used which API. */
 async function ending(strip: FilmStrip, outcomes: Outcome[], leftOut: Scene[], status: IndexStatus, pause: (ms: number) => number, journeys: Journeys | null): Promise<void> {
   const steps = outcomes.flatMap(outcome => outcome.steps);
   const middle = (all: number[]) => { const sorted = [...all].sort((a, b) => a - b); return sorted.length ? seconds(sorted[Math.floor((sorted.length - 1) / 2)]!) : "none"; };

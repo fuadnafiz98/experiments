@@ -8,6 +8,9 @@ Only TEXT and INTEGER columns may be read this way: JSON has no blobs, and SQLit
 it with 15 digits, which changes them. Older SQLite releases may end a text at a zero byte there;
 AVAILABLE tells whether this one returns every text unchanged. If it does not, or with "bulk" in
 `index_settings.disabled`, the same statements are read row by row.
+
+PAGE bounds one statement, as the deadline is checked between statements and decoding holds up other
+threads.
 """
 
 import json
@@ -20,10 +23,7 @@ from .deadline import check, checked
 
 logger = logging.getLogger(__name__)
 
-# Most rows read by one statement. The deadline is checked between statements, and decoding this
-# many keys keeps other threads waiting for a few milliseconds.
 PAGE = 50_000
-# Characters that JSON escapes or that a careless implementation cuts, splits or replaces.
 _PROBES = ["", 'a\0b"c\\d\x01\x7f\n', "é\ud7ff\ue000\uffff", "\U0001f41a\U0010ffff", "[1]", "0"]
 
 

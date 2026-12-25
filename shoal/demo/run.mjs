@@ -1,22 +1,3 @@
-/**
- * Runs the scenarios in a browser against a running Shoal: npm run demo
- * It writes results/<mode>-<scale>.json, and RESULTS.md with all stored runs side by side.
- *
- *   --record        also films the run and writes shoal-walkthrough.mp4 (needs ffmpeg). With --suite realistic it plays the
- *                   journeys listed in film.ts, and writes shoal-realistic.mp4, or shoal-realistic-scripted.mp4 in demo mode
- *   --speed 1.3     how much faster than real time the film plays, 1 for real time
- *   --only a,b      scenario ids or chapter names. Results then go to results/partial.json only
- *   --pace 4        seconds to rest after an answer of a chat model, because free models limit requests per minute
- *   --out folder    where results and video go, default demo/
- *   --suite realistic   plays the journeys of realistic.ts: people who are unsure, misspell and misremember. Results go to
- *                   results/realistic-<mode>-<label>.json and RESULTS-realistic.md
- *   --label final   name of a run of the realistic suite, so that a first and a later run stay next to each other
- *   --shots folder  saves the page as it is at the end of each journey, to judge the checks by eye
- *   --sample        only the journeys chosen for chat models beforehand, because free models limit requests per day
- *
- * SHOAL_URL is the address of the app, SHOAL_DB its database. Scenarios post messages, so use a generated database.
- * Playwright must be installed globally.
- */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -50,7 +31,6 @@ if (!chosen.length) throw new Error(`--only matches nothing. Ids: ${scenarios.ma
 
 const facts = new Facts(path.resolve(process.env.SHOAL_DB || path.join(import.meta.dirname, "../data/shoal.db")));
 const ownWords = realistic?.requireOwnWords(facts);
-// Only an administrator may read the state of the index.
 const { mode, embedModel } = await signIn(base, facts.admin).then(({ headers }) => fetch(`${base}/api/index/status`, { headers })).then(response => {
   if (!response.ok) throw new Error(`The state of the index cannot be read: status ${response.status}`);
   return response.json();
@@ -67,14 +47,12 @@ const page = await context.newPage();
 const errors = [];
 page.on("pageerror", error => errors.push(String(error)));
 page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
-/** What the key has used so far in USD, so that a run can say what it cost. Null without a key or in demo mode. */
 async function spent() {
   if (mode !== "live" || !process.env.OPENROUTER_API_KEY) return null;
   const response = await fetch("https://openrouter.ai/api/v1/key", { headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}` } }).catch(() => null);
   return response?.ok ? (await response.json()).data.usage : null;
 }
 const spentBefore = await spent();
-/** The first of the configured models. The others only answer when it fails. */
 const chatModel = mode === "live" ? process.env.SHOAL_CHAT_MODELS?.split(",")[0].trim() || (await import("../apps/web/lib/model.ts")).freeModels[0] : null;
 const overlay = values.record ? new Overlay(Number(values.speed), chatModel) : null;
 const shoal = await Shoal.open(page, base, overlay);
@@ -119,14 +97,12 @@ async function play({ run: journey, viewer, ...scenario }) {
     await shoal.markedPassage();
     await shoal.look(4_000);
   }
-  // Only now, because the relay remembers a text, and the journey would then wait less than a person does.
   const sides = await film?.comparison(scenario.id, facts, base);
   if (sides) await overlay.sides(sides.text, sides.columns, 9_000);
   if (outcome.timings.some(timing => timing.agent?.model)) await page.waitForTimeout(Math.max(0, Number(values.pace) * 1_000 - (overlay ? 2_500 : 0)));
   if (check.problems.some(problem => problem.startsWith("The journey stopped"))) await shoal.visit("/");
 }
 
-/** The provider counts a request up to half a minute after it. */
 async function readCost(waitMs) {
   if (spentBefore === null) return;
   await page.waitForTimeout(waitMs);

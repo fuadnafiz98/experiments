@@ -53,10 +53,6 @@ test("the bulk index withholds the same rows", async () => {
   for (const row of rows) assert.equal(row.embed_statement !== undefined, !open.has(row.channel_id));
 });
 
-/**
- * Reef may have a neural model although Shoal has none configured. It embeds with the model that the schema of the write names, or
- * refuses the write when the index was built with another one, so rows without a vector must always come with the local model.
- */
 test("private text without a vector always names the local model, whatever Reef is configured with", async () => {
   for (const [setting, model] of [[undefined, "local/hash-v1"], [" ", "local/hash-v1"], ["openai/text-embedding-3-small", "openai/text-embedding-3-small"]] as const) {
     if (setting !== undefined) process.env.REEF_EMBED_MODEL = setting;

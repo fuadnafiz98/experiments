@@ -37,7 +37,6 @@ export function RemovalDialog({ rule, title, note, onClose, onRemoved }: { rule:
     }
   }
 
-  // Own messages can be in a channel that the person has no access to any more, for example after a thread was moved.
   const outOfSight = preview && rule.kind === "person" ? preview.messages - preview.channels.reduce((sum, { messages }) => sum + messages, 0) : 0;
   const isNothing = preview && !preview.messages && !preview.documents && rule.kind !== "channel";
   return (

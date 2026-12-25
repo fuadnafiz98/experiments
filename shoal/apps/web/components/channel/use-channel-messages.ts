@@ -9,7 +9,6 @@ import { errorText } from "../use-resource";
 const PAGE = 50;
 
 interface Loaded {
-  /** Changes when the list is replaced, not when it grows, so the scroller starts over only then. */
   generation: number;
   viewerId: Id;
   messages: Message[];
@@ -67,7 +66,6 @@ export function useChannelMessages(channelId: Id, viewerId: Id | undefined, anch
     }
   }, [channelId, viewerId, loaded]);
 
-  /** Shows a message that was just posted: a top-level message goes to the end, a reply raises the count of its thread. */
   const add = useCallback((message: Message, rootId: Id | null) => {
     setLoaded((state) => {
       if (!state) return state;
@@ -80,7 +78,6 @@ export function useChannelMessages(channelId: Id, viewerId: Id | undefined, anch
     setLoaded((state) => state && { ...state, messages: state.messages.map((item) => item.id === message.id ? message : item) });
   }, []);
 
-  /** Asks for the current state. A removed message leaves the list, unless replies keep its place. */
   const refresh = useCallback((id: Id) => {
     getMessage(id).then(({ message }) => change(message), () => setLoaded((state) => state && { ...state, messages: state.messages.filter((item) => item.id !== id) }));
   }, [change]);

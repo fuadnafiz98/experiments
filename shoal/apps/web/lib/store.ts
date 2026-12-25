@@ -1,4 +1,3 @@
-/** Reads and writes of the app database, returned as contract types. */
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { Channel, MemoryRecord, Message, Person, SearchScope, SharedDocument, Thread } from "./contract";
 import type { Directory, MarkedMessage } from "./extract";
@@ -7,7 +6,6 @@ import { documentChunks, type StoredThread } from "./namespaces";
 const all = <T>(db: DatabaseSync, sql: string, ...values: SQLInputValue[]) => db.prepare(sql).all(...values) as T[];
 const one = <T>(db: DatabaseSync, sql: string, ...values: SQLInputValue[]) => db.prepare(sql).get(...values) as T | undefined;
 
-/** Whether a transaction is open, so that what is read now may be taken back. Node.js before 22.16 cannot tell, which counts as yes. */
 const mayRollBack = (db: DatabaseSync): boolean => (db.isTransaction as boolean | undefined) !== false;
 
 const remembered = new WeakMap<DatabaseSync, Map<string, { stamp: string; value: unknown }>>();
@@ -18,6 +16,7 @@ const remembered = new WeakMap<DatabaseSync, Map<string, { stamp: string; value:
  *
  * Inside a transaction everything is read again and nothing is remembered. The two counters do not go back on a rollback, so what was
  * read there, such as a membership that never came to be, would count as current afterwards.
+ * Node.js before 22.16 cannot tell whether a transaction is open, which counts as yes.
  */
 export function unlessChanged<T>(db: DatabaseSync, key: string, read: () => T): T {
   if (mayRollBack(db)) return read();
@@ -35,7 +34,6 @@ export function unlessChanged<T>(db: DatabaseSync, key: string, read: () => T): 
 const messageColumns = "id, channel_id AS channelId, author_id AS authorId, ts, text, thread_id AS threadId, is_root AS isRoot, reply_count AS replyCount, kind, topic, document_id AS documentId";
 const threadColumns = "id, channel_id AS channelId, started_ts AS startedTs, last_ts AS lastTs, message_count AS messageCount, participants, summary, status";
 const memoryColumns = "id, kind, statement, status, channel_id AS channelId, thread_id AS threadId, owner_id AS ownerId, ts, topic, source_message_id AS sourceMessageId, revision";
-/** Rows that search may find: nothing removed, nothing of an archived channel, and no drafts of the agent. */
 const inActiveChannel = "channel_id NOT IN (SELECT id FROM channels WHERE archived_ts IS NOT NULL)";
 export const searchable = { messages: `removed_ts IS NULL AND ${inActiveChannel}`, threads: inActiveChannel, memory: `drafted_by IS NULL AND ${inActiveChannel}`, documents: inActiveChannel };
 const documentColumns = "id, channel_id AS channelId, author_id AS authorId, ts, title, body";
@@ -100,7 +98,6 @@ export function directory(db: DatabaseSync): Directory {
 /** Top-level messages of a channel, oldest first. Replies live in their thread. */
 export function channelMessages(db: DatabaseSync, channelId: string, before: string | null, limit: number): { messages: Message[]; hasMore: boolean } {
   const named = before ? message(db, before) : undefined;
-  // A message of another channel is no position in this one, and must not tell when it was written.
   const cursor = named?.channelId === channelId ? named : undefined;
   const rows = all<MessageRecord>(db, `SELECT ${messageColumns} FROM messages
     WHERE channel_id = ? AND (thread_id IS NULL OR is_root = 1) AND (? IS NULL OR (ts, id) < (?, ?))
@@ -230,7 +227,6 @@ export function textStatistics(db: DatabaseSync, scope: SearchScope, namespace: 
   let found = known.get(namespace);
   if (!found || found.until < Date.now()) {
     found = { until: Date.now() + statisticsMs, channels: new Map(textLengths(db, scope, namespace.slice(-4)).map(({ id, ...sums }) => [id, sums])) };
-    // What a transaction wrote can still be taken back.
     if (!mayRollBack(db)) known.set(namespace, found);
   }
   const sums = channelIds.flatMap(id => found.channels.get(id) ?? []);
@@ -255,7 +251,6 @@ function textLengths(db: DatabaseSync, scope: SearchScope, year: string): { id: 
 }
 
 const inYear = "ts >= CAST(years.year AS TEXT) AND ts < CAST(years.year + 1 AS TEXT)";
-/** Every search asks for the years, so this looks for one message of each and does not read them all. */
 const yearsWith = (one: string): string => `WITH RECURSIVE years (year) AS (
     SELECT CAST(substr(MIN(ts), 1, 4) AS INTEGER) FROM messages UNION ALL SELECT year + 1 FROM years WHERE year < (SELECT CAST(substr(MAX(ts), 1, 4) AS INTEGER) FROM messages))
   SELECT CAST(year AS TEXT) AS year FROM years WHERE EXISTS (${one})`;
@@ -269,7 +264,6 @@ export const yearsIn = (db: DatabaseSync, channelIds: string[]): readonly string
 
 /** Pages through a table in insertion order for bulk indexing. */
 export const pages = {
-  /** The years that have a namespace. */
   years: (db: DatabaseSync) => all<{ year: string }>(db, yearsWith(`SELECT 1 FROM messages WHERE ${inYear} AND ${searchable.messages}`)).map(row => row.year),
   messages: (db: DatabaseSync, year: string, after: number, limit: number) =>
     all<MessageRecord & { position: number }>(db, `SELECT rowid AS position, ${messageColumns} FROM messages WHERE rowid > ? AND ts >= ? AND ts < ? AND ${searchable.messages} ORDER BY rowid LIMIT ?`, after, year, String(Number(year) + 1), limit)

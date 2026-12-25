@@ -1,5 +1,3 @@
-/** Merging of ranked lists that come from different namespaces and different ranking functions. */
-
 export interface Ranked { id: string; score: number }
 
 /** Merges lists scored by the same function, best first. */

@@ -1,4 +1,3 @@
-/** Creates the app database: npm run generate -- [--scale small|full] [--seed 7] */
 import { existsSync, rmSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { databasePath, openDatabase, transaction } from "../apps/web/lib/db";

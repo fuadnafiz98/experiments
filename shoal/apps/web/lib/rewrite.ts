@@ -1,4 +1,3 @@
-/** Lets a chat model turn what somebody typed into searches with the words that the company would have used. */
 import { generateText, type LanguageModel } from "ai";
 import type { DatabaseSync } from "node:sqlite";
 import { type ChatModel, fallbackModel } from "./fallback-model";
@@ -8,9 +7,9 @@ import type { Viewer } from "./scoped";
 import * as store from "./store";
 
 export interface Rewriting { searches: string[]; model: string | null; modelMs: number }
+/** It turns what somebody typed into searches with the words that the company would have used. */
 export type Rewriter = (query: string) => Promise<Rewriting>;
 
-/** The results of the plain search are on screen already, so nobody waits long for more. */
 const longestMs = 15_000;
 const mostSearches = 4;
 
@@ -30,7 +29,6 @@ export function readSearches(text: string, original: string): string[] {
   return [...new Map(usable.map(line => [line.toLowerCase(), line])).values()].slice(0, mostSearches);
 }
 
-/** The same person often searches the same thing again, and free models limit requests per day. */
 const remembered = new Map<string, Rewriting>();
 const mostRemembered = 500;
 

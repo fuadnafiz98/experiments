@@ -58,7 +58,6 @@ export const present: Example[] = [
   { topic: "timestamp format", query: "local time or utc for readings" },
   { topic: "tool library", query: "shared heat gun" },
   { topic: "winter visits", query: "visiting frozen lakes in january" },
-  // Fewer shared words: most of the words are not the ones that were written.
   { topic: "alert escalation", query: "nobody reacts to an alert, who is called next" },
   { topic: "api rate limit", query: "maximum number of api calls per minute" },
   { topic: "desk policy", query: "mandatory office days per week" },
@@ -75,7 +74,6 @@ export const present: Example[] = [
   { topic: "login method", query: "sign in with hardware keys" },
   { topic: "office closure", query: "lease of the closed office" },
   { topic: "summer party", query: "party for families at the pond" },
-  // Whole sentences, in which most words are only there for the story.
   { topic: "gateway reboot loop", query: "I vaguely recall a bunch of estuary gateways that kept restarting overnight, did anybody work out the reason" },
   { topic: "flaky checkout test", query: "someone was annoyed with that renewal test which failed randomly and wanted to delete it" },
   { topic: "report memory", query: "monthly reports crashed in the middle and a pile of sites ended up without theirs" },

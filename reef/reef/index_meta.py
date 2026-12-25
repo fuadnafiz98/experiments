@@ -1,4 +1,11 @@
-"""Index format, signature and trust: whether a namespace's derived structures may be used."""
+"""Index format, signature and trust: whether a namespace's derived structures may be used.
+
+Every format but FORMAT and UPGRADABLE_FORMAT is rebuilt; 5 was skipped, because the one just below
+the current has to be among them. In format 4, values longer than attributes.MAX_POSTING_BYTES have
+no postings, and 6 added the ordered index and namespace_sizes. The size triggers fire for every
+build that writes the database, so a row is exact for as long as it exists, and its `rev` never goes
+back meanwhile. TABLES omits namespace_sizes, which describes the documents and not the index.
+"""
 
 import json
 import os
@@ -9,13 +16,8 @@ from typing import NamedTuple
 from . import attributes, bodies, text_index
 from .schema import type_of
 
-# 4: attribute values longer than attributes.MAX_POSTING_BYTES have no postings.
-# 6: the ordered attribute index and namespace_sizes exist. 5 was skipped: every format but the
-# current one and UPGRADABLE_FORMAT is rebuilt, and that has to include the one just below.
 FORMAT = 6
-# Differs from FORMAT only by structures that index.upgrade can add.
 UPGRADABLE_FORMAT = 4
-# In place of the format while builder.py builds an index from nothing: no build of Reef trusts it.
 BUILDING = -1
 DDL = """
 CREATE TABLE IF NOT EXISTS index_meta(
@@ -24,14 +26,6 @@ CREATE TABLE IF NOT EXISTS index_meta(
     changes INTEGER NOT NULL DEFAULT 0, identity BLOB NOT NULL
 );
 """
-# Sets of entries of single attributes that a schema change set in motion: the full-text entries of an
-# attribute (postings, text_lengths, text_totals) or the entries for its filters (attrs, ordered). A
-# set that is complete and stored under the name of its attribute has no row.
-#
-# `stored` is the value of the column `field` in those tables. `config` is the full-text configuration
-# of the set. A building set has the documents up to `cursor`, the key of the last one; without a
-# cursor, rows of an earlier set may still have to be deleted. `target` is the identity of the index:
-# with another one the row is void, left behind by a release that does not know this table.
 FIELD_SETS_DDL = """
 CREATE TABLE IF NOT EXISTS field_sets(
     name TEXT REFERENCES namespaces ON DELETE CASCADE,
@@ -40,11 +34,8 @@ CREATE TABLE IF NOT EXISTS field_sets(
     PRIMARY KEY(name, kind, stored)
 ) WITHOUT ROWID;
 """
-# Kinds of sets.
 TEXT, FILTERS = "text", "filters"
-# States of a set: queries use it, documents are being added to it, its rows are being deleted.
 SERVING, BUILDING_SET, LEAVING = "serving", "building", "leaving"
-# Count document changes made by any build, so writes that skipped index maintenance are detected.
 TRIGGERS = """
 CREATE TRIGGER IF NOT EXISTS index_insert AFTER INSERT ON docs BEGIN
     UPDATE index_meta SET changes=changes+1 WHERE name=new.name;
@@ -53,10 +44,6 @@ CREATE TRIGGER IF NOT EXISTS index_delete AFTER DELETE ON docs BEGIN
     UPDATE index_meta SET changes=changes+1 WHERE name=old.name;
 END;
 """
-# Documents and their bytes (bodies.SIZE) per namespace, which every query billed as a scan reports. The
-# triggers fire for every build that writes the database, so a row is exact for as long as it exists.
-# The delete trigger runs before the row goes, while its payload still exists. `rev` grows with every
-# stored or deleted document and never goes back while the row exists; see state_stamp.
 SIZE_TRIGGERS = f"""
 CREATE TRIGGER IF NOT EXISTS size_insert AFTER INSERT ON docs BEGIN
     UPDATE namespace_sizes SET rev=rev+1,docs=docs+1,bytes=bytes+
@@ -76,8 +63,6 @@ CREATE TABLE IF NOT EXISTS namespace_sizes(
 """
     + SIZE_TRIGGERS
 )
-# namespace_sizes is not among them: it describes the documents, not the index, and dropping its row
-# with an index would start the revision again.
 TABLES = {"index_meta": "version,docs,signature,identity"}
 DENSE = re.compile(r"(\[\])?\[(\d+)\](?:f16|f32|i8)")
 
@@ -92,7 +77,12 @@ class IndexMeta(NamedTuple):
 
 
 class FieldSet(NamedTuple):
-    """One field_sets row."""
+    """One field_sets row.
+
+    In the table, a complete set stored under the name of its attribute has no row, and a building
+    set without a `cursor` may still have rows of an earlier set to delete. A row with another
+    `target` than the identity of the index is void.
+    """
 
     kind: str
     stored: str
@@ -136,15 +126,15 @@ def signature(schema, metric):
     """Canonical description of everything the index covers, given the effective schema.
 
     Any change that no index update made requires a rebuild.
+
+    The limit on posted values is part of it, because it decides which postings exist.
     """
     described = {
         "vectors": columns(schema, metric),
         "attrs": attributes.fields(schema),
-        # Changing the limit changes which postings exist, so the index must be rebuilt.
         "attr_max_bytes": attributes.MAX_POSTING_BYTES,
         "text": text_index.fields(schema),
     }
-    # Unknown to the releases before field_sets, which therefore do not trust such an index.
     if stored := text_index.stored_names(schema):
         described["stored"] = stored
     if unbuilt := sorted(name for name, spec in schema.items() if _unbuilt(spec)):
@@ -167,7 +157,7 @@ def field_sets(db, name):
     except sqlite3.OperationalError as error:
         if "no such table" not in str(error):
             raise
-        return []  # Written by an older release and opened read-only.
+        return []
     return [
         FieldSet(kind, stored, field, config and json.loads(config), state, cursor)
         for kind, stored, field, config, state, cursor in rows
@@ -269,6 +259,5 @@ def valid(db, info, version=FORMAT):
         meta is not None
         and meta.version == version
         and meta.signature == signature(info["schema"], info["metric"])
-        # Document changes that no index update accounted for, e.g. a write by an older build.
         and meta.changes == 0
     )

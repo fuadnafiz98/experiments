@@ -26,7 +26,6 @@ SCHEMA = {
 }
 SIZE = 300
 LONG = "long " * 80
-# Every document has the word, so a filter on it is answered from the index but bounds nothing.
 BROAD = ["n", "Gte", 0]
 RANKINGS = {
     "bm25": {"rank_by": ["text", "BM25", "coral"]},
@@ -102,7 +101,6 @@ def ask(client, body):
         performance = answer["performance"]
         for name in ("server_total_ms", "query_execution_ms", "cache_hit_ratio", "cache_temperature"):
             del performance[name]
-    # Text, not values: the order of the attributes in a hit is part of the response.
     return response.status_code, json.dumps(answer), response.headers.get("x-reef-plan")
 
 
@@ -119,7 +117,6 @@ def test_pages_equal_the_scan(docs, ranking, groups):
     rng = random.Random(f"{ranking}{groups}")
     answered = 0
     for _ in range(12):
-        # From pages found at once to groups that no page of the budget can fill.
         settings = (
             (source, "PER_DEPTH", rng.choice([1, 2, 4])),
             (source, "PER_GROWTH", rng.choice([2, 4])),
@@ -164,7 +161,7 @@ def test_too_many_rows_before_the_page_ends_are_a_scan(docs, scans):
         text = docs.post(f"{URL}/explain_query", json=body).json()["plan_text"]
         assert ask(docs, body)[:2] == reference(docs, body)
     assert scans
-    assert text.startswith("bm25-stream")  # Only the documents tell the hidden values.
+    assert text.startswith("bm25-stream")
 
 
 def test_a_computed_attribute_and_a_projection_read_the_page(docs, scans):

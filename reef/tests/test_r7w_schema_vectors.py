@@ -10,7 +10,6 @@ from reef import schema
 from reef.schema import _dense_vector, _f32_fast, _precision
 
 F32_MAX = struct.unpack("<f", struct.pack("<f", 3.4028234663852886e38))[0]
-# Halfway between FLT_MAX and the next (unrepresentable) float32 step: struct overflows from here.
 F32_HALF_ULP_ABOVE_MAX = F32_MAX + 2.0**103
 
 EDGE_VALUES = [

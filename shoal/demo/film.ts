@@ -1,4 +1,3 @@
-/** What the film of the realistic suite shows besides the app: which journeys, the comparisons with plain word search, and the closing cards. */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { SearchHelp, SearchHit, SearchResponse } from "../apps/web/lib/contract";
@@ -20,7 +19,6 @@ export const filmed = [
 /** After these answers the film opens the first source, to show the passage it stands on. */
 export const opensSource = new Set(["current-too-strong"]);
 
-/** After these journeys the film shows what plain word search and the app's own search or help give for the same text. */
 const compared: Record<string, "hybrid" | "help"> = { "cloudy-cameras": "hybrid", "dead-key-cards": "help", "rubbish-signups": "hybrid", "spanish-logs": "hybrid" };
 
 export interface Column { title: string; note: string; rows: { head: string; text: string; wanted: boolean }[] }

@@ -45,7 +45,6 @@ VALUES = {
         "9999-12-31T23:59:59.999999Z",
     ],
 }
-# Operands of another type than the attribute, or outside what it can hold.
 FOREIGN = {
     "n": [None],
     "u": [None],
@@ -286,7 +285,6 @@ def test_random_queries_equal_a_full_scan(store, taken, kind):
 
 @pytest.mark.parametrize("way", ["asc", "desc"])
 def test_a_page_ends_inside_ties_and_nulls(store, taken, way):
-    # Text keys sort 10 before 2; IDs do not. Five nulls, then ties of three.
     rows = [{"id": i, "n": None if i % 4 == 0 else i % 3, "m": 1} for i in range(20)]
     write(store, "ns", {"upsert_rows": rows})
     pages = [
@@ -346,7 +344,6 @@ def test_ranges_do_not_narrow_what_few_candidates_bill(store):
             source = IndexedSource(store, db, info)
             search(source, body | {"filters": expr}, info["schema"], info["metric"])
             assert source.examined == 20 and not source.accounted
-            # A range alone was always a scan.
             source = IndexedSource(store, db, info)
             search(source, body | {"filters": ["n", "Lt", 2]}, info["schema"], info["metric"])
             assert source.examined == 200 and source.accounted
@@ -365,7 +362,6 @@ def test_groups_with_values_too_long_for_postings(store, taken, monkeypatch):
     compare(store, bodies + filtered)
     assert taken == ["count_values"] * 8 + ["_aggregate_rows"] * 8
     index_settings.disabled.clear()
-    # Too many to look at: the query scans.
     attributes.CANDIDATE_FRACTION = 4
     taken.clear()
     compare(store, bodies)
@@ -429,12 +425,11 @@ def test_upgrade_adds_only_what_format_4_lacks(tmp_path, monkeypatch, taken):
     rng = random.Random(6)
     bodies = [part(rng) for _ in range(120)]
     compare(upgraded, bodies, scans=False)
-    assert taken == []  # Not trusted before the backfill.
+    assert taken == []
     rebuilt = []
     original = index.rebuild
     monkeypatch.setattr(index, "rebuild", lambda *args: rebuilt.append(args[2]) or original(*args))
     index.backfill(upgraded)
-    # A write that no index update accounted for makes the old index unusable, not upgradable.
     assert rebuilt == ["stale"]
     for name in ("ns", "stale"):
         assert verified(upgraded, name) == []
@@ -467,7 +462,6 @@ def test_sort_of_few_matches_reads_them_instead_of_walking(store, monkeypatch, t
             patch.setattr(index_settings, "disabled", {"walk-predicate"})
             compare(store, [body])
         assert taken == ["_first_ordered"] * walked
-        # A predicate sorts the few keys itself, so only the page is read.
         taken.clear()
         compare(store, [body])
         assert taken == ["_first_ordered"]
@@ -479,7 +473,6 @@ def test_aggregations_use_columns_only_where_they_cost_less(store):
     with store.transaction() as db:
         source = IndexedSource(store, db, store.info(db, "ns"))
         assert [source._columns_pay_off(1000, columns) for columns in (1, 3, 4)] == [True, True, False]
-        # A quarter of the documents can be read by key.
         assert source._columns_pay_off(250, 1) and not source._columns_pay_off(250, 2)
         assert source._columns_pay_off(251, 2) and not source._columns_pay_off(10, 1)
 
@@ -507,7 +500,6 @@ def test_values_of_another_type_are_left_to_the_documents(store, taken):
     odd_part += [{"rank_by": [name, "asc"], "limit": 90} for name in ("n", "f", "at")]
     odd_part += [{"aggregate_by": {"m": ["Max", name]}} for name in ("f", "at")]
     compare(store, odd_part)
-    # The equality postings hold any value of `n` as JSON; the other two have no other index.
     assert taken == ["_aggregate_rows"]
     taken.clear()
     compare(store, [COUNT | {"filters": ["full", "Lt", 7]}, {"rank_by": ["u", "asc"], "limit": 90}])
@@ -560,12 +552,12 @@ def test_a_format_4_index_serves_and_follows_writes_until_it_is_upgraded(tmp_pat
     rng = random.Random(8)
     bodies = [part(rng) for _ in range(120)]
     compare(old, bodies, scans=False)
-    assert taken == []  # Nothing reads the structures that format 4 lacks.
+    assert taken == []
     rebuilt = []
     original = index.rebuild
     monkeypatch.setattr(index, "rebuild", lambda *args: rebuilt.append(args[2]) or original(*args))
     index.backfill(old)
-    assert rebuilt == []  # The light upgrade was enough: the write had kept the index valid.
+    assert rebuilt == []
     assert verified(old, "ns") == []
     with old.transaction() as db:
         assert index.current(db, old.info(db, "ns"))

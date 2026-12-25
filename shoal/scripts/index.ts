@@ -1,8 +1,3 @@
-/**
- * Copies the app database into Reef: npm run index -- [--rebuild | --without-downtime]. Without a flag it continues an unfinished run.
- * --rebuild deletes the index first. --without-downtime builds a second one while people search the first. While the
- * web app runs, use the button on its Index page instead, because only one process can keep the writes to a namespace in order.
- */
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -20,7 +15,6 @@ const db = openDatabase();
 if (values["without-downtime"]) {
   let last = "";
   const result = await rebuildIndex(db, ({ stage }) => { if (stage && stage !== last) console.log(`  ${last = stage}`); });
-  // The namespaces that were replaced are deleted by the web app, or by the next run of this script.
   console.log(`${result.rows} rows in ${result.namespaces} namespaces, ${result.vectorsKept} kept their vectors, ${result.removed} were outdated and removed.`);
   db.close();
   process.exit();
@@ -46,6 +40,5 @@ const waiting = await drainQueue(db, 60_000);
 if (waiting) console.log(`${waiting} writes still wait for Reef. The web app sends them.`);
 const seconds = (performance.now() - started) / 1000;
 console.log(`${documents} documents in ${seconds.toFixed(1)} s (${Math.round(documents / seconds)}/s)`);
-// The evaluation reports the speed of a complete run.
 if (values.rebuild) writeFileSync(path.join(path.dirname(databasePath()), "index-run.json"), JSON.stringify({ documents, seconds }));
 db.close();

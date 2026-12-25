@@ -1,4 +1,13 @@
-"""ANN and kNN candidate planning over the IVF index, exact for the probed clusters."""
+"""ANN and kNN candidate planning over the IVF index, exact for the probed clusters.
+
+A query with a component above MAX_QUERY_COMPONENT scans, since its float64 distances could
+overflow. Above STABLE_DIMS dimensions NumPy rounds a matrix of one row differently from one of
+several, so a query for one row plans for two. By default, columns of up to REEF_ANN_EXACT_BELOW
+vectors are scanned exactly: at 100k x 384 that took 0.4 s with recall 1.0, where probing reached
+0.31 on independent Gaussian vectors. Probing costs about 4x as much per vector as the scan, so a
+probe set above EXACT_PROBE_FRACTION of the column is scanned too
+(benchmarks/results/r3-gaussian-100k-sweep.json).
+"""
 
 import math
 import os
@@ -20,43 +29,25 @@ from .ivf import SCAN, VECTORS, _matrix, stored_count
 from .ranking import dense_distances, dense_query
 from .schema import type_of
 
-# Tie margin added to a cutoff distance: relative to it, plus an absolute floor.
 TIE_RELATIVE_MARGIN = 1e-9
 TIE_ABSOLUTE_MARGIN = 1e-12
-# Larger query components could make float64 distances overflow; such queries scan instead.
 MAX_QUERY_COMPONENT = 1e100
-# Above this many dimensions NumPy adds up the products of a cosine distance in several parts, and
-# rounds a matrix of one row differently from one of several. The scan ranks all matching rows
-# together, so a query for one row of a wider column plans for two.
 STABLE_DIMS = 8192
-# Rows a filtered walk tests first: FETCH_CHUNK_PER_NEEDED per needed row, at least this.
 MIN_FETCH_CHUNK = 256
 FETCH_CHUNK_PER_NEEDED = 4
-# Keys that one statement of a filtered walk tests.
 KEY_BATCH = 1000
-# Sidecar rows read and scored at a time, so a scan holds one batch plus the kept candidates.
 SCAN_BATCH_ROWS = 1024
-# ANN on a column of at most this many vectors is answered by the exact scan (0 disables).
-# At 100k x 384 the exact scan takes about 0.4 s from SQLite and 0.1 s from memory
-# (vector_cache.py), and its recall is 1.0 on any data, while default probing reached only 0.31
-# recall@10 on independent Gaussian vectors.
 EXACT_BELOW_VARIABLE = "REEF_ANN_EXACT_BELOW"
 DEFAULT_EXACT_BELOW = 100_000
-# Probing loads vectors by key through the IVF table, about 4x the cost per vector of the
-# sequential exact scan (100k x 384: exact 388 ms, probing 10.4% of the column 165 ms). A probe
-# set larger than this share of the column is therefore slower than the exact scan, and ANN
-# scans exactly instead. Measurements: benchmarks/results/r3-gaussian-100k-sweep.json.
 EXACT_PROBE_FRACTION = 0.25
 JOINED = """SELECT ivf.key, vec FROM ivf JOIN vectors USING(name, col, key)
 WHERE ivf.name=? AND ivf.col=? AND ivf.gen=?"""
 
 
-# Reasons for a scan that plan.declined cannot see in a request.
 HUGE_QUERY = "a component of the query vector is too large for the vector index"
 UNSAFE_FILTER = "the filter fails for some documents, and only reading them tells which"
 
 
-# Whether the searches of the current context may be sampled; not so for those that measure others.
 sampled = ContextVar("reef_ann_sampled", default=True)
 
 
@@ -159,7 +150,6 @@ class Candidates:
         self.keep = keep
         self.loaded = 0
         self.plans = []
-        # The column in memory, if this query scans it and it is there.
         self.view = None
         if exact:
             self.first = self._scan(source, cached)
@@ -180,7 +170,6 @@ class Candidates:
 
     def _scan(self, source, cached):
         """Keys and distances of the whole column in key order, from memory if it is there."""
-        # A wider column would not be scored alike in batches of other sizes.
         if self.dims > STABLE_DIMS:
             return self._load(SCAN, (self.name, self.col))
         self.view = vector_cache.view(source, self.col)
@@ -255,7 +244,11 @@ class Candidates:
 
 
 def _margin(distance):
-    # Superset of the ties: the engine recomputes distances and orders the candidates exactly.
+    """The largest distance that may tie with a cutoff distance.
+
+    The result is a superset of the ties: the engine recomputes the distances and orders the
+    candidates exactly.
+    """
     return distance + abs(distance) * TIE_RELATIVE_MARGIN + TIE_ABSOLUTE_MARGIN
 
 
@@ -296,7 +289,6 @@ def plan(part, schema, metric):
     if per is not None or not isinstance(rank[2], (list, str)):
         return None
     query = dense_query(rank[2], found.kind, DENSE.fullmatch(found.kind))
-    # Keeps every float64 distance finite, as the exhaustive engine requires of all rows.
     if np.abs(query.astype(np.float64)).max() > MAX_QUERY_COMPONENT:
         raise Fallback(HUGE_QUERY)
     needed = limit + offset
@@ -309,11 +301,13 @@ def prepare(part, schema, metric):
     """(VectorPlan, compiled filter or None) of a query part, or raise Fallback.
 
     No document can make the filter fail.
+
+    An invalid filter falls back, because the engine reports it before a wrong limit or query
+    vector.
     """
     try:
         planned = plan(part, schema, metric)
     except ValueError as exc:
-        # The regular query engine validates filters before limits and query vectors.
         raise Fallback from exc
     if planned is None:
         raise Fallback
@@ -334,7 +328,6 @@ def select(source, part, schema, metric, cached=True):
     planned, test = prepare(part, schema, metric)
     needed = planned.needed
     exact = planned.exact or exact_planned(source.db, source.name, planned.column)
-    # A filtered walk needs every distance; otherwise only the nearest `needed` can be returned.
     keep = needed if test is None else None
     candidates = Candidates(source, planned, exact, keep, cached)
     try:
@@ -451,12 +444,10 @@ class _Documents:
         self.tested += len(keys)
         if self.tested > settings.filter_budget:
             raise Fallback
-        # Without the vectors, which are most of a document, unless those have to be there.
         rows = self.source.fetch(keys, self.unread) if self.unread else self.source.fetch(keys)
         try:
             return {key for key, row in rows.items() if self.test(row)}
         except ValueError as exc:
-            # Check the same rows as the exhaustive engine in its normal scan order.
             raise Fallback from exc
 
     def finish(self):
@@ -473,7 +464,6 @@ class _Members:
     def __init__(self, source, selected):
         self.source, self.selected = source, selected
         self.tested = []
-        # Every key that the predicate selects, once reading them all is less work.
         self.members = None
 
     def passing(self, keys):

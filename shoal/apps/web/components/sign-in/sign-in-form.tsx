@@ -14,13 +14,13 @@ import { EmptyState, ErrorState, LoadingRows } from "../states";
 import { errorText, useResource } from "../use-resource";
 import { announceSessionChange } from "../workspace-provider";
 
-/** The page to open afterwards. Addresses of other sites are ignored. */
 function pageAfter(next: string | null): string {
   if (!next || !URL.canParse(next, window.location.origin)) return "/";
   const address = new URL(next, window.location.origin);
   return address.origin === window.location.origin ? address.pathname + address.search : "/";
 }
 
+/** It ends with a full page load, so that nothing of the last person stays in memory. */
 export function SignInForm() {
   const { data, error, reload } = useResource("sign-in", getSignInOptions);
   return (
@@ -50,7 +50,6 @@ function Fields({ people, samplePassphrase }: SignInOptions) {
     try {
       await signIn(personId, passphrase);
       announceSessionChange();
-      // A full page load, so that nothing of the last person stays in memory.
       window.location.assign(pageAfter(next));
     } catch (reason) {
       setProblem(errorText(reason));

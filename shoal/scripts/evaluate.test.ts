@@ -49,7 +49,6 @@ test("a live answer to a question without an answer has to say so and nothing el
 test("an answer without its source is not correct", () => {
   assert.deepEqual(answerProblems({ answer: "It is 35 days.", citations: [{ id: "m9" }] }, { expected: ["35 days"], sources: ["m9"] }), []);
   assert.deepEqual(answerProblems({ answer: "It is 35 days.", citations: [{ id: "m2" }] }, { expected: ["35 days"], sources: ["m9"] }), ["does not cite the source m9"]);
-  // A count has no source.
   assert.deepEqual(answerProblems({ answer: "There are 81.", citations: [] }, { expected: ["81"], sources: [] }), []);
   const live = { ...question(company.groundTruth[0]!), problems: [], cited: false, threadCited: true, failure: null, answer: { ...citing("x", []), tookMs: 1, mode: "live", model: "m", modelCalls: [], timing: { modelMs: 1, reefMs: 1, firstTextMs: 1 } } } as unknown as LiveResult;
   const text = liveReport({ date: "2026-12-24", messages: 1, models: ["m"], embedding: "e", wanted: 2, seed: 1, results: [live, { ...live, cited: true }] });

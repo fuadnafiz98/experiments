@@ -95,7 +95,6 @@ function AttachmentContent({
   )
 }
 
-/* Shimmering titles get their own layer, like trace titles: the loop repaints only the title. */
 function AttachmentTitle({
   className,
   ...props

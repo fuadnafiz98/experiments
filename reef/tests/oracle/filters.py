@@ -28,7 +28,6 @@ def matches(doc, expr, schema):
 
 
 def _rank(value):
-    # Nulls are the lowest value: Lt/Lte match nulls, Gt/Gte never do, and Lt null matches nothing.
     return (0,) if value is None else (1, value)
 
 
@@ -41,6 +40,11 @@ _ORDER = {
 
 
 def _test(doc, name, op, operand, schema):
+    """Whether a value passes one filter condition.
+
+    With re.ASCII and without look-around or $, RE2 and Python agree but for the name of the end of
+    the text.
+    """
     typ = kind(schema, name)
     element = typ[2:] if typ and typ.startswith("[]") else typ
     value = comparable(doc.get(name), typ)
@@ -51,7 +55,6 @@ def _test(doc, name, op, operand, schema):
     if op == "Contains":
         return value is not None and comparable(operand, element) in value
     if op == "ContainsAny" or (op == "In" and element != typ):
-        # "On an array attribute, In matches documents that contain any of them, like ContainsAny."
         return value is not None and any(comparable(item, element) in value for item in operand)
     if op == "In":
         return value is not None and value in [comparable(item, typ) for item in operand]
@@ -63,8 +66,6 @@ def _test(doc, name, op, operand, schema):
     if op in {"Glob", "IGlob"}:
         return any(glob(operand, text, fold=op == "IGlob") for text in _texts(value))
     if op == "Regex":
-        # re.ASCII and patterns without look-around or $: there RE2 and Python agree, but for the
-        # name of the end of the text, which Python calls \Z.
         pattern = operand.replace(r"\z", r"\Z")
         return value is not None and re.search(pattern, value, re.ASCII) is not None
     raise NotImplementedError(op)
@@ -129,7 +130,6 @@ def fuzzy(query, text, options):
         return False
     if not options.get("case_sensitive", True):
         query, text = query.lower(), text.lower()
-    # Levenshtein by rows of the query; a match may start anywhere (first row 0) and end anywhere.
     row = [0] * (len(text) + 1)
     for i, char in enumerate(query, 1):
         above, row = row, [i]
@@ -139,7 +139,6 @@ def fuzzy(query, text, options):
 
 
 def _alternatives(pattern):
-    # An escaped brace and one inside a character class are plain characters.
     plain = re.match(r"(?:\\.|\[[!^]?.[^\]]*\]|[^{\\])*", pattern, re.DOTALL)
     start = plain.end()
     if start == len(pattern):
@@ -209,7 +208,6 @@ def _glob(pattern, text, same):
         if char == "\\":
             return pattern[i + 1] in same(text[j]) and at(i + 2, j + 1)
         if char == "/" and pattern[i : i + 4] == "/**/":
-            # The directories between two slashes may be none.
             return text[j] == "/" and (at(i + 4, j + 1) or at(i + 1, j + 1))
         return char in same(text[j]) and at(i + 1, j + 1)
 

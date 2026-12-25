@@ -1,4 +1,3 @@
-/** Works out from the generated company what every search has to give. It never asks Shoal or Reef. */
 import { createHash } from "node:crypto";
 import type { MemoryRecord, SearchScope } from "../apps/web/lib/contract";
 import type { MarkedMessage } from "../apps/web/lib/extract";
@@ -21,7 +20,6 @@ export function idSet(ids: string[]): IdSet {
 }
 
 const split = new Map<string, { words: string[]; stems: string[] }>();
-/** The words of a text and the same without endings. Kept, because every rule reads every message. */
 function partsOf(text: string): { words: string[]; stems: string[] } {
   let parts = split.get(text);
   if (!parts) {
@@ -35,7 +33,6 @@ const words = (text: string): string[] => partsOf(text).words;
 /** Conditions on a text, as the search box understands them. */
 export interface TextRule { phrase?: string; prefix?: string; all?: string[]; any?: string[]; not?: string }
 
-/** Whether a text meets the rule when words have to be the same. `loosely` lets their endings differ, like the index does. */
 function follows(text: string, { phrase, prefix, all = [], any = [], not }: TextRule, loosely: boolean): boolean {
   const same = (word: string) => loosely ? stem(word) : word;
   const found = loosely ? partsOf(text).stems : words(text);
@@ -50,6 +47,7 @@ export interface MessageRule extends TextRule {
   channel?: string; author?: string; from?: string; to?: string; hasDocument?: true; kind?: string; thread?: string;
 }
 
+/** It works out from the generated company what every search has to give, and never asks Shoal or Reef. */
 export class Corpus {
   readonly company: Company;
   random = new Random(0);
@@ -76,17 +74,14 @@ export class Corpus {
     return { id, name, administrator: isAdmin, joined: own.filter(({ kind }) => kind === "public").map(channel => channel.name), private: own.filter(({ kind }) => kind !== "public").map(channel => channel.name) };
   }
 
-  /** People who are in none of the private channels, administrators left out. */
   outsiders = (): string[] => this.company.people.filter(({ id, isAdmin }) => !isAdmin && !this.company.channels.some(({ kind, memberIds }) => kind === "private" && memberIds.includes(id))).map(({ id }) => id);
 
-  /** Somebody who neither wrote the targets nor is in a private channel, the same one each time the set is built. */
   anybody(...not: string[]): Asker {
     return this.asker(this.random.pick(this.outsiders().filter(id => !not.includes(id))));
   }
 
   private records = (topic: string, kind: MemoryRecord["kind"]) => this.company.memory.filter(record => record.topic === topic && record.kind === kind).sort((a, b) => a.ts < b.ts ? -1 : 1);
 
-  /** The message that states what holds today on a topic, or what held before. */
   decision(topic: string, which: "now" | "before" = "now"): MarkedMessage {
     const found = this.records(topic, "decision");
     if (which === "before" && found.length < 2) throw new Error(`"${topic}" was decided once only.`);
@@ -108,7 +103,6 @@ export class Corpus {
     return { ...fact, message: this.decision(topic) };
   }
 
-  /** The messages that a person can find with a rule, newest first. Fails if the answer depends on how word endings are treated. */
   messages(personId: string, rule: MessageRule = {}): MarkedMessage[] {
     const readable = this.readable(personId);
     const channelId = rule.channel && this.channel(rule.channel).id;
@@ -123,7 +117,6 @@ export class Corpus {
     return strict.sort(newestFirst);
   }
 
-  /** What a person can list in a scope without typing anything, as counts per channel, author, year, month and kind. */
   counts(personId: string, scope: SearchScope, channels?: string[]) {
     const readable = this.readable(personId);
     const people = new Map(this.company.messages.map(({ id, authorId }) => [id, authorId]));
@@ -141,10 +134,6 @@ export class Corpus {
     return { total: rows.length, channel: by(row => row.channelId), author: by(row => row.by), year: by(row => row.ts.slice(0, 4)), month: by(row => row.ts.slice(0, 7)), kind: by(row => row.kind) };
   }
 
-  /**
-   * Every number in the preview of removing what a person wrote. `asks` is an administrator, who learns nothing about channels that they
-   * cannot read. People see all their own messages.
-   */
   removalOf(personId: string, asks = personId): Record<string, number> {
     const readable = this.readable(asks);
     const written = this.company.messages.filter(({ authorId, channelId }) => authorId === personId && readable.has(channelId));
@@ -154,7 +143,6 @@ export class Corpus {
     return { messages: written.length, indexed: written.length, threads: this.company.threads.filter(({ id }) => ids.has(id)).length, records: this.company.memory.filter(({ sourceMessageId }) => ids.has(sourceMessageId)).length, documents: 0, ...perChannel };
   }
 
-  /** Everything that somebody may cite about a topic: what was written on it in the open, the records made from that, and the postmortem. */
   sourcesOn(topic: string): string[] {
     const records = this.company.memory.filter(record => record.topic === topic && this.channel(record.channelId).kind === "public");
     const problem = records.find(({ kind }) => kind === "problem");
@@ -163,13 +151,11 @@ export class Corpus {
     return [...new Set([...records.flatMap(({ id, sourceMessageId }) => [sourceMessageId, id]), ...(cause ? [cause.id] : []), ...(paper ? [paper.id] : [])])];
   }
 
-  /** Words of a text that also occur in the target, with other endings or the same first five letters. */
   shared(text: string, target: string): string[] {
     const known = queryWords(target);
     return queryWords(text).filter(word => known.some(other => stem(other) === stem(word) || (word.length >= 5 && other.length >= 5 && word.slice(0, 5) === other.slice(0, 5))));
   }
 
-  /** Whether nobody ever wrote one of these words, in any channel. */
   neverWritten = (list: string[]): boolean => {
     this.vocabulary ??= new Set([...this.company.messages.map(({ text }) => text), ...this.company.documents.map(({ title, body }) => `${title} ${body}`)].flatMap(text => partsOf(text).stems));
     return !list.some(word => this.vocabulary!.has(stem(word.toLowerCase())));

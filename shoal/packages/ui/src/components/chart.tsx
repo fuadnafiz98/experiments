@@ -5,13 +5,7 @@ import { cn } from "cn"
 import * as RechartsPrimitive from "recharts"
 import type { TooltipValueType } from "recharts"
 
-/*
-  Recharts sizes every axis label by writing it into a hidden span on the page and reading the
-  span's box. Each read forces style and layout for the whole document (about 5ms a label on a long
-  page, so hundreds of milliseconds for a few charts). Recharts looks the span up by id and reuses it,
-  so this installs that span first, with a box measured on a canvas in the same font, which never
-  touches page layout.
-*/
+/* Upstream fix: Recharts measures every axis label in a hidden span and forces layout of the whole page each time. It reuses a span with this id. */
 const MEASUREMENT_SPAN_ID = "recharts_measurement_span"
 
 function installCanvasTextMeasurement() {
@@ -19,7 +13,6 @@ function installCanvasTextMeasurement() {
   if (document.getElementById(MEASUREMENT_SPAN_ID)) return
   const context = document.createElement("canvas").getContext("2d")
   if (!context) return
-  /* The span inherits the body's font; read it once, since a live style read would force layout too. */
   const body = getComputedStyle(document.body)
   const inherited = {
     fontStyle: body.fontStyle,
@@ -27,7 +20,6 @@ function installCanvasTextMeasurement() {
     fontSize: body.fontSize,
     fontFamily: body.fontFamily,
   }
-  /* The span's box is one line tall at the body's line height, as a ratio of the font size. */
   const lineHeightRatio = body.lineHeight === "normal" ? null : parseFloat(body.lineHeight) / parseFloat(body.fontSize)
   const span = document.createElement("span")
   span.id = MEASUREMENT_SPAN_ID
@@ -51,7 +43,6 @@ function installCanvasTextMeasurement() {
 
 installCanvasTextMeasurement()
 
-// Format: { THEME_NAME: CSS_SELECTOR }
 const THEMES = { light: "", dark: ".dark" } as const
 
 const INITIAL_DIMENSION = { width: 320, height: 200 } as const

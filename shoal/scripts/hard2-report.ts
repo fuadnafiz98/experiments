@@ -1,4 +1,3 @@
-/** Turns a result file into tables. */
 import type { Played, Results, Timed } from "./hard2-run";
 import { kinds, looksAt } from "./hard2-types";
 

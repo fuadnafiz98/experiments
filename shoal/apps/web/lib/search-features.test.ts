@@ -1,4 +1,3 @@
-/** What the search asks of Reef, against a stand-in that records it, and what it does with the answers. */
 import assert from "node:assert/strict";
 import { after, afterEach, before, beforeEach, test } from "node:test";
 import { orderExpression } from "./boosts";
@@ -18,7 +17,6 @@ const { db, company } = testDatabase();
 const person = company.people[0]!;
 const viewer = () => viewerFor(db, person.id);
 const readable = company.messages.filter(message => store.canRead(db, person.id, message.channelId));
-/** Six messages of 2025: three of one thread, then others. */
 const thread = company.threads.find(item => readable.filter(message => message.threadId === item.id && message.ts.startsWith("2025")).length >= 3)!;
 const inThread = readable.filter(message => message.threadId === thread.id && message.ts.startsWith("2025")).slice(0, 3);
 const others = readable.filter(message => message.threadId === null && message.ts.startsWith("2025")).slice(0, 3);
@@ -39,7 +37,6 @@ const request: SearchRequest = { query: "sensor", scope: "messages", mode: "hybr
 const ask = (change: Partial<SearchRequest> = {}, forPage = true) => searchTyped(db, viewer(), { ...request, ...change }, { facets: true, correct: true, wordsInstead: true, forPage });
 const written = (part: string) => fake.queries.filter(({ query }) => JSON.stringify(query).includes(part));
 
-/** The place of a row in the order that Shoal sends along, as Reef would compute it. */
 const valueIn = (rank: unknown, id: string): number => ((rank as [string, [string, number, [string, string, string[]]][]])[1]).reduce((sum, [, power, [, , ids]]) => sum + (ids.includes(id) ? power : 0), 0);
 
 test("Reef fuses the order by words of Shoal with its own by vectors, and each result says its places", async () => {
@@ -48,7 +45,6 @@ test("Reef fuses the order by words of Shoal with its own by vectors, and each r
   const { hits } = await ask();
   assert.deepEqual(fake.fusions, [{ namespace: "shoal-messages-2025", rerank_by: ["RRF", { weights: [1, 0.05] }], limit: 6 }]);
   assert.deepEqual(hits.map(({ why }) => [why!.wordPlace, why!.meaningPlace, why!.fusedBy]), hits.map(({ id }, index) => [index + 1, sample.findIndex(one => one.id === id) + 1, "reef"]));
-  // Reef's BM25 counts texts that this person cannot read, so its scores decide nothing.
   const [order] = written("\"Sum\"");
   assert.ok(!JSON.stringify(order!.query.rank_by).includes("BM25"));
   answers = query => query.query.rank_by?.[1] === "BM25" ? [...sample].reverse().map(({ id }, index) => ({ id, $dist: 100 - 9 * index })) : all(query);
@@ -133,7 +129,6 @@ test("marks come from Reef only where its text is the app's text, and otherwise 
   const good = await ask({ limit: 1 });
   assert.equal(good.highlightedBy, "reef");
   assert.ok(good.hits[0]!.snippet.startsWith(`<mark>${first.text.slice(0, 4)}</mark>`));
-  // An index with another text must not decide what is marked, and its text is never shown.
   answers = query => query.query.compute_attributes ? [{ id: first.id, $dist: 0, ...mark("x".repeat(first.text.length)) }] : all(query);
   const wrong = await ask({ limit: 1 });
   assert.equal(wrong.highlightedBy, "app");
@@ -212,7 +207,6 @@ test("only years with messages that search may find are asked, like the ones tha
   const indexed = () => indexTargets(own).filter(({ scope }) => scope === "messages").map(({ namespace }) => namespace);
   const first = Number(store.pages.years(own)[0]);
   own.prepare("INSERT INTO channels (id, name, kind, topic) VALUES ('old', 'old-project', 'public', '')").run();
-  // A year without any message lies between this one and the others.
   store.insertMessage(own, { id: "m-old", channelId: "old", authorId: person.id, ts: `${first - 2}-06-01T09:00:00.000Z`, text: "The first sensor.", threadId: null, isRoot: false, replyCount: 0, kind: "message", topic: null, documentId: null });
   assert.equal(indexed()[0], `shoal-messages-${first - 2}`);
   assert.deepEqual(await asked(), indexed());

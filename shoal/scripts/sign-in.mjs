@@ -8,7 +8,6 @@
  * SHOAL_PASSPHRASE replaces the passphrase of the generated company.
  */
 
-/** Everybody in the generated company shares it, see apps/web/lib/session.ts. */
 const samplePassphrase = "shoal-sample";
 
 /** @param {string} base @param {string} person id or full name */

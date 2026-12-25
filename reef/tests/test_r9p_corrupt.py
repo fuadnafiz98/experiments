@@ -19,7 +19,6 @@ SCHEMA = {
     "text": {"type": "string", "full_text_search": True},
     "vec": {"type": "[2]f32", "ann": True},
 }
-# Document 8 ranks first for "coral", document 1 last; document 3 is the damaged one.
 ROWS = [
     {"id": i, "cat": "ab"[i % 2], "nums": [1, i], "text": "coral " * i, "vec": [i, 1]}
     for i in range(1, 9)
@@ -41,7 +40,6 @@ VALID = [
 UNFAILING = ["cat", "Eq", "b"]
 MAY_FAIL = ["nums", "Lt", [9, None]]
 LIMIT = "limit must be an integer from 1 to 10000"
-# (request, error) of queries rejected without reading documents.
 INVALID = [
     (ORDER | {"limit": -1}, LIMIT),
     (ORDER | {"limit": -1, "filters": UNFAILING}, LIMIT),
@@ -55,7 +53,6 @@ INVALID = [
     (WRONG_DIMENSION, "query vector dimension does not match schema"),
     (WRONG_DIMENSION | {"filters": UNFAILING}, "query vector dimension does not match schema"),
 ]
-# Invalid too, but a document could make the filter fail, which is reported first: so is the damage.
 FOUND_LATE = [
     ORDER | {"limit": -1, "filters": MAY_FAIL},
     WRONG_DIMENSION | {"filters": MAY_FAIL},
@@ -137,8 +134,6 @@ def test_a_missing_key_beats_an_invalid_request(app, monkeypatch, name):
 
 
 def test_only_queries_that_read_the_damaged_document_notice_it(app, monkeypatch):
-    # An index answers without the documents outside the page, and a page of ids without any; the
-    # reference reads every one.
     beyond = [
         BM25,
         BM25 | {"offset": 6},

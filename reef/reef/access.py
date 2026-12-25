@@ -1,4 +1,8 @@
-"""Static service keys with explicit namespace grants."""
+"""Static service keys with explicit namespace grants.
+
+READ_DEPENDENT_WRITE_FIELDS need read permission too, because their results reveal document
+contents.
+"""
 
 import hmac
 import json
@@ -9,11 +13,8 @@ from pathlib import Path
 from .store import check_name
 from .writes import CONDITIONS, FILTER_FIELDS
 
-# Write fields that evaluate filters over stored documents or report which documents
-# matched; their results reveal document contents, so they also need read permission.
 READ_DEPENDENT_WRITE_FIELDS = frozenset({*CONDITIONS, *FILTER_FIELDS, "return_affected_ids"})
 
-# (method, path below the namespace) of the requests that the write permission allows.
 WRITE_ROUTES = frozenset(
     {("POST", ""), ("POST", "schema"), ("POST", "async"), ("DELETE", ""), ("PATCH", "metadata")}
 )
@@ -67,10 +68,10 @@ class Grant:
         if not any(map(self.allows, accepted)):
             raise Forbidden(f"{' or '.join(accepted)} permission required")
 
-    def metadata_answer(self, result, changed):
-        """The answer to a change of metadata: without read permission only what the request set.
+    def change_answer(self, result, changed):
+        """The answer to a change of metadata or schema: without read permission only the request itself.
 
-        The write permission covers changing metadata, but getting it takes the read permission.
+        The write permission covers changing them, but getting them takes the read permission.
         """
         return result if self.allows("read") else dict(changed)
 

@@ -17,7 +17,6 @@ def bm25(corpus, query, *, k1=1.2, b=0.75, k3=8.0, last_as_prefix=False):
     prefix = terms.pop() if last_as_prefix and terms else None
     wanted = Counter(terms)
     population = len(corpus)
-    # A corpus without any token has no hit whose length could be normalized.
     mean_length = sum(len(tokens) for tokens in corpus.values()) / population or 1.0
     frequency = {term: sum(term in tokens for tokens in corpus.values()) for term in wanted}
     result = {}

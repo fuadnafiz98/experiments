@@ -36,9 +36,7 @@ def rows_of(client, monkeypatch, body, *, indexed, budget=None, single=True, bat
         if batch is not None:
             patch.setattr(text_index, "VECTOR_BATCH", batch)
         if not single:
-            # Force the per-document stream that served every streamed query before.
             patch.setattr(text_index, "_stream", _legacy_stream(text_index._stream))
-            # Two terms would otherwise be ranked by the vectorised union.
             patch.setattr(text_index, "MAX_UNION_POSTINGS", 0)
         response = client.post("/v2/namespaces/docs/query", json=body)
     assert response.status_code == 200, response.text
@@ -62,7 +60,6 @@ def test_single_term_stream_matches_both_reference_paths(client, monkeypatch, id
     rng = random.Random(7)
     rows = []
     for key in range(1, 241):
-        # Few distinct (tf, length) pairs, so long runs of tied scores cross batch boundaries.
         words = ["coral"] * rng.choice([1, 1, 1, 2, 3]) + ["kelp"] * rng.choice([0, 1, 4])
         rows.append({"id": make_id(key), "text": " ".join(words) if key % 9 else "sand"})
     schema = {"id": id_kind, "text": {"type": "string", "full_text_search": True}}
@@ -102,7 +99,6 @@ def test_term_scores_equal_the_per_document_scores():
         ranking.bm25_term_scores(np.ones(1), np.ones(1), corpus, ["text", "BM25", "a b"], schema)
 
 
-# The last category is longer than a posting may be.
 KINDS = ["a", "b", "c", "d" * 300]
 MANY = [f"nothing {number}" for number in range(38)]
 STREAMED = [
@@ -131,7 +127,6 @@ def filtered(client, monkeypatch):
     rng = random.Random(12)
     rows = [
         {
-            # Few distinct texts, so many scores are equal.
             "id": key,
             "text": " ".join(["coral"] * rng.choice([1, 1, 2]) + ["reef"] * rng.choice([0, 1])),
             "kind": rng.choice([*KINDS[:2], *KINDS, None]),
@@ -215,7 +210,6 @@ def test_a_selective_filter_is_charged_for_the_postings_it_reads(client, monkeyp
     assert _streams(client, monkeypatch, body, {"term-budget"}) == (rows, 0, 4100)
     monkeypatch.setenv("REEF_INDEX", "0")
     assert _streams(client, monkeypatch, body)[0] == rows
-    # The postings themselves still have a limit.
     monkeypatch.setenv("REEF_INDEX", "1")
     monkeypatch.setattr(index.settings, "posting_budget", 100)
     assert _streams(client, monkeypatch, body) == (rows, 0, 4100)
@@ -269,7 +263,6 @@ def test_an_interrupted_backfill_closes_its_documents(tmp_path, monkeypatch, mod
             write(store, "docs", {"schema": CHANGED})
         assert opened, failure
         for cursor in opened:
-            # Not only its connection, of which the message would speak otherwise.
             with pytest.raises(sqlite3.ProgrammingError, match="closed cursor"):
                 cursor.fetchone()
     assert verified(store, "docs") == []
@@ -298,7 +291,6 @@ def test_an_interrupted_rebuild_closes_its_documents(tmp_path, monkeypatch, buil
         finally:
             closed.append(db.in_transaction)
 
-    # Smaller than the namespace, so that documents are left to read when the build fails.
     monkeypatch.setattr(index, "REBUILD_BATCH_ROWS", 7)
     with monkeypatch.context() as patch:
         patch.setattr(store, "documents", watched)

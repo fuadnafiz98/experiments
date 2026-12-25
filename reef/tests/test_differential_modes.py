@@ -20,7 +20,6 @@ QUERIES = int(os.getenv("REEF_DIFF_QUERIES", "300"))
 CHOSEN = {name.strip() for name in os.getenv("REEF_DIFF_MODES", "").split(",")} - {""}
 CHOSEN = set(MODES) if CHOSEN == {"all"} else CHOSEN
 assert CHOSEN <= {*MODES}, f"REEF_DIFF_MODES knows {', '.join(MODES)}"
-# Requests per family and world, and worlds, of a short run.
 FEW, WORLDS = 3, 2
 
 
@@ -62,15 +61,13 @@ def test_paths_agree(make_harness, mode, profile):
         print(harness.single)
         assert harness.single.keys() <= plan.SWITCHES.keys()
         if mode in CHOSEN and QUERIES >= 300 and profile == "shrunk":
-            # Vectors are only trained, and so probed, under the small thresholds.
             assert harness.single.keys() == plan.SWITCHES.keys() - ELSEWHERE
     if mode == "format2":
         assert binary_documents(harness) > 100 and binary_documents(harness.format1) == 0
 
 
-# Switches that no request of these modes looks up, and where they are tested.
 ELSEWHERE = {
-    "pinned-index",  # Only for pinned namespaces: tests/test_pinned_index.py and the mode "pinned".
+    "pinned-index",
 }
 
 
@@ -82,12 +79,10 @@ def test_paths_agree_while_namespaces_are_written_and_indexed(make_harness, prof
     stages = Counter({name: harness.statuses[name] for name in ("building", "draining", "settled")})
     assert harness.statuses[200] >= stages.total() * 0.5, harness.statuses
     assert stages["building"] and stages["settled"], stages
-    # Clusters are trained from 16 vectors on in the shrunk profile, and at 1000 in the other.
     assert stages["draining"] or profile == "default" or not chosen, stages
 
 
 def finds_a_difference_between_the_formats(harness, what):
-    # World 0 is empty.
     requests = harness.differential("default", "ordered", 20, differential.REQUESTS_PER_WORLD)
     with pytest.raises(Difference, match=rf"^{what} \(format 1 against format 2\)"):
         harness.run(requests)
@@ -117,7 +112,6 @@ def test_the_mode_format2_notices_wrong_vectors(make_harness, monkeypatch):
         return row, length
 
     harness = make_harness("format2")
-    # World 1 is written before the fault is there.
     harness.run(harness.world("default", 1))
     monkeypatch.setattr(bodies, "read", wrong)
     finds_a_difference_between_the_formats(harness, "result")

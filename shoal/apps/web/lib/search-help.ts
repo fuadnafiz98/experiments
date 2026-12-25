@@ -1,8 +1,3 @@
-/**
- * Help for a search whose words match nothing well. It looks for the closest records and documents by meaning, in every channel
- * the person can read and without their filters, because an unsure person is often wrong about those too. What they left out with a
- * minus stays out: that is no guess.
- */
 import type { DatabaseSync } from "node:sqlite";
 import type { FurtherSearch, SearchHelp, SearchHit, SearchRequest, SearchScope } from "./contract";
 import { leavesOut, type TextConditions } from "./query-syntax";
@@ -11,12 +6,10 @@ import type { Viewer } from "./scoped";
 import { farness, measuresMeaning, respelled, search } from "./search";
 
 const shown = 5;
-/** Enough of each kind to choose from. */
 const perScope = 6;
 
 const hasFilters = ({ channelIds, authorIds, kinds, from, to }: SearchRequest) => Boolean(channelIds?.length || authorIds?.length || kinds?.length || from || to);
 
-/** Records come from messages, so a message that is also a record would be shown twice. */
 const sourceOf = (hit: SearchHit) => hit.id.replace(/^r-/, "");
 
 /**
@@ -38,7 +31,6 @@ export function closest(lists: SearchHit[][], limit = shown): SearchHit[] {
   return currentFirst(hits).slice(0, limit);
 }
 
-/** Two versions of a decision read alike, so distance says little about which one to show first. The one that holds today takes the better place. */
 function currentFirst(hits: SearchHit[]): SearchHit[] {
   const ordered = [...hits];
   for (const [index, hit] of ordered.entries()) {
@@ -49,12 +41,15 @@ function currentFirst(hits: SearchHit[]): SearchHit[] {
   return ordered;
 }
 
+/**
+ * It looks by meaning in every channel the person can read and without their filters, because an unsure person is often wrong about those
+ * too. What they left out with a minus stays out.
+ */
 export async function searchHelp(db: DatabaseSync, viewer: Viewer, request: SearchRequest & { conditions?: TextConditions }, { rewriter, rewrite }: { rewriter: Rewriter | null; rewrite: boolean }): Promise<SearchHelp> {
   const started = performance.now();
   const text = request.query.trim();
   const withoutFilters = hasFilters(request);
   const help: SearchHelp = { hits: [], searches: [], withoutFilters, modelAvailable: rewriter !== null, model: null, modelMs: 0, reef: [], tookMs: 0 };
-  // Without a neural model nothing tells close from far.
   if (!text || !measuresMeaning()) return help;
 
   const conditions = leavesOut(request.conditions) ? { without: request.conditions.without } : undefined;
@@ -63,7 +58,6 @@ export async function searchHelp(db: DatabaseSync, viewer: Viewer, request: Sear
     help.reef.push(...reef);
     return hits;
   };
-  // The page already shows what the typed text finds in its own scope, unless filters hide it.
   const scopes = new Set<SearchScope>(["memory", "documents", ...(withoutFilters ? [request.scope] : [])]);
   const lists: SearchHit[][] = [];
   for (const scope of scopes) lists.push(await near(text, scope));
@@ -72,7 +66,6 @@ export async function searchHelp(db: DatabaseSync, viewer: Viewer, request: Sear
   if (corrected) {
     const again: SearchHit[][] = [];
     for (const scope of scopes) again.push(await near(corrected, scope));
-    // Every rare word resembles some other word. It was a mistake only if the correction leads closer to something.
     if (nearest(again) < nearest(lists)) {
       help.searches.push({ query: corrected, by: "spelling" });
       lists.push(...again);
@@ -82,13 +75,11 @@ export async function searchHelp(db: DatabaseSync, viewer: Viewer, request: Sear
   if (rewrite && rewriter) {
     const written = await rewriter(text).catch((error: unknown): Rewriting => {
       if (viewer.signal?.aborted) throw error;
-      // The page goes on with what vectors found.
       console.error("No model rewrote a search", error instanceof Error ? error.message : error);
       return { searches: [], model: null, modelMs: 0 };
     });
     Object.assign(help, { model: written.model, modelMs: written.modelMs });
     help.searches.push(...written.searches.map((query): FurtherSearch => ({ query, by: "model" })));
-    // One after the other: side by side the same searches took half as long again, because Reef slows down under several requests.
     for (const query of written.searches) for (const scope of new Set<SearchScope>([...scopes, request.scope])) lists.push(await near(query, scope));
   }
   help.hits = closest(lists);

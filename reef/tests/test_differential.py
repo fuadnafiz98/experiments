@@ -1,6 +1,8 @@
 """The index paths, today's and new ones, answer generated requests exactly as the scan does.
 
 REEF_DIFF_QUERIES is the number of requests per family and profile, REEF_DIFF_SEED the seed.
+
+Of 50 seeds the slowest needed 444 requests to find a fault, hence FAULT_REQUESTS.
 """
 
 import base64
@@ -37,7 +39,6 @@ def harness(tmp_path_factory):
 def test_paths_agree(harness, profile, family):
     harness.statuses.clear()
     harness.run(harness.differential(profile, family, QUERIES))
-    # Errors have to match too, but a run of mostly errors would show little.
     assert harness.statuses[200] >= QUERIES * 0.5, harness.statuses
 
 
@@ -86,7 +87,6 @@ FAULTS = {
 }
 
 
-# Of 50 seeds the slowest needed 444 requests to find a fault; 5 missed one within the first 300.
 FAULT_REQUESTS = 3000
 
 

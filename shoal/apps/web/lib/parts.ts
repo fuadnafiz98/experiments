@@ -1,8 +1,3 @@
-/**
- * Reads a namespace that has an open and an encrypted part as if it were one. Each query goes only to the parts that can hold rows
- * of its channels, and the answers are merged in the order that the query asked for. It adds no permission of its own: the filter
- * comes from scoped.ts, which also checks the merged answer.
- */
 import type { Filter } from "@turbopuffer/turbopuffer/resources/custom";
 import type { Namespace, NamespaceMultiQueryParams, NamespaceMultiQueryResponse, NamespaceQueryParams, NamespaceQueryResponse, Row } from "@turbopuffer/turbopuffer/resources/namespaces";
 import type { DatabaseSync } from "node:sqlite";
@@ -21,7 +16,6 @@ export function channelsIn(filter: Filter | undefined): Id[] | null {
   return filter[1] === "In" ? filter[2] as Id[] : filter[1] === "Eq" ? [filter[2] as Id] : null;
 }
 
-/** The attributes that rows are ordered by, or null when they are ranked by a score. */
 function orderOf({ rank_by: rank }: Query): Order[] | null {
   if (!Array.isArray(rank)) return null;
   const isOrder = (item: unknown): item is Order => Array.isArray(item) && item.length === 2 && (item[1] === "asc" || item[1] === "desc");
@@ -31,7 +25,6 @@ function orderOf({ rank_by: rank }: Query): Order[] | null {
 
 const limitOf = ({ limit, top_k }: Query): number => typeof limit === "number" ? limit : limit?.total ?? top_k ?? 10;
 
-/** Each part has to return the skipped rows too, and the attributes that decide the order. */
 function forOnePart(query: Query): Query {
   if (!query.rank_by) return query;
   const offset = query.offset ?? 0;
@@ -45,7 +38,6 @@ const compare = (a: unknown, b: unknown): number => a === b ? 0 : a === undefine
 
 function mergeRows(query: Query, rows: Row[], fused: boolean): Row[] {
   const order = fused ? null : orderOf(query);
-  // Vector searches return distances, everything else scores. A reranker replaces distances by scores.
   const nearestFirst = !fused && !(query as { rerank_by?: unknown }).rerank_by && Array.isArray(query.rank_by) && (query.rank_by[1] === "ANN" || query.rank_by[1] === "kNN");
   const difference = (a: Row, b: Row): number => {
     for (const [attribute, direction] of order ?? []) {
@@ -60,7 +52,6 @@ function mergeRows(query: Query, rows: Row[], fused: boolean): Row[] {
 
 export function mergeResults(query: Query, results: Result[], fused = false): Result {
   if (results.length === 1 && !query.offset) return results[0]!;
-  // A channel is in one part only, and scoped.ts groups by channel, so no group occurs twice.
   if (query.group_by) return { aggregation_groups: results.flatMap(({ aggregation_groups: groups = [] }) => groups) };
   if (query.aggregate_by) {
     const sums: Record<string, number> = {};
@@ -72,6 +63,10 @@ export function mergeResults(query: Query, results: Result[], fused = false): Re
 
 interface Answer { results: Result[]; performance: NamespaceMultiQueryResponse["performance"]; billing: NamespaceQueryResponse["billing"] }
 
+/**
+ * It adds no permission of its own: the filter comes from scoped.ts, which also checks the merged answer. Parts are read one after the
+ * other, because overlapping requests slow each other down in a single Reef process.
+ */
 export function readParts(db: DatabaseSync, open: Namespace, sealed: Namespace): Namespace {
   async function ask(queries: Query[], shared: Omit<NamespaceMultiQueryParams, "queries">, options?: Parameters<Namespace["query"]>[1]): Promise<Answer> {
     const publicIds = publicChannelIds(db);
@@ -82,7 +77,6 @@ export function readParts(db: DatabaseSync, open: Namespace, sealed: Namespace):
     };
     const found: Result[][] = (fused ? [0] : queries).map(() => []);
     const answers: Pick<Answer, "performance" | "billing">[] = [];
-    // One after the other, because requests that overlap slow each other down in a single Reef process.
     for (const [part, isPublic] of [[open, true], [sealed, false]] as const) {
       const asked = fused ? queries.some(query => needs(query, isPublic)) ? queries.map((_, index) => index) : [] : queries.flatMap((query, index) => needs(query, isPublic) ? [index] : []);
       if (!asked.length) continue;

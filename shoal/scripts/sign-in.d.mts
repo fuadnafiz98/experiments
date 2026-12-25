@@ -1,10 +1,8 @@
-/** Types of sign-in.mjs, for the scripts that are checked by TypeScript. */
 import type { Person } from "../apps/web/lib/contract";
 
 export interface SignedIn {
   viewer: Person;
   headers: { Cookie: string };
-  /** For Playwright's `addCookies`. */
   cookie: { name: string; value: string; url: string; httpOnly: boolean; sameSite: "Lax" };
 }
 

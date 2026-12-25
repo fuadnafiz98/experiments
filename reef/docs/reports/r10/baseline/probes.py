@@ -100,7 +100,6 @@ def connections(chat_db, workdir, out):
         catalog.seed(catalog_db)
     result = {name: {} for name in VARIANTS}
     with (workdir / "probes.server.log").open("w") as log:
-        # Two rounds in opposite orders, so drift does not favour one variant.
         for variants in (list(VARIANTS), list(VARIANTS)[::-1]):
             for name in variants:
                 options = {"settings": VARIANTS[name], "app": "probes:create_app"}
@@ -137,7 +136,7 @@ def vectors(workdir, out, dims):
     from reef.config import index_settings
     from reef.store import Store
 
-    index_settings.train_min = 10**9  # The exact scan needs no centroids.
+    index_settings.train_min = 10**9
     database = workdir / f"vectors-{dims}.db"
     rng = np.random.default_rng(3)
     query = rng.standard_normal(dims, dtype=np.float32).tolist()
@@ -207,7 +206,6 @@ def exact(chat_db, out):
             memory = time.perf_counter() - started
             for name, seconds in zip(taken, (read, convert, score, memory), strict=True):
                 taken[name].append(1000 * seconds)
-    # The first round reads the file into the page cache.
     result = {name: round(statistics.median(values[1:]), 1) for name, values in taken.items()}
     out.write_text(json.dumps(result, indent=1) + "\n")
     print(json.dumps(result))

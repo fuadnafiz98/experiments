@@ -32,7 +32,6 @@ def random_corpus(rng, size, terms):
     for key in range(size):
         present = [term for term in terms if term == "w0" or rng.random() < 0.6]
         documents[key] = Counter({term: rng.choice([1, 1, 2, 3, 17, 400]) for term in present})
-        # Lengths are independent of the frequencies, so that every pair of them occurs.
         lengths[key] = rng.choice([1, 2, 5, 1000, 8191]) + rng.randrange(50)
     frequencies = Counter(term for words in documents.values() for term in words)
     field = ranking.BM25Field(sum(lengths.values()), frequencies, documents, lengths)
@@ -62,7 +61,6 @@ def test_union_scores_equal_the_per_document_scores_bit_for_bit(options):
     differs_from_plain_addition = 0
     for count in range(2, 9):
         corpus = random_corpus(rng, 700, VOCABULARY[:count])
-        # Shuffled order, repeated terms and one term that no document contains.
         query = VOCABULARY[:count] + rng.choices(VOCABULARY[:count], k=3) + ["absent"]
         rng.shuffle(query)
         expr = ["text", "BM25", " ".join(query)]
@@ -78,12 +76,10 @@ def test_union_scores_equal_the_per_document_scores_bit_for_bit(options):
             )
             plain = plain + np.array(alone)
         differs_from_plain_addition += int((plain != np.array(expected)).sum())
-    # The corpora must exercise the compensation in sum(), or the equality above proves little.
     assert differs_from_plain_addition > 0
 
 
 def test_union_adds_in_query_order_like_the_builtin_sum(monkeypatch):
-    # Ordinary scores hardly ever depend on the order, so feed chosen contributions directly.
     monkeypatch.setattr(ranking, "_bm25_contributions", lambda weight, values, *others: values)
     rng = random.Random(5)
     terms = VOCABULARY[:5]
@@ -136,7 +132,6 @@ def answer(client, monkeypatch, body, path, *, budget=5, cap=None, batch=None, e
     with monkeypatch.context() as patch:
         patch.setenv("REEF_INDEX", "0" if path is None else "1")
         patch.setattr(index.settings, "posting_budget", budget)
-        # A cap of one keeps filters away from the point-lookup path, so they are streamed too.
         patch.setattr(index.settings, "attribute_cap", 1)
         if cap is not None:
             patch.setattr(text_index, "MAX_UNION_POSTINGS", cap)
@@ -155,7 +150,6 @@ def answer(client, monkeypatch, body, path, *, budget=5, cap=None, batch=None, e
 
 
 MAKE_ID = {
-    # Above 2**63, where a signed or floating-point conversion would lose the ID.
     "uint": lambda n: n if n % 2 else 2**64 - 1 - n,
     "string": lambda n: f'{n},"é',
     "uuid": lambda n: str(uuid.UUID(int=n * 2654435761 % 2**128)),
@@ -197,7 +191,6 @@ def test_union_matches_the_merge_and_the_scan(client, monkeypatch, id_kind):
         merged = answer(client, monkeypatch, body, "_merged_winners", cap=0)
         assert merged["rows"] == scan["rows"], body
         for batch in (3, 50, 500):
-            # Rows and every billing and performance field.
             assert answer(client, monkeypatch, body, "_union_winners", batch=batch) == merged, body
 
 
@@ -208,7 +201,6 @@ def test_filtered_single_term_uses_the_union(client, monkeypatch):
     merged = answer(client, monkeypatch, body, "_merged_winners", cap=0)
     assert answer(client, monkeypatch, body, "_union_winners") == merged
     assert merged["rows"] == scan["rows"]
-    # No document contains the term, and a query may have no terms at all.
     for text in ("absent", "", "!!"):
         body["rank_by"] = ["text", "BM25", text]
         assert answer(client, monkeypatch, body, "_union_winners")["rows"] == []

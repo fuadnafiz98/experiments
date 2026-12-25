@@ -1,4 +1,3 @@
-/** What people can change about messages, threads and channels, in the app database. */
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { Id, MemoryRecord, Message, MessageState, ReactionName } from "./contract";
 import { type MarkedMessage, recordsForTopic, summarizeByRules, threadStatus } from "./extract";
@@ -36,7 +35,6 @@ export function withState(db: DatabaseSync, messages: Message[]): Message[] {
   const ids = messages.map(({ id }) => id);
   const facts = new Map(storedFacts(db, ids).map(row => [row.id, row]));
   const reactions = reactionsOf(db, ids);
-  // A row of the queue names the messages it is about, so one look at the short queue is enough.
   const waiting = new Set(all<{ id: Id }>(db, "SELECT DISTINCT ids.value AS id FROM index_jobs, json_each(index_jobs.work, '$.ids') AS ids WHERE lane LIKE 'shoal-messages-%'").map(({ id }) => id));
   return messages.map(message => {
     const known = facts.get(message.id)!;
@@ -174,11 +172,9 @@ export function removeMessages(db: DatabaseSync, ids: Id[]): Removed {
     db.prepare("DELETE FROM threads WHERE id = ?").run(threadId);
     if (!root) continue;
     changed.add(root.id);
-    // An empty place without replies has no purpose any more.
     if (one(db, "SELECT 1 FROM messages WHERE id = ? AND removed_ts IS NOT NULL", root.id)) db.prepare("DELETE FROM messages WHERE id = ?").run(root.id);
     else db.prepare("UPDATE messages SET thread_id = NULL, is_root = 0, reply_count = 0, revision = revision + 1 WHERE id = ?").run(root.id);
   }
-  // Drafts of the agent about a message go with it.
   const drafts = all<{ id: Id }>(db, `DELETE FROM memory WHERE drafted_by IS NOT NULL AND source_message_id IN ${listed} RETURNING id`, listOf(going)).map(({ id }) => id);
   return { messageIds: [...changed], threadIds, recordIds: [...refreshTopics(db, topics), ...drafts] };
 }

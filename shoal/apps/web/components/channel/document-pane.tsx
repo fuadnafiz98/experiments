@@ -18,7 +18,6 @@ export function DocumentPane({ documentId, quote }: { documentId: Id; quote: str
   useEffect(() => { passage.current?.scrollIntoView({ block: "center" }); }, [data, quote]);
   if (error) return <ErrorState title="This document did not load" message={error} onRetry={reload} />;
   if (!data) return <div className="p-4"><LoadingRows rows={4} label="Loading document" /></div>;
-  // Documents repeat their title as the first heading.
   const body = data.body.replace(/^#\s+(.+)\n+/, (heading, title: string) => title.trim() === data.title ? "" : heading);
   const paragraphs = body.split(/\n{2,}/);
   const quoted = quote ? paragraphs.findIndex((paragraph) => paragraph.includes(quote)) : -1;

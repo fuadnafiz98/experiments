@@ -8,6 +8,9 @@ command line reclaims space and prints storage statistics:
     python -m reef.maintenance vacuum [--db PATH]
 
 `python -m reef.maintenance rewrite` runs the command of rewrite.py.
+
+A reclaim step releases at least MIN_RECLAIM_PAGES unless REEF_RECLAIM_PAGES is lower, and pauses in
+between so that waiting writers can take the lock.
 """
 
 import argparse
@@ -30,10 +33,8 @@ from .worker import AGAIN, MAINTAIN, RECLAIM, RETRY_SECONDS, Worker, next_size
 
 logger = logging.getLogger(__name__)
 
-# PRAGMA auto_vacuum values by name.
 AUTO_VACUUM_NAMES = {0: "none", 1: "full", 2: "incremental"}
 
-# Startup states reported by /healthz (x-reef-startup) and /metrics.
 RUNNING = "running"
 DONE = "done"
 
@@ -77,7 +78,6 @@ class Startup:
         self._stop = threading.Event()
         self._done = threading.Event()
         self._thread = None
-        # Held by start() and stop(), so that two callers at once do not start two threads.
         self._switching = threading.Lock()
 
     @property
@@ -95,7 +95,6 @@ class Startup:
             self.worker.start()
             if self._thread is not None:
                 return
-            # Events of its own, so that a thread that stop() abandoned still ends.
             self._stop, self._done = threading.Event(), threading.Event()
             self._thread = threading.Thread(
                 target=self._run, args=(self._stop, self._done), name="reef-startup", daemon=True
@@ -173,15 +172,10 @@ class Startup:
         return ended
 
 
-# Free pages released by the first incremental_vacuum step; later steps are sized by the time it took.
 FIRST_RECLAIM_PAGES = 512
-# The most free pages released per step.
 DEFAULT_RECLAIM_PAGES = 2048
-# The fewest, unless REEF_RECLAIM_PAGES is lower, so that it advances even where commits are slow.
 MIN_RECLAIM_PAGES = 64
-# Pause between reclaim steps so writers waiting for the SQLite lock can take it.
 RECLAIM_PAUSE_SECONDS = 0.01
-# How long one reclaim step waits for the write lock before giving up until the next delete.
 RECLAIM_LOCK_TIMEOUT_SECONDS = 1.0
 _reclaiming = threading.Lock()
 
@@ -198,15 +192,17 @@ def reclaim_steps(path, pages, turn=nullcontext, stop=None, make_way=None):
     shrink this way; for others this does nothing. Each step is its own short write transaction,
     inside `turn()`; none begins once `stop` is set or, after the first, once the function `make_way`
     returns true. Raises sqlite3.Error when a step fails or finds the write lock taken.
+
+    The checkpoint runs between two steps, not in a commit where writers would wait for it, and only
+    it makes the file itself shrink.
     """
     if not _reclaiming.acquire(blocking=False):
-        return 0  # Another reclaim is running and will continue to an empty freelist.
+        return 0
     freed, size = 0, min(FIRST_RECLAIM_PAGES, pages)
     try:
         with closing(sqlite3.connect(path, timeout=RECLAIM_LOCK_TIMEOUT_SECONDS)) as db:
             if db.execute("PRAGMA auto_vacuum").fetchone()[0] != AUTO_VACUUM_INCREMENTAL:
                 return 0
-            # Not in the commit of a step, where writers would wait for it, but between two steps.
             db.execute("PRAGMA wal_autocheckpoint=0").fetchall()
             while (free := db.execute("PRAGMA freelist_count").fetchone()[0]) > 0:
                 if stop is not None and stop.is_set():
@@ -217,10 +213,8 @@ def reclaim_steps(path, pages, turn=nullcontext, stop=None, make_way=None):
                     started = time.monotonic()
                     db.execute(f"PRAGMA incremental_vacuum({size})").fetchall()
                     held = time.monotonic() - started
-                # Not the change of the free page count: other writers free pages meanwhile.
                 freed += min(size, free)
                 size = next_size(RECLAIM, size, held, least=MIN_RECLAIM_PAGES, most=pages)
-                # The file itself shrinks when the write-ahead log is copied into it.
                 db.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchall()
                 time.sleep(RECLAIM_PAUSE_SECONDS)
     finally:
@@ -270,12 +264,12 @@ def vacuum(path):
     The copy is made with VACUUM INTO next to the database (not in the small container /tmp),
     switched to auto_vacuum=INCREMENTAL so later deletes can shrink it, checked, then renamed
     over the original. Returns (bytes before, bytes after).
+
+    The claim excludes even a server in the calling process.
     """
     path = Path(path).resolve()
     if not path.is_file():
         raise FileNotFoundError(f"Database file does not exist: {path}")
-    # Store instances share a process-local claim. Maintenance must exclude
-    # even a server hosted by the calling Python process.
     with open(f"{path}.lock", "a+") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -286,7 +280,11 @@ def vacuum(path):
 
 
 def _compact(path, compact):
-    """Build and verify a private copy under the offline lock before replacing the original."""
+    """Build and verify a private copy under the offline lock before replacing the original.
+
+    A source with -wal or -shm files is refused, as a live log must not be detached from its
+    database.
+    """
     before = storage_stats(path)
     needed = before["database_bytes"] - before["freelist_bytes"] + before["wal_bytes"]
     if before["disk_free_bytes"] < needed:
@@ -304,7 +302,6 @@ def _compact(path, compact):
     os.chmod(compact, path.stat().st_mode & 0o777)
     with open(compact, "rb+") as stream:
         os.fsync(stream.fileno())
-    # SQLite owns the source sidecars. Do not detach a live WAL from its database.
     if any(Path(f"{path}{suffix}").exists() for suffix in ("-wal", "-shm")):
         raise VacuumRefused("close remaining SQLite connections before running vacuum")
     os.replace(compact, path)

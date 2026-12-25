@@ -1,8 +1,3 @@
-/**
- * Writing messages: posting, editing, reactions, pins and removal. Everything is written to the app database first, together with
- * the jobs that tell Reef (queue.ts). Normally Reef has it before the answer goes out, otherwise the message says that it is saved
- * and still being indexed. Rules read a message while the author waits. A model takes seconds, so `readWithModel` runs afterwards.
- */
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { record } from "./audit";
@@ -42,6 +37,10 @@ function changeable(db: DatabaseSync, personId: Id, id: Id): MarkedMessage {
 
 export const shownMessage = (db: DatabaseSync, id: Id): Message => withState(db, [store.toMessage(store.message(db, id)!)])[0]!;
 
+/**
+ * Everything is written to the app database first, together with the jobs that tell Reef. A kind given by a model comes later, from
+ * `readWithModel`.
+ */
 export async function postMessage(db: DatabaseSync, input: { channelId: Id; authorId: Id; text: string; threadId: Id | null }): Promise<Changed> {
   requireOpenChannel(db, input.channelId);
   const root = input.threadId ? store.message(db, input.threadId) : undefined;
@@ -63,7 +62,6 @@ export async function postMessage(db: DatabaseSync, input: { channelId: Id; auth
 export async function editMessage(db: DatabaseSync, personId: Id, id: Id, { text, version }: { text: string; version: number }): Promise<Changed> {
   const message = changeable(db, personId, id);
   if (message.authorId !== personId) throw new RequestError(403, "Only the author can edit a message.");
-  // A kind that no marker in the text explains came from a model or a person, and a corrected typing error does not change it.
   const keepsKind = !classifyByRules(message.text, message.topic) && !classifyByRules(text, message.topic);
   const asker = { id: personId, channelId: message.channelId };
   transaction(db, () => {
@@ -75,7 +73,6 @@ export async function editMessage(db: DatabaseSync, personId: Id, id: Id, { text
   return { message: shownMessage(db, id), reef };
 }
 
-/** Changes single attributes. Reef gets a patch without the text, so nothing is embedded again. */
 async function patchMessage(db: DatabaseSync, personId: Id, id: Id, attributes: string[], change: () => boolean): Promise<Changed> {
   const message = changeable(db, personId, id);
   const jobs = transaction(db, () => change()
@@ -134,14 +131,12 @@ export async function moveThreadTo(db: DatabaseSync, personId: Id, threadId: Id,
   if (!target || target.kind === "dm" || !store.canRead(db, personId, channelId)) throw new RequestError(404, "This channel does not exist or you cannot read it.");
   if (root.authorId !== personId && !store.isAdministrator(db, personId)) throw new RequestError(403, "Only the person who started a thread or an administrator can move it.");
   const isPublic = store.publicChannelIds(db);
-  // Whoever moves it could otherwise show everybody what others wrote in private.
   if (!isPublic.has(root.channelId)) throw new RequestError(403, "Threads of private channels and direct messages cannot be moved.");
   if (root.channelId === channelId) throw new RequestError(400, "The thread is in this channel already.");
   requireOpenChannel(db, channelId);
   const asker = { id: personId, channelId };
   const jobs = transaction(db, () => {
     const messages = store.threadMessages(db, threadId);
-    // An administrator may have to take a thread out of sight. Nobody else takes away what other people wrote.
     if (!store.isAdministrator(db, personId) && messages.some(({ authorId }) => !store.canRead(db, authorId, channelId))) {
       throw new RequestError(403, "Somebody who wrote in this thread is not a member of that channel and could no longer read it. Ask an administrator to move it.");
     }

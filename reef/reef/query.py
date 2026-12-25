@@ -1,4 +1,8 @@
-"""Query projection, aggregation, pagination, and multi-query execution."""
+"""Query projection, aggregation, pagination, and multi-query execution.
+
+`unknown_attributes` is one dict shared with the contexts copied from this one, those of pinned
+readers. A malformed filter gets its own error before that about an unknown attribute.
+"""
 
 import base64
 import math
@@ -38,12 +42,8 @@ QUERY_FIELDS = {
     "top_k",
     "offset",
 }
-# The field that the extension "max-distance" adds.
 MAX_DISTANCE = "max_distance"
 COMMON_FIELDS = {"consistency", "vector_encoding"}
-# A dict whose keys collect the attributes that the filters of the current request name but the
-# namespace does not have, or None where nobody asks. Such a filter is valid and matches as if the
-# value were null. The dict is shared with the contexts copied from this one (pinned readers).
 unknown_attributes = ContextVar("reef_unknown_attributes", default=None)
 
 
@@ -131,7 +131,6 @@ def _parse_limit(body, schema, *, required):
             if not isinstance(per, dict) or set(per) != {"attributes", "limit"}:
                 raise ValueError("limit.per requires attributes and limit")
         limit = limit.get("total")
-    # Zero is valid too and asks for no rows; the message keeps naming the limits that return some.
     if not _is_zero(limit):
         limit = _integer(limit, "limit", 1, maximum)
     if per is not None:
@@ -256,7 +255,6 @@ def _aggregates(rows, spec):
         elif operator == "Max":
             result[label] = max(values)
         elif operator == "ApproxPercentile":
-            # Use the exact empirical quantile since the rows are available locally.
             position = max(0, math.ceil(len(values) * quantile) - 1)
             result[label] = float(sorted(values)[position])
     return result
@@ -361,10 +359,13 @@ def _encode_vector(value):
 
 
 def _wire_value(value, kind, encoding):
+    """A value as the API returns it.
+
+    Half-precision weights become shortest round-trip float32 decimals, as in the API.
+    """
     if value is None:
         return None
     if kind == "{}f16":
-        # The API serializes half-precision weights as shortest round-trip f32 decimals.
         return {key: float(str(np.float32(weight))) for key, weight in value.items()}
     if encoding == "base64" and is_vector_type(kind):
         if kind.endswith("i8") and os.getenv("REEF_LEGACY_I8") == "1":
@@ -453,7 +454,6 @@ def _index_counts(source, body, schema, plan, encoding):
     counted, rows = found
     if plan.groups is None:
         return {"aggregations": counted[()]}
-    # No counted group has any of these rows.
     others, originals = _grouped(rows, plan.groups)
     return _group_page(
         lambda key: counted[key] if key in counted else _aggregates(others[key], plan.spec),
@@ -479,7 +479,6 @@ def _filter_attributes(expr):
             pending.extend(reversed(node[1]))
 
 
-# Most attributes that the error about an unknown one lists.
 MAX_LISTED_ATTRIBUTES = 50
 
 
@@ -489,8 +488,6 @@ def _check_filter_attributes(expr, schema):
     accepted = known | embedding_aliases(schema).keys()
     unknown = next((name for name in _filter_attributes(expr) if name not in accepted), None)
     if unknown is not None:
-        # A malformed filter gets its own error. Without a schema only the form is checked: some
-        # operators are refused on an attribute that the schema lacks, which is the error below.
         compile_filter(expr, allow_ref_new=False)
         listed = sorted(known)
         if len(listed) > MAX_LISTED_ATTRIBUTES:
@@ -527,13 +524,10 @@ class _Prepared(NamedTuple):
     body: dict
     metric: str | None
     max_distance: float | None
-    # The compiled filter, or None without one.
     predicate: Callable | None
-    # None if a document can make the filter fail: that error comes before those of the plan.
     plan: Plan | None
 
 
-# Names that begin a score formula and not a BM25 leaf on an attribute of that name.
 FORMULAS = {"Sum", "Max", "Product", "Dist", "Saturate", "Decay", "Attribute"}
 
 
@@ -636,12 +630,10 @@ def _single(source, prepared, schema, encoding):
     output = []
     ordered = rank(candidates, body["rank_by"], schema, metric, corpus=corpus)
     if max_distance is not None:
-        # A vector search is sorted by distance, and its candidates hold the first rows of that order.
         del ordered[bisect_right(ordered, max_distance, key=lambda pair: pair[1]) :]
     page = _page(ordered, limit, offset, per)
     rows = [row for row, _ in page]
     if isinstance(source, IndexedSource):
-        # Its rows may lack what only the projection or the computed attributes read.
         named = mentioned(body) if "compute_attributes" in body else ()
         rows = source.complete(rows, lambda name: name in named or select(name))
     computed = _computed_attributes(body, rows, schema, metric, corpus)
@@ -691,14 +683,24 @@ def _fusion(specification, ranked):
 
 
 def _fuse(source, results, constant, weights, body, schema):
-    scores = defaultdict(float)
+    """Merge ranked results by reciprocal rank fusion.
+
+    The parts of a score are rounded once, after adding all of them, so that the order of the
+    subqueries changes no score and documents with the same ranks in another order tie.
+    """
+    parts = defaultdict(list)
     documents = {}
     for result, weight in zip(results, weights):
         numerator, denominator = weight.as_integer_ratio()
         for position, row in enumerate(result["rows"], 1):
-            scores[row["id"]] += numerator / (denominator * (constant + position))
+            parts[row["id"]].append(numerator / (denominator * (constant + position)))
             documents.setdefault(row["id"], {}).update(row)
-    if not all(map(math.isfinite, scores.values())):
+    try:
+        scores = {key: math.fsum(values) for key, values in parts.items()}
+        finite = all(map(math.isfinite, scores.values()))
+    except OverflowError:
+        finite = False
+    if not finite:
         raise ValueError("RRF score exceeds the representable float range")
     limit, offset, per = _parse_limit(body, schema, required="offset" in body)
     ordered = sorted(scores, key=lambda key: (-scores[key], type(key).__name__, key))
@@ -717,7 +719,11 @@ def query(rows, body, schema, metric):
 
 
 def _query(rows, body, schema, metric):
-    """Validate and run a query request; see ``query``."""
+    """Validate and run a query request; see ``query``.
+
+    The errors of a subquery come after those that a document causes in an earlier one, so parts are
+    checked before reading only up to the first in which a document can fail.
+    """
     source = ListSource(rows) if isinstance(rows, list) else rows
     if not isinstance(body, dict):
         raise ValueError("Query request must be an object")
@@ -740,8 +746,6 @@ def _query(rows, body, schema, metric):
     queries = core["queries"]
     if not isinstance(queries, list) or not 1 <= len(queries) <= 16:
         raise ValueError("queries must contain one to sixteen subqueries")
-    # The errors of a subquery come after those that a document causes in an earlier one. Up to the
-    # first in which one can, all are checked before documents are read.
     prepared = []
     for item in queries:
         prepared.append(_prepare(item, schema, metric))

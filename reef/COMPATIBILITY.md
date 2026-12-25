@@ -89,7 +89,7 @@ Every difference that a client or an operator can see between commit `08db7a8` a
 
 * **A change of text options answers at once (P42).** The new postings are built in the background, and queries follow the old options until they are complete. The schema shows the new options. Filters in writes follow the new options at once. An attribute that is indexed for the first time can be used immediately; its queries scan until the index is built.
 * **`index` in the metadata (P42, P72)** is `updating` with `unindexed_bytes` and `unindexed_rows` during such a build, as during a rebuild. `unindexed_rows` is new.
-* **`PATCH .../metadata` (P71, review)** reports `encryption` in the v1 form, `{"sse": false}` or `{"cmek": {"key_name": ...}}`. Reef answers `false` where the hosted service answers `true`, because its default is not to encrypt. A key without `read` gets back only what it set, for example `{"read_only": true}`, instead of the whole metadata.
+* **`PATCH .../metadata` (P71, review)** reports `encryption` in the v1 form, `{"sse": false}` or `{"cmek": {"key_name": ...}}`. Reef answers `false` where the hosted service answers `true`, because its default is not to encrypt. A key without `read` gets back only what it set, for example `{"read_only": true}`, instead of the whole metadata. The same holds for `POST /v1/namespaces/NAME/schema`, which showed the whole schema before.
 * **`explain_query` (P21)** returns one line per part that begins with its path, and for a scan the reason, such as `scan (400 documents; reads every one: the filter has a condition the index cannot answer: Glob) -> ...`. The text was `SQLite snapshot scan (400 rows) -> ...`. It reads no document.
 * **A running copy (P72)** reports `progress_percent` when it is polled.
 

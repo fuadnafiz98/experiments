@@ -1,4 +1,3 @@
-/** Requests that change something, and those of the administrator pages. */
 import { post, request, usesFixtures } from "./api";
 import type {
   AuditEntry, DraftList, Id, Message, NamespacePage, Operation, QueryExplanation, ReactionName, ReefCall, RemovalPreview, SchemaView, SearchScope,
@@ -6,7 +5,6 @@ import type {
 
 const send = (method: string, body?: unknown): RequestInit => body === undefined ? { method } : { ...post(body), method };
 const at = (path: string, id: Id, rest = "") => `/api/${path}/${encodeURIComponent(id)}${rest}`;
-/** The sample data of the interface checks is for reading only. */
 async function change<T>(path: string, init: RequestInit): Promise<T> {
   if (usesFixtures) throw new Error("The sample data cannot be changed.");
   return request<T>(path, {}, init);

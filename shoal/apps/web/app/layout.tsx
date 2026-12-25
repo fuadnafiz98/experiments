@@ -9,7 +9,6 @@ export const metadata: Metadata = {
   description: "Team chat with workspace search and a company memory agent.",
 };
 
-// Runs before the first paint so a dark system theme never flashes light. The design system switches on the .dark class.
 const followSystemTheme = `(() => {
   const dark = matchMedia("(prefers-color-scheme: dark)");
   const apply = () => document.documentElement.classList.toggle("dark", dark.matches);

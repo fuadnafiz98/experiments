@@ -1,8 +1,6 @@
-/** Where the Reef that Shoal starts, tests with and backs up is on this machine. */
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-/** Scripts run in the root of Shoal and the web app in apps/web, so the repository's own Reef is one or three folders up. */
 const besideShoal = () => [path.resolve("../reef"), path.resolve("../../../reef"), ...(import.meta.dirname ? [path.resolve(import.meta.dirname, "../../../../reef")] : [])];
 
 /** The folder that has the Python package `reef` in it. SHOAL_REEF_DIR names another than the repository's. Null when there is none. */

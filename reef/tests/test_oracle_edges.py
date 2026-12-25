@@ -29,16 +29,10 @@ SCHEMA = {
 }
 
 
-# --------------------------------------------------------------------------------------------------
-# The oracle itself.
-
-
 def test_bm25_by_hand():
-    # N = 2, df = 1, so idf = ln(1 + 1.5 / 1.5) = ln 2; lengths 1 and 3, mean 2.
     scores = bm25({1: ["reef"], 2: ["tide", "tide", "tide"]}, ["reef"])
     assert scores[1][0] == pytest.approx(math.log(2) * 2.2 / (1 + 1.2 * (0.25 + 0.75 / 2)))
     assert scores[2][0] == 0
-    # A term twice in the query weighs 2 * 9 / 10 with k3 = 8.
     twice = bm25({1: ["reef"], 2: ["tide", "tide", "tide"]}, ["reef", "reef"])
     assert twice[1][0] == pytest.approx(1.8 * scores[1][0])
 
@@ -93,9 +87,6 @@ def test_the_two_analyzers_agree_on_plain_words():
         assert reef_tokens(text, config) == whitespace(text, config)
 
 
-# --------------------------------------------------------------------------------------------------
-# Reef.
-
 STRINGS = [
     *("İstanbul", "ΟΔΟΣ", "οδοσ", "K", "k", "Zeta", "_x", "a^b", "Straße", "STRASSE"),
     *("café", "cafe", "ab\ncd", "a/b", "", "a/x/b", "]", "ſtring.TXT"),
@@ -131,7 +122,6 @@ def listed(*condition):
 
 
 PATTERNS = ["İ*", "k", "K", "[à-ü]*", "*É", "ab?cd", "A/B", "a/**/b", "**b", "[]]", "[j-y]*", "", "?"]
-# Those whose lower case is another pattern, see test_iglob_ignores_case_by_character.
 CASED = ["[A-_]*", "[Z-a]eta", "[a-z]*", "?stanbul", "ΟΔΟΣ", "οδοσ", "[ΰ-ό]*", "[-A-Z]*", "[!r-t]*"]
 CASED += ["STRING.*", "ſTRING.*", "[S]*"]
 
@@ -178,7 +168,6 @@ def test_expression_edges(client, monkeypatch):
         "nothing": ["Sum", ["Mul", "f", 0]],
     }
     expected = check(client, monkeypatch, {"aggregate_by": whole})["aggregations"]
-    # Halfway cases go away from zero, and the float just below one half goes to 0.
     assert expected["rounded"] == [-3, 0, 3, 100]
     assert expected["halves"] == [-3, 3, 2**52]
 
@@ -193,10 +182,6 @@ def test_bm25_when_most_documents_have_no_text(client, monkeypatch):
     check(client, monkeypatch, {"rank_by": ["t", "BM25", "reef algae algae the"], "limit": 100})
     empty = [row for row in ROWS if not row.get("t")]
     check(client, monkeypatch, {"rank_by": ["t", "BM25", "zebra"], "limit": 100}, rows=empty)
-
-
-# --------------------------------------------------------------------------------------------------
-# Defects of Reef that the oracle found; they are fixed.
 
 
 @pytest.mark.parametrize("pattern", CASED)
@@ -219,5 +204,4 @@ def test_a_dropped_last_word_does_not_make_the_word_before_it_a_prefix(client, o
     condition = ["t", operator, f"reef {last}", {"last_as_prefix": True}]
     body = {"rank_by": condition, "limit": 100} if operator == "BM25" else listed(*condition)
     answer = client.post("/v2/namespaces/edges/query", json=body)
-    # 103 holds "reefers" and no "reef".
     assert 103 not in [row["id"] for row in answer.json()["rows"]]

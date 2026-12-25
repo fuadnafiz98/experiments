@@ -1,4 +1,3 @@
-/** Copies app rows into Reef: in bulk with resumable progress, and what belongs to one message when somebody posts or changes it. */
 import type { Row } from "@turbopuffer/turbopuffer/resources/namespaces";
 import type { DatabaseSync } from "node:sqlite";
 import { messageFacts, refreshTopics, updateThread } from "./changes";
@@ -29,7 +28,6 @@ export function indexTargets(db: DatabaseSync): IndexTarget[] {
 
 /** Indexes one namespace. Progress is saved after every batch, so an interrupted run continues where it stopped. */
 export async function indexTarget(db: DatabaseSync, target: IndexTarget, onProgress: (done: number, documents: number) => void): Promise<number> {
-  // Progress belongs to one Reef. A namespace that is gone there starts over.
   const { open } = routeOf(db, target.namespace);
   const key = `${reefUrl()} ${open}`;
   const saved = await namespaceExists(open)
@@ -59,7 +57,6 @@ export async function dropIndex(db: DatabaseSync): Promise<void> {
   const names: string[] = [];
   for await (const namespace of reef().namespaces({ prefix: "shoal-" })) names.push(namespace.id);
   for (const name of names) await reef().namespace(name).deleteAll();
-  // Everything is written from the app database again, so nothing that waited is needed.
   db.exec("DELETE FROM index_progress; DELETE FROM index_namespaces; DELETE FROM index_builds; DELETE FROM index_jobs");
 }
 
@@ -80,12 +77,10 @@ export async function followMessage(db: DatabaseSync, id: Id, extractor: Extract
   const isMarked = found && (found.kind !== message.kind || found.topic !== message.topic);
   const summary = others.length ? await extractor.summarize(store.threadMessages(db, message.threadId!).map(item => item.id === id && found ? { ...item, ...found } : item)) : undefined;
   return transaction(db, () => {
-    // It may have been removed while a model was reading it.
     if (!store.message(db, id)) return [];
     if (isMarked) store.markMessage(db, id, found.kind, found.topic);
     if (others.length) updateThread(db, message.threadId!, summary);
     const recordIds = refreshTopics(db, [found?.topic ?? message.topic, before]);
-    // A reply changed the number of replies of the first message, which may be from an earlier year.
     return enqueue(db, rowsToFollow(db, { messageIds: [id, ...others.length ? [message.threadId!] : []], threadIds: others.length ? [message.threadId!] : [], recordIds }, asker));
   });
 }
@@ -94,4 +89,3 @@ export async function followMessage(db: DatabaseSync, id: Id, extractor: Extract
 export async function indexMessage(db: DatabaseSync, id: Id, extractor: Extractor, asker: Asker, before: string | null = null): Promise<ReefCall[]> {
   return flush(db, await followMessage(db, id, extractor, asker, before));
 }
-

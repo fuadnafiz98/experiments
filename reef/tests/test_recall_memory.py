@@ -54,9 +54,6 @@ def few_probes(monkeypatch):
     monkeypatch.setattr(ann.settings, "probe_fraction", 0.0)
 
 
-# Item 1: ANN on a column of at most REEF_ANN_EXACT_BELOW vectors is answered exactly.
-
-
 def test_small_column_ann_is_exact(tmp_path, monkeypatch, small):
     few_probes(monkeypatch)
     store, queries = vector_store(tmp_path)
@@ -91,9 +88,6 @@ def test_malformed_exact_below_names_the_setting(monkeypatch):
         ann.exact_below()
 
 
-# Item 2: above REEF_ANN_EXACT_BELOW, a default probe set covering most of the column scans exactly.
-
-
 def test_wide_default_probe_set_scans_exactly(tmp_path, monkeypatch, small):
     monkeypatch.setenv("REEF_ANN_EXACT_BELOW", "0")
     store, queries = vector_store(tmp_path)
@@ -121,20 +115,17 @@ def test_exact_plan_follows_the_column(tmp_path, monkeypatch, small):
         monkeypatch.setattr(ann.settings, "probe_fraction", 0.0)
         monkeypatch.setattr(ann.settings, "min_probes", 1)
         assert not ann.exact_planned(db, "ns", "v")
-        db.execute("DELETE FROM centroids")  # untrained: probing would load every vector anyway
+        db.execute("DELETE FROM centroids")
         assert ann.exact_planned(db, "ns", "v")
         monkeypatch.setenv("REEF_ANN_PROBES", "all")
         assert not ann.exact_planned(db, "ns", "v")
-
-
-# Item 3: the exact scan reads the sidecar in batches and keeps only the nearest candidates.
 
 
 def outcome(source, body, info):
     """JSON of a search result, or the error type and message, for differential comparison."""
     try:
         return json.dumps(search(source, copy.deepcopy(body), info["schema"], info["metric"])[0])
-    except Exception as error:  # noqa: BLE001 - both sources must fail the same way
+    except Exception as error:
         return type(error).__name__, str(error)
 
 
@@ -175,7 +166,6 @@ def random_body(rng, palette):
 @pytest.mark.parametrize("kind", ["f16", "f32", "i8"])
 @pytest.mark.parametrize("metric", ["cosine_distance", "euclidean_squared"])
 def test_batched_exact_scan_matches_the_full_scan(tmp_path, monkeypatch, kind, metric):
-    # Batches of a few rows force many prunings of the running candidates.
     monkeypatch.setattr(ann, "SCAN_BATCH_ROWS", 5)
     for seed in range(12):
         rng = np.random.default_rng([seed, len(kind), len(metric)])
@@ -210,9 +200,6 @@ def test_exact_scan_holds_one_batch_of_rows(tmp_path, monkeypatch):
     assert sizes and max(sizes) <= 64
 
 
-# Item 4: index paths check the query deadline at batch granularity.
-
-
 def test_exact_scan_stops_at_an_expired_deadline(tmp_path, monkeypatch, small):
     monkeypatch.setattr(ann, "SCAN_BATCH_ROWS", 64)
     store, queries = vector_store(tmp_path, rows=1000)
@@ -233,29 +220,22 @@ def test_exact_scan_stops_at_an_expired_deadline(tmp_path, monkeypatch, small):
 
 def test_filtered_walk_stops_between_fetch_batches(tmp_path, monkeypatch):
     monkeypatch.setattr(ann.settings, "attribute_cap", 0)
-    # Otherwise the index tests this filter, and no document is fetched.
     monkeypatch.setattr(ann.settings, "disabled", {"vector-membership"})
     store, queries = vector_store(tmp_path, rows=3000)
     fetches = []
 
     def fetch_then_expire(self, keys):
-        # A slow fetch: the deadline passes during it. No rows come back, so the per-row filter
-        # test (which checks the deadline itself) never runs and only the walk can stop the query.
         fetches.append(len(keys))
         deadline._deadline.set(0.0)
         return {}
 
     monkeypatch.setattr(IndexedSource, "fetch", fetch_then_expire)
-    # About one row in seven passes, so 100 passing rows need several fetch batches.
     body = {"rank_by": ["v", "kNN", queries[0]], "top_k": 100, "filters": ["cat", "Eq", 3]}
     with store.transaction() as db:
         info = store.info(db, "ns")
         with pytest.raises(QueryTimeout), query_deadline(60):
             ann.select(IndexedSource(store, db, info), body, info["schema"], info["metric"])
     assert len(fetches) == 1
-
-
-# Item 5: /_debug/recall on an indexed namespace reads the sidecar, not every document.
 
 
 def populate_sample_sidecar(db, rows):
@@ -368,8 +348,6 @@ def test_indexed_recall_reads_no_documents_for_ground_truth(tmp_path, monkeypatc
         expected = exact_rows(store, sample["query_vector"], 10, filters)
         assert sample["nearest_neighbors"] == expected
     assert result["avg_exhaustive_count"] == 10
-    # The measured side still probes one cluster and can miss neighbours; an equality filter is
-    # answered exactly from attribute postings instead.
     assert result["avg_recall"] < 1 or filters[1] == "Eq"
 
 
@@ -391,7 +369,6 @@ def test_recall_falls_back_to_the_scan(tmp_path, monkeypatch, case):
     else:
         monkeypatch.setattr(ann.settings, "filter_budget", 1)
         monkeypatch.setattr(ann.settings, "attribute_cap", 0)
-        # Otherwise the index tests this filter however many vectors it takes.
         monkeypatch.setattr(ann.settings, "disabled", {"vector-membership"})
     query_vector = np.random.default_rng(9).normal(size=8).tolist()
     filters = ["cat", "Eq", 1]

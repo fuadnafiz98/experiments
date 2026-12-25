@@ -1,7 +1,3 @@
-/**
- * The set that the film of journeys takes its people and texts from. It has the format of scripts/hard2-types.ts, and is judged by
- * scripts/hard2-judge.ts, so that the film and the measurement cannot differ. stand-in.json is a small example with facts of its own.
- */
 import { Corpus } from "../../scripts/hard2-corpus";
 import { PrivateText } from "../../scripts/hard2-private";
 import { canBeTyped, type ReadSet, readSet } from "../../scripts/hard2-set";
@@ -9,7 +5,7 @@ import type { FindScenario } from "../../scripts/hard2-types";
 import type { Facts } from "../facts";
 
 /** The kinds that send requests no person types stay with their own runner. */
-export interface Journeys extends Pick<ReadSet<FindScenario>, "sha" | "frozen" | "home"> { name: string; scenarios: FindScenario[]; /** Of the generated company that the set belongs to. */ seed: number }
+export interface Journeys extends Pick<ReadSet<FindScenario>, "sha" | "frozen" | "home"> { name: string; scenarios: FindScenario[]; seed: number }
 
 /** Checks the SHA-256 before it looks at anything else. */
 export function readJourneys(file: string): Journeys {

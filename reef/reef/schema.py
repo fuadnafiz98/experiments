@@ -412,7 +412,6 @@ def _f32_fast(values):
     """
     if not all(type(point) is float for point in values):
         return None
-    # Overflow to inf and NaN payloads are handled by the fallback, so numpy need not warn.
     with np.errstate(over="ignore", invalid="ignore"):
         rounded = np.array(values, dtype=np.float64).astype(np.float32)
     if not np.isfinite(rounded).all():

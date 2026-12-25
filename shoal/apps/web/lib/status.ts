@@ -12,7 +12,6 @@ import { routes } from "./routing";
 
 /** What Reef measured about its own vector searches, or null when it did not. It only looks at searches that skip a part of the vectors. */
 export function recallFrom(metrics: string): RecallMetrics | null {
-  // A number can come once for each column.
   const values = (name: string) => metrics.split("\n").filter(line => line.startsWith(name) && /[{ ]/.test(line[name.length] ?? "")).map(line => Number(line.slice(line.lastIndexOf(" ") + 1)));
   const sum = (name: string) => values(name).reduce((total, value) => total + value, 0);
   const samples = sum("reef_ann_recall_count");
@@ -26,7 +25,6 @@ export async function indexStatus(personId: Id, db = database()): Promise<IndexS
     warmedMs: lastFinished(db, "warm"), lastBackupMs: lastFinished(db, "backup"), canBackUp: localReef() !== null, canAddBackups: canRun("chunkstore"), canExport: canRun("export"),
   };
   try {
-    // Copies and what a rebuild left are in the list of all namespaces. This is what searches read.
     const live = routes(db).flatMap(({ name, open, sealed }) => name === "shoal-sandbox" ? [] : [open, ...sealed ? [sealed] : []]);
     const names: string[] = [];
     for await (const namespace of reef().namespaces({ prefix: "shoal-" }, { maxRetries: 0 })) if (!live.length || live.includes(namespace.id)) names.push(namespace.id);

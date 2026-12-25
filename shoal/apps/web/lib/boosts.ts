@@ -1,7 +1,3 @@
-/**
- * Orders that mix how well a text matches with what kind of message it is: new ones, decisions, pinned ones and those from the
- * person's own channels. Reef computes the sum, and Shoal explains the same sum from its own data.
- */
 import type { SearchRequest, SearchScope, Why } from "./contract";
 import { timeAttribute } from "./namespaces";
 import type { Ranked } from "./rank";
@@ -10,9 +6,7 @@ import type { Match, Query } from "./scoped";
 export type BoostedSort = Extract<SearchRequest["sort"], "recent" | "decisions">;
 export const isBoosted = (sort: SearchRequest["sort"]): sort is BoostedSort => sort === "recent" || sort === "decisions";
 
-/** The best match of all counts this much, others in proportion. */
 const matchPoints = 10;
-/** After this many days a message has half of its points for being new. */
 const halfNewDays = 90;
 const dayMs = 86_400_000;
 
@@ -34,6 +28,7 @@ const hasDecisions = (scope: SearchScope) => scope === "messages" || scope === "
 /**
  * The order as a rank expression. The points of the match come from a search before it as sets of ids, because Reef reads every
  * text of the namespace when a sum contains BM25 next to anything else.
+ * Reef computes the sum, and Shoal explains the same sum from its own data.
  */
 export function rankExpression(scope: SearchScope, sort: BoostedSort | "relevance", scores: Map<string, number>, ownChannelIds: string[]): Query["rank_by"] {
   const idsBy = new Map<number, string[]>();

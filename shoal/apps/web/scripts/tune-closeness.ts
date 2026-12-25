@@ -1,7 +1,3 @@
-/**
- * Chooses the limit in lib/closeness.ts with one half of the examples and measures it with the other. Needs the generated demo company
- * and its index in a running Reef: npx tsx apps/web/scripts/tune-closeness.ts [--list]
- */
 import { enoughWeight, evidenceFor } from "../lib/closeness";
 import { database } from "../lib/db";
 import { queryWords, searchWords, stem } from "../lib/highlight";
@@ -45,7 +41,6 @@ const judged = async (half: "tuning" | "heldOut"): Promise<Half> => {
   return result;
 };
 
-/** The notice is wrong when what was looked for is among the first five results, and missing when there is nothing to find. */
 function measure({ present: known, absent: unknown }: Half, limit: number) {
   const seen = known.filter(({ place }) => place !== null && place <= 5);
   return { seen: seen.length, wrong: seen.filter(one => one.isWeakAt(limit)), unseen: known.length - seen.length, unseenSaid: known.filter(one => !seen.includes(one) && one.isWeakAt(limit)).length, absent: unknown.length, missing: unknown.filter(one => !one.isWeakAt(limit)) };
@@ -56,7 +51,6 @@ const describe = (name: string, limit: number, { seen, wrong, unseen, unseenSaid
 
 const tuning = await judged("tuning");
 const limits = Array.from({ length: 41 }, (_, index) => 0.1 + index / 50);
-// A wrong notice is worse than a missing one. Of the limits that do equally well, the one in use is the lowest, which says the least.
 const rated = limits.map(limit => ({ limit, ...measure(tuning, limit) })).map(one => ({ ...one, cost: 5 * one.wrong.length + one.missing.length }));
 const least = Math.min(...rated.map(({ cost }) => cost));
 const best = rated.filter(({ cost }) => cost === least).map(({ limit }) => limit);

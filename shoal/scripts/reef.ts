@@ -1,4 +1,3 @@
-/** Starts Reef from ../reef, or from SHOAL_REEF_DIR, with the settings in apps/web/.env.local: npm run reef */
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
@@ -27,9 +26,7 @@ const reef = spawn(python, ["-m", "uvicorn", "reef.api:create_app", "--factory",
     ...process.env,
     REEF_DB: database,
     REEF_EMBED_TOKEN: process.env.REEF_EMBED_TOKEN || process.env.OPENROUTER_API_KEY || "",
-    // A filter with a misspelled attribute is an error while Shoal is developed, and finds nothing in production. The released Reef knows neither.
     REEF_EXTENSIONS: process.env.REEF_EXTENSIONS ?? (process.env.NODE_ENV === "production" ? "max-distance" : "max-distance,strict-filters"),
-    // More threads per query slow a single Reef process down when queries overlap.
     OPENBLAS_NUM_THREADS: process.env.OPENBLAS_NUM_THREADS || "1",
   },
 });

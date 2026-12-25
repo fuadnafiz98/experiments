@@ -1,7 +1,3 @@
-/**
- * Turns conversation into memory: which messages state a decision, problem, solution, question or idea, and what a
- * thread is about. Demo mode uses rules over message markers, live mode asks the chat model.
- */
 import { generateText, type LanguageModel, Output } from "ai";
 import { z } from "zod";
 import type { MemoryRecord, Message } from "./contract";
@@ -12,6 +8,7 @@ export const memoryKinds = ["decision", "problem", "solution", "question", "idea
 /** A message with the topic that ties related records together. */
 export type MarkedMessage = Message & { topic: string | null };
 
+/** Demo mode uses rules over message markers, live mode asks the chat model. */
 export interface Extractor {
   classify(text: string, threadTopic: string | null): Promise<{ kind: MemoryKind; topic: string } | null>;
   summarize(messages: MarkedMessage[]): Promise<string>;
@@ -52,7 +49,6 @@ export const ruleExtractor: Extractor = {
   summarize: async messages => summarizeByRules(messages),
 };
 
-/** Nobody waits for the model, but a message should not stay unread because one is busy. */
 const patienceMs = 60_000;
 
 export function modelExtractor(model: LanguageModel): Extractor {
@@ -66,7 +62,6 @@ export function modelExtractor(model: LanguageModel): Extractor {
     }
   };
   return {
-    // A message that names its own kind, such as "Decision: ...", needs no model.
     classify: async (text, threadTopic) => classifyByRules(text, threadTopic) ?? orRules(async () => {
       const { output } = await generateText({
         ...settings(),

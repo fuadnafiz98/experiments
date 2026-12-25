@@ -1,7 +1,3 @@
-/**
- * Kinds 1 to 5: things that people look for. The texts are written by hand from the meaning of the facts (hard2-wording.ts), every target
- * comes from the corpus. `smoke` marks the few that only prove that the runner works. They are never part of the measured set.
- */
 import type { MarkedMessage } from "../apps/web/lib/extract";
 import type { SearchScope } from "../apps/web/lib/contract";
 import { type Corpus, dayOf, lastDay, required } from "./hard2-corpus";
@@ -12,7 +8,6 @@ import { capitalized, type Wording } from "./hard2-wording";
 export type Draft<T> = Omit<T, "id"> & { smoke?: true };
 type FindDraft = Draft<FindScenario>;
 
-/** Sources beyond the needed ones, for what was decided before or for the cause of a problem. */
 const furtherSources = 2;
 /** `about` names the topics whose other sources may be cited too. */
 export const wanted = (corpus: Corpus, some: Partial<Omit<AgentAnswerWanted, "allowed" | "most">> & Pick<AgentAnswerWanted, "cites">, about: (string | null)[] = []): AgentAnswerWanted => {
@@ -26,7 +21,6 @@ const inScope = (scope: SearchScope, message: MarkedMessage): string => scope ==
 
 const things = ["gateway", "river probe", "relay mast", "turbidity head", "level sensor", "charging dock", "site list", "alert page", "export job", "sync worker", "login screen", "map view", "report template", "install checklist", "firmware image", "test pond", "cable gland", "solar panel", "data feed", "status page", "price sheet", "customer portal", "barometer", "logger", "camera box", "field tablet", "build server", "message queue", "chart legend", "photo upload", "search box", "unit test", "mounting plate", "rain gauge", "staging site", "parts order", "training video"];
 
-/** Something that a person mentioned exactly once after a day, so that "what did they say about it later" has one answer. */
 function laterRemark(corpus: Corpus, asker: string, author: string, after: string): { thing: string; message: MarkedMessage } | undefined {
   const own = corpus.messages(asker, { author, from: `${after}T23:59:59.999Z` });
   const once = things.flatMap(thing => {
@@ -56,7 +50,6 @@ export function multiStep(corpus: Corpus, { leavesOut, multiStep: own }: Wording
   for (const [text, find, smoke] of own.decided) { const source = find(corpus); add(text, source, corpus.person(source.authorId), "author", smoke); }
   for (const [text, thing] of own.owned) { const { message, person } = corpus.owner(thing); add(text, message, person, "mentioned"); }
 
-  // Three steps: a decision, the document that its author shared, and that document.
   const sharers = corpus.company.memory.filter(({ kind, status, channelId }) => kind === "decision" && status === "resolved" && corpus.channel(channelId).kind === "public").flatMap(record => {
     const source = corpus.message(record.sourceMessageId);
     const shared = corpus.messages(source.authorId, { author: source.authorId, hasDocument: true });
@@ -129,7 +122,6 @@ export function vague(corpus: Corpus, { vague: own }: Wording): FindDraft[] {
   return [
     ...own.texts.map(([text, scope, find, factsIn, smoke]): FindDraft => {
       const [message, facts] = [find(corpus), factsIn(corpus)];
-      // Nobody decided on an idea or a question, so its words only have to occur.
       const isOpen = message.kind === "idea" || message.kind === "question";
       if (isOpen && !facts.every(fact => states(message.text, fact))) throw new Error(`"${message.text}" does not have ${facts.join(" and ")}.`);
       const thread = corpus.company.threads.find(({ id }) => id === message.threadId);

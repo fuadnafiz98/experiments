@@ -12,7 +12,6 @@ from tests import differential
 
 SOURCES = Path(plan.__file__).parent
 LOOKED_UP = re.compile(r'"([a-z0-9-]+)"\s+(?:not\s+)?in\s+(?:\w+\.)*(?:index_)?settings\.disabled')
-# text_index.py looks these up by a variable.
 BY_VARIABLE = {"bm25-filter", "bm25-filter-composite", "bm25-prefix"}
 
 
@@ -21,7 +20,6 @@ def test_the_code_looks_up_exactly_the_registered_names():
     found = {name for text in code.values() for name in LOOKED_UP.findall(text)}
     assert found | BY_VARIABLE == plan.SWITCHES.keys()
     assert all(f'"{name}"' in code["text_index.py"] for name in BY_VARIABLE)
-    # No other look-up than those: one more by a variable has to be added above.
     others = [
         name
         for name, text in code.items()
@@ -30,7 +28,6 @@ def test_the_code_looks_up_exactly_the_registered_names():
     assert "text_index.py" in others and {*others} <= {"text_index.py", *NAMING_THE_SET}, others
 
 
-# plan.py adds the names of REEF_DISABLE_PATHS; docstrings and comments of the others name the set.
 NAMING_THE_SET = {"plan.py", "config.py", "bulk.py"}
 
 
@@ -40,7 +37,6 @@ def test_the_entries_and_the_tables_of_the_harness_are_consistent():
     assert differential.CHANGES_PLAN | differential.DIFFERS_WHEN_ENABLED.keys() <= plan.SWITCHES.keys()
 
 
-# Answers QUERIES in a new process, as the names are read once at the start.
 SERVER = """
 import json, sys
 from fastapi.testclient import TestClient
@@ -77,7 +73,6 @@ BODY = {
         for i in range(3000)
     ],
 }
-# By the switch that each query depends on, and one that depends on none of them.
 QUERIES = {
     "walk-predicate": {"rank_by": ["n", "asc"], "filters": ["group", "NotEq", 1], "limit": 5},
     "walk-two-keys": {"rank_by": [["n", "asc"], ["group", "desc"]], "limit": 5},

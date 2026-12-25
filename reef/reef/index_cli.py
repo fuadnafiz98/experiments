@@ -66,7 +66,6 @@ def _selected_namespaces(store, namespace):
 def _outdated_tables(db):
     """Index tables or columns missing from a database written by an older Reef version."""
     missing = []
-    # `changes` is maintained by triggers, so it is not among the copied TABLES fields.
     for table, fields in {**TABLES, "index_meta": TABLES["index_meta"] + ",changes"}.items():
         found = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
         missing.extend(f"{table}.{field}" for field in fields.split(",") if field not in found)

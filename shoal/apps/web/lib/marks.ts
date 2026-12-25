@@ -1,4 +1,3 @@
-/** Marks the matches in the texts of a page. Reef's Highlight finds them, and Shoal looks itself only where it cannot. */
 import { APIError } from "@turbopuffer/turbopuffer";
 import type { ReefCall, SearchScope } from "./contract";
 import { differsInOneLetter, markRanges, queryWords, searchWords, type Range, stem, wordRanges } from "./highlight";
@@ -6,17 +5,13 @@ import { textAttribute, timeAttribute } from "./namespaces";
 import { rankedText, requiresText, type TextConditions, wildcardParts } from "./query-syntax";
 import { isWaiting, scopedHighlights, type Viewer } from "./scoped";
 
-/** Sentences of one text that Reef looks at. */
 const mostSentences = 20;
-/** Reef's Fuzzy filter allows one wrong letter from this length on. */
 const longEnough = 6;
-/** Each wildcard reads every text of a page. With more of them all still count for the search, and only the first are marked. */
 const markedWildcards = 8;
 const oneWrongLetter = { case_sensitive: false, max_edit_distance: [{ min_query_chars: 4, distance: 0 }, { min_query_chars: longEnough, distance: 1 }] };
 
 export interface Marker {
   by: "reef" | "app" | null;
-  /** `cuts` are parts of the indexed text that the page does not show, in order. */
   snippet: (id: string, indexedText: string, cuts?: Range[]) => string;
 }
 
@@ -27,7 +22,6 @@ export function appRanges(text: string, words: string, conditions: TextCondition
   return [...wordRanges(text, rankedText(words, { ...conditions, patterns: [] })), ...starts, ...patternRanges(text, conditions)];
 }
 
-/** Names found by their shape. Reef cannot highlight a Regex or Glob filter, and as words it misses a name inside a longer one. */
 function patternRanges(text: string, { patterns = [] }: TextConditions): Range[] {
   const wildcards = [...new Set(patterns.filter(({ shape }) => shape === "wildcard").map(({ typed }) => typed))].slice(0, markedWildcards);
   return [...wildcards.flatMap(typed => wildcardRanges(text, typed)), ...patterns.filter(({ shape }) => shape !== "wildcard").flatMap(({ operator, value, typed }) => {
@@ -43,7 +37,6 @@ function patternRanges(text: string, { patterns = [] }: TextConditions): Range[]
 export function wildcardRanges(text: string, typed: string, parts = wildcardParts(typed)): Range[] {
   if (parts.length === 1) return [...text.matchAll(new RegExp(parts[0]!, "gi"))].map((match): Range => [match.index, match.index + match[0].length]);
   const before = parts.slice(0, -1).map(part => new RegExp(part, "gi"));
-  // The last star takes as much as it can.
   const rest = new RegExp(`[^]*${parts.at(-1)!}`, "giy");
   return [...text.matchAll(/\S+/g)].flatMap(({ 0: run, index }): Range[] => {
     let start = -1;
@@ -81,7 +74,6 @@ export const appMarker = (words: string, conditions?: TextConditions): Marker =>
   snippet: (_, text, cuts = []) => { const shown = withoutCuts(text, [], cuts).text; return markRanges(shown, appRanges(shown, words, conditions)); },
 });
 
-/** What Reef should highlight, as clauses that add up. */
 function clausesFor(attribute: string, words: string, { phrases = [], prefixes = [], all = [], any = [], patterns = [] }: TextConditions): unknown[] {
   const plain = [words, ...all, ...any.flat()].filter(Boolean).join(" ");
   const known = searchWords(plain).join(" ");
@@ -102,12 +94,15 @@ export function wholeWords(text: string, ranges: Range[], words: string[]): Rang
   let reached = 0;
   return [...text.matchAll(/[\p{L}\p{N}]+/gu)].filter(match => {
     const word = match[0].toLowerCase();
-    // Words come in order, so each range is looked at once.
     for (; next < sorted.length && sorted[next]![0] < match.index + match[0].length; next++) reached = Math.max(reached, sorted[next]![1]);
     return reached > match.index && words.some(typed => differsInOneLetter(typed, word) || differsInOneLetter(stem(typed), stem(word)));
   }).map(match => [match.index, match.index + match[0].length]);
 }
 
+/**
+ * Reef cannot highlight a Regex or Glob filter, and its Fuzzy filter allows one wrong letter from six letters on, so Shoal looks itself
+ * where Reef cannot.
+ */
 export async function reefMarker(calls: ReefCall[], viewer: Viewer, scope: SearchScope, pages: Map<string, string[]>, words: string, conditions: TextConditions = {}): Promise<Marker> {
   const own = appMarker(words, conditions);
   const attribute = textAttribute[scope];
@@ -122,14 +117,12 @@ export async function reefMarker(calls: ReefCall[], viewer: Viewer, scope: Searc
   const found: Awaited<ReturnType<typeof scopedHighlights>> = new Map();
   try {
     for (const [namespace, all] of pages) {
-      // Reef has another text for these or none. Shoal marks them, and that is no failure of Reef.
       const ids = all.filter(id => !isWaiting(viewer, namespace, id));
       asked.push(...ids);
       if (ids.length) for (const [id, value] of await scopedHighlights(calls, viewer, namespace, { rank_by: [timeAttribute[scope], "desc"], filters: ["id", "In", ids], limit: ids.length }, highlights)) found.set(id, value);
     }
   } catch (error) {
     if (!(error instanceof APIError) || viewer.signal?.aborted) throw error;
-    // The results are there already, so they are shown with the marks that Shoal can make.
     console.error("Reef did not highlight", error.status, error.message);
     return own;
   }

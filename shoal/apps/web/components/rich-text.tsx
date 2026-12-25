@@ -5,7 +5,6 @@ const INLINE = /(\*\*[^*]+\*\*|`[^`]+`|\[\d+(?:,\s*\d+)*\]|(?<!\w)@[a-z\d]+(?:[.
 
 type RenderCitation = (n: number) => React.ReactNode;
 
-/** Handles are shown as the person's name. */
 function Mention({ handle }: { handle: string }) {
   const person = useWorkspace().session?.people.find((candidate) => candidate.handle === handle.toLowerCase());
   return person ? <strong title={`@${handle}`}>{person.name}</strong> : `@${handle}`;
@@ -68,7 +67,6 @@ function Block({ block: { kind, lines, start }, citation }: { block: TextBlock; 
   if (kind === "quote") return <blockquote className="border-l pl-3 whitespace-pre-wrap text-muted-foreground"><InlineText text={lines.join("\n")} citation={citation} /></blockquote>;
   const items = lines.map((line, index) => <li key={index}><InlineText text={line} citation={citation} /></li>);
   if (kind === "bullets") return <ul className="flex list-disc flex-col gap-1 pl-5">{items}</ul>;
-  // Text between two items splits a list, and the second part goes on counting.
   return <ol start={start} className="flex list-decimal flex-col gap-1 pl-5">{items}</ol>;
 }
 

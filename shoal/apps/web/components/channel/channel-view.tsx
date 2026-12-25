@@ -49,11 +49,9 @@ function OpenChannel({ channelId }: { channelId: Id }) {
   const readingPins = params.has("pins");
   const archived = Boolean(channel?.archivedTs);
 
-  // The channel lists the first message of each thread, which shares the thread's id, so a link to a reply opens the list there.
   const anchor = target ? threadId ?? target : null;
   const { loaded, error, olderError, loadOlder, add, change, refresh, showLatest, retry } = useChannelMessages(channelId, viewerId, anchor);
 
-  // A message without replies is not a thread yet. Replying to it starts one.
   const unanswered = loaded?.messages.find((message) => message.id === threadId && message.replyCount === 0);
   const thread = useResource(viewerId && threadId && !unanswered ? `${viewerId}:${threadId}` : null, (signal) => getThread(threadId!, signal));
   const openedThread = unanswered ? { id: unanswered.id, channelId, root: unanswered, replies: [], summary: "", status: "open" as const } : thread.data;
@@ -69,7 +67,6 @@ function OpenChannel({ channelId }: { channelId: Id }) {
   }
 
   const pinned = (loaded?.messages ?? []).filter(({ state }) => state?.pinned).map(({ id, state }) => `${id}.${state!.version}.${state!.reactions.length}`).join();
-  // Nothing in an archived channel can be changed.
   const handlers = archived ? {} : { onChanged: change, onRemoved: refresh };
   const threadHandlers = archived ? {} : {
     onChanged: (message: Message) => { change(message); thread.reload(); },

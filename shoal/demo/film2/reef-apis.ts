@@ -1,5 +1,3 @@
-/** Every Reef API that Shoal uses, and how to recognise each one in a request. The storyboard names them, and the recorder checks them. */
-
 export interface ReefRequest { method: string; path: string; body: unknown }
 
 interface Api { label: string; endpoint: string; seen: (request: ReefRequest, text: string) => boolean }
@@ -10,7 +8,6 @@ const isQuery = ({ method, path }: ReefRequest) => method === "POST" && /^\/v2\/
 const isWrite = ({ method, path }: ReefRequest) => method === "POST" && /^\/v2\/namespaces\/[^/]+$/.test(path);
 const has = (body: unknown, key: string) => typeof body === "object" && body !== null && key in body;
 
-/** Highlight names search functions too, so everything else is looked for without it. */
 const inQuery = (label: string, pattern: RegExp): Api => ({ label, endpoint: query, seen: (request, text) => isQuery(request) && pattern.test(text) });
 const inWrite = (label: string, key: string): Api => ({ label, endpoint: write, seen: request => isWrite(request) && has(request.body, key) });
 const at = (label: string, method: string, endpoint: string, pattern: RegExp): Api => ({ label, endpoint: `${method} ${endpoint}`, seen: request => request.method === method && pattern.test(request.path) });

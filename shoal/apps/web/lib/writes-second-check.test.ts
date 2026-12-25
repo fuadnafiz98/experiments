@@ -1,4 +1,3 @@
-/** What a wrong index can do to the write and admin features: it ignores filters, and returns rows and counts of a channel the person cannot read. */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { auditEntries } from "./audit";
@@ -16,7 +15,6 @@ import { type RecordedQuery, startFakeReef } from "./testing/fake-reef";
 import { smallCompany } from "./testing/real-reef";
 
 const db = smallCompany();
-/** p3 can read c1 and c2. c3 and c4 are hidden, and only their messages have this word. */
 const outsider = "p3";
 const hiddenWord = "zebrafinch";
 const hiddenCount = 77_777;
@@ -52,7 +50,6 @@ test("drafts and what is similar to them are only from channels that the person 
 
 test("a preview counts only what may be read, and says so", async () => {
   fake.queries.length = 0;
-  // An administrator who is in no private channel.
   db.exec("UPDATE people SET is_admin = 1 WHERE id = 'p3'");
   const preview = await previewRemoval(db, outsider, { kind: "person", personId: "p1" });
   assertNothingHidden(preview, "the preview");
@@ -85,11 +82,9 @@ test("an administrator who names a private channel of others gets no plan, as fo
   const missing = await explained(outsider, "in:#nowhere budget");
   assert.deepEqual(missing, JSON.parse(JSON.stringify(hidden).replaceAll("leadership", "nowhere")));
 
-  // One that they can read is planned with that channel alone, and without the operator among the words.
   const open = await explained(outsider, "in:#general budget");
   assert.ok(open.planned.length > 0 && open.answer.plans.length === open.planned.length);
   for (const { filters, rank } of open.planned) assert.deepEqual([filters, JSON.stringify(rank).includes("general")], [["channel_id", "Eq", "c1"], false]);
-  // A member gets the plan for it.
   const member = await explained("p2", "in:#leadership budget");
   assert.ok(member.planned.length > 0);
   for (const { filters } of member.planned) assert.deepEqual(filters, ["channel_id", "Eq", "c3"]);
@@ -126,7 +121,6 @@ test("recall is measured with vectors of channels that the administrator can rea
   assert.ok(fake.queries.length > 0 && fake.queries.every(({ query }) => JSON.stringify(query.filters).includes('["channel_id","In",["c1","c2"]]')));
   const asked = fake.writes.map(({ body }) => body as { rank_by: [string, string, number[]]; filters: unknown });
   assert.ok(asked.length > 0);
-  // The index also returned the vectors of m7 and m8.
   for (const { rank_by: [, , vector], filters } of asked) assert.deepEqual([vector, filters], [[0, 1], ["channel_id", "In", ["c1", "c2"]]]);
 });
 

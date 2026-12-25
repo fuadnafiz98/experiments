@@ -32,7 +32,6 @@ def test_every_counter_is_described_and_reported_before_its_first_increment():
     assert "reef_queries_unknown_attribute_total" in names
     for name in names:
         assert name in metrics.HELP
-        # One with a label is reported for each of the values that its label is known to have.
         label, values = metrics.LABELS.get(name, (None, ()))
         assert (f"\n{name} 0\n" in text) == (label is None)
         assert all(f'\n{name}{{{label}="{value}"}} 0\n' in text for value in values)

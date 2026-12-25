@@ -139,17 +139,12 @@ def state(store):
     return [dumped(store, name) for name in names], totals, sorted(tracked)
 
 
-# --------------------------------------------------------------------------------------------------
-# One document.
-
-
 def test_every_document_survives_both_formats():
     vectors = bodies.dense(SCHEMA)
     assert [name for name, _, _ in vectors] == sorted(["vec", "half", "small", 'odd "é, name', ":y"])
     openings = {b',"vec":[', b',"small":['}
     packed = 0
     for number, row in enumerate(make_rows(200)):
-        # As validation stores them; no request can leave one out, but nothing here relies on that.
         for name, dtype, _ in vectors:
             if dtype != "i8":
                 row[name] = np.array(row[name], dtype={"f32": "f4", "f16": "f2"}[dtype]).tolist()
@@ -172,7 +167,6 @@ def test_precision_is_kept_bit_for_bit(dtype, code):
     rng = random.Random(2)
     numbers = range(2**16) if width == 2 else [rng.getrandbits(32) for _ in range(50_000)]
     values = [struct.unpack(code, number.to_bytes(width, "little"))[0] for number in numbers]
-    # Smallest and largest numbers, and both zeros, are among them; a vector holds no other kind.
     values = [value for value in values if math.isfinite(value)] + [0.0, -0.0]
     row = {"id": 1, "v": values}
     data = bodies.encode_binary(row, (("v", dtype, len(values)),))
@@ -213,10 +207,6 @@ def test_a_body_cut_short_is_an_error():
             bodies.decode(data[:length])
 
 
-# --------------------------------------------------------------------------------------------------
-# A database.
-
-
 def test_one_database_in_either_form_holds_the_same(tmp_path):
     stores = [opened(tmp_path / f"{one}.db", one) for one in (1, 2)]
     for store in stores:
@@ -239,7 +229,6 @@ def test_one_database_in_either_form_holds_the_same(tmp_path):
     assert places(binary, "plain") == places(binary, "plain-copy") == {"integer"}
 
 
-# Fields that tell whether the documents of a pinned namespace were in memory.
 CACHED = ("cache_temperature", "cache_hit_ratio")
 
 
@@ -247,7 +236,6 @@ def answers(client):
     """The bodies of all answers, without the time they took."""
     found = []
     with client.app.state.startup.store.transaction(write=True) as db:
-        # The readers of the pinned namespace have to read the documents again.
         db.execute("UPDATE pins SET generation=randomblob(16)")
     for name in ("plain", "sealed", "pinned", "branch"):
         for query in QUERIES:
@@ -369,9 +357,6 @@ def test_dumps_load_into_either_form(tmp_path):
         assert dumped(store, "loaded") == data and verified(store, "loaded") == []
 
 
-# --------------------------------------------------------------------------------------------------
-# Upgrades.
-
 BEFORE = """
 DROP TRIGGER size_insert; DROP TRIGGER size_delete;
 DROP TRIGGER build_insert; DROP TRIGGER build_delete;
@@ -429,10 +414,6 @@ def test_the_setting_is_checked(tmp_path, monkeypatch, value):
         Store(tmp_path / "x.db")
 
 
-# --------------------------------------------------------------------------------------------------
-# The command.
-
-
 def run(path, wanted, code=""):
     """Start the command in a process of its own, with `code` run before it."""
     program = f"""
@@ -453,7 +434,6 @@ sys.exit(rewrite.main(["--db", {str(path)!r}, "--body-format", "{wanted}"]))
     )
 
 
-# Ends the process in the middle of a transaction or between two.
 DIES = """
 calls = []
 def dies(name, owner, at, today):
@@ -591,3 +571,13 @@ def test_incremental_backups_keep_a_half_converted_database(tmp_path, monkeypatc
     restored = Store(tmp_path / "b.db")
     assert state(restored) == state(store)
     assert formats(restored) == formats(store)
+
+
+def test_a_body_that_was_cut_short_is_refused_wherever_the_cut_is():
+    """Its vector bytes may be JSON white space, so that the text before them still parses."""
+    whole = bodies.encode_binary({"id": 1, "v": [32] * 1000}, (("v", "i8", 1000),))
+    assert bodies.decode(whole) == {"id": 1, "v": [32] * 1000}
+    for length in range(1, len(whole)):
+        for read in (bodies.decode, lambda data: json.loads(bodies.short_text(data, ()))):
+            with pytest.raises(ValueError):
+                read(whole[:length])

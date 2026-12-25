@@ -12,7 +12,7 @@ export function readCursor(cursor: string): Position {
     const value: unknown = JSON.parse(Buffer.from(cursor, "base64url").toString());
     if (Array.isArray(value) && value.length === 1 && Number.isInteger(value[0]) && value[0] >= 0 && value[0] <= deepest) return { offset: value[0] };
     if (Array.isArray(value) && value.length === 2 && /^\d{4}-\d{2}-\d{2}T[\d:.]{8,12}Z$/.test(value[0]) && !Number.isNaN(Date.parse(value[0])) && typeof value[1] === "string" && /^[\w~-]{1,80}$/.test(value[1])) return { ts: value[0], id: value[1] };
-  } catch { /* Not a cursor. */ }
+  } catch {}
   throw new Error("This is not a cursor.");
 }
 

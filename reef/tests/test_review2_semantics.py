@@ -381,6 +381,21 @@ def test_write_only_grant_cannot_inspect_documents_through_writes(scoped_client,
     assert scoped_client.post("/v2/namespaces/team-a", json=plain, headers=writer).is_success
 
 
+def test_write_only_grant_does_not_learn_the_schema_from_changing_it(scoped_client):
+    row = {"id": 1, "secret": "alpha"}
+    assert scoped_client.post("/v2/namespaces/team-a", json={"upsert_rows": [row]}).is_success
+    writer = {"Authorization": "Bearer writer-only-key"}
+    both = {"Authorization": "Bearer read-write-key"}
+    url = "/v1/namespaces/team-a/schema"
+    assert scoped_client.get(url, headers=writer).status_code == 403
+    for change in ({}, {"added": "string"}, {"secret": {"filterable": False}}):
+        response = scoped_client.post(url, json=change, headers=writer)
+        assert (response.status_code, response.json()) == (200, change)
+    shown = scoped_client.post(url, json={}, headers=both).json()
+    assert shown == scoped_client.get(url).json()
+    assert shown["added"]["type"] == "string" and shown["secret"]["filterable"] is False
+
+
 def test_short_admin_key_from_environment_is_refused(tmp_path, monkeypatch):
     monkeypatch.setenv("REEF_API_KEY", "a")
     with pytest.raises(RuntimeError, match="at least 16 characters"):

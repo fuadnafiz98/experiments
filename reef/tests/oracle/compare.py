@@ -3,13 +3,15 @@
 from collections import Counter
 
 REL_TOL = 1e-9
-# What was compared, and how often an ambiguous tie let another document of equal score pass.
 tally = Counter()
 
 
 def close(a, b):
-    # Oracle distances are exact rationals rounded once; the engine accumulates float64 sums, so
-    # a few ulps of drift are expected and anything beyond 1e-9 relative is a real difference.
+    """Whether two scores are equal but for rounding.
+
+    The oracle rounds exact rationals once and the engine adds up float64, so a few ulps of drift
+    are expected.
+    """
     return abs(a - b) <= REL_TOL * max(1.0, abs(a), abs(b))
 
 
@@ -58,7 +60,6 @@ def compare_ranked(expected, rows):
     if expected["order"] == "attribute" or expected["per"] is not None:
         if expected["order"] != "attribute" and ids != [entry[0] for entry in page]:
             if undecided(expected):
-                # Which of two equal scores comes first decides which the limit of a group keeps.
                 tally["undecided by an ambiguous tie"] += 1
                 return problems
         if ids != [entry[0] for entry in page]:

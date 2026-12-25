@@ -1,4 +1,3 @@
-/** Schemas for requests that change something. None names the person who asks, that is the session's part. */
 import { z } from "zod";
 import { reactionNames, type RemovalRule } from "./contract";
 import { idSchema } from "./requests";
@@ -8,6 +7,7 @@ const version = z.number().int().min(1);
 const scope = z.enum(["messages", "threads", "memory", "documents"]);
 const days = z.number().int().min(1).max(36_500);
 
+/** No schema here names the person who asks, that is the session's part. */
 export const editSchema = z.object({ text, version });
 export const reactionSchema = z.object({ name: z.enum(reactionNames), on: z.boolean() });
 export const pinSchema = z.object({ pinned: z.boolean() });
@@ -18,7 +18,6 @@ export const channelChangeSchema = z.strictObject({
 });
 export const replacementSchema = z.object({ text, revision: version });
 export const draftDecisionSchema = z.object({ accept: z.boolean(), revision: version });
-/** "person" without an id is the person who asks. An administrator can name somebody else. */
 const ruleSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("channel"), channelId: idSchema }), z.object({ kind: z.literal("expired"), channelId: idSchema, days }), z.object({ kind: z.literal("person"), ofPersonId: idSchema.optional() }),
 ]);

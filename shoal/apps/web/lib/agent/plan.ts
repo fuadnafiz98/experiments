@@ -1,4 +1,3 @@
-/** Demo mode's reading of a question: rules that pick an intent and filters. */
 import type { AgentRequest, MemoryRecord } from "../contract";
 import { type MemoryKind, memoryKinds } from "../extract";
 import { queryWords, stem } from "../highlight";
@@ -10,9 +9,7 @@ export type Intent = "count" | "list" | "experts" | "timeline" | "recent" | "pro
 
 export interface Plan {
   intent: Intent;
-  /** The question as it was asked. */
   question: string;
-  /** The question without filter phrases, used as the search text. */
   query: string;
   channel?: string;
   author?: string;
@@ -21,11 +18,9 @@ export interface Plan {
   kind?: MemoryKind;
   status?: MemoryRecord["status"];
   groupBy: CountGroup;
-  /** Quotations, ticket numbers, file names and error codes, which have to occur as written. */
   exact: string[];
 }
 
-/** Things in a question that stand for themselves. A star is no wildcard in a question. */
 function exactIn(question: string): string[] {
   const { phrases, patterns } = parseQuery(question);
   return [...phrases, ...patterns.filter(({ shape }) => shape !== "wildcard").map(({ typed }) => typed)].filter(text => text.length > 1 && text.length <= 120).slice(0, 5);
@@ -41,7 +36,6 @@ const patterns: [Intent, RegExp][] = [
   ["owner", /\bwho\b/i],
 ];
 
-/** Words that split a count and are no part of its subject. */
 const groupPhrase = /,?\s*\b(?:per|by|for each|in each) (?:month|year|person|author|channel)\b/i;
 
 /** The questions in a text, without greetings and thanks. A second one counts only if it names its own subject. */
@@ -92,7 +86,6 @@ export function planQuestion(question: string, people: { name: string }[], chann
     text = text.replace(match[0], " ");
   };
 
-  // A channel this person cannot read is named as well, so the answer can say that there is none.
   const meant = named.find(one => !one.channel) ?? named[0];
   if (meant) plan.channel = meant.channel ?? meant.name;
   for (const { phrase } of channelsNamed(text, channels)) text = text.replace(phrase, " ");
@@ -114,11 +107,9 @@ export function planQuestion(question: string, people: { name: string }[], chann
     plan.groupBy = countGroups.find(([, pattern]) => pattern.test(text))![0];
     take(groupPhrase, () => {});
     take(/\babout (.+?)\??$/i, ([, subject]) => { plan.query = subject.trim(); });
-    // What has to occur exactly is counted as such and not once more as words.
     for (const text of plan.exact) plan.query = plan.query.replace(text, " ").replace(/["“”]/g, " ").replace(/\s+/g, " ").trim();
     return plan;
   }
-  // The measure asked for is rarely repeated in the answer: "how long" is answered by "90 days".
   plan.query = text.replace(/\bhow (long|often|frequently|quickly|far|deep|large|big|old|much|many)\b/gi, " ").replace(/\s+/g, " ").trim();
   return plan;
 }

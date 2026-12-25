@@ -5,6 +5,10 @@ of each column are reported in /metrics, and a column whose searches find too li
 warning. Nothing else follows from them: how many clusters a search probes does not change.
 
 Taking a sample copies references and returns, so it cannot change an answer.
+
+DEFAULT_SAMPLE is 0.001 because a check costs as much as a few searches: at 0.01, a busy server had
+a p99 a third higher. The worker rests after a sample for as long as it took, which leaves half of
+its time to other jobs.
 """
 
 import json
@@ -38,32 +42,23 @@ from .worker import SAMPLE
 logger = logging.getLogger(__name__)
 
 SAMPLE_VARIABLE = "REEF_RECALL_SAMPLE"
-# A check costs as much as a few searches. At 0.01, a server that searches without a break had a p99
-# a third higher.
 DEFAULT_SAMPLE = 0.001
 FLOOR_VARIABLE = "REEF_RECALL_FLOOR"
 DEFAULT_FLOOR = 0.9
 
-# Samples that wait for the worker, and the bytes of their requests.
 MAX_WAITING = 256
 MAX_WAITING_BYTES = 16 * 1024 * 1024
-# How long one sample may take. The worker then rests for as long as the sample took, so that samples
-# leave at least half of its time to other jobs, and of a processor core to queries.
 SAMPLE_SECONDS = 10.0
-# How soon a sample that makes way for waiting queries is tried again.
 YIELD_SECONDS = 0.05
 
-# Samples that a mean is taken over, and the fewest that say anything about a column.
 WINDOW = 200
 MIN_SAMPLES = 20
-# Columns that are remembered, and those of them that /metrics names.
 MAX_COLUMNS = 1000
 NAMED_COLUMNS = 100
 OTHER = "<other>"
 WARNING_SECONDS = 600.0
 
 SHARE_HELP = "Mean recall of the latest sampled searches of a vector column"
-# The same without a name, over all columns.
 TOTAL_SHARE_HELP = "Mean recall of the latest sampled searches of all vector columns"
 
 
@@ -83,12 +78,9 @@ class _Search(NamedTuple):
     """A sampled approximate vector search."""
 
     name: str
-    # The index_meta.state_stamp of the documents that it searched.
     stamp: tuple
     column: str
-    # The request {rank_by, filters, limit} for the exact answer, encoded.
     request: bytes
-    # How many rows it asked for, and the keys of those it found.
     needed: int
     found: list
 
@@ -97,7 +89,6 @@ class _Column:
     """The recall of the latest searches of a column that probed the same clusters."""
 
     def __init__(self, place):
-        # (index identity, clusters of the newest generation)
         self.place = place
         self.recalls = deque(maxlen=WINDOW)
         self.samples = 0
@@ -116,17 +107,12 @@ class Sampler:
         self._submit = submit
         self.rate = share(SAMPLE_VARIABLE, DEFAULT_SAMPLE)
         self.floor = share(FLOOR_VARIABLE, DEFAULT_FLOOR)
-        # Not the shared generator, which callers may have seeded.
         self._random = random.Random()
         self._lock = threading.Lock()
         self._waiting = deque()
         self._waiting_bytes = 0
-        # When the worker may take the next sample.
         self._rested = -math.inf
-        # {(namespace, column): _Column}, the least recently sampled first.
         self._columns = OrderedDict()
-
-    # In the thread of a query.
 
     def searched(self, source, part, planned, page):
         """Consider an approximate vector search that found the documents under `page`."""
@@ -158,8 +144,6 @@ class Sampler:
     def _count(result):
         metrics.inc("reef_ann_recall_samples_total", result=result)
 
-    # In the thread of the worker.
-
     def run(self, _, stop):
         """Check the sample that waited longest, if there is one and no query waits for a slot."""
         stats = self.store.query_limit.stats()
@@ -185,7 +169,6 @@ class Sampler:
                 self._submit(SAMPLE)
 
     def _check(self, sample, stop):
-        # A check stops like a query whose client has left, and is no sample itself.
         client_event.set(stop)
         ann.sampled.set(False)
         try:
@@ -216,9 +199,9 @@ class Sampler:
             place = sample.stamp[1], ann.newest_clusters(db, sample.name, sample.column)
             nearest = exact_ids(self.store, db, info, json.loads(sample.request))
         if nearest is None:
-            return "overrun"  # The filter needs more documents than the index reads for a search.
+            return "overrun"
         if not nearest:
-            return "empty"  # Whatever is probed, the answer is right.
+            return "empty"
         identity = ann.identity_type(info["schema"])
         right = len(set(nearest).intersection(map(identity, sample.found)))
         recall = min(1.0, right / min(sample.needed, len(nearest)))
@@ -261,8 +244,6 @@ class Sampler:
                 self.floor,
             )
 
-    # In the thread of a scrape.
-
     def gauges(self):
         """(name, help, value, *labels) of the state shown by /metrics.
 
@@ -277,7 +258,6 @@ class Sampler:
         except sqlite3.Error:
             return []
         with self._lock:
-            # Those of namespaces that were deleted or indexed anew say nothing any more.
             for key in [k for k, one in self._columns.items() if identities.get(k[0]) != one.place[0]]:
                 del self._columns[key]
             measured = [

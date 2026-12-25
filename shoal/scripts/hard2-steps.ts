@@ -1,9 +1,8 @@
-/** Small pieces that the scenarios of kinds 6 to 9 are made of. */
 import type { SearchRequest } from "../apps/web/lib/contract";
 import { type Corpus, lastDay } from "./hard2-corpus";
 import type { Expect, Request, Step } from "./hard2-types";
 
-type SearchOptions = Partial<SearchRequest> & { /** Also finds what was written after the corpus ended. */ open?: boolean };
+type SearchOptions = Partial<SearchRequest> & { open?: boolean };
 
 /** A search as the page sends it. Words only, so that a set of results is exact with every embedding model. */
 export function searching(query: string, { open, ...options }: SearchOptions = {}): Request {
@@ -27,7 +26,6 @@ export class InventedWords {
   next(): string {
     for (;;) {
       const word = `${this.corpus.random.sample(this.syllables, 3).join("")}o`;
-      // No two begin alike, so that no spelling correction leads from one to another.
       if (this.used.has(word.slice(0, 5)) || !this.corpus.neverWritten([word])) continue;
       this.used.add(word.slice(0, 5));
       return word;

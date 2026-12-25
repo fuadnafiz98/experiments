@@ -136,7 +136,6 @@ def main():
     os.environ["READER_CACHE"] = "1"
     pool = Pool(copy, 4)
     pipes = [pool.free.get() for _ in range(4)]
-    # The server has connections of its own; without one, closing the last connection empties the log.
     with closing(sqlite3.connect(copy)) as held:
         held.execute("SELECT count(*) FROM namespaces").fetchone()
         read_back(store, pipes)

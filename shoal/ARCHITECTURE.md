@@ -10,7 +10,7 @@ turbopuffer plays for chat products: search and long-term memory over years of c
 |---|---|---|
 | App database | `data/shoal.db` (SQLite, `node:sqlite`), `apps/web/lib/db.ts`, `store.ts` | Source of truth: people, channels, memberships, messages, threads, documents, decisions |
 | Reef | separate process, `REEF_URL` (default `http://127.0.0.1:8787`) | Derived search and memory index; rebuildable from the app database |
-| Reef client | `apps/web/lib/reef.ts`, `scoped.ts` | The official `@turbopuffer/turbopuffer` SDK pointed at Reef, plus timing capture. `scoped.ts` is the only path to a query and holds both permission checks |
+| Reef client | `apps/web/lib/reef.ts`, `scoped.ts` | The official `@turbopuffer/turbopuffer` SDK pointed at Reef, plus timing capture. `scoped.ts` is the only path from a query to what a person sees and holds both permission checks; `rebuild.ts` and `index-admin.ts` query Reef directly for maintenance |
 | Sign-in | `apps/web/lib/session.ts`, `route.ts`, `apps/web/proxy.ts`, `apps/web/app/api/session` | Passphrases, signed sessions, and the person of each request |
 | Providers | `apps/web/lib/providers.ts` | Which channels a chat or embedding model may see |
 | Indexer | `apps/web/lib/indexer.ts`, `index-writes.ts`, `scripts/index.ts` | Writes app rows into Reef namespaces; incremental on new messages |
@@ -226,6 +226,10 @@ short text with one of two words came before the texts with both. Measured on 20
 | Weight 0.1 | 34 / 56 / 68 |
 | Weight 0.05 | 37 / 57 / 69 |
 | Weight 0.02 | 35 / 57 / 70 |
+
+Fusing only the best 120 matches by words put the source first for 38 of the 103 questions, 400 or more for 42.
+The scores of a year with fewer than 1,000 readable messages are put on the scale of all years, because every word is common in its first weeks;
+doing the same to larger years put the source first for 34 instead of 40.
 
 Whether a result is close is decided by the distance of a neural model. Without distances `closeness.ts` looks for evidence in the text. A word
 weighs as much as it is rare in what this person can read, which the lists of step 1 tell. A result is weak when it has at most half of the

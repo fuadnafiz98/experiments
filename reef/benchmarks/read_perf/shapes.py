@@ -59,8 +59,6 @@ SCHEMA = {
     "vec": {"type": "[384]f32", "ann": True},
 }
 QUERY_VECTOR = [round(((i * 37) % 200 - 100) / 100, 2) for i in range(384)]
-# Shapes named after the r7 read-path report: a = one common term (over the posting budget),
-# b = common plus rare term, c = BM25 with a filter, g = ANN, h = ID lookup.
 SHAPES = {
     "a_bm25_common": {"rank_by": ["text", "BM25", "t0"], "limit": 10},
     "a_bm25_common_offset": {"rank_by": ["text", "BM25", "t0"], "limit": 10, "offset": 90},
@@ -81,8 +79,7 @@ SHAPES = {
     "h_id_lookup": {"filters": ["id", "In", [1, 2, 3]], "rank_by": ["id", "asc"], "limit": 10},
 }
 COUNT = {"aggregate_by": {"n": ["Count"]}}
-CAT = ["cat", "Eq", "red"]  # 20% of the documents
-# Shapes added in r8: reads that scanned the namespace, multi-term BM25, large pages, a rejection.
+CAT = ["cat", "Eq", "red"]
 SHAPES |= {
     "count_eq": {**COUNT, "filters": CAT},
     "count_range": {**COUNT, "filters": ["price", "Lt", 50000]},
@@ -115,8 +112,6 @@ SHAPES |= {
     },
     "invalid_limit": {"rank_by": ["price", "asc"], "limit": -1},
 }
-# Shapes added in r9: ranges, sorts, groups and sums an ordered index can answer, deep pages, and
-# (from count_not) neighbours of those paths that still read documents.
 SHAPES |= {
     "count_range_1": {**COUNT, "filters": ["price", "Lt", 1000]},
     "count_range_99": {**COUNT, "filters": ["price", "Gte", 1000]},
@@ -158,8 +153,6 @@ SHAPES |= {
 SHAPES |= {f"{name}_gzip": SHAPES[name] for name in ("page_1000_vectors", "page_1000_plain")}
 GZIP = {"page_1000_vectors_gzip", "page_1000_plain_gzip"}
 REJECTED = {"invalid_limit"}
-# Shapes of the chat corpus, one per measured row of the improvement plan's findings. IN34 is the
-# permission filter an application adds to every request; it keeps about 86% of the messages.
 CHAT = "chat"
 CHAT_TIES = "chat-ties"
 IN34 = ["channel_id", "In", CHAT_READABLE]
@@ -173,14 +166,12 @@ WORD_IN34 = ["And", [IN34, WORD]]
 FUZZY = ["text", "Fuzzy", "barometar", {"max_edit_distance": [{"min_query_chars": 6, "distance": 1}]}]
 PHRASE = ["text", "ContainsTokenSequence", "relay mast"]
 NEAREST = {"rank_by": ["vector", "ANN", [round(x, 6) for x in text_vector(SENTENCE).tolist()]]}
-# Most texts lack this word, so in the chat-ties namespace they are all equally far from it.
 NEAREST_WORD = {"rank_by": ["vector", "ANN", word_count_vector("password").tolist()]}
 RECENT = ["Decay", ["Dist", ["Attribute", "ts"], "2026-01-01T00:00:00Z"], {"midpoint": "30d"}]
 CHAT_SHAPES = {
     "newest_in34": {**NEWEST, "filters": IN34},
     "bm25_word": {"rank_by": BM25_WORD, "limit": 20},
     "bm25_word_in34": {"rank_by": BM25_WORD, "limit": 20, "filters": IN34},
-    # In about one text of 60: few enough postings for a filtered search to load.
     "bm25_selective_word_in34": {"rank_by": ["text", "BM25", "harbor"], "limit": 20, "filters": IN34},
     "bm25_word_all_matches": {"rank_by": BM25_WORD, "limit": 10000},
     "bm25_sentence": {"rank_by": BM25_SENTENCE, "limit": 20},
@@ -211,7 +202,6 @@ CHAT_SHAPES = {
     },
     "bm25_prefix": {"rank_by": ["text", "BM25", "barome", {"last_as_prefix": True}], "limit": 20},
     "fuzzy_filter": {**NEWEST, "filters": FUZZY},
-    # Reads every document for the cheapest filter without an index: the floor of the scanning shapes.
     "scan_floor": {**NEWEST, "filters": ["kind", "Glob", "deci*"]},
     "bm25_highlight": {
         "rank_by": BM25_WORD,
@@ -280,7 +270,6 @@ CHAT_SHAPES = {
     "ann_20_one_channel": {**NEAREST, "limit": 20, "filters": ["channel_id", "Eq", "c01"]},
 }
 CHAT_TIES_SHAPES = {"ann_100_ties"}
-# Fewest timed requests of a shape that runs into --max-seconds; its warm-up is cut to 2 requests.
 MIN_REQUESTS = 5
 MIN_WARMUP = 2
 CHAT_MIN_REQUESTS = 3
@@ -392,7 +381,6 @@ class Server:
         payload = None
         if body is not None:
             payload = json.dumps(body).encode()
-        # http.client sends headers and body in one send(), avoiding a Nagle/delayed-ACK stall.
         connection.request(method, path, body=payload, headers=headers)
         response = connection.getresponse()
         data = response.read()
@@ -510,7 +498,7 @@ def summary(results):
                 cells.append(f"{statistics.median(run[name][stat] for run in runs):.1f}")
         digests = {run[name]["digest"] for run in base + candidate}
         cells.append(str(len(digests) == 1))
-        for field in ("n", "wire_bytes"):  # Absent or constant in results from before r8.
+        for field in ("n", "wire_bytes"):
             cells.append(
                 " vs ".join(
                     "/".join(str(value) for value in dict.fromkeys(run[name].get(field) for run in runs))

@@ -1,4 +1,3 @@
-/** Schemas for request bodies and query strings. None names the person who asks, that is the session's part. */
 import { z } from "zod";
 import { isCursor } from "./cursor";
 import type { AgentQuestion, SearchRequest } from "./contract";
@@ -29,6 +28,7 @@ const searchFields = {
   rerank: z.boolean().optional(),
   nearest: z.boolean().optional(),
 };
+/** No schema here names the person who asks, that is the session's part. */
 export const searchSchema: z.ZodType<SearchRequest> = z.object(searchFields);
 /** `rewrite` lets a chat model put the query into other words. */
 export const searchHelpSchema: z.ZodType<SearchRequest & { rewrite?: boolean }> = z.object({ ...searchFields, query: searchText.trim().min(1), rewrite: z.boolean().optional() });

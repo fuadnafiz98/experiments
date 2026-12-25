@@ -1,6 +1,6 @@
-/** Numbered sources. Tools register what they return, answers refer to it as [n]. */
 import type { Citation } from "../contract";
 
+/** Tools register what they return, and answers refer to it as [n]. */
 export class Evidence {
   private readonly items: Citation[] = [];
 
@@ -16,7 +16,6 @@ export class Evidence {
     return this.items[n - 1];
   }
 
-  /** The sources an answer refers to, in order of first mention. */
   citedIn(answer: string): Citation[] {
     const numbers = [...answer.matchAll(/\[(\d+(?:\s*,\s*\d+)*)\]/g)].flatMap(match => match[1].split(",").map(Number));
     return [...new Set(numbers)].flatMap(n => this.items.find(item => item.n === n) ?? []);
@@ -36,7 +35,6 @@ const marker = /\s?[[【]\s*(?:citations?\s*:?\s*)?(\d+(?:\s*[,;]\s*\d+)*)\s*(?:
 
 export const withoutCitations = (text: string) => text.replace(marker, "");
 
-/** Models sometimes write the tags of their own tool format into the answer. */
 const toolTag = /<\/?(?:invoke|parameter|function|tool_call|function_calls)\b[^>\n]*>/gi;
 
 /**
@@ -47,7 +45,6 @@ const toolTag = /<\/?(?:invoke|parameter|function|tool_call|function_calls)\b[^>
 export function answerFilter(evidence: Evidence, supports: (source: Citation, claim: string) => boolean = () => true) {
   const citations: Citation[] = [];
   let waiting = "";
-  /** The text so far, up to the last sentence. */
   let written = "";
   const claimBefore = (text: string): string => (written + text).replace(/[\s[\]\d]+$/, "").split(/(?<=[.!?])\s+(?!\[)|\n+/).at(-1) ?? "";
   const numberOf = (source: Citation): number => {

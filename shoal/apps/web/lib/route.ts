@@ -1,4 +1,3 @@
-/** Shared request handling for API routes: input checks, the person of the session, and errors as JSON. */
 import { APIConnectionError, APIError, APIUserAbortError } from "@turbopuffer/turbopuffer";
 import { z } from "zod";
 import type { Id, Person } from "./contract";
@@ -18,7 +17,6 @@ export async function respond(work: () => unknown): Promise<Response> {
   try {
     return Response.json(await work());
   } catch (error) {
-    // The browser left before the answer was ready, so nobody reads this one.
     if (error instanceof APIUserAbortError) return new Response(null, { status: 499 });
     const { status, message } = describeError(error);
     if (status >= 500) console.error(error);
@@ -42,7 +40,6 @@ export function describeError(error: unknown): { status: number; message: string
   return { status: 500, message: "Something went wrong on the server." };
 }
 
-/** Full sentences stand alone, everything else needs the name of the field. */
 const describeIssue = ({ path, message }: { path: PropertyKey[]; message: string }) => message.endsWith(".") || !path.length ? message : `${path.join(".")}: ${message}`;
 
 /**
@@ -57,7 +54,6 @@ export function refuseOtherSites({ headers }: Request): void {
 function isOwnOrigin(headers: Headers): boolean {
   const origin = headers.get("origin");
   if (origin === null) return true;
-  // A page cannot set the second header, a proxy in front that changes the host does.
   const hosts = [headers.get("host"), headers.get("x-forwarded-host")?.split(",")[0]?.trim()];
   return URL.canParse(origin) && hosts.includes(new URL(origin).host);
 }

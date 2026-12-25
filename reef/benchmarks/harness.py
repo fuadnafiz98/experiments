@@ -179,7 +179,7 @@ class BlowfishServer(Server):
             try:
                 status = path.stat()
             except FileNotFoundError:
-                continue  # Background compaction may have replaced this object.
+                continue
             if stat.S_ISREG(status.st_mode):
                 total += status.st_size
         return total

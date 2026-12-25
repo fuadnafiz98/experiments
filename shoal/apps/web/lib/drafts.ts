@@ -1,8 +1,3 @@
-/**
- * Records that the agent proposes. It writes them into a branch of the memory in Reef, so they can be compared with everything
- * that is known already, while search and the agent's answers go on reading the memory itself. A person accepts or discards each.
- * The branch goes away with the last draft.
- */
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { record } from "./audit";
@@ -24,7 +19,6 @@ import { closeSandboxIfEmpty, draftIds, openSandbox } from "./sandbox";
 import { matchesOf, scopedQuery, viewerFor } from "./scoped";
 import * as store from "./store";
 
-/** What people say when they decide or solve something without marking it. Without a chat model the agent looks for these. */
 const cues: [RegExp, MemoryKind][] = [
   [/\b(let['’]s|let us|we will|we['’]ll|I would) (go with|use|keep|switch to|stick with|stay with)\b|\bagreed to\b|\bgoing with\b/i, "decision"],
   [/\b(was enough|fixed it|solved it|that was it|works again|did the trick|the fix (is|was)|it works now)\b/i, "solution"],
@@ -39,12 +33,14 @@ const cueExtractor: Pick<Extractor, "classify"> = {
   },
 };
 
-/** The agent reads a thread and drafts a record for every message that states something and is not in the memory yet. */
+/**
+ * The agent reads a thread and drafts a record for every message that states something and is not in the memory yet. Drafts are written
+ * into a branch of the memory in Reef, which goes away with the last draft, so search goes on reading the memory itself.
+ */
 export async function draftFromThread(db: DatabaseSync, personId: Id, threadId: Id): Promise<{ drafted: number; reef: ReefCall[] }> {
   const root = readableMessage(db, personId, threadId);
   requireOpenChannel(db, root.channelId);
   const reader = extractor();
-  // The same rule as everywhere: text of private channels goes to no model unless that is allowed.
   const reading = reader !== ruleExtractor && mayGoToProvider(db, root.channelId) ? reader : cueExtractor;
   const thread = store.threadMessages(db, threadId);
   const messages: MarkedMessage[] = thread.length ? thread : [root];
@@ -71,7 +67,6 @@ export async function draftFromThread(db: DatabaseSync, personId: Id, threadId: 
   return { drafted: fresh.length, reef: await flush(db, jobs) };
 }
 
-/** Records to show beside a draft, so that a repetition or a contradiction is noticed. */
 const similarShown = 2;
 const draftsCompared = 16;
 
@@ -82,7 +77,6 @@ export async function listDrafts(db: DatabaseSync, personId: Id): Promise<DraftL
   const author = db.prepare("SELECT drafted_by AS id FROM memory WHERE id = ?");
   const calls: ReefCall[] = [];
   const compared = storedRoute(db, sandboxNamespace) ? records.slice(0, draftsCompared) : [];
-  // The branch holds the memory and the drafts together, so one query finds what is known and what is only proposed.
   const results = compared.length ? await scopedQuery(calls, viewer, sandboxNamespace, compared.map(({ id, topic, statement }) => ({
     rank_by: ["statement", "BM25", `${topic} ${statement}`.slice(0, 500)], limit: similarShown, filters: ["id", "NotEq", id], include_attributes: false,
   }))) : [];
@@ -106,7 +100,6 @@ export async function decideDraft(db: DatabaseSync, personId: Id, id: Id, { acce
     record(db, personId, accept ? "draft accepted" : "draft discarded", draft.channelId, { kind: draft.kind });
     const ids = enqueue(db, [{ lane: sandboxNamespace, work: { type: "rows", ids: [id] }, asker }]);
     if (accept) {
-      // The message now says what a marked one says, so the record stays when the topic is read again.
       store.markMessage(db, draft.sourceMessageId, draft.kind, draft.topic);
       if (draft.threadId) updateThread(db, draft.threadId);
       const changed = refreshTopics(db, [draft.topic]);
@@ -148,7 +141,6 @@ export async function replaceDecision(db: DatabaseSync, personId: Id, id: Id, { 
     const replaced = changed.filter(item => item !== added);
     return enqueue(db, [
       ...rowsToFollow(db, { messageIds: [messageId, threadId], threadIds: [threadId], recordIds: [added] }, asker),
-      // Only the status of the older ones changed. Reef applies it if it has nothing newer, and keeps their vectors.
       ...replaced.length ? [{ lane: singleNamespace.memory, work: { type: "attributes" as const, ids: replaced, attributes: ["status"] }, asker }] : [],
     ]);
   });

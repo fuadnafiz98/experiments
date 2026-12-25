@@ -1,7 +1,3 @@
-/**
- * The words of a text as Reef has them in its index: split alike, without its stopwords and in the same basic form. Shoal computes
- * the scores of a search from them. The marks and the notices use the lighter `stem`, which leaves words readable.
- */
 import { indexedWords } from "./highlight";
 
 /** The words that Reef leaves out of its index. A search leaves out more, but the length of a text is measured without these. */
@@ -9,16 +5,12 @@ export const notIndexed = new Set("a an and are as at be but by for if in into i
 
 const vowel = "[aeiouy]";
 const other = "[^aeiouy]";
-/** Ends in a short syllable: "hop", "bed", "at", "past". */
 const endsShort = new RegExp(`(?:${other}${vowel}[^aeiouywxY]|^${vowel}${other}|past)$`);
 const hasVowel = (text: string): boolean => /[aeiouy]/.test(text);
 
-/** Words that keep their form or have one of their own. */
 const special = new Map(Object.entries({ andes: "andes", atlas: "atlas", bias: "bias", cosmos: "cosmos", early: "earli", gently: "gentl", howe: "howe", idly: "idl", news: "news", only: "onli", singly: "singl", skies: "sky", skis: "ski", sky: "sky", ugly: "ugli" }));
-/** Beginnings after which the first region starts at once. */
 const beginning = /^(?:arsen|commun|emerg|gener|inter|later|organ|past|univers)/;
 
-/** Endings with what replaces them, longest first. `$1` stands for a letter that has to be before the ending. */
 const derived: [RegExp, string][] = [[/ational$/, "ate"], [/ization$/, "ize"], [/fulness$/, "ful"], [/ousness$/, "ous"], [/iveness$/, "ive"], [/tional$/, "tion"], [/biliti$/, "ble"], [/lessli$/, "less"], [/entli$/, "ent"], [/ation$/, "ate"], [/alism$/, "al"], [/aliti$/, "al"], [/ousli$/, "ous"], [/iviti$/, "ive"], [/fulli$/, "ful"], [/ogist$/, "og"], [/enci$/, "ence"], [/anci$/, "ance"], [/abli$/, "able"], [/izer$/, "ize"], [/ator$/, "ate"], [/alli$/, "al"], [/bli$/, "ble"], [/ogi$/, "og"], [/li$/, ""]];
 const shortened: [RegExp, string][] = [[/ational$/, "ate"], [/tional$/, "tion"], [/alize$/, "al"], [/icate$/, "ic"], [/iciti$/, "ic"], [/ative$/, ""], [/ical$/, "ic"], [/ness$/, ""], [/ful$/, ""]];
 const dropped = /(?:ement|ance|ence|able|ible|ment|ant|ent|ism|ate|iti|ous|ive|ize|ion|al|er|ic)$/;
@@ -28,13 +20,11 @@ export function snowball(typed: string): string {
   const own = special.get(typed);
   if (own !== undefined) return own;
   if (typed.length < 3) return typed;
-  // A "y" that sounds like a consonant is written as "Y" meanwhile.
   let word = typed.replace(/^'/, "").replace(/^y/, "Y");
   word = word.replace(/(?<=[aeiouy])y/g, "Y");
   const region = (from: number): number => { const match = new RegExp(`${vowel}${other}`).exec(word.slice(from)); return match ? from + match.index + 2 : word.length; };
   const first = beginning.exec(word)?.[0].length ?? region(0);
   const second = region(first);
-  /** Where the ending begins, if the word has it. */
   const at = (ending: RegExp): number => ending.exec(word)?.index ?? -1;
 
   word = word.replace(/'s?'?$/, match => match === "'" || match.startsWith("'s") ? "" : match);
@@ -65,7 +55,6 @@ export function snowball(typed: string): string {
   return word.replaceAll("Y", "y");
 }
 
-/** Without "ed" and "ing", and with the "e" back that those took. */
 function withoutTense(word: string, first: number): string {
   const ending = /(?:eedly|ingly|edly|eed|ing|ed)$/.exec(word)?.[0];
   if (!ending) return word;
@@ -83,10 +72,8 @@ function withoutTense(word: string, first: number): string {
 
 const ideograph = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 const pieces = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|[^\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+/gu;
-/** Reef leaves out longer words, in bytes. */
 const longest = 39;
 
-/** The basic form of one word. The same words come again and again, so it is remembered. */
 const forms = new Map<string, string>();
 const mostForms = 100_000;
 function formOf(word: string): string {
@@ -100,6 +87,9 @@ function formOf(word: string): string {
   return form;
 }
 
-/** Chinese and Japanese characters are words by themselves. */
+/**
+ * Chinese and Japanese characters are words by themselves. Shoal computes the scores of a search from them. Marks and notices use the
+ * lighter `stem`, which leaves words readable.
+ */
 export const indexTerms = (text: string): string[] => indexedWords(text).flatMap(word => ideograph.test(word) ? word.match(pieces)! : [word])
   .filter(word => !notIndexed.has(word) && (word.length <= longest / 3 || Buffer.byteLength(word) <= longest)).map(formOf);

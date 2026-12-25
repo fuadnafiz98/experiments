@@ -32,7 +32,7 @@ from tests.oracle.values import Ambiguous, Rejected
 
 SEEDS = [int(seed) for seed in os.getenv("REEF_ORACLE_SEEDS", "0,1,2").split(",")]
 ID_TYPES = ("uint", "uuid", "string")
-PER_FAMILY = 13  # times 8 families and 3 namespaces: 312 queries for each seed
+PER_FAMILY = 13
 METRIC = "cosine_distance"
 
 WORDS = (
@@ -52,7 +52,6 @@ DATES = [
     *("2024-02-01T01:00:00+01:00", "2024-02-29T12:00:00", "1969-12-31T23:59:59.999Z"),
     *("1969-12-31", "2024-02-29T12:30:30-05:30", "2025-12-31T00:00:00.5Z"),
 ]
-# A Dist origin with more digits is the subject of test_dist_cuts_its_origin_to_milliseconds.
 MILLISECOND_DATES = [text for text in DATES if "999+" not in text]
 UINTS = [0, 1, 2, 3, 3, 10, 2**53 + 1, 2**63 + 1]
 INTS = [0, 1, 1, 2, -1, -3, 10, 2**53 + 1, -(2**53) - 3]
@@ -211,7 +210,6 @@ class World:
 
     def ask(self, body, monkeypatch, *, scan):
         if self.eager:
-            # Take the index also where reading a namespace of this size would be cheaper.
             monkeypatch.setattr(attributes, "CANDIDATE_FRACTION", 1)
             monkeypatch.setattr(source, "SCAN_COST", 100_000)
             monkeypatch.setattr(walk, "SELECTIVE", 2)
@@ -236,9 +234,6 @@ def worlds(tmp_path_factory):
         yield get
     vars(index_settings).update(before)
 
-
-# --------------------------------------------------------------------------------------------------
-# Requests, one function for each family.
 
 GLOBS = [
     *("reef*", "*reef", "*e*", "?eef", "[Rr]eef", "[!r]*", "[a-c]*", "{coral,reef}*", "*.{md,txt}"),
@@ -533,7 +528,6 @@ FAMILIES = {
     "multi": multi_request,
 }
 
-# --------------------------------------------------------------------------------------------------
 
 counted = Counter()
 plans = Counter()
@@ -562,7 +556,6 @@ def problems_of(world, body, monkeypatch):
         return []
     problems, contents = [], []
     if not isinstance(expected, Rejected) and any(map(undecided, expected.get("legs", ()))):
-        # Fuse the order that Reef gives the parts, once it is found to be a right one.
         counted["fusions of an ambiguous order"] += 1
         parts = world.ask({"queries": body["queries"]}, monkeypatch, scan=True).json()
         problems += compare({"results": expected["legs"]}, parts)

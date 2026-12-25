@@ -1,4 +1,3 @@
-/** Demo mode: a scripted agent. It picks tools with rules and quotes what they return, it never invents text. */
 import type { AgentRequest, SearchScope } from "../contract";
 import type { MemoryKind } from "../extract";
 import * as store from "../store";
@@ -8,22 +7,18 @@ import { asksForEarlier, bestSentence, coverage, orderByRelevance, peopleIn, typ
 import { goesOn, isStatement, nextSearch, supportFor } from "./support";
 import { type AgentContext, channelNamesOf, clip, type FoundItem, type FoundRecord, runTool, type Subject, ToolInputError } from "./tools";
 
-/** Below this share the answer says that it may be about something else. */
 const confidentCoverage = 0.5;
-/** From this share on the words of the question settle it. Below, a neural model looks for the meaning. */
 const certainCoverage = 0.75;
 const memoryCandidates = 20;
-/** Subjects whose distances differ by less than this are equally likely to be meant. */
 const sameDistance = 0.03;
 const mostReadings = 3;
-/** Up to this much beyond the limit for "close", a thing is worth a mention as the nearest there is. */
 const nearlyClose = 0.08;
 
 const notFound = "I could not find an answer in the channels you can read. Try other words, or ask in the channel that covers the topic.";
 
+/** The scripted agent of demo mode picks tools with rules and quotes what they return, it never invents text. */
 export async function demoAnswer(context: AgentContext, request: AgentRequest): Promise<string> {
   const answers: string[] = [];
-  // A follow-up such as "And why was it changed?" gets its subject from the question before it.
   if (request.history?.length && refersBack(request.question)) return answerOne(context, wholeQuestion(request), request.question);
   const questions = splitQuestions(request.question);
   for (const one of questions) answers.push(await answerOne(context, one));
@@ -32,7 +27,6 @@ export async function demoAnswer(context: AgentContext, request: AgentRequest): 
 
 async function answerOne(context: AgentContext, question: string, latest = question): Promise<string> {
   const readable = channelNamesOf(context);
-  // A question that names a channel itself does not mean the one of the question before it.
   const own = channelsNamed(latest, readable);
   context.named = own.length ? own : channelsNamed(question, readable);
   const plan = planQuestion(question, store.people(context.db), readable, context.named);
@@ -45,14 +39,9 @@ async function answerOne(context: AgentContext, question: string, latest = quest
   }
 }
 
-/** Whether a text of this scope supports an answer to the question. What does not is neither told nor cited. */
 const supports = (context: AgentContext, scope: SearchScope, question: string): (text: string, topic?: string) => boolean =>
   supportFor(question, context.rarity?.[scope] ?? { frequencies: new Map(), texts: 0 }, namesOfPeople(context.db));
 
-/**
- * A first search often finds half of an answer: the part that failed, but not who supplies it. So the names in what was found are
- * searched for together with the words that nothing had so far.
- */
 async function withTheRest(context: AgentContext, plan: Plan, answer: string): Promise<string> {
   if (answer === notFound) return answer;
   const cited = context.evidence.citedIn(answer);
@@ -71,10 +60,8 @@ const sentence = (text: string) => /[.!?]$/.test(text) ? text : `${text}.`;
 
 const describeMessage = ({ author, date, text, citation, moreInThread }: FoundItem) => `- ${author}, ${date}: ${text} [${citation}]${moreInThread ? ` ${moreInThread} more in this thread.` : ""}`;
 
-/** A record together with what else was found on its topic, because a problem and its fix use different words. */
 const topicText = (records: FoundRecord[], topic: string) => `${topic} ${records.filter(record => record.topic === topic).map(record => record.statement).join(" ")}`;
 
-/** The best record that supports an answer, and the share of the question it covers. */
 function closest(context: AgentContext, plan: Plan, records: FoundRecord[]): { record: FoundRecord; score: number } | undefined {
   const isSupport = supports(context, "memory", plan.query);
   const [record] = orderByRelevance(plan.query, records.filter(item => isSupport(topicText(records, item.topic), item.topic)), item => topicText(records, item.topic));
@@ -124,7 +111,6 @@ const strategies: Record<Plan["intent"], (context: AgentContext, plan: Plan) => 
     if (measuresMeaning() && (best?.score ?? 0) < certainCoverage) return byMeaning(context, plan);
     if (!best) return strategies.lookup(context, plan);
     const current = latest(records, best.record);
-    // Only announcements about a person name an owner. Other decisions belong to whoever wrote them down.
     const named = current.owner && current.statement.includes(current.owner);
     return hedged(best.score, [...(named ? [`${current.owner}.`] : []), describeDecision(records, current)].join("\n"));
   },
@@ -160,7 +146,6 @@ const strategies: Record<Plan["intent"], (context: AgentContext, plan: Plan) => 
   },
 
   async list(context, plan) {
-    // A problem is only half the story, so its fixes are listed with it.
     const kinds: MemoryKind[] = plan.kind === "problem" && !plan.status ? ["problem", "solution"] : [plan.kind!];
     const found = await runTool(context, "search_memory", { query: plan.query, kinds, statuses: plan.status && [plan.status], ...filtersOf(plan), limit: 10 });
     const records = plan.query ? found.filter(record => supports(context, "memory", plan.query)(topicText(found, record.topic), record.topic)) : found;
@@ -189,19 +174,13 @@ const strategies: Record<Plan["intent"], (context: AgentContext, plan: Plan) => 
   },
 };
 
-/**
- * For questions whose words lead nowhere. Vectors tell what is closest, rules say how sure that is, what the person got wrong, and
- * which things they may mean when several are equally close.
- */
 async function byMeaning(context: AgentContext, plan: Plan): Promise<string> {
   const near = (filters: Partial<Plan>) => runTool(context, "search_by_meaning", { query: plan.question.slice(0, 500), channel: plan.channel, ...filters });
   let subjects = await near({ from: plan.from, to: plan.to });
   if (plan.from || plan.to) {
-    // People often remember the wrong year. Something much closer outside the period is what they mean.
     const anywhere = await near({});
     if ((anywhere[0]?.far ?? Infinity) < (subjects[0]?.far ?? Infinity) - sameDistance) subjects = anywhere;
   }
-  // Small talk is near every casual question, so a message alone never counts as an answer.
   const written = subjects.filter(subject => !subject.message);
   const close = written.filter(subject => subject.closeness === "close");
   if (!close.length) {
@@ -239,11 +218,9 @@ function describeSubject(context: AgentContext, plan: Plan, { topic, records = [
   return lines.join(short ? " " : "\n");
 }
 
-/** Records name either the person they are about or whoever wrote them. */
 const recordedBy = (record: FoundRecord) =>
   record.owner && !record.statement.includes(record.owner) ? `Recorded by ${record.owner} in ${record.channel} on ${record.date}.` : `Recorded in ${record.channel} on ${record.date}.`;
 
-/** What the question takes for granted and the records do not say. */
 function corrections({ db }: AgentContext, { question }: Plan, current: FoundRecord, replaced: FoundRecord | undefined): string[] {
   const names = (record: FoundRecord | undefined, person: string) => record !== undefined && (record.owner === person || record.statement.includes(person));
   const wrongPeople = peopleIn(question, store.people(db)).filter(person => !names(current, person));
@@ -259,7 +236,6 @@ async function describeRecord(context: AgentContext, records: FoundRecord[], rec
   return describeDecision(records, latest(records, record));
 }
 
-/** The problem, its cause from the thread, and the fix, which may live in another channel. */
 async function describeProblem(context: AgentContext, record: FoundRecord): Promise<string> {
   const related = await runTool(context, "search_memory", { query: `${record.topic} ${record.statement}`.slice(0, 500), relatedOnly: true });
   const problem = related.find(item => item.kind === "problem");

@@ -1,8 +1,8 @@
-/** Turns the measurements of the stored runs into RESULTS.md. */
 import type { Timing } from "./driver";
 import { type Chapter, chapters, checksVersion } from "./scenarios";
 
-export interface Outcome { id: string; chapter: string; title: string; ask: string; viewer: string; outcome: string; expectsNothing: boolean; correct: boolean; problems: string[]; timings: Timing[]; /** The version of the checks that judged it. The runs of 2026-12-23 have none. */ checks?: number }
+export interface Outcome { id: string; chapter: string; title: string; ask: string; viewer: string; outcome: string; expectsNothing: boolean; correct: boolean; problems: string[]; timings: Timing[]; checks?: number }
+/** The runs of 2026-12-23 have no version of the checks. */
 export interface Run { startedAt: string; mode: "demo" | "live"; embedModel: string; messages: number; outcomes: Outcome[] }
 
 /** The file name of a run, so that runs in another mode or scale stay next to it. */
@@ -21,9 +21,7 @@ export const cell = (text: string) => text.replaceAll("|", "\\|").replaceAll("\n
 const isAnswer = (timing: Timing) => timing.agent !== undefined;
 const both = (values: number[]) => `${ms(percentile(values, 0.5))} / ${ms(percentile(values, 0.95))}`;
 export const remeasure = "to be re-measured";
-/** Scenarios without the agent whose checks became stricter with version 2: whole words instead of any part of the text. */
 const stricterSince = new Set(["browse-channel", "post-and-search", "thread-context", "thread-reply", "thread-around", "document-passage", "memory-superseded", "index-status"]);
-/** What only the earlier, looser checks accepted: answers of the agent, pages that should show nothing, and the scenarios above. What they rejected stays wrong. */
 const unproven = (item: Outcome) => item.correct && item.checks !== checksVersion && (item.expectsNothing || item.timings.some(isAnswer) || stricterSince.has(item.id));
 /** How many are correct, without those that nobody can vouch for any more. */
 export function correctOf(items: Outcome[]): string {
@@ -68,7 +66,6 @@ function latency(outcomes: Outcome[]): string {
       items.some(item => item.agent?.model) ? both(items.map(item => item.agent?.modelMs ?? 0)) : ""]));
 }
 
-/** Every stored run side by side. */
 function comparison(runs: Run[]): string {
   const cells = (run: Run, chapter: Chapter) => {
     const row = scores(run.outcomes).find(([name]) => name === chapter);

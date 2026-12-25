@@ -9,7 +9,6 @@ from .query import query
 from .readers import reject_invalid
 
 BASE = "/v1/namespaces/{name}"
-# Admission slots charged to legacy routes that decode the whole namespace.
 SCAN_WEIGHT = 1
 
 
@@ -28,7 +27,10 @@ def filters(value):
 
 
 def translate(body):
-    # Older SDKs send null for omitted options and echo query distances in writes.
+    """An older request body in the current form.
+
+    Older SDKs send null for omitted options, and echo query distances in writes.
+    """
     body = {key: value for key, value in body.items() if value is not None and key != "distances"}
     if "delete_by_filter" in body:
         body["delete_by_filter"] = filters(body["delete_by_filter"])
@@ -113,7 +115,7 @@ def register(app, store, payload, run_query):
     def search_admitted(name, body):
         with store.transaction() as db:
             info = store.info(db, name)
-            Codec(read_layout(db, name), store.keys)  # An unavailable key is reported first.
+            Codec(read_layout(db, name), store.keys)
             spec, include, attrs = search_options(body)
             reject_invalid(store, db, info, spec, query)
             rows = list(store.documents(db, name))

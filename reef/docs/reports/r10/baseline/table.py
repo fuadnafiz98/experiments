@@ -5,7 +5,6 @@ import statistics
 import sys
 from pathlib import Path
 
-# Milliseconds the application measured at small and at full scale, and the finding's number.
 FINDINGS = {
     "newest_in34": (1, 10, 46),
     "bm25_word": (1, None, 17),
@@ -47,11 +46,11 @@ FINDINGS = {
     "ann_100_ties": (6, 640, 695),
     "ann_20_one_channel": (6, 38, 970),
 }
-OVERLAP = {  # Finding 1: answers per second of newest_in34 by number of clients.
+OVERLAP = {
     "small": {1: 101, 2: 28, 4: 2.9, 8: 2.9},
     "full": {1: 21, 2: 3.5, 4: 0.4, 8: 0.3},
 }
-EDITS = {  # Finding 7 and 13: seconds of the edit.
+EDITS = {
     "delete_channel": (1.5, 12.3),
     "patch_channel": (2.8, 17.0),
     "delete_older": (3.5, 25.0),
@@ -90,7 +89,6 @@ def shapes(raw):
         for scale, value in zip(SCALES, theirs):
             ours = statistics.median(run[name]["p50"] for run in runs[scale] if name in run)
             ratio = f"{ours / value:.2f}" if value else ""
-            # The request ended at the 30 s time limit, so its true time is unknown.
             stopped = any(run[name]["timeouts"] for run in runs[scale] if name in run)
             row += [number(value), number(ours) + (" (503)" if stopped else ""), ratio]
         rows.append(row)

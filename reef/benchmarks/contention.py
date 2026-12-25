@@ -104,7 +104,6 @@ def _run_sample(path, phase, rows, train_rows, executor):
     if phase == "startup_backfill":
         with patch.object(index, "enabled", return_value=False):
             ingest(0, expected_docs)
-        # Execute the same backfill used at startup against reopened storage.
         store = Store(path)
         operation, hook = lambda: index.backfill(store), "rebuild"
     else:

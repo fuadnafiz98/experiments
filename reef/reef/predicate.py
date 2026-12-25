@@ -6,6 +6,11 @@ forms: `probe` costs about 5 us per key and stops with the statement it is part 
 less per key but SQLite reads all of them first.
 
 Every value and namespace name is a statement parameter, and every lookup names its namespace.
+
+Filters above MAX_NODES are not compiled: SQLite refuses expressions deeper than 1,000 levels,
+statements with more than 32,766 parameters and, up to release 3.45, about 24 nested parentheses. A
++ before a column keeps SQLite from using an index on it, where that would read every known key or
+operand instead of following the caller's order.
 """
 
 import json
@@ -19,10 +24,6 @@ from .filters import candidate_safe, compile_filter
 from .schema import _scalar
 from .text import tokenize_query
 
-# Larger filters are not compiled. SQLite refuses expression trees deeper than 1,000 levels, to which
-# each term of an And or Or adds one, or two in a subquery of a larger statement. It also refuses
-# statements with more than 32,766 parameters and, up to release 3.45, about 24 nested parentheses
-# with an operator between them.
 MAX_NODES = 300
 MAX_PARAMETERS = 30_000
 MAX_DEPTH = 16
@@ -30,22 +31,20 @@ MAX_DEPTH = 16
 _NEGATIONS = {"NotEq", "NotIn", "NotContains", "NotContainsAny"}
 _LISTS = {"In", "ContainsAny"}
 _WORDS = {"ContainsAllTokens", "ContainsAnyToken"}
-# Stands for the SQL expression of the tested key until probe() is called.
 _KEY = "{key}"
 
 
 class Predicate(NamedTuple):
-    """The keys of the documents that a filter matches, or of a superset if there is a `residual`."""
+    """The keys of the documents that a filter matches, or of a superset if there is a `residual`.
 
-    # (SQL condition, parameters) of the test whether the key given as an SQL expression matches. A
-    # column has to be qualified by its table (docs.key): the lookups have a column `key` too.
+    The key given to `probe` has to be qualified by its table (docs.key), as the lookups have a
+    column `key` too. An `estimate` of filter_budget + 1 also stands for a filter of which no single
+    condition is one lookup.
+    """
+
     probe: Callable[[str], tuple[str, list]]
-    # (statement, parameters) selecting those keys as the column `key`, each once, in no set order.
     members: Callable[[], tuple[str, list]]
-    # The filter that members still have to pass, or None.
     residual: list | None
-    # How many documents the most selective condition matches, counted up to filter_budget + 1. That
-    # number also stands for a filter of which no single condition is one lookup.
     estimate: int
 
 
@@ -54,7 +53,6 @@ class _Condition(NamedTuple):
 
     text: str
     params: tuple = ()
-    # The statement with the same parameters that selects the keys, if the condition is one lookup.
     rows: str | None = None
 
 
@@ -134,12 +132,11 @@ def from_keys(source, found, expr, schema):
         return found
     encoded = json.dumps(sorted(fewest))
     if "\\u0000" in encoded:
-        # Older SQLite releases end a text of a JSON array there.
+        # Upstream fix: older SQLite releases end a text of a JSON array at U+0000.
         return found
     rows, alone = "SELECT value AS key FROM json_each(?)", len(children) == 1
 
     def probe(key):
-        # The + keeps SQLite from looking up every known key instead of following the caller's order.
         if alone:
             return f"+{key} IN ({rows})", [encoded]
         text, params = found.probe(key)
@@ -178,10 +175,8 @@ def _lookup(table, name, where, params, *, tested=None, repeats=False):
 
     `tested` replaces `where` in the test. With `repeats` a document can have several such entries.
     """
-    # Every table has an index by key, which holds the entries of a document next to each other.
     entries = f"{table} AS leaf INDEXED BY {table}_keys"
     test = f"SELECT 1 FROM {entries} WHERE leaf.name=? AND {tested or where} AND leaf.key={_KEY}"
-    # The + keeps SQLite from reading every entry of the namespace in key order for the DISTINCT.
     keys = "DISTINCT +leaf.key" if repeats else "leaf.key"
     rows = f"SELECT {keys} AS key FROM {table} AS leaf WHERE leaf.name=? AND {where}"
     return _Condition(f"EXISTS({test})", (name, *params), rows)
@@ -274,13 +269,16 @@ class _Compiler:
         return self._range(span)
 
     def _equality(self, field, op, value):
-        """Eq, In, Contains or ContainsAny: the postings hold each distinct value of a document once."""
+        """Eq, In, Contains or ContainsAny: the postings hold each distinct value of a document once.
+
+        Elements of an array are not enough where their order or number matters, which postings do
+        not tell.
+        """
         kind = self.posted.get(field)
         if kind is None:
             raise _NotIndexed
         array, kind = kind.startswith("[]"), kind.removeprefix("[]")
         if op == "Eq" and array:
-            # The postings do not tell the order and number of the elements.
             raise _NotIndexed
         values = value if op in _LISTS else (value,)
         if not array and None in values:
@@ -289,7 +287,6 @@ class _Compiler:
             posted = _lookup("attrs", self.name, "leaf.field=?", (field,))
             return self._negated(posted)
         if len(values) > MAX_PARAMETERS and len(set(values)) > MAX_PARAMETERS:
-            # Before the work of encoding a list that no statement can hold.
             raise _TooLarge
         encoded = list(
             dict.fromkeys(
@@ -302,7 +299,6 @@ class _Compiler:
         if len(encoded) == 1:
             return _lookup("attrs", self.name, "leaf.field=? AND leaf.value=?", (field, *encoded))
         among = f"leaf.value IN ({','.join('?' * len(encoded))})"
-        # A test reads the few values of its key; the + keeps SQLite from seeking every operand.
         return _lookup(
             "attrs",
             self.name,
@@ -313,6 +309,10 @@ class _Compiler:
         )
 
     def _range(self, span):
+        """The condition of one interval of the ordered index.
+
+        A missing value sorts below every value, as in the engine.
+        """
         self._count()
         where = "leaf.field=?" + "".join(
             f" AND leaf.value{operator}?" for operator, _ in span.conditions
@@ -321,7 +321,6 @@ class _Compiler:
         found = _lookup("ordered", self.name, where, (span.field, *operands))
         if not span.missing:
             return found
-        # The engine sorts a missing value below every value.
         valued = _lookup("ordered", self.name, "leaf.field=?", (span.field,))
         return self._any([found, self._negated(valued)])
 
@@ -354,7 +353,6 @@ class _Compiler:
         conditions = [self._word(field, [word]) for word in words]
         if prefix is not None:
             conditions.append(self._prefix(field, prefix))
-        # A query without words matches nothing.
         return conditions or [_Condition("0")]
 
     def _words(self, field, op, value, options):

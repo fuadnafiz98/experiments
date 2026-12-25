@@ -16,12 +16,10 @@ from .store import encode
 RECALL_FIELDS = frozenset({"num", "top_k", "filters", "rank_by", "include_ground_truth"})
 MAX_NUM = 100
 MAX_TOP_K = 10_000
-# Sample size and result depth when the request leaves them out (num is 1 for a given rank_by).
 DEFAULT_NUM = 25
 DEFAULT_TOP_K = 10
 DEFAULT_MAX_ROWS = 10_000
 DEFAULT_MAX_RESULT_BYTES = 4 * 1024**2
-# Column sampled for query vectors when the request has no rank_by.
 SAMPLE_COLUMN = "vector"
 
 
@@ -80,7 +78,6 @@ def _evaluate(store, db, name, body):
         raise ValueError("Expected a vector ranking")
     indexed = readers.through_index(db, info, readers.pin_of(db, name))
     column = rank[0] if rank is not None else SAMPLE_COLUMN
-    # Indexed columns sample and score from the float32 sidecar; others decode every document.
     sidecar = columns(info["schema"], info["metric"]).get(column) if indexed else None
     rows = None if sidecar else list(store.documents(db, name))
     if rank is not None:
@@ -144,13 +141,14 @@ def _sidecar_sample(db, name, num, dims=None):
     """`num` stored SAMPLE_COLUMN vectors drawn with replacement from the index; empty when none exist.
 
     Their number of dimensions may be left out if the index holds the vectors itself.
+
+    Ordinals are drawn as if from the list of all keys, then resolved in one pass.
     """
     check()
     params = (name, SAMPLE_COLUMN)
     count = ivf.stored_count(db, *params)
     if not count:
         return []
-    # Draw in the same index order as the original key list, then resolve ordinals in one pass.
     ordinals = random.choices(range(count), k=num)
     keys = [None] * num
     with closing(
@@ -196,7 +194,6 @@ def _sidecar_truth(store, db, info, knn, whole=True):
         candidates = ann.select(source, knn, schema, metric, cached=whole)
     except ann.Fallback:
         return None
-    # Below, the engine runs on plain rows, which have to hold the vectors it returns.
     if whole:
         candidates = source.complete(candidates, lambda name: True)
     return query(candidates, knn, schema, metric)["rows"]

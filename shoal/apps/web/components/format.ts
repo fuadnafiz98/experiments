@@ -59,7 +59,6 @@ export const threadHref = (threadId: Id) => `/t/${encodeURIComponent(threadId)}`
 
 export const recordInListHref = (recordId: Id) => `/memory?record=${encodeURIComponent(recordId)}`;
 
-/** The longest unbroken line of a snippet or quote, which is enough to find its passage in the document again. */
 function passageOf(quote: string): string {
   const lines = quote.replace(/<\/?mark>|…/g, "").split("\n").map((line) => line.trim());
   return lines.reduce((longest, line) => line.length > longest.length ? line : longest, "").slice(0, 160);

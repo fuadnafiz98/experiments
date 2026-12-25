@@ -81,7 +81,6 @@ def test_generation_zero_drain_yields_the_write_lock_between_chunks(tmp_path, mo
 
     monkeypatch.setattr(ivf, "_pause_between_chunks", probe_write_lock)
     write(store, "main", {"distance_metric": "cosine_distance", "upsert_rows": vectors(0, 100)})
-    # 100 generation-zero rows in chunks of 16: at least six pauses, each with the lock free.
     assert len(free_at_pause) >= 6
     assert all(free_at_pause)
     assert generations(store, "main").get(0, 0) == 0
@@ -366,7 +365,6 @@ def test_reclaim_leaves_the_checkpoint_out_of_its_turns(tmp_path):
     store = Store(path)
     rows = [{"id": i, "text": f"{i:04}" * 1000} for i in range(3000)]
     schema = {"text": {"type": "string", "filterable": False}}
-    # The file can only shrink by moving the pages of the second namespace forward.
     for name in ("main", "kept"):
         write(store, name, {"schema": schema, "upsert_rows": rows})
     with store.transaction(write=True) as db:
@@ -386,7 +384,7 @@ def test_reclaim_leaves_the_checkpoint_out_of_its_turns(tmp_path):
     assert path.stat().st_size < sizes[0][0] * 0.7
 
 
-DEAD_PID = 2**30  # above Linux pid_max, so no process can have it
+DEAD_PID = 2**30
 
 
 def staging_directories(directory):
@@ -417,7 +415,6 @@ def test_sigterm_during_backup_removes_the_staging_directory(tmp_path):
     path = tmp_path / "reef.sqlite"
     populated_database(path)
     env = {**os.environ, "REEF_DB": str(path)}
-    # Nobody reads stdout, so the copy blocks on a full pipe with the snapshot staged.
     process = subprocess.Popen(
         [sys.executable, "-m", "reef.backup"],
         stdout=subprocess.PIPE,
@@ -481,7 +478,6 @@ def test_second_server_process_on_a_database_fails_with_a_clear_error(tmp_path):
         assert holder.stdout.readline().strip() == "ready"
         with pytest.raises(store_module.DatabaseInUse, match="one server process per database"):
             Store(path, exclusive=True)
-        # Tools that do not serve traffic still open the database.
         Store(path)
         Store(path, read_only=True)
     finally:
@@ -489,7 +485,7 @@ def test_second_server_process_on_a_database_fails_with_a_clear_error(tmp_path):
         holder.wait(timeout=10)
         holder.stdout.close()
     Store(path, exclusive=True)
-    Store(path, exclusive=True)  # a second store in the same process shares the claim
+    Store(path, exclusive=True)
 
 
 def test_process_lock_is_released_when_the_last_server_store_is_collected(tmp_path):
@@ -552,7 +548,6 @@ def test_a_write_does_not_wait_for_the_training_it_causes(served, monkeypatch):
     try:
         write(served, "main", {"distance_metric": "cosine_distance", "upsert_rows": vectors(0, 40)})
         assert started.wait(WAIT)
-        # Writes to the same namespace and to another one pass, and do not void the run.
         write(served, "main", {"upsert_rows": vectors(40, 45), "deletes": [3]})
         write(served, "other", {"upsert_rows": [{"id": 1}]})
         assert generations(served, "main") == {0: 44}
@@ -573,13 +568,11 @@ def test_a_write_leaves_older_generations_to_the_worker(tmp_path, small):
     jobs = queued_only(store)
     write(store, "main", {"upsert_rows": vectors(170, 171)})
     assert generations(store, "main")[1] == old and jobs == [(worker.MAINTAIN, "main")]
-    # The write that removes the last row of a generation also removes its centroids.
     with store.transaction() as db:
         rows = db.execute("SELECT key FROM ivf WHERE name='main' AND gen=1").fetchall()
     write(store, "main", {"deletes": [int(key) for (key,) in rows]})
     assert list(generations(store, "main")) == [2]
     assert verified(store, "main") == []
-    # Without a worker the writes move the rows themselves.
     store.worker = None
     write(store, "main", {"upsert_rows": vectors(1000, 1700)})
     left = backlog(store)
@@ -720,7 +713,6 @@ def test_a_drain_advances_where_every_step_is_slow(tmp_path, monkeypatch, small)
     store = Store(tmp_path / "reef.sqlite")
     write(store, "main", {"distance_metric": "cosine_distance", "upsert_rows": vectors(0, 1000)})
     assert generations(store, "main") == {1: 1000}
-    # 200 rows, 100, and then the least number.
     assert len(steps) == 2 + 700 / ivf.MIN_DRAIN_ROWS
 
 

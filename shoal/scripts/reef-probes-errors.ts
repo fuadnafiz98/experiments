@@ -1,4 +1,3 @@
-/** Sends requests that a developer gets wrong, or that turbopuffer documents and Shoal wanted, and prints what Reef answers. */
 import type { Query } from "../apps/web/lib/scoped";
 import { reef } from "../apps/web/lib/reef";
 import { describeError, finish, messages, oneTypo, readable } from "./reef-probes-shared";

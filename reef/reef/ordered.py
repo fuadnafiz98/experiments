@@ -3,6 +3,11 @@
 The attribute postings (attributes.py) hold JSON text, which answers equality but does not sort
 like the values. This table holds the same attributes in a form SQLite compares exactly like the
 query engine does. A document without a value, or with null, has no entry.
+
+`value` has no declared type, so SQLite stores and compares integers, floats and text as given.
+MAX_CONDITIONS bounds one interval, as SQLite refuses expressions nested deeper than 1,000 terms.
+UNSORTABLE stands for a stored value that is not of the declared type, for which only the document
+itself can answer.
 """
 
 from collections.abc import Callable
@@ -19,10 +24,8 @@ from .deadline import checked
 from .filters import _datetime
 from .schema import _scalar, type_of
 
-# Indexed types and the Python type their stored values have.
 _KINDS = {"int": int, "uint": int, "float": float, "datetime": str}
 TABLES = {"ordered": "field,value,key"}
-# `value` has no declared type, so SQLite stores and compares integers, floats and text as given.
 DDL = """
 CREATE TABLE IF NOT EXISTS ordered(
     name TEXT REFERENCES namespaces ON DELETE CASCADE,
@@ -32,10 +35,7 @@ CREATE TABLE IF NOT EXISTS ordered(
 CREATE INDEX IF NOT EXISTS ordered_keys ON ordered(name, key);
 """
 _SQL_OPERATORS = {"Lt": "<", "Lte": "<=", "Gt": ">", "Gte": ">="}
-# First uint that does not fit a signed 64-bit SQLite integer.
 _SIGNED_LIMIT = 2**63
-# Comparisons read as one interval. SQLite refuses expressions nested deeper than 1,000 terms, which
-# a request can exceed; the rest is then intersected or left to the filter.
 MAX_CONDITIONS = 100
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
@@ -49,8 +49,6 @@ def fields(schema):
     }
 
 
-# Entry for a stored value that is not of the declared type. No request can store one, but a document
-# written past the API may hold it, and then only the document itself can answer for the attribute.
 UNSORTABLE = b""
 
 
@@ -94,9 +92,7 @@ class Span(NamedTuple):
     """The documents whose `field` satisfies every one of `conditions`."""
 
     field: str
-    # (SQL comparison operator, sortable operand) pairs.
     conditions: tuple = ()
-    # Whether documents without a value match too: the engine sorts null below every value.
     missing: bool = False
 
     def both(self, other):
@@ -134,7 +130,6 @@ class Order(NamedTuple):
 
     field: str
     descending: bool
-    # Turns a stored key into the ID it stands for, or into something that sorts like it.
     identity: Callable
 
 
@@ -252,7 +247,6 @@ class Reader:
         """(sortable value, key) of the documents in the Span that have a value, in value order."""
         direction = "DESC" if descending else "ASC"
         if self._is_key(found.field):
-            # The documents are stored in this order.
             return self.db.execute(
                 f"SELECT key,key FROM docs WHERE name=? ORDER BY key {direction}", (self.name,)
             )

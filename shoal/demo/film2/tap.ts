@@ -1,18 +1,12 @@
-/**
- * Sits between Shoal and Reef while a film is recorded. It passes every request on unchanged, and notes which API it used and how long
- * Reef needed. So the strip shows what Reef really answered, also for work whose answer in the app does not list its requests.
- */
 import http from "node:http";
 import { brotliDecompressSync, gunzipSync, inflateSync, zstdDecompressSync } from "node:zlib";
 import { type ApiId, apisIn } from "./reef-apis";
 
 /** Times are milliseconds since 1970, like `performance.timeOrigin + performance.now()` in the browser. */
-export interface Passed { startedAt: number; endedAt: number; method: string; path: string; status: number; apis: ApiId[]; embeddingMs: number; /** How Reef found the rows, from the plan that it names in its answer. */ paths: string[] }
+export interface Passed { startedAt: number; endedAt: number; method: string; path: string; status: number; apis: ApiId[]; embeddingMs: number; paths: string[] }
 
 export interface ReefUse {
-  /** Time in which at least one request was with Reef, without the time that Reef waited for the embedding model. */
   reefMs: number; embeddingMs: number; requests: number; apis: ApiId[]; paths: string[];
-  /** Each endpoint with its number of requests, most used first. */
   endpoints: [string, number][];
 }
 
@@ -29,6 +23,7 @@ function readJson(data: Buffer, encoding: string | undefined): unknown {
 const now = () => performance.timeOrigin + performance.now();
 const collect = async (stream: AsyncIterable<Buffer>) => { const parts: Buffer[] = []; for await (const part of stream) parts.push(part); return Buffer.concat(parts); };
 
+/** It passes every request on unchanged, and notes which API it used and how long Reef needed. */
 export class Tap {
   readonly passed: Passed[] = [];
   private readonly server = http.createServer((incoming, answer) => void this.pass(incoming, answer).catch(() => answer.destroy()));
@@ -46,7 +41,6 @@ export class Tap {
     const reply = await new Promise<http.IncomingMessage>((resolve, reject) => {
       const request = http.request(url, { method: incoming.method, headers: { ...incoming.headers, host: url.host }, agent: this.agent }, resolve);
       request.on("error", reject);
-      // When Shoal gives up on a request, Reef has to notice it as it would without the tap.
       answer.on("close", () => { if (!answer.writableFinished) request.destroy(); });
       request.end(sent);
     });
@@ -59,7 +53,6 @@ export class Tap {
       paths: String(reply.headers["x-reef-plan"] ?? "").split(",").map(path => path.trim()).filter(Boolean) });
   }
 
-  /** What Reef did between two moments. */
   between(from: number, to: number): ReefUse {
     const mine = this.passed.filter(item => item.startedAt >= from && item.startedAt <= to).sort((a, b) => a.startedAt - b.startedAt);
     let busy = 0, until = from;
@@ -67,7 +60,6 @@ export class Tap {
       busy += Math.max(0, Math.min(endedAt, to) - Math.max(startedAt, until));
       until = Math.max(until, endedAt);
     }
-    // Several requests report the same shared wait for the embedding model, so the longest one counts and not their sum.
     const embeddingMs = Math.min(busy, Math.max(0, ...mine.map(item => item.embeddingMs)));
     const endpoints = new Map<string, number>();
     for (const { method, path } of mine) {

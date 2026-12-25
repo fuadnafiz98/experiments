@@ -3,6 +3,10 @@
 Counters and histograms live in one process-wide `REGISTRY`; gauges that describe current
 state (query slots, database files, startup) are computed by callbacks when /metrics is
 scraped. No dependency beyond the standard library.
+
+Unknown paths are never logged verbatim, but as UNMATCHED_ROUTE. A counter with a label is reported
+as 0 for each known value and never without its label, as that series would end with the first
+increment.
 """
 
 import asyncio
@@ -17,17 +21,11 @@ from . import deadline
 
 access_logger = logging.getLogger("reef.access")
 
-# Upper bounds, in seconds, of the request duration histogram buckets (plus +Inf).
 DURATION_BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0)
-# The same for a share of the right answers that a search found, from 0 to 1.
 RECALL_BUCKETS = (0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95, 0.98, 0.99, 1.0)
-# Buckets of the histograms that do not count seconds.
 BUCKETS = {"reef_ann_recall": RECALL_BUCKETS}
-# Route label for requests that matched no route (unknown paths are never logged verbatim).
 UNMATCHED_ROUTE = "<unmatched>"
-# Status label of a request whose client went away before the response was sent.
 DISCONNECTED = "disconnected"
-# Status Starlette sends for an exception that no handler turned into a response.
 UNHANDLED_ERROR_STATUS = 500
 
 HELP = {
@@ -51,8 +49,6 @@ HELP = {
     "reef_ann_recall_samples_total": "Sampled approximate vector searches by what became of the sample",
     "reef_index_maintenance_runs_total": "Post-commit vector index maintenance runs (drain and training)",
 }
-# The label of each counter that has one, and those of its values that are reported as 0 before their
-# first increment. A name without its label is never reported: that series would end with the first.
 LABELS = {
     "reef_http_requests_total": ("route", ()),
     "reef_query_plans_total": (
@@ -65,7 +61,6 @@ LABELS = {
         ("measured", "empty", "stale", "overrun", "dropped", "failed"),
     ),
 }
-# (name, labels) of every counter that is reported as 0 before its first increment.
 ZEROS = [(name, ()) for name in HELP if name.endswith("_total") and name not in LABELS] + [
     (name, ((label, value),)) for name, (label, values) in LABELS.items() for value in values
 ]
@@ -94,7 +89,6 @@ class Registry:
     def __init__(self):
         self._lock = Lock()
         self._counters = defaultdict(int)
-        # (name, labels) -> [bucket counts..., total count, sum]
         self._histograms = {}
 
     def inc(self, name, amount=1, **labels):
@@ -222,6 +216,11 @@ class AccessMiddleware:
         self.clock = clock
 
     async def __call__(self, scope, receive, send):
+        """Serve one request, then count, time and log it.
+
+        An unhandled exception counts as status 500, which Starlette's outer middleware answers, not
+        as a disconnect.
+        """
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
@@ -240,8 +239,6 @@ class AccessMiddleware:
             state.stop()
             status = None if state.disconnected else state.status
             if status is None and failed and not state.disconnected:
-                # Starlette's ServerErrorMiddleware, outside this one, answers an unhandled
-                # exception with 500; without this it would be counted as a disconnect.
                 status = UNHANDLED_ERROR_STATUS
             size = state.size if state.complete and not state.disconnected else None
             record_request(scope, status, self.clock() - started, size)

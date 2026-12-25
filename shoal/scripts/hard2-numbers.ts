@@ -1,4 +1,3 @@
-/** Reads numbers and hints in texts, for the judge and for the search for leaks. It knows nothing about the company. */
 import { plainText } from "./answer-checks";
 
 /** Without the marks of a snippet and with the characters that HTML writes in another way. */
@@ -11,7 +10,6 @@ const scales: Record<string, number> = { hundred: 100, thousand: 1_000, million:
 const numeral = `(?:${[...units, ...tens.slice(2), ...Object.keys(scales)].join("|")})`;
 const numerals = new RegExp(`\\b${numeral}(?:(?:[\\s-]+|\\s+and\\s+|\\s+point\\s+)${numeral})*\\b`, "gi");
 
-/** "one hundred and eighteen thousand four hundred", "four point seven" */
 function spelledOut(text: string): number {
   const [whole = "", fraction] = text.toLowerCase().split(/\s+point\s+/);
   let sum = 0, part = 0;
@@ -25,17 +23,13 @@ function spelledOut(text: string): number {
 }
 
 const multipliers: Record<string, number> = { k: 1_000, thousand: 1_000, m: 1_000_000, mn: 1_000_000, million: 1_000_000 };
-export interface Figure { value: number; /** The word right after it, with "percent" for its sign. */ next: string }
+export interface Figure { value: number; next: string }
 export const round = (value: number): number => Math.round(value * 1e6) / 1e6;
 
 const months = ["jan(?:uary)?", "feb(?:ruary)?", "mar(?:ch)?", "apr(?:il)?", "may", "june?", "july?", "aug(?:ust)?", "sept?(?:ember)?", "oct(?:ober)?", "nov(?:ember)?", "dec(?:ember)?"];
 const monthName = `(?:${months.join("|")})`;
 const dayOfMonth = "(?:0?[1-9]|[12]\\d|3[01])(?:st|nd|rd|th)?";
 const clock = "(?:[01]?\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?";
-/**
- * Days and months of a year, as a whole: "2024-03", "2024-03-14T09:30:00Z", "March 2024", "14 March 2024", "March 14, 2024". They need a
- * year and a month and day that exist, so "2024-31", "54 March 2024" and the 3 of "3 in 2024-03" stay numbers.
- */
 const dates = new RegExp([
   `(?<![\\p{L}\\p{N}.,])(?:19|20)\\d{2}-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\\d|3[01])(?:T${clock}(?:Z|[+-]\\d{2}:\\d{2})?)?)?(?!\\p{N}|[.,]\\p{N})`,
   `(?<![\\p{L}\\p{N}.,])(?:${dayOfMonth} )?${monthName}(?: ${dayOfMonth},?)? (?:19|20)\\d{2}(?![\\p{L}\\p{N}]|[.,]\\p{N})`,
@@ -53,9 +47,7 @@ export const datesIn = (text: string): string[] => unmarked(text).match(dates) ?
 /** Every time of day in a text, once with and once without its seconds, and never a part of another one: "14:10:39" has no "0:39". */
 export const clocksIn = (text: string): Set<string> => new Set([...unmarked(text).matchAll(new RegExp(`(?<![\\p{N}:.])${clock}(?![\\p{N}:])`, "gu"))].flatMap(([time]) => { const [hour, minute, second] = time.split(":"); const short = `${Number(hour)}:${minute}`; return second === undefined ? [short] : [short, `${short}:${second.slice(0, 2)}`]; }));
 
-/** Numbers with several points or commas that are no thousands, such as "3.5.2025", and a month with its year, such as "3.2025". */
 const pointed = /(?<![\p{L}\p{N}.,])(?!\d{1,3}(?:[.,]\d{3})+(?:[.,]\d+)?(?![\p{N}]|[.,]\p{N}))(?:\d+(?:[.,]\d+){2,}|\d{1,2}[.](?:19|20)\d{2})(?![\p{L}\p{N}]|[.,]\p{N})/gu;
-/** "3.5.2025" as the third of May and as the fifth of March, where there are such days. */
 function pointedDates(text: string): string[] {
   const parts = text.split(".").map(Number);
   const [year, ...rest] = [parts.at(-1)!, ...parts.slice(0, -1)];
@@ -72,11 +64,8 @@ export const daysIn = (text: string): string[] => [...datesIn(text).map(dateKey)
 export interface Known { date: (text: string) => boolean; time: (text: string) => boolean; wait: (value: number) => boolean }
 const anyOfThem: Known = { date: () => true, time: () => true, wait: () => true };
 export interface Reading {
-  /** Whoever wrote "9,650" in the company meant thousands. */
   asWritten?: boolean;
-  /** Without it every real date, time of day and waiting time is left out. A date that is not known gives all of its numbers. */
   known?: Known;
-  /** Reads numbers inside of other words too, as in "T118400". */
   inWords?: boolean;
 }
 
@@ -91,7 +80,6 @@ export function figuresIn(text: string, { asWritten = false, known = anyOfThem, 
       found.push(...[...parts, `${parts[0]}.${parts[1]}`, ...(parts.length > 2 ? [`${parts[1]}.${parts[2]}`] : [parts.join("")])].map(part => ({ value: round(Number(part)), next: "" })));
       return " ";
     })
-    // "31:20" can be a price, and "118:400" can be thousands.
     .replace(/(?<![\p{N}:])\d+(?::\d+)+(?:\.\d+)?/gu, time => {
       if (new RegExp(`^${clock}$`).test(time) && known.time(time)) return " ";
       const parts = time.split(":");
@@ -102,7 +90,6 @@ export function figuresIn(text: string, { asWritten = false, known = anyOfThem, 
   for (const { 0: typed, index } of plain.matchAll(/(?<![\p{L}\p{N}.])\d+(?:[.,'\u2019 \u00a0\u2009\u202f]\d{3}(?!\d))*(?:[.,]\d+)?/gu)) {
     const next = after(index + typed.length);
     const readings = asWritten && /^\d{1,3}(?:,\d{3})+$/.test(typed) ? new Set([Number(typed.replaceAll(",", ""))]) : new Set([Number(typed.replace(/[^\d]/g, "")), Number(typed.replace(/[,'\u2019 \u00a0\u2009\u202f]/g, "")), Number(typed.replace(/[.'\u2019 \u00a0\u2009\u202f]/g, "").replace(",", "."))]);
-    // "31,20" and "31.20" have a fraction. Without its sign it would be another number.
     if (/[.,]\d{1,2}$/.test(typed)) readings.delete(Number(typed.replace(/[^\d]/g, "")));
     if (/^(?:ms|s|sec|seconds?|milliseconds?)$/.test(next) && [...readings].every(known.wait)) continue;
     for (const value of readings) if (Number.isFinite(value)) found.push({ value: round(value * (multipliers[next] ?? 1)), next });
@@ -143,7 +130,6 @@ export function echoIn(line: string, typed: string): { start: number; end: numbe
   const place = /\b(?:for|about) "/.exec(line);
   if (!place) return null;
   const start = place.index + place[0].length;
-  // What was typed can have quotation marks of its own, so the last one is tried first.
   for (let end = line.lastIndexOf("\""); end > start; end = line.lastIndexOf("\"", end - 1)) {
     const text = line.slice(start, end).replace(/…$/, "");
     if (text.trim() && (typed.includes(text) || typed.includes(JSON.stringify(text).slice(1, -1)))) return { start, end, text };
@@ -151,7 +137,6 @@ export function echoIn(line: string, typed: string): { start: number; end: numbe
   return null;
 }
 
-/** Words that say the same about a thing that is hidden and about one that does not exist. */
 const neutral = /\b(?:does|do|did) not exist\b(?: any ?more)?(?:,? or (?:that )?(?:you|this person) (?:cannot|can not|can't|may not) (?:read|see|open) (?:it|them|that|this)\b)?/g;
 const secrecy = new RegExp(`\\b(?:${[
   "private(?:ly)?", "hidden", "secret(?:ly)?", "confidential", "restricted", "locked", "archived", "members?[- ]only", "only (?:its |the )?members", "invite[- ]only", "invited", "(?:not|n't) (?:be )?(?:a |an )?(?:member|part) of", "permissions?",

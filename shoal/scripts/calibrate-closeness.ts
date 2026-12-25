@@ -1,9 +1,3 @@
-/**
- * Where does "close" end? Compares how far texts are from the thing they describe with how far texts about nothing are from their nearest
- * row. It uses only the calibration half of evaluate-split.ts, and questions about other things than the evaluation half describes. It
- * writes the best limits to eval/closeness.json. They have to be copied to `closeDistance` in apps/web/lib/search.ts by hand.
- * Needs the neural index: npm run eval:closeness
- */
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { loadEnvironment } from "./environment";
@@ -23,7 +17,6 @@ const viewer = viewerFor(db, "p1");
 const split = splitDescriptions(descriptions(), unrelatedTexts, splitSeed);
 writeFileSync(path.resolve(import.meta.dirname, "../eval/paraphrase-split.json"), `${JSON.stringify(recordOf(split), null, 1)}\n`);
 
-/** The message or document that a description or a question is about. */
 const sourceOf = ({ scope, id }: Pick<Description, "scope" | "id">) => scope === "documents" ? id.split("-")[0]! : id.replace(/^r-/, "");
 const topicOf = (id: string) => (db.prepare("SELECT topic FROM memory WHERE source_message_id = ?").get(id) as { topic: string } | undefined)?.topic ?? id;
 const heldBack = new Set(split.evaluation.descriptions.flatMap(item => [sourceOf(item), item.topic, message(db, sourceOf(item))?.threadId ?? ""]));
@@ -41,7 +34,6 @@ for (const scope of ["messages", "memory", "documents"] as const) {
   const wanted: number[] = [];
   for (const { query, ids } of about) {
     const distance = (await closest(query, scope)).find(hit => ids.includes(hit.id))?.distance;
-    // Outside the first 20 counts as far, so that a limit cannot look good by losing its hard cases.
     wanted.push(distance ?? 2);
   }
   const unwanted: number[] = [];

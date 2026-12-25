@@ -14,24 +14,20 @@ from . import deadline, metrics
 
 logger = logging.getLogger(__name__)
 
-# Kinds of jobs: drain and train a namespace's vector index; return free pages to the file system.
 MAINTAIN, RECLAIM = "maintain", "reclaim"
-# The kind of the job that every worker has: check an approximate search again; see sampler.py.
 SAMPLE = "sample"
-# How long a job that found the database busy waits before it runs again.
 RETRY_SECONDS = 1.0
-# How long one step of a job aims to hold the write lock.
 STEP_SECONDS = 0.025
-# What a job returns that made way for others: it goes to the end of the queue and runs again.
 AGAIN = "again"
-# How long a job may keep due maintenance waiting before it makes way.
 TURN_SECONDS = 0.25
 
 
 def is_busy(exc):
-    """Whether an exception means that other writers kept the write lock for too long."""
+    """Whether an exception means that other writers kept the write lock for too long.
+
+    The low byte of an extended error code is the primary one.
+    """
     code = getattr(exc, "sqlite_errorcode", None)
-    # The low byte is the primary code of an extended one.
     return code is not None and code & 0xFF == sqlite3.SQLITE_BUSY
 
 
@@ -41,9 +37,10 @@ def next_size(kind, size, held, most, least=1, target=None):
     `target` is how long a step aims to hold it, if not STEP_SECONDS.
     Never fewer than `least` (or `most`, if that is smaller), however long the step took: part of
     the time does not depend on the size. Also records `held` for /metrics.
+
+    It changes at most by a factor of two, so that one slow commit does not decide.
     """
     metrics.REGISTRY.observe("reef_worker_step_seconds", held, kind=kind)
-    # At most twice or half as many, so that one slow commit does not decide.
     factor = min(2.0, max(0.5, (target or STEP_SECONDS) / max(held, 1e-6)))
     return min(most, max(least, round(size * factor)))
 
@@ -61,18 +58,13 @@ class Worker:
         self._jobs = dict(jobs)
         self._more_gauges = gauges
         self._clock = clock
-        # The sampler.Sampler that takes samples of answered queries, once the worker has started.
         self.sampler = None
         self._changed = threading.Condition()
         self._stop = threading.Event()
-        # Waiting jobs, as (kind, namespace), and the time from which each may run.
         self._waiting = {}
-        # Running jobs: one, and those of threads that a stop abandoned.
         self._running = []
-        # When the current thread began its job.
         self._began = clock()
         self._thread = None
-        # Held by start() and stop(), so that two callers at once do not start two threads.
         self._switching = threading.Lock()
 
     def start(self):
@@ -84,7 +76,6 @@ class Worker:
                 return
             self.sampler = Sampler(self.store, self.submit)
             self._jobs[SAMPLE] = self.sampler.run
-            # An event of its own, so that a thread that stop() abandoned still ends.
             self._stop = threading.Event()
             self._thread = threading.Thread(
                 target=self._run, args=(self._stop,), name="reef-worker", daemon=True
@@ -159,11 +150,14 @@ class Worker:
             self._run_job(job, stop)
 
     def _run_job(self, job, stop):
+        """Run one job and queue it again if it has more to do.
+
+        A job that a stop cut short is queued again if the worker was started again meanwhile, as
+        the backfill of that start may have queued it while this thread was still at it.
+        """
         kind, name = job
         try:
             again = self._jobs[kind](name, stop) is AGAIN
-            # Cut short by a stop after which the worker was started again: the backfill of that
-            # start may have queued the job while this thread was still at it.
             if again or stop.is_set() and self._stop is not stop:
                 self.submit(kind, name)
         except Exception as exc:

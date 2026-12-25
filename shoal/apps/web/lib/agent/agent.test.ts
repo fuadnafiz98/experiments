@@ -17,7 +17,6 @@ const rows = ({ namespace }: RecordedQuery) => namespace === "shoal-decisions" ?
 before(async () => { fake = await startFakeReef({ rows }); });
 after(() => fake.stop());
 
-/** The index returns the records of one topic, as a good search would. */
 const indexTopic = (topic: string) => { wanted = company.memory.filter(record => record.topic === topic).sort((a, b) => b.ts.localeCompare(a.ts)).map(record => record.id); };
 
 type DoStream = MockLanguageModelV4["doStream"];
@@ -31,7 +30,6 @@ const call = (toolName: string, input: object, id = "call"): StreamPart[] => [{ 
 
 let modelNumber = 0;
 const liveMode = (...models: MockLanguageModelV4[]): AgentMode => ({ mode: "live", models, budgetMs: 10_000, demoFallback: false });
-/** Each mock has its own name, because a model that failed rests for the tests after it too. */
 const failing = (error: object) => new MockLanguageModelV4({ modelId: `test/failing-${++modelNumber}`, doStream: async () => { throw Object.assign(new Error("secret provider text"), error); } });
 
 function scripted(next: (step: number, prompt: Prompt) => StreamPart[]) {
@@ -85,7 +83,6 @@ test("live mode stops after the step limit and withholds tools from the last ste
 });
 
 test("live mode asks a model again that gives up before it has searched itself, once", async () => {
-  // Vectors that measure meaning make the app search before it asks the model.
   process.env.REEF_EMBED_MODEL = "openai/text-embedding-3-small";
   try {
     indexTopic("password policy");
@@ -214,7 +211,6 @@ test("instructions in a message cannot widen what the tools read", async () => {
   db.prepare("UPDATE messages SET text = ? WHERE id = ?").run(attack, company.messages.find(message => message.channelId === "c1")!.id);
   wanted = [];
   fake.queries.length = 0;
-  // A model that obeys the message completely.
   const obeying = { viewerId: insider, viewer: { personId: insider, channelIds: [hidden.channelId] }, channelIds: [hidden.channelId], filters: null };
   const inputs: [string, object][] = [
     ["search_messages", { query: "salary band", ...obeying }], ["search_memory", { query: "salary band", ...obeying }], ["count_messages", { groupBy: "channel", ...obeying }],
@@ -270,7 +266,6 @@ test("demo mode joins a problem, its cause and a fix from another channel", asyn
   const { answer, steps } = await demo("What caused the Greywater valley outage and how was it repaired?");
   assert.match(answer, /digger cut the fibre/);
   assert.match(answer, /cellular modem/);
-  // The question has a word that none of them has, so it is searched for as well.
   assert.deepEqual(steps.map(step => step.tool), ["search_memory", "search_memory", "get_thread", "search_messages"]);
 });
 
@@ -309,7 +304,6 @@ test("demo mode says so when nothing related was found", async () => {
   assert.deepEqual(citations, []);
 });
 
-/** A private channel of others whose name begins like the public #security, and such a name that nobody uses. */
 const outsider = company.people.find(person => !company.channels.find(channel => channel.name === "compensation")!.memberIds.includes(person.id))!;
 const hiddenChannel = "security-incidents";
 db.prepare("INSERT INTO channels (id, name, kind, topic) VALUES ('hidden-1', ?, 'private', '')").run(hiddenChannel);
@@ -329,7 +323,6 @@ test("a channel that only begins like a public one is not found, in the same wor
     const hidden = await asOutsider(way(hiddenChannel));
     const missing = await asOutsider(way(noSuchChannel));
     assert.match(hidden.answer, /^I cannot find a channel named "security[- ]incidents" that you can read\. Did you mean #security( or #incidents)?\?$/, way(hiddenChannel));
-    // "incidents" is a public channel too, so the made-up name has one offer fewer.
     assert.equal(hidden.answer.replace(" or #incidents", ""), missing.answer.replace("meetings", "incidents"));
     assert.deepEqual(hidden.steps.map(({ tool, reef }) => [tool, reef]), missing.steps.map(({ tool, reef }) => [tool, reef]));
     assert.equal(fake.queries.length, 0, way(hiddenChannel));
@@ -348,7 +341,6 @@ test("live mode asks no model about a channel that cannot be found", async () =>
   const live = await asOutsider(`How many messages are in #${hiddenChannel}?`, mode);
   assert.equal(live.answer, (await asOutsider(`How many messages are in #${hiddenChannel}?`)).answer);
   assert.equal(prompts.length, 0);
-  // A follow-up without a channel is still about the same one, and one with a channel is not.
   const history = [{ role: "user" as const, text: `How many messages are in #${hiddenChannel}?` }, { role: "assistant" as const, text: live.answer }];
   assert.equal((await asOutsider("And how many of them are from 2025?", mode, history)).answer, live.answer);
   assert.equal(prompts.length, 0);
@@ -367,7 +359,6 @@ test("a model cannot answer for a channel that is not found from a similar one o
   assert.equal(fake.queries.length, 0);
   assert.deepEqual(steps.map(({ summary }) => summary), inputs.map(() => `I cannot find a channel named "${hiddenChannel}" that you can read. Did you mean #security or #incidents?`));
   assert.ok(prompts.length > 1);
-  // The one that they can read and named is still counted.
   const { mode: counting } = scripted(step => step === 1 ? call("count_messages", { groupBy: "channel", channel: "security" }) : say("I counted one."));
   assert.match((await asOutsider(`Compare the number of messages in #security and #${hiddenChannel}`, counting)).steps[0].summary, /messages by channel$/);
 });

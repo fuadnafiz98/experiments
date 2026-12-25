@@ -23,7 +23,6 @@ SCHEMA = {
 IDS = {"uint": lambda n: 2**64 - 1 - n if n % 2 else n, "string": str}
 LEAF = ["text", "BM25", "coral kelp"]
 PAGES = [{"limit": 1}, {"limit": 7, "offset": 5}, {"limit": 100, "offset": 100}, {"limit": 2000}]
-# Filters that match many documents and are neither an Eq nor an In.
 EXACT = {
     "negated": ["Not", ["kind", "Eq", "a"]],
     "not in": ["kind", "NotIn", ["a", "none"]],
@@ -39,7 +38,6 @@ RESIDUAL = {
     "glob that matches nothing": ["And", [["n", "Gte", 0], ["text", "Glob", "nothing*"]]],
     "phrase": ["And", [["n", "Gte", 0], ["text", "ContainsTokenSequence", "coral kelp"]]],
 }
-# Every route of a filtered leaf: the values of (filter_budget, MAX_TESTED_PAGE, READ_PER_TEST).
 ROUTES = {
     "test in rank order": (20_000, 10_000, 4),
     "give up testing, read": (3, 10_000, 1000),
@@ -137,7 +135,6 @@ def test_a_filtered_leaf_equals_the_scan(docs, monkeypatch, scans, route):
     monkeypatch.setattr(text_index, "READ_PER_TEST", read)
     for size in (3, 256):
         monkeypatch.setattr(text_index, "MIN_TESTED_KEYS", size)
-        # Rows, billed bytes and examined documents.
         assert [ask(docs, body) for body in bodies] == expected
     assert not scans
 
@@ -190,7 +187,6 @@ COMBINED = [
     ["Product", 0, LEAF],
 ]
 PREFIXED = [
-    # A whole word, the start of several, of none, and a word that the text must also hold.
     ["text", "BM25", "coral", {"last_as_prefix": True}],
     ["text", "BM25", "cor", {"last_as_prefix": True}],
     ["text", "BM25", "nothing", {"last_as_prefix": True}],
@@ -215,7 +211,6 @@ def test_combinations_and_prefixes_equal_the_scan(docs, monkeypatch, scans, rank
         body = {"rank_by": rank_by} | page | ({"filters": expr} if expr else {})
         expected = scanned(docs, monkeypatch, body)
         answer = ask(docs, body)
-        # Text whose words are all dropped, or too few to matter, was always answered by postings.
         assert answer == expected if answer[3] == SIZE else answer[1] == expected[1]
     assert not scans
 
@@ -273,7 +268,6 @@ def test_other_rankings_that_read_every_document_do_too(text_docs, monkeypatch, 
     ]
     expected = [scanned(text_docs, monkeypatch, body) for body in bodies]
     corpora.clear()
-    # Too few rows to look for the page of the last one in the index.
     monkeypatch.setattr(index_settings, "filter_budget", 8)
     assert [ask(text_docs, body) for body in bodies] == expected
     assert (len(scans), corpora) == (3, {ranking.BM25Corpus})
@@ -313,7 +307,6 @@ def test_a_switched_off_path_is_not_taken(text_docs, monkeypatch, scans, corpora
     assert ask(text_docs, body) == expected and not scans
     monkeypatch.setattr(index_settings, "disabled", {name})
     assert ask(text_docs, body) == expected and len(scans) == 1
-    # Without the statistics from the postings, the texts are analysed again.
     monkeypatch.setattr(index_settings, "disabled", {name, "bm25-formula-stats"})
     corpora.clear()
     assert ask(text_docs, body) == expected and corpora == {list}

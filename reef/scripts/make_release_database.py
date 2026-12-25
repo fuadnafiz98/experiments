@@ -16,7 +16,6 @@ import tempfile
 from contextlib import closing
 from pathlib import Path
 
-# What a later release may do better, or a scan otherwise.
 VOLATILE = "billing", "performance"
 ROWS = 90
 SCHEMA = {
@@ -110,7 +109,6 @@ def main():
     from reef.api import create_app
 
     target = Path(sys.argv[1])
-    # Few rows, yet trained centroids.
     index.settings.train_min, index.settings.migrate = 32, 16
     with tempfile.TemporaryDirectory() as directory:
         keys, path = Path(directory, "keys.json"), Path(directory, "x.db")

@@ -1,19 +1,3 @@
-/**
- * Icons: Nucleo's free Micro Bold set (nucleo-micro-bold-essential), 20px grid, 2px stroke. Not lucide.
- * No icon here is hand-drawn. Where Micro Bold has no glyph, the export falls back to another free Nucleo set
- * and the fallback is listed below, so it can be swapped once a better source exists.
- *
- * Fallbacks (Micro Bold has no such glyph):
- *   nucleo-ui-essential-fill-18:   chevrons, X, plus, minus, search, bell, credit card, spinner, link
- *   nucleo-core-essential-fill-24: circle check; the sidebar panel (only a right-facing one exists, mirrored for left)
- *   No free Nucleo set has a "more" (three dots) icon. MoreHorizontalIcon is a stand-in (unordered list)
- *   until one is chosen.
- *
- * The shadcn CLI only knows lucide, tabler, hugeicons, phosphor and remixicon, so a component added with
- * `shadcn add` still imports from "lucide-react". After adding one, point its import here:
- *
- *   import { CheckIcon, ChevronDownIcon } from "@workspace/ui/components/icons"
- */
 import { IconCircleCheckFill24, IconSidebarRightFill24 } from "nucleo-core-essential-fill-24"
 import {
   IconArrowDoorOut,
@@ -88,6 +72,10 @@ import { cn } from "@workspace/ui/lib/utils"
 
 type IconProps = React.SVGProps<SVGSVGElement> & { size?: number | string; title?: string }
 
+/**
+ * Icons are Nucleo's free Micro Bold set (nucleo-micro-bold-essential), 20px grid, 2px stroke. After `shadcn add`, point the imports from
+ * "lucide-react" here.
+ */
 export const ArrowDownIcon = IconArrowDown
 export const ArrowLeftIcon = IconArrowLeft
 export const ArrowRightIcon = IconArrowRight
@@ -144,8 +132,11 @@ export const UploadIcon = IconUpload
 export const UserIcon = IconUser
 export const UsersIcon = IconUsers
 
-/* fallbacks from other free Nucleo sets */
 export const BellIcon = IconBellFill18
+/**
+ * Micro Bold has no chevrons, X, plus, minus, search, bell, credit card, spinner or link, so those are from nucleo-ui-essential-fill-18.
+ * The circle check and the sidebar panel are from nucleo-core-essential-fill-24.
+ */
 export const ChevronDownIcon = IconChevronDownFill18
 export const ChevronLeftIcon = IconChevronLeftFill18
 export const ChevronRightIcon = IconChevronRightFill18
@@ -154,28 +145,26 @@ export const CreditCardIcon = IconCreditCardFill18
 export const LinkIcon = IconLinkFill18
 export const Loader2Icon = IconLoaderFill18
 export const MinusIcon = IconMinusFill18
+/** A stand-in (unordered list), because no free Nucleo set has a "more" icon. */
 export const MoreHorizontalIcon = IconUnorderedListFill18
 export const PlusIcon = IconPlusFill18
 export const SearchIcon = IconMagnifierFill18
 export const XIcon = IconXmarkFill18
 export const CircleCheckIcon = IconCircleCheckFill24
 
-/* Nucleo's free sets only have a right-hand sidebar icon; flipped for the left sidebar */
+/** Mirrored, because Nucleo's free sets only have a right-hand sidebar icon. */
 export function PanelLeftIcon({ className, ...props }: IconProps) {
   return <IconSidebarRightFill24 className={cn("-scale-x-100", className)} {...props} />
 }
 
-/*
-  The sidebar trigger. Not redrawn: IconSidebarRightFill24's path split into its two subpaths, the frame
-  and the hollow it cuts out. Closed, it is Nucleo's glyph as drawn, with the thick bar. Open, a second
-  copy of the hollow slides 2 units right inside the mask and thins the bar to 4 units. It lasts as long as the sidebar's slide but uses
-  ease-in-out: on the drawer curve a 2-unit change lands in the first few frames and reads as a jump.
-  Mirrored, so the bar always sits on the left, the side the sidebar opens from.
-*/
 const SIDEBAR_FRAME =
   "m20,3H4c-1.654,0-3,1.346-3,3v12c0,1.654,1.346,3,3,3h16c1.654,0,3-1.346,3-3V6c0-1.654-1.346-3-3-3Z"
 const SIDEBAR_HOLLOW = "M3,18V6c0-.551.449-1,1-1h11v14H4c-.551,0-1-.449-1-1Z"
 
+/**
+ * IconSidebarRightFill24's path split into the frame and the hollow it cuts out. Open, a second copy of the hollow slides 2 units and thins
+ * the bar.
+ */
 export function SidebarToggleIcon({
   open,
   className,

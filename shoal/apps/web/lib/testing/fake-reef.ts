@@ -1,4 +1,3 @@
-/** A stand-in for Reef that records every request, so tests can check what Shoal asks for. */
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { gunzipSync } from "node:zlib";
@@ -6,17 +5,11 @@ import { gunzipSync } from "node:zlib";
 export interface RecordedQuery { namespace: string; query: { max_distance?: number; filters?: unknown; rank_by?: unknown[]; aggregate_by?: unknown; group_by?: string[]; limit?: number | { total: number; per?: object }; compute_attributes?: Record<string, unknown[]>; rerank_by?: unknown; include_attributes?: unknown } }
 
 interface Options {
-  /** Rows for a ranked query. */
   rows: (query: RecordedQuery) => ({ id: string; $dist: number } & Record<string, unknown>)[];
-  /** Groups for a count. One row in channel c1 when left out. */
   groups?: (query: RecordedQuery) => Record<string, unknown>[];
-  /** An error to answer a query with. */
   failure?: (query: RecordedQuery) => { status: number; error: string } | undefined;
-  /** An answer to a write that did not work, for example a 429 with `retry-after-ms`. */
   writeFailure?: (write: { namespace: string; body: Record<string, unknown> }) => { status: number; error: string; headers?: Record<string, string> } | undefined;
-  /** Whether it is a newer Reef, see `capabilities.ts`. */
   fromIndex?: boolean;
-  /** The names it lists. None when left out. */
   namespaces?: string[];
 }
 
@@ -24,6 +17,7 @@ class Failure extends Error {
   constructor(readonly status: number, message: string, readonly headers: Record<string, string> = {}) { super(message); }
 }
 
+/** A stand-in that records every request, so tests can check what Shoal asks for. */
 export async function startFakeReef({ rows, groups, failure, writeFailure, fromIndex, namespaces = [] }: Options) {
   const queries: RecordedQuery[] = [];
   const writes: { namespace: string; body: Record<string, unknown> }[] = [];
@@ -37,7 +31,6 @@ export async function startFakeReef({ rows, groups, failure, writeFailure, fromI
     if (recorded.query.aggregate_by) return { aggregations: { count: 1 } };
     return { rows: rows(recorded) };
   };
-  /** Reciprocal rank fusion like Reef's: one list of rows, scored by their places. */
   const fuse = (results: { rows?: ReturnType<Options["rows"]> }[], weights: number[], limit: number) => {
     const scores = new Map<string, number>();
     results.forEach(({ rows = [] }, list) => rows.forEach(({ id }, index) => scores.set(id, (scores.get(id) ?? 0) + (weights[list] ?? 1) / (60 + index + 1))));
@@ -53,7 +46,6 @@ export async function startFakeReef({ rows, groups, failure, writeFailure, fromI
       const [, namespace, action] = request.url!.match(/\/namespaces\/([^/?]+)(?:\/([^?]+))?/) ?? [];
       if (request.url === "/metrics") { response.end(fromIndex ? "reef_query_plans_total 0\n" : ""); return; }
       if (!namespace) {
-        // The list of namespaces.
         const prefix = new URL(request.url!, "http://localhost").searchParams.get("prefix") ?? "";
         response.setHeader("content-type", "application/json");
         response.end(JSON.stringify({ namespaces: namespaces.filter(id => id.startsWith(prefix)).map(id => ({ id })) }));
@@ -87,7 +79,6 @@ export async function startFakeReef({ rows, groups, failure, writeFailure, fromI
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   process.env.REEF_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   process.env.REEF_API_KEY = "test-key";
-  // Whoever runs the tests may have a neural model configured for the real one.
   delete process.env.REEF_EMBED_MODEL;
   return { queries, fusions, writes, stop: () => { server.closeAllConnections(); server.close(); } };
 }

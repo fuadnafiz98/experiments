@@ -73,7 +73,6 @@ def test_untyped_attributes_do_not_bloat_stored_documents(client, tmp_path, valu
         {"patch_rows": [{"id": 0, "marker": True, **{f"extra_{j}": value for j in range(600)}}]},
     )
     assert response.status_code == 200, response.text
-    # Query projection omits nulls, so inspect the underlying payloads.
     store = Store(tmp_path / "test.db")
     assert sorted(store.snapshot("untyped")[1], key=lambda row: row["id"]) == [
         {"id": 0, "marker": True},

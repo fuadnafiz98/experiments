@@ -17,7 +17,6 @@ from reef.api import create_app
 from reef.store import Store
 
 DATA = Path(__file__).parent / "data"
-# What a later release may do better, or a scan otherwise.
 VOLATILE = "billing", "performance"
 NAMES = "main", "branch", "sealed"
 
@@ -86,7 +85,6 @@ def test_it_can_be_written_and_converted_both_ways(path):
             compare(client)
             assert_consistent(store)
         assert rewrite.rewrite(store, 2).converted
-        # Replacing and deleting documents of format 2 needs the triggers that this release rewrote.
         row = {"id": 900, "text": "written by a later release", "vec": [1, 0, 0, 0]}
         row |= {"half": [1, 0, 0], "small": [1, 1], "multi": [[1, 0]]}
         body = {"upsert_rows": [row, row | {"id": 5}], "deletes": [6], "patch_rows": [{"id": 7, "n": 1}]}

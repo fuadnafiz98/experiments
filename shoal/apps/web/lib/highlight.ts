@@ -1,32 +1,25 @@
-/**
- * Snippets with <mark> around matched words. On the search page Reef says which parts of a text matched, see `marksFor` in
- * search.ts. Without an answer from Reef, and where nobody looks at the marks, Shoal finds the words itself.
- */
 const ignored = new Set((
   "a about after all an and any are around as ask at be because been before between but by can could did do does each every for from get go had has have how i if in into is it its "
   + "many me most much must my no not of on or our out over per shall should so some than that the their them then there these they this those to too under until up us use very "
   + "was we were what when where which while who whom why will with would you your"
 ).split(" "));
 
-/**
- * Texts split like the index does it, by the Unicode rules for words: a sign between two digits or between two letters joins them, so
- * "31.20", "12,500", "v2.4.1", "report.pdf" and "ERR_CONN" are one word each. A hyphen, a slash and the signs of percent and money end one.
- */
 const indexed = /[\p{L}\p{N}]+(?:(?:_+|(?<=\p{L})[.'’:·](?=\p{L})|(?<=\p{N})[.,;'’](?=\p{N}))[\p{L}\p{N}]+)*/gu;
 
-/** The words of a text in lower case as the index has them, in order and with every repetition. */
+/**
+ * The words of a text in lower case as the index has them, in order and with every repetition. A sign between two digits or two letters
+ * joins them, so "31.20", "v2.4.1" and "report.pdf" are one word each. A hyphen, a slash and the signs of percent and money end one.
+ */
 export const indexedWords = (text: string): string[] => text.toLowerCase().match(indexed) ?? [];
 
 /** Words of several parts, in one piece. */
 export const namesIn = (text: string): string[] => [...new Set(text.match(indexed) ?? [])].filter(word => /[^\p{L}\p{N}]/u.test(word));
 
-/** "12" and "500" are no words of "12,500", and "v2" says little about "v2.4.1". "report" does name "report.pdf". */
 const isNumberPart = (part: string): boolean => /^\p{L}?\p{N}+$/u.test(part);
 
 export const queryWords = (query: string): string[] =>
   [...new Set((query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter(word => !ignored.has(word)))];
 
-/** "Anna's" is Anna, and "don't" and "it's" say nothing. */
 const plainWord = (word: string): string => /n['’]t$/.test(word) ? "not" : word.replace(/['’](?:s|re|ll|ve|d|m)$/, "");
 
 /** What a ranking looks for: the words, and names and numbers of several parts in one piece. Parts of a number are left out. */
@@ -83,7 +76,6 @@ export function wordRanges(text: string, query: string): Range[] {
   const isWanted = (word: string) => stems.has(stem(word.toLowerCase()));
   return [...text.matchAll(indexed)].flatMap((match): Range[] => {
     if (isWanted(match[0])) return [[match.index, match.index + match[0].length]];
-    // A name that the query does not have in one piece may still have a word of it.
     return [...match[0].matchAll(/[\p{L}\p{N}]+/gu)].filter(part => part[0] !== match[0] && !isNumberPart(part[0]) && isWanted(part[0])).map(part => [match.index + part.index, match.index + part.index + part[0].length]);
   });
 }
@@ -104,7 +96,6 @@ export function markRanges(text: string, ranges: Range[], length = 240): string 
   return result + text.slice(position, end) + (end < text.length ? "…" : "");
 }
 
-/** Sorted, without overlaps. Chinese and Japanese characters are words of their own, and neighbours read better as one mark. */
 function joined(text: string, ranges: Range[]): Range[] {
   const result: Range[] = [];
   for (const [from, to] of [...ranges].sort((a, b) => a[0] - b[0] || b[1] - a[1])) {
@@ -115,10 +106,8 @@ function joined(text: string, ranges: Range[]): Range[] {
   return result;
 }
 
-/** The start of the window that holds the most matches, moved back a little and onto a word boundary. */
 function windowStart(text: string, matches: number[], length: number): number {
   if (text.length <= length || !matches.length) return 0;
-  // The matches in order, with a window that moves along. The first of equally good places wins.
   const sorted = [...matches].sort((a, b) => a - b);
   let best = sorted[0]!;
   let most = 0;
@@ -129,6 +118,5 @@ function windowStart(text: string, matches: number[], length: number): number {
   const start = Math.max(0, Math.min(best - 40, text.length - length));
   if (start === 0) return 0;
   const boundary = text.indexOf(" ", start) + 1;
-  // Text without spaces has no such boundary, or one behind the match.
   return boundary > 0 && boundary <= best ? boundary : start;
 }

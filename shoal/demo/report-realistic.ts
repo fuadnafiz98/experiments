@@ -1,4 +1,3 @@
-/** Turns the stored runs of the realistic suite into RESULTS-realistic.md. The text about the method is in realistic-method.md. */
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Level } from "../scripts/answer-checks";
@@ -9,7 +8,7 @@ import { cell, ms, type Outcome, percentile, remeasure, type Run, table } from "
 import { checksVersion } from "./scenarios";
 
 export interface JourneyOutcome extends Outcome { foundBy?: FoundBy | null; attempt?: number; reached?: Reached | null; startsAt?: string; plain?: PlainSearch | null }
-export interface JourneyRun extends Omit<Run, "outcomes"> { label: string; corrected?: string; /** What a run with a chat model cost, by the provider's own count. */ usd?: number; ownWords: { texts: number; words: number; withoutSharedWord: number }; outcomes: JourneyOutcome[] }
+export interface JourneyRun extends Omit<Run, "outcomes"> { label: string; corrected?: string; usd?: number; ownWords: { texts: number; words: number; withoutSharedWord: number }; outcomes: JourneyOutcome[] }
 
 const both = (values: number[]) => values.length ? `${ms(percentile(values, 0.5))} / ${ms(percentile(values, 0.95))}` : "";
 const embeddingMs = ({ reef }: Timing) => reef.reduce((sum, call) => sum + (call.embeddingMs ?? 0), 0);
@@ -72,7 +71,6 @@ function latency(outcomes: JourneyOutcome[]): string {
   }));
 }
 
-/** What the chat models were asked and what it cost. */
 function modelUse(run: JourneyRun): string {
   const timings = run.outcomes.flatMap(item => item.timings);
   const answers = timings.flatMap(timing => timing.agent ?? []);
@@ -110,7 +108,6 @@ function currentGroup(runs: JourneyRun[]): string {
   ].join("\n\n");
 }
 
-/** Of a run that the earlier checks judged only the ranks of the plain search and the times still say something. */
 function withdrawn(runs: JourneyRun[]): string {
   const name = ({ mode, label }: JourneyRun) => `${mode === "live" ? "Live" : "Demo"} mode, ${label}`;
   const plain = (run: JourneyRun) => run.outcomes.flatMap(item => item.plain ?? []);
@@ -129,7 +126,6 @@ function withdrawn(runs: JourneyRun[]): string {
 
 const results = path.join(import.meta.dirname, "results");
 
-/** Further runs of the same version, stored by `--label final-2` and so on. */
 function repeatsOf(runs: JourneyRun[]): JourneyRun[] {
   const known = new Set(runs.map(({ mode, label }) => `${mode}-${label}`));
   return runs.flatMap(({ mode, label }) => Array.from({ length: 9 }, (_, index) => `${mode}-${label}-${index + 2}`).filter(name => !known.has(name)).map(name => path.join(results, `realistic-${name}.json`)))

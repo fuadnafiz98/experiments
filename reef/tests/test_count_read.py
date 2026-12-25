@@ -109,7 +109,6 @@ def test_encrypted_count_is_billed_by_plaintext(tmp_path, monkeypatch):
             assert indexed == exhaustive == (200, {"n": 3}, size, 3), body
         metadata = client.get("/v2/namespaces/sealed/metadata").json()
         assert (metadata["approx_row_count"], metadata["approx_logical_bytes"]) == (3, size)
-    # Encrypted namespaces are never indexed; if one were, Count must still bill plaintext.
     store = Store(tmp_path / "x.db")
     with store.transaction() as db:
         info = store.info(db, "sealed")
@@ -130,7 +129,6 @@ def pair(client, name, rows):
         assert client.post(f"/v2/namespaces/{target}", json=body).is_success
 
 
-# Counts the index answers without reading a document: by postings, by the ordered index, by value.
 INDEXED_COUNTS = [
     {**COUNT, "filters": ["tag", "In", ["red", "blue"]]},
     {**COUNT, "filters": ["w", "Gte", 1]},
@@ -192,7 +190,6 @@ def test_counts_on_an_encrypted_copy_beside_its_indexed_source(tmp_path, monkeyp
 
 
 def test_bm25_ties_across_a_page_boundary_ignore_a_second_namespace(client, monkeypatch):
-    # 2 and 10 tie, and their stored keys sort the other way round.
     rows = [{"id": key, "text": "coral reef" if key == 7 else "coral"} for key in range(1, 13)]
     pair(client, "ties", [*rows, {"id": 13, "text": "kelp"}])
     ranked = [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 7]

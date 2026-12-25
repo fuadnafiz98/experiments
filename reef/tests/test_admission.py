@@ -93,7 +93,6 @@ def test_waiting_requests_are_admitted_in_order_and_leave_the_queue_on_timeout()
             for position, weight in enumerate((16, 2, 1), start=1):
                 futures.append(pool.submit(run, weight))
                 queued(position)
-            # Another namespace has a queue of its own.
             with gate.admit("other", weight=16):
                 pass
             gate.timeout = 0.01
@@ -145,7 +144,7 @@ def test_the_wait_at_the_gate_is_not_taken_from_the_wait_for_an_executing_slot()
             small = pool.submit(query, 1)
             with pytest.raises(QueryBusy, match="Namespace"):
                 large.result(5)
-            time.sleep(0.15)  # The small request has now waited longer than one time limit.
+            time.sleep(0.15)
             assert not small.done()
         assert small.result(5) == "answered"
 
@@ -177,7 +176,6 @@ def test_a_refused_query_tells_the_client_when_to_come_back(tmp_path, monkeypatc
 
 def test_v2_legacy_and_async_recall_share_query_admission(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "QueryGate", lambda: QueryGate(timeout=0))
-    # This test isolates the per-namespace gate; the process-wide cap is tested in test_request_limits.
     monkeypatch.setenv("REEF_MAX_CONCURRENT_QUERIES", "32")
     filled = Barrier(9)
     release = Event()

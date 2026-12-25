@@ -1,4 +1,3 @@
-/** What is remembered between two reads of the app database is never something that a rollback took back. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { transaction } from "./db";
@@ -9,7 +8,6 @@ import { smallCompany } from "./testing/real-reef";
 
 const namespace = "shoal-messages-2025";
 
-/** What a person may search, what waits, whose names are known and how many texts there are, after a transaction that failed. */
 function afterFailure(change: (db: ReturnType<typeof smallCompany>) => void, { readBefore }: { readBefore: boolean }) {
   const db = smallCompany();
   const read = () => ({ channels: [...store.searchedChannelIds(db, "p3")], viewer: viewerFor(db, "p3").channelIds, waiting: [...waitingIn(db, namespace).ids], texts: store.textStatistics(db, "messages", namespace, ["c1", "c2"]).rows });

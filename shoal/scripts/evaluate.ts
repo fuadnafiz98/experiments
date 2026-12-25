@@ -1,7 +1,3 @@
-/**
- * Asks every ground-truth question and scores retrieval and answers: npm run eval -- [--label small]
- * With chat models, on a sample: npm run eval -- --live [--sample 40] [--seed 1] [--pace 3] [--label live]
- */
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -22,11 +18,10 @@ import { containsForbidden, groundTruth, type Latency, memberOfSource, percentil
 
 const modes = ["hybrid", "text", "semantic"] as const;
 type Mode = SearchRequest["mode"];
-export interface Retrieval { scope: SearchScope; mode: Mode; /** Of the source or anything else of its thread. */ rank: number | null; /** Of the source itself. */ exactRank: number | null; ms: number }
+export interface Retrieval { scope: SearchScope; mode: Mode; rank: number | null; exactRank: number | null; ms: number }
 export interface QuestionResult {
   id: string; category: Category; question: string; retrieval: Retrieval[];
-  answerCorrect: boolean; /** Why it is not correct. */ problems: string[]; sourceCited: boolean | null; leaked: boolean;
-  /** For private facts: whether a member of the channel gets the answer. Without this, finding nothing would look like privacy. */
+  answerCorrect: boolean; problems: string[]; sourceCited: boolean | null; leaked: boolean;
   memberCorrect: boolean | null;
   answer: string; tools: string[]; agentMs: number;
 }
@@ -50,10 +45,8 @@ const label = values.label ?? "small";
 const calls: ReefCall[] = [];
 const questions = groundTruth(db);
 
-/** Kinds of Reef request, told apart by how Shoal describes them. */
 const requestTypes = { "Reef: BM25": /^BM25\(\w+\)(,| in each)/, "Reef: vector search": /^ANN/, "Reef: BM25 and vector search": /^BM25\(\w+\) \+ ANN/, "Reef: rows ordered by time": /^order by/, "Reef: grouped counts": /^count/ };
 
-// Hundreds of questions would use up the daily limit of free models, so a full run is always scripted.
 const mode: AgentMode = { mode: "demo" };
 const results: QuestionResult[] = [];
 for (const truth of questions) results.push(await ask(db, truth));
@@ -109,7 +102,6 @@ async function ask(db: DatabaseSync, truth: GroundTruth): Promise<QuestionResult
   const answer = await runAgent(db, { question: truth.question, viewerId: truth.viewerId }, mode);
   calls.push(...answer.steps.flatMap(step => step.reef));
   leaked ||= containsForbidden([answer], truth);
-  // An outsider has to be told that there is nothing. Something unrelated in its place keeps the secret, but it is no answer.
   const problems = [
     ...(leaked ? ["reveals the private fact"] : []),
     ...(truth.category === "private fact" ? emptyAnswerProblems(answer.answer, truth.question) : answerProblems(answer, truth, earlierValues((sql, ...values) => db.prepare(sql).all(...values) as never[], truth))),
@@ -128,10 +120,8 @@ async function askMember(db: DatabaseSync, truth: GroundTruth): Promise<boolean>
   return !valueProblems(answer.answer, truth.forbidden).length;
 }
 
-/** The source itself, or the record made from it. */
 const isSource = (hit: SearchHit, sources: string[]): boolean => sources.some(source => hit.id === source || hit.id === `r-${source}`);
 
-/** The source, or its thread, or another message of its thread. */
 function isOfThread(db: DatabaseSync, hit: SearchHit, sources: string[]): boolean {
   return isSource(hit, sources) || sources.some(source => (hit.threadId !== null && hit.scope !== "memory" && hit.threadId === message(db, source)?.threadId));
 }

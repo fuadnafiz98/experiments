@@ -1,6 +1,3 @@
-/- The queue of reef/admission.py, QueryGate, for one namespace: a request that has to wait is
-   admitted when it is first and fits. Admission.lean has the decision of a request that does not
-   wait. A schedule is any order of arrivals, finished requests and waiters that give up. -/
 import Lean
 
 namespace ArrivalOrder
@@ -269,8 +266,6 @@ theorem waiting_progresses (s : State) (good : Good s) (waits : s.waiting ≠ []
   | nil => exact absurd h (good.busy waits)
   | cons x xs => exact Nat.zero_lt_succ _
 
-/- How long a request can wait, counted in requests that finish. -/
-
 def ahead (n : Nat) : List (Nat × Nat) → Nat
   | [] => 0
   | (i, _) :: rest => (if i < n then 1 else 0) + ahead n rest
@@ -472,8 +467,6 @@ theorem queue_bounded (bound : Nat) (s : State) (event : Event) (room : s.waitin
     · refine Nat.le_trans (pump_length _ _) (Nat.le_trans ?_ room)
       exact drop_beyond _ _
     · exact room
-
-/- The same for schedules without an end. -/
 
 def after (bound : Nat) (schedule : Nat → Event) : Nat → State
   | 0 => empty

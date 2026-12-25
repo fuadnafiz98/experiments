@@ -23,7 +23,7 @@ def vector_ranking(docs, schema, field, query, metric):
     ranked = []
     if typ.startswith("[]"):
         for doc in docs:
-            if doc.get(field):  # no vectors, no closest vector
+            if doc.get(field):
                 vectors = [stored(vector, dtype) for vector in doc[field]]
                 distance = late_interaction(vectors, query, metric)
                 ranked.append((doc["id"], distance, tuple(map(tuple, vectors))))
@@ -33,7 +33,6 @@ def vector_ranking(docs, schema, field, query, metric):
             continue
         vector = stored(doc[field], dtype)
         distance = METRICS[metric](vector, query)
-        # Orthogonal or zero vectors give exactly 1.0 in any correct float implementation.
         orthogonal = sum(Fraction(x) * Fraction(y) for x, y in zip(vector, query)) == 0
         zero = metric == "cosine_distance" and orthogonal
         if dtype == "i8" and metric == "euclidean_squared":
@@ -61,7 +60,6 @@ def _curve(op, value, options):
 def _distance(expr, candidates, corpus, schema):
     _, operand, origin = expr
     if operand[0] == "Attribute" and kind(schema, operand[1]) == "datetime":
-        # COMPATIBILITY.md: a missing date counts as the epoch, a missing number as 0.
         origin = datetime_ms(origin)
         values = {doc["id"]: comparable(doc.get(operand[1]), "datetime") or 0 for doc in candidates}
     else:
@@ -91,7 +89,6 @@ def scores(expr, candidates, corpus, schema):
             if op == "Sum":
                 result[doc["id"]] = (sum(v[0] for v in values), tuple(v[1] for v in values))
             else:
-                # Max returns one child's float unchanged, so only the winner's arithmetic matters.
                 result[doc["id"]] = max(values, key=lambda v: v[0])
         return result
     if op == "Product":

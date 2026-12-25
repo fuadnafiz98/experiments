@@ -46,7 +46,6 @@ def agree(source, rows, expr, schema):
         assert str(raised.value) == str(error)
         return "invalid"
     if source.covered and source._exact_matches(expr, schema) is None:
-        # A source declines a filter before reading postings only where no key is lost by it.
         assert not attributes.matching_keys(source, expr, schema, source.ranges)
     if (found := predicate.compile(source, expr, schema)) is None:
         return "refused"
@@ -102,10 +101,7 @@ def test_generated_filters_select_what_the_engine_accepts(harness, profile):
     assert outcomes["residual"], outcomes
 
 
-# --------------------------------------------------------------------------------------------------
-# Chosen values.
-
-LIMIT = attributes.MAX_POSTING_BYTES - 2  # The quotes of the encoded value count.
+LIMIT = attributes.MAX_POSTING_BYTES - 2
 TEXT = {"type": "string", "full_text_search": {"tokenizer": "whitespace", "case_sensitive": True}}
 SCHEMA = {
     "id": "string",
@@ -258,7 +254,6 @@ def test_an_unsortable_entry_keeps_ranges_of_its_attribute_in_the_residual(tmp_p
         info = store.info(db, "main")
         layout, row = (info["schema"], info["metric"]), {"id": "b", "n": 5, "f": -12345}
         values = (layout, *layout, {"b": row}, [], {}, True)
-        # Attributes added to the plan of a write later on mean nothing special here.
         store._persist(db, "main", {}, Plan(*values, *[None] * (len(Plan._fields) - len(values))))
         unsortable = "SELECT count(*) FROM ordered WHERE field='f' AND value=?"
         assert db.execute(unsortable, (ordered.UNSORTABLE,)).fetchone()[0] == 1
@@ -274,7 +269,6 @@ def test_the_largest_filters_are_within_the_limits_of_sqlite(source):
     def nested(depth, negate):
         expr = ["n", "Eq", 5]
         for _ in range(depth):
-            # The nested part comes last: then every level needs room on the stack of SQLite's parser.
             expr = ["Not", expr] if negate else [
                 "Or", [["n", "Eq", -1], ["And", [["n", "NotEq", 7], expr]]]
             ]  # fmt: skip
@@ -311,9 +305,6 @@ def test_members_can_be_read_in_bulk(source, monkeypatch):
     assert bulk.keys(source.db, f"({members}) WHERE 1", params) == ["c", "d", "f"]
 
 
-# --------------------------------------------------------------------------------------------------
-# Statements.
-
 BY_KEY = "_keys (name=? AND key=? AND field=?"
 PLANS = {
     "equal": (["s", "Eq", "w"], " AND value=?)"),
@@ -344,10 +335,6 @@ def test_every_lookup_seeks_the_intended_index(source, form):
     if form not in ("null", "below or missing"):
         reads = [step for step in steps(*found.members()) if " leaf " in step]
         assert len(reads) == 1 and "PRIMARY KEY (name=? AND field=? AND " in reads[0], reads
-
-
-# --------------------------------------------------------------------------------------------------
-# Permission filters.
 
 
 def permission_filter(rng):

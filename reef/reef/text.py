@@ -73,17 +73,23 @@ def _stopwords(language):
 
 
 def _stemmer(language):
+    """A new Snowball stemmer.
+
+    Stemmers keep mutable state while they process a token.
+    """
     import snowballstemmer
 
     if language not in snowballstemmer.algorithms():
         raise ValueError(f"unsupported stemming language: {language}")
-    # Snowball stemmers maintain mutable state while processing a token.
     return snowballstemmer.stemmer(language)
 
 
 @lru_cache(maxsize=65_536)
 def _stem(language, word):
-    # A new stemmer each time: it takes a hundredth of the time stemming does.
+    """The stem of one word.
+
+    Each token gets a new stemmer, which takes a hundredth of the time that stemming does.
+    """
     return _stemmer(language).stemWord(word)
 
 
@@ -118,11 +124,14 @@ def _legacy_spans(part, tokenizer):
 
 
 def _raw_spans(part, tokenizer):
+    """The spans of the tokens in a part of a text.
+
+    concurrent=False keeps the regex module from giving up the interpreter lock in every match,
+    which made tokenizing ten times slower beside a busy query.
+    """
     if tokenizer == "whitespace":
         yield from (match.span() for match in _NON_WHITESPACE.finditer(part))
     elif tokenizer in {"word_v3", "word_v4"}:
-        # The regex module gives up the interpreter lock in every match unless told not to. Beside a busy
-        # query that made tokenizing ten times slower.
         start = 0
         for boundary in _WORD_BOUNDARY.finditer(part, concurrent=False):
             end = boundary.start()
@@ -206,7 +215,6 @@ def _keeps_last_word(value, config):
         return True
     for part in reversed(value if isinstance(value, (tuple, list)) else [value]):
         if tokenizer in CJK_TOKENIZERS:
-            # These name punctuation too, which is not a word.
             words = [
                 position
                 for position, (_, start, end) in enumerate(dictionary_tokens(part, tokenizer))

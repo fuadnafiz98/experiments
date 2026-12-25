@@ -1,4 +1,3 @@
-/** Reef namespaces: names, schemas and how app rows become documents. */
 import { createHash } from "node:crypto";
 import type { AttributeSchema, Row } from "@turbopuffer/turbopuffer/resources/namespaces";
 import type { MemoryRecord, SearchScope, SharedDocument } from "./contract";
@@ -59,22 +58,20 @@ export const schemas: Record<SearchScope, () => Schema> = {
 
 export interface StoredThread { id: string; channelId: string; rootAuthorId: string; startedTs: string; lastTs: string; messageCount: number; participants: string[]; summary: string; status: "open" | "resolved" }
 
-/** The API truncates dates to days at most, so counting by month or year needs a stored month. */
 const month = (ts: string) => ts.slice(0, 7);
 
-/** Tells a rebuild whether a row in the index still has the same text, so that it is not embedded again. */
 const textHash = (text: string) => createHash("sha256").update(text).digest("base64url").slice(0, 12);
 
-/** What can change about a message without its text. */
+/** What can change about a message without its text. No thread id is empty, because Reef treats all rows without a value as one group. */
 export interface MessageFacts { channelName: string; pinned: boolean; reactions: string[]; reactionCount: number; revision: number }
 
 const unchanged: MessageFacts = { channelName: "", pinned: false, reactions: [], reactionCount: 0, revision: 1 };
 
+/** The API truncates dates to days at most, so counting by month or year needs a stored month. */
 export const messageRow = (m: MarkedMessage, facts = unchanged): Row => ({
   id: m.id, text: m.text, channel_id: m.channelId, author_id: m.authorId, thread_id: m.threadId, ts: m.ts, month: month(m.ts), kind: m.kind,
   is_root: m.isRoot, has_document: m.documentId !== null, reply_count: m.replyCount,
   channel_name: facts.channelName, pinned: facts.pinned, reactions: facts.reactions, reaction_count: facts.reactionCount, revision: facts.revision, text_hash: textHash(m.text),
-  // Never empty, because Reef treats all rows without a value as one group when it limits results per group.
   conversation_id: m.threadId ?? m.id,
 });
 
@@ -89,13 +86,12 @@ export const memoryRow = (r: MemoryRecord): Row => ({
   month: month(r.ts), topic: r.topic, source_message_id: r.sourceMessageId, revision: r.revision ?? 1, text_hash: textHash(`${r.topic}: ${r.statement}`),
 });
 
-/**
- * Of twelve documents described in other words, passages of 600 characters put eleven among the first five, passages of 1,400
- * characters nine. A long passage says many things, and its vector says none of them clearly.
- */
 const chunkLength = 600;
 
-/** Splits a document on paragraphs into chunks of about 600 characters. A heading stays with the paragraph below it. */
+/**
+ * Splits a document on paragraphs into chunks of about 600 characters. A heading stays with the paragraph below it. Of twelve documents
+ * described in other words, passages of 600 characters put eleven among the first five, passages of 1,400 characters nine.
+ */
 export function documentChunks(body: string): string[] {
   const chunks: string[] = [];
   let current: string[] = [];

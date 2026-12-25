@@ -204,11 +204,26 @@ def test_pruning_neither_counts_nor_deletes_a_renamed_backup(store, directory, t
     assert last.exists() and restored(renamed, tmp_path / "restored.sqlite") == documents
 
 
-def test_a_backup_writes_a_truncated_chunk_again(store, directory, tmp_path):
+def test_pruning_keeps_the_chunks_of_a_backup_renamed_to_another_ending(store, directory, tmp_path):
+    first, _ = chunkstore.backup(store.path, directory)
+    documents = store.snapshot("main")[1]
+    renamed = first.rename(first.with_name("before-migration.json.keep"))
+    write(store, "main", {"deletes": list(range(1000))})
+    chunkstore.backup(store.path, directory)
+    assert chunkstore.prune(directory, 1) == (0, 0)
+    assert restored(renamed, tmp_path / "restored.sqlite") == documents
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [lambda data: b"", lambda data: data[:-1], lambda data: data + b"x", lambda data: b"x" * len(data)],
+    ids=["empty", "cut", "longer", "same-size"],
+)
+def test_a_backup_writes_a_damaged_chunk_again(store, directory, tmp_path, damage):
     chunkstore.backup(store.path, directory)
     victim = next((directory / "chunks").glob("*/*"))
     size = victim.stat().st_size
-    victim.write_bytes(b"")
+    victim.write_bytes(damage(victim.read_bytes()))
     manifest, written = chunkstore.backup(store.path, directory)
     assert written == size
     assert restored(manifest, tmp_path / "restored.sqlite") == store.snapshot("main")[1]

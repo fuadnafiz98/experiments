@@ -135,7 +135,6 @@ function Status({ status, onChanged }: { status: IndexStatus; onChanged: () => v
   );
 }
 
-/** How far Reef is with the index of a namespace. Until it is done, searches read the rest row by row. */
 function IndexState({ namespace: { documents, indexStatus, waitingRows } }: { namespace: IndexStatus["namespaces"][number] }) {
   if (indexStatus === "up-to-date") return <Badge variant="secondary" className="bg-success-muted text-success">{indexStatus}</Badge>;
   return (

@@ -1,4 +1,3 @@
-/** Several chat models used as one: the first that answers wins, and one that fails rests for a while. */
 import type { LanguageModel } from "ai";
 import type { ModelCall } from "./contract";
 
@@ -15,20 +14,16 @@ class MisplacedToolCallError extends Error {}
 
 interface Options {
   onCall?: (call: ModelCall) => void;
-  /** How long a model may take until its first word or tool call. */
   silenceMs?: number;
-  /** The first pause after a failure. It doubles with every failure in a row. */
   pauseMs?: number;
 }
 
-/** Shared by all requests, so the next question does not start with a model that is known to be busy. */
 const resting = new Map<string, { until: number; failures: number; problem: string }>();
 const longestPauseMs = 60_000;
 const attemptsPerModel = 3;
 
 interface ProviderError { statusCode?: number; responseHeaders?: Record<string, string>; responseBody?: string; message?: string }
 
-/** Errors inside a stream have no status code, only the provider's own `code`. */
 const statusOf = (error: unknown): number | undefined => {
   const { statusCode, code } = (error ?? {}) as ProviderError & { code?: unknown };
   return statusCode !== undefined && statusCode !== 200 ? statusCode : typeof code === "number" ? code : undefined;
@@ -48,7 +43,6 @@ function reason(error: unknown): string {
 function pauseAfter(error: unknown, failures: number, pauseMs: number): number {
   const asked = Number((error as ProviderError)?.responseHeaders?.["retry-after"]) * 1_000;
   if (asked > 0) return Math.min(asked, longestPauseMs);
-  // These do not go away by themselves.
   if ([400, 402, 403, 404].includes(statusOf(error) ?? 0)) return longestPauseMs;
   return Math.min(pauseMs * 2 ** (failures - 1), longestPauseMs);
 }
@@ -59,12 +53,15 @@ function throwIfHopeless(error: unknown): void {
   if (/per-day/.test(`${responseBody} ${message}`)) throw new ModelsUnavailableError("The daily limit for free models is used up. It resets at midnight UTC.");
 }
 
+/**
+ * The first model that answers wins, and one that fails rests for a while. Until the first words or tool call a failure is invisible, so
+ * another model can take over.
+ */
 export function fallbackModel(models: ChatModel[], { onCall, silenceMs = 40_000, pauseMs = 2_000 }: Options = {}): ChatModel {
   async function firstThatAnswers<T>(signal: AbortSignal | undefined, run: (model: ChatModel, signal: AbortSignal, started: number) => Promise<T>): Promise<T> {
     for (let attempt = 0; attempt < models.length * attemptsPerModel; attempt++) {
       const [next] = [...models].sort((a, b) => readyAt(a) - readyAt(b));
       const wait = readyAt(next) - Date.now();
-      // A model that needs a long rest has failed for this question.
       if (wait > 15_000) break;
       if (wait > 0) await sleep(wait, signal);
       const started = performance.now();
@@ -107,18 +104,15 @@ export function fallbackModel(models: ChatModel[], { onCall, silenceMs = 40_000,
       startStream(model, { ...options, abortSignal: signal }, usage => succeeded(model, started, usage))),
   };
 
-  /** Models that are ready keep the configured order, because sorting is stable. */
   function readyAt(model: ChatModel): number {
     const until = resting.get(model.modelId)?.until ?? 0;
     return until <= Date.now() ? 0 : until;
   }
 }
 
-/** Some models write a tool call in their own format instead of making it. That is no answer. */
 const writtenToolCall = /<(?:arg_key|tool_call|function=|invoke )/;
 const openingLength = 60;
 
-/** Reads until the first words or tool call. Up to there a failure is invisible, so another model can take over. */
 async function startStream(model: ChatModel, options: CallOptions, onEnd: (usage: Usage | undefined) => void) {
   const result = await model.doStream(options);
   const reader = result.stream.getReader();
@@ -148,7 +142,6 @@ async function startStream(model: ChatModel, options: CallOptions, onEnd: (usage
   return { ...result, stream };
 }
 
-/** Rejects as soon as the signal aborts, even if the work ignores it. */
 function orAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
     const stop = () => reject(signal.reason as Error);

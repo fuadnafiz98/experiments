@@ -1,4 +1,3 @@
-/** The export route as the browser meets it: the session decides the person, and the server log stays quiet. */
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,7 +25,6 @@ before(async () => {
   saveCompany(db, company);
   db.exec("COMMIT");
   for (const { id } of [outsider, member]) await setPassphrase(db, id, "a passphrase of the test");
-  // A hostile index: it returns the private message to everybody.
   fake = await startFakeReef({ rows: ({ namespace }) => namespace.endsWith(hidden.ts.slice(0, 4)) ? [{ id: hidden.id, $dist: 1 }] : [] });
 });
 after(() => { fake.stop(); database().close(); rmSync(folder, { recursive: true }); });

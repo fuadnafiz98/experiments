@@ -86,13 +86,11 @@ def test_a_hint_for_a_missing_namespace_is_404(tmp_path, counted):
 
 
 def test_a_thousand_hints_cause_one_run(tmp_path, monkeypatch, counted):
-    # A thousand requests can take longer than the default on a busy machine.
     monkeypatch.setattr(warm, "REPEAT_SECONDS", 600.0)
     with serve(seeded(tmp_path / "a.db")) as client:
         for position in range(1000):
             assert client.get(HINT.format("ns")).status_code == 202
             if position == 10:
-                # The run ends early: the hints after it must not start others.
                 assert client.app.state.warmer.wait_idle(WAIT)
         assert client.app.state.warmer.wait_idle(WAIT)
         shown = client.get("/metrics").text.splitlines()
@@ -144,7 +142,6 @@ def test_a_run_loads_vectors_and_reads_index_pages_but_no_document(tmp_path, mon
     for table in warm.TABLES:
         assert any(f"FROM {table} INDEXED BY" in statement for statement in statements)
     assert not any("payloads" in statement for statement in statements)
-    # The queries read the tables in primary key order, not the smaller indexes by document.
     with store.transaction() as db:
         for table in warm.TABLES:
             plan = db.execute("EXPLAIN QUERY PLAN " + warm.TOUCH.format(table=table), ("ns",)).fetchall()
@@ -186,7 +183,6 @@ def test_failures_are_counted_and_the_next_namespace_is_warmed(tmp_path, monkeyp
     assert warmer.wait_idle(WAIT)
     warmer.stop(WAIT)
     assert done == ["good"]
-    # A namespace deleted after its hint is no failure.
     assert counted("failures") == 1
     assert "warming namespace bad failed" in caplog.text
 
@@ -197,7 +193,7 @@ def test_a_run_waits_for_waiting_queries_but_not_forever(tmp_path, monkeypatch):
     started = time.monotonic()
     warmer._make_way()
     assert time.monotonic() - started < 0.1
-    with warmer.store.query_limit.ticket():  # A ticket without an executing slot is a waiting query.
+    with warmer.store.query_limit.ticket():
         started = time.monotonic()
         warmer._make_way()
         assert time.monotonic() - started >= 0.1

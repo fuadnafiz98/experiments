@@ -3,7 +3,6 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { test } from "node:test";
 
-/** Runs a file of tests that needs Reef, with a Python that has nothing installed. */
 function runWithoutReef(required: string | undefined) {
   const { SHOAL_REQUIRE_REEF: _required, NODE_TEST_CONTEXT: _context, ...inherited } = process.env;
   const file = path.resolve(import.meta.dirname, "../search-hidden-rows.test.ts");

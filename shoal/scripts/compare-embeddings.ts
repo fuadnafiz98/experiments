@@ -1,7 +1,3 @@
-/**
- * Writes eval/RESULTS-neural.md, word-count vectors and a neural model side by side: npm run eval:compare
- * Needs the four results files of `npm run eval` (labels small and neural) and `npm run eval:paraphrases` (labels wordcount and neural).
- */
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { SearchScope } from "../apps/web/lib/contract";

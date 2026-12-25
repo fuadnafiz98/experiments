@@ -66,7 +66,7 @@ Things to try:
 
 ## Run it with models
 
-Two parts use models, and each works without the other. Both are configured in `apps/web/.env.local`; [.env.example](.env.example) explains every setting.
+Two parts use models, and each works without the other. Both are configured in `apps/web/.env.local`, see [Settings](#settings).
 
 **Agent.** Set `OPENROUTER_API_KEY` and restart the web app. A chat model then chooses the tools and writes the answers. It also classifies new messages and summarizes their threads. `SHOAL_CHAT_MODELS` lists the models to try, in order. Without it Shoal uses five free ones. When a model is rate limited, fails or sends nothing, the next one takes over, and the answer names the model that wrote it. If none answers, the agent says why. `SHOAL_DEMO_FALLBACK=1` lets the scripted agent answer then, marked as such. `SHOAL_MODE=demo` turns models off again.
 
@@ -90,6 +90,39 @@ Private channels and direct messages are left out of all this by default. The co
 `SHOAL_PRIVATE_TEXT_TO_PROVIDERS=1` allows it. **The text of private channels and direct messages is then sent to the configured chat and embedding providers.** Rebuild the index after changing this with a neural model, `npm run index -- --rebuild`, because the vectors of private text are missing or no longer wanted. What a provider has already received cannot be taken back.
 
 In demo mode without `REEF_EMBED_URL` nothing is sent anywhere.
+
+## Settings
+
+Copy [.env.example](.env.example) to `apps/web/.env.local`. The web app, the scripts and `npm run reef` all read that one file. The example holds what you need for the demo; add a line for any other setting. Variables marked "shell" are set in the shell instead.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `REEF_URL` | `http://127.0.0.1:8787` | Address of Reef. `npm run reef` starts it there |
+| `REEF_API_KEY` | `local-development-key` in the example | Key of Reef. `npm run reef` starts it with this key. Any value works for local use |
+| `REEF_PYTHON` | `.venv/bin/python` in Reef's folder, then `python3` | Python with Reef's requirements installed |
+| `SHOAL_REEF_DIR` | `../reef` | Folder of the Reef that scripts and tests start, see [Another Reef](#another-reef) |
+| `SHOAL_REEF_FEATURES` | unset | `released` treats any Reef like the released one. Otherwise Shoal asks Reef what it can do |
+| `REEF_EXTENSIONS` | `max-distance,strict-filters`; `max-distance` in production | Extensions that `npm run reef` turns on in a newer Reef, separated by commas |
+| `SHOAL_REQUIRE_REEF` (shell) | unset | `1` makes tests that need a Reef fail without one instead of being skipped: `SHOAL_REQUIRE_REEF=1 npm test` |
+| `SHOAL_DB`, `REEF_DB` | `data/shoal.db`, `data/reef.sqlite3` | Database files |
+| `SHOAL_FAN_OUT` | `3` | How many year namespaces a search asks at the same time |
+| `SHOAL_BACKUPS` | `backups` beside the app database | Folder for backups from the Index page |
+| `SHOAL_SESSION_SECRET` | a random one, kept in `session-secret` beside the app database | Key that signs sessions, at least 32 characters |
+| `SHOAL_PRIVATE_TEXT_TO_PROVIDERS` | unset | `1` sends private text to the providers, see [What is sent to the providers](#what-is-sent-to-the-providers) |
+| `REEF_KEYS_FILE`, `SHOAL_PRIVATE_KEY_NAME` | unset | Key file outside the repository, read by Reef, and the name of the key in it, see [Encrypt private channels](#encrypt-private-channels) |
+| `OPENROUTER_API_KEY` | unset | Key for the chat models. Without it Shoal runs in demo mode: a scripted agent and no model calls |
+| `SHOAL_CHAT_MODELS` | five free models, listed in `apps/web/lib/model.ts` | OpenRouter models that support tool calling, separated by commas. The first is used, the others take over when it is busy or broken. Free models have a daily limit |
+| `SHOAL_ANSWER_SECONDS` | `120` | The longest an answer may take |
+| `SHOAL_DEMO_FALLBACK` | unset | `1` lets the scripted agent answer when no model does. Such answers say so |
+| `SHOAL_MODE` | unset | `demo` turns model calls off even with a key |
+| `NODE_USE_ENV_PROXY` (shell) | unset | `1` makes Node.js use `HTTPS_PROXY`: `NODE_USE_ENV_PROXY=1 npm run dev` |
+| `REEF_EMBED_URL`, `REEF_EMBED_MODEL`, `REEF_EMBED_DIMS` | unset: `local/hash-v1`, which counts words | Embedding endpoint, model and dimensions, see [Semantic search](#semantic-search) |
+| `REEF_EMBED_TOKEN` | the value of `OPENROUTER_API_KEY` | Key that `npm run reef` uses for the embedding endpoint |
+| `EMBED_RELAY_PORT` (shell) | `8788` | Port of the embedding relay |
+| `EMBED_RELAY_UPSTREAM` (shell) | OpenRouter | Endpoint that the relay asks |
+| `EMBED_RELAY_CACHE` (shell) | `5000` | Vectors that the relay remembers; `0` turns this off |
+| `EMBED_RELAY_PART` (shell) | `64` | Texts per request to the provider |
+| `EMBED_RELAY_ATTEMPTS` (shell) | `4` | How often the relay tries a request |
 
 ## Semantic search
 
@@ -124,7 +157,7 @@ The Index page then names the model. Vectors of two models cannot be compared, s
 
 This sends the text of every message, thread, record and document in public channels to the provider, and later every search and every new message there. Private channels need [a setting](#what-is-sent-to-the-providers). The key also turns on the live agent. `SHOAL_MODE=demo` keeps the agent scripted.
 
-**The relay** is a small server between Reef and the provider. Reef can also ask the provider itself (`REEF_EMBED_URL=https://openrouter.ai/api/v1/embeddings`), but the relay goes through an HTTPS proxy, repeats requests that fail, and remembers 5,000 vectors. Half of the generated messages are copies of others, and a search over three years asks for the same text three times. `curl http://127.0.0.1:8788` shows how much was asked and used. If the provider or the relay is down, search goes on with words alone and says so.
+**The relay** is a small server between Reef and the provider. Reef can also ask the provider itself (`REEF_EMBED_URL=https://openrouter.ai/api/v1/embeddings`), but then a failed request repeats a whole write. The relay goes through an HTTPS proxy, repeats only the part that failed, and remembers 5,000 vectors. Half of the generated messages are copies of others, and a search over three years asks for the same text three times. `curl http://127.0.0.1:8788` shows how much was asked and used. If the provider or the relay is down, search goes on with words alone and says so.
 
 **What it changes.** Measured on 20,000 messages with the relay, hybrid search:
 
@@ -272,7 +305,9 @@ What this costs and what it does not hide:
 
 **Who is asking.** People sign in with a passphrase, of which SQLite keeps a salted hash. The session is a signed cookie that scripts of the page cannot read. It lasts seven days, until sign-out, or until the passphrase changes. The API takes the person from this cookie and from nothing else, and answers 401 without it. After five wrong passphrases a person has to wait five minutes.
 
-**What they may see.** [`scoped.ts`](apps/web/lib/scoped.ts) is the only path to a query, and checks twice. It adds `channel_id In <channels this person can read>` as a required condition, without archived channels, and leaves out rows whose removal or move Reef has not carried out yet. Then it compares everything that comes back with SQLite: rows of other channels and removed messages are dropped, and so are counts that are not from a readable channel. Texts, names and words for spelling corrections come from SQLite and never from the index. A wrong answer from Reef therefore shows nothing of a private channel. Tests play such an answer. The order of results, their scores and the notice about weak results count only texts that the person can read, and the same question gives the same response whether private channels hold more messages or not. A test compares both byte for byte, without the times.
+**What they may see.** [`scoped.ts`](apps/web/lib/scoped.ts) is the only path from a query to what a person sees, and checks twice. (The index maintenance in `rebuild.ts` and `index-admin.ts` asks Reef directly, for ids, text hashes, query plans and a recall figure.) It adds `channel_id In <channels this person can read>` as a required condition, without archived channels, and leaves out rows whose removal or move Reef has not carried out yet. Then it compares everything that comes back with SQLite: rows of other channels and removed messages are dropped, and so are counts that are not from a readable channel. Texts, names and words for spelling corrections come from SQLite and never from the index. A wrong answer from Reef therefore shows nothing of a private channel. Tests play such an answer. The order of results, their scores and the notice about weak results count only texts that the person can read, and the same question gives the same response whether private channels hold more messages or not. A test compares both byte for byte, without the times.
+
+**Formal model.** [`proofs/Scope.lean`](proofs/README.md) has 47 theorems about these rules, and `npm run verify:scope` checks them and compares the model with `scoped.ts`. It needs Lean 4.8.0 on the path (or `LEAN`) and is not part of `npm test`. The models are proven in Lean or checked exhaustively within stated bounds by the TLA+ model checker TLC, and the code is checked against the models on generated traces. This is not a machine-checked proof of the Python or TypeScript source.
 
 **Administrators** see two more pages, the index and channels and data. They cannot read private channels they are not a member of, and cannot rename, archive or delete those. What a person wrote in such channels stays when an administrator removes their messages. The page always says that there may be some. Recent requests are their own.
 

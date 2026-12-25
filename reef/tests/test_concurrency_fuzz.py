@@ -49,14 +49,12 @@ SEEDS = os.getenv("REEF_CONC_SEED", "1").split(",")
 ROUNDS = int(os.getenv("REEF_CONC_ROUNDS", "2"))
 THREADS = int(os.getenv("REEF_CONC_THREADS", "6"))
 STEPS = int(os.getenv("REEF_CONC_STEPS", "40"))
-# A round that takes longer than this has deadlocked; its threads' stacks are printed.
 WATCHDOG_SECONDS = float(os.getenv("REEF_CONC_WATCHDOG_SECONDS", "120"))
 
 KEY = "concurrency"
 NAMESPACES = ("a", "b", "c")
 COUNTER = "counter"
 IDS = range(40)
-# Written by one request each time, so a reader must never see two values among them.
 GROUP = range(100, 108)
 WORDS = "reef coral kelp tide wave".split()
 ANALYZERS = [True, {"stemming": True}, {"k1": 2.0, "b": 0.0}]
@@ -71,17 +69,13 @@ SCHEMA = {
 EVERYTHING = {"rank_by": ["id", "asc"], "limit": 9999, "include_attributes": True}
 
 
-# --------------------------------------------------------------------------------------------------
-# Committed states.
-
-
 class Recorded(NamedTuple):
     """One namespace of a state."""
 
     rows: dict
-    schema: dict  # What queries follow.
+    schema: dict
     metric: str | None
-    asked: object  # The options of `title` that clients asked for last; queries may not follow them yet.
+    asked: object
 
 
 def options_of(schema):
@@ -98,12 +92,9 @@ class Recorder:
 
     def __init__(self, store, rng=None, interrupts=0.0):
         self.store, self.rng, self.interrupts = store, rng, interrupts
-        # states[i] maps each namespace to its Recorded after i commits.
         self.states = [{}]
         self.commits = [("start", None)]
         self.visible = 0
-        # Changes of text options that nobody asked for. Kept here, because the worker logs what its
-        # jobs raise and goes on.
         self.faults = []
         self.open = self.peak = self.injected = 0
         self.lock = threading.Lock()
@@ -131,7 +122,6 @@ class Recorder:
                     if budget:
                         db.set_progress_handler(self.interrupt, budget)
                     yield db
-                    # COMMIT itself is not interrupted: its outcome would be unknown here.
                     db.set_progress_handler(None, 0)
                     if write:
                         self.follow_options(db)
@@ -168,7 +158,6 @@ class Recorder:
             rows, select = before.rows if before else {}, None
             asked = options_of(body.get("schema", {})) or asked
             if snapshot := options.get("snapshot"):
-                # Filters read a state before the lock; only what they found there is looked at again.
                 found = {key for ids in snapshot.selection.ids.values() for key in ids}
 
                 def select(expr, rows=rows):
@@ -193,7 +182,6 @@ class Recorder:
         """Record it as a commit if the transaction makes queries follow other text options."""
         for name, known in self.states[-1].items():
             info = self.store.info(db, name, optional=True)
-            # A namespace that is not there any more is a difference for the reads to find.
             if info and options_of(info["schema"]) != options_of(known.schema):
                 self.check_options(name, info, known, known.asked)
                 state = self.states[-1] | {name: known._replace(schema=info["schema"])}
@@ -224,10 +212,6 @@ def answer_of(state, name, body):
         return 200, json.loads(json.dumps(query(ordered, body, schema, metric)))
     except ValueError:
         return 400, None
-
-
-# --------------------------------------------------------------------------------------------------
-# Requests.
 
 
 def _row(rng, key):
@@ -269,7 +253,6 @@ def make_write(rng):
     if roll < 0.8:
         return {"deletes": keys[:3], "patch_rows": [{"id": keys[4], "title": "reef reef"}]}
     if roll < 0.88:
-        # The group is spared, so that it stays whole.
         return {"delete_by_filter": ["And", [["id", "Lt", 100], _filter(rng)]]}
     if roll < 0.95:
         return {"patch_by_filter": {"filters": _filter(rng), "patch": {"n": rng.randint(0, 9)}}}
@@ -308,19 +291,13 @@ def make_query(rng):
     return _part(rng)
 
 
-# --------------------------------------------------------------------------------------------------
-# Threads over HTTP.
-
-
 class Round:
     """One application, its clients, and what they found."""
 
     def __init__(self, seed, directory, uncaptured=nullcontext):
         rng = random.Random(seed)
-        # A context in which output passes pytest by, for the stacks of a deadlock.
         self.uncaptured = uncaptured
         self.seed = seed
-        # Without interruptions, a 503 is a failure too.
         interrupts = rng.choice([0.0, 0.08])
         self.app = create_app(Path(directory) / "concurrency.db", KEY)
         self.store = self.app.state.startup.store
@@ -349,7 +326,6 @@ class Round:
                 self.recorder.interrupts = self.interrupts
                 self.work()
                 self.recorder.interrupts = 0
-                # Background jobs hold transactions and connections of their own.
                 ensure(self.app.state.startup.worker.wait_idle(60), "background work does not finish")
                 if not self.failures:
                     self.settled()
@@ -376,7 +352,6 @@ class Round:
                 for ident, frame in sys._current_frames().items():
                     print(names.get(ident), "".join(traceback.format_stack(frame)), file=sys.stderr)
                 sys.stderr.flush()
-            # Leaving the client would wait for the same threads.
             os._exit(86)
 
     def client_thread(self, number):
@@ -499,7 +474,6 @@ class Round:
         """Nothing is lost and nothing is left running, open or half done."""
         recorder, store = self.recorder, self.store
         ensure(not recorder.faults, "text options that were not asked for", [], recorder.faults)
-        # A job that a statement's interruption ended is taken up by the next write or start.
         if not self.interrupts:
             for name, last in recorder.states[-1].items():
                 ensure(options_of(last.schema) == last.asked, "text options not in force", name, last)
@@ -525,7 +499,6 @@ class Round:
                 left = [tuple(row) for row in db.execute(sql)]
                 ensure(not left, f"left behind: {sql}", [], left)
         ensure(recorder.open == 0, "open transactions at the end", 0, recorder.open)
-        # A request may look at the namespace, admit the query and then read it.
         ensure(recorder.peak <= 3 * THREADS, "open transactions", 3 * THREADS, recorder.peak)
         ensure(store.query_limit.stats() == {"tickets": 0, "executing": 0}, "query slots still taken")
         ensure(not store.query_gate._active, "namespace slots still taken")
@@ -540,15 +513,17 @@ class Round:
 
 @contextmanager
 def _settings(seed, directory):
-    """The thresholds of a round; every cluster is probed, because the oracle is exact."""
+    """The thresholds of a round; every cluster is probed, because the oracle is exact.
+
+    pytest's hook is replaced, as it keeps the exceptions of failed finalizers, and with one of them
+    a cursor and its snapshot.
+    """
     rng = random.Random(f"{seed}/thresholds")
     thresholds = differential.draw_thresholds(rng, rng.choice(differential.PROFILES))
     with (
         differential.replaced(*thresholds),
         differential.environment(REEF_ANN_PROBES="all", REEF_INDEX=None, REEF_KEYS_FILE=None),
     ):
-        # pytest keeps the exceptions of failed finalizers. One of a generator over a cursor would keep
-        # the cursor, and with it the snapshot that a round expects to be gone.
         hook, sys.unraisablehook = sys.unraisablehook, _print_unraisable
         try:
             yield
@@ -568,7 +543,6 @@ def test_answers_are_of_committed_states(seed, pytestconfig):
     for number in range(ROUNDS):
         name = f"{seed}/{number}"
         with TemporaryDirectory(prefix="reef-conc-") as directory, _settings(name, directory):
-            # Threads change places thousands of times more often than usual.
             sys.setswitchinterval(random.Random(name).choice([1e-6, 1e-4, before]))
             try:
                 current = Round(name, directory, capture.global_and_fixture_disabled)
@@ -581,10 +555,6 @@ def test_answers_are_of_committed_states(seed, pytestconfig):
             assert not current.failures, "\n\n".join(current.failures)
     print(f"seed {seed}: {dict(sorted(tally.items()))}")
     assert tally["POST /query 200"] > ROUNDS * THREADS * STEPS * 0.2, tally
-
-
-# --------------------------------------------------------------------------------------------------
-# Old snapshots in one thread.
 
 
 def make_schedule(seed, length):
@@ -629,7 +599,7 @@ class Snapshots:
             self.close(args[0])
             transaction = self.store.transaction()
             db = transaction.__enter__()
-            db.execute("SELECT count(*) FROM namespaces").fetchone()  # The snapshot starts here.
+            db.execute("SELECT count(*) FROM namespaces").fetchone()
             self.held[args[0]] = transaction, db, self.recorder.states[-1]
         elif action == "ask":
             self.ask(*args)

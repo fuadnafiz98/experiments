@@ -19,10 +19,8 @@ const buttonVariants = cva(
         destructive:
           "bg-destructive/10 text-destructive hover:bg-destructive/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30 dark:focus-visible:ring-destructive/40",
         link: "text-primary underline-offset-4 hover:underline",
-        // Tactile ink button: gradient stroke, drop shadow and inner glow (see .tactile-surface in globals.css).
         tactile:
           "tactile-surface icon-sheen-inverse text-primary-foreground shadow-tactile [--tf:var(--tactile-fill)] [--ts:var(--tactile-stroke)] hover:[--tf:var(--tactile-fill-hover)] active:shadow-tactile-pressed",
-        // Tactile neutral button, for suggestion chips and secondary actions.
         "tactile-soft":
           "tactile-surface icon-sheen text-foreground shadow-tactile-soft [--tf:var(--tactile-soft-fill)] [--ts:var(--tactile-soft-stroke)] hover:[--tf:var(--tactile-soft-fill-hover)] active:shadow-tactile-soft-pressed aria-expanded:[--tf:var(--tactile-soft-fill-hover)]",
       },

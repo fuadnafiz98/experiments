@@ -1,4 +1,3 @@
-/** Long work for administrators: it runs in the background of the web app, and its progress is kept in the app database. */
 import type { DatabaseSync } from "node:sqlite";
 import type { Id, Operation } from "./contract";
 import { describeError, RequestError } from "./route";
@@ -11,7 +10,10 @@ const shared = globalThis as { shoalOperations?: Set<number> };
 const running = (): Set<number> => shared.shoalOperations ??= new Set();
 const columns = "id, kind, label, state, stage, done, total, started AS startedMs, finished AS finishedMs, error, result";
 
-/** Starts work and returns at once. Two of the same kind at the same time would only get in each other's way. */
+/**
+ * Starts work and returns at once. Two of the same kind at the same time would only get in each other's way. It runs in the background of
+ * the web app, and its progress is kept in the app database.
+ */
 export function startOperation(db: DatabaseSync, { kind, label, personId }: { kind: OperationKind; label: string; personId: Id | null }, work: (report: Report) => Promise<Record<string, unknown> | void>): { id: number; finished: Promise<void> } {
   if (operations(db).some(operation => operation.kind === kind && operation.state === "running")) throw new RequestError(409, "This is running already. Its progress is in the list of operations.");
   const id = Number(db.prepare("INSERT INTO operations (kind, label, person_id, state, started) VALUES (?, ?, ?, 'running', ?)").run(kind, label, personId, Date.now()).lastInsertRowid);

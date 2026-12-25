@@ -24,7 +24,6 @@ def _cast(value, typ):
     if typ == "float":
         return float(value)
     if isinstance(value, float):
-        # To the nearest integer, halfway cases away from zero.
         size = math.floor(abs(Fraction(value)) + Fraction(1, 2))
         value = -size if value < 0 else size
     return _in_range(value, typ)

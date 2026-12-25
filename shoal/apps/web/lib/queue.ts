@@ -1,10 +1,3 @@
-/**
- * What Reef still has to be told. A change is saved in the app database together with a job, then sent. When Reef is busy, full or
- * away, the job waits and is sent again, also after a restart. Nobody loses a message, it is only found later.
- *
- * Jobs of one namespace run one after the other, and so does background work of all of them. Between two namespaces the order does not
- * matter, because each job reads the state of the app when it runs.
- */
 import { APIConnectionError } from "@turbopuffer/turbopuffer";
 import type { DatabaseSync } from "node:sqlite";
 import { knownCapabilities } from "./capabilities";
@@ -15,14 +8,12 @@ import { storedRoute } from "./routing";
 
 interface Job { id: number; priority: number; lane: string; work: string; personId: string | null; channelId: string | null; attempts: number }
 
-/** What a person waits for goes before work that touches many rows. */
 const urgent = 0;
 const inBackground = 1;
 
 interface Watcher { calls: ReefCall[]; settle: () => void }
 interface State { tails: Map<string, Promise<unknown>>; active: Set<string>; timers: Map<string, NodeJS.Timeout>; watchers: Map<number, Watcher>; sending: Set<number>; background: Promise<unknown> }
 
-/** On the global object, because Next.js loads this module once per bundle. */
 const shared = globalThis as { shoalQueues?: WeakMap<DatabaseSync, State> };
 function stateOf(db: DatabaseSync): State {
   shared.shoalQueues ??= new WeakMap();
@@ -41,18 +32,20 @@ export function exclusively<T>(db: DatabaseSync, lane: string, work: () => Promi
 
 export interface Request { lane: string; work: Work; asker?: Asker; background?: boolean; notBefore?: number }
 
-/** Saves jobs. Call it in the transaction that changes the app, so that neither exists without the other. */
+/**
+ * Saves jobs. Call it in the transaction that changes the app, so that neither exists without the other. A change is saved together with
+ * its job, so nobody loses a message when Reef is away. Jobs of one namespace run one after the other, and so does background work of all
+ * of them, because Reef has one writer and SQLite does not queue who waits for it.
+ */
 export function enqueue(db: DatabaseSync, requests: Request[]): number[] {
   const { sending } = stateOf(db);
   const insert = db.prepare("INSERT INTO index_jobs (lane, priority, work, person_id, channel_id, created, next_attempt) VALUES (?, ?, ?, ?, ?, ?, ?)");
-  // The sandbox of the agent is a copy of the memory. What is removed or changed in one must not stay in the other.
   const hasSandbox = storedRoute(db, sandboxNamespace) !== undefined;
   const all = requests.flatMap(request => hasSandbox && request.lane === singleNamespace.memory ? [request, { ...request, lane: sandboxNamespace, asker: undefined }] : [request]);
   return all.flatMap(({ lane, work, asker, background = false, notBefore = 0 }) => {
     const priority = background ? inBackground : urgent;
     if (work.type === "rows") {
       if (!work.ids.length) return [];
-      // The rows are read when the job runs, so one job can stand for several changes.
       const open = db.prepare("SELECT id, work FROM index_jobs WHERE lane = ? AND priority = ? AND person_id IS ? AND channel_id IS ? AND attempts = 0 AND failed = 0 ORDER BY id DESC LIMIT 1")
         .get(lane, priority, asker?.id ?? null, asker?.channelId ?? null) as { id: number; work: string } | undefined;
       const waiting = open && !sending.has(open.id) ? JSON.parse(open.work) as Work : undefined;
@@ -104,17 +97,12 @@ function describeProblem(error: unknown): string {
   return `Reef refused the write (status ${status || "unknown"}).`;
 }
 
-/**
- * Background work of all namespaces goes one after the other. Reef has one writer for all of them, and SQLite does not queue who waits
- * for it: with several large writes at a time, some wait for 15 seconds, fail with "database is locked", and so does what a person posts.
- */
 function inBackgroundLine<T>(state: State, run: () => Promise<T>): Promise<T> {
   const next = state.background.then(run, run);
   state.background = next.catch(() => {});
   return next;
 }
 
-/** Sends the due jobs of one namespace, then sleeps until the next one is due. */
 function work(db: DatabaseSync, lane: string): void {
   const state = stateOf(db);
   if (state.active.has(lane)) return;
@@ -130,7 +118,6 @@ function work(db: DatabaseSync, lane: string): void {
         return job !== undefined;
       };
       const job = next();
-      // Somebody may have posted while it waited for its turn, which then goes first.
       return job?.priority === inBackground ? inBackgroundLine(state, () => send(next())) : send(job);
     }));
   })().catch(error => console.error("The queue of index writes stopped", error)).finally(() => {
@@ -142,13 +129,11 @@ function work(db: DatabaseSync, lane: string): void {
 }
 
 async function attempt(db: DatabaseSync, { watchers, sending }: State, job: Job): Promise<void> {
-  // Somebody may begin to wait for a job that is on its way already.
   const watcher = () => watchers.get(job.id);
   const calls: ReefCall[] = [];
   sending.add(job.id);
   try {
     await runWork(db, job.lane, JSON.parse(job.work) as Work, calls, job.personId ? { id: job.personId, channelId: job.channelId } : undefined);
-    // Another change may have joined this job in another process meanwhile. It then runs once more.
     db.prepare("DELETE FROM index_jobs WHERE id = ? AND work = ?").run(job.id, job.work);
     watcher()?.calls.push(...calls);
     watcher()?.settle();
@@ -157,17 +142,12 @@ async function attempt(db: DatabaseSync, { watchers, sending }: State, job: Job)
     const delay = retryDelay(error, job.attempts);
     if (delay === null) console.error("Reef refused a write, it is listed on the Index page", error);
     db.prepare("UPDATE index_jobs SET attempts = attempts + 1, next_attempt = ?, failed = ?, error = ? WHERE id = ?").run(Date.now() + (delay ?? 0), Number(delay === null), describeProblem(error), job.id);
-    // Whoever waits is told that it takes longer, unless Reef asked for a moment only.
     if (delay === null || delay > 1_000) watcher()?.settle();
   } finally {
     sending.delete(job.id);
   }
 }
 
-/**
- * How long somebody who posts waits for the index. Search answers for rows that wait, so this only decides whether the page can say that
- * the index has them. The released Reef can hold a write up for seconds behind a large one. A newer one does large work in short steps.
- */
 const patience = (): number => knownCapabilities().fromIndex ? 1_000 : 3_000;
 
 /** Sends jobs now and waits for them, but not longer than `patienceMs`. What is not done by then is sent in the background. */
@@ -210,7 +190,6 @@ export function retryFailed(db: DatabaseSync): void {
 export interface QueueStatus { waiting: number; failed: number; oldestMs: number | null; nextAttemptMs: number | null; problem: string | null }
 
 export function queueStatus(db: DatabaseSync): QueueStatus {
-  // Old namespaces that wait for their removal are no writes that anybody misses.
   const row = db.prepare("SELECT COALESCE(SUM(failed = 0), 0) AS waiting, COALESCE(SUM(failed), 0) AS failed, MIN(created) AS oldestMs, MIN(CASE WHEN failed = 0 THEN next_attempt END) AS nextAttemptMs FROM index_jobs WHERE lane <> ?").get(removalLane) as unknown as Omit<QueueStatus, "problem">;
   const last = db.prepare("SELECT error FROM index_jobs WHERE error IS NOT NULL ORDER BY failed DESC, id DESC LIMIT 1").get() as { error: string } | undefined;
   return { ...row, problem: last?.error ?? null };

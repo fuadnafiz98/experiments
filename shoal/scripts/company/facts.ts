@@ -1,19 +1,12 @@
-/**
- * Facts planted in the history. Questions are worded differently from the messages that answer them.
- * `{v}` is replaced by the value that is current at that point of the story.
- */
-
+/** `{v}` is replaced by the value that is current at that point of the story. With two or more values the last one supersedes the others. */
 export interface DecisionFact {
   topic: string;
   channel: string;
   question: string;
-  /** One statement per value. With two or more values the last one supersedes the others. */
   statements: string[];
   values: string[];
-  /** Values that were discussed but never chosen, used in distractor threads. */
   rejected: string[];
   reasons: string[];
-  /** An optional question about the reason, with words the answer must contain. */
   why?: { question: string; expected: string };
 }
 
@@ -68,9 +61,7 @@ export interface ProblemFact {
   cause: string;
   solution: string;
   expected: string;
-  /** When set, the fix is posted in this channel instead of the reporting thread. */
   solutionChannel?: string;
-  /** Word from the cause that a cross-channel answer must also contain. */
   causeExpected?: string;
 }
 

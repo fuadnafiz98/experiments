@@ -29,7 +29,6 @@ export function reasonsOf({ words, wordPlace, meaningPlace, within, fusedBy, poi
   const both = wordPlace !== null && meaningPlace !== null;
   return [
     ...(words.length ? [`Contains ${words.join(", ")}.`] : []),
-    // Reef combines the lists when its own embedding model compares the texts. That one counts words and only orders the matches again.
     ...(both && fusedBy === "reef" ? [`Place ${wordPlace} by words and ${meaningPlace} by similarity among the ${within ? `messages of ${within}` : "texts"} that contain any of the words. Reef combined the two.`]
       : both ? [`Place ${wordPlace} by words and ${meaningPlace} by meaning${among}.${fusedBy ? " Shoal combined the two." : ""}`]
       : wordPlace !== null ? [`Place ${wordPlace} by words${among}.`] : meaningPlace !== null ? [`Place ${meaningPlace} by meaning${among}.`] : []),

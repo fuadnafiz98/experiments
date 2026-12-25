@@ -76,14 +76,12 @@ def test_explain_query_reports_the_plan_the_query_takes(harness, profile, family
             answer = await harness.ask(namespace, body)
             assert 500 not in (explained.status, answer.status), (place, explained.text, answer.text)
             if explained.status != 200:
-                # Another part can fail first on a document, with a message of its own.
                 assert explained.status == answer.status in (400, 422), (
                     place,
                     explained.text,
                     answer.text,
                 )
             if answer.status != 200:
-                # The explanation leaves out only the errors that documents cause.
                 assert answer.plan is None, place
                 continue
             expected, taken = planned(explained), answer.plan.split(",")
@@ -94,9 +92,6 @@ def test_explain_query_reports_the_plan_the_query_takes(harness, profile, family
 
     assert harness.run(compare()) >= QUERIES / 4
 
-
-# --------------------------------------------------------------------------------------------------
-# One namespace, chosen requests.
 
 SCHEMA = {
     "text": {"type": "string", "full_text_search": True, "filterable": True, "glob": True},
@@ -324,10 +319,6 @@ def test_explain_query_waits_for_a_slot_like_a_query(docs, monkeypatch):
     assert docs.post(URL + "/explain_query", json=NEWEST).status_code == 429
 
 
-# --------------------------------------------------------------------------------------------------
-# Timeouts.
-
-
 @pytest.fixture
 def clock(monkeypatch):
     now = [0.0]
@@ -358,7 +349,6 @@ def test_a_timeout_says_why_the_query_read_every_document(
     assert (response.status_code, response.json()["error"]) == (503, deadline.TIMEOUT_MESSAGE + tail)
     [line] = [r.getMessage() for r in caplog.records if r.name == "reef.access"]
     assert line.partition(" plan=")[2] == (f"scan ({CONDITION}Glob)" if tail else "")
-    # The reason belongs to that query only.
     with pytest.raises(deadline.QueryTimeout) as expired, deadline.query_deadline(1):
         clock[0] += 2
         deadline.check()

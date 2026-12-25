@@ -1,4 +1,3 @@
-/** Kind 9: eight people search at once while two post. Every answer has to be right and in time. */
 import { type Corpus, idSet } from "./hard2-corpus";
 import type { Draft } from "./hard2-find";
 import { exporting, type InventedWords, posting, removing, searching, smallSearch, smokePhrases, step } from "./hard2-steps";
@@ -11,6 +10,7 @@ export const budgets = { list: 800, words: 1_000, counted: 1_500, hybrid: 1_500,
 const searchesEach = 3;
 const postsEach = 3;
 
+/** Eight people search at once while two post, and every answer has to be right and in time. */
 export function load(corpus: Corpus, invented: InventedWords, leaving: string, { load: own, writes: { say, place }, isTaken, hasSmoke }: Wording): Draft<ActionScenario>[] {
   const channel = (name: string) => corpus.channel(name).id;
   const pool = corpus.outsiders().filter(id => id !== leaving);
@@ -54,9 +54,7 @@ export function load(corpus: Corpus, invented: InventedWords, leaving: string, {
     return step(named(person, turn, text), as, searching(text, { limit: 100, onePerThread: true }), { conversations: idSet(ids.map(id => corpus.message(id).threadId ?? id)) }, { budgetMs: budgets.words });
   });
   { const topics = corpus.company.memory.filter(({ kind, channelId, topic }) => kind === "decision" && !topic.endsWith(" owner") && corpus.channel(channelId).kind === "public");
-    /** The first words of what was written. This only shows that hybrid search stays right under load, not that it is clever. */
     const { opening } = own;
-    /** Draws again when another set types it already. */
     const drawn = <T>(list: T[], typed: (item: T) => string): T => { for (;;) { const item = corpus.random.pick(list); if (!isTaken(typed(item))) return item; } };
     mix("Hybrid search with the words of a decision", (as, person, turn) => { const { statement, sourceMessageId } = drawn(topics, item => opening(item.statement)); return step(named(person, turn, opening(statement)), as, searching(opening(statement), { mode: "hybrid" }), { first: [sourceMessageId] }, { budgetMs: budgets.hybrid }); });
     mix("Memory and documents side by side", (as, person, turn) => {

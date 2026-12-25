@@ -1,7 +1,3 @@
-/**
- * What somebody gets must not depend on channels they cannot read, not even on how often those use an ordinary word. The same company
- * is indexed twice in a real Reef, with and without further messages in its private channel, and an outsider asks both.
- */
 import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
@@ -24,7 +20,6 @@ before(async () => { if (!skip) real = await startRealReef(); });
 after(async () => { delete process.env.SHOAL_PRIVATE_KEY_NAME; if (!skip) await real.stop(); });
 
 const outsider = "p3";
-/** Messages of 2025 in public channels. Their words are as common as the hidden ones make them seem. */
 const open = [
   "The harbour crane needs a new cable before winter", "Winter tyres for the van are in the shed", "Someone left the shed open again", "The cable of the winch is too short for the harbour",
   "Paint for the shed arrives with the van", "Our crane operator is on holiday in winter", "The harbour master asked for the paint list", "Short list of spare parts for the winch and the crane",
@@ -41,7 +36,6 @@ async function company(extra: number, key?: string): Promise<DatabaseSync> {
   for (let i = 0; i < 60; i++) say(db, `o${i}`, i % 3 ? "c1" : "c2", `2025-0${1 + i % 9}-${10 + i % 17}T09:00:00.000Z`, `${open[i % open.length]}${i % 4 ? "" : ", says the report"}, entry ${"abcdefghijklmnop"[i % 16]}${i}.`);
   for (let i = 0; i < extra; i++) say(db, `h${i}`, "c3", `2025-0${1 + i % 9}-20T09:00:00.000Z`, `${hidden[i % hidden.length]}.`);
   if (extra) {
-    // A year in which only the hidden channel was used, and hidden rows in the other namespaces.
     say(db, "h-old", "c3", "2019-05-01T09:00:00.000Z", "The first winter with the crane.");
     say(db, "h-new", "c4", "2027-05-01T09:00:00.000Z", "The last winter with the crane.");
     db.prepare("INSERT INTO documents (id, channel_id, author_id, ts, title, body) VALUES ('d2', 'c3', 'p1', '2025-03-01T09:00:00.000Z', 'Harbour probes', 'River probes measure the harbour, the water and the river level.')").run();
@@ -57,10 +51,8 @@ const queries = ["winter", "harbour paint list", "crane winch van shed", "who pa
 const variants: Partial<SearchRequest>[] = [{}, { mode: "text" }, { mode: "semantic" }, { sort: "newest" }, { sort: "decisions" }, { onePerThread: true }, { rerank: true }, { channelIds: ["c1"] }, { scope: "threads" }, { scope: "memory" }, { scope: "documents" }];
 const questions = ["Who paints the crane?", "What was decided about the winter tyres?", "How many messages are about the harbour?", "Who knows about the winch?", "When does the opera begin in the shed?", "How many messages were posted per year?"];
 
-/** Only how long something took may differ. */
 const written = (value: unknown): string => JSON.stringify(value, (key, one: unknown) => ["tookMs", "clientMs", "serverMs", "rerankMs", "embeddingMs", "ms", "timing"].includes(key) ? undefined : one, 1);
 
-/** Everything that the outsider can ask, with the whole answer. */
 async function answers(db: DatabaseSync): Promise<Map<string, string>> {
   const found = new Map<string, string>();
   const viewer = () => viewerFor(db, outsider);
@@ -114,12 +106,10 @@ test("a person sees only years in which they can find a message, in the log of r
 test("Shoal's scores put texts into the order of Reef's own", { skip }, async () => {
   const db = await company(0);
   for (const query of ["winter", "harbour paint list", "crane winch van shed", "painted cables reported"]) {
-    // Somebody who can read everything, so that both count the same texts.
     const { hits } = await searchTyped(db, viewerFor(db, "p1"), { query, scope: "messages", mode: "text", sort: "relevance", limit: 100, from: "2025-01-01", to: "2025-12-31" }, { facets: false, correct: false });
     const { rows } = await reef().namespace("shoal-messages-2025").query({ rank_by: ["text", "BM25", query], limit: 100 });
     const places = new Map(rows!.map((row, index) => [String(row.id), { index, score: Number(row.$dist) }]));
     assert.deepEqual(hits.map(({ id }) => id).sort(), [...places.keys()].sort(), query);
-    // Shoal estimates the mean length, so texts whose scores hardly differ may change places.
     const scores = hits.map(({ id }) => places.get(id)!.score);
     for (let index = 1; index < scores.length; index++) assert.ok(scores[index]! <= Math.min(...scores.slice(0, index)) * 1.03, `${query}: ${scores.slice(0, index + 1).map(score => score.toFixed(3))}`);
   }

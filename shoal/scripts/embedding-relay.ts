@@ -1,23 +1,12 @@
-/**
- * Stands between Reef and an embedding provider: npm run embedding-relay
- * - Reef connects directly and ignores HTTPS_PROXY. The relay goes through the proxy.
- * - Reef gives up on a write when one provider request fails, and embeds everything again on the next try. The relay splits
- *   a request into parts, repeats only the part that failed and remembers finished vectors, so the next try is short.
- * - Reef embeds the text of a search once per namespace. The relay asks the provider once.
- * GET /stats returns what was asked, remembered, repeated and used since the start.
- */
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 
 const upstream = process.env.EMBED_RELAY_UPSTREAM || "https://openrouter.ai/api/v1/embeddings";
 const port = Number(process.env.EMBED_RELAY_PORT || 8788);
-/** Vectors to remember, about 10 kB each with 512 dimensions. 0 turns this off. */
 const remembered = Number(process.env.EMBED_RELAY_CACHE ?? 5_000);
 const partSize = Number(process.env.EMBED_RELAY_PART || 64);
 const attempts = Number(process.env.EMBED_RELAY_ATTEMPTS || 4);
-/** Reef waits 15 seconds. The answer must be there before, even if it is an error. */
 const bulkLimits = { budgetMs: 13_000, attemptMs: 6_000 };
-/** One text is a search or a posted message. Somebody waits for it. */
 const singleLimits = { budgetMs: 6_000, attemptMs: 2_500 };
 
 interface EmbeddingRequest { model: string; input: string[]; dimensions?: number; encoding_format?: string }
@@ -28,7 +17,6 @@ class ProviderError extends Error {
 }
 
 const stats = { requests: 0, failedRequests: 0, texts: 0, rememberedTexts: 0, providerRequests: 0, providerFailures: 0, repeats: 0, tokens: 0, usd: 0, providerMs: 0 };
-/** Vectors as JSON, the most recently used last. */
 const vectors = new Map<string, string>();
 
 function remember(key: string, vector: string): void {
@@ -49,7 +37,6 @@ async function askProvider(body: EmbeddingRequest, authorization: string, timeou
     let answer: EmbeddingResponse;
     try { answer = JSON.parse(text); } catch { throw new ProviderError(502, `HTTP ${result.status}: ${text.slice(0, 200)}`); }
     if (!result.ok) throw new ProviderError(result.status, answer.error?.message ?? `HTTP ${result.status}`, result.headers.get("retry-after"));
-    // Some providers report a failure with status 200.
     const found: string[] = [];
     for (const { index, embedding } of answer.data ?? []) found[index] = JSON.stringify(embedding);
     if (body.input.some((_, index) => !found[index])) throw new ProviderError(502, answer.error?.message ?? "The provider left out vectors");
@@ -82,7 +69,6 @@ async function askWithRepeats(body: EmbeddingRequest, authorization: string, dea
 async function embed(body: EmbeddingRequest, authorization: string): Promise<{ data: string[]; asked: number }> {
   const { budgetMs, attemptMs } = body.input.length === 1 ? singleLimits : bulkLimits;
   const deadline = performance.now() + budgetMs;
-  // The token is part of the key, so a wrong one is still refused.
   const keyOf = (text: string) => createHash("sha256").update(JSON.stringify([authorization, body.model, body.dimensions, text])).digest("base64");
   const keys = body.input.map(keyOf);
   const known = new Map<string, string>();
@@ -97,7 +83,6 @@ async function embed(body: EmbeddingRequest, authorization: string): Promise<{ d
   for (const [key, vector] of known) remember(key, vector);
   const entries = [...missing];
   const parts = Array.from({ length: Math.ceil(entries.length / partSize) }, (_, i) => entries.slice(i * partSize, (i + 1) * partSize));
-  // A part that fails must not stop the others: their vectors shorten the next try.
   const results = await Promise.allSettled(parts.map(async part => {
     const found = await askWithRepeats({ ...body, input: part.map(([, text]) => text) }, authorization, deadline, attemptMs);
     part.forEach(([key], index) => { known.set(key, found[index]); remember(key, found[index]); });

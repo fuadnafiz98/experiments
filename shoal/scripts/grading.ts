@@ -1,4 +1,3 @@
-/** What both evaluations share: the questions, how an answer is compared with the known facts, and percentiles. */
 import type { DatabaseSync } from "node:sqlite";
 import type { AgentAnswer, SearchHit } from "../apps/web/lib/contract";
 import type { GroundTruth } from "./company/generate";

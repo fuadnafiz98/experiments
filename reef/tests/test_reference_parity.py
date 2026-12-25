@@ -51,9 +51,6 @@ def ids(response):
     return [row["id"] for row in response.json()["rows"]]
 
 
-# order_by.
-
-
 def test_order_by_is_accepted_wherever_rank_by_is(client):
     assert ids(client.post(V2 + "/query", json={"order_by": NEWEST, "limit": 3})) == [8, 7, 6]
     both = {"order_by": [["n", "asc"], NEWEST], "limit": 3}
@@ -99,7 +96,6 @@ def test_order_by_errors_are_those_of_rank_by(client):
         assert answers[0].json() == answers[1].json()
     for body in ({"queries": 5}, {"queries": [5]}, {"queries": [], "order_by": NEWEST}):
         assert client.post(V2 + "/query", json=body).status_code == 400
-    # A write is not a query: there it stays an unknown field, or an attribute of a row.
     row = {"id": 9, "vec": [1, 1], "order_by": "x"}
     assert client.post(V2, json={"upsert_rows": [row]}).is_success
     assert client.post(V2, json={"order_by": NEWEST}).status_code == 400
@@ -147,8 +143,6 @@ def test_order_by_answers_exactly_as_rank_by(harness, family, profile):
 
     harness.run(compare())
 
-
-# limit 0.
 
 RANKINGS = [
     ["id", "asc"],
@@ -215,7 +209,6 @@ def test_other_limits_are_refused_as_before(client):
     for limit in (-1, 10_001, 0.0, False, None, "0"):
         response = client.post(V2 + "/query", json={"rank_by": NEWEST, "limit": limit})
         assert (response.status_code, response.json()["error"]) == (400, message)
-    # A page without rows still has to be a valid query.
     for body in (
         {"rank_by": ["vec", "ANN", [1]], "limit": 0},
         {"rank_by": NEWEST, "limit": 0, "include_attributes": ["nope"]},
@@ -242,9 +235,6 @@ def test_limit_0_agrees_with_the_scan(harness):
     harness.statuses.clear()
     harness.run(compare())
     assert harness.statuses[200] > harness.statuses.total() / 2
-
-
-# Roles.
 
 
 def test_roles_follow_the_reference_table(tmp_path, monkeypatch):
@@ -279,9 +269,6 @@ def test_roles_follow_the_reference_table(tmp_path, monkeypatch):
     assert denied == {"status": "error", "error": "read or write permission required"}
 
 
-# The v1 encryption form.
-
-
 def test_the_metadata_patch_answers_the_v1_encryption_form(tmp_path, monkeypatch):
     keys = tmp_path / "keys.json"
     keys.write_text(json.dumps({"local": base64.b64encode(bytes(32)).decode()}))
@@ -298,13 +285,10 @@ def test_the_metadata_patch_answers_the_v1_encryption_form(tmp_path, monkeypatch
         url = f"/v1/namespaces/{name}/metadata"
         patched = client.patch(url, json={"read_only": True}).json()
         assert patched.pop("encryption") == v1
-        # Everything else is what the v2 GET returns, which keeps its own form.
         read = client.get(f"/v2/namespaces/{name}/metadata").json()
         assert read.pop("encryption") == v2
         assert patched == read
 
-
-# Status codes and help links.
 
 OVERSIZED = {"rank_by": NEWEST, "limit": 1, "filters": ["cat", "Eq", "x" * 2000]}
 
@@ -363,7 +347,6 @@ def test_errors_link_to_the_published_documentation(tmp_path, monkeypatch):
     sections = [api.HELP_LIMITS, api.HELP_ACCESS, api.HELP_LIMITS]
     for response, section in zip(failures(), sections, strict=True):
         assert response.json()["help_url"] == f"{address}#{section}"
-    # An error that no section explains has no link.
     missing = client.post("/v2/namespaces/missing/query", json={"rank_by": NEWEST, "limit": 1})
     assert missing.status_code == 404 and "help_url" not in missing.json()
 

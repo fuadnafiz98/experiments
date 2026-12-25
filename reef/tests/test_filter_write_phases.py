@@ -45,10 +45,6 @@ SCHEMA = {
 KINDS = {"uint": list(range(12)), "string": [str(n) for n in range(6)] + list("abcdé,")}
 
 
-# --------------------------------------------------------------------------------------------------
-# Both ways to evaluate the filters.
-
-
 def state(store, name="ns"):
     """Schema, metric and documents of a namespace, or None."""
     with store.transaction() as db:
@@ -177,7 +173,6 @@ def test_two_phases_answer_like_the_locked_evaluation(tmp_path, monkeypatch, see
     locked, before = pair(tmp_path, monkeypatch)
     tally = counted_snapshots(monkeypatch)
     if again:
-        # No two stamps are equal, so the second phase never takes over the plan of the first.
         real = index_meta.state_stamp
         monkeypatch.setattr(
             index_meta, "state_stamp", lambda *args: (stamp := real(*args)) and (object(), stamp)
@@ -229,7 +224,6 @@ def test_the_limit_and_one_more(tmp_path, monkeypatch, operation, partial, match
     assert answer["rows_affected"] == 3 and answer.get("rows_remaining") == (
         matching == 4 if partial else None
     )
-    # A scan that stopped at the limit is billed for every row, as one that did not.
     assert answer["billing"]["query"]["billable_logical_bytes_queried"] == 9 * (8 + 8 + 50)
 
 
@@ -251,10 +245,6 @@ def test_vectors_that_no_filter_names_are_cut_but_billed(tmp_path):
             assert row.keys() == cut[key].keys() and lean.get(key) == row
         assert lean.queried(info["schema"]) == whole.queried(info["schema"])
         assert dict(lean.some([3, 99, "4"])) == {3: cut[3]}
-
-
-# --------------------------------------------------------------------------------------------------
-# Other writes between the phases.
 
 
 def between(monkeypatch, action):
@@ -310,7 +300,7 @@ def test_writes_in_between_are_kept(tmp_path, monkeypatch, seed):
     seen = between(monkeypatch, interfere)
     answer = outcome(store, body)
     if seen.snapshot is None:
-        assert isinstance(answer, tuple)  # Refused in the first phase.
+        assert isinstance(answer, tuple)
         return
     ids = seen.snapshot.selection.ids
     limited = copy.deepcopy(body)
@@ -330,7 +320,6 @@ def test_writes_in_between_are_kept(tmp_path, monkeypatch, seed):
         return
     answer, expected = json.loads(answer), json.loads(expected)
     for each in (answer, expected):
-        # Billed for the rows read before, which the reference never saw.
         each["billing"]["query"].pop("billable_logical_bytes_queried")
     assert answer == expected
 
@@ -357,7 +346,6 @@ def recreate(store):
 @pytest.mark.parametrize(
     "action, left",
     [
-        # The first phase chose ids 1 and 2. Only 1 exists in the new namespace, and no longer matches.
         (recreate, [1, 5]),
         (lambda store: store.submit("ns", {"schema": {"n": {"filterable": False}}}), "not filterable"),
         (lambda store: store.submit("ns", {"schema": {"more": "string"}}), [3]),
@@ -439,10 +427,6 @@ def test_other_writers_go_on_while_the_filter_reads(tmp_path, monkeypatch):
     assert state(store)[2][4] == {"id": 4, "n": 2, "s": "b"}
 
 
-# --------------------------------------------------------------------------------------------------
-# When the filters stay under the lock.
-
-
 def test_ids_with_the_same_text(tmp_path):
     """A key names one document, whether its id is a number or a string."""
     store = Store(tmp_path / "x.db")
@@ -505,10 +489,6 @@ def test_patching_an_embedding_source_names_the_way_out():
     assert str(refused.value) == (
         "cannot patch embedding source 'text': upsert the whole row so that it is embedded again"
     )
-
-
-# --------------------------------------------------------------------------------------------------
-# The revision.
 
 
 def stamp(store, name="ns"):
@@ -615,11 +595,7 @@ def test_a_database_without_the_revision_gets_it(tmp_path):
         store.submit("ns", {"upsert_rows": [{"id": 1, "n": 2}]})
         assert revision(store) == first + 2
         assert verified(store, "ns") == []
-    assert first == 2  # The second start left the column alone.
-
-
-# --------------------------------------------------------------------------------------------------
-# The queue of writers.
+    assert first == 2
 
 
 def test_writers_are_served_in_order():
@@ -653,7 +629,7 @@ def test_a_writer_that_waits_in_vain(tmp_path):
         with pytest.raises(WriteBusy) as long:
             store.submit("ns", {"upsert_rows": [{"id": 1}]})
         store.write(db, "ns", {"upsert_rows": [{"id": 2}]})
-    assert isinstance(short.value, sqlite3.OperationalError)  # Answered 503 and retried as before.
+    assert isinstance(short.value, sqlite3.OperationalError)
     assert short.value.headers == {"retry-after-ms": "200", "x-should-retry": "true"}
     assert 3000 <= int(long.value.headers["retry-after-ms"]) < 10_000
     assert store.submit("ns", {"upsert_rows": [{"id": 1}]})["rows_upserted"] == 1
@@ -698,10 +674,6 @@ def test_the_wait_is_reported(tmp_path, monkeypatch):
     text = registry.render()
     assert "reef_write_lock_wait_seconds_count 2" in text
     assert "reef_write_lock_held_seconds_count 2" in text
-
-
-# --------------------------------------------------------------------------------------------------
-# Pin flags and the database file.
 
 
 def test_pin_flags_are_remembered_until_a_commit(tmp_path, monkeypatch):

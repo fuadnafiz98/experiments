@@ -18,10 +18,8 @@ from reef.layout import Codec
 WAIT = 5
 ROWS = 3000
 QUERY = "/v2/namespaces/ns/query"
-# Matches nothing and no index can answer it, so the query reads every document.
 SCAN = {"aggregate_by": {"n": ["Count"]}, "filters": ["text", "Glob", "*absent*"]}
 FIRST = {"rank_by": ["id", "asc"], "top_k": 1}
-# One statement that keeps SQLite busy for far more than two seconds and returns one row.
 LONG_STATEMENT = """WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200000000)
     SELECT count(*) FROM n"""
 
@@ -272,7 +270,7 @@ def test_any_error_of_a_statement_after_the_deadline_is_a_timeout(client, monkey
 
 
 def test_any_error_after_an_interrupt_is_a_timeout_whatever_the_clock_says(db, monkeypatch):
-    monkeypatch.setattr(deadline, "monotonic", lambda: 0.0)  # Never reaches the deadline.
+    monkeypatch.setattr(deadline, "monotonic", lambda: 0.0)
     with (
         pytest.raises(QueryTimeout),
         deadline.query_deadline(0.02),
@@ -289,7 +287,7 @@ def test_any_error_after_an_interrupt_is_a_timeout_whatever_the_clock_says(db, m
 def test_requests_sharing_a_pinned_load_survive_the_client_that_started_it(
     client, documents_read, monkeypatch
 ):
-    monkeypatch.setenv("REEF_INDEX", "0")  # With an index there is no load to share.
+    monkeypatch.setenv("REEF_INDEX", "0")
     seed(client, rows=300)
     pin = client.patch("/v1/namespaces/ns/metadata", json={"pinning": {"replicas": 1}})
     assert pin.status_code == 200
@@ -331,7 +329,7 @@ def test_an_interrupted_query_ends_its_read_transaction(tmp_path):
             db.execute("BEGIN")
             with deadline.watch(db):
                 query(db)
-        assert stopped.value is not None  # The exception, and so its traceback, is still alive.
+        assert stopped.value is not None
         writer.execute("INSERT INTO t VALUES(0)")
         writer.commit()
         writer.execute("PRAGMA busy_timeout=0")
@@ -353,7 +351,7 @@ def test_a_statement_that_starts_after_the_deadline_is_interrupted_too(db):
 
 
 def test_an_interrupted_statement_is_a_timeout_whatever_the_clock_says_later(db, monkeypatch):
-    monkeypatch.setattr(deadline, "monotonic", lambda: 0.0)  # Never reaches the deadline.
+    monkeypatch.setattr(deadline, "monotonic", lambda: 0.0)
     with (
         pytest.raises(QueryTimeout),
         deadline.query_deadline(0.02),
@@ -368,7 +366,7 @@ def test_without_a_deadline_a_query_still_stops_for_its_client(db, monkeypatch):
     event = threading.Event()
     token = deadline.client_event.set(event)
     try:
-        assert not deadline.active()  # Writes run like this.
+        assert not deadline.active()
         with deadline.until_client_leaves(), deadline.query_deadline():
             assert deadline.active()
             threading.Timer(0.05, deadline.client_left, [event]).start()

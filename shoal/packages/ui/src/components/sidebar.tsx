@@ -69,7 +69,6 @@ function SidebarProvider({
   const isMobile = useIsMobile()
   const [openMobile, setOpenMobile] = React.useState(false)
 
-  // Uncontrolled state; openProp and setOpenProp take over when the sidebar is controlled.
   const [_open, _setOpen] = React.useState(defaultOpen)
   const open = openProp ?? _open
   const setOpen = React.useCallback(
@@ -86,7 +85,6 @@ function SidebarProvider({
     [setOpenProp, open]
   )
 
-  // A keyboard toggle (⌘B) is used too often to animate; a click slides the panel.
   const [instant, setInstant] = React.useState(false)
   const toggle = React.useCallback(
     (fromKeyboard: boolean) => {
@@ -115,7 +113,6 @@ function SidebarProvider({
 
   const state = open ? "expanded" : "collapsed"
 
-  /* Paints the page behind the shell in the sidebar's grey (see html[data-sidebar-shell] in globals.css). */
   React.useLayoutEffect(() => {
     const root = document.documentElement
     root.setAttribute("data-sidebar-shell", "")
@@ -225,15 +222,9 @@ function Sidebar({
       data-side={side}
       data-slot="sidebar"
     >
-      {/* This is what handles the sidebar gap on desktop */}
       <div
         data-slot="sidebar-gap"
         className={cn(
-          /*
-            The gap's width animates (a layout property) so the page beside it re-wraps in step with
-            the slide. A transform would be cheaper, but the content would then re-wrap in a single
-            frame at one end of the slide.
-          */
           "relative w-(--sidebar-width) bg-transparent transition-[width] duration-300 ease-(--ease-drawer) group-data-instant/sidebar-wrapper:transition-none",
           "group-data-[collapsible=offcanvas]:w-0",
           "group-data-[side=right]:rotate-180",
@@ -246,14 +237,7 @@ function Sidebar({
         data-slot="sidebar-container"
         data-side={side}
         className={cn(
-          /*
-            Offcanvas close: the panel stays where it is and the page (SidebarInset, one layer up with
-            an opaque background) slides over it as the gap closes, so only one thing moves. Once the
-            slide ends the panel turns invisible, which also takes it out of the tab order; visibility
-            flips at the end of the transition when hiding and at the start when showing.
-          */
           "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[width,visibility] duration-300 ease-(--ease-drawer) group-data-instant/sidebar-wrapper:transition-none data-[side=left]:left-0 data-[side=right]:right-0 group-data-[collapsible=offcanvas]:invisible md:flex",
-          // Adjust the padding for floating and inset variants.
           variant === "floating" || variant === "inset"
             ? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
             : "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l",
@@ -563,10 +547,6 @@ function SidebarMenuButton({
   return <SidebarMenuButtonTooltip trigger={comp} tooltip={tooltip} />
 }
 
-/*
-  Only buttons with a tooltip read the sidebar's open state. If every menu button read it, each
-  toggle would re-render the whole menu in the same task as the click and delay the slide's first frame.
-*/
 function SidebarMenuButtonTooltip({
   trigger,
   tooltip,

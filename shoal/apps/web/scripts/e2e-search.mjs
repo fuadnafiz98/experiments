@@ -1,12 +1,3 @@
-/**
- * Walks through what the search page can do beyond words, in a browser against a running web app and Reef, one step for each
- * feature. It posts messages, because the generated company has no ticket numbers, file names or Chinese texts:
- *
- *   npm run setup && npm run build && npm start
- *   node apps/web/scripts/e2e-search.mjs
- *
- * SHOAL_URL, SHOAL_PASSPHRASE and SHOAL_SHOTS work as in e2e.mjs. Playwright must be installed globally.
- */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -31,7 +22,6 @@ const post = async (route, body, session) => {
   return response.json();
 };
 
-/** Two people of whom only the second can read the private channel. */
 const { people } = await (await fetch(`${base}/api/session`)).json();
 let outsider, member, privateChannel, publicChannel;
 for (const { id } of people) {
@@ -179,7 +169,6 @@ const steps = {
     await visible(status.filter({ hasText: new RegExp(`^${count} results? in`) }));
     await strip.getByRole("button", { name: "Show all months" }).click();
     await visible(status.filter({ hasText: all.split(" in ")[0] }));
-    // A bar does the same as the select.
     await strip.locator(".recharts-bar-rectangle path").first().click();
     await visible(strip.getByText(/^Results in /));
   },

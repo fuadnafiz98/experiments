@@ -9,7 +9,6 @@ import type { Id, SearchHelp as Help, SearchRequest } from "../../lib/contract";
 import { useDebounced, useResource } from "../use-resource";
 import { ResultItem } from "./result-item";
 
-/** Models answer slowly and their requests are limited, so they get a text only when nobody has typed for this long. */
 const restMs = 900;
 
 export interface SearchHelpState { help: Help | undefined; loading: boolean }
@@ -22,7 +21,6 @@ export function useSearchHelp(request: SearchRequest | null, viewerId: Id | unde
   const rewrites = first.data?.modelAvailable === true;
   const second = useResource(rewrites && rested === key ? key : null, (signal) => searchHelp({ ...request!, rewrite: true }, signal), viewerId);
   if (!key) return { help: undefined, loading: false };
-  // Help for the text before this one is not kept on screen: "Maybe you mean" would then point at something else.
   return { help: second.data ?? first.data, loading: first.loading || (rewrites && !second.data && !second.error) };
 }
 

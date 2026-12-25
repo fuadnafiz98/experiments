@@ -36,11 +36,9 @@ class StandIn:
     def __init__(self, kept=True):
         self.script = []
         self.requests = []
-        # The paths and headers of the requests, and the client address of each.
         self.lines = []
         self.clients = []
         self.lock = threading.Lock()
-        # Replaced by tests that hold requests back.
         self.before = lambda data: None
         stand_in = self
 
@@ -180,9 +178,6 @@ def client_present():
         deadline.client_event.reset(token)
 
 
-# Repeats
-
-
 @pytest.mark.parametrize(
     "failure", [500, 503, 429, (503, {"Retry-After": "0"}, b"x"), cut_off, half_an_answer, broken_chunk]
 )
@@ -230,7 +225,6 @@ def test_retry_after_is_honoured_within_the_time_limit(stand_in, monkeypatch):
     started = time.monotonic()
     embed("one")
     assert 1 <= time.monotonic() - started < 5
-    # A pause beyond the limit is not begun: the caller learns at once how long to wait.
     monkeypatch.setenv("REEF_EMBED_TIMEOUT_SECONDS", "2")
     stand_in.script = [(429, {"Retry-After": "3"}, b"")]
     started = time.monotonic()
@@ -262,7 +256,6 @@ def test_a_rate_limited_provider_does_not_block_other_queries(api, stand_in):
     assert upsert(api, "a", "one").status_code == 200
     assert api.post("/v2/namespaces/plain", json={"upsert_rows": [{"id": 1}]}).status_code == 200
     stand_in.script = [(429, {"Retry-After": "7"}, b"")] * 100
-    # As many as may execute at once.
     with ThreadPoolExecutor(8) as pool:
         started = time.monotonic()
         limited = [pool.submit(ask, api, "a", f"text {i}") for i in range(8)]
@@ -273,9 +266,6 @@ def test_a_rate_limited_provider_does_not_block_other_queries(api, stand_in):
         for answer in [future.result(30) for future in limited]:
             assert answer.status_code == 429 and answer.headers["Retry-After"] == "7"
         assert time.monotonic() - started < 5
-
-
-# Reasons
 
 
 def test_a_refusal_names_the_status_and_shows_its_text_only_when_asked(
@@ -341,9 +331,6 @@ def test_a_token_that_cannot_be_sent_is_not_logged(stand_in, monkeypatch, caplog
     assert "request not sent" in caplog.text and "secret" not in caplog.text
 
 
-# Time limits
-
-
 @pytest.fixture
 def silent(stand_in):
     """A provider that does not answer until the test ends."""
@@ -402,9 +389,6 @@ def test_a_cancelled_query_is_not_repeated(stand_in):
     assert len(stand_in.requests) == 1
 
 
-# Connections
-
-
 def test_connections_are_kept_and_one_thread_uses_each(stand_in, monkeypatch):
     monkeypatch.setenv("REEF_EMBED_CONCURRENCY", "4")
     monkeypatch.setenv("REEF_EMBED_CACHE_BYTES", "0")
@@ -450,7 +434,6 @@ def test_a_connection_closed_while_idle_costs_no_repeat(stand_in, monkeypatch):
     assert len(client._idle) == 1
     client._idle[0][1].sock.shutdown(socket.SHUT_RDWR)
     assert embed("two")[0] == [vector("two")]
-    # The same without an answer on a new connection is a failure.
     client._idle.clear()
     stand_in.script = [cut_off]
     with pytest.raises(provider.ModelUnavailable, match="connection to the embedding provider failed"):
@@ -477,9 +460,6 @@ def test_a_provider_that_closes_every_connection_still_works(stand_in, monkeypat
         monkeypatch.setenv("REEF_EMBED_URL", other.url)
         assert embed("one")[0] == [vector("one")]
         assert embed("two")[0] == [vector("two")]
-
-
-# Proxies
 
 
 class Proxy:
@@ -560,9 +540,6 @@ def test_a_malformed_setting_stops_the_start(monkeypatch, name, value):
     assert started.returncode != 0 and name in started.stderr and "hidden" not in started.stderr
 
 
-# Each text once
-
-
 def test_equal_texts_are_sent_once_and_placed_at_every_position(api, stand_in):
     response = upsert(api, "a", "one", "two", "one", "three", "two")
     assert response.json()["performance"]["embedding_tokens"] == 30
@@ -589,7 +566,6 @@ def test_templates_and_shapes_are_part_of_the_key(stand_in, monkeypatch):
     monkeypatch.setenv("REEF_EMBED_TOKEN", "changed")
     embed("x", model="n")
     assert len(stand_in.requests) == 5
-    # The stand-in only has vectors of DIMS numbers, so a longer one is refused, not remembered.
     with pytest.raises(provider.ModelUnavailable, match="Invalid vector"):
         models.embed(["x"], "n", DIMS + 1, {})
     assert stand_in.requests[-1]["dimensions"] == DIMS + 1
@@ -675,7 +651,6 @@ def test_the_memory_is_bounded_and_can_be_switched_off(stand_in, monkeypatch):
     memory = models.MEMORY
     assert len(memory._vectors) == 3 and memory._bytes == 3 * entry
     stand_in.requests.clear()
-    # The use of "a" kept it; "b" was the one to go.
     embed("a", "c", "d")
     assert stand_in.requests == []
     embed("b")
@@ -711,9 +686,6 @@ def test_reranking_uses_the_same_client(api, stand_in):
     assert [path for path, _ in stand_in.lines] == ["/v1/rerank"] * 2
 
 
-# Hosted model names
-
-
 def test_a_hosted_name_has_its_documented_shape_once_an_operator_maps_it(stand_in, monkeypatch):
     name = "voyage/voyage-4"
     with pytest.raises(ValueError, match="Unknown embedding model"):
@@ -723,7 +695,6 @@ def test_a_hosted_name_has_its_documented_shape_once_an_operator_maps_it(stand_i
     models.validate_model_shape(name, 2048, "f32")
     with pytest.raises(ValueError, match="does not support 300 dimensions"):
         models.validate_model_shape(name, 300, "f16")
-    # A size that the operator states is the only one, as for any other name.
     monkeypatch.setenv("REEF_EMBED_MODELS", json.dumps({name: {"default_dims": 300}}))
     models.validate_model_shape(name, 300, "f16")
     with pytest.raises(ValueError, match="does not support 1024 dimensions"):

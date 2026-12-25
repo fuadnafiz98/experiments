@@ -1,4 +1,11 @@
-"""Maintain BM25 postings and plan bounded, exact full-text queries."""
+"""Maintain BM25 postings and plan bounded, exact full-text queries.
+
+VECTOR_BATCH is 2048 because NumPy gives up the interpreter lock in every operation on more than 500
+elements, and 512 was up to 25% slower with four queries at once. MAX_UNION_POSTINGS bounds memory
+at up to 220 bytes per posting, about 110 MB per query. READ_PER_TEST compares at most 1.8 us for
+reading a key with 3 us for testing one. No request can set a key that begins with $, such as STORED
+and UNBUILT.
+"""
 
 from collections import Counter
 from heapq import merge
@@ -27,38 +34,19 @@ from .ranking import BM25Corpus, BM25Field, BM25Union, _bm25_query, bm25_page, b
 from .schema import type_of
 from .text import tokenize
 
-# Deeper rank expressions are left to the exhaustive engine.
 MAX_EXPRESSION_DEPTH = 64
-# Keys per `IN (...)` lookup, well below SQLite's bound on statement parameters.
 KEY_BATCH = 500
-# Documents ranked per streaming step (at least the rows the page needs).
 MIN_STREAM_BATCH = 1024
-# Postings scored per vectorised step of a streamed query. NumPy releases the interpreter lock in
-# every operation on more than 500 elements, so with four queries at once 512 was up to 25% slower.
 VECTOR_BATCH = 2048
-# Postings of one streamed query that may be ranked in memory; above it, documents are merged one by
-# one. Measured peak: up to 220 bytes per posting (distinct 36-character IDs: string, dictionary entry,
-# slot, array elements), so about 110 MB per query and under 1 GB for the default 8 concurrent ones.
 MAX_UNION_POSTINGS = 500_000
-# A single-field query with more distinct terms is not streamed.
 MAX_STREAM_TERMS = 256
-# Bound work before falling back to an equality stream or a full scan.
 MAX_FILTER_POSTINGS = 4096
-# The documents of a page of at most so many rows are found by testing the best ranked ones, a larger
-# page by reading the key of every document that matches the filter.
 MAX_TESTED_PAGE = 1000
-# Ranked documents tested in the first step; every further step tests twice as many.
 MIN_TESTED_KEYS = 256
-# Matching keys read, all at once, in the time it takes to test one key: 0.2 to 1.8 us against 3 us.
 READ_PER_TEST = 4
-# A posting as it is read, and one term's postings as a source for bulk.pages.
 POSTING = "key", "tf", "len"
 TERM = "postings WHERE name=? AND field=? AND term=?"
-# Conditions that analyse the text of a document.
 WORD_OPERATORS = {"ContainsAllTokens", "ContainsAnyToken", "ContainsTokenSequence"}
-# Keys in the settings of an attribute of an effective schema (index_meta.effective). No request can
-# set a key that begins with $. STORED holds the value of the column `field` in the tables below, if
-# it is not the name of the attribute. UNBUILT marks an attribute whose entries are still being built.
 STORED = "$text_stored"
 UNBUILT = "$text_unbuilt"
 TABLES = {
@@ -188,7 +176,6 @@ def remove(db, name, stored, keys):
     _totals(db, name, {field: -length for field, length in removed.items()})
 
 
-# Reasons for a scan that plan.declined cannot see in a request.
 MANY_TERMS = "the text query has too many different words"
 MANY_POSTINGS = "the words of the text query occur too often"
 UNFINISHED = "the text index of an attribute is still being built"
@@ -301,7 +288,10 @@ def _load(source, words, schema, budget, filtered):
 
 
 def _documents(source, field, terms):
-    # The merge holds a page of every term, so together they are as large as one page.
+    """The postings of several terms, merged by document.
+
+    The merge holds a page of every term, so together they are as large as one page.
+    """
     size = max(1, bulk.PAGE // len(terms))
 
     def postings(term):
@@ -397,7 +387,6 @@ class _Scored(NamedTuple):
     keys: list
     scores: np.ndarray
     lengths: np.ndarray
-    # The (term, slots, term frequencies) of every batch of postings.
     parts: list
 
 
@@ -473,10 +462,12 @@ def _words_by_slot(parts, wanted, used):
 
 
 def _merged_winners(source, expr, terms, stats, corpus, schema, metric, numeric, needed, filtered):
-    """Like _union_winners, but document by document in bounded memory, for any posting count."""
+    """Like _union_winners, but document by document in bounded memory, for any posting count.
+
+    A cursor per term avoids sorting all postings into a temporary table.
+    """
     field = expr[0]
     if filtered is None:
-        # An ordered cursor per term avoids sorting all postings into a temporary table.
         docs = _documents(source, field, terms)
     else:
         docs = _filtered_documents(source, field, terms, filtered)
@@ -546,10 +537,6 @@ def _stream(source, expr, terms, schema, metric, needed, filtered=None, selected
             source, expr, terms, stats, corpus, schema, metric, numeric, needed, filtered
         )
     return _page_of(winners, corpus, field)
-
-
-# --------------------------------------------------------------------------------------------------
-# Filters that the index answers but does not bound (predicate.py), prefixes and score formulas.
 
 
 def _tested(source, selected, keys):
@@ -855,6 +842,9 @@ def select(source, part, schema, metric, budget, attribute_cap):
 
     The rows may lack attributes that evaluating the part cannot read; see _stubs and
     unread_vectors.
+
+    It returns None for an invalid query, whose errors the exhaustive path raises in the engine's
+    order.
     """
     from .source import unread_vectors
 
@@ -866,11 +856,9 @@ def select(source, part, schema, metric, budget, attribute_cap):
         source.declined_reason = declined.reason
         return _scan_ranked(source, part, schema, budget)
     except ValueError:
-        # The exhaustive path preserves the engine's validation order.
         return None
     if part.get("filters") is None:
         return _stubs(source, keys, schema), corpus
-    # The engine applies the filter to these rows, so they need the attributes it names.
     return list(source.fetch(keys, unread_vectors(part, schema)).values()), corpus
 
 
@@ -906,11 +894,8 @@ class _Query(NamedTuple):
     """A ranking that only combines BM25 leaves, and the page it is for."""
 
     expr: list
-    # {field: _Words}
     words: dict
-    # How many leading documents the page ends at.
     needed: int
-    # The terms if the ranking is one leaf without a prefix and with few enough terms to stream.
     leaf_terms: set | None
 
 
@@ -969,13 +954,10 @@ def _select_bounded(source, query, filters, schema, metric, budget, attribute_ca
     try:
         if not candidate_safe(filters, schema):
             raise _Fallback
-        # For rare terms, fetch only scored candidates. The query engine applies the complete
-        # filter before ranking and taking the page.
         posting_limit = min(budget, candidate_cap(MAX_FILTER_POSTINGS, documents))
         ids, corpus = _load(source, query.words, schema, posting_limit, None)
         return sorted(map(str, ids)), corpus
     except _Fallback:
-        # Filters that only amount to an Eq, and In.
         if page := _along_filter(source, query, filters, schema, metric):
             return page
         raise

@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { evidenceFor, type Rarity, weakNotice } from "./closeness";
 
-/** 10,000 texts, in which a few words are ordinary and all others are rare. */
 const rarity = (frequencies: Record<string, number>): Rarity => ({ frequencies: new Map(Object.entries(frequencies)), texts: 10_000 });
 const ordinary = rarity({ team: 900, office: 700, meet: 800, lantern: 3, parade: 0, invoic: 400, amber: 2, kettle: 4, wobbl: 5 });
 const isWeak = (query: string, text: string, known?: ReadonlySet<string>) => evidenceFor(query, ordinary, known)(text).isWeak;

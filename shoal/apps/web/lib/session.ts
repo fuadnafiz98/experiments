@@ -1,7 +1,3 @@
-/**
- * Who is signed in. A session is a signed token in an HttpOnly cookie. It names the person, and is valid until it expires, the person
- * signs out or their passphrase changes. The app database keeps salted hashes of passphrases and nothing else about them.
- */
 import { createHmac, randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import { linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -20,7 +16,6 @@ const secretLength = 32;
 
 let storedSecret: string | undefined;
 
-/** The key that signs sessions: SHOAL_SESSION_SECRET, or a random one in a file next to the app database. */
 function signingKey(): string {
   const configured = process.env.SHOAL_SESSION_SECRET?.trim();
   if (configured) {
@@ -30,6 +25,7 @@ function signingKey(): string {
   return storedSecret ??= readOrCreateSecret(path.join(path.dirname(databasePath()), "session-secret"));
 }
 
+/** Linking fails if another process was faster, and never shows a half-written file. */
 export function readOrCreateSecret(file: string): string {
   const read = () => {
     const secret = readFileSync(file, "utf8").trim();
@@ -45,7 +41,6 @@ export function readOrCreateSecret(file: string): string {
   const draft = `${file}.${randomUUID()}`;
   writeFileSync(draft, randomBytes(32).toString("base64url"), { mode: 0o600 });
   try {
-    // Linking fails if another process was faster, and never shows a half-written file. Both then use the same secret.
     linkSync(draft, file);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
@@ -72,9 +67,9 @@ export async function setPassphrase(db: DatabaseSync, personId: Id, passphrase: 
 /** Whether everybody who can sign in does it with the sample passphrase. Once one person has their own, real people may use this Shoal. */
 export const everybodyUsesSamplePassphrase = (db: DatabaseSync): boolean => (db.prepare("SELECT MIN(is_sample) AS sample FROM credentials").get() as { sample: number | null }).sample === 1;
 
+/** The work is done in either case, so that the time does not tell who has a passphrase. */
 export async function passphraseMatches(db: DatabaseSync, personId: Id, passphrase: string): Promise<boolean> {
   const known = credentialOf(db, personId);
-  // The work is done in either case, so that the time does not tell who has a passphrase.
   const hash = await hashOf(passphrase, known?.salt ?? "nobody");
   return known !== undefined && equal(hash, known.hash);
 }
@@ -84,9 +79,9 @@ function equal(a: string, b: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-/** The person's hash is part of what is signed, so a new passphrase ends all sessions that began with the old one. */
 const signature = (body: string, { salt, hash }: Credential) => createHmac("sha256", signingKey()).update([body, salt, hash].join("\n")).digest("base64url");
 
+/** The person's hash is part of what is signed, so a new passphrase ends all sessions that began with the old one. */
 export function createSession(db: DatabaseSync, personId: Id, now = Date.now()): string {
   const credential = credentialOf(db, personId);
   if (!credential) throw new Error("A person without a passphrase cannot have a session.");
@@ -132,7 +127,6 @@ export function sessionCookie(request: Request, token: string | null): string {
   return [`${sessionCookieName}=${token ?? ""}`, "Path=/", "HttpOnly", "SameSite=Lax", `Max-Age=${token ? sessionSeconds : 0}`, ...(secure ? ["Secure"] : [])].join("; ");
 }
 
-/** Failed attempts per person. They are kept in memory, so they start over with the server. */
 const mostAttempts = 5;
 const attemptWindowMs = 5 * 60_000;
 const attempts = new Map<Id, { count: number; until: number }>();

@@ -1,13 +1,10 @@
-/**
- * What may leave for a provider of models. Live mode sends channel text to a chat model, and a neural embedding model gets the text
- * of everything that is indexed. Private channels and direct messages stay out of both unless the setting allows it.
- */
 import type { DatabaseSync } from "node:sqlite";
 import type { Id } from "./contract";
 import { embeddingModel, localEmbeddingModel } from "./namespaces";
 import type { Viewer } from "./scoped";
 import { publicChannelIds } from "./store";
 
+/** Private channels and direct messages stay out of the chat model and the embedding model unless the setting allows it. */
 export const sendsPrivateText = (): boolean => process.env.SHOAL_PRIVATE_TEXT_TO_PROVIDERS?.trim() === "1";
 
 /**

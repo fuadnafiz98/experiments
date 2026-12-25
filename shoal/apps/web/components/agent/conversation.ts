@@ -18,7 +18,6 @@ function toRequest(messages: AgentMessage[], channel: Channel | undefined): Agen
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Replays a fixture answer through the same stream format as the server. */
 function fixtureStream(request: AgentQuestion): ReadableStream<UIMessageChunk> {
   return new ReadableStream<UIMessageChunk>({
     async start(controller) {

@@ -36,7 +36,6 @@ if (existsSync(resultFile)) throw new Error(`${path.basename(resultFile)} exists
 const setName = options.smoke ? "smoke.json" : "scenarios.json";
 const { set: { corpus: facts, ...set }, sha: setSha } = readSet(path.join(home, setName));
 if (!facts) throw new Error(`${setName} does not say which company it belongs to.`);
-// What nobody may be shown comes from the same company, not from the set.
 const corpus = new Corpus(facts.seed, facts.scale);
 if (corpus.facts().sha256 !== facts.sha256) throw new Error("The generator makes another company than the one of the set.");
 const privateText = new PrivateText(corpus);
@@ -44,19 +43,16 @@ const closed = new Set(facts.hidden.map(({ id }) => id));
 
 /** One request and where its time went. `reefMs` adds up what Shoal reports and is at most `ms`. Null where the app reports nothing. */
 export interface Timed { kind: "search" | "write" | "agent" | "other"; ms: number; reefMs: number | null; budgetMs?: number }
-export interface Problem { step: string; text: string; /** Right, but not in time. */ late?: true; leak?: true }
+export interface Problem { step: string; text: string; late?: true; leak?: true }
 export interface Played {
   id: string; kind: Scenario["kind"]; title: string; asker: string; missingFeature?: string;
-  /** First text, first five results, search only. For kinds 6 to 9 every step of the scenario. */
   pass: boolean; problems: Problem[];
-  /** Kinds 1 to 5: the place of each target, null when it is not on the first page. */
   places?: (number | null)[];
   agent?: { pass: boolean; problems: string[]; answer: string; cited: string[] };
   requests: Timed[]; ms: number;
 }
 
 const sessions = new Map<string, { Cookie: string }>();
-/** Signs in once for each person, before anything is timed. */
 async function sessionOf(as: Step["as"]): Promise<Record<string, string>> {
   if (as === null) return {};
   const id = as === "forged" ? set.scenarios[0]!.asker.id : as;
@@ -75,7 +71,7 @@ async function send(as: Step["as"], request: Request): Promise<{ answer: Answer;
   const ms = performance.now() - started;
   const isCsv = response.headers.get("content-type")?.startsWith("text/csv");
   let body: unknown = text;
-  if (!isCsv) try { body = JSON.parse(text); } catch { /* Not JSON is judged by its status. */ }
+  if (!isCsv) try { body = JSON.parse(text); } catch {}
   const rows = isCsv ? readCsv(text) : undefined;
   const listed = rows ? { ids: rows.map(row => row.id ?? ""), conversations: rows.map(row => row.threadId || row.id || "") } : listedIn(body);
   const { reef, timing } = bodyOf({ body });
@@ -89,20 +85,16 @@ async function send(as: Step["as"], request: Request): Promise<{ answer: Answer;
 
 const round = (ms: number) => Math.round(ms * 10) / 10;
 
-/** Plays one scenario. What it saved and got lives here and ends with it. */
 class Play {
   readonly problems: Problem[] = [];
   readonly requests: Timed[] = [];
-  /** Everything that was sent and received. Only what failed or was flagged is stored. */
   readonly exchanges: Exchange[] = [];
   private readonly saved = new Map<string, string>();
   private readonly answers = new Map<string, Answer>();
-  /** What this scenario has written where everybody can read it. It may come back to others. */
   private readonly posted: string[] = [];
 
   constructor(private readonly scenario: Scenario) {}
 
-  /** Puts saved values in the place of their names. */
   private filled<T>(value: T): T {
     if (typeof value === "string") {
       return value.replace(/\$[a-z]+\d*(?:\.text)?/gi, name => {
@@ -117,7 +109,6 @@ class Play {
 
   private note(step: string, texts: string[], more: Partial<Problem> = {}) { this.problems.push(...texts.map(text => ({ step, text, ...more }))); }
 
-  /** Every response of every scenario is looked through for what the person may not know. */
   private inspect(name: string, as: Step["as"], request: Request, { body }: Answer, stated: Stated = {}) {
     const person = as === "forged" ? null : as;
     this.note(name, privateText.leaks(body, person, [JSON.stringify(request), ...this.posted].join("\n"), stated), { leak: true });
@@ -140,7 +131,6 @@ class Play {
     }
   }
 
-  /** Sends a step and reads the pages behind it. */
   private async fetch(step: Step, race?: string): Promise<Answer> {
     const request = this.filled(step.request);
     const exchange = this.exchange(step.name, step.as, request, { ...(step.expect.sameAs ? { comparedWith: step.expect.sameAs.step } : {}), ...(race ? { race } : {}) });
@@ -200,8 +190,7 @@ class Play {
 
   async actions({ actions, cleanup }: ActionScenario): Promise<void> {
     for (const action of actions) await this.act(action);
-    // Tidying up is neither judged nor timed. What is gone already answers 404.
-    for (const step of cleanup) try { await send(step.as, this.filled(step.request)); } catch { /* It was never written. */ }
+    for (const step of cleanup) try { await send(step.as, this.filled(step.request)); } catch {}
   }
 
   async looks({ looks, asker }: FindScenario): Promise<(number | null)[]> {
@@ -211,7 +200,6 @@ class Play {
       const name = `search ${index + 1}`;
       const text = typedText(look, known);
       if (text === null) { this.note(name, [cannotBeTyped]); places.push(...look.find === "nothing" ? [] : look.find.map(() => null)); continue; }
-      // As the page sends it: hybrid, best first, twenty results, with the counts beside them.
       const request = searching(text, { open: true, scope: look.scope, mode: "hybrid", facets: true });
       try {
         const { answer, timed } = await this.send(this.exchange(name, asker.id, request));
@@ -246,7 +234,6 @@ class Play {
     let pass: boolean;
     if (this.scenario.form === "find") {
       places = await this.looks(this.scenario);
-      // The verdict is settled before the agent is asked. Something private in its answer still fails the scenario.
       pass = !this.problems.length;
       if (!options["no-agent"]) agent = await this.agent(this.scenario);
       pass &&= !this.problems.some(({ leak }) => leak);
@@ -258,8 +245,6 @@ class Play {
     return { id, kind, title, asker: asker.name, ...(missingFeature ? { missingFeature } : {}), pass, problems: this.problems, ...(places ? { places } : {}), ...(agent ? { agent } : {}), requests: this.requests, ms: round(performance.now() - started) };
   }
 }
-
-// --- What is running, and whether it holds the right data ---
 
 const administrator = "p1";
 const me = (await send(administrator, { method: "GET", path: "/api/me" })).answer.body as Session;
@@ -278,17 +263,14 @@ for (const open of [true, undefined]) {
   if (total !== facts.messages - unreadable) throw new Error(`The index holds ${total} messages that the administrator can read instead of ${facts.messages - unreadable}. Start from a fresh company and a fresh index.`);
 }
 
-// Tidied up scenarios leave the same counts behind, but decisions keep their revisions. The record of changes is empty only in a fresh company.
 const audit = (await send(administrator, { method: "GET", path: "/api/audit" })).answer.body as Record<string, unknown>;
 if (options.measure && Object.values(audit).some(value => Array.isArray(value) && value.length)) throw new Error("Something was removed, moved or archived in this company already. Start from a fresh company and a fresh index.");
 
 const wantedKinds = options.kinds?.split(",").map(number => kinds[Number(number) - 1]);
 const chosen = set.scenarios.filter(({ kind }) => !wantedKinds || wantedKinds.includes(kind));
-/** Concurrency comes before the writes, and what cannot be undone comes last. */
 const turn = (scenario: Scenario) => scenario.form === "actions" && scenario.destructive ? 99 : scenario.kind === "write path" ? 50 : kinds.indexOf(scenario.kind);
 const ordered = chosen.map((scenario, index) => ({ scenario, index })).sort((a, b) => turn(a.scenario) - turn(b.scenario) || a.index - b.index).map(({ scenario }) => scenario);
 
-// Everybody signs in before the clock starts.
 const askers = new Set<string>();
 const note = (value: unknown): void => { if (Array.isArray(value)) value.forEach(note); else if (value && typeof value === "object") for (const [key, inner] of Object.entries(value)) { if (key === "as" && typeof inner === "string" && inner !== "forged") askers.add(inner); note(inner); } };
 for (const scenario of ordered) { askers.add(scenario.asker.id); note(scenario); }
@@ -299,7 +281,6 @@ const raw = new RawFile(path.join(out, "results", "raw", `${label}.jsonl`));
 const started = new Date().toISOString();
 const run = options.measure ? nextRun(home) : null;
 const playing = { set: setSha, label, kinds: options.kinds ?? "all", agent: !options["no-agent"] };
-// Written before the first scenario, so that a run that was stopped is known too.
 if (run) remember({ event: "started", run, at: started, ...playing }, home);
 
 const played: Played[] = [];
@@ -309,12 +290,11 @@ for (const scenario of ordered) {
   console.log(`${result.pass ? "pass" : "FAIL"} ${result.id} ${result.title}${result.agent ? ` (agent ${result.agent.pass ? "pass" : "FAIL"})` : ""}${result.problems[0] ? `\n     ${result.problems[0].step}: ${result.problems[0].text}` : ""}`);
 }
 
+/** Only the first run of a measured set is a measurement, and every report that takes its numbers has to repeat what they are worth. */
 export interface Results {
-  set: string; setSha256: string; label: string; /** Number of the run of the measured set. Only the first one is a measurement. */ run: number | null;
-  /** What the numbers are worth. Every report, film or table that takes them has to repeat it. */
+  set: string; setSha256: string; label: string; run: number | null;
   standing: string; started: string; finished: string;
   scenarios: number; of: number; mode: Session["mode"]; embedding: string; documentsInReef: number; played: Played[];
-  /** The whole requests and responses of failed and flagged steps, in results/raw. Not in git. */
   raw: ReturnType<RawFile["summary"]>;
 }
 const results: Results = {

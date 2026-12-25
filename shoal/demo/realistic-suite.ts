@@ -1,4 +1,3 @@
-/** Connects the journeys of realistic.ts to the runner: what is shown about them, and what a plain search alone would have found. */
 import { type Level, levelOf } from "../scripts/answer-checks";
 import type { SearchHelp, SearchHit, SearchResponse, SearchScope } from "../apps/web/lib/contract";
 import { askAs, type Shoal } from "./driver";
@@ -10,7 +9,7 @@ import { checksVersion } from "./scenarios";
  * What the first typed text finds when it is sent to the search once, without filters, help or agent. `text` and `hybrid` are ranks of the
  * thing itself, null when it is not on the first page. The runs of 2026-12-23 stored ranks of any message of the conversation there.
  */
-export interface PlainSearch { text: number | null; hybrid: number | null; hybridConversation?: number | null; /** Among the first of the help, by vectors alone. */ help?: Level | null }
+export interface PlainSearch { text: number | null; hybrid: number | null; hybridConversation?: number | null; help?: Level | null }
 
 const typed = (journey: Journey): string[] => "asks" in journey ? [journey.asks] : typedTexts(journey).map(({ text }) => text);
 
@@ -23,7 +22,6 @@ function expectation(journey: Journey): string {
   return `${"document" in journey.target ? `"${journey.target.document}"` : `The conversation about ${journey.target.topic}`} among the first five results for the first text`;
 }
 
-/** The thing itself, for the verdict of the film. */
 function looksFor(journey: Journey): string {
   if ("nothing" in journey) return "it says that there is nothing";
   if ("secret" in journey) return "nothing private was shown";

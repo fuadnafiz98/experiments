@@ -81,7 +81,6 @@ def seed(store, kind="uint", count=200):
     rows = [document(rng, key) for key in ids]
     body = {"distance_metric": "cosine_distance", "schema": {"id": kind, **SCHEMA}}
     write(store, "ns", body | {"upsert_rows": rows})
-    # The same keys with other values: no statement may read them.
     others = [document(rng, key) | {"cat": "z", "text": "red reef"} for key in ids]
     write(store, "neighbour", body | {"upsert_rows": others})
     assert verified(store, "ns") == []
@@ -100,7 +99,6 @@ def paths(store, body, name="ns"):
     return [record.path for record in source.plans], len(read)
 
 
-# Each is answered by a predicate without a residual, and none by few candidates.
 FILTERS = [
     ["n", "Gte", 0],
     ["cat", "NotEq", "b"],
@@ -214,7 +212,6 @@ def test_groups(store, driver, kind):
     pages = [{}, {"limit": 3}, {"limit": 2, "offset": 2}, {"limit": 5, "offset": 500}]
     compare(store, [body | pages[i % 4] for i, body in enumerate(bodies)])
     for body in bodies[::13]:
-        # A long string counts in one group more, and only its document tells in which.
         if ["CountDistinct", "long"] not in body["aggregate_by"].values():
             assert paths(store, body)[0] == ["group-index"], body
 
@@ -324,7 +321,6 @@ def test_the_widest_filter_of_a_predicate_fits_into_every_statement(store, drive
     compare(store, [part | {"filters": expr} for expr in filters for part in parts])
 
 
-# An Or, or a comparison that a missing value satisfies, which few documents match.
 FEW = [
     ["Or", [["n", "Lt", -9], ["u", "Eq", 77]]],
     ["Or", [["n", "Gt", 1], ["nums", "ContainsAny", [2, 3]]]],
@@ -391,7 +387,6 @@ def test_a_filtered_sort_reads_only_the_range_of_its_attribute(store, monkeypatc
 def test_what_postings_cannot_group_is_left_to_the_documents(store):
     seed(store)
     declined = [
-        # An array can hold a long string beside short ones.
         COUNT | {"group_by": [{"tag": ["ForEachUnique", "tags"]}]},
         COUNT | {"group_by": ["tags"]},
         COUNT | {"group_by": ["f", "cat"]},
@@ -436,7 +431,6 @@ def test_group_limits_give_the_errors_of_the_engine(store, monkeypatch):
     bodies += [body | {"filters": ["n", "Gte", 1]} for body in bodies]
     assert paths(store, bodies[1])[0] == ["group-index"]
     compare(store, bodies)
-    # 900 groups for each document, and 17,980 memberships beyond one for each document.
     for limits in ({"GROUP_COMBINATIONS": 899}, {"GROUP_MEMBERSHIPS": 17_000}):
         with monkeypatch.context() as patch:
             for name, value in limits.items():
@@ -462,10 +456,6 @@ def test_too_many_groups_or_unposted_values_are_left_to_the_documents(store, mon
         info = store.info(db, "ns")
         for body in (many, unposted, grouped):
             assert IndexedSource(store, db, info).count_groups(body, info["schema"]) is None
-
-
-# --------------------------------------------------------------------------------------------------
-# Words.
 
 
 def test_a_phrase_reads_only_the_documents_with_its_words(store):
@@ -522,10 +512,6 @@ def test_the_recipe_for_the_number_of_text_results(store):
             assert counted["aggregations"]["n"] == len(ranked["rows"]), (query, expr)
 
 
-# --------------------------------------------------------------------------------------------------
-# What a predicate promises to the paths above.
-
-
 def test_the_engine_drops_no_document_that_an_exact_predicate_chose(store, driver):
     seed(store)
     with store.transaction() as db:
@@ -571,7 +557,6 @@ def test_statements_follow_the_order_of_the_entries(store, monkeypatch, body, sc
         source = IndexedSource(store, db, info)
         search(source, body | {"filters": FILTERS[1]}, info["schema"], info["metric"])
         db.set_trace_callback(None)
-        # A trace shows values in place of parameters, which changes nothing in the plan's order.
         plans = [
             json.dumps([row["detail"] for row in db.execute(f"EXPLAIN QUERY PLAN {statement}")])
             for statement in statements

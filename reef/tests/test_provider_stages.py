@@ -271,5 +271,4 @@ def test_a_reranked_answer_is_the_same_in_stages(docs, monkeypatch):
         name: count for name, count in stats.items() if name.endswith("tokens")
     }
     assert answer["performance"].keys() >= stats.keys()
-    # The scoring attribute has to be read, and billed, as before: both documents, once.
     assert answer["performance"]["exhaustive_search_count"] == 2

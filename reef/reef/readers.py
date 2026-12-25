@@ -2,6 +2,8 @@
 
 A pinned namespace with an index is read through it, by at most as many requests at once as it has
 workers. Without one (encrypted, or not indexed yet) its workers share a decoded read snapshot.
+
+`waited` counts the seconds of its time limit that a query spent waiting for a slot or for a worker.
 """
 
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -21,11 +23,8 @@ from .schema import embedding_aliases
 from .source import RowsNeeded, UnloadedSource, mentioned
 
 MAX_PINNED_NAMESPACES = 256
-# How often a request that waits for a worker looks whether its client has left or its time is over.
 WORKER_CHECK_SECONDS = 0.05
 
-# Seconds of its time limit that the current query spent waiting for others: for a slot, and for a
-# worker of a pinned namespace.
 waited = ContextVar("reef_waited", default=0.0)
 
 
@@ -162,9 +161,7 @@ class Readers:
         self.store = store
         self.lock = Lock()
         self.pools = {}
-        # {name: generation} of namespaces whose current generation was read through the index.
         self.warm = {}
-        # {(name, generation): the requests that read through the index, the waiting ones last}.
         self.reading = {}
         self.worker_freed = Condition(self.lock)
         self.loads = {}
@@ -226,7 +223,6 @@ class Readers:
             warm = self._is_warm(name, generation)
             epoch = self.releases
             if old := self.pools.pop(name, None):
-                # Loaded before the namespace had an index.
                 old.pool.shutdown(wait=False)
                 if warm:
                     self.warm[name] = generation

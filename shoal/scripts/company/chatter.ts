@@ -1,4 +1,3 @@
-/** Everyday conversation: varied enough that search has to separate signal from noise. */
 import type { Random } from "./random";
 
 const things = [

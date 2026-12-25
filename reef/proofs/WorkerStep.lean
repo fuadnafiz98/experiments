@@ -1,6 +1,3 @@
-/- The background worker reads rows and computes their entries without the write lock, and applies
-   them in a later transaction (reef/ivf.py, _drain). One writer commits any number of changes at
-   any point between, before and after. `entry` is what a full rebuild stores for a document. -/
 import Lean
 
 namespace WorkerStep

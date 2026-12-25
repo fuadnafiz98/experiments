@@ -1,7 +1,3 @@
-/**
- * Keeps apart what sets the limits for "close" and what measures the help. Half of the 60 descriptions in eval/paraphrases.json, taken
- * per kind, and half of the texts about nothing calibrate. The others evaluate. Every description is about another topic, so the halves share none.
- */
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { SearchScope } from "../apps/web/lib/contract";
@@ -24,6 +20,10 @@ export const unrelatedTexts = [
 
 export const descriptions = (): Description[] => JSON.parse(readFileSync(path.join(folder, "paraphrases.json"), "utf8")) as Description[];
 
+/**
+ * Half of the 60 descriptions, taken per kind, and half of the texts about nothing calibrate, the others evaluate. Every description is
+ * about another topic, so the halves share none.
+ */
 export function splitDescriptions(all: Description[], unrelated: string[], seed: number): Split {
   const random = new Random(seed);
   const calibrates = new Set<unknown>([...Map.groupBy(all, item => item.scope).values(), unrelated].flatMap((group: (Description | string)[]) => random.sample(group, Math.floor(group.length / 2))));

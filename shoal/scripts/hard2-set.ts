@@ -1,4 +1,3 @@
-/** Reads a stored scenario set, and keeps the history of each frozen one: who may play it, and that they did. The runner and the film share it. */
 import { appendFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { sha256 } from "./hard2-corpus";
@@ -19,14 +18,12 @@ export const standingOf = (run: number): string => run === 1
 
 /** A line of runs.jsonl. "started" is written before the first scenario, so that a run that was stopped is known too. */
 export type RunLine = { set: string; at: string } & (
-  /** `agent` is false when the run left the agent out. */
   | { event: "started"; run: number; label: string; kinds: string; agent: boolean }
-  | { event: "finished"; run: number; label: string; kinds: string; agent: boolean; played: number; headline: string; /** See standingOf. Run 1 of hard2 is older than this field. */ standing?: string }
-  /** The recorder has no run number, because a film measures nothing. */
+  | { event: "finished"; run: number; label: string; kinds: string; agent: boolean; played: number; headline: string; standing?: string }
   | { event: "filmed"; scenes: string[]; rehearsal: boolean }
 );
 
-export interface ReadSet<Kind extends Scenario> { set: Omit<ScenarioSet, "scenarios" | "corpus" | "name"> & { name: string; scenarios: Kind[]; corpus?: ScenarioSet["corpus"] }; sha: string; /** It is a frozen set, or has a text of one. */ frozen: boolean; /** The folder of that set, with its history. */ home: string | null }
+export interface ReadSet<Kind extends Scenario> { set: Omit<ScenarioSet, "scenarios" | "corpus" | "name"> & { name: string; scenarios: Kind[]; corpus?: ScenarioSet["corpus"] }; sha: string; frozen: boolean; home: string | null }
 
 const textsOf = (scenarios: Scenario[]): string[] => scenarios.flatMap(scenario => scenario.form === "find" ? [scenario.question, ...scenario.looks.map(({ text }) => text)] : [scenario.id + scenario.title]);
 
@@ -62,7 +59,6 @@ export function readSet<Kind extends Scenario = Scenario>(file: string): ReadSet
   if (set.version !== 1 || !Array.isArray(set.scenarios) || !set.scenarios.length) throw new Error(`${path.basename(file)} needs version 1 and a list of scenarios.`);
   const known = frozenFolders().map(place => ({ place, stored: JSON.parse(readFileSync(path.join(place, "scenarios.json"), "utf8")) as ScenarioSet }));
   const texts = new Set(textsOf(set.scenarios));
-  // Two sets can have a title in common, so the file itself and its name come first.
   const home = (known.find(({ place }) => path.join(place, "scenarios.json") === path.resolve(file)) ?? known.find(({ stored }) => stored.name === set.name) ?? known.find(({ stored }) => textsOf(stored.scenarios).some(item => texts.has(item))))?.place ?? null;
   return { set, sha, frozen: home !== null, home };
 }

@@ -1,4 +1,3 @@
-/** The company memory: decisions, problems, solutions, questions and ideas taken from conversation. */
 import type { DatabaseSync } from "node:sqlite";
 import type { Id, MemoryRecord, SearchResponse } from "./contract";
 import type { MemoryKind } from "./extract";
@@ -6,7 +5,7 @@ import type { Viewer } from "./scoped";
 import { searchTyped } from "./search";
 import { memoryByIds } from "./store";
 
-export interface MemoryQuery { kind?: MemoryKind; status?: MemoryRecord["status"]; channelId?: Id; ownerId?: Id; from?: string; to?: string; q?: string; /** Also what only shares ordinary words with `q`. */ nearest?: boolean }
+export interface MemoryQuery { kind?: MemoryKind; status?: MemoryRecord["status"]; channelId?: Id; ownerId?: Id; from?: string; to?: string; q?: string; nearest?: boolean }
 
 const pageSize = 500;
 

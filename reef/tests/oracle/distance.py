@@ -3,7 +3,6 @@
 import math
 from fractions import Fraction
 
-# (significand bits including the implicit one, binary exponent of the smallest normal number)
 _FORMATS = {"f32": (24, -126), "f16": (11, -14)}
 
 

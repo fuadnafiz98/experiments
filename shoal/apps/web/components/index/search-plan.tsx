@@ -17,7 +17,6 @@ import { errorText } from "../use-resource";
 export function Work({ call: { paths, plans } }: { call: ReefCall }) {
   if (!paths) return <span className="text-muted-foreground">Not said by this version of Reef</span>;
   const reads = [...new Set(plans?.flatMap((plan) => plan.match(/reads every one: ([^)]+)/)?.[1] ?? []))];
-  // Reef gives one line for each query of a request, and the queries of a search by words and spelling often share a plan.
   const counts = new Map<string, number>();
   for (const line of plans?.flatMap((plan) => plan.split("\n")) ?? []) if (line.trim()) counts.set(line, (counts.get(line) ?? 0) + 1);
   return (

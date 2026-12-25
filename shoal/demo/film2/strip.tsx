@@ -1,7 +1,3 @@
-/**
- * What the film shows around the app: the strip above it, and full-page cards. It uses the components and tokens of the design system,
- * and is part of the recording only. The app runs in a frame below, unchanged and never covered.
- */
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { compile } from "@tailwindcss/node";
@@ -16,7 +12,6 @@ import type { ReefUse } from "./tap";
 
 export const size = { width: 1280, height: 720 };
 const stripHeight = 172;
-/** The app is drawn a little smaller, so that the columns of its search page fit beside each other. */
 const scale = 0.9;
 const address = "/recording-of-shoal";
 const styles = path.resolve(import.meta.dirname, "../../packages/ui/src/styles");
@@ -58,14 +53,13 @@ function Strip() {
           <iframe name="app" title="Shoal" className="block border-0" style={{ width: size.width / scale, height: (size.height - stripHeight) / scale, transform: `scale(${scale})`, transformOrigin: "0 0" }} />
         </div>
         <main id="card" className="fixed inset-0 z-50 hidden flex-col justify-center gap-4 bg-background px-20 py-10" />
-        {/* The compiler calls __name on functions, and the page has none. */}
+        {/* Upstream fix: the compiler of tsx calls __name on functions, and the page has none. */}
         <script dangerouslySetInnerHTML={{ __html: `const __name = value => value; window.strip = (${inPage.toString()})();` }} />
       </body>
     </html>
   );
 }
 
-/** Runs in the page of the strip. */
 function inPage() {
   const at = (id: string) => document.getElementById(id)!;
   let startedAt = 0;
@@ -107,7 +101,6 @@ function inPage() {
     verdict,
     card(html: string) { at("card").innerHTML = html; at("card").classList.replace("hidden", "flex"); },
     hideCard,
-    /** What does not fit into its place, and whether a text touches the progress bar. */
     problems(): string[] {
       const progress = at("progress").getBoundingClientRect();
       const visible = [...document.querySelectorAll<HTMLElement>("header [id]:not(#progress)")].filter(element => element.offsetWidth && element.textContent);
@@ -126,7 +119,6 @@ const wait = (ms: number) => ms < 1_000 ? `${Math.round(ms)} ms` : `${(ms / 1_00
 /** Endpoint and functions that answered, such as "POST /v2/namespaces/…/query, 5 requests: BM25, RRF. Path: index". */
 export function answeredBy({ endpoints, requests, apis, paths }: ReefUse, first: readonly ApiId[] = []): string {
   if (!requests) return "Answered without Reef, from the app database";
-  // What the scene is about comes first. Shown in full only as far as two lines go.
   const labels = [...new Set([...first.filter(id => apis.includes(id)), ...apis])].map(id => reefApis[id].label);
   const [[main]] = endpoints as [[string, number]];
   const head = `${main}${endpoints.length > 1 ? ` and ${endpoints.length - 1} more` : ""}, ${requests} ${requests === 1 ? "request" : "requests"}`;
@@ -137,7 +129,6 @@ export function answeredBy({ endpoints, requests, apis, paths }: ReefUse, first:
   return text();
 }
 
-/** The styles of the design system with the classes that the strip uses. */
 async function stylesheet(): Promise<string> {
   const { build } = await compile(readFileSync(path.join(styles, "globals.css"), "utf8"), { base: styles, onDependency: () => undefined });
   const scanner = new Scanner({ sources: [
@@ -147,7 +138,6 @@ async function stylesheet(): Promise<string> {
   return build(scanner.scan()).replace(/url\((["']?)([^"')]+\.woff2)\1\)/g, (_, _quote, font: string) => `url(data:font/woff2;base64,${readFileSync(path.resolve(styles, font)).toString("base64")})`);
 }
 
-/** Shows where the mouse is, because recordings do not contain it. */
 function pointer(): void {
   if (window === window.top) return;
   let dot: HTMLElement | undefined;
@@ -159,15 +149,13 @@ function pointer(): void {
 
 export interface SceneText { scene: string; caption: string; typed?: string; rule: string; progress: number }
 
+/** It is part of the recording only. The app runs in a frame below, unchanged and never covered. */
 export class FilmStrip {
   private page: any;
-  /** What the strip could not show. A film with any of these is not finished. */
   readonly problems = new Set<string>();
 
   constructor(private readonly reefBetween: (from: number, to: number) => ReefUse, private readonly embeddedInReef: boolean) {}
-  /** The APIs that the present scene is about are named first. */
   about: readonly ApiId[] = [];
-  /** What Reef did in the last step. */
   last: ReefUse | null = null;
 
   async mount(page: any, base: string): Promise<any> {
@@ -190,10 +178,8 @@ export class FilmStrip {
   scene = ({ typed = "", ...text }: SceneText): Promise<void> => this.call("scene", { ...text, typed });
   signedIn = (name: string | null): Promise<void> => this.call("set", "who", name ? `Signed in: ${name}` : "Nobody is signed in");
   speed = (speed: number): Promise<void> => this.call("set", "speed", speed === 1 ? "Film in real time" : `Film at ${speed} times speed, times are real`);
-  /** Comes with every key, so what does not fit is looked for later. */
   typed = (text: string): Promise<void> => this.page.evaluate((shown: string) => (window as any).strip.typed(shown), text.length > 170 ? `${text.slice(0, 169)}…` : text);
   start = (action: string): Promise<void> => this.call("start", action.length > 150 ? `${action.slice(0, 149)}…` : action);
-  /** Starts the stopwatch, after the last key or click. */
   run = (): Promise<void> => this.call("run");
 
   stop({ startedAt = 0, doneMs, agent, help }: Timing): Promise<void> {
@@ -205,13 +191,10 @@ export class FilmStrip {
     });
   }
 
-  /** The share of the scenes that have ended. */
   progress = (share: number): Promise<void> => this.call("advance", share);
   rule = (text: string): Promise<void> => this.call("set", "rule", text);
-  /** Null takes the verdict away. */
   verdict = (passed: boolean | null, reason: string): Promise<void> => this.call("verdict", passed, reason.length > 160 ? `${reason.slice(0, 159)}…` : reason);
 
-  /** A page of its own, for the beginning, the chapters and the end. The first row of `rows` is the head of a table. */
   async card(title: string, lines: string[], ms: number, rows: string[][] = []): Promise<void> {
     const [head, ...body] = rows;
     await this.call("card", renderToStaticMarkup(<>
@@ -223,7 +206,6 @@ export class FilmStrip {
     await this.page.waitForTimeout(ms);
   }
 
-  /** Tries a text in the strip without showing it in the film, and returns what does not fit. */
   async tryText(text: SceneText): Promise<string[]> {
     const before = new Set(this.problems);
     await this.scene(text);

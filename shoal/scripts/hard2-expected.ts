@@ -1,9 +1,3 @@
-/**
- * Which numbers a right response has, for people who ask about a channel that they cannot read. A small number in it can be the same as a
- * count of that channel, so every number that belongs there is worked out beforehand: how long a list is, how many public texts have the
- * words, how much of that each request to Reef gives. All of it comes from the company and from what the person can read, and nothing
- * from what the response says about itself. What cannot be worked out is left to the judge, which then takes the number for a leak.
- */
 import type { SearchScope } from "../apps/web/lib/contract";
 import { searchWords, stem, stemsIn } from "../apps/web/lib/highlight";
 import { documentChunks } from "../apps/web/lib/namespaces";
@@ -21,16 +15,18 @@ export interface RightNumber { value: number; beside?: string }
 
 interface Row { id: string; thing: string; channelId: string; authorId: string | null; ts: string; kind: string | null; namespace: string; stems: Set<string>; label: string; status?: string }
 
-/** Limits of the app, which its log shows: the most rows that it lets Reef fuse, the spare rows of a list, channels in one request, and results of a tool. */
 const [fusedTogether, spareRows, channelsPerRequest, mostListed, toolLimit] = [400, 21, 8, 40, 8];
 const day = 86_400_000;
 const toolScopes: Record<string, SearchScope> = { search_messages: "messages", search_threads: "threads", search_documents: "documents", search_memory: "memory", timeline: "memory", count_messages: "messages", who_knows: "messages" };
 const sum = (list: number[]): number => list.reduce((total, value) => total + value, 0);
-/** Quotation marks, "in:general" and "-word" change what is searched, so the words alone do not tell the numbers. */
 const hasOperators = (query: string): boolean => /["\u201c\u201d()|]|\p{L}:\S|(?:^|\s)-\S/u.test(query);
 const textIn = (value: unknown): string | undefined => typeof value === "string" ? value : undefined;
 const listIn = (value: unknown): string[] | undefined => Array.isArray(value) && value.length ? value.filter(item => typeof item === "string") : undefined;
 
+/**
+ * All of it comes from the company and from what the person can read. What cannot be worked out is left to the judge, which then takes the
+ * number for a leak.
+ */
 export class ExpectedNumbers {
   private readonly rows: Record<SearchScope, Row[]>;
   private readonly names: Map<string, string>;
@@ -47,7 +43,6 @@ export class ExpectedNumbers {
     };
   }
 
-  /** The search behind a request of the runner, or null when it is none. */
   askedBy({ path, body }: Request): Asked | null {
     if (/^\/api\/(?:search|index\/explain)/.test(path) && hasOperators(String((body as { query?: unknown } | undefined)?.query ?? ""))) return null;
     const { query, scope = "messages", channelIds, authorIds, kinds, from, to, limit = 20, cursor } = (body ?? {}) as Record<string, unknown> & { scope?: SearchScope; limit?: number };
@@ -57,11 +52,10 @@ export class ExpectedNumbers {
     }
     if (!/^\/api\/(?:search|index\/explain)/.test(path)) return null;
     let before: string | undefined;
-    if (typeof cursor === "string") try { before = String((JSON.parse(Buffer.from(cursor, "base64url").toString()) as unknown[])[0]); } catch { /* Not a cursor. */ }
+    if (typeof cursor === "string") try { before = String((JSON.parse(Buffer.from(cursor, "base64url").toString()) as unknown[])[0]); } catch {}
     return { scope, query: textIn(query), channels: listIn(channelIds), authorIds: listIn(authorIds), kinds: listIn(kinds), from: textIn(from), to: textIn(to), before, limit };
   }
 
-  /** The search behind a step of the agent. Null when its conditions are more than words, or it names a channel or a person that this one cannot find. */
   private askedOf(personId: string | null, tool: string, given: unknown): Asked | null {
     const input = (given ?? {}) as Record<string, unknown>;
     const scope = toolScopes[tool];
@@ -78,7 +72,6 @@ export class ExpectedNumbers {
 
   private readableChannels = (personId: string, { channels }: Asked): string[] => { const readable = this.corpus.readable(personId); return this.corpus.company.channels.map(({ id }) => id).filter(id => readable.has(id) && (!channels || channels.includes(id))); };
 
-  /** Everything that meets the filters, without the words. `everyChannel` leaves out the choice of channels, as the counts by channel do. */
   private within(personId: string, asked: Asked, everyChannel = false): Row[] {
     const channels = new Set(this.readableChannels(personId, everyChannel ? { ...asked, channels: undefined } : asked));
     const end = asked.to && new Date(Date.parse(asked.to.slice(0, 10)) + day).toISOString();
@@ -86,14 +79,12 @@ export class ExpectedNumbers {
       && (!asked.from || ts >= asked.from) && (!end || ts < end) && (!asked.before || ts <= asked.before));
   }
 
-  /** The matches for each word. Null for a text of which the index leaves out every word. */
   private byWord(rows: Row[], query: string): Row[][] | null {
     const stems = [...new Set(searchWords(query).map(stem))];
     return stems.length ? stems.map(word => rows.filter(row => row.stems.has(word))) : null;
   }
   private things = (rows: Row[]): Row[] => [...new Map(rows.map(row => [row.thing, row])).values()];
 
-  /** The total of a search and its counts by value. Null when the words do not tell them. The channels to choose from are counted without the choice that was made. */
   counts(personId: string | null, asked: Asked): { total: number; threads: number; facets: Partial<Record<string, Record<string, number>>> } | null {
     if (personId === null || asked.before) return null;
     const matching = (rows: Row[]): Row[] | null => asked.query ? this.byWord(rows, asked.query)?.flat() ?? null : rows;
@@ -104,7 +95,6 @@ export class ExpectedNumbers {
     return { total: things.length, threads: new Set(things.map(({ label }) => label)).size, facets: { channel: by(everywhere, row => row.channelId), author: by(found, row => row.authorId), year: by(found, row => row.ts.slice(0, 4)), month: by(found, row => row.ts.slice(0, 7)), kind: by(found, row => row.kind) } };
   }
 
-  /** How many results the line of a tool in the log has to name. Null when that cannot be worked out. */
   inLine(personId: string | null, tool: string, input: unknown): number[] | null {
     if (tool === "get_thread") {
       const id = (input as { threadId?: unknown } | null)?.threadId;
@@ -120,7 +110,6 @@ export class ExpectedNumbers {
     const found = this.byWord(rows, asked.query);
     if (!found) return null;
     if (tool === "who_knows") { const authors = new Set(rows.filter(row => found.every(list => list.includes(row))).map(({ authorId }) => authorId)); return authors.size ? [authors.size] : null; }
-    // Sorted by time, a list leaves out what matches the words much less than the best, and only the index knows how well each matches.
     if ((input as { sort?: unknown }).sort && (input as { sort?: unknown }).sort !== "relevance" && found.length > 1) return null;
     const things = this.things(found.flat());
     const listed = Math.min(asked.limit, things.length);
@@ -129,12 +118,10 @@ export class ExpectedNumbers {
       const topics = [...new Set(things.map(({ label }) => label))].filter(topic => asked.query!.startsWith(`${topic} `));
       return topics.length ? topics.map(topic => rows.filter(({ label }) => label === topic).length) : null;
     }
-    // A decision that was replaced brings the one that replaced it, when that is not in the list already.
     const replaced = things.length > listed ? new Set(things.filter(({ status }) => status === "superseded").map(({ label }) => label)).size : new Set(things.filter(({ status, label }) => status === "superseded" && !things.some(other => other.label === label && other.status === "resolved")).map(({ label }) => label)).size;
     return Array.from({ length: replaced + 1 }, (_, more) => listed + more);
   }
 
-  /** The numbers of an answer that come from what its tools counted: the total, and each count beside its name. */
   inAnswer(personId: string | null, steps: { tool: string; input?: unknown }[]): RightNumber[] {
     return steps.flatMap(({ tool, input }): RightNumber[] => {
       if (tool === "get_thread") return (this.inLine(personId, tool, input) ?? []).map(value => ({ value, beside: "the newest one has" }));
@@ -149,13 +136,8 @@ export class ExpectedNumbers {
   }
   private group = ({ channelId, authorId, ts, kind }: Row, by: string): string | null | undefined => ({ channel: this.names.get(channelId), author: authorId && this.names.get(authorId), month: ts.slice(0, 7), year: ts.slice(0, 4), kind })[by];
 
-  /** The search of a step, for `inCalls`. */
   searchOf = (personId: string | null, tool: string, input: unknown): Asked | null => this.askedOf(personId, tool, input);
 
-  /**
-   * What belongs into the log of the requests to Reef that one search made. `listed` are the ids of its results. Without a search only the
-   * filter by permission is known.
-   */
   inCalls(personId: string | null, asked: Asked | null, calls: LoggedCall[], listed: string[] = []): RightCall[] {
     const logged = calls.map(({ namespace, description }) => ({ namespace: String(namespace ?? "").replace(/^shoal-/, ""), text: String(description ?? "") }));
     const none = logged.map(({ text }) => ({ rows: [0], description: text }));
@@ -167,7 +149,6 @@ export class ExpectedNumbers {
     const inPlace = (rows: Row[], namespace: string) => rows.filter(row => row.namespace === namespace);
     const union = (namespace: string): Row[] => [...new Set(words?.flatMap(list => inPlace(list, namespace)) ?? [])];
 
-    // The best matches of all years together are fused, each year in a request of its own. So only their sum is known, and it is exact.
     const fused = logged.map(({ text }) => / fused by Reef /.test(text) ? Number(/\bid In \[(\d+) values?\]/.exec(text)?.[1] ?? NaN) : null);
     const places = [...new Set(logged.filter((_, index) => fused[index] !== null).map(({ namespace }) => namespace))];
     const atOnce = (namespace: string) => Math.max(100, Math.floor(inPlace(this.within(personId, { scope: search.scope, limit: 0 }), namespace).length / 4));
@@ -177,7 +158,6 @@ export class ExpectedNumbers {
     const turns = new Map<string, number>();
     return logged.map(({ namespace, text }, index) => {
       const rows = [0];
-      // The permission filter names as many channels as this person can read or has chosen, and its weights are the same for everybody.
       let rest = text.replace(/\bBM25\(/g, "(").replace(/\bweights [\d.]+ and [\d.]+/, "").replace(/\[1 value\]/g, "").replace(/\bchannel_id In \[(\d+) values\]/g, (whole, count: string) => [chosen, every].includes(Number(count)) ? "" : whole);
       if (!asked) return { rows, description: rest };
       const here = inPlace(all, namespace);
@@ -193,7 +173,6 @@ export class ExpectedNumbers {
       } else if (/^BM25\(/.test(text) && words) rows.push(sum(words.map(list => inPlace(list, namespace).length)));
       else if (fused[index] !== null && isFusedRight) {
         const size = fused[index]!;
-        // One row for each document: as many as there are passages at most. How many of them are of the same document only the index knows.
         if (/\bone per \w+/.test(text)) rows.push(...Array.from({ length: Math.min(size, this.things(union(namespace)).length) + 1 }, (_, count) => count)); else rows.push(size);
         rest = rest.replace(/\bid In \[\d+ values\]/, "");
       } else if (/^mark matches/.test(text)) {

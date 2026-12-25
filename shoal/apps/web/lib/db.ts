@@ -1,4 +1,3 @@
-/** The app database: source of truth for everything Reef indexes. */
 import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -71,7 +70,6 @@ CREATE TABLE IF NOT EXISTS operations (
 );
 `;
 
-/** Columns that a database from an earlier version does not have yet. `version` counts edits of the text, `revision` every change that the index has to follow. */
 const addedColumns: [table: string, column: string, definition: string][] = [
   ["channels", "archived_ts", "TEXT"], ["channels", "retention_days", "INTEGER"],
   ["messages", "version", "INTEGER NOT NULL DEFAULT 1"], ["messages", "revision", "INTEGER NOT NULL DEFAULT 1"], ["messages", "edited_ts", "TEXT"],
@@ -83,7 +81,6 @@ const addedColumns: [table: string, column: string, definition: string][] = [
 function addColumns(db: DatabaseSync): void {
   const missing = () => addedColumns.filter(([table, column]) => !(db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some(({ name }) => name === column));
   if (!missing().length) return;
-  // Another process may have opened the same file at the same time, so look again inside the transaction.
   transaction(db, () => { for (const [table, column, definition] of missing()) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`); });
 }
 
@@ -103,10 +100,12 @@ export function openDatabase(file = databasePath()): DatabaseSync {
   return db;
 }
 
-/** On the global object, because Next.js loads this module once per bundle, and the queue of index writes must exist once per process. */
 const opened = globalThis as { shoalDatabase?: DatabaseSync };
 
-/** The process-wide connection used by API routes and the page guard. */
+/**
+ * The process-wide connection used by API routes and the page guard. It is the source of truth for everything Reef indexes, and is kept on
+ * the global object, because Next.js loads modules once per bundle and the queue of index writes must exist once per process.
+ */
 export const database = (): DatabaseSync => opened.shoalDatabase ?? openDatabase();
 
 /** The connection of this process if there is one. Requests to Reef look up in it where a namespace is. */

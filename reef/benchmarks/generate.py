@@ -47,11 +47,15 @@ class Corpus:
     """
 
     def __init__(self, docs, dims, seed=0, kind="clustered"):
+        """Draw the vectors and attributes of a corpus.
+
+        Centres are drawn for both kinds of data, so that the attribute columns come from the same
+        random stream.
+        """
         if kind not in CORPORA:
             raise ValueError(f"unknown corpus kind {kind!r}; expected one of {CORPORA}")
         self.docs, self.dims, self.seed, self.kind = docs, dims, seed, kind
         rng = _rng(seed, 0)
-        # Drawn for both kinds so the attribute columns below come from the same random stream.
         self.centres = rng.standard_normal((max(1, round(math.sqrt(docs))), dims), dtype=np.float32)
         self.assignment = rng.integers(0, len(self.centres), docs)
         self.clusters = len(self.centres) if kind == "clustered" else None
@@ -159,12 +163,10 @@ CHAT_DOCS = {"full": 67_764, "small": 6_750}
 CHAT_KINDS = ("distinct", "ties")
 CHAT_DIMS = 512
 CHAT_CHANNELS = [f"c{i:02d}" for i in range(40)]
-# The channels of the permission filter: all but six of different sizes, which leaves most rows.
 CHAT_READABLE = [name for i, name in enumerate(CHAT_CHANNELS) if i % 6 != 5]
 CHAT_AUTHORS = 200
 CHAT_MESSAGE_KINDS = ("message", "question", "answer", "decision", "file")
 CHAT_EPOCH = datetime(2025, 1, 1, tzinfo=UTC)
-# Stemming and stop words as in a search application; without them a scan is about five times faster.
 CHAT_TEXT_SEARCH = {"stemming": True, "remove_stopwords": True}
 CHAT_SCHEMA = {
     "id": "string",
@@ -172,8 +174,6 @@ CHAT_SCHEMA = {
     "ts": "datetime",
     "vector": {"type": f"[{CHAT_DIMS}]f32", "ann": True},
 }
-# Words at fixed frequency ranks (1 is the most frequent), so queries can name them. `photos` is in
-# about an eighth of the texts, `password` in about one of 300. All other ranks are synthetic words.
 _CHAT_RANKS = dict(
     enumerate("the to and a of is in we for on it that you this with at can not".split(), 1)
 ) | {
@@ -192,8 +192,8 @@ _CHAT_RANKS = dict(
     900: "barometer",
     2500: "barometric",
 }
-CHAT_RARE_WORD = "heliograph"  # In two texts of every chat corpus.
-CHAT_PHRASE = ("relay", "mast")  # Side by side in one text of 700.
+CHAT_RARE_WORD = "heliograph"
+CHAT_PHRASE = ("relay", "mast")
 _CHAT_REPEATED_TEXTS = 50
 _CHAT_BATCH = 1000
 

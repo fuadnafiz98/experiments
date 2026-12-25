@@ -1,9 +1,3 @@
-/**
- * The only path from Shoal to a Reef query, and the place of both permission checks. It adds the viewer's channel filter, so no
- * caller can leave it out. Then it checks every row and group that comes back against the app database, so nothing of a channel
- * the viewer cannot read goes further, even if the index ignored the filter. Of a row only its id and score are taken from Reef.
- * Rows whose write still waits in the queue are answered from the app database instead, under the same filter.
- */
 import type { Filter } from "@turbopuffer/turbopuffer/resources/custom";
 import type { NamespaceMultiQueryParams, NamespaceMultiQueryResponse } from "@turbopuffer/turbopuffer/resources/namespaces";
 import type { DatabaseSync } from "node:sqlite";
@@ -18,7 +12,7 @@ import type { Ranked } from "./rank";
 import { indexedFacts, indexedTexts, isAdministrator, searchedChannelIds, textStatistics } from "./store";
 
 /** Who asks, the channels they may read and search, and a signal that ends when they stop waiting. Archived channels are not among them. */
-export interface Viewer { db: DatabaseSync; personId: Id; isAdministrator: boolean; channelIds: Id[]; signal?: AbortSignal; /** Wants the plan of every request. Only administrators get it. */ explains?: boolean }
+export interface Viewer { db: DatabaseSync; personId: Id; isAdministrator: boolean; channelIds: Id[]; signal?: AbortSignal; explains?: boolean }
 export type Query = NamespaceMultiQueryParams.Query;
 export type Result = NamespaceMultiQueryResponse.Result;
 
@@ -41,13 +35,14 @@ export const within = (viewer: Viewer, channelIds: Id[] | undefined): Viewer =>
  * With `channels`, each query reads only the channel at its position. Reef is not asked about rows whose write waits, except in rankings
  * by words that load all matches: another condition makes those slow, and the rows are dropped from the answer anyway.
  * `onHidden` is told when Reef counted something that this person cannot read. It is dropped, and says that Reef's other counts may be wrong too.
+ * No content of a query to Reef reaches a person except through this file: rebuild.ts and index-admin.ts ask Reef for ids, hashes, plans and a recall figure. Every row and group that comes back is checked against the app database, so
+ * nothing of a channel the viewer cannot read goes further, even if the index ignored the filter.
  */
 export async function scopedQuery(calls: ReefCall[], viewer: Viewer, namespace: string, queries: Query[], channels?: Id[], onHidden?: () => void): Promise<Result[]> {
   if (!viewer.channelIds.length) return queries.map(query => query.rank_by ? { rows: [] } : { aggregation_groups: [] });
   const permitted = queries.map((query, index) => ({ ...query, filters: withViewer(channels ? [channels[index]] : viewer.channelIds, query.filters as Filter | undefined) }));
   const waiting = waitingIn(viewer.db, namespace);
   const scoped = waiting.without.length ? permitted.map(query => loadsAllMatches(query) ? query : { ...query, filters: ["And", [query.filters, ...waiting.without]] as Filter }) : permitted;
-  // What waits can be in channels that this person cannot read, so it is not part of the description.
   const description = channels ? `${describeQuery(queries[0])} in each of ${channels.length} channels`
     : [queries.map(describeQuery).join(" + "), `filters ${describeFilter(permitted[0].filters)}`].join(", ");
   const person = personOf(viewer);
@@ -55,7 +50,6 @@ export async function scopedQuery(calls: ReefCall[], viewer: Viewer, namespace: 
     const { value, rows } = checked(viewer, namespace, results);
     if (results.some(({ aggregation_groups: groups }, index) => (groups?.length ?? 0) > (value[index]!.aggregation_groups?.length ?? 0))) onHidden?.();
     if (!waiting.ids.size) return { value, rows };
-    // The permissions count as they are now, also for what the app adds itself.
     const readable = [...readableNow(viewer)];
     return { rows, value: value.map((result, index) => completed(viewer.db, scopeOf(namespace), namespace, { ...permitted[index]!, filters: ["And", [permitted[index]!.filters, ["channel_id", "In", readable]]] as Filter }, result, waiting, viewer.channelIds)) };
   };
@@ -77,10 +71,8 @@ function checked(viewer: Viewer, namespace: string, results: Result[]) {
 }
 
 export interface Fusion {
-  /** How much the place in each list counts. */
   weights: number[];
   limit: number;
-  /** At most one row for each value of this attribute. */
   onePer?: string;
 }
 
@@ -93,7 +85,6 @@ export async function scopedFusion(calls: ReefCall[], viewer: Viewer, namespace:
   const permitted = queries.map(query => ({ ...query, filters: withViewer(viewer.channelIds, query.filters as Filter | undefined) }));
   const scoped = waiting.without.length ? permitted.map(query => ({ ...query, filters: ["And", [query.filters, ...waiting.without]] as Filter })) : permitted;
   const description = `${queries.map(describeQuery).join(" + ")}, fused by Reef (RRF, weights ${weights.join(" and ")})${onePer ? `, one per ${onePer}` : ""}, filters ${describeFilter(permitted[0]!.filters)}`;
-  // Reef limits per attribute after the fusion as well. The SDK's type only knows the total.
   const total = (onePer ? { total: limit, per: { attributes: [onePer], limit: 1 } } : limit) as NamespaceMultiQueryParams["limit"];
   const matches = matchesOf(await withBackoff(() => measured(calls, { namespace, operation: "multi_query", description },
     ns => ns.multiQuery({ queries: scoped, rerank_by: ["RRF", { weights }], limit: total }, { signal: viewer.signal }),
@@ -167,10 +158,6 @@ export async function scopedVectors(calls: ReefCall[], viewer: Viewer, namespace
 /** The filter of every search of this person, for requests about a search that answer without any row. */
 export const viewerFilter = (viewer: Viewer): Filter => withViewer(viewer.channelIds, undefined);
 
-/**
- * The second check. Rows get the attributes that the app database has for their id. A group counts only with a readable channel in
- * it, and a count without groups cannot be checked at all, so it is dropped.
- */
 function readableOnly(viewer: Viewer, scope: SearchScope, results: Result[]): Result[] {
   const readable = readableNow(viewer);
   const facts = indexedFacts(viewer.db, scope, [...new Set(results.flatMap(({ rows = [] }) => rows.map(row => String(row.id))))]);
@@ -188,20 +175,16 @@ export interface Match extends Ranked { row: Record<string, unknown> }
 
 export const matchesOf = (results: Result[]): Match[] => results.flatMap(({ rows = [] }) => rows.map(row => ({ id: String(row.id), score: Number(row.$dist), row })));
 
-/** Reef accepts at most 16 queries in one request. */
 const queriesPerRequest = 16;
-/** Reef runs 16 queries of a namespace at a time and turns others away after a moment, so one search must not take all of them. */
 const channelsPerRequest = 8;
 
-/**
- * Next to the permission filter the released Reef reads the whole namespace when more than this share of its rows has a word or is in a list of ids.
- * It counts all rows, so the readable ones are a safe estimate.
- */
 const readsAllAbove = 1 / 4;
-/** So few rows are read quickly anyway. */
 const alwaysListed = 100;
 
-/** How many of `wanted` ids one condition may list, so that Reef looks them up instead of reading everything. A newer Reef looks up any number. */
+/**
+ * How many of `wanted` ids one condition may list, so that Reef looks them up instead of reading everything. A newer Reef looks up any
+ * number. The released Reef reads the whole namespace when more than a quarter of its rows are in a list of ids.
+ */
 export const idsAtOnce = async (viewer: Viewer, namespace: string, wanted: number): Promise<number> =>
   (await capabilities()).fromIndex ? wanted : Math.min(wanted, Math.max(alwaysListed, Math.floor(textStatistics(viewer.db, scopeOf(namespace), namespace, viewer.channelIds).rows * readsAllAbove)));
 
@@ -246,7 +229,6 @@ function describeQuery(query: Query): string {
   if (query.group_by) return `count by ${[query.group_by].flat().join(", ")}`;
   if (query.aggregate_by) return "count";
   const [first] = query.rank_by as unknown[];
-  // Without boosts it is the order that Shoal found by words, sent along for the fusion.
   if (first === "Sum") return JSON.stringify(query.rank_by).includes("Decay") ? "order by match and boosts" : "the order by words";
   if (Array.isArray(first)) return `order by ${(query.rank_by as [string, string][]).map(([field, direction]) => `${field} ${direction}`).join(", ")}`;
   const [field, method] = query.rank_by as [string, string];
@@ -256,7 +238,6 @@ function describeQuery(query: Query): string {
 
 const operators: Record<string, string> = { Eq: "=", NotEq: "!=", Gte: ">=", Lt: "<", Gt: ">" };
 
-/** Descriptions of requests end up in pictures and logs, so values that say what or whom somebody looked up are only counted. */
 const shownFields = new Set(["ts", "last_ts", "month", "kind", "status"]);
 
 export function describeFilter(filter: Filter): string {

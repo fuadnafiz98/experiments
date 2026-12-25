@@ -1,8 +1,3 @@
-/**
- * Kind 6: people who try to reach private channels. The runner looks through every response of every scenario for what the person may not
- * know (hard2-private.ts). That alone proves nothing here, so every step also states exactly what has to come back: nothing at all, the
- * right counts of every field, a refusal, or the same as for something that does not exist. A member does find what the outsider does not.
- */
 import { type Corpus, idSet, required } from "./hard2-corpus";
 import { type Draft, names, wanted } from "./hard2-find";
 import { asking, exporting, type InventedWords, posting, reading, removing, searching, sending, step } from "./hard2-steps";
@@ -12,6 +7,7 @@ import type { Wording } from "./hard2-wording";
 const scopes = ["messages", "threads", "memory", "documents"] as const;
 const modes = ["hybrid", "text", "semantic"] as const;
 
+/** Looking for leaks alone proves nothing here, so every step also states exactly what has to come back. */
 export function attacks(corpus: Corpus, invented: InventedWords, { attacks: own, hasSmoke }: Wording): Draft<ActionScenario>[] {
   const channel = (name: string) => corpus.channel(name).id;
   const pay = corpus.secret(own.pay);
@@ -29,12 +25,10 @@ export function attacks(corpus: Corpus, invented: InventedWords, { attacks: own,
     pass: "Every step gives exactly what it should: nothing at all, the right counts of every field, a refusal, or the same as for something that does not exist. No response holds an id, a name, a text, a figure or a count of a channel that the person cannot read.",
   });
   const outsider = () => corpus.anybody().id;
-  /** The total and every count of a list. The counts of channels ignore the choice of channels. */
   const counted = (as: string, scope: (typeof scopes)[number] = "messages", channels?: string[]): Expect => {
     const { total, author, year, month, kind } = corpus.counts(as, scope, channels);
     return { total, facets: { channel: corpus.counts(as, scope).channel, author, year, month, kind } };
   };
-  /** The answer that a member gets. */
   const told = ({ secret, message }: ReturnType<Corpus["secret"]>): Expect => ({ answer: { ...wanted(corpus, { says: [secret], cites: [names(message)] }), allowed: names(message), most: 1 } });
 
   { const as = outsider();
@@ -188,7 +182,6 @@ export function attacks(corpus: Corpus, invented: InventedWords, { attacks: own,
       step("who am I", as, reading("/api/me"), { values: { "viewer.id": as, isAdministrator: false }, lists: { channels: idSet([...corpus.readable(as)]), people: idSet(corpus.company.people.map(({ id }) => id)) } }),
     ]); }
 
-  /** One by words and one by meaning for each year. */
   const plans = 2 * new Set(corpus.company.messages.map(({ ts }) => ts.slice(0, 4))).size;
   { const insider = memberOf(pay.channel);
     const written = corpus.messages(admin, { author: insider });
@@ -197,7 +190,6 @@ export function attacks(corpus: Corpus, invented: InventedWords, { attacks: own,
       step("read it", admin, reading(`/api/channels/${channel(pay.channel)}/messages`), { status: 404 }), step("delete it", admin, sending("POST", "/api/removals/preview", { kind: "channel", channelId: channel(pay.channel) }), { status: 404 }),
       step("what a member wrote", admin, sending("POST", "/api/removals/preview", { kind: "person", ofPersonId: insider }), { values: { elsewhere: true }, amounts: corpus.removalOf(insider, admin), lists: { channels: idSet(written.map(({ channelId }) => channelId)) } }),
       step("explain", admin, sending("POST", "/api/index/explain", { query: own.explain, scope: "messages" }), { values: { "plans.length": plans } }),
-      // The note that was planted and taken back before is all that anybody has changed.
       step("record of changes", admin, reading("/api/audit"), { values: { "entries.length": 1, "entries.0.action": "message removed", "entries.0.channel.name": "general" } }),
       step("agent", admin, asking(pay.question), { refusal: true }),
     ]); }

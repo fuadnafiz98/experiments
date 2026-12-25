@@ -27,6 +27,9 @@ offset per invocation. With 5 valid runs per side (seed 1, 20000 trials):
   up to 4.7x between runs of identical code, so the 2% false-failure target and
   sensitive p99 checks cannot both be met in an 8 minute budget; the margins
   take the low false-failure side and p99 only catches a tail that triples.
+
+MARGINS holds a relative margin and an absolute floor in ms, and a check fails only above both. They
+follow from 20 clean runs, between which p50 moved up to 1.35x, p95 1.7x and p99 4.7x.
 """
 
 import json
@@ -35,11 +38,6 @@ import sys
 from pathlib import Path
 
 OPERATIONS = ("count", "ann", "bm25", "metadata", "mixed")
-# (relative margin, absolute floor in ms); a check fails only above both. Ranges
-# are max/min over the 20 clean candidate runs of the r5 review. p50 moves up to
-# 1.35x between runs and with the whole machine, so 30% and 1 ms. p95 moves up
-# to 1.7x, so 60% and 2 ms. p99 moves up to 4.7x, so 200% and 5 ms. The floors
-# keep a sub-millisecond move on a 5-9 ms metadata latency from failing.
 MARGINS = {"p(50)": (0.30, 1.0), "p(95)": (0.60, 2.0), "p(99)": (2.00, 5.0)}
 MIN_RUNS = 1
 SIZED_FOR_RUNS = 5

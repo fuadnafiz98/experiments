@@ -1,5 +1,3 @@
-/** The fictional company: teams, channels and the names people are drawn from. */
-
 export const companyName = "Tarnwick Instruments";
 
 export const teams: { name: string; size: number; titles: string[] }[] = [

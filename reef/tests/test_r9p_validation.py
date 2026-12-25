@@ -31,7 +31,6 @@ ROWS = [
     }
     for i in range(1, 9)
 ]
-# No document can make these fail.
 SAFE = [
     ["cat", "Eq", "a"],
     ["n", "Lt", 5],
@@ -44,14 +43,12 @@ SAFE = [
     ["And", []],
     ["Or", [["cat", "Eq", "a"], ["n", "In", [1, 2]]]],
 ]
-# Comparing [1, i] with [1, None] fails: the first elements tie and the second has no order.
 FAILING = [
     ["nums", "Lt", [1, None]],
     ["Not", ["nums", "Gte", [1, None]]],
     ["And", [["cat", "Eq", "a"], ["nums", "Lt", [1, None]]]],
     ["Or", [["cat", "Eq", "a"], ["nums", "Lt", [1, None]]]],
 ]
-# The same comparison, but no stored document reaches it.
 HARMLESS = [["nums", "Lt", [9, None]], ["And", [["cat", "Eq", "zz"], ["nums", "Lt", [1, None]]]]]
 INVALID = [
     ["cat", "Bogus", 1],
@@ -64,7 +61,6 @@ RANKED = [
     {"rank_by": ["id", "asc"], "limit": 3},
     {"rank_by": ["vec", "ANN", [1, 0]], "limit": 3},
     {"rank_by": ["text", "BM25", "coral"], "limit": 3},
-    # Invalid too, but ranking comes after the plan.
     {"rank_by": ["vec", "ANN", [1]], "limit": 3},
     {"rank_by": ["cat", "up"], "limit": 3},
 ]
@@ -86,7 +82,6 @@ BAD_AGGREGATES = [
     {"aggregate_by": {"n": ["Count"]}, "offset": 1},
     {"aggregate_by": {"n": ["Count"]}, "include_attributes": True},
 ]
-# Every plan with one ranking, and every ranking with one plan.
 BAD = [RANKED[0] | change for change in BAD_PLANS]
 BAD += [ranked | {"include_attributes": ["nope"]} for ranked in RANKED[1:]] + BAD_AGGREGATES
 LAYOUTS = {
@@ -174,7 +169,7 @@ def test_the_first_error_in_documented_order_wins(app, reads, monkeypatch, name,
         for bad in BAD:
             body = bad | {"filters": filters}
             if name == "sharded" and "ANN" in body.get("rank_by", ()) and filters in FAILING:
-                continue  # Evaluated shard by shard, so a document of a later shard comes too late.
+                continue
             cool(app, name)
             reads.clear()
             response = app.post(f"/v2/namespaces/{name}/query", json=body)

@@ -10,6 +10,12 @@ keep the entries of the documents up to the cursor exact and leave the others to
 
 A schema change that needs other entries for an attribute of stored documents builds a set of them
 (index_meta.FieldSet) in such steps too, beside the one that queries use until then, if any.
+
+The totals come last in SET_TABLES, because writes that delete documents subtract from them as long
+as there are lengths. In the table of builds, `cursor` is the key of the last indexed document, null
+while rows of an earlier index are deleted; `target` is the identity of the index being built;
+`docs` and `bytes` measure the documents up to the cursor; `changes` counts the changes that no
+update accounted for.
 """
 
 import json
@@ -46,23 +52,13 @@ from .worker import AGAIN, next_size
 
 logger = logging.getLogger(__name__)
 
-# Kind of the background job that builds the sets of single attributes: run_sets.
 BUILD = "build"
-# Kinds of builds: everything from nothing, or only what UPGRADABLE_FORMAT lacks.
 REBUILD, UPGRADE = "rebuild", "upgrade"
-# How long a step aims to hold the write lock, commit included.
 STEP_SECONDS = 0.04
-# A step begins another group of documents, or of rows to delete, until it has worked for so many
-# milliseconds: at first, and at least and at most after the time of the commits is known.
 FIRST_WORK_MS, MIN_WORK_MS, MAX_WORK_MS = 15, 5, 40
-# Most documents of a group, and the stored bytes after which a group is complete.
 GROUP_ROWS = 20
 GROUP_BYTES = 256 * 1024
-# Rows of the old index deleted by one statement.
 CLEAR_ROWS = 500
-# `cursor` is the key of the last indexed document, null while rows of an earlier index are deleted.
-# `target` is the identity of the index being built. `docs` and `bytes` measure the documents up to
-# the cursor. `changes` counts, like index_meta.changes, the changes that no update accounted for.
 DDL = f"""
 CREATE TABLE IF NOT EXISTS index_builds(
     name TEXT PRIMARY KEY REFERENCES namespaces ON DELETE CASCADE,
@@ -85,7 +81,6 @@ CREATE TRIGGER IF NOT EXISTS build_delete BEFORE DELETE ON docs BEGIN
     WHERE name=old.name;
 END;
 """
-# The rest of the primary key, after the namespace, of every table that a build from nothing empties.
 PRIMARY_KEYS = {
     "attrs": "field,value,key",
     "ordered": "field,value,key",
@@ -99,8 +94,6 @@ PRIMARY_KEYS = {
     "vector_changes": "col,rev,key",
     "vector_change_floor": "col",
 }
-# The tables of each kind of FieldSet. The totals go last, because writes that delete documents
-# subtract from them as long as there are lengths.
 SET_TABLES = {FILTERS: ("attrs", "ordered"), TEXT: ("postings", "text_lengths", "text_totals")}
 
 
@@ -116,7 +109,6 @@ class Build(NamedTuple):
 
 def read(db, name):
     """The unfinished Build of the namespace's present index, or None."""
-    # An older release that replaced the index left the row of the build behind.
     row = db.execute(
         """SELECT kind,cursor,index_builds.docs,bytes,index_builds.changes
         FROM index_builds JOIN index_meta USING(name) WHERE name=? AND target=identity""",
@@ -176,12 +168,7 @@ def follow(db, name, meta, write, accounted):
     if build is None:
         return None
     described = signature(write.schema, write.metric)
-    if (
-        build.changes != accounted
-        or meta.signature != signature(*write.before)
-        # Not every such change shows in the signature: `ordered` has fields that `attrs` lacks.
-        or _indexes_anew(write)
-    ):
+    if build.changes != accounted or meta.signature != signature(*write.before) or _indexes_anew(write):
         _start(db, name, REBUILD, described)
         return None
     db.execute("UPDATE index_meta SET signature=?,changes=0 WHERE name=?", (described, name))
@@ -203,13 +190,15 @@ def _clear(db, name, tables, until, stored=None):
     """Delete rows of an earlier index until the time `until`; return whether there were any.
 
     With `stored`, only those with this value of the column `field`.
+
+    The key omits `field` where an equality fixes it, since SQLite does not seek by such a
+    comparison.
     """
     found = False
     which, args = ("name=?", (name,)) if stored is None else ("name=? AND field=?", (name, stored))
     for table in tables:
         key = PRIMARY_KEYS[table]
         if stored is not None and key != "field":
-            # SQLite does not seek by a comparison of `field` that an equality makes superfluous.
             key = key.removeprefix("field,")
         beyond = f"SELECT {key} FROM {table} WHERE {which} ORDER BY {key} LIMIT 1 OFFSET ?"
         last = ()
@@ -241,7 +230,6 @@ def _insert(db, info, kind, rows):
     """Add the index entries of documents that the build has not indexed yet."""
     name, schema = info["name"], info["schema"]
     if kind == UPGRADE:
-        # Writes since the old release's last one maintain the entries of every document.
         source = "ordered INDEXED BY ordered_keys WHERE name=?"
         attributes.delete_keys(db, source, (name,), [str(row["id"]) for row in rows])
         ordered.insert(db, name, ordered.fields(schema), rows)
@@ -258,7 +246,6 @@ class _Walked(NamedTuple):
     cursor: str | None
     docs: int
     size: int
-    # Whether there was no further document.
     finished: bool
 
 
@@ -321,7 +308,7 @@ def _step(store, db, name, until, first, anew):
     kind = UPGRADE if upgradable else REBUILD
     build = read(db, name)
     if build is None and not first:
-        return False  # The index was dropped on purpose.
+        return False
     usable = build and build.kind == kind and not build.changes
     if anew or not usable or not (upgradable or valid(db, info, BUILDING)):
         _start(db, name, kind, signature(info["schema"], info["metric"]))
@@ -352,11 +339,12 @@ def _run_steps(store, stop, step, make_way=None):
 
     That is returned, or False once `stop` is set, or AGAIN once the function `make_way` returns
     true after a step. `until` is the time at which the work should end.
+
+    A second connection keeps the database open, so that no step ends with the checkpoint that the
+    last connection to close makes.
     """
     first, work = True, FIRST_WORK_MS
     with closing(sqlite3.connect(store.path)) as log:
-        # While this connection has the database open, the steps do not each end with a checkpoint
-        # that the last connection to close makes.
         log.execute("SELECT 1 FROM namespaces LIMIT 1").fetchone()
         while stop is None or not stop.is_set():
             with store.transaction(write=True) as db:
@@ -366,17 +354,11 @@ def _run_steps(store, stop, step, make_way=None):
             first = False
             held = db.lock_held
             work = next_size("build", work, held, MAX_WORK_MS, MIN_WORK_MS, target=STEP_SECONDS)
-            # Here no writer waits for it, unlike in the commit that finds the log grown long.
             log.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchall()
-            # Writers of other processes get the lock, and queries the interpreter.
             time.sleep(min(index_settings.drain_pause, held))
             if make_way is not None and make_way():
                 return AGAIN
     return False
-
-
-# --------------------------------------------------------------------------------------------------
-# Sets of entries of single attributes, after a schema change. See index_meta.FIELD_SETS_DDL.
 
 
 def forget_sets(db, name):
@@ -416,16 +398,27 @@ def _indexing(schema):
     }
 
 
+def forget_fields(db, name, fields):
+    """Delete all entries of some attributes with their FieldSets, whatever name they are stored under."""
+    stored = {(kind, field) for kind in SET_TABLES for field in fields}
+    stored |= {(one.kind, one.stored) for one in field_sets(db, name) if one.field in fields}
+    for kind, own in stored:
+        _clear(db, name, SET_TABLES[kind], math.inf, own)
+        _delete_record(db, name, kind, own)
+
+
 def change_sets(store, db, name, before, after, later):
     """Start the sets that a change of the schema clients asked for needs.
 
     The documents and entries are those after the write that makes the change. With `later`, the
     work is left to run_sets, else it is done here.
+
+    The write stored all documents without an attribute that left the schema, so its entries go at
+    once.
     """
     sets = field_sets(db, name)
     for one in sets:
         if one.field not in after:
-            # The write stored all documents without the attribute, in this transaction.
             _clear(db, name, SET_TABLES[one.kind], math.inf, one.stored)
             _delete_record(db, name, one.kind, one.stored)
     old, new = _indexing(before), _indexing(after)
@@ -466,14 +459,12 @@ def _change_text(db, name, field, sets, before, config):
             _record(db, name, TEXT, serving.stored, field, LEAVING)
         return
     if serving is not None and serving.config == config:
-        # The options that are still in force were asked for again.
         if serving.stored == field:
             _delete_record(db, name, TEXT, field)
         return
     if serving is not None:
         _record(db, name, TEXT, serving.stored, field, SERVING, serving.config)
     used = {one.stored for one in sets} | ({serving.stored} if serving else set())
-    # No attribute with text has a name that begins with $.
     names = chain([field], (f"${number}:{field}" for number in count(1)))
     _record(db, name, TEXT, next(one for one in names if one not in used), field, BUILDING_SET, config)
 
@@ -492,7 +483,7 @@ def follow_sets(db, name, sets, write):
         if one.state != BUILDING_SET or one.cursor is None:
             continue
         if write.patched is not None and one.field not in write.patched:
-            changed = {}  # The entries of these documents stay as they are.
+            changed = {}
         else:
             changed = {key: row for key, row in write.changed.items() if str(key) <= one.cursor}
         keys = [str(key) for key in (*write.deleted, *changed)]
@@ -536,7 +527,6 @@ def _step_sets(store, db, name, until):
     if building:
         now = time.monotonic()
         _clear_leaving(db, name, sets, until if until == math.inf else now + (until - now) / 2)
-        # The set that is furthest behind, and those that are as far.
         cursor = min((one.cursor for one in building), key=lambda key: (key is not None, key))
         group = [one for one in building if one.cursor == cursor]
         if cursor is None:
@@ -571,7 +561,10 @@ def _advance_sets(store, db, name, sets, until):
 
 
 def _serve(db, name, built):
-    """Make a complete set the one that queries use."""
+    """Make a complete set the one that queries use.
+
+    Pins get a new generation, because their readers keep the schema with their documents.
+    """
     db.execute(
         "UPDATE field_sets SET state=? WHERE name=? AND kind=? AND field=? AND state=?",
         (LEAVING, name, built.kind, built.field, SERVING),
@@ -585,7 +578,6 @@ def _serve(db, name, built):
     ).fetchone()
     described = signature(effective(json.loads(schema_json), field_sets(db, name)), metric)
     db.execute("UPDATE index_meta SET signature=? WHERE name=?", (described, name))
-    # The readers of a pinned namespace keep the schema with their documents.
     db.execute("UPDATE pins SET generation=randomblob(16) WHERE name=?", (name,))
 
 
@@ -594,7 +586,6 @@ def finish_sets(store, name):
     try:
         run_sets(store, name)
     except Exception:
-        # The write is committed. The next one to the namespace, or the next start, goes on.
         logger.exception("building the attribute index of namespace %s failed", name)
 
 

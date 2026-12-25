@@ -250,7 +250,7 @@ rsync -a "$BACKUPS/manifests/" "$REMOTE/manifests/"
 
 Without `nice` and `ionice` a backup slows queries that run beside it more. Commands on one directory exclude each other: a second one fails at once. Give a manifest another name, such as `before-upgrade.json`, to exempt it from pruning. Prune the remote copy with the same command there, or let the tool delete what is gone locally (manifests first).
 
-`python -m reef.chunkstore restore DIR/manifests/TIME.json --output NEW.sqlite3` checks every piece and the database's integrity and never writes over an existing file. The next backup writes a piece that was cut short again; other damage is found only by restoring, so restore a backup now and then and run `python -m reef.index check --db NEW.sqlite3` on it. Then proceed as with a whole-file snapshot above.
+`python -m reef.chunkstore restore DIR/manifests/TIME.json --output NEW.sqlite3` checks every piece and the database's integrity and never writes over an existing file. The next backup reads the pieces that it reuses and writes a damaged one again; damage to pieces that only older backups use is found by restoring, so restore a backup now and then and run `python -m reef.index check --db NEW.sqlite3` on it. Then proceed as with a whole-file snapshot above.
 
 ### Export and import of a namespace
 
@@ -396,7 +396,8 @@ These are the names, from `SWITCHES` in `reef/plan.py`:
 * `patch_by_filter` and `delete_by_filter` read every document of the namespace, also when few match: 1.4 s for 87 matches among 73,533 documents, where a count with the same filter took 0.01 s (shared machine).
 * After queries were stopped at a limit, the process can keep their memory until a later query. In a rehearsal it stayed at 5.6 GB while idle, after four queries that ran out of time, and fell to 0.4 GB with the next BM25 query. The cause was not examined.
 * Startup recovery and backfill run after the port opens. The health header `x-reef-startup` changes from `running` to `done` when every namespace has been checked or indexed. What fails, also because another process holds the write lock, is logged and tried again after pauses of 1 to 60 s; `reef_index_backfill_namespaces_left` in `/metrics` is the number of namespaces that are left. Indexes are built in steps that hold the write lock for about 40 ms each, and a stopped server goes on after the last step at its next start. Until the index of a namespace is complete, its queries scan, and its metadata reports `updating`. Vector indexes may still be trained and drained after that; `/metrics` shows this work as `reef_worker_jobs_waiting` and `reef_worker_jobs_running`.
-* Compose: `compose.yaml` sets `mem_limit: 4g`, `cpus: 2.0`, `pids_limit: 512` and `REEF_QUERY_MEMORY_BYTES` to 32 MiB, and the image runs uvicorn with `--limit-concurrency 64` (more open connections get an immediate 503). Raise the memory limit for namespaces of more than about 100,000 384-dimension vectors or for concurrent exact kNN (see Sizing).
+* Compose: `compose.yaml` sets `mem_limit: 4g`, `cpus: 2.0`, `pids_limit: 512` and `REEF_QUERY_MEMORY_BYTES` to 32 MiB, and the image runs uvicorn with `--limit-concurrency 64` (more open connections get an immediate 503). Raise the memory limit for namespaces of more than about 100,000 384-dimension vectors or for concurrent exact kNN (see Sizing). Queries run mostly on one core; the second leaves room for SQLite and the health check. The process limit allows for the threads of the web framework (40), of the queries (24, and 24 more for those that call a model provider) and 1 to 8 readers per pinned namespace.
+* Compose: keep `--timeout-graceful-shutdown` (20 s, in the `Dockerfile`) shorter than `stop_grace_period` (30 s, in `compose.yaml`), so that the last WAL checkpoint runs before Docker kills the server. The code in the image belongs to root; the service user can write only to `/data` and `/tmp`.
 
 ### Not provided
 
@@ -774,7 +775,9 @@ On the first write, include `"encryption":{"mode":"customer-managed","key_name":
 
 ## Verification and references
 
-See [verification and reproducible tests](VERIFICATION.md) for the TigerBeetle-inspired simulation, crash recovery, HTTP fuzzing, Lean proofs and official SDK comparisons. With Python 3.12 development requirements, Ruff 0.17.7 and Lean 4.8.0 installed, run `scripts/verify.sh` from this directory. The script fetches a pinned external test checkout unless you supply one. See [SDK scripts](scripts/README.md) for Node requirements.
+The models are proven in Lean or checked exhaustively within stated bounds by the TLA+ model checker TLC, and the code is checked against the models on generated traces. This is not a machine-checked proof of the Python or TypeScript source.
+
+See [verification and reproducible tests](VERIFICATION.md) for a table of what each module's model covers and leaves out, the TigerBeetle-inspired simulation, crash recovery, HTTP fuzzing and official SDK comparisons. With Python 3.12 development requirements, Ruff 0.17.7, Lean 4.8.0 and Java installed, and `TLA_TOOLS_JAR` set to the path of `tla2tools.jar` 1.8.0, run `scripts/verify.sh` from this directory. The script fetches a pinned external test checkout unless you supply one. See [SDK scripts](scripts/README.md) for Node requirements.
 
 Reef is an independent implementation based on the public API. [Blowfish](https://github.com/Endgame-Labs/blowfish) supplies the indexed alternative and external tests. [pgpuffer](https://github.com/GitbookIO/pgpuffer) is a useful reference for PostgreSQL and pgvector deployments.
 

@@ -1,4 +1,3 @@
-/** The branch of the memory that holds the drafts of the agent, see drafts.ts: when it is made and when it goes. */
 import type { DatabaseSync } from "node:sqlite";
 import type { Id } from "./contract";
 import { createParts, namespaceExists } from "./index-writes";
@@ -15,7 +14,6 @@ export const openSandbox = (db: DatabaseSync): Promise<void> => exclusively(db, 
   const memory = routeOf(db, singleNamespace.memory);
   const open = `${sandboxNamespace}-${Date.now().toString(36)}`;
   const route: Route = { open, sealed: memory.sealed && sealedName(open) };
-  // A company without any record yet starts with an empty copy.
   if (await namespaceExists(memory.open)) {
     await branch(memory.open, route.open);
     if (memory.sealed) await branch(memory.sealed, route.sealed!);
@@ -34,6 +32,5 @@ export function closeSandboxIfEmpty(db: DatabaseSync): void {
   const route = storedRoute(db, sandboxNamespace);
   if (!route || draftIds(db).length) return;
   db.prepare("DELETE FROM index_namespaces WHERE name = ?").run(sandboxNamespace);
-  // In the same lane, so that no earlier write arrives afterwards and creates it again.
   enqueue(db, [{ lane: sandboxNamespace, work: { type: "drop", namespaces: [route.open, ...route.sealed ? [route.sealed] : []] } }]);
 }

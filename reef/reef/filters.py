@@ -35,7 +35,6 @@ def candidate_safe(expr, schema):
         return all(candidate_safe(child, schema) for child in expr[1])
     name, op, value = expr[:3]
     kind = type_of(schema.get(name)) or ""
-    # Array comparisons reach a null element only when the earlier elements tie.
     return not (
         op in _COMPARISONS
         and kind.startswith("[]")
@@ -190,8 +189,6 @@ def _prepare(op, expected, name, field, options, dynamic=False):
     if op in _ARRAY_VALUES:
         values = [convert(value, operand=True) for value in _array(expected)]
 
-        # The type that all operands other than nulls have after convert(). Only an equal value of the
-        # same type, or null for null, is equal to one.
         exact = {"string": str, "uuid": str, "int": int, "uint": int, "datetime": int}.get(kind)
         if exact and "in-set" not in index_settings.disabled:
             members = frozenset(values)
@@ -222,8 +219,11 @@ def _prepare(op, expected, name, field, options, dynamic=False):
         right = normalize(expected, operand=True)
 
         def compare(value):
+            """Whether a value stands in the given relation to the operand.
+
+            A missing value sorts before every other one.
+            """
             if value is None or right is None:
-                # Missing values sort before every non-null value.
                 return _COMPARISONS[cmp](value is not None, right is not None)
             left = normalize(value)
             if isinstance(left, bool) != isinstance(right, bool):
@@ -247,10 +247,7 @@ def _prepare(op, expected, name, field, options, dynamic=False):
         return None
     if not isinstance(expected, str):
         raise ValueError(f"{op} requires a string")
-    # Pattern matches can be slow per value, so they check the query deadline each time.
     if op in {"Glob", "IGlob"}:
-        # IGlob ignores case character by character, see _case_key. Lowercasing both sides would change
-        # the ranges of the pattern, and a lower case can have two characters or depend on its neighbours.
         pattern = _glob_regex(expected, case_insensitive=op == "IGlob")
 
         def glob(actual):
@@ -301,9 +298,12 @@ def _case_key(char):
 
 @lru_cache(maxsize=1)
 def _case_variants():
-    """{character: all characters that IGlob takes for the same} for those that have others."""
+    """{character: all characters that IGlob takes for the same} for those that have others.
+
+    Planes above the first two have no letters with case.
+    """
     groups = {}
-    for code in range(0x20000):  # no planes above the first two have letters with case
+    for code in range(0x20000):
         char = chr(code)
         key = _case_key(char)
         if key != char:
@@ -322,7 +322,6 @@ def _class_variants(contents):
             high = contents[i + 2]
             i += 2
         i += 1
-        # A wide range is cheaper to go through by the letters that have case.
         if ord(high) - ord(low) < len(variants):
             inside = map(chr, range(ord(low), ord(high) + 1))
         else:
@@ -339,7 +338,10 @@ def _glob_regex(pattern, *, case_insensitive=False):
         raise ValueError("Glob pattern exceeds complexity limit")
 
     def literal(char):
-        # Not (?i), which also takes ſ for s; the reference does not.
+        """The regular expression of one plain character.
+
+        It does without (?i), which also takes the long s for s, unlike the reference.
+        """
         same = _case_variants().get(char) if case_insensitive else None
         return f"[{''.join(sorted(same))}]" if same else re.escape(char)
 
@@ -504,11 +506,13 @@ def _pieces(query, count):
 
 
 def _fuzzy_substring(query, text, distance):
+    """Whether a substring of the text is within the distance of the query.
+
+    This is Myers' bit-vector algorithm with free leading text, so that a match may start anywhere.
+    """
     if distance == 0:
         return query in text
 
-    # Myers bit-vector Levenshtein distance, with free leading text so
-    # every position is a potential substring start.
     masks = {}
     for idx, char in enumerate(query):
         masks[char] = masks.get(char, 0) | 1 << idx

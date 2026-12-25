@@ -1,7 +1,3 @@
-/**
- * Asks Reef for everything a chat search needs and measures each request: node --import tsx scripts/reef-probes.ts [--only group,…] [--out file]
- * It only reads. Anything above 200 ms is too slow to feel instant, and Shoal sends about three such requests per search.
- */
 import type { Filter } from "@turbopuffer/turbopuffer/resources/custom";
 import { reef } from "../apps/web/lib/reef";
 import type { Query } from "../apps/web/lib/scoped";
@@ -82,7 +78,6 @@ await group("text", async () => {
   await probe("highlight-ids", "Highlight for 20 known ids", messages, highlightKnownRows());
 });
 
-/** What an application would do instead: rank first, then ask for highlights of the page only. */
 function highlightKnownRows(): Query {
   const ids = (database.prepare("SELECT id FROM messages WHERE ts >= '2025' AND ts < '2026' AND text LIKE '%Saltmere%' LIMIT 20").all() as { id: string }[]).map(row => row.id);
   return bm25("Saltmere", { filters: ["id", "In", ids], compute_attributes: { snippet: ["Highlight", "text"] } });

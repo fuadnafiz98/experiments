@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Run every fuzzer with many seeds and write a summary; see "Fuzz campaigns" in VERIFICATION.md.
 set -uo pipefail
 
 usage() {
@@ -14,13 +13,11 @@ mkdir -p -- "$output" && output=$(cd -- "$output" && pwd) || exit 1
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." || exit 1
 
 python=${PYTHON:-python3.12}
-# Requests per seed and fuzzer.
 sequence_steps=${CAMPAIGN_SEQUENCE_STEPS:-4000}
 concurrency_rounds=${CAMPAIGN_CONCURRENCY_ROUNDS:-40}
 concurrency_steps=${CAMPAIGN_CONCURRENCY_STEPS:-80}
 wire_steps=${CAMPAIGN_WIRE_STEPS:-10000}
 simulation_steps=${CAMPAIGN_SIMULATION_STEPS:-4096}
-# One fuzzer with one seed is stopped after this many seconds.
 limit=${CAMPAIGN_RUN_SECONDS:-3600}
 only=${CAMPAIGN_FUZZERS:-sequence concurrency wire simulation}
 export OPENBLAS_NUM_THREADS=1
@@ -35,7 +32,6 @@ failed=0
     printf '| Fuzzer | Seed | Result | Seconds | Log |\n| --- | ---: | --- | ---: | --- |\n'
 } >"$summary"
 
-# run NAME SEED TEST [VARIABLE=VALUE...]
 run() {
     local name=$1 seed=$2 test=$3 log=$1-$2.log started=$SECONDS result code
     [[ " $only " == *" $name "* ]] || return 0

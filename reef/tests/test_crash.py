@@ -90,7 +90,7 @@ def test_wal_recovery_after_writer_crash(tmp_path, point):
     committed = point == "after-commit"
     if committed:
         wal = path.with_name(path.name + "-wal")
-        assert wal.stat().st_size > 32  # WAL header plus at least one committed frame.
+        assert wal.stat().st_size > 32
     recovered = Store(path)
     info, rows = recovered.snapshot("main")
     expected = (
@@ -158,7 +158,6 @@ def test_a_crash_during_an_index_build_loses_at_most_one_step(tmp_path, monkeypa
             index.drop(db, "main")
     root = Path(__file__).resolve().parents[1]
     indexed = 0
-    # Every run gets a little further than the one before.
     for _ in range(4):
         command = [sys.executable, "-c", BUILDER, str(path), point, "3", str(EXIT_AT_CRASH)]
         result = subprocess.run(

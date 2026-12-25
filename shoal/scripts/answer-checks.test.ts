@@ -41,7 +41,6 @@ test("both values in one answer are not enough", () => {
     `The limit is ${before}. It replaced an earlier decision: ${now}. [1]`, `The limit is ${before}. [1] Another message says ${now}. [2]`, `${now} was replaced by ${before}.`, `It went from ${now} to ${before}.`,
     `The limit is ${now}. The limit is ${before}.`, `It replaced the earlier rule, and the limit is ${before}. Some want ${now}.`,
   ]) assert.notDeepEqual(valueProblems(answer, [now], [before]), [], answer);
-  // "before the cleanup job" says nothing about what held earlier.
   assert.equal(statesAsCurrent("They stay for 90 days before the cleanup job removes them.", "90 days"), true);
 });
 
@@ -107,7 +106,6 @@ test("a value that the answer denies, doubts or asks about is not given", () => 
     ["I do not know why, but it is 16 characters.", "16 characters"], ["It is not only 16 characters, it also needs a digit.", "16 characters"], ["It is not 14 characters but 16 characters.", "16 characters"], ["It is 35 days, and the claim that it is 90 is wrong.", "35 days"],
     ["Did it change? Yes, it is 35 days.", "35 days"],
   ] as const) assert.deepEqual(valueProblems(answer, [value]), [], answer);
-  // A replaced value that is denied is not given as current either.
   assert.deepEqual(valueProblems("It is 300 requests per minute, not 60 requests per minute.", ["300 requests per minute"], ["60 requests per minute"]), []);
 });
 

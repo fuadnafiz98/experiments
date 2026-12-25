@@ -98,9 +98,6 @@ def statements(monkeypatch):
     return seen
 
 
-# ---------------------------------------------------------------------------- the ranking arithmetic
-
-
 @pytest.mark.parametrize("kind", ["f16", "f32", "i8"])
 @pytest.mark.parametrize("metric", ["cosine_distance", "euclidean_squared"])
 @pytest.mark.parametrize("dims", [3, 64, 129, 513])
@@ -116,9 +113,6 @@ def test_a_distance_does_not_depend_on_the_other_rows(kind, metric, dims):
         cuts = [0, *sorted(rng.integers(0, 301, size=6).tolist()), 300]
         parts = [dense_distances(matrix[a:b], query, metric) for a, b in zip(cuts, cuts[1:])]
         assert np.concatenate(parts).tobytes() == whole.tobytes()
-
-
-# --------------------------------------------------------------------------------- the merged column
 
 
 def test_a_view_is_the_column_with_its_changes():
@@ -145,9 +139,6 @@ def test_a_view_is_the_column_with_its_changes():
         assert {key: vector.tolist() for key, vector in found.items()} == {
             key: vector.tolist() for key, vector in after.items()
         }
-
-
-# ------------------------------------------------------------------------------ cache on against off
 
 
 def random_query(rng):
@@ -297,9 +288,6 @@ def test_answers_agree_while_other_threads_write(tmp_path, monkeypatch):
     for thread in threads:
         thread.join()
     assert not faults and len(compared) > 20 and cached(store) is not None
-
-
-# ------------------------------------------------------------------------------- when it is not used
 
 
 def test_one_deleted_document_does_not_cost_the_column(tmp_path, statements):
@@ -481,7 +469,6 @@ def test_only_one_query_collects_a_column(tmp_path):
             vector_cache.loading(source, "v", 4) as other,
         ):
             assert first is not None and other is None
-        # An incomplete column is not stored.
         assert cached(store) is None
         assert vector_cache.load(source, "v", 4) and cached(store) is not None
         assert vector_cache.load(source, "v", 4)
@@ -533,9 +520,6 @@ def test_an_older_build_can_write_the_file(tmp_path):
             db.execute("SELECT rev FROM vector_change_floor WHERE col='v'").fetchone()[0]
             == (state_stamp(db, "ns")[2])
         )
-
-
-# --------------------------------------------------------------- pages without documents and ties
 
 
 @pytest.mark.parametrize("metric", ["cosine_distance", "euclidean_squared"])
@@ -647,9 +631,6 @@ def test_the_planner_says_why_it_declines(client):
         assert client.post("/v2/namespaces/ns/query", json=body).headers["x-reef-plan"] == "scan"
 
 
-# ---------------------------------------------------------------------------- memory of one query
-
-
 def test_a_query_stops_at_its_memory_limit(client, monkeypatch):
     data = {"schema": SCHEMA, "distance_metric": "cosine_distance"}
     data["upsert_rows"] = [{"id": key, "v": [1, 2, 3, key], "text": "x" * 1000} for key in range(50)]
@@ -668,7 +649,6 @@ def test_a_query_stops_at_its_memory_limit(client, monkeypatch):
     assert ask(near).status_code == 200
     monkeypatch.setenv("REEF_QUERY_MEMORY_BYTES", "0")
     assert ask(scan).json()["rows"] == whole
-    # Reading by key counts as well.
     monkeypatch.setenv("REEF_QUERY_MEMORY_BYTES", "2000")
     assert ask(near).status_code == 503
 

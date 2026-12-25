@@ -1,4 +1,3 @@
-/** Turns what somebody typed into the search box into a search: names become ids, and everything not understood is said. */
 import type { DatabaseSync } from "node:sqlite";
 import type { SearchRequest, UnderstoodPart } from "./contract";
 import { hasConditions, type ParsedQuery, parseQuery, periodOf, rankedText, type TextConditions } from "./query-syntax";
@@ -9,7 +8,6 @@ export interface Understood {
   request: SearchRequest & { conditions?: TextConditions; hasDocument?: boolean };
   understood: UnderstoodPart[];
   notices: string[];
-  /** Nothing can match, for example because no channel has the name. */
   impossible: boolean;
 }
 
@@ -24,7 +22,6 @@ export function understand(db: DatabaseSync, viewer: Viewer, original: SearchReq
   let impossible = false;
   const say = (kind: UnderstoodPart["kind"], text: string) => { understood.push({ kind, text }); };
 
-  /** Choices made with the mouse and with the keyboard both have to hold. */
   const narrow = (field: "channelIds" | "authorIds", ids: string[]) => {
     const chosen = original[field];
     const both = chosen?.length ? ids.filter(id => chosen.includes(id)) : ids;

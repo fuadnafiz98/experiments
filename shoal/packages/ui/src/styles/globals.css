@@ -2,19 +2,6 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-/*
-  Mono theme, ported from the visual-explainer skill (assets/themes/mono.css).
-  Scandinavian: a white canvas, near-black ink with solid greys for text, fills instead of
-  outlines, squircle corners. Semantic colour (destructive, success, warning) keeps
-  its hue; every other hue is gone.
-
-  Fonts (all OFL, files in ../fonts):
-  - Allo 1.1.0 (Josh Puckett), the variable "Friendly" cut: everything, at 550. 1.1 adds an optical
-    size axis (opsz 9-32), which font-optical-sizing: auto (the default) follows from the font size,
-    and typed arrows (-> becomes an arrow in text; code is set in Maple Mono, so it is untouched).
-  - Maple Mono (no-ligature build): monospace only (code, kbd, pre).
-*/
-
 @font-face {
   font-family: "Allo";
   src: url("../fonts/AlloVariableFriendly.woff2") format("woff2");
@@ -39,25 +26,6 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/*
-  Motion tokens (Emil Kowalski's curves). These replace Tailwind's built-in ease-out and ease-in-out,
-  so every ease-out / ease-in-out utility in the components gets the strong version.
-  - ease-out: anything entering or exiting (popups, dialogs, toasts) and press feedback
-  - ease-in-out: things moving on screen
-  - ease-drawer: sheets, drawers and the sidebar (iOS curve, from Ionic)
-  Durations live on the components: press 150ms, tooltips and menus 150ms in / 100ms out
-  (tooltips, dropdowns and selects only fade; popovers and hover cards fade and scale; context
-  menus, submenus, the menubar and comboboxes open instantly; the command palette doesn't animate),
-  the navigation menu 250ms in / 150ms out (its panel also resizes and moves between sections), disclosure
-  chevrons and icon swaps 200ms (with the panel they belong to), dialogs 200ms in / 150ms out,
-  sheets 300ms in / 200ms out, toasts 400ms in / 250ms out, drawers 400ms.
-  Nothing in the UI goes past 400ms. Popups use transitions on Base UI's data-starting-style /
-  data-ending-style, never keyframes, so a close mid-open reverses from where it is.
-  Overlays behind dialogs, sheets and drawers dim and blur lightly (4px). The blur is re-computed
-  over the whole page on every frame of their fade (3-4x the draw time per frame in software
-  rendering, measured; much less on a GPU), and its radius barely changes that cost, so it stays light
-  for the look rather than for speed. It is the one deliberate expense in the motion budget.
-*/
 @theme {
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
@@ -69,18 +37,14 @@
 @theme inline {
   --font-sans: "Allo", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-heading: var(--font-sans);
-  /* glyphs Allo lacks (τ ∅ ∧) fall through to Maple Mono, as in the explainer */
   --font-mono: "Maple Mono", ui-monospace, Menlo, monospace;
 
-  /* Linear's UI scale: text-sm, the size nearly every shadcn component uses, is 13px */
   --text-sm: 0.8125rem;
   --text-sm--line-height: calc(1.25rem / 0.8125rem);
 
-  /* the explainer's prose size: 17px / 1.62 */
   --text-prose: 17px;
   --text-prose--line-height: 1.62;
 
-  /* Allo is variable: the UI's medium is 550, the body weight, so font-medium matches running text */
   --font-weight-medium: 550;
 
   --color-sidebar-ring: var(--sidebar-ring);
@@ -120,25 +84,18 @@
   --color-foreground: var(--foreground);
   --color-background: var(--background);
 
-  /* mono extras: the text greys and the fill surfaces */
   --color-title: var(--title);
   --color-faint: var(--faint);
   --color-panel: var(--panel);
   --color-chip: var(--chip);
   --color-chip-hover: var(--chip-hover);
 
-  /* shadows only on what floats (popovers, tooltips, menus) */
   --shadow-float: var(--float-shadow);
   --shadow-tactile: var(--tactile-shadow);
   --shadow-tactile-pressed: var(--tactile-shadow-pressed);
   --shadow-tactile-soft: var(--tactile-soft-shadow);
   --shadow-tactile-soft-pressed: var(--tactile-soft-shadow-pressed);
 
-  /*
-    Small controls use --radius (12px), panels --radius-panel (20px): the explainer's squircle radii.
-    Every step is multiplied by --corner-scale at the element, so browsers without corner-shape can
-    show a smaller plain radius until the squircle fallback takes over (see "Squircle corners" below).
-  */
   --radius-sm: calc(var(--radius) * 0.6 * var(--corner-scale, 1));
   --radius-md: calc(var(--radius) * 0.8 * var(--corner-scale, 1));
   --radius-lg: calc(var(--radius) * var(--corner-scale, 1));
@@ -149,12 +106,6 @@
 }
 
 :root {
-  /*
-    Text is solid grey, not ink at an opacity, so each step's contrast is fixed on every surface it sits on
-    (WCAG 2): faint 4.8:1 or more on the shell and canvas, muted-foreground 5.5:1 or more on chips. Ink is
-    near-black (#1a1a1a, headings #0a0a0a) and dark mode's text #ededed rather than pure white: less glare,
-    still over 16:1. Headings are the darkest ink, a step above body text.
-  */
   --radius: 12px;
   --radius-panel: 20px;
 
@@ -186,16 +137,9 @@
   --warning-muted: #f6edd9;
   --border: rgba(0, 0, 0, 0.1);
   --input: rgba(0, 0, 0, 0.12);
-  /* focus: a 1px grey border plus a faint 2px halo, not a 3px ink ring */
   --ring: #8f8f8f;
-  /* the edge comes from each surface's ring-1, so the shadow is only the lift */
   --float-shadow: 0 8px 28px rgba(0, 0, 0, 0.12);
 
-  /*
-    Tactile buttons. The 1px border carries the stroke (no outer ring), so they keep
-    the exact height of every other button. A short drop shadow and a faint inner glow;
-    pressing shortens the shadow.
-  */
   --tactile-fill: #171717;
   --tactile-fill-hover: #2e2e2e;
   --tactile-stroke: linear-gradient(rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 60%);
@@ -206,7 +150,6 @@
   --tactile-soft-stroke: linear-gradient(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.13));
   --tactile-soft-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
   --tactile-soft-shadow-pressed: 0 0 1px rgba(0, 0, 0, 0.06);
-  /* icon gradients, read by the <ButtonDefs /> gradients */
   --sheen-from: #171717;
   --sheen-to: #5c5c5c;
   --sheen-inverse-from: #ffffff;
@@ -280,7 +223,6 @@
   --chart-4: #e0e0e0;
   --chart-5: #ffffff;
 
-  /* the sidebar sits a step darker than the inset panel, as in Linear */
   --sidebar: #050505;
   --sidebar-foreground: #ededed;
   --sidebar-primary: #ededed;
@@ -292,33 +234,12 @@
   color-scheme: dark;
 }
 
-/*
-  Squircle corners, the explainer's corner-shape: squircle, on every element with a rounded-* class
-  except circles and pills (rounded-full) and anything marked corner-round.
-
-  Browsers with corner-shape (Chromium 139+, WebKit 27.2+) draw it natively. The rest (current Safari,
-  Firefox) get plain rounded corners with --corner-scale: 0.6 (12 -> 7.2, 20 -> 12), the round radius
-  whose roundness is closest to the squircle's. No JavaScript fallback: hyperellipse clipped elements to
-  a path, which cut off rings, shadows and gradient edges, squared some corners and made borders flash.
-  Native round corners keep every shadow, ring and gradient intact; squircles appear on their own once
-  the browser ships corner-shape.
-
-  Exclusions match whole class tokens ([class~=…]), not substrings: a substring match also
-  dropped the squircle from anything with a conditional rounded-none or rounded-full anywhere in
-  its class list (tabs list, calendar days, toggle groups). A conditional rounded-full that needs a
-  true circle sets [corner-shape:round]! next to it.
-*/
 [class*="rounded"]:not([class~="rounded-full"], [class~="rounded-full!"], [class~="!rounded-full"], [class~="rounded-none"], .corner-round) {
   corner-shape: squircle;
 }
 @supports not (corner-shape: squircle) {
   [class*="rounded"]:not([class~="rounded-full"], [class~="rounded-full!"], [class~="!rounded-full"], [class~="rounded-none"], .corner-round) {
     --corner-scale: 0.6;
-    /*
-      The same tokens as in @theme, re-declared here so they resolve with this element's scale.
-      Otherwise an arbitrary value such as rounded-[calc(var(--radius-lg)-3px)] reads the token as
-      resolved on :root (scale 1): the active tab came out 9px inside a 7.2px track.
-    */
     --radius-sm: calc(var(--radius) * 0.6 * var(--corner-scale, 1));
     --radius-md: calc(var(--radius) * 0.8 * var(--corner-scale, 1));
     --radius-lg: calc(var(--radius) * var(--corner-scale, 1));
@@ -329,11 +250,6 @@
   }
 }
 
-/*
-  Reduced motion: fewer and gentler, not none. Fades stay (they explain what appeared);
-  movement goes: popovers no longer scale, sheets fade in place, the sidebar, toasts,
-  drawers and button presses stop moving.
-*/
 @media (prefers-reduced-motion: reduce) {
   :is([data-slot="popover-content"], [data-slot="hover-card-content"]):is(
       [data-starting-style],
@@ -341,7 +257,6 @@
     ) {
     scale: none !important;
   }
-  /* dialogs keep their centring translate */
   :is(
       [data-slot="dialog-content"],
       [data-slot="alert-dialog-content"],
@@ -358,7 +273,6 @@
   [data-slot="drawer-popup"] {
     transition-duration: 0s !important;
   }
-  /* toast.tsx's transition without transform: toasts appear and stack in place */
   [data-slot="toast"] {
     transition:
       opacity 400ms var(--ease-out),
@@ -366,12 +280,7 @@
   }
 }
 
-/*
-  Toast swipe: Base UI writes the drag distance to --toast-swipe-movement-x/y on the toast every
-  pointermove, and toast.tsx derives --toast-stack-y from it. Unregistered custom properties
-  inherit, so each move restyled the toast and all its children (14 elements a frame, measured);
-  non-inheriting, only the toast restyles (2). Only the toast root reads them.
-*/
+/* Upstream fix: Base UI writes the toast swipe distance on every pointermove. Inherited, it would restyle all children of the toast. */
 @property --toast-swipe-movement-x {
   syntax: "<length>";
   inherits: false;
@@ -388,11 +297,7 @@
   initial-value: 0px;
 }
 
-/*
-  Scroll areas: Base UI writes the scroll distance to each edge into these four on the viewport on every
-  scroll event. Nothing here reads them, but inheriting, they restyled everything inside the viewport
-  each frame (the whole docs page while it scrolled). Non-inheriting, only the viewport restyles.
-*/
+/* Upstream fix: Base UI writes the scroll distances on every scroll event. Inherited, they would restyle everything inside the viewport. */
 @property --scroll-area-overflow-x-start {
   syntax: "<length>";
   inherits: false;
@@ -414,16 +319,11 @@
   initial-value: 0px;
 }
 
-/* The command palette doesn't animate (it opens from the keyboard), so neither does its backdrop. */
 [data-slot="dialog-overlay"]:has(~ [data-slot="dialog-content"] [data-slot="command"]) {
   opacity: 1;
   transition: none;
 }
 
-/*
-  Tactile surface: --tf is the fill, --ts the stroke gradient drawn in the 1px border.
-  Layers: fill inside the border, the stroke over the fill under the border.
-*/
 @utility tactile-surface {
   background:
     linear-gradient(var(--tf), var(--tf)) padding-box,
@@ -432,8 +332,6 @@
   background-clip: padding-box, border-box, border-box !important;
 }
 
-/* Icon gradients for Nucleo icons (they paint with currentColor). Falls back to currentColor
-   when <ButtonDefs /> isn't mounted. */
 @utility icon-sheen {
   & svg [stroke="currentColor"] {
     stroke: url(#ui-sheen) currentColor;
@@ -464,18 +362,6 @@
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
   }
-  /*
-    Behind the sidebar shell, html and body take the shell's own grey instead of the page colour:
-    - overscroll (Safari's rubber band, pull-to-refresh) shows the canvas, html's background;
-    - Safari 26 tints its tab bar from body's background-color (then html's). It ignores
-      <meta name="theme-color">, which only Safari 15–18 and installed web apps still read.
-  */
-  /*
-    SidebarProvider marks <html> with data-sidebar-shell; don't replace it with html:has([data-slot=
-    "sidebar-wrapper"]). A :has() anchored on <html> makes Chrome restyle the whole document whenever
-    any attribute named in any :has() changes (aria-expanded, data-state, data-checked…): ~700
-    elements, 8-9ms measured, in the same frame as every sidebar toggle, menu or accordion click.
-  */
   html[data-sidebar-shell],
   html[data-sidebar-shell] body {
     background-color: var(--sidebar);
@@ -483,7 +369,6 @@
 
   body {
     @apply bg-background text-foreground font-sans;
-    /* Allo at 550, no tracking at UI sizes (display sizes use tracking-tight); stylistic alternates stay off */
     font-weight: 550;
     letter-spacing: 0;
     font-feature-settings: normal;
@@ -501,12 +386,10 @@
   strong {
     font-weight: 600;
   }
-  /* tables and badges: tabular figures, so columns of numbers line up */
   table,
   [data-slot="badge"] {
     font-variant-numeric: tabular-nums;
   }
-  /* monospaced text keeps its own grid */
   code,
   kbd,
   pre,
@@ -514,7 +397,6 @@
     font-family: var(--font-mono);
     letter-spacing: 0;
   }
-  /* inline code: Maple Mono a step smaller, on a faint chip */
   :not(pre) > code {
     font-size: 0.875em;
     padding: 0.125em 0.3125em;
@@ -524,10 +406,6 @@
   svg text {
     font-variant-numeric: tabular-nums;
   }
-  /*
-    Pointer cursor on everything you can press, not only <button>: Base UI renders menu items,
-    options, tabs, checkboxes, radios and switches with ARIA roles on other elements.
-  */
   :where(
       button,
       summary,

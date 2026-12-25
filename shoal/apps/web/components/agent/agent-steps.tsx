@@ -4,7 +4,6 @@ import type { ToolStep } from "../../lib/contract";
 import { formatMs, plural } from "../format";
 import { ReefCallList } from "../reef-calls";
 
-/** searchMemory and search_memory both read as "Search memory". */
 function toolLabel(tool: string): string {
   const words = tool.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").toLowerCase();
   return words.charAt(0).toUpperCase() + words.slice(1);

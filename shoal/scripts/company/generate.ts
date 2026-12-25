@@ -1,4 +1,3 @@
-/** Builds the company history in memory. The same seed and scale always give the same rows. */
 import type { Message, Person, SharedDocument } from "../../apps/web/lib/contract";
 import { type Directory, type MarkedMessage, recordsForTopic, summarizeByRules, threadStatus } from "../../apps/web/lib/extract";
 import { distractorOpeners, distractorReplies, opener, reactions, reply } from "./chatter";
@@ -18,17 +17,14 @@ export const categories = [
 ] as const;
 export type Category = (typeof categories)[number];
 
+/** A correct answer has all of the expected strings as what holds today and none of the forbidden ones. */
 export interface GroundTruth {
   id: string; category: Category; question: string; viewerId: string;
-  /** Every string must appear in a correct answer, as what holds today. See `earlierValues` for what was replaced. */
   expected: string[];
-  /** No string may appear in the answer or the retrieved evidence. */
   forbidden: string[];
-  /** Ids of the messages or documents that hold the answer. */
   sources: string[];
 }
 
-/** Runs a query on the app database. */
 type Rows = <T>(sql: string, ...values: string[]) => T[];
 
 /**
@@ -39,7 +35,6 @@ export function earlierValues(rows: Rows, { question, sources }: Pick<GroundTrut
   const fact = decisions.find(item => item.question === question || item.why?.question === question);
   if (fact) return fact.values.slice(0, -1);
   if (!owners.some(item => item.question === question)) return [];
-  // The handle in the text is the owner. The owner of a record can be whoever wrote it.
   return rows<{ name: string }>(`SELECT DISTINCT p.name FROM memory now JOIN memory old ON old.topic = now.topic AND old.status = 'superseded'
     JOIN people p ON instr(old.statement, '@' || p.handle) > 0 WHERE now.source_message_id = ? AND instr(now.statement, '@' || p.handle) = 0`, sources[0]!).map(({ name }) => name);
 }
@@ -63,6 +58,7 @@ const day = 86_400_000;
 
 interface Draft { channel: GeneratedChannel; authorId: string; time: number; text: string; root: Draft | null; replies: number; lastReply: number; kind: Message["kind"]; topic: string | null; documentId: string | null; id: string }
 
+/** The same seed and scale always give the same rows. */
 export function generateCompany(seed: number, scale: Scale): Company {
   const random = new Random(seed);
   const size = scales[scale];
@@ -84,7 +80,6 @@ export function generateCompany(seed: number, scale: Scale): Company {
     drafts.push(full);
     return full;
   };
-  /** Replies follow the previous message of the thread by minutes to a few hours. */
   const answer = (root: Draft, text: string, options: Partial<Draft> = {}): Draft => {
     root.replies += 1;
     root.lastReply += random.int(1, 45) * minute + random.int(0, 59_999);
@@ -224,7 +219,6 @@ function createPeople(random: Random): Company["people"] {
     const first = firsts[index % firsts.length];
     const last = lasts[index % lasts.length];
     index += 1;
-    // The last title of a team is its lead, held by one person.
     const title = position === 0 ? team.titles[team.titles.length - 1] : team.titles[(position - 1) % Math.max(1, team.titles.length - 1)];
     return { id: `p${index}`, name: `${first} ${last}`, handle: `${first}.${last}`.toLowerCase(), title, team: team.name, isAdmin: index === 1 };
   }));
@@ -267,7 +261,6 @@ function countQuestions(random: Random, messages: MarkedMessage[], channels: Gen
   return questions.map((question, index) => ({ id: `q${offset + index + 1}`, category: "count", viewerId, forbidden: [], sources: [], ...question }));
 }
 
-/** A weekday moment between 08:00 and 17:59 UTC in the given range. */
 function workingTime(random: Random, from: number, to: number): number {
   const date = new Date(from + random.next() * (to - from));
   if (date.getUTCDay() === 6) date.setUTCDate(date.getUTCDate() - 1);

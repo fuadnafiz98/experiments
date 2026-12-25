@@ -77,7 +77,6 @@ class BM25Field:
 class BM25Corpus:
     population: int
     fields: dict[str, BM25Field]
-    # {id(clause): IDs} for clauses of the rank expression that match no other documents.
     matching: dict = dataclass_field(default_factory=dict)
 
 
@@ -174,6 +173,8 @@ def bm25_term_scores(frequencies, lengths, corpus, expr, schema):
     Every operation is the same IEEE operation, in the same order, that ``_bm25`` applies to
     one document, so each score is bit-identical. Non-finite scores raise ValueError like
     ``rank``. A leaf with a prefix or more than one distinct term is not accepted.
+
+    Adding to an integer 0 and then to a prefix score of 0.0 is exact, so this equals `_bm25`.
     """
     field, _, query, *options = expr
     _, query_terms, prefix, k1, b, k3 = _bm25_query(field, query, schema, *options)
@@ -185,7 +186,6 @@ def bm25_term_scores(frequencies, lengths, corpus, expr, schema):
         return np.zeros(len(lengths))
     mean_length = stats.total / population or 1.0
     ((_, weight),) = _bm25_weights(query_terms, stats.frequencies, population, k3).items()
-    # `_bm25` adds this to an integer 0 and then the 0.0 prefix score; both are exact.
     return _require_finite(_bm25_contributions(weight, frequencies, lengths, mean_length, k1, b))
 
 
@@ -283,7 +283,10 @@ def dense_query(query, vector_type, dim):
 
 
 def dense_distances(matrix, query, metric):
-    # Row by row rather than BLAS matmul, whose rounding depends on how many rows are scored.
+    """The distances of the rows of a matrix from a query vector.
+
+    It goes row by row, as the rounding of a BLAS matmul depends on how many rows are scored.
+    """
     with np.errstate(over="ignore", invalid="ignore"):
         if metric == "euclidean_squared":
             squared = matrix - query
@@ -342,6 +345,11 @@ def _duration(value):
 
 
 def _score(rows, expr, schema, corpus, *, depth=0, guarded=False):
+    """The value of a score expression for each row.
+
+    An origin is cut to whole milliseconds like stored values, and a document without a value counts
+    as one at the epoch.
+    """
     if depth >= 64:
         raise ValueError("rank_by expression is nested too deeply")
 
@@ -384,8 +392,6 @@ def _score(rows, expr, schema, corpus, *, depth=0, guarded=False):
         ):
             if not isinstance(origin, str):
                 raise ValueError("Datetime Dist requires an ISO string origin")
-            # Whole milliseconds, like stored values and the operands of filters. A document without a
-            # value counts as one at the epoch.
             origin = _datetime(origin, operand[1])
             return [float(abs((_datetime(row.get(operand[1])) or 0) - origin)) for row in rows]
         origin = _number(origin)

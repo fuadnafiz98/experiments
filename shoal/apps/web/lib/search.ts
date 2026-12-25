@@ -1,4 +1,3 @@
-/** Workspace search over the Reef namespaces. */
 import { APIError } from "@turbopuffer/turbopuffer";
 import type { Filter } from "@turbopuffer/turbopuffer/resources/custom";
 import type { DatabaseSync } from "node:sqlite";
@@ -21,42 +20,19 @@ import { dayAfter, understand, withoutGuesses } from "./search-box";
 import { sideBySide } from "./reef";
 import * as store from "./store";
 
-/** The ids of all matches are loaded, because Reef cannot count and rank in one request. */
 const textMatches = mostRows;
-/** The highest offset the API accepts, plus a page. */
 const mostNeighbours = 900;
 const semanticMatches = 100;
 const usesLocalEmbeddings = () => embeddingModel() === localEmbeddingModel;
-/**
- * Reef's local embedding is a word count without stemming or word weights: it prefers short texts and misses "sensors" for "sensor".
- * So it only decides between texts that BM25 puts next to each other. This weight is worth three places at the top of the list. With
- * 0.3 it was worth twenty, and a short text with one of two words came before the texts with both.
- */
 const localNeighbourWeight = 0.05;
-/** Text matches of one namespace that Reef orders a second time, best first. The rest keeps its order behind them. */
 const orderedAgain = 300;
-/**
- * Text matches of all namespaces together that Reef fuses with the local vectors, best first. The vectors move a text by a few places,
- * so one behind these could not reach the first pages. With 120 the source was first for 38 of 103 questions, with 400 or more for 42.
- */
 const fusedTogether = 400;
-/** Ids in one filter. With more, the released Reef reads the whole namespace. */
 const idsPerFilter = 1_000;
-/** Results that a reranking model compares, in all namespaces together. */
 const rerankedResults = 50;
-/** Reef's own model, which compares words. Others would send private texts to a provider. */
 const rerankModel = "local/lexical-v1";
-/** Rows that were deleted a moment ago can still be in the index. So many may be missing before a list seems to end too early. */
 const spareRows = 20;
-/**
- * Next to a neural model, a text match counts as much as it covers the query: (words found / words asked) to this power.
- * Someone who describes a thing in other words shares only the filler ("older", "phones") with a hundred messages, and
- * those would push the right one down. Someone who types the exact words still gets the messages that contain them all.
- */
 const coveragePower = 3;
-/** Text matches whose words are compared with the query, best first. The rest counts as if one word was found. */
 const comparedMatches = 300;
-/** When sorting by time, matches of several words need at least this share of the best score. A single word is in every match. */
 const timeSortCutoff = 0.5;
 
 const authorAttribute: Record<SearchScope, string> = { messages: "author_id", threads: "author_id", memory: "owner_id", documents: "author_id" };
@@ -64,11 +40,9 @@ const kindAttribute: Record<SearchScope, string | null> = { messages: "kind", th
 
 /** The API's filters plus the status of memory records and what the text has to contain. */
 export type SearchFilters = Pick<SearchRequest, "channelIds" | "authorIds" | "from" | "to" | "kinds" | "threadId"> & { statuses?: MemoryRecord["status"][]; conditions?: TextConditions; hasDocument?: boolean };
-/** `matching` says as a condition which texts match, so that Reef can sort, page and count them by itself. See `asCondition`. */
 type CountedFilters = SearchFilters & { matching?: Filter[] };
-type FilteredRequest = SearchRequest & CountedFilters & { /** Match words when meaning cannot be compared, instead of failing. */ wordsInstead?: boolean; /** By meaning, only what is close enough, if Reef can tell. Without, the caller judges by `farness`. */ onlyClose?: boolean };
+type FilteredRequest = SearchRequest & CountedFilters & { wordsInstead?: boolean; onlyClose?: boolean };
 
-/** Conditions besides the channel, which belongs to the viewer. Bounds that every message of a year meets are left out, because each condition slows Reef down. */
 function filtersFor(scope: SearchScope, namespace: string, { authorIds, from, to, kinds, statuses, threadId, hasDocument, matching = [] }: CountedFilters): Filter[] {
   const filters: Filter[] = [];
   const time = timeAttribute[scope];
@@ -88,7 +62,6 @@ function filtersFor(scope: SearchScope, namespace: string, { authorIds, from, to
 
 const allOf = (filters: Filter[]): Filter | undefined => filters.length > 1 ? ["And", filters] : filters[0];
 
-/** Messages are split by year, so a date range can skip whole namespaces. Years without a message that this person may find are not asked. */
 function namespacesFor({ db, channelIds }: Viewer, scope: SearchScope, { from, to }: SearchFilters): string[] {
   if (scope !== "messages") return [singleNamespace[scope]];
   const first = from ? new Date(from).getUTCFullYear() : 0;
@@ -96,14 +69,8 @@ function namespacesFor({ db, channelIds }: Viewer, scope: SearchScope, { from, t
   return store.yearsIn(db, channelIds).filter(year => Number(year) >= first && Number(year) <= last).map(messageNamespace);
 }
 
-/** Namespaces that one search asks at the same time. SHOAL_FAN_OUT changes it. */
 const askedTogether = 3;
 
-/**
- * Runs work for every namespace, a few at a time. Next to a neural model this saves the waiting for the provider once per year. With
- * the local model the queries go to Reef one after the other anyway, see `inLine` in reef.ts, and it makes no difference.
- * One request cannot read several namespaces, so each year is a request of its own.
- */
 async function fanOut<T>(calls: ReefCall[], namespaces: string[], work: (namespace: string, index: number, calls: ReefCall[]) => Promise<T>): Promise<T[]> {
   const width = Math.max(1, Number(process.env.SHOAL_FAN_OUT) || askedTogether);
   const results: T[] = [];
@@ -111,34 +78,24 @@ async function fanOut<T>(calls: ReefCall[], namespaces: string[], work: (namespa
   return results;
 }
 
-/** `rows` are the matches to count and to sort by time. `capped` means that there may be more. */
 interface Matches {
   ranked: Ranked[]; rows: Match[]; capped: boolean;
-  /** Whether the nearest rows by meaning are among them, related or not. */
   neighbours: boolean;
-  /** Vector distances of a neural model by row id. */
   distances: Map<string, number>;
-  /** Why only words were matched. */
   degraded: Degraded | null;
-  /** The places and points that decided the order. */
   why: (id: string) => Pick<Why, "wordPlace" | "meaningPlace" | "within" | "fusedBy" | "points">;
-  /** How rare the words are in what this person can read. */
   rarity: Rarity;
 }
 
-/** The matches of one namespace. `fused` is the order in which Reef put the best ones, when it had two to combine. */
 interface Ranking { BM25: Match[]; ANN: Match[]; fused?: Match[] }
 
-/** Rows of the same thread or document, of which a list shows the best one. */
 const sameThing = (scope: SearchScope, request: Pick<SearchRequest, "onePerThread">): string | undefined =>
   scope === "documents" ? "document_id" : scope === "messages" && request.onePerThread ? "conversation_id" : undefined;
 
 const limitPer = (limit: number, attribute: string | undefined): Query["limit"] => attribute ? { total: limit, per: { attributes: [attribute], limit: 1 } } : limit;
 
-/** What the ranking compares with the texts: the words, and those inside phrases and other conditions. */
 const textOf = (request: Pick<FilteredRequest, "query" | "conditions">): string => rankedText(request.query, request.conditions);
 
-/** Why Reef could not compare meaning, or null for any other error. A 429 is either the provider's or Reef's own, and only the text tells. */
 function reasonOf(error: unknown): Degraded | null {
   if (!(error instanceof APIError)) return null;
   if (error.status === 502) return { reason: "embedding_failed" };
@@ -147,7 +104,6 @@ function reasonOf(error: unknown): Degraded | null {
 
 const wordsQuery = (scope: SearchScope, words: string[]): Query => ({ rank_by: [textAttribute[scope], "BM25", words.join(" ")], limit: textMatches, include_attributes: false });
 
-/** The matches by words, best first. With conditions such as a phrase only the texts that meet them, and the words decide the order. */
 async function matchWords(calls: ReefCall[], viewer: Viewer, scope: SearchScope, namespace: string, request: FilteredRequest, text: string): Promise<WordMatches> {
   const filters = filtersFor(scope, namespace, request);
   const keep = (row: Match["row"]) => filters.every(filter => meets(row, filter));
@@ -156,7 +112,6 @@ async function matchWords(calls: ReefCall[], viewer: Viewer, scope: SearchScope,
   if (!hasConditions(conditions)) return { matches, frequencies };
   const checks = conditionFilters(textAttribute[scope], conditions);
   const time = timeAttribute[scope];
-  // Leaving something out does not make other texts match.
   if (requiresText(conditions) ? isAnchored(conditions) && matches.length < textMatches : text) {
     const kept = new Set<string>();
     const together = await idsAtOnce(viewer, namespace, idsPerFilter);
@@ -171,41 +126,27 @@ async function matchWords(calls: ReefCall[], viewer: Viewer, scope: SearchScope,
   return { matches: found.map(match => ({ ...match, score: scores.get(match.id) ?? 0 })).sort((a, b) => b.score - a.score), frequencies };
 }
 
-/**
- * Reef's local embedding counts words, so rows without a shared word all tie at the largest distance and Reef then reads the whole
- * namespace. Ranking only the text matches gives the same neighbours without those ties.
- */
 const ranksOnlyMatches = (request: FilteredRequest): boolean => usesLocalEmbeddings() || requiresText(request.conditions);
 
-/** Conditions that Reef can only check by reading texts. */
 const readsTexts = (filter: Filter): boolean => filter[0] === "And" || filter[0] === "Or" ? (filter[1] as Filter[]).some(readsTexts)
   : filter[0] === "Not" ? readsTexts(filter[1] as Filter) : ["Regex", "Glob", "IGlob", "Fuzzy"].includes(String(filter[1]));
 
-/** The words that a text is searched by. Question words match thousands of messages, blur the ranking and cost time. */
 const wordsOf = (text: string): string[] => { const words = searchWords(text); return words.length || !text ? words : plainWords(text); };
 
-/**
- * The texts that match a search by words, as conditions for a Reef that finds them in its index. Then only the page and the counts are
- * loaded, not all matches. Null when the matches have to be known one by one: when they are ranked, or compared by meaning.
- */
 async function asCondition(scope: SearchScope, request: FilteredRequest, text: string): Promise<Filter[] | null> {
   const { conditions } = request;
   if (!text && !hasConditions(conditions)) return null;
   if (!(await capabilities()).fromIndex) return null;
   if (text && (request.mode === "semantic" || (request.mode === "hybrid" && !usesLocalEmbeddings()))) return null;
   const checks = hasConditions(conditions) ? conditionFilters(textAttribute[scope], conditions) : [];
-  // The words only rank next to something that has to be in a text.
   const words = text && !requiresText(conditions) ? [[textAttribute[scope], "ContainsAnyToken", wordsOf(text).join(" ")] as Filter] : [];
   return checks.some(readsTexts) ? null : [...words, ...checks];
 }
 
-/** Whether a list by time leaves out what matches several words badly. */
 const hasCutoff = (request: FilteredRequest, text: string): boolean => termsOf(text).length > 1 && !requiresText(request.conditions);
 
-/** The rankings of one namespace for each requested method. `toFuse` is how many of the matches Reef fuses with the local vectors. */
 async function rankNamespace(calls: ReefCall[], viewer: Viewer, scope: SearchScope, namespace: string, request: FilteredRequest, text: string, provider: { degraded: Degraded | null }, divided: boolean, { matches }: WordMatches, toFuse: number): Promise<Ranking> {
   const attribute = textAttribute[scope];
-  // Next to a text ranking the number of neighbours stays the same on every page. Otherwise later pages would rank differently.
   const wanted = request.mode === "semantic" ? Math.min(Math.max(semanticMatches, (request.offset ?? 0) + (request.limit ?? 20)), mostNeighbours) : semanticMatches;
   const ann = (limit: number, filters: Filter[]): Query => ({ rank_by: [attribute, "ANN", ["Embed", text]], limit, filters: allOf(filters), include_attributes: false });
 
@@ -216,15 +157,12 @@ async function rankNamespace(calls: ReefCall[], viewer: Viewer, scope: SearchSco
   const BM25 = request.mode === "hybrid" ? matches : [];
   const among = onlyIds(matches.slice(0, orderedAgain).map(({ id }) => id));
   if (local && request.mode === "hybrid") {
-    // Sorting by time or with boosts uses the matches by words.
     if (request.sort !== "relevance") return { BM25, ANN: [] };
-    // Reef would fuse the open and the encrypted part apart, and the first of a small part is no better than the tenth of a large one.
     if (divided) return { BM25, ANN: matchesOf(await scopedQuery(calls, viewer, namespace, [ann(orderedAgain, [among])])) };
     if (!toFuse) return { BM25, ANN: [], fused: [] };
     toFuse = await idsAtOnce(viewer, namespace, toFuse);
     const first = matches.slice(0, toFuse);
     const candidates = onlyIds(first.map(({ id }) => id));
-    // BM25 in Reef would count the texts of channels that this person cannot read, so the order by words is sent along as it is.
     const again: Query = { rank_by: orderExpression(first.map(({ id }) => id)), limit: toFuse, filters: candidates, include_attributes: false };
     const fused = await scopedFusion(calls, viewer, namespace, [again, ann(toFuse, [candidates])], { weights: [1, localNeighbourWeight], limit: toFuse, onePer: sameThing(scope, request) });
     return { BM25, ANN: [], fused: withWaiting(fused, matches, first.filter(({ id }) => isWaiting(viewer, namespace, id))) };
@@ -232,15 +170,12 @@ async function rankNamespace(calls: ReefCall[], viewer: Viewer, scope: SearchSco
   if (local) return { BM25, ANN: matchesOf(await scopedQuery(calls, viewer, namespace, [ann(Math.max(wanted, orderedAgain), [among])])) };
   const withVectors = readingWithVectors(viewer);
   if (!withVectors.channelIds.length) provider.degraded = { reason: "private_channels" };
-  // After a failure nobody waits for the provider again in every other year.
   if (provider.degraded) return { BM25, ANN: [] };
-  // An extension of Reef, which the types of the SDK do not know.
   const limited = request.onlyClose && (await capabilities()).maxDistance ? { max_distance: closeDistance[scope] } : {};
   const left = leavesOut(request.conditions) ? exclusionFilters(attribute, request.conditions.without!) : [];
   try {
     return { BM25, ANN: matchesOf(await scopedQuery(calls, withVectors, namespace, [{ ...ann(wanted, onlyMatches ? [among] : [...filtersFor(scope, namespace, request), ...left]), ...limited }])) };
   } catch (error) {
-    // Matching words needs no provider.
     const reason = reasonOf(error);
     if (!reason || (request.mode === "semantic" && !request.wordsInstead)) throw error;
     provider.degraded = reason;
@@ -248,31 +183,22 @@ async function rankNamespace(calls: ReefCall[], viewer: Viewer, scope: SearchSco
   }
 }
 
-/** Puts the matches that Reef could not fuse, because their write waits, before the first that matches the words less. */
 function withWaiting(fused: Match[], matches: Match[], waiting: Match[]): Match[] {
   if (!waiting.length) return fused;
   const byWords = new Map(matches.map(({ id, score }) => [id, score]));
   const result = [...fused];
   for (const match of waiting) {
     const place = result.findIndex(({ id }) => (byWords.get(id) ?? 0) < match.score);
-    // The score next to it, so that `secondPlace` reads nothing out of it.
     result.splice(place < 0 ? result.length : place, 0, { ...match, score: 0 });
   }
   return result;
 }
 
 const placesOf = (list: { id: string }[]) => new Map(list.map(({ id }, index) => [id, index + 1]));
-/** The year of a namespace of messages. The others are not divided. */
 const yearOf = (namespace: string) => namespace.match(/-(\d{4})$/)?.[1] ?? null;
 
-/** In a year with fewer readable messages, one message more changes how rare a word is. */
 const smallYear = 1_000;
 
-/**
- * Makes the scores of a year with few messages comparable. BM25 counts how rare a word is in its own namespace, so in the first weeks of
- * a year, when every word is in one of three messages, the best match of all would get less than any match of the years before. Larger
- * years keep their scores: with one rarity for all of them, the source was first for 34 of 103 questions instead of 40.
- */
 function onOneScale(viewer: Viewer, scope: SearchScope, namespaces: string[], found: WordMatches[]): WordMatches[] {
   if (found.length < 2) return found;
   const rarities = found.map(({ frequencies }, index): Rarity => ({ frequencies, texts: store.textStatistics(viewer.db, scope, namespaces[index]!, viewer.channelIds).rows }));
@@ -286,7 +212,6 @@ function onOneScale(viewer: Viewer, scope: SearchScope, namespaces: string[], fo
   });
 }
 
-/** Ranks every namespace and combines the methods. */
 async function findMatches(calls: ReefCall[], db: DatabaseSync, viewer: Viewer, scope: SearchScope, namespaces: string[], request: FilteredRequest, text: string): Promise<Matches> {
   const provider: { degraded: Degraded | null } = { degraded: null };
   const divided = namespaces.some(namespace => readsTwoParts(viewer, namespace));
@@ -302,10 +227,8 @@ async function findMatches(calls: ReefCall[], db: DatabaseSync, viewer: Viewer, 
   const bestScore = Math.max(0, ...rankings.map(ranking => ranking.BM25[0]?.score ?? 0));
   const matching = ({ BM25, ANN }: Ranking): Match[] => {
     if (byPlace) return [...new Map([...BM25, ...ANN].map(item => [item.id, item])).values()];
-    // Neighbours have no natural cutoff. When sorting by time next to a text ranking they would only add noise.
     return request.mode === "semantic" && text ? ANN : severalWords ? BM25.filter(item => item.score >= bestScore * timeSortCutoff) : BM25;
   };
-  // A neural model always returns its nearest rows, related or not, so counting them would not count matches.
   const includesNeighbours = Boolean(text) && (request.mode === "semantic" || (request.mode === "hybrid" && byPlace && !usesLocalEmbeddings()));
   const textRanking = mergeByScore(rankings.map(ranking => ranking.BM25), "highest");
   const neighbours = mergeByScore(rankings.map(ranking => ranking.ANN), "lowest");
@@ -320,13 +243,11 @@ async function findMatches(calls: ReefCall[], db: DatabaseSync, viewer: Viewer, 
   const places = (id: string) => ({ wordPlace: wordPlaces.get(id) ?? null, meaningPlace: meaningPlaces.get(id) ?? null, within: null, fusedBy: textRanking.length && neighbours.length ? "app" as const : null, points: [] });
 
   if (rankings.some(({ fused }) => fused)) return { ...found, ...fusedByReef(rankings, namespaces) };
-  // Weights that differ from match to match are not possible in Reef's fusion, so next to a neural model Shoal does it.
   const ranked = fuse([textRanking, neighbours], usesLocalEmbeddings() || !neighbours.length ? [1, localNeighbourWeight] : [coverageOf(db, scope, textRanking, text), 1]);
   if (!isBoosted(request.sort)) return { ...found, ranked, why: places };
   return { ...found, ...await boosted(calls, viewer, scope, namespaces, request, { found, ranked: neighbours.length ? ranked : textRanking, places }) };
 }
 
-/** Joins the years that Reef fused one by one. Their fused scores only tell places, so the scores by words say which year has the better match. */
 function fusedByReef(rankings: Ranking[], namespaces: string[]): Pick<Matches, "ranked" | "why"> {
   const byWords = new Map(rankings.flatMap(({ BM25 }) => BM25.map(({ id, score }) => [id, score] as const)));
   const wordPlaces = rankings.map(({ BM25 }) => placesOf(BM25));
@@ -346,7 +267,6 @@ function fusedByReef(rankings: Ranking[], namespaces: string[]): Pick<Matches, "
   };
 }
 
-/** Orders the best matches of every namespace by the sum of their match and the boosts. Those sums compare across years. */
 async function boosted(calls: ReefCall[], viewer: Viewer, scope: SearchScope, namespaces: string[], request: FilteredRequest, { found, ranked, places }: { found: Pick<Matches, "rows">; ranked: Ranked[]; places: Matches["why"] }): Promise<Pick<Matches, "ranked" | "why">> {
   const { sort } = request;
   if (!isBoosted(sort)) throw new Error(`${sort} has no boosts.`);
@@ -369,7 +289,6 @@ async function boosted(calls: ReefCall[], viewer: Viewer, scope: SearchScope, na
   };
 }
 
-/** What each text match counts next to neighbours of a neural model. */
 function coverageOf(db: DatabaseSync, scope: SearchScope, matches: Ranked[], query: string): (id: string) => number {
   const texts = store.indexedTexts(db, scope, matches.slice(0, comparedMatches).map(match => match.id));
   const oneWord = 1 / Math.max(1, termsOf(query).length);
@@ -378,7 +297,6 @@ function coverageOf(db: DatabaseSync, scope: SearchScope, matches: Ranked[], que
 
 const onlyIds = (ids: string[]): Filter => ["id", "In", ids];
 
-/** What a list is made of, once per thread or document where only one result of each is wanted. */
 function onlyFirst(viewer: Viewer, scope: SearchScope, request: FilteredRequest, ranked: Ranked[]): Ranked[] {
   const attribute = sameThing(scope, request);
   if (!attribute) return ranked;
@@ -393,16 +311,11 @@ function onlyFirst(viewer: Viewer, scope: SearchScope, request: FilteredRequest,
 const isAfter = (id: string, time: number, after: Extract<Position, { id: string }>, direction: "asc" | "desc"): boolean =>
   time === Date.parse(after.ts) ? id > after.id : direction === "desc" ? time < Date.parse(after.ts) : time > Date.parse(after.ts);
 
-/** Matches by time, ties by id like in Reef. */
 function matchesByTime(scope: SearchScope, { rows }: Matches, direction: "asc" | "desc"): Ranked[] {
   const time = timeAttribute[scope];
   return mergeByScore([rows.map(({ id, row }) => ({ id, score: Date.parse(String(row[time])) }))], direction === "asc" ? "lowest" : "highest");
 }
 
-/**
- * Rows by time without a text, beginning after a position. Years come one after the other, and the ones behind the page are not asked.
- * Results per thread need all years from the start, because a thread can go on in the next one.
- */
 async function pageByTime(calls: ReefCall[], viewer: Viewer, scope: SearchScope, namespaces: string[], request: FilteredRequest, direction: "asc" | "desc", after: Extract<Position, { id: string }> | null, count: number): Promise<Ranked[]> {
   const time = timeAttribute[scope];
   const found: Ranked[] = [];
@@ -420,7 +333,6 @@ async function pageByTime(calls: ReefCall[], viewer: Viewer, scope: SearchScope,
   return found;
 }
 
-/** Without a text, "decisions first" is the sum of the boosts alone. */
 async function pageByBoosts(calls: ReefCall[], viewer: Viewer, scope: SearchScope, namespaces: string[], request: FilteredRequest, count: number): Promise<Pick<Matches, "ranked" | "why">> {
   const own = store.joinedChannelIds(viewer.db, viewer.personId);
   const lists = await fanOut(calls, namespaces, async (namespace, _, calls) => matchesOf(await scopedQuery(calls, viewer, namespace, [{
@@ -433,7 +345,6 @@ async function pageByBoosts(calls: ReefCall[], viewer: Viewer, scope: SearchScop
   };
 }
 
-/** Which namespace a row is in. */
 function namespacesOf(viewer: Viewer, scope: SearchScope, ids: string[]): Map<string, string[]> {
   if (scope !== "messages") return ids.length ? new Map([[singleNamespace[scope], ids]]) : new Map();
   const facts = store.indexedFacts(viewer.db, scope, ids);
@@ -447,7 +358,6 @@ function namespacesOf(viewer: Viewer, scope: SearchScope, ids: string[]): Map<st
 
 interface Reranked { ranked: Ranked[]; ms: number; from: Map<string, { from: number; score: number }> }
 
-/** Lets a model of Reef compare the first results with the query once more. Results that it scores the same keep their order. */
 async function rerank(calls: ReefCall[], viewer: Viewer, scope: SearchScope, ranked: Ranked[], text: string): Promise<Reranked> {
   const first = ranked.slice(0, rerankedResults);
   const scores = new Map<string, number>();
@@ -457,7 +367,6 @@ async function rerank(calls: ReefCall[], viewer: Viewer, scope: SearchScope, ran
     for (const { id, score } of await scopedRerank(calls, viewer, namespace, query, { model: rerankModel, query: text, attribute: textAttribute[scope] })) scores.set(id, score);
   }
   const places = placesOf(first);
-  // The model cannot see a row whose write waits. It stays behind the one that was before it.
   let last = Math.max(0, ...scores.values());
   for (const { id } of first) { if (!scores.has(id)) scores.set(id, last); last = scores.get(id)!; }
   return {
@@ -467,11 +376,6 @@ async function rerank(calls: ReefCall[], viewer: Viewer, scope: SearchScope, ran
   };
 }
 
-/**
- * A count by a text condition comes from Reef alone, so nobody sees which rows it counted. When one of its groups is from a channel that the
- * person cannot read, Reef did not keep to the filter, and its other groups are not believed either. `ask` passes that on, and `of` is
- * then null, so that the caller counts rows that the app database knows. Without a text condition the groups are only filtered.
- */
 function trust(request: CountedFilters) {
   let isBroken = false;
   return {
@@ -480,7 +384,6 @@ function trust(request: CountedFilters) {
   };
 }
 
-/** Further matches in the thread of each message, and how many threads there are. Null when Reef's counts cannot be trusted, see `trust`. */
 async function countThreads(calls: ReefCall[], viewer: Viewer, namespaces: string[], request: FilteredRequest, matches: Matches | null, ids: string[]): Promise<{ inThread: Map<string, number>; threads: number } | null> {
   const { ask, of } = trust(request);
   const threadOf = (id: string, facts: Map<string, store.IndexedFacts>) => String(facts.get(id)?.conversation_id);
@@ -497,7 +400,6 @@ async function countThreads(calls: ReefCall[], viewer: Viewer, namespaces: strin
     await fanOut(calls, namespaces, async (namespace, _, calls) => {
       const filters = filtersFor("messages", namespace, request);
       if (request.matching) {
-        // All threads with a match, so that one that goes on in the next year is one thread.
         const [all] = await ask(calls, viewer, namespace, [{ aggregate_by: { count: ["Count"] }, group_by: ["channel_id", "conversation_id"], limit: mostRows, filters: allOf(filters) }]);
         const groups = all?.aggregation_groups ?? [];
         if (groups.length < mostRows) {
@@ -505,7 +407,6 @@ async function countThreads(calls: ReefCall[], viewer: Viewer, namespaces: strin
           return;
         }
       }
-      // Both say the channel, so that the second check can tell whose counts they are.
       const [perThread, perChannel] = await ask(calls, viewer, namespace, [
         { aggregate_by: { count: ["Count"] }, group_by: ["channel_id", "conversation_id"], limit: 10_000, filters: allOf([...filters, ["conversation_id", "In", shown]]) },
         { aggregate_by: { count: ["CountDistinct", "conversation_id"] }, group_by: ["channel_id"], limit: 10_000, filters: allOf(filters) },
@@ -521,24 +422,17 @@ async function countThreads(calls: ReefCall[], viewer: Viewer, namespaces: strin
 type FacetField = Facet["field"];
 type Group = Record<string, unknown> & { count: number };
 
-/** Matches as groups of one. Several passages of a document count once. */
 function groupsOf(scope: SearchScope, { rows }: Matches): Group[] {
   const found = scope === "documents" ? new Map(rows.map(item => [item.row.document_id, item])).values() : rows;
   return [...found].map(({ row }) => ({ ...row, count: 1 }));
 }
 
-/**
- * Counts the rows that meet the filters per combination of attributes, one aggregation query per grouping, in every namespace.
- * The channel is part of every grouping, because a count can only be checked against the permissions when it says where it is from.
- * Null when Reef's counts cannot be trusted, see `trust`.
- */
 async function countGroups(calls: ReefCall[], viewer: Viewer, scope: SearchScope, namespaces: string[], request: CountedFilters, groupings: string[][]): Promise<Group[] | null> {
   const { ask, of } = trust(request);
   const aggregate: Query["aggregate_by"] = { count: scope === "documents" ? ["CountDistinct", "document_id"] : ["Count"] };
   const groups = await fanOut(calls, namespaces, async (namespace, _, calls) => {
     const filters = allOf(filtersFor(scope, namespace, request));
     const results = await ask(calls, viewer, namespace, groupings.map(group => ({ aggregate_by: aggregate, group_by: [...new Set(["channel_id", ...group])], limit: 10_000, filters })));
-    // Each grouping counts all rows, so only the first may count them by channel.
     return results.flatMap((result, index) => ((result.aggregation_groups ?? []) as Group[]).map(({ channel_id, ...group }): Group => index ? group as Group : { ...group, channel_id } as Group));
   });
   return of(groups.flat());
@@ -555,7 +449,6 @@ function sumBy(groups: Group[], attribute: string, valueOf: (raw: string) => str
 
 const kinds = new Set<string>(["message", ...memoryKinds, "open", "resolved"]);
 
-/** The names of values. Undefined for values that the app does not know, which are not shown. */
 function labelsOf(db: DatabaseSync): Record<CountGroup, (value: string) => string | undefined> {
   const channels = store.channelNames(db);
   const people = new Map(store.people(db).map(person => [person.id, person.name]));
@@ -569,11 +462,6 @@ const byTimeOnly = ({ sort }: FilteredRequest): boolean => sort === "newest" || 
 
 const chosenFields = { channel: "channelIds", author: "authorIds", kind: "kinds" } as const;
 
-/**
- * Counts by channel, author, year, month and kind, and the number of matches. The counts of a field ignore the choice made in that
- * field, so that another value can be added to it. Reef has no such option, so every chosen field is counted once more, or searched once
- * more where Reef cannot count matches quickly. Null when Reef's counts cannot be trusted. With `byRows` it is not asked to count matches.
- */
 async function countFacets(calls: ReefCall[], db: DatabaseSync, viewer: Viewer, scope: SearchScope, namespaces: string[], request: FilteredRequest, matches: Matches | null, byRows = false): Promise<{ facets: Facet[]; total: number } | null> {
   const facets = await facetsOf(calls, db, within(viewer, request.channelIds), scope, namespaces, request, matches);
   if (!facets) return null;
@@ -599,7 +487,6 @@ async function facetsOf(calls: ReefCall[], db: DatabaseSync, viewer: Viewer, sco
   const kind = kindAttribute[scope];
   const all: [FacetField, string][] = [["channel", "channel_id"], ["author", authorAttribute[scope]], ["year", "month"], ["month", "month"], ...(kind ? [["kind", kind] as [FacetField, string]] : [])];
   const attributes = all.filter(([field]) => !only || field === only);
-  // Every grouping reads all rows, so fields share one. All four together could exceed the 10,000 groups Reef returns.
   const groups = matches ? groupsOf(scope, matches) : await countGroups(calls, viewer, scope, namespaces, request, only ? [[attributes[0]![1]]] : [[authorAttribute[scope]], ["month", ...(kind ? [kind] : [])]]);
   if (!groups) return null;
   const labels = labelsOf(db);
@@ -610,7 +497,6 @@ async function facetsOf(calls: ReefCall[], db: DatabaseSync, viewer: Viewer, sco
   });
 }
 
-/** A snippet runs on one line, where headings would read as part of the next sentence. The title is shown above it. */
 function headingsIn(title: string, passage: string): Range[] {
   const start = title.length + 2;
   return [[0, start], ...[...passage.matchAll(/^#+ .*\n*/gm)].map((match): Range => [start + match.index, start + match.index + match[0].length])];
@@ -620,7 +506,6 @@ const replacedOnly = (record: MemoryRecord | undefined): Pick<SearchHit, "replac
 
 interface HitDetails { distances: Map<string, number>; marker: Marker; extra: (id: string) => Pick<SearchHit, "why" | "moreInThread" | "weak"> }
 
-/** Loads the rows behind the ids of a page from the app database and turns them into hits, in order. */
 function toHits(db: DatabaseSync, viewer: Viewer, scope: SearchScope, page: Ranked[], { distances, marker, extra }: HitDetails): SearchHit[] {
   const readable = readableNow(viewer);
   const names = store.channelNames(db);
@@ -630,7 +515,6 @@ function toHits(db: DatabaseSync, viewer: Viewer, scope: SearchScope, page: Rank
 
   const ids = page.map(item => item.id);
   if (scope === "documents") {
-    // Several chunks of a document can match, and the page has the best one of each.
     for (const { id, score } of page) {
       const [documentId = "", chunk] = id.split("-");
       const found = store.documentChunk(db, documentId, Number(chunk));
@@ -657,27 +541,19 @@ function toHits(db: DatabaseSync, viewer: Viewer, scope: SearchScope, page: Rank
     const records = store.memoryByIds(db, ids);
     for (const { id, score } of page) {
       const r = records.get(id);
-      // The index has the topic in front of the statement. The page shows it as the title.
       if (r) add(id, { id, score, title: r.topic, snippet: marker.snippet(id, `${r.topic}: ${r.statement}`, [[0, r.topic.length + 2]]), channelId: r.channelId, authorId: r.ownerId, ts: r.ts, threadId: r.threadId, kind: r.kind, ...replacedOnly(r) });
     }
   }
   return hits;
 }
 
-/** The words of a text that also occur in another, as somebody typed them. */
 function wordsFound(typed: string, text: string): string[] {
   const present = stemsIn(text);
   return termsOf(typed).filter(word => present.has(stem(word)));
 }
 
-/** Reef allows one wrong letter from six letters on. Shorter words must occur as they are. */
 const oneWrongLetter = { case_sensitive: false, max_edit_distance: [{ min_query_chars: 4, distance: 0 }, { min_query_chars: 6, distance: 1 }] };
 
-/**
- * The query with words that people really used: "calibraton" becomes "calibration" and "barome" becomes "barometer".
- * The Fuzzy filter reads every row, so this only runs when nothing was found, and learns the words from the newest year only.
- * With `unknown` only those words are looked up and replaced, because the others were found.
- */
 async function correctSpelling(calls: ReefCall[], db: DatabaseSync, viewer: Viewer, scope: SearchScope, namespaces: string[], request: FilteredRequest, text: string, unknown?: string[]): Promise<string | null> {
   const attribute = textAttribute[scope];
   const words = (unknown ?? termsOf(text)).slice(0, 6);
@@ -687,7 +563,6 @@ async function correctSpelling(calls: ReefCall[], db: DatabaseSync, viewer: View
   const found = matchesOf(await scopedQuery(calls, viewer, namespace, [{
     rank_by: [timeAttribute[scope], "desc"], limit: 200, filters: allOf([...filtersFor(scope, namespace, request), alike.length > 1 ? ["Or", alike] : alike[0]]), include_attributes: false,
   }]));
-  // The words come from the app's own texts of rows that passed the permission check, never from the text in the index.
   const corrected = closestWords(words, [...store.indexedTexts(db, scope, found.map(({ id }) => id)).values()]);
   if (corrected.join(" ") === words.join(" ")) return null;
   return unknown ? termsOf(text).map(word => corrected[words.indexOf(word)] ?? word).join(" ") : corrected.join(" ");
@@ -696,6 +571,8 @@ async function correctSpelling(calls: ReefCall[], db: DatabaseSync, viewer: View
 /**
  * The same text with misspelled words put right, or null. Memory and documents hold the company's vocabulary and are small, so
  * the Fuzzy filter costs little there. Short words are left alone, because one letter makes another word of them.
+ * The Fuzzy filter reads every row, so this only runs when nothing was found and learns words from the newest year only. The words come
+ * from the app's own texts of rows that passed the permission check.
  */
 export async function respelled(calls: ReefCall[], viewer: Viewer, text: string): Promise<string | null> {
   const words = queryWords(text).filter(word => word.length >= 6).slice(0, 8);
@@ -708,20 +585,18 @@ export async function respelled(calls: ReefCall[], viewer: Viewer, text: string)
     })));
     texts.push(...store.indexedTexts(viewer.db, scope, matchesOf(results).map(({ id }) => id)).values());
   }
-  // Another ending is no mistake.
   const known = closestWords(words, texts, { complete: false }).map((word, index) => stem(word) === stem(words[index]!) ? words[index]! : word);
   const corrected = words.reduce((result, word, index) => result.replace(new RegExp(`(?<![\\p{L}\\p{N}])${word}(?![\\p{L}\\p{N}])`, "giu"), known[index]), text);
   return corrected === text ? null : corrected;
 }
 
-/**
- * Up to this cosine distance a text says something close to the query. The limits lie between the distances of 60 descriptions to
- * what they describe and those of 24 texts about things nobody wrote about (npm run eval:closeness). Documents
- * need a stricter one, because their general passages are near every casual text. The numbers belong to openai/text-embedding-3-small and need a new look with another model.
- */
 const closeDistance: Record<SearchScope, number> = { messages: 0.55, threads: 0.6, memory: 0.6, documents: 0.5 };
 
-/** How far a hit is inside its limit (negative) or outside. Comparable across scopes. Null when only words matched. */
+/**
+ * How far a hit is inside its limit (negative) or outside. Comparable across scopes. Null when only words matched. The limits lie between
+ * the distances of 60 descriptions to what they describe and those of 24 texts about things nobody wrote about (npm run eval:closeness).
+ * They belong to openai/text-embedding-3-small and need a new look with another model.
+ */
 export const farness = ({ scope, distance }: Pick<SearchHit, "scope" | "distance">): number | null => distance === null ? null : distance - closeDistance[scope];
 
 /** Whether vectors tell how close a text is. The local model only counts words. */
@@ -730,7 +605,6 @@ export const measuresMeaning = (): boolean => !usesLocalEmbeddings();
 /** The names of people, by the stems of their words. Who asks about somebody wants results that name them. */
 export const namesOfPeople = (db: DatabaseSync): ReadonlySet<string> => store.unlessChanged(db, "stems of names", () => new Set(store.people(db).flatMap(({ name }) => queryWords(name).map(stem))));
 
-/** Judges the best results only, because those are what a person sees first. */
 function fitOf(db: DatabaseSync, scope: SearchScope, query: string, matches: Pick<Matches, "ranked" | "distances" | "rarity"> | null, isWeak: (text: string) => boolean): { fit: Fit; notices?: string[] } {
   if (!matches || !matches.ranked.length) return { fit: null };
   const texts = [...store.indexedTexts(db, scope, matches.ranked.slice(0, 10).map(({ id }) => id)).values()];
@@ -740,14 +614,8 @@ function fitOf(db: DatabaseSync, scope: SearchScope, query: string, matches: Pic
   return { fit: "weak", notices: [weakNotice(query, matches.rarity, texts)] };
 }
 
-/** Results that are looked at before a search says that it found nothing. More than a page, so that it is not only the order that is bad. */
 const judgedResults = 50;
 
-/**
- * The texts of the best results when nothing speaks for any of them, or null: none is close in meaning, where vectors can tell, and none
- * has more than ordinary words of the search. Whoever asks for exact words gets only texts that have them, so those are never judged.
- * Reef splits some texts in another way, Chinese ones for example. When it found words that Shoal does not see, Shoal cannot judge.
- */
 function nearestOnly(db: DatabaseSync, { scope, conditions }: FilteredRequest, text: string, matches: Matches | null): string[] | null {
   if (!matches?.ranked.length || !text || requiresText(conditions)) return null;
   if ([...matches.distances.values()].some(distance => distance <= closeDistance[scope])) return null;
@@ -760,26 +628,22 @@ function nearestOnly(db: DatabaseSync, { scope, conditions }: FilteredRequest, t
 /**
  * `facets` counts the matches per filter value. `correct` looks for similar words when nothing matches. `wordsInstead` answers a
  * semantic search with word matches when meaning cannot be compared. Without it such a search fails, for callers that need distances.
+ * Without a rule for results that nothing speaks for, only the first ten are judged and all are returned.
  */
 export interface SearchOptions {
   facets: boolean; correct: boolean; wordsInstead?: boolean;
-  /** Adds what the search page shows: marks that Reef made, and why each result is where it is. */
   forPage?: boolean;
-  /** Is told how rare the words of the search are, for callers that judge texts themselves. */
   onRarity?: (rarity: Rarity) => void;
-  /** What happens to results that nothing speaks for. Without it only the first ten are judged, and all results are returned. */
   nearest?: "withhold" | "mark";
 }
 
-/** On the global object, because Next.js loads this module once per bundle. */
 const running = globalThis as { shoalSearches?: number };
-/**
- * With more searches than this at a time, Shoal marks the words itself. The released Reef reads a whole namespace to mark one row, which
- * takes longer than finding the results, and everybody else would wait for it. A newer one needs only milliseconds, but for each year,
- * which is a quarter of the work of a search by words.
- */
 const markedByReef = 2;
 
+/**
+ * BM25 in Reef counts texts of channels that this person cannot read, so Shoal computes the order by words and sends it along for the
+ * fusion. Reef's local vectors only decide between texts that BM25 puts next to each other.
+ */
 export async function search(db: DatabaseSync, viewer: Viewer, original: FilteredRequest, options: SearchOptions = { facets: true, correct: false }): Promise<SearchResponse> {
   running.shoalSearches = (running.shoalSearches ?? 0) + 1;
   try { return await searchNow(db, viewer, original, options); } finally { running.shoalSearches--; }
@@ -798,12 +662,9 @@ async function searchNow(db: DatabaseSync, viewer: Viewer, original: FilteredReq
   const namespaces = reader.channelIds.length ? namespacesFor(viewer, scope, request) : [];
   const conditional = hasConditions(request.conditions);
   let text = textOf(request);
-  // Without a text nothing is relevant, so the newest come first.
   const byTime = byTimeOnly(request) || (!text && request.sort !== "decisions");
   const direction = request.sort === "oldest" ? "asc" : "desc";
-  // One more than the page holds tells whether another page follows, also when this one ends with a year.
   const listed = async () => onlyFirst(reader, scope, request, await pageByTime(calls, reader, scope, namespaces, request, direction, after, offset + limit + 1));
-  /** Either all matches, or a condition for them and the rows up to the end of the page. */
   const look = async (): Promise<{ matches: Matches | null; rows: Ranked[] | null }> => {
     if (!text && !conditional) return { matches: null, rows: null };
     const matching = byTime && !onRarity && !hasCutoff(request, text) ? await asCondition(scope, request, text) : null;
@@ -811,9 +672,7 @@ async function searchNow(db: DatabaseSync, viewer: Viewer, original: FilteredReq
     return matching ? { matches: null, rows: await listed() } : { matches: await findMatches(calls, db, reader, scope, namespaces, request, text), rows: null };
   };
   let { matches, rows } = await look();
-  // A later page can be empty although there are matches.
   const isEmpty = matches ? !matches.ranked.length : rows !== null && !rows.length && ((!after && !offset) || !(await pageByTime(calls, reader, scope, namespaces, request, direction, null, 1)).length);
-  // Somebody who asks for exact words does not want similar ones.
   let corrected = correct && isEmpty && !requiresText(request.conditions) ? await correctSpelling(calls, db, reader, scope, namespaces, { ...request, matching: undefined }, text) : null;
   if (corrected) {
     request = { ...request, query: corrected };
@@ -829,7 +688,6 @@ async function searchNow(db: DatabaseSync, viewer: Viewer, original: FilteredReq
       request = { ...request, query: respelling };
       text = respelling;
       const again = await look();
-      // Every rare word resembles another one. It was a mistake only if something speaks for the results then.
       if (again.matches?.ranked.length && !nearestOnly(db, request, text, again.matches)) {
         ({ matches, rows } = again);
         [corrected, unsupported] = [respelling, null];
@@ -842,7 +700,6 @@ async function searchNow(db: DatabaseSync, viewer: Viewer, original: FilteredReq
     threads: null, highlightedBy: null, rerankMs: null, nextCursor: null, reef: calls, tookMs: Math.round(performance.now() - started),
   };
   const degraded = matches?.degraded ?? null;
-  // The counts of chosen filters search again and must match the results.
   if (degraded && request.mode === "semantic" && wordsInstead) request = { ...request, mode: "text" };
 
   let ranked: Ranked[];
@@ -857,15 +714,12 @@ async function searchNow(db: DatabaseSync, viewer: Viewer, original: FilteredReq
   const again = request.rerank && matches && text && request.sort === "relevance" && ranked.length ? await rerank(calls, reader, scope, ranked, text) : null;
   if (again) ranked = again.ranked;
 
-  // Matches are all known, so the page is cut out of them. Without a text the list already begins after the cursor.
   const at = after && matches && byTime ? ranked.findIndex(({ id, score }) => isAfter(id, score, after, direction)) : offset;
   const start = at < 0 ? ranked.length : at;
   const page = ranked.slice(start, start + limit);
   const ids = page.map(({ id }) => id);
 
-  // A list of matches ends at 10,000. A Reef that counts from its index knows how many there are beyond.
   const beyond = withFacets && matches?.capped && !matches.neighbours && !(byTime && hasCutoff(request, text)) ? await asCondition(scope, { ...request, mode: "text" }, text) : null;
-  /** What was counted: these matches, or everything that Reef counted by itself. */
   let basis = beyond ? null : matches;
   const count = async (request: FilteredRequest, byRows = false) => {
     const facets = withFacets ? await countFacets(calls, db, viewer, scope, namespaces, basis ? { ...request, matching: undefined } : request, basis, byRows) : undefined;
@@ -881,7 +735,6 @@ async function searchNow(db: DatabaseSync, viewer: Viewer, original: FilteredReq
   const { facets: counted, threads: perThread } = counts ?? {};
   const marker = forPage && ids.length && running.shoalSearches! <= markedByReef ? await reefMarker(calls, reader, scope, namespacesOf(reader, scope, ids), request.query, request.conditions) : appMarker(request.query, request.conditions);
   const texts = store.indexedTexts(db, scope, ids);
-  // Whoever asks for exact words gets only texts that have them. Next to a distance, words alone do not make a result weak.
   const isJudged = matches && text && !requiresText(request.conditions);
   const evidence = isJudged ? evidenceFor(text, matches!.rarity, namesOfPeople(db)) : null;
   const isWeak = (one: string): boolean => evidence !== null && evidence(one).isWeak;
@@ -889,7 +742,6 @@ async function searchNow(db: DatabaseSync, viewer: Viewer, original: FilteredReq
   const extra = (id: string): Pick<SearchHit, "why" | "moreInThread" | "weak"> => ({
     ...(isFar(id) && isWeak(texts.get(id) ?? "") ? { weak: true as const } : {}),
     ...(perThread ? { moreInThread: perThread.inThread.get(id) ?? 0 } : {}),
-    // By time there is nothing to explain.
     ...(forPage && why && !byTime ? { why: { words: wordsFound(text, texts.get(id) ?? ""), ...why(id), reranked: again?.from.get(id) ?? null } } : {}),
   });
   const hits = toHits(db, reader, scope, page, { distances: matches?.distances ?? new Map(), marker, extra });
@@ -901,11 +753,9 @@ async function searchNow(db: DatabaseSync, viewer: Viewer, original: FilteredReq
   };
 }
 
-/** Lists by time go on after their last row, so that new messages do not shift them. Others go on after a number of results. */
 function nextCursor(viewer: Viewer, scope: SearchScope, last: Ranked | undefined, byTime: boolean, offset: number): string | null {
   if (!last || !byTime) return offset < textMatches ? cursorFor({ offset }) : null;
   const ts = store.indexedFacts(viewer.db, scope, [last.id]).get(last.id)?.[timeAttribute[scope]];
-  // All passages of a document have the same time, and "~" comes after each of them.
   return ts ? cursorFor({ ts: new Date(String(ts)).toISOString(), id: scope === "documents" ? `${last.id.split("-")[0]}-~` : last.id }) : null;
 }
 
@@ -916,7 +766,6 @@ export async function searchTyped(db: DatabaseSync, viewer: Viewer, original: Se
   const options: SearchOptions = { ...given, nearest: original.nearest ? "mark" : "withhold" };
   let read = understand(db, viewer, original);
   let answer = read.impossible ? nothing : await search(db, viewer, read.request, options);
-  // "E1042" was taken for a name because of its shape. If nothing contains it, its parts are better than nothing.
   const loose = !read.impossible && !answer.hits.length ? withoutGuesses(read) : null;
   if (loose) {
     const { reef, tookMs, ...rest } = await search(db, viewer, loose.request, options);
@@ -930,7 +779,10 @@ export async function searchTyped(db: DatabaseSync, viewer: Viewer, original: Se
 
 export type CountGroup = "channel" | "author" | "month" | "year" | "kind";
 
-/** Message counts per channel, author, month, year or kind. With a query, only messages that match its words well count. */
+/**
+ * Message counts per channel, author, month, year or kind. With a query, only messages that match its words well count. Counts of a field
+ * ignore the choice made in it, and are null when a group shows that Reef did not keep to the permission filter.
+ */
 export async function countMessages(db: DatabaseSync, viewer: Viewer, groupBy: CountGroup, filters: SearchFilters, query?: string): Promise<{ counts: { value: string; count: number }[]; reef: ReefCall[] }> {
   const calls: ReefCall[] = [];
   const reader = within(viewer, filters.channelIds);

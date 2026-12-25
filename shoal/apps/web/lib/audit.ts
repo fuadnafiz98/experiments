@@ -1,4 +1,3 @@
-/** The record of what people removed, archived or changed for others. */
 import type { DatabaseSync } from "node:sqlite";
 import { channelSettings } from "./changes";
 import type { AuditEntry, Id } from "./contract";

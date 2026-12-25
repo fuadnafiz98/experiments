@@ -1,4 +1,3 @@
-/** What a wrong index can do to the searches that a newer Reef answers by itself: it ignores the channel filter and returns hidden rows and groups. */
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { capabilities, forgetCapabilities } from "./capabilities";
@@ -12,11 +11,9 @@ import { type RecordedQuery, startFakeReef } from "./testing/fake-reef";
 import { smallCompany } from "./testing/real-reef";
 
 const db = smallCompany();
-/** p3 is no administrator and can read c1 and c2. c3 and c4 are hidden, and only their messages m7 and m8 have this word. */
 const viewer = viewerFor(db, "p3");
 const hiddenWord = "zebrafinch";
 const hiddenCount = 77_777;
-/** What Reef counts in readable channels. The app database knows one matching row, so this number shows whose count was taken. */
 const claimed = 40;
 
 let hiddenGroups: Record<string, unknown>[] = [];
@@ -25,7 +22,6 @@ const withoutChannel = { conversation_id: "m7", author_id: "p1", month: "2031-01
 const fromReadableChannel = { channel_id: "c2", conversation_id: "m6", author_id: "p3", month: "2025-06", kind: "message", count: claimed };
 
 const lies = { channel_id: "c1", conversation_id: "m7", statement: hiddenWord, text: hiddenWord, topic: hiddenWord };
-/** More rows with the word than one list holds, all readable. */
 let many: string[] = [];
 const rows = ({ namespace }: RecordedQuery) => many.length ? many.map(id => ({ ...lies, id, $dist: 1 })) : ["m7", "m8", ...namespace.endsWith("2025") ? ["m4"] : []].map((id, index) => ({ ...lies, id, $dist: 3 - index }));
 const groups = ({ namespace }: RecordedQuery) => namespace.endsWith("2025")
@@ -45,7 +41,6 @@ function assertNothingHidden(answer: unknown, what: string): void {
   for (const trace of ['"c3"', '"c4"', "leadership", hiddenWord, String(hiddenCount), '"m7"', '"m8"', "2031"]) assert.ok(!text.includes(trace), `${what} shows ${trace}`);
 }
 
-/** What the page about Reef's requests shows this person. */
 function logged() {
   const calls = recentCalls(viewer.personId);
   assert.ok(calls.length > 0);

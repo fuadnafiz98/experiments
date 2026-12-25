@@ -1,4 +1,8 @@
-"""Offline lexical models, plus explicitly configured HTTP model servers (see provider.py)."""
+"""Offline lexical models, plus explicitly configured HTTP model servers (see provider.py).
+
+An entry of REEF_EMBED_MODELS under a name of HOSTED_DIMS that states no size takes its sizes from
+there, the default last.
+"""
 
 import hashlib
 import json
@@ -28,8 +32,6 @@ HASH = "local/hash-v1"
 LEXICAL = "local/lexical-v1"
 
 
-# Shapes of the embedding models that turbopuffer documents by name, the default size last. An entry of
-# REEF_EMBED_MODELS under one of these names that states no size of its own takes them from here.
 HOSTED_DIMS = {
     "baai/bge-m3": (1024,),
     "cohere/embed-v4.0": (256, 512, 1024, 1536),
@@ -194,7 +196,11 @@ def _remote_embeddings(texts, model, dims, dtype, document):
     remembered = cache_bytes()
 
     def request_batch(batch):
-        """Embed one batch and return {input: vector} and the tokens without the prefixes."""
+        """Embed one batch and return {input: vector} and the tokens without the prefixes.
+
+        Vectors are kept batch by batch, so that a write repeated after a failure sends only what is
+        missing.
+        """
         result = _post(
             "EMBED",
             {
@@ -221,15 +227,16 @@ def _remote_embeddings(texts, model, dims, dtype, document):
         metrics.inc("reef_embedding_tokens_sent_total", count)
         vectors = dict(zip(batch, vectors, strict=True))
         if remembered:
-            # Batch by batch, so that a write repeated after a failure sends only what is missing.
             MEMORY.keep({keys[text]: vector for text, vector in vectors.items()}, remembered)
         return vectors, max(0, count - prefix_tokens * len(batch))
 
     def send(texts):
-        """Embed texts in batches side by side."""
+        """Embed texts in batches side by side.
+
+        Each batch runs in a copy of the context, which holds the query deadline.
+        """
         batches = list(_embedding_batches(texts, max_inputs, max_tokens))
         if len(batches) > 1 and concurrency > 1:
-            # Each batch runs in a copy of this context, which holds the query deadline.
             contexts = [copy_context() for _ in batches]
             with ThreadPoolExecutor(max_workers=min(len(batches), concurrency)) as pool:
                 results = list(
@@ -353,7 +360,6 @@ def auto_embed(docs, schema, stats, *, prepared=False):
     return rows
 
 
-# Distinct texts one query may send to an external embedding provider.
 MAX_PROVIDER_EMBEDDINGS_PER_QUERY = 16
 
 
@@ -440,7 +446,10 @@ def _check_embeddings(requests):
 
 
 def _embed_requests(requests, stats):
-    """Embed the requested texts with one call per model, size and precision, side by side."""
+    """Embed the requested texts with one call per model, size and precision, side by side.
+
+    Each group runs in a copy of the context, which holds the query deadline.
+    """
     groups = {}
     for wanted in requests:
         groups.setdefault((wanted.model, wanted.dims, wanted.dtype), []).append(wanted)
@@ -454,7 +463,6 @@ def _embed_requests(requests, stats):
     else:
         started = time.monotonic()
         parts = [{} for _ in groups]
-        # Each group runs in a copy of this context, which holds the query deadline.
         contexts = [copy_context() for _ in groups]
         with ThreadPoolExecutor(max_workers=len(groups)) as pool:
             results = list(
@@ -490,9 +498,12 @@ def _check_rerank_model(model):
 
 
 def _scores(model, text, passages):
+    """The relevance of each passage to the text, and the tokens used.
+
+    The query counts once per candidate, as in hosted reranking.
+    """
     if model == LEXICAL:
         terms = Counter(words(text))
-        # Like hosted reranking, count the query once per candidate plus each candidate.
         count = len(passages) * terms.total()
         scores = []
         for passage in passages:
@@ -518,7 +529,6 @@ def _scores(model, text, passages):
     )
     count = next((value for value in reported if type(value) is int and value >= 0), None)
     if count is None:
-        # Match the byte-based token estimate used when embedding providers omit usage.
         count = len(passages) * _estimated_tokens(text) + sum(map(_estimated_tokens, passages))
     return scores, count
 
@@ -581,10 +591,7 @@ class Resolved:
     """What a query got from an embedding provider before it took its slot; see `resolve`."""
 
     def __init__(self):
-        # {EmbedRequest: vector}. A request holds everything that decides its vector, so a vector stays
-        # right for whatever namespace the query finds, also one that was deleted and created again.
         self.vectors = {}
-        # The embedding fields of the response's `performance`.
         self.stats = {}
 
 
@@ -593,12 +600,9 @@ class Reranking(NamedTuple):
 
     model: str
     query: str
-    # One text, or None, for each of `rows`.
     passages: list
-    # Whole documents, which a limit per attribute reads, and what the response shows of each by id.
     rows: list
     shown: dict
-    # Arguments of _page.
     page: tuple
     multi: bool
 
@@ -674,11 +678,8 @@ class _Prepared(NamedTuple):
 
     spec: dict
     multi: bool
-    # For each part, the aliases to put back into its rows.
     projections: list
-    # {EmbedRequest: None} of the vectors that `spec` stands in for.
     requests: dict
-    # (scoring attribute, arguments of _page) of a query that a model reranks, else None.
     reranked: tuple | None
 
     def with_vectors(self, vectors):

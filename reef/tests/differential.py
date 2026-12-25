@@ -9,6 +9,10 @@ switch in CHANGES_PLAN.
 
 Worlds (namespaces) and requests depend only on the seed, the profile, the family and the index that
 a failure prints, so `differential(profile, family, 1, first=index)` repeats it alone.
+
+A world of at most 400 documents crosses none of the default thresholds, so the shrunk profile draws
+small ones for each world; a new one in index_settings has to be added there. A request must be
+billed the same whichever path answers it, except for the shapes listed under accounting.
 """
 
 import asyncio
@@ -56,19 +60,10 @@ from reef.store import Plan
 from reef.worker import MAINTAIN, Worker
 
 KEY = "differential"
-# Requests of one family that a world serves before the next world is built.
 REQUESTS_PER_WORLD = 50
 PROFILES = ("default", "shrunk")
-# Further ways to run a Harness: every path of plan.SWITCHES that a request looks up is also switched
-# off alone; every namespace is pinned; every extension is on; requests come between the writes of a
-# world, the steps of the builds that those ask for and the maintenance after them; and the documents
-# have format 2 (see reef/bodies.py), while a second database holds the same worlds in format 1.
 MODES = ("switches", "pinned", "extensions", "interleaved", "format2")
 
-# --------------------------------------------------------------------------------------------------
-# Thresholds. A world of at most 400 documents crosses none of the defaults, so the shrunk profile
-# gives each world its own small values, and different worlds cross different boundaries. A new
-# threshold in index_settings has to be added here (test_every_threshold_is_shrunk).
 
 SHRUNK_SETTINGS = {
     "train_min": (16, 40),
@@ -78,7 +73,6 @@ SHRUNK_SETTINGS = {
     "attribute_cap": (1, 5, 40),
     "posting_budget": (1, 10, 60),
 }
-# Members of index_settings that select no route and bound no result.
 OTHER_SETTINGS = {
     "sample_per_centroid",
     "max_sample",
@@ -142,7 +136,6 @@ class Everything(set):
 
     def __init__(self, kept=()):
         self.kept = kept
-        # The names that were looked up.
         self.asked = set()
 
     def __contains__(self, name):
@@ -190,11 +183,7 @@ def environment(**values):
         put(before)
 
 
-# --------------------------------------------------------------------------------------------------
-# Values. Small pools make ties and matches common; requests draw their operands from them too.
-
 LONG = "long " * 60
-# U+0000, a quote, a backslash, both sides of the surrogate gap, and a character outside the BMP.
 ODD = ["\0", "a\0b", 'say "hi"', "back\\slash", "\ud7ff", "\ue000", "a\ud7ff", "a\ue000", "𝄞", "é", ""]
 WORDS = (
     "reef reefs coral corals run running runs runner the and of water waters café cafe CAFÉ naïve "
@@ -205,7 +194,6 @@ VALUES = {
     "string": ["w", "x", "y", "Y", "10", "9", "apple", "apple pie", "Apfel", LONG, LONG + "b", *ODD],
     "uint": [0, 1, 2, 3, 9, 10, 2**53 + 1, 2**63 - 1, 2**63, 2**63 + 1, 2**64 - 1],
     "int": [0, 1, 2, 3, -1, -3, 10, -(2**63), 2**63 - 1, 2**53 + 1],
-    # Some need 17 digits, which SQLite does not write into JSON.
     "float": [0.0, -0.0, 0.1, 0.2, 0.3, 1, 1.5, -2.5, 1e16, 1e300, -1e300, 5e-324]
     + [0.30000000000000004, 1 / 3, float_info.max],
     "bool": [True, False],
@@ -233,7 +221,6 @@ SCALARS = {
 }
 ARRAYS = {name + "s": "[]" + kind for name, kind in SCALARS.items() if name != "cat"}
 FILTERABLE = SCALARS | ARRAYS
-# Not indexed until a later write of some worlds makes them filterable.
 HIDDEN = {
     "hidden": {"type": "string", "filterable": False},
     "rank": {"type": "int", "filterable": False},
@@ -241,7 +228,6 @@ HIDDEN = {
 TEXTS = ("title", "body", "words")
 DIMENSIONS = 3
 VECTORS = {"v": "f32", "h": "f16", "c": "i8"}
-# The first category holds about half of the documents, more than any candidate limit.
 CATEGORIES = ["w", "w", "w", "w", "w", "x", "y", "z", "10", "9"]
 ANALYZERS = [
     True,
@@ -302,7 +288,6 @@ def _document(rng, key):
             row[name] = None
         elif _chance(rng, 0.1):
             del row[name]
-    # Every document needs the attributes that have a vector index.
     row["late"] = [_vector(rng, "late") for _ in range(rng.randint(0, 3))]
     return row | {name: _vector(rng, name) for name in VECTORS}
 
@@ -341,7 +326,6 @@ def _identifiers(rng, kind):
     else:
         ids = [*ODD, "a", "B", "007", *map(str, plain)]
     ids = list(dict.fromkeys(ids))
-    # The special ids come up in small worlds too.
     front = rng.sample(ids[:20], 10)
     rest = [key for key in ids if key not in front]
     rng.shuffle(rest)
@@ -359,7 +343,6 @@ class World:
         size = rng.choice([0, 1, rng.randint(2, 12), rng.randint(13, 60), *[rng.randint(61, 400)] * 3])
         self.ids = _identifiers(rng, self.id_kind)[: max(4, size + size // 10)]
         self.main, self.branch, self.other, self.sealed = (f"{name}-{part}" for part in "abce")
-        # A list of (namespace, write body), applied in order.
         self.script = self._writes(rng, size)
         self.names = list(dict.fromkeys(namespace for namespace, _ in self.script))
 
@@ -414,9 +397,6 @@ class World:
             script.append((self.sealed, {"copy_from_namespace": copy}))
         return script
 
-
-# --------------------------------------------------------------------------------------------------
-# Filters.
 
 _ORDER = ["Lt", "Lte", "Gt", "Gte"]
 _PATTERNS = ["a*", "*pp*", "?", "[wx]", "[!w]*", "{w,x,10}", "*\ue000", "Y", "*", "[", "re*f*"]
@@ -509,10 +489,6 @@ def make_filter(rng, world, words=0.12, depth=0):
     return _value_leaf(rng, world)
 
 
-# --------------------------------------------------------------------------------------------------
-# Requests: one function per family, each returning a request body.
-
-
 def _paged(rng, body, offset=0.35):
     body[rng.choice(["limit", "top_k"])] = rng.choice([1, 2, 3, 5, 10, 25, 100, 1000, 9000])
     if _chance(rng, offset):
@@ -547,7 +523,6 @@ def ordered_request(rng, world):
     if _chance(rng, 0.2):
         pairs[1:] = [["id", rng.choice(["asc", "asc", "desc"])]]
     elif _chance(rng, 0.15):
-        # Two attributes of the ordered index.
         pairs = [[name, rng.choice(["asc", "desc"])] for name in rng.sample(["u", "n", "f", "d"], 2)]
         pairs += rng.choice([[], [["id", "asc"]]])
     body = _maybe_filtered(rng, world, {"rank_by": pairs[0] if len(pairs) == 1 else pairs})
@@ -558,7 +533,6 @@ def ordered_request(rng, world):
 
 def _aggregates(rng, simple):
     if not simple and _chance(rng, 0.3):
-        # What the index counts without a row per document.
         distinct = {f"d{i}": ["CountDistinct", rng.choice([*SCALARS, "id"])] for i in range(2)}
         return {"n": ["Count"], **distinct} if _chance(rng, 0.5) else {"d": distinct["d0"]}
     choices = [["Count"], ["Count", rng.choice([*FILTERABLE, "id"])]]
@@ -820,7 +794,6 @@ def _spoil(rng, body):
 
 def make_request(rng, world, family):
     """One request body of a family; about one in sixteen is invalid on purpose."""
-    # Through JSON: parts may share objects, and a request has to survive that anyway.
     body = json.loads(json.dumps(FAMILIES[family](rng, world)))
     if _chance(rng, 0.1):
         body["vector_encoding"] = "base64"
@@ -846,11 +819,6 @@ def extend_request(rng, body):
             unknown = ["surprise", rng.choice(["Eq", "NotEq", "In"]), rng.choice([None, 1, ["a"]])]
             part["filters"] = ["And", [part["filters"], unknown]] if part.get("filters") else unknown
     return body
-
-
-# --------------------------------------------------------------------------------------------------
-# Accounting. A request must be billed the same whichever path answers it, except for the shapes
-# listed here, for which the index has always read, and billed, only the documents it needed.
 
 
 def _bounded(expr):
@@ -905,7 +873,6 @@ def _single_nearest(part):
     return _nearest(part.get("rank_by")) and limit == 1 and not part.get("offset")
 
 
-# The same for a request whose billing a path in index_settings.disabled changes, by path name.
 DIFFERS_WHEN_ENABLED = {
     "normalise": lambda part: _streamed(part, "Eq"),
     "in-stream": lambda part: _streamed(part, "In"),
@@ -914,7 +881,6 @@ DIFFERS_WHEN_ENABLED = {
 }
 
 
-# Paths in index_settings.disabled that choose among the paths of the plan or move a limit of one.
 CHANGES_PLAN = {"computed-page", "normalise", "in-stream", "term-budget", "wide-vector"}
 CHANGES_PLAN |= {"walk-predicate", "walk-two-keys", "count-predicate", "group-predicate"}
 CHANGES_PLAN |= {
@@ -938,13 +904,8 @@ def accounting_differs(body, shapes=DIFFERS_TODAY):
     )
 
 
-# --------------------------------------------------------------------------------------------------
-# Running and comparing.
-
 _TIMES = re.compile(rb'"(server_total_ms|query_execution_ms|lock_wait_ms)":[0-9]+')
-# The scan may answer from a reader pool's memory; no other path reports these two.
 _CACHE = re.compile(rb'"cache_hit_ratio":[0-9.]+,"cache_temperature":"[a-z]+"')
-# When a namespace was written, which two databases with the same documents do not share.
 _WRITTEN = re.compile(rb'"last_included_write_at":"[^"]*"')
 COLD = b'"cache_hit_ratio":0.0,"cache_temperature":"cold"'
 _READ = re.compile(rb'"(?:billable_logical_bytes_queried|exhaustive_search_count)":([0-9]+)')
@@ -1009,9 +970,7 @@ class Harness:
         """`mode` is one of MODES, or None to compare settled namespaces with all paths on or off."""
         self.seed = seed
         self.mode = mode
-        # The names of index_settings.disabled that were switched off alone, by number of requests.
         self.single = Counter()
-        # The namespaces that are pinned now.
         self.pinned = []
         self.app = create_app(path / database, KEY)
         self.store = self.app.state.startup.store
@@ -1019,10 +978,8 @@ class Harness:
         self.worlds = {}
         self.statuses = Counter()
         self.twins = numbers()
-        # Finding word boundaries took a third of a run, and the same few texts are read every time.
         spans = lru_cache(maxsize=20_000)(lambda *args, find=text._raw_spans: tuple(find(*args)))
         self.memory = text, "_raw_spans", spans
-        # The same worlds with documents in format 1, whatever REEF_BODY_FORMAT says.
         self.format1 = None
         if mode == "format2":
             self.store.body_format = bodies.BINARY_FORMAT
@@ -1070,7 +1027,6 @@ class Harness:
         try:
             await self.app(scope, receive, collect)
         except Exception:
-            # What a server would answer; `differs` accepts it from no path.
             return Answer(500, traceback.format_exc(limit=-4).encode())
         plan = dict(sent[0]["headers"]).get(PLAN_HEADER.encode())
         text = b"".join(message.get("body", b"") for message in sent)
@@ -1126,7 +1082,6 @@ class Harness:
     async def scan(self, namespace, body):
         """The oracle's Answer."""
         if self.mode == "interleaved":
-            # Without the index, queries would follow a changed schema before its entries are built.
             with replaced((index, "indexed", lambda db, info: False)):
                 return await self.ask(namespace, body)
         with environment(REEF_INDEX="0"):
@@ -1152,7 +1107,6 @@ class Harness:
         """What differs, as in compare, when one path at a time is switched off, or None."""
         nothing = Nothing()
         enabled = await self.ask(namespace, body, nothing)
-        # Without a name that this request did not look up, the same code would run again.
         asked = nothing.asked & {"pinned-index"} if self.mode == "pinned" else nothing.asked
         for name in sorted(asked):
             assert name in SWITCHES, f"{name} is missing from plan.SWITCHES"
@@ -1163,7 +1117,6 @@ class Harness:
             exempt = accounting_differs(body, DIFFERS_TODAY | DIFFERS_WHEN_ENABLED)
             if found := answer.differs(scan, exempt):
                 return f"{found} (scan against all paths but {name})", {"scan": scan, "paths": answer}
-            # A part that another path answers without the switch had one that the registry names.
             led_to = SWITCHES[name].paths
             if (
                 answer.plan != enabled.plan
@@ -1200,13 +1153,10 @@ class Harness:
         """(what differs, the answers by run), or None when all agree."""
         alone = self.mode in ("switches", "pinned")
         scan = await self.scan(namespace, body)
-        # Pinned namespaces were scanned before the one path that lets the others apply to them.
         everything = Everything({"pinned-index"} if self.mode == "pinned" else ())
         today = await self.ask(namespace, body, everything)
-        # A request that looked at no switch would run the same code again.
         enabled = await self.ask(namespace, body) if everything.asked else today
         if self.mode == "pinned":
-            # The memory of a reader pool may have answered any of them.
             for answer in (today, enabled):
                 answer.unread = _CACHE.sub(COLD, answer.unread)
         answers = {"scan": scan, "today": today, "enabled": enabled}
@@ -1272,9 +1222,8 @@ class Harness:
             rng = random.Random(f"{self.seed}/{profile}/interleaved/{number}")
             world = World(f"{profile}-live-{number}", rng, draw_thresholds(rng, profile))
             if len(world.ids) < 60:
-                continue  # Too few documents for a build in more than one step.
+                continue
             settings = (index_settings, "drain_pause", 0), (builder, "GROUP_ROWS", rng.choice([4, 20]))
-            # Its jobs are run here, between the requests.
             self.store.worker = Worker(self.store, dict.fromkeys((builder.BUILD, MAINTAIN)))
             try:
                 with replaced(*settings), self.conditions(profile, world):
@@ -1314,7 +1263,6 @@ class Harness:
             world.names = list(dict.fromkeys([*world.names, namespace]))
             for request in requests(3):
                 yield request
-            # Some builds and drains go on until later writes.
             for _ in range(rng.choice([0, 1, 2, 5])):
                 self.work(rng.choice(world.names), Looks(rng.randint(1, 12)))
                 for request in requests(2):
@@ -1413,7 +1361,6 @@ class Harness:
             matching = await self.scan(namespace, EVERY_DOCUMENT | {"filters": expr})
             before = _rows(await self.scan(namespace, EVERY_DOCUMENT))
             matched = [row["id"] for row in _rows(matching)] if matching.status == 200 else None
-            # A write stops at its limit, perhaps before the document that makes its filter fail.
             limit = 1000 if matched is None else max(0, len(matched) + rng.choice([-1, 0, 0, 1]))
             partial = _chance(rng, 0.5)
             operation = rng.choice(["delete_by_filter", "patch_by_filter"])

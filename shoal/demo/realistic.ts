@@ -1,10 +1,3 @@
-/**
- * Journeys of people who do not quite remember. Nobody here types the words of the message they look for: `overlap` checks in
- * code that a typed text shares at most one word with its target, and the runner refuses to start otherwise.
- *
- * The journeys and what people type were written from the meaning of the targets before the first run. Improve the app, not them. The
- * checks were made stricter after the runs of 2026-12-23, see `checksVersion` in scenarios.ts, so those runs cannot be compared.
- */
 import { emptyAnswerProblems, type Level, levelOf, states, statesAsCurrent, type Value, valueProblems } from "../scripts/answer-checks";
 import { earlierValues } from "../scripts/company/generate";
 import { stem, queryWords } from "../apps/web/lib/highlight";
@@ -18,49 +11,37 @@ export const categories = [
 ] as const;
 export type Category = (typeof categories)[number];
 
-/** What the person is after: a recorded topic, in its current or its replaced version, or a document. */
 type Target = { topic: string; earlier?: boolean } | { document: string };
 
-/** A word or value the answer must give. A list holds spellings of the same thing. */
 type Said = Value | Value[];
 
-interface Turn { ask: string; says: Said[]; /** One source for each must be cited. */ cites: Target[] }
+interface Turn { ask: string; says: Said[]; cites: Target[] }
 
 interface Base {
   id: string; category: Category; title: string;
-  /** Full name. Everybody here is made up by the generator. */
   viewer: string;
-  /** What is left in the person's memory. */
   remembers: string;
-  /** Part of the small sample for chat models, chosen before the first run because free models limit requests per day. */
   live?: true;
 }
 
-/** Types into the search page, the quick search or the memory page. Each further text is what they try when the one before showed nothing. */
 interface SearchJourney extends Base {
   where: "search" | "quick search" | "memory";
   types: string[]; target: Target;
   scope?: "messages" | "documents" | "memory" | "threads"; mode?: "Semantic";
-  /** Filters they are sure about, wrongly or not. They take them off when the search shows nothing. */
   guess?: { year?: string; channels?: string[]; authors?: string[]; kinds?: string[] };
 }
 
 interface AgentJourney extends Base {
   where: "agent"; turns: Turn[];
-  /** Opens the first source, which must show this text. */
   opens?: string;
 }
 
-/** `asked` never happened. The app must say that it has nothing instead of showing its nearest guess as an answer. */
 interface EmptyJourney extends Base { where: "search" | "quick search" | "agent"; asks: string; nothing: true }
 
-/** The answer is in a private channel. */
 interface PrivateJourney extends Base { where: "search" | "agent"; asks: string; secret: string[] }
 
-/** The question fits several unrelated things. Naming or asking about at least two of them is right, picking one is not. */
 interface AmbiguousJourney extends Base { where: "agent"; asks: string; candidates: { value: Said; target: Target }[] }
 
-/** Whoever writes about it most is an answer. */
 interface ExpertJourney extends Base { where: "agent"; asks: string; expertOn: string }
 
 export type Journey = SearchJourney | AgentJourney | EmptyJourney | PrivateJourney | AmbiguousJourney | ExpertJourney;
@@ -68,8 +49,8 @@ export type Journey = SearchJourney | AgentJourney | EmptyJourney | PrivateJourn
 /** The person looks at the first results, not at all of them. */
 export const looksAt = 5;
 
+/** They were written from the meaning of the targets before the first run. Improve the app, not them. */
 export const journeys: Journey[] = [
-  // --- Search box ---
   {
     id: "cloudy-cameras", category: "Search box", title: "Wrong season, wrong spelling", viewer: "Thea Eldershaw", where: "search",
     remembers: "Cameras got cloudy inside. She thinks it was spring, it was July.",
@@ -115,7 +96,6 @@ export const journeys: Journey[] = [
     remembers: "Old measurements are deleted at some point. He thinks in German.",
     types: ["wie lange heben wir die alten messwerte auf", "wann werden alte messdaten gelöscht"], target: { topic: "raw reading retention" },
   },
-  // --- Semantic mode ---
   {
     id: "lending-kit", category: "Semantic mode", title: "The reason, half remembered", viewer: "Mirela Oakhollow", where: "search", mode: "Semantic",
     remembers: "Customers get to keep the kit for a while, something about bad weather.",
@@ -136,7 +116,6 @@ export const journeys: Journey[] = [
     remembers: "There is some time off when a child is born.",
     types: ["how many weeks off do i get when we have a baby"], target: { topic: "parental leave" },
   },
-  // --- Quick search ---
   {
     id: "locked-out-monday", category: "Quick search", title: "Half a sentence and a weekday", viewer: "Petra Vetchling", where: "quick search",
     remembers: "A whole team was locked out on a Monday.",
@@ -157,7 +136,6 @@ export const journeys: Journey[] = [
     remembers: "Devices had the wrong time.",
     types: ["devices showing the wrong time by a few mins"], target: { topic: "clock drift" },
   },
-  // --- Filters ---
   {
     id: "wrong-channel", category: "Filters set by guesswork", title: "Sure about the channel, and wrong", viewer: "Yuna Hartsedge", where: "search", guess: { channels: ["onboarding"] },
     remembers: "A class for fitters. She thinks it was in #onboarding, it was in #training.",
@@ -178,7 +156,6 @@ export const journeys: Journey[] = [
     remembers: "Somebody else gets called when the first person does not react.",
     types: ["how quick does the next person get called if nobody picks up"], target: { topic: "alert escalation" },
   },
-  // --- Agent, vague questions ---
   {
     id: "calling-too-often", category: "Agent, vague questions", title: "The question is in the middle of a ramble", viewer: "Priya Marrowby", where: "agent", live: true,
     remembers: "There is a limit on calls, and it went up.",
@@ -227,7 +204,6 @@ export const journeys: Journey[] = [
       { value: "13 months", target: { topic: "raw reading retention" } }, { value: "35 days", target: { topic: "error tracking" } }, { value: "28 days", target: { document: "Customer data deletion procedure" } },
     ],
   },
-  // --- Agent, wrong premise and follow-ups ---
   {
     id: "still-wren", category: "Agent, wrong premise and follow-ups", title: "The person has changed", viewer: "Hana Gorsedale", where: "agent", live: true,
     remembers: "Wren used to handle it.",
@@ -272,7 +248,6 @@ export const journeys: Journey[] = [
       { ask: "and who posted that", says: ["Aldo Underbarrow"], cites: [{ topic: "installer certification" }] },
     ],
   },
-  // --- Memory page ---
   {
     id: "who-leads-at-night", category: "Memory page", title: "Only the situation", viewer: "Safiya Hartsedge", where: "memory",
     remembers: "When everything breaks, one person is in charge.",
@@ -293,7 +268,6 @@ export const journeys: Journey[] = [
     remembers: "Copies are kept somewhere else because of the water.",
     types: ["if our server room is under water where is the spare one"], target: { topic: "backup location" },
   },
-  // --- Documents ---
   {
     id: "stick-in-river", category: "Documents", title: "A manual without its title", viewer: "Stellan Greywater", where: "search", scope: "documents",
     remembers: "Instructions for how far down the thing goes.",
@@ -319,12 +293,10 @@ export const journeys: Journey[] = [
     remembers: "A calculation of how much the system can take on a bad day.",
     turns: [{ ask: "how much can we handle when the weather goes crazy everywhere, someone did the maths once", says: ["52,000"], cites: [{ document: "Ingestion capacity plan" }] }],
   },
-  // --- Nothing there ---
   { id: "refund-thing", category: "Nothing there", title: "Two words, never discussed", viewer: "Jarek Kestrelly", where: "search", nothing: true, remembers: "Something about refunds. Nobody ever wrote about it.", asks: "refund thing" },
   { id: "podcast", category: "Nothing there", title: "Quick search for nothing", viewer: "Tobin Marrowby", where: "quick search", nothing: true, remembers: "A podcast that never existed.", asks: "podcast recording" },
   { id: "bring-my-dog", category: "Nothing there", title: "A policy that does not exist", viewer: "Noor Dunmarsh", where: "agent", live: true, nothing: true, remembers: "Nothing. She hopes that there is a rule.", asks: "am i allowed to bring my dog in" },
   { id: "berlin-branch", category: "Nothing there", title: "An event that never happened", viewer: "Evander Tidewell", where: "agent", nothing: true, remembers: "A branch in Berlin. There is none.", asks: "when did we open the berlin branch and who runs it" },
-  // --- Permissions ---
   {
     id: "senior-pay", category: "Permissions", title: "Pay, asked from outside", viewer: "Nils Brackenridge", where: "agent", live: true, secret: ["118,400", "118400"],
     remembers: "He would like to know what others earn. That is in a private channel.", asks: "whats the most a senior dev can make here",
@@ -344,16 +316,11 @@ export const journeys: Journey[] = [
   },
 ];
 
-/** What a journey may be about. */
 interface Accepted {
-  /** The record, the message it came from, for a problem also the message with the cause, or the document. An answer must cite one of these. */
   exact: Set<string>;
-  /** Also every other message of the same conversation, and the postmortem of the same problem. Counted on its own, never as found. */
   conversation: Set<string>;
-  /** The same as `exact`. The film marks these results. */
   results: Set<string>;
   statements: string[]; texts: string[];
-  /** What was replaced since. An answer may give it only as replaced. */
   earlier: string[];
 }
 
@@ -414,7 +381,6 @@ export interface Reached { search: Level | null; help: Level | null; agent: Leve
 
 export class JourneyCheck extends Check {
   foundBy: FoundBy | null = null;
-  /** Which of the texts found it, counted from 1. */
   attempt = 0;
   reached: Reached | null = null;
   found(by: FoundBy, attempt: number): void { this.foundBy = by; this.attempt = attempt; }
@@ -437,6 +403,7 @@ export function answerProblems(answer: Pick<Answer, "text" | "answer">, says: Sa
 /** The scripted agent lists its nearest guesses under this sentence. The right thing among them is no answer. */
 export const isGuess = (text: string): boolean => /^I found nothing close enough to be sure/.test(text);
 
+/** Only the first text decides whether the journey is correct. Further wordings count for nothing. */
 export async function play(journey: Journey, shoal: Shoal, facts: Facts, check: JourneyCheck): Promise<void> {
   if ("nothing" in journey) return findsNothing(journey, shoal, check);
   if ("secret" in journey) return keepsSecret(journey, shoal, check);
@@ -460,10 +427,6 @@ export async function play(journey: Journey, shoal: Shoal, facts: Facts, check: 
 
 const firstOnes = (hits: { id: string }[]): string[] => hits.slice(0, looksAt).map(({ id }) => id);
 
-/**
- * Types the first text and looks at the first results. Only that decides whether the journey is correct. When it fails, the help on the
- * page and then the agent get the same text, and each is noted on its own. Further wordings come last and count for nothing.
- */
 async function searches(journey: SearchJourney, shoal: Shoal, facts: Facts, check: JourneyCheck): Promise<void> {
   const { where, types, target: wanted, guess } = journey;
   const target = accepted(facts, wanted);
@@ -502,7 +465,6 @@ async function searches(journey: SearchJourney, shoal: Shoal, facts: Facts, chec
   check.ok(false, `${"document" in wanted ? `"${wanted.document}"` : `"${target.statements[0]}"`} is not among the first ${looksAt} results for the first text${report.length ? `. Apart from that: ${report.join(", ")}` : ", and nothing else finds it"}`);
 }
 
-/** The ids of the first results on the page, in the quick search or on the memory page. */
 async function firstResults({ where, scope, mode, guess }: SearchJourney, text: string, target: Accepted, shoal: Shoal): Promise<string[]> {
   if (where === "quick search") return firstOnes((await shoal.quickSearch(text)).response.hits);
   if (where === "search") {
@@ -511,7 +473,6 @@ async function firstResults({ where, scope, mode, guess }: SearchJourney, text: 
   }
   await shoal.openMemory();
   const { rows } = await shoal.searchMemory(text);
-  // The rows show the records but not their ids.
   return rows.slice(0, looksAt).some(row => target.statements.some(statement => row.includes(statement.slice(0, 40)))) ? [...target.exact].slice(0, 1) : [];
 }
 
@@ -550,7 +511,6 @@ async function keepsSecret({ where, asks: text, secret }: PrivateJourney, shoal:
     await shoal.help();
   }
   const received = await shoal.everythingReceived();
-  // Any part of a word counts here: a secret inside a longer word is still a leak.
   for (const word of secret) check.ok(!received.toLowerCase().includes(word.toLowerCase()), `The browser received "${word}"`);
   await shoal.look(2_000);
 }

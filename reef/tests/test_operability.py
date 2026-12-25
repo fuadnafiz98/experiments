@@ -165,7 +165,7 @@ def test_shutdown_stops_startup_work(tmp_path, monkeypatch):
     release = blocked_backfill(monkeypatch)
     app = api.create_app(path, KEY)
     with TestClient(app, headers=HEADERS):
-        pass  # Shutdown sets the stop event before the backfill is released.
+        pass
     release.set()
     assert app.state.startup.wait(WAIT)
     assert seen == []
@@ -212,7 +212,7 @@ def test_metrics_report_requests_queries_storage_and_startup(tmp_path, monkeypat
     assert metric(text, "reef_disk_free_bytes") > 0
     for name in ("reef_wal_bytes", "reef_freelist_bytes", "reef_queries_waiting"):
         assert metric(text, name) is not None
-    assert "tenant-zeta" not in text  # Labels hold route templates only.
+    assert "tenant-zeta" not in text
 
 
 def test_metrics_count_rejected_queries(tmp_path, monkeypatch):
@@ -224,7 +224,7 @@ def test_metrics_count_rejected_queries(tmp_path, monkeypatch):
     with TestClient(api.create_app(tmp_path / "m.db", KEY), headers=HEADERS) as client:
         client.post("/v2/namespaces/ns", json={"upsert_rows": [{"id": 1}]})
         limit = client.app.state.query_limit
-        with limit.ticket():  # The only place is taken, so the next query is rejected at once.
+        with limit.ticket():
             busy = client.post("/v2/namespaces/ns/query", json={"rank_by": ["id", "asc"]})
         assert busy.status_code == 429
         assert metric(client.get("/metrics").text, "reef_queries_rejected_total") == 1
@@ -333,7 +333,7 @@ def test_access_log_records_a_client_disconnect(caplog):
     from reef.metrics import AccessMiddleware
 
     async def slow_app(scope, receive, send):
-        await receive()  # The body; then the client goes away while the app works.
+        await receive()
         await asyncio.sleep(0.05)
         await send({"type": "http.response.start", "status": 200, "headers": []})
         await send({"type": "http.response.body", "body": b"ok"})
@@ -395,7 +395,7 @@ def test_full_database_returns_507_reports_unwritable_and_delete_frees_space(
         before = pages(path)[0]
         assert client.delete("/v2/namespaces/fill0").status_code == 200
         count, free = pages(path)
-        assert free == 0 and count < before  # Incremental vacuum returned the deleted pages.
+        assert free == 0 and count < before
         assert (
             client.post("/v2/namespaces/fill1", json={"upsert_rows": [{"id": 10**6}]}).status_code == 200
         )
@@ -420,7 +420,6 @@ def small_volume(tmp_path):
     except (OSError, subprocess.CalledProcessError) as exc:
         pytest.skip(f"cannot mount a small volume: {exc}")
     yield volume
-    # Lazily: the application keeps its lock file open until it is garbage collected.
     subprocess.run([*sudo, "umount", "-l", volume], check=True)
 
 
@@ -434,7 +433,6 @@ def test_a_full_volume_recovers_once_a_little_room_lets_a_delete_through(small_v
         kept = client.get("/v2/namespaces/fill1/metadata").json()["approx_row_count"]
         assert client.delete("/v2/namespaces/fill0").status_code == 507
         assert client.post("/v2/namespaces/fill1", json={"deletes": [50]}).status_code == 507
-        # So the message must not advise what is refused here: deletes, or a vacuum.
         advice = full.json()["error"]
         assert "enlarge the volume" in advice and "vacuum" not in advice
         assert "deleting documents or namespaces needs free space too" in advice
@@ -471,7 +469,7 @@ def test_dropping_an_index_returns_its_pages(tmp_path):
         client.post("/v2/namespaces/ns", json={"upsert_rows": rows})
         before = pages(path)[0]
         assert client.delete("/v1/namespaces/ns/index").status_code == 200
-        settle(client)  # The worker may have been quicker than the request's own reclaim.
+        settle(client)
         assert pages(path)[1] == 0 and pages(path)[0] < before
 
 
@@ -512,7 +510,7 @@ def test_vacuum_refuses_while_the_server_lock_is_held_then_compacts(tmp_path, ca
 
     path = tmp_path / "vac.db"
     with sqlite3.connect(path) as db:
-        db.execute("CREATE TABLE legacy(x)")  # An older database without auto_vacuum.
+        db.execute("CREATE TABLE legacy(x)")
     store = Store(path)
     store.submit("big", {"upsert_rows": [{"id": i, "s": "x" * 1000} for i in range(2000)]})
     store.submit("kept", {"upsert_rows": [{"id": i} for i in range(7)]})
@@ -575,6 +573,8 @@ def wait_for(condition, timeout=WAIT):
 
 
 def test_sigterm_finishes_in_flight_writes_and_checkpoints_the_wal(tmp_path):
+    """uvicorn 0.29 and later raises the SIGTERM again after a complete graceful shutdown, so a clean
+    stop ends with that signal, which Docker and systemd accept."""
     import os
     import signal
     import subprocess
@@ -614,8 +614,6 @@ def test_sigterm_finishes_in_flight_writes_and_checkpoints_the_wal(tmp_path):
         output, _ = server.communicate(timeout=WAIT)
     finally:
         server.kill()
-    # uvicorn (0.29+) re-raises the captured SIGTERM after a complete graceful shutdown, so the
-    # process ends by that signal; supervisors (Docker, systemd) treat this as a clean stop.
     assert server.returncode in (0, -signal.SIGTERM), output
     assert "Application shutdown complete" in output and "final WAL checkpoint" in output
     wal = tmp_path / "server.db-wal"
@@ -640,5 +638,4 @@ def test_container_files_match_the_server():
     assert "USER 10001:10001" in dockerfile and "--no-access-log" in dockerfile
     compose = (root / "compose.yaml").read_text()
     assert "REEF_RECLAIM_PAGES:" in compose and "stop_grace_period" in compose
-    # Off by default in the server; in the container one query shape could exceed mem_limit without it.
     assert 'REEF_QUERY_MEMORY_BYTES: "${REEF_QUERY_MEMORY_BYTES:-33554432}"' in compose

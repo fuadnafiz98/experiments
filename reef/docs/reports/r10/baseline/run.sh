@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Every measurement of this directory, one after the other. Run from reef/ on an idle host:
-#   docs/reports/r10/baseline/run.sh <work directory> [step ...]
-# Results go to <work directory>/raw, databases (about 12 GB at the peak) beside it. k6 must be on PATH.
 set -euo pipefail
 work=$1; shift
 raw=$work/raw
@@ -11,7 +8,6 @@ steps=("$@")
 ((${#steps[@]})) || steps=(versions seed k6 big chat-small chat-full abandon sweep-small sweep-full
     interval write-small write-full write-interval interpreter memory connections vectors exact older)
 
-# Share of the host's CPU time that was idle over five seconds, before a step starts.
 load() {
     local before after
     before=$(head -1 /proc/stat); sleep 5; after=$(head -1 /proc/stat)
@@ -45,7 +41,6 @@ print("FastAPI", fastapi.__version__, "Uvicorn", uvicorn.__version__)'
             shapes measure "$work/big.db" "$raw/big-shapes.json" --max-seconds 20
             shapes ingest "$work/ingest" "$raw/big-ingest.json" ;;
         chat-small | chat-full)
-            # A round at full scale takes about half an hour; its shapes vary by a few percent.
             scale=${step#chat-}
             for round in $([[ $scale == full ]] && echo 1 || echo 1 2 3); do
                 shapes measure "$work/$scale.db" "$raw/chat-$scale-$round.json" --corpus chat --max-seconds 10

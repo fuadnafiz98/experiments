@@ -31,7 +31,7 @@ def test_harness_smoke(tmp_path):
         assert {"p50_ms", "p95_ms", "p99_ms", "mean_ms", "qps", "cold_ms", "recall_at_100"} <= results[
             name
         ].keys()
-        assert results[name]["top100"]["queries"] == 3  # recall@100 uses every query
+        assert results[name]["top100"]["queries"] == 3
         assert results[name]["server_peak_rss_mb"] > 0
     assert results["order_by"]["exact_fraction"] == results["aggregate"]["exact_fraction"] == 1.0
     assert results["concurrency"]["reader"]["queries"] > 0 and not results["concurrency"]["errors"]
@@ -58,9 +58,7 @@ def test_gaussian_corpus_is_seeded_unclustered_and_shares_attributes():
     assert (a.query_vectors(6) == b.query_vectors(6)).all()
     assert a.clusters is None and clustered.clusters == 20
     assert not (a.vectors == clustered.vectors).all()
-    # Text and filter attributes do not depend on the vector distribution.
     assert (a.cat == clustered.cat).all() and a.text(0, 20) == clustered.text(0, 20)
-    # Independent standard normal draws: mean near 0, variance near 1, no shared centres.
     assert abs(float(a.vectors.mean())) < 0.1 and abs(float(a.vectors.var()) - 1) < 0.1
     with pytest.raises(ValueError):
         Corpus(10, 2, kind="uniform")

@@ -3,6 +3,11 @@
 One `Client` per task posts JSON to `REEF_<task>_URL` over connections that are kept open, repeats
 requests that failed for a passing reason, and turns every failure into a `ModelUnavailable`. The URL,
 the authorization and the proxy are server-side configuration, never request fields.
+
+All pauses of a query's request together stay below MAX_QUERY_PAUSE, because it holds an execution
+slot for which others wait only 0.8 s. A connection idle for IDLE_SECONDS is not used again, as a
+firewall on the way may have forgotten it without telling. Values shorter than MIN_SECRET_CHARACTERS
+are hidden only after their name, since elsewhere the same characters are most often not a secret.
 """
 
 import html
@@ -32,37 +37,21 @@ logger = logging.getLogger(__name__)
 PROXY_VARIABLE = "REEF_MODEL_PROXY"
 MAX_RESPONSE_BYTES = 32 * 1024 * 1024
 READ_BYTES = 64 * 1024
-# How much of a refusal is read and how long that may take, and how many characters of it are logged and may be shown.
 MAX_ERROR_BYTES = 4096
 ERROR_SECONDS = 1
 MAX_ERROR_CHARACTERS = 300
-# Seconds before the first repeat when the provider names none; doubles with every further repeat.
 FIRST_PAUSE = 0.2
-# A query holds an execution slot while it pauses, and other queries wait only 0.8 s for one. So all
-# pauses of one provider request of a query together stay below this many seconds; a longer
-# Retry-After goes to the client at once.
 MAX_QUERY_PAUSE = 0.7
-# Seconds a client should wait after a provider timeout.
 TIMEOUT_RETRY_AFTER = 1
-# An idle connection is not used again after this many seconds: a firewall or load balancer on the way
-# may have forgotten it without telling, and a request sent over it would wait for its time limit.
 IDLE_SECONDS = 30
-# What stands for a secret in a provider's text.
 HIDDEN = "[secret]"
-# Shorter values of the provider URL's query, such as a version, are hidden only where they follow
-# their name: elsewhere the same characters are most often not a secret.
 MIN_SECRET_CHARACTERS = 6
-# Quotes around a name or value, as JSON, JSON within JSON and HTML write them.
 _QUOTES = r"""(?:[\\"']|&(?:quot|\#3[49]);)*"""
-# The names of fields that hold a secret.
 _SECRET_NAMES = (
     r"(?:authorization|api[-_]?key|x-[\w-]{0,40}(?:key|token)|"
     r"(?:access|auth|refresh|id|session|security)[-_]?token|(?:access|private|secret)[-_]?key|"
     r"secret|passw(?:or)?d|credential|signature)"
 )
-# Secrets by their place in a text: a value in quotes and one without after its name, cookies, a bearer
-# token, the user and password of a URL, and the values of a query. The last is the shape of the keys
-# that some providers issue.
 _SECRET_PLACES = (
     (
         re.compile(
@@ -95,9 +84,7 @@ _SECRET_PLACES = (
         HIDDEN,
     ),
 )
-# A part of the provider URL's path that is taken for a key: this long, with a letter and a digit.
 _PATH_KEY = re.compile(r"(?=.*[0-9])(?=.*[A-Za-z])[\w.~%+=-]{16,}")
-# Bytes that one remembered vector takes besides its numbers: the key, the array and the entries.
 ENTRY_BYTES = 300
 
 
@@ -132,7 +119,6 @@ def _proxy_url(value):
     except ValueError:
         usable = False
     if not usable:
-        # The value may hold a password, so it is not repeated.
         raise ValueError(f"{PROXY_VARIABLE} must lead to a proxy of the form http://host:port")
     return parts
 
@@ -196,8 +182,6 @@ class Client:
         self.task = task
         self.name = name
         self._lock = Lock()
-        # (target, connection, time of last use), the most recently used last. A connection is
-        # either in this list or in the hands of one thread.
         self._idle = []
 
     def timeout(self):
@@ -216,7 +200,10 @@ class Client:
         return ModelTimeout(f"Model request failed: the {self.name} provider did not answer in time")
 
     def post(self, data):
-        """Send `data` and return the decoded JSON answer, repeating what failed for a passing reason."""
+        """Send `data` and return the decoded JSON answer, repeating what failed for a passing reason.
+
+        The error may hold the token, so only its type is logged.
+        """
         body = json.dumps(data).encode()
         limit = self.time_limit()
         retries = _retries()
@@ -238,7 +225,6 @@ class Client:
                 )
                 cause = exc
             except ValueError as exc:
-                # A URL or a token that cannot be sent. The text may hold the token: name the type only.
                 logger.warning("%s provider: request not sent (%s)", self.name, type(exc).__name__)
                 raise ModelUnavailable("Model request failed") from exc
             else:
@@ -272,7 +258,6 @@ class Client:
         message = f"Model request failed: the {self.name} provider answered {status}"
         if text and _error_detail():
             message += f": {text}"
-        # The provider would refuse the same request again.
         return ModelUnavailable(message, {"x-should-retry": "false"} if 400 <= status < 500 else None)
 
     def _shown(self, text):
@@ -289,7 +274,10 @@ class Client:
         return os.getenv(f"REEF_{self.task}_TOKEN")
 
     def _exchange(self, body, limit):
-        """Send one request and return (status, headers, body); a refusal's body is cut short."""
+        """Send one request and return (status, headers, body); a refusal's body is cut short.
+
+        A provider may close a kept connection at any time, which is no failure of its own.
+        """
         url = os.environ[f"REEF_{self.task}_URL"]
         parts = urlsplit(url)
         if parts.scheme not in ("http", "https") or not parts.hostname:
@@ -312,7 +300,6 @@ class Client:
                 if connection.sock is not None:
                     connection.sock.settimeout(connection.timeout)
                 connection.request("POST", path, body, headers)
-                # A response that ends the connection takes the socket out of `connection`.
                 sock = connection.sock
                 sock.settimeout(_left(limit))
                 response = connection.getresponse()
@@ -326,7 +313,6 @@ class Client:
                     connection = None
                 return response.status, response.headers, raw
             except (ConnectionError, ssl.SSLEOFError):
-                # The provider may close a kept connection at any time; that is no failure of its own.
                 if answered or not kept:
                     raise
             finally:
@@ -368,7 +354,6 @@ def _left(limit):
 def _read(response, sock, limit, size):
     """The body of a response, cut after a little more than `size` bytes, read before `limit`."""
     parts, read = [], 0
-    # A response closes itself, and a socket that is not kept, once its last byte has been read.
     while read <= size and not response.isclosed():
         sock.settimeout(_left(limit))
         part = response.read1(READ_BYTES)
@@ -401,7 +386,6 @@ def _forms(secret):
     encoded |= {quote(one, safe="") for one in encoded}
     encoded |= {re.sub("%[0-9A-F]{2}", lambda code: code[0].lower(), one) for one in encoded}
     escaped |= {one.replace("/", "\\/") for one in escaped} | {html.escape(one) for one in plain}
-    # Alone, and as the user or the password of a basic authorization without the other.
     basic = {b64encode(form.encode()).decode() for one in plain for form in (one, f"{one}:", f":{one}")}
     return plain | encoded | escaped | basic | {one.rstrip("=") for one in basic}
 
@@ -430,9 +414,8 @@ def _secrets(token, url):
                 user, password = unquote(address.username), unquote(address.password or "")
                 values += [address.password or "", b64encode(f"{user}:{password}".encode()).decode()]
                 if not password or _PATH_KEY.fullmatch(user):
-                    values.append(address.username)  # The user is the key.
+                    values.append(address.username)
     except ValueError:
-        # A malformed address is reported where it is used.
         pass
     for value in values:
         if len(value) >= MIN_SECRET_CHARACTERS:
@@ -457,7 +440,6 @@ class VectorMemory:
         self._lock = Lock()
         self._vectors = OrderedDict()
         self._bytes = 0
-        # key -> Future of its vector, or of None when the caller that claimed the key failed.
         self._claimed = {}
 
     def claim(self, keys):
@@ -491,9 +473,11 @@ class VectorMemory:
                 future.set_result(vector)
 
     def release(self, claimed):
-        """End the caller's claims; one that got no vector passes to a waiting caller."""
+        """End the caller's claims; one that got no vector passes to a waiting caller.
+
+        A key whose vector was kept may since have been forgotten and claimed by another caller.
+        """
         with self._lock:
-            # A key whose vector was kept may have been forgotten and claimed by another caller since.
             failed = [key for key, future in claimed.items() if self._claimed.get(key) is future]
             for key in failed:
                 del self._claimed[key]
@@ -518,5 +502,4 @@ def check_settings():
 
 CLIENTS = {"EMBED": Client("EMBED", "embedding"), "RERANK": Client("RERANK", "reranking")}
 MEMORY = VectorMemory()
-# Read again for every request; read here as well so that a malformed value stops the start.
 check_settings()
