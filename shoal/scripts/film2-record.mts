@@ -109,7 +109,7 @@ async function record(): Promise<boolean> {
 
   if (journeys?.home) remember({ event: "filmed", set: journeys.sha, at: new Date().toISOString(), scenes: scenes.map(({ id }) => id), rehearsal: values.rehearse }, journeys.home);
   const camera = new Camera(pictures);
-  const film = new Film(shoal, strip, stack, facts, camera, speed);
+  const film = new Film(shoal, strip, stack, facts);
   const pause = (ms: number) => values.rehearse ? 0 : ms * speed;
   await strip.speed(speed);
   camera.speed(speed);

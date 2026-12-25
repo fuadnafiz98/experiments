@@ -1,7 +1,6 @@
 /** One film: the app, the strip, the camera and the verdicts. The storyboards say what happens in it. */
 import type { Facts } from "../facts";
 import type { Shoal } from "../driver";
-import type { Camera } from "./camera";
 import { type ApiId, reefApis } from "./reef-apis";
 import type { Stack } from "./stack";
 import type { FilmStrip } from "./strip";
@@ -30,7 +29,7 @@ export interface Scene {
   play(film: Film): Promise<string>;
 }
 
-export interface Outcome { id: string; chapter: string; title: string; who: string | null; kind?: Kind; isAgent?: true; passed: boolean; /** Something private reached the browser. */ leaked: boolean; problems: string[]; found: string; apis: ApiId[]; steps: { action: string; totalMs: number; reefMs: number; embeddingMs: number; modelMs: number; requests: number; apis: ApiId[] }[] }
+export interface Outcome { id: string; chapter: string; title: string; who: string | null; kind?: Kind; isAgent?: true; passed: boolean; /** Something private reached the browser. */ leaked: boolean; problems: string[]; found: string; apis: ApiId[]; steps: { action: string; totalMs: number; reefMs: number; embeddingMs: number; modelMs: number; requests: number; apis: ApiId[]; paths: string[] }[] }
 
 const now = () => performance.timeOrigin + performance.now();
 
@@ -41,7 +40,7 @@ export class Film {
   private viewer: string | null = null;
   readonly outcomes: Outcome[] = [];
 
-  constructor(readonly shoal: Shoal, readonly strip: FilmStrip, readonly stack: Stack, readonly facts: Facts, private readonly camera: Camera, private readonly speed: number) {}
+  constructor(readonly shoal: Shoal, readonly strip: FilmStrip, readonly stack: Stack, readonly facts: Facts) {}
 
   /** Notes a problem when something is not as the rule says. */
   expect(isRight: boolean, problem: string): void { if (!isRight) this.problems.push(problem); }
@@ -52,17 +51,6 @@ export class Film {
   wait = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
 
   rest = (ms: number): Promise<void> => this.shoal.look(ms);
-
-  /** Plays a long wait faster, and says so in the strip. */
-  async faster<T>(times: number, wait: () => Promise<T>): Promise<T> {
-    await this.pace(times);
-    try { return await wait(); } finally { await this.pace(this.speed); }
-  }
-
-  async pace(speed: number): Promise<void> {
-    this.camera.speed(speed);
-    await this.strip.speed(speed);
-  }
 
   async play(scene: Scene, position: number, count: number): Promise<Outcome> {
     this.problems = [];
@@ -95,8 +83,8 @@ export class Film {
     const outcome: Outcome = {
       id: scene.id, chapter: scene.chapter, title: scene.title, who: scene.who, kind: scene.kind, isAgent: scene.isAgent, leaked: this.hasLeaked, passed: !this.problems.length, problems: [...this.problems], found, apis: used.apis,
       steps: this.shoal.timings.map(({ action, startedAt = 0, doneMs, agent, help }) => {
-        const { reefMs, embeddingMs, requests, apis } = this.stack.tap.between(startedAt - 5, startedAt + doneMs);
-        return { action, totalMs: Math.round(doneMs), reefMs: Math.round(reefMs), embeddingMs, modelMs: agent?.modelMs ?? help?.modelMs ?? 0, requests, apis };
+        const { reefMs, embeddingMs, requests, apis, paths } = this.stack.tap.between(startedAt - 5, startedAt + doneMs);
+        return { action, totalMs: Math.round(doneMs), reefMs: Math.round(reefMs), embeddingMs, modelMs: agent?.modelMs ?? help?.modelMs ?? 0, requests, apis, paths };
       }),
     };
     this.outcomes.push(outcome);

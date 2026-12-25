@@ -508,4 +508,4 @@ It is finding 4 from the other side: the text index knows the 87 rows with the w
 
 ## The interface on top
 
-The scenario suite (`npm run demo`) shows what these findings mean for a person. Its results are in [demo/RESULTS.md](demo/RESULTS.md) for both scales, with the slowest waits and the requests behind them, and a [film](demo/shoal-walkthrough.mp4) shows the run. Before Shoal avoided findings 1, 2 and 5, one wait in twenty at full scale took longer than 8.7 s and the slowest took 39.1 s. Now it is 2.2 s, and the slowest are searches without words, which count every message of every year (finding 14).
+The scenario suite (`npm run demo`) shows what these findings mean for a person. Its results are in [demo/RESULTS.md](demo/RESULTS.md) for both scales, with the slowest waits and the requests behind them, and the film of that run was replaced by [a newer one](demo/shoal-walkthrough-2.mp4) with other scenes. Before Shoal avoided findings 1, 2 and 5, one wait in twenty at full scale took longer than 8.7 s and the slowest took 39.1 s. Now it is 2.2 s, and the slowest are searches without words, which count every message of every year (finding 14).

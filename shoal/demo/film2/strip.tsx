@@ -123,15 +123,16 @@ function inPage() {
 
 const wait = (ms: number) => ms < 1_000 ? `${Math.round(ms)} ms` : `${(ms / 1_000).toFixed(2)} s`;
 
-/** Endpoint and functions that answered, such as "POST /v2/namespaces/…/query, 5 requests: BM25, RRF". */
-export function answeredBy({ endpoints, requests, apis }: ReefUse, first: readonly ApiId[] = []): string {
+/** Endpoint and functions that answered, such as "POST /v2/namespaces/…/query, 5 requests: BM25, RRF. Path: index". */
+export function answeredBy({ endpoints, requests, apis, paths }: ReefUse, first: readonly ApiId[] = []): string {
   if (!requests) return "Answered without Reef, from the app database";
   // What the scene is about comes first. Shown in full only as far as two lines go.
   const labels = [...new Set([...first.filter(id => apis.includes(id)), ...apis])].map(id => reefApis[id].label);
   const [[main]] = endpoints as [[string, number]];
   const head = `${main}${endpoints.length > 1 ? ` and ${endpoints.length - 1} more` : ""}, ${requests} ${requests === 1 ? "request" : "requests"}`;
   let shown = labels.length;
-  const text = () => `${head}: ${labels.slice(0, shown).join(", ")}${shown < labels.length ? ` and ${labels.length - shown} more` : ""}`;
+  const path = paths.length ? `. Path: ${paths.join(", ")}` : "";
+  const text = () => `${head}: ${labels.slice(0, shown).join(", ")}${shown < labels.length ? ` and ${labels.length - shown} more` : ""}${path}`;
   while (shown > 1 && text().length > 165) shown--;
   return text();
 }

@@ -3,7 +3,7 @@
  * they say so. The expected results come from the app database and never from Reef.
  */
 import { signIn } from "../../scripts/sign-in.mjs";
-import type { Operation } from "../../apps/web/lib/contract";
+import type { Operation, ReefCall } from "../../apps/web/lib/contract";
 import { statesAsCurrent } from "../../scripts/answer-checks";
 import { looksAt } from "../../scripts/hard2-types";
 import type { Film, Scene } from "./film";
@@ -61,6 +61,9 @@ async function work(film: Film, button: string, label: string, timeout = 120_000
 
 const signing = "Signing in", search = "Search", writing = "Writing", memory = "Memory and agent", administration = "Administration";
 
+/** How many requests Reef had when the rebuild ended. The replaced namespaces are deleted a minute later, whichever scene plays then. */
+let rebuiltAt = 0;
+
 export const walkthrough: Scene[] = [
   {
     id: "sign-in", chapter: signing, title: "A wrong passphrase, then the right one", who: null, apis: [],
@@ -77,27 +80,29 @@ export const walkthrough: Scene[] = [
     },
   },
   {
-    id: "hybrid", chapter: search, title: "By words and by meaning", who: support, apis: ["bm25", "ann", "rrf", "multi", "highlight", "permission"],
-    caption: "Reef ranks the messages of each year by words and by vectors, joins both orders and marks the words that matched.",
-    rule: "each of the first three results has both words, and Reef marked them",
+    id: "hybrid", chapter: search, title: "By words and by meaning", who: support, apis: ["bm25", "ann", "multi", "highlight", "permission"],
+    caption: "Reef ranks the messages of each year by words and by vectors and marks the words that matched. Shoal joins both orders.",
+    rule: "every message with both words that she can read is among the first five, and Reef marked the words",
     async play(film) {
       const { hits, response } = await film.shoal.search("gateway firmware");
-      film.expect(textsOf(film, hits.slice(0, 3)).every(text => /gateway/i.test(text) && /firmware/i.test(text)), `One of the first three lacks a word: ${textsOf(film, hits.slice(0, 3)).join(" / ")}`);
+      const both = film.facts.messages(support, /\bgateway\b/i).filter(({ text }) => /\bfirmware\b/i.test(text)).map(({ id }) => id);
+      const first = hits.slice(0, looksAt).map(({ id }) => id), there = both.filter(id => first.includes(id)).length;
+      film.expect(both.length > 0 && there === both.length, `${there} of the ${both.length} messages with both words are among the first five`);
       film.expect(response.highlightedBy === "reef", "Shoal had to mark the words itself");
-      return `Both words in the first three of ${number(response.total ?? 0)} results. ${(await why(film)).split("\n").at(-1)}`;
+      return `All ${both.length} with both words are there. ${(await why(film)).split("\n").at(-1)}`;
     },
   },
   {
     id: "modes", chapter: search, title: "Only words, only meaning", who: support, apis: ["bm25", "ann"],
     caption: "The same text matched by its words with BM25, then by its vector. Reef makes the vector from the text itself.",
-    rule: "every match by words has one of the words, the first by meaning is about a battery, and all are from readable channels",
+    rule: "every match by words has one of the words, the first by meaning is the decision on battery cells for the cold, and all are from readable channels",
     async play(film) {
       const words = await film.shoal.search("battery life in winter", { mode: "Text" });
       await film.rest(1_200);
       const meaning = await film.shoal.searched("Match by meaning", () => film.shoal.click(film.shoal.by("button", { name: "Semantic", exact: true })));
       const readable = new Set(film.facts.messages(support).map(({ id }) => id));
       film.expect(words.hits.length > 0 && textsOf(film, words.hits).every(text => /batter|life|winter/i.test(text)), "A match by words has none of the words");
-      film.expect(meaning.hits.length > 0 && /batter/i.test(textsOf(film, meaning.hits)[0]!), "The first by meaning is about something else");
+      film.expect(meaning.hits.length > 0 && /lithium thionyl cells/i.test(textsOf(film, meaning.hits)[0]!), "The first by meaning is about something else");
       film.expect([...words.hits, ...meaning.hits].every(({ id }) => readable.has(id)), "A result is from a channel that she cannot read");
       return `${words.status.split(" in ")[0]} by words, ${meaning.hits.length} on the first page by meaning, all readable.`;
     },
@@ -120,7 +125,7 @@ export const walkthrough: Scene[] = [
     caption: "Quotation marks, in:, from:, before:, after: and has: become filters. The page shows what it understood.",
     rule: "the results are exactly the messages of the app database with the phrase, in support, from after June 2024",
     async play(film) {
-      const { hits, status, total } = await film.shoal.search('"solar panel" in:support after:2024-06');
+      const { hits, status, total } = await film.shoal.search('"solar panel" in:support after:2024-06', { mode: "Text" });
       const channel = film.facts.channelId("support");
       const right = new Set(film.facts.messages(support, /\bsolar panel\b/i, "channel_id = ? AND ts >= '2024-07'", channel).map(({ id }) => id));
       film.expect(total === right.size, `${total} results, but the database has ${right.size}`);
@@ -159,11 +164,11 @@ export const walkthrough: Scene[] = [
     },
   },
   {
-    id: "spelling", chapter: search, title: "Typing errors", who: support, apis: ["fuzzy", "bm25"],
+    id: "spelling", chapter: search, title: "Typing errors, matched by words", who: support, apis: ["fuzzy", "bm25"],
     caption: "When no message has the words as typed, Reef looks for similar words and Shoal searches again with those.",
     rule: "the corrected search is named, and its first result is about the calibration rig",
     async play(film) {
-      const { hits, response } = await film.shoal.search("calibraton rigg");
+      const { hits, response } = await film.shoal.search("calibraton rigg", { mode: "Text" });
       film.expect(Boolean(response.correctedQuery), "Nothing was corrected");
       film.expect(hits.length > 0 && /calibration rig/i.test(textsOf(film, hits)[0]!), "The first result is about something else");
       return `Searched for "${response.correctedQuery}" instead.`;
@@ -183,10 +188,10 @@ export const walkthrough: Scene[] = [
   },
   {
     id: "threads", chapter: search, title: "One result for each thread", who: support, apis: ["per", "bm25"],
-    caption: "Reef keeps the best message of each conversation, so that a long thread does not fill the page.",
+    caption: "In order of time Reef keeps one message of each conversation, so that a long thread does not fill the page.",
     rule: "no two results are from the same thread",
     async play(film) {
-      await film.shoal.search("firmware");
+      await film.shoal.search("firmware", { mode: "Text", sort: "Newest first" });
       const { hits, status } = await film.shoal.searched("One result per thread", () => option(film, "One result per thread"));
       await film.shoal.page.keyboard.press("Escape");
       const threads = hits.map(({ id }) => film.facts.message(id).threadId ?? id);
@@ -350,9 +355,9 @@ export const walkthrough: Scene[] = [
     },
   },
   {
-    id: "thread", chapter: writing, title: "Resolve a thread and let the agent propose", who: engineer, apis: ["patch", "branch", "upsert"],
-    caption: "The agent writes proposed records to a branch of the memory in Reef. Accepting one copies it into the memory.",
-    rule: "the proposal is on the memory page and is found in the memory once accepted",
+    id: "thread", chapter: writing, title: "Resolve a thread", who: engineer, apis: ["patch", "upsert"], needs: "chat model",
+    caption: "The chat model reads each new message. What it takes for a decision goes into the memory by itself.",
+    rule: "the thread is marked as resolved, and the memory has the decision for 256 pixels",
     async play(film) {
       const { shoal } = film;
       await shoal.openChannel("mobile");
@@ -364,17 +369,11 @@ export const walkthrough: Scene[] = [
       await shoal.visible(pane.getByRole("button", { name: "Mark resolved" }));
       await shoal.click(pane.getByRole("button", { name: "Mark resolved" }));
       await shoal.visible(pane.getByRole("button", { name: "Open again" }));
-      await shoal.step("Propose records", "/drafts", () => shoal.click(pane.getByRole("button", { name: "Propose records" })), { shown: "/The agent proposed/.test(document.body.textContent)" });
       await film.rest(1_200);
       await shoal.openMemory();
-      const drafts = shoal.by("region", { name: /proposed by the agent/ });
-      await shoal.visible(drafts.getByText("spinnaker map view"));
-      await film.rest(1_200);
-      await shoal.click(drafts.getByRole("button", { name: "Accept" }));
-      await drafts.waitFor({ state: "detached" });
       const { rows } = await shoal.searchMemory("spinnaker map view");
       film.expect(rows.some(text => text.includes("256 pixels")), "The memory does not have it");
-      return "Proposed, accepted and found in the memory.";
+      return "Resolved, and the decision is in the memory.";
     },
   },
   {
@@ -413,6 +412,34 @@ export const walkthrough: Scene[] = [
     },
   },
   {
+    id: "propose", chapter: writing, title: "Let the agent propose records", who: engineer, apis: ["branch", "upsert"], needs: "chat model",
+    caption: "In an older thread the agent writes proposed records to a branch of the memory in Reef. Accepting one copies it over.",
+    rule: "the proposal is on the memory page, and the memory has it once accepted",
+    async play(film) {
+      const { shoal, facts } = film;
+      await shoal.openChannel("incidents");
+      const { id, text } = facts.one<{ id: string; text: string }>("SELECT id, text FROM messages WHERE id = (SELECT thread_id FROM messages WHERE text = 'At Teal Harbour we had this too, a restart was enough.' AND channel_id = ? ORDER BY ts DESC LIMIT 1)", facts.channelId("incidents"));
+      await shoal.click(row(film, text).last().getByRole("button", { name: /repl(y|ies)$/i }));
+      const pane = shoal.by("complementary", { name: "Thread" });
+      await shoal.step("Propose records", `/api/threads/${id}/drafts`, () => shoal.click(pane.getByRole("button", { name: "Propose records" })), { shown: "/The agent (proposed|found nothing)/.test(document.body.textContent)" });
+      film.expect(await pane.getByText(/^The agent proposed/).count() > 0, "The agent found nothing to remember in this thread");
+      await film.rest(1_500);
+      await shoal.openMemory();
+      const drafts = shoal.by("region", { name: /proposed by the agent/ });
+      await shoal.visible(drafts);
+      const proposed = facts.all<{ id: string }>("SELECT id FROM memory WHERE thread_id = ? AND drafted_by IS NOT NULL", id);
+      await film.rest(1_500);
+      const accept = drafts.getByRole("button", { name: "Accept" });
+      for (let left = await accept.count(); left > 0; left--) {
+        await shoal.click(accept);
+        for (let i = 0; i < 100 && await accept.count() >= left; i++) await film.wait(100);
+      }
+      const accepted = facts.all<{ statement: string }>("SELECT statement FROM memory WHERE thread_id = ? AND drafted_by IS NULL", id).map(({ statement }) => statement);
+      film.expect(proposed.length > 0 && accepted.length >= proposed.length, `${accepted.length} of ${proposed.length} proposals are in the memory`);
+      return `Proposed and accepted: "${accepted[0]?.slice(0, 90) ?? ""}"`;
+    },
+  },
+  {
     id: "reef-away", chapter: writing, title: "Posting while Reef is away", who: engineer, apis: ["upsert"],
     caption: "Reef is stopped here for real. The post is saved and marked, and a queue writes it as soon as Reef is back.",
     rule: "the message is marked as waiting, and is the first result after Reef has started again",
@@ -429,7 +456,7 @@ export const walkthrough: Scene[] = [
       } finally {
         await stack.startReef();
       }
-      await film.faster(4, () => message.getByText("Saved, indexing").first().waitFor({ state: "detached", timeout: 90_000 }));
+      await message.getByText("Saved, indexing").first().waitFor({ state: "detached", timeout: 90_000 });
       const { hits } = await shoal.search("binnacle layer");
       film.expect(hits[0] !== undefined && film.facts.message(hits[0].id).text === "The binnacle layer is off until Friday.", "It is not the first result");
       return "Waited in the queue, then written and found.";
@@ -463,7 +490,7 @@ export const walkthrough: Scene[] = [
     },
   },
   {
-    id: "agent", chapter: memory, title: "An answer with its source", who: engineer, apis: ["bm25"],
+    id: "agent", chapter: memory, title: "An answer with its source", who: engineer, apis: ["permission"],
     caption: "The agent searches with the same requests as people do, answers from what it found and names its sources.",
     rule: "it says 13 months, cites the very message, and the source opens there",
     async play(film) {
@@ -577,7 +604,7 @@ export const walkthrough: Scene[] = [
   },
   {
     id: "index-status", chapter: administration, title: "The state of the index", who: admin, apis: ["list", "metadata", "warm"],
-    caption: "The Index page lists the namespaces in Reef with their size and state, and loads them into memory on request.",
+    caption: "The Index page lists the namespaces in Reef with size, state and rows still outside their index, and loads them into memory on request.",
     rule: "every namespace is up to date and was read into memory",
     async play(film) {
       const { status } = await film.shoal.indexStatus();
@@ -590,19 +617,19 @@ export const walkthrough: Scene[] = [
   {
     id: "explain", chapter: administration, title: "Explain a search", who: admin, apis: ["explain"],
     caption: "For a search that somebody calls slow: how Reef plans each request, and what happened when it ran again.",
-    rule: "there is a plan by words and one by meaning for each year",
+    rule: "Reef names the path of every request, by words and by meaning for each year",
     async play(film) {
       const { shoal } = film;
       await indexTab(film, "Explain a search");
       await shoal.type(shoal.by("textbox", { name: "Search to explain" }), "gateway firmware");
-      const { plans } = await shoal.step<{ plans: { namespace: string; request: string }[] }>("Explain", "/api/index/explain", () => shoal.click(shoal.by("button", { name: "Explain", exact: true })));
-      const names = new Set(plans.map(({ namespace }) => namespace));
-      film.expect(names.size > 0 && plans.length === names.size * 2, `${plans.length} plans for ${names.size} namespaces`);
-      const heading = shoal.by("heading", { name: "What Reef plans" });
-      await shoal.visible(heading);
-      await film.rest(1_500);
-      await heading.scrollIntoViewIfNeeded();
-      return `${plans.length} plans for ${names.size} namespaces.`;
+      const { reef } = await shoal.step<{ reef: ReefCall[] }>("Explain", "/api/index/explain", () => shoal.click(shoal.by("button", { name: "Explain", exact: true })));
+      const names = new Set(reef.map(({ namespace }) => namespace)), paths = new Set(reef.flatMap(call => call.paths ?? []));
+      film.expect(names.size > 0 && [...names].every(name => ["BM25", "ANN"].every(by => reef.some(call => call.namespace === name && call.description.includes(by)))), `${reef.length} requests for ${names.size} namespaces, and one lacks words or meaning`);
+      film.expect(reef.every(call => call.paths?.length && call.plans?.length), "Reef did not say how it answered a request");
+      await shoal.visible(shoal.by("heading", { name: /^What happened/ }));
+      await shoal.visible(shoal.by("columnheader", { name: "How Reef found it" }));
+      await film.rest(5_000);
+      return `${reef.length} requests to ${names.size} namespaces, answered by ${[...paths].join(", ")}.`;
     },
   },
   {
@@ -650,34 +677,14 @@ export const walkthrough: Scene[] = [
           await new Promise(resolve => setTimeout(resolve, 3_000));
         }
       })();
-      const text = await film.faster(12, () => work(film, "Rebuild", "Rebuild the index", 900_000)).finally(() => { running = false; });
+      const text = await work(film, "Rebuild", "Rebuild the index", 900_000).finally(() => { running = false; });
       await searching;
+      rebuiltAt = stack.tap.passed.length;
       const [rows, kept] = [text.match(/^([\d,.]+) rows/), text.match(/([\d,.]+) kept their vectors/)].map(match => Number((match?.[1] ?? "").replace(/\D/g, "")));
       film.expect(rows! > 0 && rows === kept, `${kept} of ${rows} rows kept their vectors`);
       film.expect(Boolean(before) && searches > 0 && !different, `${different} of ${searches} searches found another number than the ${before} before`);
       await shoal.by("region", { name: "Maintenance" }).scrollIntoViewIfNeeded();
       return `${text} ${searches} searches meanwhile, all with the same ${number(before ?? 0)} results.`;
-    },
-  },
-  {
-    id: "backup-and-cleanup", after: "rebuild", chapter: administration, title: "Back up, and the old index goes", who: admin, apis: ["drop"],
-    caption: "A backup copies both databases. A minute after the rebuild the replaced namespaces are deleted in Reef.",
-    rule: "the backup is done and no replaced namespace is left",
-    async play(film) {
-      // Drafts of the agent were deleted earlier in the film, so only what comes from now on counts.
-      const earlier = film.stack.tap.passed.length;
-      const text = await work(film, "Back up", "Back up");
-      await indexTab(film, "Namespaces");
-      const replaced = film.shoal.by("region", { name: "All namespaces" }).getByText("Replaced", { exact: true });
-      await film.faster(12, async () => {
-        for (let i = 0; i < 50 && !film.stack.tap.passed.slice(earlier).some(({ apis }) => apis.includes("drop")); i++) await film.wait(2_000);
-        await film.wait(1_500);
-        await indexTab(film, "Status");
-        await indexTab(film, "Namespaces");
-        await film.wait(1_000);
-      });
-      film.expect(await replaced.count() === 0, "A replaced namespace is still listed");
-      return `Backup ${text}. Only live namespaces are left.`;
     },
   },
   {
@@ -693,6 +700,48 @@ export const walkthrough: Scene[] = [
       const [open, sealed] = ["live", "live, encrypted"].map(use => namespaces.filter(item => item.use === use).length);
       film.expect(open! > 0 && open === sealed, `${open} open and ${sealed} encrypted`);
       return `${open} open and ${sealed} encrypted.`;
+    },
+  },
+  {
+    id: "backups", after: "rebuild", chapter: administration, title: "Back up, then only what is new", who: admin, apis: [],
+    caption: "A backup copies the app database and the index. A second kind adds only the pieces that no earlier one has.",
+    rule: "both are done and are named with their size",
+    async play(film) {
+      const whole = await work(film, "Back up", "Back up");
+      await film.rest(1_200);
+      const added = await work(film, "Back up what is new", "Back up what is new");
+      film.expect(/[\d.,]+ [kMG]B$/.test(whole) && / new of /.test(added), `The page says "${whole}" and "${added}"`);
+      return `${whole}. Then ${added}.`;
+    },
+  },
+  {
+    id: "export-index", after: "rebuild", chapter: administration, title: "Export the index", who: admin, apis: [],
+    caption: "The export writes a file for each namespace with its texts in clear, so the encrypted ones stay out of it.",
+    rule: "there are files, and as many namespaces are left out as are encrypted",
+    async play(film) {
+      const text = await work(film, "Export", "Export the namespaces");
+      const { headers } = await signIn(film.stack.base, admin);
+      const { namespaces } = await fetch(`${film.stack.base}/api/index/namespaces?pageSize=50`, { headers }).then(response => response.json()) as { namespaces: { use: string }[] };
+      const sealed = namespaces.filter(({ use }) => use === "live, encrypted").length;
+      film.expect(sealed > 0 && text.includes(`${sealed} encrypted namespaces left out`), `${sealed} are encrypted, and the page says "${text}"`);
+      return text;
+    },
+  },
+  {
+    id: "cleanup", after: "rebuild", chapter: administration, title: "The old index goes", who: admin, apis: ["list"],
+    caption: "A minute after the rebuild Shoal deletes the replaced namespaces in Reef, when no search reads them any more.",
+    rule: "Reef was asked to delete them, and none is listed any more",
+    async play(film) {
+      const dropped = () => film.stack.tap.passed.slice(rebuiltAt).some(({ apis }) => apis.includes("drop"));
+      for (let i = 0; i < 100 && !dropped(); i++) await film.wait(1_000);
+      await film.wait(1_500);
+      await indexTab(film, "Status");
+      await indexTab(film, "Namespaces");
+      await film.shoal.visible(film.shoal.by("region", { name: "All namespaces" }).getByRole("row").nth(1));
+      await film.rest(1_500);
+      film.expect(dropped(), "Reef was not asked to delete a namespace");
+      film.expect(await film.shoal.by("region", { name: "All namespaces" }).getByText("Replaced", { exact: true }).count() === 0, "A replaced namespace is still listed");
+      return "Deleted. Only live namespaces are left.";
     },
   },
   {

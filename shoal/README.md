@@ -4,9 +4,11 @@ Shoal is a team chat with channels, threads, direct messages and shared document
 
 The company, its people and all messages are generated. Nothing in the data is real.
 
-[Watch the walkthrough](demo/shoal-walkthrough.mp4) (under ten minutes): 73 scenarios in the running app with a free chat model, each with its question, response time and time in Reef. The verdicts in it come from earlier, looser checks, see [Evaluation](#evaluation).
+[Watch the walkthrough](demo/shoal-walkthrough-2.mp4) (8 minutes 12 seconds, in real time): 44 scenes, one for each feature, with who is signed in, the time in Reef, in the embedding model and in the chat model, the path that Reef chose, and a verdict. 41 pass and 3 fail: a member of a private channel does not get the message with the raise budget on the first page of a hybrid search, before the rebuild of the index and after it. In the third, the export, the check of the film was wrong and not the app.
 
-[Watch people search for what they only half remember](demo/shoal-realistic.mp4) (ten minutes): 34 journeys of people who are vague, misspell or remember wrongly, with neural search and a chat model. There is [another film with the scripted agent](demo/shoal-realistic-scripted.mp4), and the [results](demo/RESULTS-realistic.md) cover both. The scores shown in the films are withdrawn, the times hold.
+[Watch people search for what they only half remember](demo/shoal-journeys-2.mp4) (3 minutes 57 seconds, in real time): 11 people first search and then ask the agent, 22 scenes. 12 pass and 10 fail: 5 of 11 searches and 7 of 11 answers are right at the first try. These scenarios were played before while the film was made, so this is no measurement, see [Evaluation](#evaluation).
+
+Both films use live mode with `google/gemini-3.1-flash-lite`, vectors from `openai/text-embedding-3-small` with 512 dimensions, 20,001 messages and an improved Reef (see [Another Reef](#another-reef)). Making them cost 0.07 USD, rehearsals included.
 
 ![Search results with filters on the left and the requests to Reef on the right](../docs/screenshots/shoal-search.png)
 
@@ -60,6 +62,7 @@ Things to try:
 | `npm run findings` | Repeats the slow Reef requests of [REEF-FINDINGS.md](REEF-FINDINGS.md) |
 | `npm run demo` | Plays 73 scenarios in a browser against the running app, checks them and writes [demo/RESULTS.md](demo/RESULTS.md). `-- --record` also films them. It posts messages, so use a fresh index |
 | `npm run demo -- --suite realistic` | Plays 54 journeys of people who are vague, misspell or remember wrongly, and writes [demo/RESULTS-realistic.md](demo/RESULTS-realistic.md). Needs a neural model |
+| `npx tsx --tsconfig demo/film2/tsconfig.json scripts/film2-record.mts --film walkthrough` | Records a film like the two above, after `npm run build`. `--film journeys` plays people who search, `--speed 1` is real time. The head of the script lists the options. Needs a global Playwright and ffmpeg |
 
 ## Run it with models
 
@@ -142,7 +145,7 @@ With a neural model Shoal helps when the words do not match, or when filters may
 - **Maybe you mean.** Below the search box the closest records and documents appear, from every channel you can read and without your filters. A misspelled word is corrected there. The normal results are on screen before.
 - **Also searched for.** With a chat model, your text is also put into two to four concrete searches once you stop typing. The page shows them, and you can continue with one.
 - **Superseded.** A decision that was replaced later is marked in the results, and the help shows the current one first.
-- **Nothing close found.** The search page and the quick search say so when the results are only the nearest there are. With a neural model the distance decides. Without one the words do: if no result on the first page has more than a third of your main words, or not more than half and nobody ever used the others, the page says how many it found. Nothing is hidden. This warns too often rather than too rarely: of 103 questions with a known source it speaks up for 19 among messages, and for 4 of those the source is among the first ten.
+- **Nothing close found.** The search page and the quick search say so when the results are only the nearest there are. With a neural model the distance decides. Without one the words do: if no result on the first page has more than a third of your main words, or not more than half and nobody ever used the others, the page says so. When nothing speaks for any of the 50 best results, the list is empty and has a button for the nearest results. The memory page does the same. The notice warns too often rather than too rarely: of 103 questions with a known source it speaks up for 19 among messages, and for 4 of those the source is among the first ten.
 - **Ask the agent** hands the same text to the agent, from the search page, the quick search and the memory page. The agent searches by meaning before it answers, says what it took you to mean, corrects a wrong person, date or reason with its source, and asks back only when several different things fit equally well.
 
 Without a chat model the scripted agent does the same with vectors and rules. It cannot take a rambling question apart.
