@@ -1,4 +1,4 @@
-/** What the two lists of Reef requests print. In apps/web, for its JSX settings: node --import tsx --test components/index/reef-work.test.tsx */
+/** What the two lists of Reef requests print. Runs in apps/web, for its JSX settings: npm run test:components -w @shoal/web */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";

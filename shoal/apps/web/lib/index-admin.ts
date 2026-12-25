@@ -5,17 +5,19 @@ import { exportNamespaces, makeBackup, makeIncrementalBackup } from "./backups";
 import { capabilities } from "./capabilities";
 import type { Id, NamespacePage, NamespaceStatus, QueryExplanation, SearchScope, StoredNamespace } from "./contract";
 import { searchWords } from "./highlight";
+import { rankedText } from "./query-syntax";
 import { namespacesOf } from "./index-schema";
-import { sandboxNamespace, scopeOf, textAttribute } from "./namespaces";
+import { messageNamespace, sandboxNamespace, scopeOf, textAttribute } from "./namespaces";
 import { type OperationKind, type Progress, startOperation } from "./operations";
 import { rebuildIndex } from "./rebuild";
 import { readingWithVectors } from "./providers";
 import { reef } from "./reef";
 import { RequestError } from "./route";
 import { routeOf, routes } from "./routing";
-import { scopedVectors, viewerFilter, viewerFor } from "./scoped";
+import { scopedVectors, viewerFilter, viewerFor, within } from "./scoped";
 import { searchTyped } from "./search";
-import { publicChannelIds } from "./store";
+import { understand } from "./search-box";
+import { publicChannelIds, yearsIn } from "./store";
 
 const once = { maxRetries: 0 } as const;
 
@@ -135,28 +137,40 @@ export async function measureRecall(db: DatabaseSync, personId: Id, report: (pro
 
 /**
  * How Reef runs a search, as somebody typed it: the search is run again for the person who asks, and a newer Reef says for each of its
- * requests how it found the rows, and why it read all of them if it did. The released one only has a plan for the general case.
+ * requests how it found the rows, and why it read all of them if it did. The released one only has a plan for the general case. That
+ * is asked for as the search itself would be: with the same reading of what was typed, only the channels that are left of those the
+ * person can read, and only the namespaces that have something of them. A search that nothing can match has no plan.
  */
-export async function explainSearch(db: DatabaseSync, personId: Id, { query, scope }: { query: string; scope: SearchScope }): Promise<QueryExplanation> {
+export async function explainSearch(db: DatabaseSync, personId: Id, { query, scope }: { query: string; scope: SearchScope }): Promise<QueryExplanation & { notices: string[] }> {
   const viewer = { ...viewerFor(db, personId), explains: true };
-  // A plan has no rows, so there is nothing to check afterwards.
-  const filters = viewerFilter(viewer);
+  const typed = { query, scope, mode: "hybrid", sort: "relevance", limit: 20 } as const;
+  const { request, impossible } = understand(db, viewer, typed);
+  const reader = within(viewer, request.channelIds);
+  const text = rankedText(request.query, request.conditions);
   const attribute = textAttribute[scope];
-  const words = searchWords(query).join(" ") || query;
+  const words = searchWords(text).join(" ") || text;
   const plans: QueryExplanation["plans"] = [];
-  if (!(await capabilities()).fromIndex) for (const name of await namespacesOf(db, scope)) {
+  const publicIds = publicChannelIds(db);
+  const years = new Set(yearsIn(db, reader.channelIds).map(messageNamespace));
+  if (!impossible && words && reader.channelIds.length && !(await capabilities()).fromIndex) for (const name of await namespacesOf(db, scope)) {
+    if (scope === "messages" && !years.has(name)) continue;
     const { open, sealed } = routeOf(db, name);
-    for (const part of [open, ...sealed ? [sealed] : []]) {
+    const inOpen = sealed ? reader.channelIds.filter(id => publicIds.has(id)) : reader.channelIds;
+    const inSealed = sealed ? reader.channelIds.filter(id => !publicIds.has(id)) : [];
+    for (const [part, channelIds] of [[open, inOpen], [sealed, inSealed]] as const) {
+      if (!part || !channelIds.length) continue;
+      // A plan has no rows, so there is nothing to check afterwards.
+      const filters = viewerFilter({ ...reader, channelIds });
       const explain = async (request: string, rank: ["BM25", string] | ["ANN", ["Embed", string]]) => {
         const { plan_text: plan } = await reef().namespace(part).explainQuery({ rank_by: [attribute, ...rank] as never, limit: 20, filters }, once);
         plans.push({ namespace: part, request, plan: plan ?? "Reef gave no plan." });
       };
       await explain("Words", ["BM25", words]);
-      await explain("Meaning", ["ANN", ["Embed", query]]);
+      await explain("Meaning", ["ANN", ["Embed", text]]);
     }
   }
-  const { reef: calls, tookMs } = await searchTyped(db, viewer, { query, scope, mode: "hybrid", sort: "relevance", limit: 20 }, { facets: false, correct: false, wordsInstead: true });
-  return { plans, reef: calls, tookMs };
+  const { reef: calls, tookMs, notices = [] } = await searchTyped(db, viewer, typed, { facets: false, correct: false, wordsInstead: true });
+  return { plans, reef: calls, tookMs, notices };
 }
 
 export type AdministratorWork = Exclude<OperationKind, "schema">;

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { channelsNamed } from "./channels";
 import { bestSentence, coverage, type Intent, type Plan, planQuestion, splitQuestions } from "./plan";
 
 const people = [{ name: "Orla Quillon" }];
@@ -54,4 +55,17 @@ test("two subjects are two questions, one subject with two aspects is one", () =
   assert.deepEqual(splitQuestions("Who owns the ingestion pipeline, and what cleared the ingestion backlog?"), ["Who owns the ingestion pipeline", "what cleared the ingestion backlog?"]);
   assert.equal(splitQuestions("What is the public API rate limit, and what was it before?").length, 1);
   assert.deepEqual(splitQuestions("Hi! Could you please tell me how long a customer trial runs, and why? Thank you!"), ["how long a customer trial runs, and why?"]);
+});
+
+test("a channel is named as a whole or not at all", () => {
+  const readable = ["security", "support", "field-ops", "general", "Orla Quillon and Tom Reed"];
+  const named = (question: string) => channelsNamed(question, readable).map(({ name, channel }) => [name, channel ?? null]);
+  for (const [question, expected] of [
+    ["How many messages are in #security?", [["security", "security"]]], ["How many messages are in #Security, please", [["security", "security"]]],
+    ["How many messages are in #security-incidents?", [["security-incidents", null]]], ["How many messages are in #security_x?", [["security_x", null]]], ["what is in #sec", [["sec", null]]],
+    ["how many messages in support?", [["support", "support"]]], ["How many posts were made in the field ops channel?", [["field ops", "field-ops"]]], ["Who wrote in the leadership channel?", [["leadership", null]]],
+    ["What is new in the channel called leadership?", [["leadership", null]]], ["In support: which languages come first?", [["support", "support"]]], ["In Orla Quillon and Tom Reed: when do we meet?", [["orla quillon and tom reed", "Orla Quillon and Tom Reed"]]],
+    ["Is #482 fixed?", []], ["What happened in 2025 in the busiest channel?", []], ["How many messages in general mention rain?", []], ["In short: who owns billing?", []], ["In 2025: who owned billing?", []], ["How deep is the water in the drainage channel?", []],
+    ["How many messages were written in mid-March?", []], ["Which messages in the same channel mention it?", []], ["See https://example.com/page#section-two", []], ["How many messages per channel?", []], ["In which channel did messages about rain appear?", []],
+  ] as [string, (string | null)[][]][]) assert.deepEqual(named(question), expected, question);
 });

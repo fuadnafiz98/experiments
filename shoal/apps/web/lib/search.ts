@@ -14,7 +14,7 @@ import { matchByWords, plainWords, readsTwoParts, type WordMatches } from "./com
 import { conditionFilters, exclusionFilters, hasConditions, isAnchored, leavesOut, rankedText, requiresText, type TextConditions } from "./query-syntax";
 import { fuse, interleave, mergeByScore, type Ranked, secondPlace } from "./rank";
 import { meets } from "./app-query";
-import { evidenceFor, type Rarity, sumOf, weakNotice, weightOf } from "./closeness";
+import { evidenceFor, nothingNotice, onlyNearest, type Rarity, sumOf, weakNotice, weightOf } from "./closeness";
 import { idsAtOnce, isWaiting, type Match, matchesOf, mostRows, type Query, readableNow, scopedFusion, scopedQuery, scopedRerank, type Viewer, within } from "./scoped";
 import { readingWithVectors } from "./providers";
 import { dayAfter, understand, withoutGuesses } from "./search-box";
@@ -676,10 +676,11 @@ const oneWrongLetter = { case_sensitive: false, max_edit_distance: [{ min_query_
 /**
  * The query with words that people really used: "calibraton" becomes "calibration" and "barome" becomes "barometer".
  * The Fuzzy filter reads every row, so this only runs when nothing was found, and learns the words from the newest year only.
+ * With `unknown` only those words are looked up and replaced, because the others were found.
  */
-async function correctSpelling(calls: ReefCall[], db: DatabaseSync, viewer: Viewer, scope: SearchScope, namespaces: string[], request: FilteredRequest, text: string): Promise<string | null> {
+async function correctSpelling(calls: ReefCall[], db: DatabaseSync, viewer: Viewer, scope: SearchScope, namespaces: string[], request: FilteredRequest, text: string, unknown?: string[]): Promise<string | null> {
   const attribute = textAttribute[scope];
-  const words = termsOf(text).slice(0, 6);
+  const words = (unknown ?? termsOf(text)).slice(0, 6);
   const alike = words.filter(word => word.length >= 4).map((word): Filter => [attribute, "Fuzzy", word, oneWrongLetter]);
   const namespace = namespaces.at(-1);
   if (!alike.length || !namespace) return null;
@@ -687,8 +688,9 @@ async function correctSpelling(calls: ReefCall[], db: DatabaseSync, viewer: View
     rank_by: [timeAttribute[scope], "desc"], limit: 200, filters: allOf([...filtersFor(scope, namespace, request), alike.length > 1 ? ["Or", alike] : alike[0]]), include_attributes: false,
   }]));
   // The words come from the app's own texts of rows that passed the permission check, never from the text in the index.
-  const corrected = closestWords(words, [...store.indexedTexts(db, scope, found.map(({ id }) => id)).values()]).join(" ");
-  return corrected === words.join(" ") ? null : corrected;
+  const corrected = closestWords(words, [...store.indexedTexts(db, scope, found.map(({ id }) => id)).values()]);
+  if (corrected.join(" ") === words.join(" ")) return null;
+  return unknown ? termsOf(text).map(word => corrected[words.indexOf(word)] ?? word).join(" ") : corrected.join(" ");
 }
 
 /**
@@ -738,6 +740,23 @@ function fitOf(db: DatabaseSync, scope: SearchScope, query: string, matches: Pic
   return { fit: "weak", notices: [weakNotice(query, matches.rarity, texts)] };
 }
 
+/** Results that are looked at before a search says that it found nothing. More than a page, so that it is not only the order that is bad. */
+const judgedResults = 50;
+
+/**
+ * The texts of the best results when nothing speaks for any of them, or null: none is close in meaning, where vectors can tell, and none
+ * has more than ordinary words of the search. Whoever asks for exact words gets only texts that have them, so those are never judged.
+ * Reef splits some texts in another way, Chinese ones for example. When it found words that Shoal does not see, Shoal cannot judge.
+ */
+function nearestOnly(db: DatabaseSync, { scope, conditions }: FilteredRequest, text: string, matches: Matches | null): string[] | null {
+  if (!matches?.ranked.length || !text || requiresText(conditions)) return null;
+  if ([...matches.distances.values()].some(distance => distance <= closeDistance[scope])) return null;
+  const found = store.indexedTexts(db, scope, matches.ranked.slice(0, judgedResults).map(({ id }) => id));
+  if ([...found].some(([id, one]) => matches.why(id).wordPlace !== null && !wordShare(text, one))) return null;
+  const texts = [...found.values()];
+  return onlyNearest(text, matches.rarity, namesOfPeople(db), texts) ? texts : null;
+}
+
 /**
  * `facets` counts the matches per filter value. `correct` looks for similar words when nothing matches. `wordsInstead` answers a
  * semantic search with word matches when meaning cannot be compared. Without it such a search fails, for callers that need distances.
@@ -748,6 +767,8 @@ export interface SearchOptions {
   forPage?: boolean;
   /** Is told how rare the words of the search are, for callers that judge texts themselves. */
   onRarity?: (rarity: Rarity) => void;
+  /** What happens to results that nothing speaks for. Without it only the first ten are judged, and all results are returned. */
+  nearest?: "withhold" | "mark";
 }
 
 /** On the global object, because Next.js loads this module once per bundle. */
@@ -764,7 +785,7 @@ export async function search(db: DatabaseSync, viewer: Viewer, original: Filtere
   try { return await searchNow(db, viewer, original, options); } finally { running.shoalSearches--; }
 }
 
-async function searchNow(db: DatabaseSync, viewer: Viewer, original: FilteredRequest, { facets: withFacets, correct, wordsInstead, forPage, onRarity }: SearchOptions): Promise<SearchResponse> {
+async function searchNow(db: DatabaseSync, viewer: Viewer, original: FilteredRequest, { facets: withFacets, correct, wordsInstead, forPage, onRarity, nearest }: SearchOptions): Promise<SearchResponse> {
   const started = performance.now();
   const calls: ReefCall[] = [];
   const position = original.cursor ? readCursor(original.cursor) : null;
@@ -793,13 +814,33 @@ async function searchNow(db: DatabaseSync, viewer: Viewer, original: FilteredReq
   // A later page can be empty although there are matches.
   const isEmpty = matches ? !matches.ranked.length : rows !== null && !rows.length && ((!after && !offset) || !(await pageByTime(calls, reader, scope, namespaces, request, direction, null, 1)).length);
   // Somebody who asks for exact words does not want similar ones.
-  const corrected = correct && isEmpty && !requiresText(request.conditions) ? await correctSpelling(calls, db, reader, scope, namespaces, { ...request, matching: undefined }, text) : null;
+  let corrected = correct && isEmpty && !requiresText(request.conditions) ? await correctSpelling(calls, db, reader, scope, namespaces, { ...request, matching: undefined }, text) : null;
   if (corrected) {
     request = { ...request, query: corrected };
     text = corrected;
     ({ matches, rows } = await look());
   }
+  let unsupported = nearest ? nearestOnly(db, request, text, matches) : null;
+  if (unsupported && matches && correct && !corrected) {
+    const { frequencies } = matches.rarity;
+    const typed = { request, text, matches, rows };
+    const respelling = await correctSpelling(calls, db, reader, scope, namespaces, { ...request, matching: undefined }, text, termsOf(text).filter(word => !frequencies.get(stem(word))));
+    if (respelling) {
+      request = { ...request, query: respelling };
+      text = respelling;
+      const again = await look();
+      // Every rare word resembles another one. It was a mistake only if something speaks for the results then.
+      if (again.matches?.ranked.length && !nearestOnly(db, request, text, again.matches)) {
+        ({ matches, rows } = again);
+        [corrected, unsupported] = [respelling, null];
+      } else ({ request, text, matches, rows } = typed);
+    }
+  }
   if (matches && text) onRarity?.(matches.rarity);
+  if (unsupported && nearest === "withhold") return {
+    ...nothing, fit: "weak", withheld: true, degraded: matches!.degraded, notices: [nothingNotice(text, matches!.rarity, unsupported)],
+    threads: null, highlightedBy: null, rerankMs: null, nextCursor: null, reef: calls, tookMs: Math.round(performance.now() - started),
+  };
   const degraded = matches?.degraded ?? null;
   // The counts of chosen filters search again and must match the results.
   if (degraded && request.mode === "semantic" && wordsInstead) request = { ...request, mode: "text" };
@@ -853,7 +894,7 @@ async function searchNow(db: DatabaseSync, viewer: Viewer, original: FilteredReq
   });
   const hits = toHits(db, reader, scope, page, { distances: matches?.distances ?? new Map(), marker, extra });
   return {
-    hits, degraded, ...(requiresText(request.conditions) && !matches?.distances.size ? { fit: null } : fitOf(db, scope, text, matches ?? (rows ? { ranked, distances: new Map(), rarity: { frequencies: new Map(), texts: 0 } } : null), isWeak)), total: counted && !basis?.capped ? counted.total : null, facets: counted?.facets ?? [], correctedQuery: corrected,
+    hits, degraded, ...(unsupported ? { fit: "weak" as const, notices: [weakNotice(text, matches!.rarity, unsupported.slice(0, 10))] } : requiresText(request.conditions) && !matches?.distances.size ? { fit: null } : fitOf(db, scope, text, matches ?? (rows ? { ranked, distances: new Map(), rarity: { frequencies: new Map(), texts: 0 } } : null), isWeak)), total: counted && !basis?.capped ? counted.total : null, facets: counted?.facets ?? [], correctedQuery: corrected,
     threads: perThread && !matches?.capped && !basis?.capped ? perThread.threads : null, highlightedBy: marker.by, rerankMs: again?.ms ?? null,
     nextCursor: ranked.length > start + limit ? nextCursor(reader, scope, page.at(-1), byTime && !request.onePerThread, start + limit) : null,
     reef: calls, tookMs: Math.round(performance.now() - started),
@@ -870,16 +911,17 @@ function nextCursor(viewer: Viewer, scope: SearchScope, last: Ranked | undefined
 
 const nothing: SearchResponse = { hits: [], total: 0, facets: [], correctedQuery: null, fit: null, degraded: null, reef: [], tookMs: 0 };
 
-/** A search as somebody typed it, with operators. */
-export async function searchTyped(db: DatabaseSync, viewer: Viewer, original: SearchRequest, options: SearchOptions): Promise<SearchResponse> {
+/** A search as somebody typed it, with operators. Results that nothing speaks for are left out, unless the request asks for the nearest ones. */
+export async function searchTyped(db: DatabaseSync, viewer: Viewer, original: SearchRequest & Pick<SearchFilters, "statuses">, given: SearchOptions): Promise<SearchResponse> {
+  const options: SearchOptions = { ...given, nearest: original.nearest ? "mark" : "withhold" };
   let read = understand(db, viewer, original);
   let answer = read.impossible ? nothing : await search(db, viewer, read.request, options);
   // "E1042" was taken for a name because of its shape. If nothing contains it, its parts are better than nothing.
   const loose = !read.impossible && !answer.hits.length ? withoutGuesses(read) : null;
   if (loose) {
     const { reef, tookMs, ...rest } = await search(db, viewer, loose.request, options);
-    if (rest.hits.length) {
-      read = loose;
+    if (rest.hits.length || rest.withheld) {
+      read = rest.withheld ? { ...loose, notices: read.notices } : loose;
       answer = { ...rest, reef: [...answer.reef, ...reef], tookMs: answer.tookMs + tookMs };
     }
   }

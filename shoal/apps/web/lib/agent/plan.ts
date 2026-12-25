@@ -4,6 +4,7 @@ import { type MemoryKind, memoryKinds } from "../extract";
 import { queryWords, stem } from "../highlight";
 import { parseQuery } from "../query-syntax";
 import type { CountGroup } from "../search";
+import { channelsNamed, type NamedChannel, plainHyphens } from "./channels";
 
 export type Intent = "count" | "list" | "experts" | "timeline" | "recent" | "problem" | "owner" | "lookup";
 
@@ -80,8 +81,9 @@ const countGroups: [CountGroup, RegExp][] = [
   ["channel", /./],
 ];
 
-export function planQuestion(question: string, people: { name: string }[], channels: string[]): Plan {
-  let text = question.trim().replace(/^in ([^:]{1,60}):\s*/i, (_, channel: string) => `#${channel.replace(/^#/, "")} `);
+/** `named` are the channels meant, for a follow-up that names other ones than the question before it. */
+export function planQuestion(question: string, people: { name: string }[], channels: string[], named: NamedChannel[] = channelsNamed(question, channels)): Plan {
+  let text = plainHyphens(question.trim());
   const plan: Plan = { intent: patterns.find(([, pattern]) => pattern.test(text))?.[0] ?? "lookup", question, query: "", groupBy: "channel", exact: exactIn(question) };
   const take = (pattern: RegExp, use: (match: RegExpMatchArray) => void) => {
     const match = text.match(pattern);
@@ -90,11 +92,11 @@ export function planQuestion(question: string, people: { name: string }[], chann
     text = text.replace(match[0], " ");
   };
 
-  // Longest names first, so #support does not claim a longer channel name.
-  const channel = [...channels].sort((a, b) => b.length - a.length).find(name => text.toLowerCase().includes(`#${name.toLowerCase()}`));
-  if (channel) take(new RegExp(`(?:\\bin\\s+)?#${channel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i"), () => { plan.channel = channel; });
   // A channel this person cannot read is named as well, so the answer can say that there is none.
-  else take(/(?:\bin\s+)?#([\p{L}\d][\p{L}\d_-]*)/iu, ([, name]) => { plan.channel = name; });
+  const meant = named.find(one => !one.channel) ?? named[0];
+  if (meant) plan.channel = meant.channel ?? meant.name;
+  for (const { phrase } of channelsNamed(text, channels)) text = text.replace(phrase, " ");
+  text = text.replace(/^\s*:\s*/, "");
   take(/\b(?:between|from) (20\d{2}-\d{2}-\d{2}) (?:and|to|until) (20\d{2}-\d{2}-\d{2})\b/i, ([, from, to]) => { plan.from = from; plan.to = to; });
   take(/\bin (20\d{2})\b/i, ([, year]) => { plan.from = `${year}-01-01`; plan.to = `${year}-12-31`; });
   take(/\bsince (20\d{2})\b/i, ([, year]) => { plan.from = `${year}-01-01`; });

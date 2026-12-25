@@ -8,12 +8,13 @@ import { describeError } from "../route";
 import { readingForChatModel } from "../providers";
 import { viewerFor } from "../scoped";
 import { message, person, sharedDocument, threadsByIds } from "../store";
+import { acceptedOffer, channelsNamed } from "./channels";
 import { demoAnswer } from "./demo";
 import { answerFilter, Evidence, renumber } from "./evidence";
 import { liveAnswer } from "./live";
-import { bestSentence } from "./plan";
+import { bestSentence, wholeQuestion } from "./plan";
 import { states } from "./support";
-import type { AgentContext } from "./tools";
+import { type AgentContext, channelNamesOf, channelProblem } from "./tools";
 
 export type AgentMessage = UIMessage<never, { step: ToolStep; answer: AgentAnswer }>;
 
@@ -27,13 +28,16 @@ export function configuredMode(): AgentMode {
 
 interface Listener { onStep?: (step: ToolStep) => void; onText?: (delta: string) => void; signal?: AbortSignal }
 
-export async function runAgent(db: DatabaseSync, request: AgentRequest, mode: AgentMode, { onStep, onText, signal }: Listener = {}): Promise<AgentAnswer> {
+export async function runAgent(db: DatabaseSync, asked: AgentRequest, mode: AgentMode, { onStep, onText, signal }: Listener = {}): Promise<AgentAnswer> {
   const started = performance.now();
   const modelCalls: ModelCall[] = [];
   let firstTextMs: number | null = null;
-  const viewer = viewerFor(db, request.viewerId, signal);
+  const viewer = viewerFor(db, asked.viewerId, signal);
   // Everything a tool returns goes to the model. The scripted agent that may take over sees the same, because its answers become history.
   const context: AgentContext = { db, viewer: mode.mode === "live" ? readingForChatModel(viewer) : viewer, evidence: new Evidence(), steps: [], onStep };
+  const readable = channelNamesOf(context);
+  const accepted = acceptedOffer(asked, readable);
+  const request = accepted ? { ...asked, question: accepted, history: asked.history!.slice(0, -2) } : asked;
   const write = (text: string) => {
     if (!text) return;
     firstTextMs ??= Math.round(performance.now() - started);
@@ -56,6 +60,14 @@ export async function runAgent(db: DatabaseSync, request: AgentRequest, mode: Ag
   };
 
   if (mode.mode === "demo") return demo();
+  const own = channelsNamed(request.question, readable);
+  context.named = own.length ? own : channelsNamed(wholeQuestion(request), readable);
+  // No model is asked when no tool may answer, so the words are the same every time.
+  if (context.named.length && context.named.every(({ channel }) => !channel)) {
+    const answer = channelProblem(context, context.named[0].name);
+    write(answer);
+    return finish("live", answer, []);
+  }
   try {
     const { answer, citations } = await askModels(context, request, mode, { write, onCall: call => modelCalls.push(call), signal });
     return finish("live", answer, citations);

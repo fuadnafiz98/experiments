@@ -10,6 +10,7 @@ import { termsOf } from "../highlight";
 import { type CountGroup, countMessages, farness, measuresMeaning, search, type SearchFilters } from "../search";
 import { readableNow, scopedQuery, type Viewer } from "../scoped";
 import * as store from "../store";
+import { channelNotFound, type NamedChannel } from "./channels";
 import type { Evidence } from "./evidence";
 import { orderByRelevance } from "./plan";
 
@@ -21,6 +22,8 @@ export interface AgentContext {
   onStep?: (step: ToolStep) => void;
   /** How rare the words of the searches so far are in what this person can read. */
   rarity?: Partial<Record<SearchScope, Rarity>>;
+  /** The channels that the question names. When one of them cannot be found, no tool answers from another one. */
+  named?: NamedChannel[];
 }
 
 /** An input the caller can correct. Its message goes back to the model. */
@@ -77,15 +80,39 @@ function conditionsOf({ exact = [], allWords = [] }: { exact?: string[]; allWord
   return { phrases: exact.filter(text => !identifierPattern(text)), all: allWords, patterns };
 }
 
-/** Channels the viewer cannot read are reported exactly like channels that do not exist. */
-function resolveFilters({ db, viewer }: AgentContext, input: { channel?: string; author?: string; from?: string; to?: string }): SearchFilters {
+export const channelNamesOf = ({ db, viewer }: Pick<AgentContext, "db" | "viewer">): string[] => {
+  const names = store.channelNames(db);
+  return viewer.channelIds.flatMap(id => names.get(id) ?? []);
+};
+
+/** Why no tool can look into a channel. One the person cannot read is reported exactly like one that does not exist. */
+export function channelProblem(context: Pick<AgentContext, "db" | "viewer" | "named">, typed: string): string {
+  const { db, viewer: { personId } } = context;
+  const name = typed.trim().replace(/^#/, "").toLowerCase();
+  if (store.archivedChannels(db, personId).some(channel => channel.name.toLowerCase() === name)) return `${name} is archived. Search leaves archived channels out.`;
+  const names = store.channelNames(db);
+  // They can read it, but `readingForChatModel` left it out. A model that guesses the name is not told that the channel exists.
+  if (context.named?.some(one => one.name === name) && store.searchedChannelIds(db, personId).some(id => names.get(id)?.toLowerCase() === name)) return `${name} is a private channel. The agent leaves private channels out, because their messages do not go to the chat model.`;
+  return channelNotFound(name, channelNamesOf(context));
+}
+
+/** A model can answer a question about a channel that it cannot find from a similar one, or from all of them. The tools do not let it. */
+function requireNamedChannel(context: AgentContext, input: unknown): void {
+  const missing = context.named?.find(({ channel }) => !channel);
+  if (!missing) return;
+  const { channel } = input as { channel?: string };
+  const asked = channel?.trim().replace(/^#/, "").toLowerCase();
+  if (!asked || !context.named!.some(one => one.channel?.toLowerCase() === asked)) throw new ToolInputError(channelProblem(context, missing.name));
+}
+
+function resolveFilters(context: AgentContext, input: { channel?: string; author?: string; from?: string; to?: string }): SearchFilters {
+  const { db, viewer } = context;
   const filters: SearchFilters = { from: input.from, to: input.to };
   if (input.channel) {
-    const name = input.channel.replace(/^#/, "").toLowerCase();
+    const name = input.channel.trim().replace(/^#/, "").toLowerCase();
     const names = store.channelNames(db);
     const id = viewer.channelIds.find(channelId => names.get(channelId)?.toLowerCase() === name);
-    if (!id && store.archivedChannels(db, viewer.personId).some(channel => channel.name.toLowerCase() === name)) throw new ToolInputError(`${name} is archived. Search leaves archived channels out.`);
-    if (!id) throw new ToolInputError(`There is no channel named "${name}" that this person can read.`);
+    if (!id) throw new ToolInputError(channelProblem(context, name));
     filters.channelIds = [id];
   }
   if (input.author) {
@@ -370,7 +397,10 @@ export async function runTool<Name extends ToolName>(context: AgentContext, name
     context.onStep?.(step);
   };
   try {
-    const outcome = await tool.run(context, tool.input.parse(input));
+    const parsed = tool.input.parse(input);
+    // Ids come from the results of other tools.
+    if (name !== "get_thread" && name !== "get_document") requireNamedChannel(context, parsed);
+    const outcome = await tool.run(context, parsed);
     record(outcome.summary, outcome.reef);
     return outcome.result;
   } catch (error) {

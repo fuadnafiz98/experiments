@@ -27,6 +27,7 @@ const searchFields = {
   onePerThread: z.boolean().optional(),
   threadId: idSchema.optional(),
   rerank: z.boolean().optional(),
+  nearest: z.boolean().optional(),
 };
 export const searchSchema: z.ZodType<SearchRequest> = z.object(searchFields);
 /** `rewrite` lets a chat model put the query into other words. */
@@ -46,7 +47,7 @@ export const messagePageSchema = z.object({ before: idSchema.optional(), around:
 
 export const memoryQuerySchema = z.object({
   kind: z.enum(memoryKinds).optional(), status: z.enum(["open", "resolved", "superseded"]).optional(), channelId: idSchema.optional(),
-  ownerId: idSchema.optional(), from: dateSchema.optional(), to: dateSchema.optional(), q: searchText.optional(),
+  ownerId: idSchema.optional(), from: dateSchema.optional(), to: dateSchema.optional(), q: searchText.optional(), nearest: z.literal("true").transform(() => true).optional(),
 });
 
 /** Query string values as an object without empty entries. */

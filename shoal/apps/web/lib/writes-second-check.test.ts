@@ -67,8 +67,47 @@ test("a plan is made with the channels of the administrator and shows none of th
   fake.writes.length = 0;
   assertNothingHidden(await explainSearch(db, outsider, { query: "budget", scope: "messages" }), "the explanation");
   assertNothingHidden(recentCalls(outsider), "the recent requests");
+  assert.ok(fake.writes.length > 0);
   for (const { body } of fake.writes) assert.deepEqual(body.filters, ["channel_id", "In", ["c1", "c2"]]);
   db.exec("UPDATE people SET is_admin = 0 WHERE id = 'p3'");
+});
+
+test("an administrator who names a private channel of others gets no plan, as for a channel that does not exist", async () => {
+  db.exec("UPDATE people SET is_admin = 1 WHERE id = 'p3'");
+  const explained = async (personId: string, query: string) => {
+    fake.queries.length = 0;
+    fake.writes.length = 0;
+    const { tookMs: _ms, ...answer } = await explainSearch(db, personId, { query, scope: "messages" });
+    return { answer, planned: fake.writes.map(({ namespace, body }) => ({ namespace, filters: body.filters, rank: body.rank_by })), searched: fake.queries.length };
+  };
+  const hidden = await explained(outsider, "in:#leadership budget");
+  assert.deepEqual([hidden.answer.plans, hidden.answer.reef, hidden.planned, hidden.searched], [[], [], [], 0]);
+  const missing = await explained(outsider, "in:#nowhere budget");
+  assert.deepEqual(missing, JSON.parse(JSON.stringify(hidden).replaceAll("leadership", "nowhere")));
+
+  // One that they can read is planned with that channel alone, and without the operator among the words.
+  const open = await explained(outsider, "in:#general budget");
+  assert.ok(open.planned.length > 0 && open.answer.plans.length === open.planned.length);
+  for (const { filters, rank } of open.planned) assert.deepEqual([filters, JSON.stringify(rank).includes("general")], [["channel_id", "Eq", "c1"], false]);
+  // A member gets the plan for it.
+  const member = await explained("p2", "in:#leadership budget");
+  assert.ok(member.planned.length > 0);
+  for (const { filters } of member.planned) assert.deepEqual(filters, ["channel_id", "Eq", "c3"]);
+  db.exec("UPDATE people SET is_admin = 0 WHERE id = 'p3'");
+});
+
+test("the plans of a namespace in two parts ask each only for its own channels, and the encrypted one only for its members", async () => {
+  for (const year of ["2024", "2025"]) saveRoute(db, `shoal-messages-${year}`, { open: `shoal-messages-${year}`, sealed: `shoal-messages-${year}-private` });
+  try {
+    fake.writes.length = 0;
+    await explainSearch(db, outsider, { query: "budget", scope: "messages" });
+    assert.ok(fake.writes.length > 0 && fake.writes.every(({ namespace }) => !namespace.endsWith("-private")));
+    fake.writes.length = 0;
+    await explainSearch(db, "p2", { query: "in:leadership budget", scope: "messages" });
+    assert.ok(fake.writes.length > 0 && fake.writes.every(({ namespace, body }) => namespace.endsWith("-private") && JSON.stringify(body.filters) === '["channel_id","Eq","c3"]'));
+  } finally {
+    for (const year of ["2024", "2025"]) saveRoute(db, `shoal-messages-${year}`, { open: `shoal-messages-${year}`, sealed: null });
+  }
 });
 
 test("a new name is compared only with channels that the administrator can read", async () => {

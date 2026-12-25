@@ -230,8 +230,18 @@ short text with one of two words came before the texts with both. Measured on 20
 Whether a result is close is decided by the distance of a neural model. Without distances `closeness.ts` looks for evidence in the text. A word
 weighs as much as it is rare in what this person can read, which the lists of step 1 tell. A result is weak when it has at most half of the
 words of the search with less than 0.44 of their weight, and none of these: a number or a name of the search, two of its words side by side, two
-rare words. Weak results stay where they are and get a mark (`weak: true`). When the ten best are all weak, the response has `fit: "weak"` and
-a notice that names the words nothing on the page has. Limits were chosen on one half of 84 searches for real topics and 56 for things that
+rare words. Weak results get a mark (`weak: true`). When the ten best are all weak, the response has `fit: "weak"` and a notice that names the words nothing
+on the page has.
+
+The search page, the quick search, the export and the memory page go further: when nothing speaks for any of the 50 best, the answer has no
+results, a total of 0 and `withheld: true`, and the same request with `nearest: true` has the results. A text with more than half of the words
+counts as unsupported here too, if those are words that at least 0.5 % of all texts have and they make up less than half of the weight. With a neural
+model all of this only applies when the closest text is also beyond the limit for its scope. Before that, words that nobody used are looked up
+with one letter changed, and the search goes on with the corrected ones if something speaks for the results then. Searches with a phrase or another
+required part are never judged. `nothing-found.test.ts` measures it on the sample company with the examples below: of 56 searches for things that never happened
+50 find nothing. Of 135 known questions and vague searches that show their target among the first five, 10 need the button.
+
+The limits were chosen on one half of 84 searches for real topics and 56 for things that
 never happened, and measured on the other (`apps/web/scripts/tune-closeness.ts`, in the 20,000 messages of the demo company):
 
 | Notice, all with the same examples | Half for tuning | Held-out half |

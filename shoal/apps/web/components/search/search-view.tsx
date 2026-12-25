@@ -34,10 +34,12 @@ export function SearchView() {
   const { session, error: sessionError, reload: reloadSession } = useWorkspace();
   const { filters, update } = useFilters();
   const viewerId = session?.viewer.id;
+  /** The search whose nearest results somebody wants to see although nothing speaks for them. */
+  const [nearestFor, setNearestFor] = useState<string>();
   const request: SearchRequest = {
     query: filters.query, scope: filters.scope, mode: filters.mode, sort: filters.sort, channelIds: filters.channel, authorIds: filters.author,
     kinds: filters.kind, from: filters.from || undefined, to: filters.to || undefined, limit: PAGE,
-    onePerThread: filters.perThread || undefined, rerank: filters.rerank || undefined,
+    onePerThread: filters.perThread || undefined, rerank: filters.rerank || undefined, nearest: (filters.query !== "" && nearestFor === filters.query) || undefined,
   };
   useEffect(warmSearch, []);
   const [exported, setExported] = useState<{ key: string; text: string; failed: boolean }>();
@@ -48,7 +50,7 @@ export function SearchView() {
   const chosen = activeFilterCount(filters);
   // Words that match well need no help, unless filters may hide what is meant.
   const unsure = data !== undefined && filters.query !== "" && data.fit !== null && (data.fit !== "words" || chosen > 0);
-  const help = useSearchHelp(unsure ? { ...request, facets: false } : null, viewerId);
+  const help = useSearchHelp(unsure ? { ...request, facets: false, nearest: undefined } : null, viewerId);
   const resultsKey = JSON.stringify({ viewerId, ...request });
 
   const filterRail = <FilterRail facets={response?.facets} filters={filters} update={update} />;
@@ -102,7 +104,12 @@ export function SearchView() {
             {sessionError ? <ErrorState title="Shoal did not load" message={sessionError} onRetry={reloadSession} />
                 : error ? <ErrorState title="Search failed" message={error} onRetry={reload} />
                   : !response ? <div className="p-4"><LoadingRows rows={6} label="Loading results" avatar /></div>
-                    : !response.hits.length ? (
+                    : response.withheld ? (
+                      <EmptyState icon={SearchIcon} title="Nothing found" description={chosen ? "Nothing matches this search with these filters." : "Nothing matches this search. Other words may find it."}>
+                        <Button variant="outline" size="sm" onClick={() => setNearestFor(filters.query)}>Show the nearest results anyway</Button>
+                        {chosen > 0 && <Button variant="outline" size="sm" onClick={() => update(noFilters)}>Clear filters</Button>}
+                      </EmptyState>
+                    ) : !response.hits.length ? (
                       <EmptyState icon={SearchIcon} title="Nothing found" description={chosen ? "No result matches these filters." : "Try other words, or another kind of match."}>
                         {chosen > 0 && <Button variant="outline" size="sm" onClick={() => update(noFilters)}>Clear filters</Button>}
                       </EmptyState>

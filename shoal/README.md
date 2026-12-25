@@ -133,10 +133,9 @@ This sends the text of every message, thread, record and document in public chan
 | 60 things described without one of their words, the thing or its conversation among the first five | 4 (7%) | 51 (85%) |
 | 103 questions with two typing errors, source or its thread among the first five messages | 44 (43%) | 78 (76%) |
 | The same questions without errors | 70 (68%) | 88 (85%) |
-| Answers of the scripted agent that are correct | to be re-measured | to be re-measured |
 | Hybrid message search across three years, p50 / p95 | 211 / 307 ms | 810 / 986 ms |
 
-About 340 ms of the 810 are the wait for the embedding model. Posting a message waits for it too: 316 ms (p50 of 20) until it can be found. A search with the same text is faster, because the relay still has the vector. [eval/RESULTS-neural.md](eval/RESULTS-neural.md) has every scope and mode, and what is still missed. The ranking was adjusted while looking at these searches, so the hybrid numbers are optimistic, and the 60 descriptions also set the limits for "close". How often the thing itself is found, and not only its conversation, is to be re-measured.
+About 340 ms of the 810 are the wait for the embedding model. Posting a message waits for it too: 316 ms (p50 of 20) until it can be found. A search with the same text is faster, because the relay still has the vector. [eval/RESULTS-neural.md](eval/RESULTS-neural.md) has every scope and mode, and what is still missed. The ranking was adjusted while looking at these searches, so the hybrid numbers are optimistic, and the 60 descriptions also set the limits for "close".
 
 ## When you are not sure what you are looking for
 
@@ -152,13 +151,7 @@ Without a chat model the scripted agent does the same with vectors and rules. It
 
 54 journeys play this in a browser. Hardly a word that people type in them occurs in what they look for. Three numbers are kept apart: what the first typed text finds by search alone, then with the help, then with the agent. In 45 of the journeys people look for one thing.
 
-| The first typed text leads to the thing itself | Scripted agent | Paid chat model |
-| --- | --- | --- |
-| **Search only**, first five results | to be re-measured | to be re-measured |
-| Then with help | to be re-measured | to be re-measured |
-| Then via the agent | to be re-measured | to be re-measured |
-
-What the stored runs still show is a weaker number: hybrid search alone has the thing or another message of its conversation among the first five for 29 of 45 (30 before the changes to the app), and with words only for 5 (6 before). Earlier scores for whole journeys are withdrawn, because they counted a journey as correct whichever way led there. An earlier comparison of search with and without help is withdrawn too: it compared five results with ten, and used the same descriptions that had set the limits for "close". Those descriptions are now split in two halves, recorded in [eval/paraphrase-split.json](eval/paraphrase-split.json).
+How often the thing itself is found is not known in any of the three ways. The stored runs show a weaker number: hybrid search alone has the thing or another message of its conversation among the first five for 29 of 45 (30 before the changes to the app), and with words only for 5 (6 before). Earlier scores for whole journeys are withdrawn, because they counted a journey as correct whichever way led there. An earlier comparison of search with and without help is withdrawn too: it compared five results with ten, and used the same descriptions that had set the limits for "close". Those descriptions are now split in two halves, recorded in [eval/paraphrase-split.json](eval/paraphrase-split.json).
 
 The app was improved after reading failures of the 54, and the history of the repository cannot show that the journeys were written before that. Any score on them is optimistic. Direct results take 0.9 s (p50). Help is complete after 1.6 s without a chat model and 5.3 s with `google/gemini-3.1-flash-lite`, an agent answer after 1.1 s and 2.1 s (p95 7.9 s). A run with this model costs 0.04 to 0.05 USD. [demo/RESULTS-realistic.md](demo/RESULTS-realistic.md) has every journey.
 
@@ -296,26 +289,23 @@ The generator plants facts and writes down the questions they answer. These are 
 
 | Measured | Result |
 | --- | --- |
-| Answers of the scripted agent that are correct | to be re-measured |
 | Private facts that showed up for one person outside the channel | 0 of 13. A sample, not a proof |
 | Source or its thread among the first five, message search, hybrid / text / semantic | 68% / 65% / 45% of 103 questions |
 | Source or its thread among the first five, memory search, hybrid / text / semantic | 94% / 94% / 89% of 103 questions |
 | One Reef request, p50 / p95 | 12 ms / 34 ms |
 | Hybrid message search across three years, p50 / p95 | 215 ms / 333 ms |
-| The source itself among the first five | to be re-measured |
 | Indexing | 23,982 documents in 15 to 19 seconds |
 | Reef database | 268 MB, for an app database of 7 MB |
 
 An earlier score of the scripted agent is withdrawn: a value counted as given when it was part of another number or named beside the replaced one, and somebody outside a private channel could get unrelated content instead of "not found". The agent was adjusted while looking at these same questions, so any score is optimistic. There is no held-out set. An answer now also has to cite the very source, as in the scenarios below. The scores for answers are taken out of the files in `eval/`, their times and ranks hold. In this data the local embeddings add little: plain text match does as well as hybrid. Neural embeddings add a lot, see [Semantic search](#semantic-search). [eval/RESULTS.md](eval/RESULTS.md) has every category, mode and latency, and the answers that were wrong by the earlier checks already.
 
-A chat model answered three samples of 40 questions on free OpenRouter models and local embeddings. How many are correct is to be re-measured with the stricter checks. The prompt and the grading were corrected after the first sample, and the samples overlap. In the last one an answer took 5.9 s (p50) or 15.9 s (p95), nearly all of it spent waiting for the model. [eval/RESULTS-live.md](eval/RESULTS-live.md) has the last sample.
+A chat model answered three samples of 40 questions on free OpenRouter models and local embeddings. There is no score by the stricter checks. The prompt and the grading were corrected after the first sample, and the samples overlap. In the last one an answer took 5.9 s (p50) or 15.9 s (p95), nearly all of it spent waiting for the model. [eval/RESULTS-live.md](eval/RESULTS-live.md) has the last sample.
 
 **In the interface.** The scenario suite plays 73 journeys in a browser and checks each against the app database: search, filters, threads, documents, citations, memory, the agent, permissions and hard cases.
 
 | | Live mode, 20,000 messages | Demo mode, 20,000 | Demo mode, 200,000 |
 | --- | --- | --- | --- |
 | 33 scenarios whose checks have not changed since, correct | 31 | 31 | 30 |
-| Answers of the agent, searches that should find nothing, and 8 scenarios with stricter checks | to be re-measured | to be re-measured | to be re-measured |
 | Agent answer, p50 / p95 | 5.5 s / 19.4 s | 72 ms / 270 ms | 110 ms / 928 ms |
 | Search, filter or list, p50 / p95 | 250 ms / 712 ms | 202 ms / 594 ms | 361 ms / 2.2 s |
 | Post and index a message, p50 / p95 | 62 ms / 83 ms | 49 ms / 78 ms | 37 ms / 81 ms |
@@ -338,7 +328,7 @@ In live mode nearly all of the wait is the model, Reef takes 40 ms of the median
 - Excluding a word without searching for another, such as `-pump` alone, reads every text: one to two seconds for a year of 7,000 messages.
 - Another precision of the vectors takes effect with the next rebuild, because Reef cannot change it in a namespace.
 - Only Chromium was tested.
-- With 200,000 messages and the released Reef a hybrid search took 0.9 s (p50) or 1.4 s (p95) before the last changes to the search. Years with more than 10,000 readable messages still need one query per channel (finding 2 below). How many answers are correct there is to be re-measured. [eval/RESULTS-full.md](eval/RESULTS-full.md) has the times. The Reef database is then 2.6 GB.
+- With 200,000 messages and the released Reef a hybrid search took 0.9 s (p50) or 1.4 s (p95) before the last changes to the search. Years with more than 10,000 readable messages still need one query per channel (finding 2 below). [eval/RESULTS-full.md](eval/RESULTS-full.md) has the times. The Reef database is then 2.6 GB.
 - With the released Reef, eight people who search at the same moment while two post wait 0.9 to 1.2 s (p50) and 1.4 to 2.0 s (p95) with 20,000 messages, at a load average of 1.4 to 5 on four cores, and 1.3 to 1.4 s and 2.1 to 2.3 s at 7. Alone a search takes 0.5 to 0.6 s. Reef answers one query at a time well and several badly, so more people wait longer.
 - Without a neural model Shoal compares words. It marks results that share only ordinary words with a search, but about a quarter of the searches for things that never happened still find something that looks related, and the scripted agent does not understand other words for the same thing: it says "not found" for some questions that have an answer.
 

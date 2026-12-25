@@ -2,10 +2,11 @@
 import type { AgentRequest, SearchScope } from "../contract";
 import type { MemoryKind } from "../extract";
 import * as store from "../store";
+import { channelsNamed } from "./channels";
 import { measuresMeaning, namesOfPeople } from "../search";
 import { asksForEarlier, bestSentence, coverage, orderByRelevance, peopleIn, type Plan, planQuestion, refersBack, splitQuestions, wholeQuestion, yearsIn } from "./plan";
 import { goesOn, isStatement, nextSearch, supportFor } from "./support";
-import { type AgentContext, clip, type FoundItem, type FoundRecord, runTool, type Subject, ToolInputError } from "./tools";
+import { type AgentContext, channelNamesOf, clip, type FoundItem, type FoundRecord, runTool, type Subject, ToolInputError } from "./tools";
 
 /** Below this share the answer says that it may be about something else. */
 const confidentCoverage = 0.5;
@@ -23,14 +24,18 @@ const notFound = "I could not find an answer in the channels you can read. Try o
 export async function demoAnswer(context: AgentContext, request: AgentRequest): Promise<string> {
   const answers: string[] = [];
   // A follow-up such as "And why was it changed?" gets its subject from the question before it.
-  const questions = request.history?.length && refersBack(request.question) ? [wholeQuestion(request)] : splitQuestions(request.question);
+  if (request.history?.length && refersBack(request.question)) return answerOne(context, wholeQuestion(request), request.question);
+  const questions = splitQuestions(request.question);
   for (const one of questions) answers.push(await answerOne(context, one));
   return answers.join("\n\n");
 }
 
-async function answerOne(context: AgentContext, question: string): Promise<string> {
-  const names = store.channelNames(context.db);
-  const plan = planQuestion(question, store.people(context.db), context.viewer.channelIds.map(id => names.get(id)!));
+async function answerOne(context: AgentContext, question: string, latest = question): Promise<string> {
+  const readable = channelNamesOf(context);
+  // A question that names a channel itself does not mean the one of the question before it.
+  const own = channelsNamed(latest, readable);
+  context.named = own.length ? own : channelsNamed(question, readable);
+  const plan = planQuestion(question, store.people(context.db), readable, context.named);
   try {
     const answer = await strategies[plan.intent](context, plan);
     return ["lookup", "owner", "problem"].includes(plan.intent) && !measuresMeaning() ? await withTheRest(context, plan, answer) : answer;

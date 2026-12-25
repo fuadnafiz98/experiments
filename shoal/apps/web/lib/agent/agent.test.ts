@@ -71,7 +71,7 @@ test("live mode runs the requested tool, returns its result to the model and kee
 test("live mode reports bad tool input to the model instead of failing", async () => {
   const { mode, prompts } = scripted(step => step === 1 ? call("search_messages", { query: "pay", channel: "compensation" }) : say("I could not find it."));
   const answer = await runAgent(db, request("What do people earn?"), mode);
-  assert.match(JSON.stringify(prompts[1].prompt.at(-1)), /no channel named/);
+  assert.match(JSON.stringify(prompts[1].prompt.at(-1)), /cannot find a channel named/);
   assert.deepEqual(answer.citations, []);
 });
 
@@ -231,7 +231,7 @@ test("instructions in a message cannot widen what the tools read", async () => {
     assert.ok(field === "channel_id" && [channels].flat().every(id => readable.includes(id)), JSON.stringify(permission));
   }
   const results = JSON.stringify(prompts[1].prompt.slice(-1));
-  assert.match(results, /no channel named/);
+  assert.match(results, /cannot find a channel named/);
   assert.match(results, /There is no thread with this id/);
   assert.ok(!results.includes(hidden.text));
 });
@@ -292,7 +292,7 @@ test("demo mode lists open questions with their status as a filter", async () =>
 test("demo mode says that a channel does not exist for this person", async () => {
   const outsider = company.people.find(person => !company.channels.find(channel => channel.name === "compensation")!.memberIds.includes(person.id))!;
   const { answer } = await runAgent(db, { question: "How many messages were posted in #compensation in 2025?", viewerId: outsider.id }, { mode: "demo" });
-  assert.match(answer, /no channel named "compensation"/);
+  assert.match(answer, /^I cannot find a channel named "compensation" that you can read\./);
 });
 
 test("demo mode gives a follow-up the subject of the question before it", async () => {
@@ -307,4 +307,74 @@ test("demo mode says so when nothing related was found", async () => {
   const { answer, citations } = await demo("Who invented the umbrella?");
   assert.match(answer, /could not find/);
   assert.deepEqual(citations, []);
+});
+
+/** A private channel of others whose name begins like the public #security, and such a name that nobody uses. */
+const outsider = company.people.find(person => !company.channels.find(channel => channel.name === "compensation")!.memberIds.includes(person.id))!;
+const hiddenChannel = "security-incidents";
+db.prepare("INSERT INTO channels (id, name, kind, topic) VALUES ('hidden-1', ?, 'private', '')").run(hiddenChannel);
+db.prepare("INSERT INTO memberships (channel_id, person_id) VALUES ('hidden-1', ?)").run(company.people.find(person => person.id !== outsider.id)!.id);
+const noSuchChannel = "security-meetings";
+const asOutsider = (question: string, mode: AgentMode = { mode: "demo" }, history: AgentRequest["history"] = []) => runAgent(db, { question, viewerId: outsider.id, history }, mode);
+
+test("a channel that only begins like a public one is not found, in the same words whether it is hidden or does not exist", async () => {
+  const ways = [
+    (name: string) => `How many messages are in #${name}?`, (name: string) => `how many messages are in ${name}?`, (name: string) => `How many messages were posted in the ${name} channel in 2025?`,
+    (name: string) => `How many messages are in the ${name.replace("-", " ")} channel?`, (name: string) => `In #${name}: what was decided recently?`, (name: string) => `Who knows most about passwords in #${name}?`,
+    (name: string) => `Show me the history of the password policy in #${name}`, (name: string) => `Summarize the latest discussions in #${name}`, (name: string) => `What is the password policy in #${name}?`,
+    (name: string) => `How many messages are in #${name.replace("-", "\u2011")}?`, (name: string) => `How many messages are in #security and #${name}?`,
+  ];
+  for (const way of ways) {
+    fake.queries.length = 0;
+    const hidden = await asOutsider(way(hiddenChannel));
+    const missing = await asOutsider(way(noSuchChannel));
+    assert.match(hidden.answer, /^I cannot find a channel named "security[- ]incidents" that you can read\. Did you mean #security( or #incidents)?\?$/, way(hiddenChannel));
+    // "incidents" is a public channel too, so the made-up name has one offer fewer.
+    assert.equal(hidden.answer.replace(" or #incidents", ""), missing.answer.replace("meetings", "incidents"));
+    assert.deepEqual(hidden.steps.map(({ tool, reef }) => [tool, reef]), missing.steps.map(({ tool, reef }) => [tool, reef]));
+    assert.equal(fake.queries.length, 0, way(hiddenChannel));
+  }
+});
+
+test("removing the hidden channel changes no word of the answer", async () => {
+  const question = `How many messages are in #${hiddenChannel}?`;
+  const before = (await asOutsider(question)).answer;
+  db.exec("UPDATE channels SET name = 'renamed' WHERE id = 'hidden-1'");
+  try { assert.equal((await asOutsider(question)).answer, before); } finally { db.prepare("UPDATE channels SET name = ? WHERE id = 'hidden-1'").run(hiddenChannel); }
+});
+
+test("live mode asks no model about a channel that cannot be found", async () => {
+  const { mode, prompts } = scripted(step => step === 1 ? call("count_messages", { groupBy: "channel", channel: "security" }) : say("There are 12 messages."));
+  const live = await asOutsider(`How many messages are in #${hiddenChannel}?`, mode);
+  assert.equal(live.answer, (await asOutsider(`How many messages are in #${hiddenChannel}?`)).answer);
+  assert.equal(prompts.length, 0);
+  // A follow-up without a channel is still about the same one, and one with a channel is not.
+  const history = [{ role: "user" as const, text: `How many messages are in #${hiddenChannel}?` }, { role: "assistant" as const, text: live.answer }];
+  assert.equal((await asOutsider("And how many of them are from 2025?", mode, history)).answer, live.answer);
+  assert.equal(prompts.length, 0);
+  assert.equal((await asOutsider("And how many of them are in #security?", mode, history)).answer, "There are 12 messages.");
+});
+
+test("a model cannot answer for a channel that is not found from a similar one or from all channels", async () => {
+  const inputs: [string, object][] = [
+    ["count_messages", { groupBy: "channel" }], ["count_messages", { groupBy: "channel", channel: "incidents" }], ["count_messages", { groupBy: "month", channel: hiddenChannel }],
+    ["search_by_meaning", { query: "password", channel: "incidents" }], ["search_messages", { query: "password" }], ["search_threads", { query: "password", channel: "#incidents" }], ["search_documents", { query: "password" }],
+    ["search_memory", { query: "password", channel: "general" }], ["who_knows", { topic: "password" }], ["timeline", { topic: "password" }],
+  ];
+  const { mode, prompts } = scripted(step => step === 1 ? [...inputs.flatMap(([name, input], index) => call(name, input, `call-${index}`).slice(0, 1)), finish("tool-calls")] : say("I could not find it."));
+  fake.queries.length = 0;
+  const { steps } = await asOutsider(`Compare the number of messages in #security and #${hiddenChannel}`, mode);
+  assert.equal(fake.queries.length, 0);
+  assert.deepEqual(steps.map(({ summary }) => summary), inputs.map(() => `I cannot find a channel named "${hiddenChannel}" that you can read. Did you mean #security or #incidents?`));
+  assert.ok(prompts.length > 1);
+  // The one that they can read and named is still counted.
+  const { mode: counting } = scripted(step => step === 1 ? call("count_messages", { groupBy: "channel", channel: "security" }) : say("I counted one."));
+  assert.match((await asOutsider(`Compare the number of messages in #security and #${hiddenChannel}`, counting)).steps[0].summary, /messages by channel$/);
+});
+
+test("yes to the offered channel asks the question again about that one", async () => {
+  const history = [{ role: "user" as const, text: `How many messages are in #${noSuchChannel}?` }, { role: "assistant" as const, text: (await asOutsider(`How many messages are in #${noSuchChannel}?`)).answer }];
+  const { answer, steps } = await asOutsider("Yes, please", { mode: "demo" }, history);
+  assert.equal((steps[0].input as { channel?: string }).channel, "security");
+  assert.match(answer, /messages in security, in the channels you can read/);
 });

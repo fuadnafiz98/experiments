@@ -39,9 +39,11 @@ export function MemoryView() {
   const [text, setText] = useState("");
   const [shown, setShown] = useState(SHOWN);
   const query = useDebounced(text.trim(), 250);
+  /** The search whose nearest records somebody wants to see although nothing speaks for them. */
+  const [nearestFor, setNearestFor] = useState<string>();
   const viewerId = session?.viewer.id;
 
-  const shared = { status: filters.status || undefined, channelId: filters.channelId || undefined, ownerId: filters.ownerId || undefined, from: filters.from || undefined, to: filters.to || undefined, q: query };
+  const shared = { status: filters.status || undefined, channelId: filters.channelId || undefined, ownerId: filters.ownerId || undefined, from: filters.from || undefined, to: filters.to || undefined, q: query, nearest: query !== "" && nearestFor === query ? true as const : undefined };
   const every = useRecords(viewerId, shared);
   const narrowed = useRecords(kind === "all" ? undefined : viewerId, { ...shared, kind });
   // Replaced decisions name their successor whatever the filters hide, so the decisions are also loaded on their own.
@@ -103,6 +105,7 @@ export function MemoryView() {
         <p role="status" className="h-4 truncate text-xs text-muted-foreground tabular-nums">
           {response ? `${summary(selected.length, response)}. Reef answered in ${formatMs(Math.max(0, ...response.reef.map((call) => call.clientMs)))} from ${[...new Set(response.reef.map((call) => call.namespace))].join(", ")}` : ""}
         </p>
+        {response?.notices?.map((notice) => <p key={notice} className="text-xs text-muted-foreground">{notice}</p>)}
       </div>
       <div tabIndex={0} role="region" aria-label="Records" className="flex min-h-0 flex-1 flex-col overflow-y-auto outline-none">
         {viewerId && <DraftList viewerId={viewerId} onAccepted={reloadAll} />}
@@ -110,7 +113,12 @@ export function MemoryView() {
         {sessionError ? <ErrorState title="Shoal did not load" message={sessionError} onRetry={reloadSession} />
           : error ? <ErrorState title="Memory did not load" message={error} onRetry={reload} />
             : !response ? <div className="p-4"><LoadingRows rows={8} label="Loading records" /></div>
-              : !listed ? (
+              : response.withheld ? (
+                <EmptyState icon={SearchIcon} title="No matching records" description="Nothing matches this search. Other words or filters may find it.">
+                  <Button variant="outline" size="sm" onClick={() => setNearestFor(query)}>Show the nearest records anyway</Button>
+                  <Button variant="outline" size="sm" onClick={reset}>Clear filters</Button>
+                </EmptyState>
+              ) : !listed ? (
                 <EmptyState icon={BookmarkIcon} title={filtered ? "No matching records" : "Nothing remembered yet"} description={filtered ? "Change or clear the filters to see more." : "Decisions and problems appear here once they are found in conversations."}>
                   {filtered && <Button variant="outline" size="sm" onClick={reset}>Clear filters</Button>}
                 </EmptyState>
@@ -132,9 +140,10 @@ function useRecords(viewerId: Id | undefined, query: MemoryQuery) {
 }
 
 /** The server returns a limited number of records, so say when the list was picked from only the newest or best ones. */
-function summary(listed: number, { records, facets, total }: MemoryResponse): string {
+function summary(listed: number, { records, facets, total, correctedQuery }: MemoryResponse): string {
   const matching = total ?? facets.find((facet) => facet.field === "kind")?.values.reduce((sum, { count }) => sum + count, 0) ?? records.length;
-  return matching > records.length ? `${plural(listed, "record")} from the first ${records.length} of ${matching}` : plural(listed, "record");
+  const found = matching > records.length ? `${plural(listed, "record")} from the first ${records.length} of ${matching}` : plural(listed, "record");
+  return correctedQuery ? `${found} for “${correctedQuery}”` : found;
 }
 
 function Count({ value }: { value: number | undefined }) {

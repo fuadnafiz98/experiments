@@ -62,6 +62,7 @@ export interface SearchRequest {
   threadId?: Id; // messages: only this thread
   quick?: boolean; // for the quick search: only the results, without counts, marks from Reef and explanations
   rerank?: boolean; // orders the first results again with a reranking model
+  nearest?: boolean; // also shows results that nothing speaks for. Without it such a search answers with none and says `withheld`
 }
 export interface SearchHit {
   scope: SearchScope; id: Id; score: number;
@@ -70,7 +71,7 @@ export interface SearchHit {
   kind: string | null;
   distance: number | null; // cosine distance between query and text, null when only words matched. Tells how close a hit is, score does not
   passage?: number; // which passage of a document matched
-  weak?: true; // shares only common words with the query. Weak results are marked and never left out
+  weak?: true; // shares only common words with the query. Weak results are marked
   replaced?: true; // a decision that a later one on the same topic replaced
   moreInThread?: number; // further matches in the same thread that are not in the list
   why?: Why;
@@ -106,6 +107,7 @@ export interface SearchResponse {
   notices?: string[]; // what could not be understood
   highlightedBy?: "reef" | "app" | null; // who marked the matches. "app" when Reef could not
   rerankMs?: number | null; // what reranking added
+  withheld?: true; // nothing speaks for the nearest results, so there are none here. The same search with `nearest` has them
 }
 export interface UnderstoodPart { kind: "phrase" | "prefix" | "all" | "any" | "name" | "without" | "from" | "in" | "before" | "after" | "has"; text: string }
 /** One line of an export. */
@@ -209,7 +211,7 @@ export interface QueryExplanation { plans: { namespace: string; request: string;
  * POST /api/search/warm                     -> {}. Says that somebody opened the search
  * POST /api/search/export SearchRequest & { format } -> the results as a CSV or JSON file
  * POST /api/search/help  SearchRequest & { rewrite? } -> SearchHelp
- * GET  /api/memory?kind=&status=&channelId=&q= -> { records: MemoryRecord[]; facets: Facet[]; reef: ReefCall[] }
+ * GET  /api/memory?kind=&status=&channelId=&q=&nearest= -> { records: MemoryRecord[]; facets: Facet[]; reef: ReefCall[] }
  * POST /api/agent    AgentQuestion          -> AgentAnswer   (streaming variant: /api/agent/stream, AI SDK UI message stream)
  * GET  /api/index/status                    -> IndexStatus, for administrators
  *

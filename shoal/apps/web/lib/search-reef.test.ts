@@ -162,9 +162,9 @@ test("a minus leaves texts out, with or without other words, in every mode and c
 });
 
 test("without distances the words say whether a result is only the nearest", { skip }, async () => {
-  const weak = await ask("wedding speech for the turbine");
+  const weak = await ask("wedding speech for the turbine", { nearest: true });
   assert.equal(weak.fit, "weak");
-  assert.equal(weak.hits.length, 4, "nothing is hidden");
+  assert.deepEqual([weak.hits.length, weak.total, weak.withheld], [4, 4, undefined], "all of them on request");
   assert.deepEqual(weak.notices, ["Nothing here matches “wedding” or “speech” from this search. These results only share “turbine” with it, so they are probably about something else."]);
   assert.ok(weak.hits.every(hit => hit.weak), "each of them is marked");
   // Half of the words, and nobody ever used the other one.
@@ -172,6 +172,46 @@ test("without distances the words say whether a result is only the nearest", { s
   // Both words are used, only not together.
   assert.equal((await ask("turbine calibrated")).fit, null);
   for (const query of ["turbine", "quiet turbine", "+turbine yacht horoscope", ""]) assert.deepEqual([(await ask(query)).fit, (await ask(query)).notices], [null, []], query);
+});
+
+test("a search for what never happened finds nothing, and the nearest results only on request", { skip }, async () => {
+  for (const mode of ["text", "hybrid", "semantic"] as const) for (const sort of ["relevance", "newest", "recent"] as const) {
+    const { hits, total, facets, fit, withheld, nextCursor, notices } = await ask("wedding speech for the turbine", { mode, sort, onePerThread: true });
+    assert.deepEqual({ hits, total, facets, fit, withheld, nextCursor }, { hits: [], total: 0, facets: [], fit: "weak", withheld: true, nextCursor: null }, `${mode} by ${sort}`);
+    assert.deepEqual(notices, ["Nothing that comes near this search has “wedding” or “speech”. The nearest results only share “turbine” with it."]);
+  }
+  assert.equal((await exportSearch(db, "p3", { query: "wedding speech for the turbine", scope: "messages", mode: "hybrid", sort: "relevance" })).rows.length, 0);
+  // Short, vague and exact searches, and languages that Shoal cannot split into words.
+  for (const query of ["turbine", "quiet turbine", "blade that broke", "loud turbine by day", "turbine calibrated", "+turbine yacht horoscope", "\"alert page\" horoscope", "压力传感器", "压力传感器 校准"]) {
+    const { hits, withheld } = await ask(query);
+    assert.ok(hits.length && !withheld, query);
+  }
+});
+
+test("finding nothing says nothing about private texts that have all the words", { skip }, async () => {
+  const answers = async () => {
+    const all = [];
+    for (const query of ["wedding speech for the turbine", "turbine yachtsman", "turbine yachtsmn"]) for (const nearest of [undefined, true] as const) {
+      const { tookMs: _, reef: calls, ...rest } = await ask(query, { nearest });
+      all.push({ ...rest, calls: calls.map(({ namespace, description, rows }) => ({ namespace, description, rows })) });
+    }
+    return all;
+  };
+  const before = await answers();
+  const ids: string[] = [];
+  for (const text of ["wedding speech for the turbine", "the turbine yachtsman"]) ids.push((await postMessage(db, { channelId: "c3", authorId: "p1", text, threadId: null })).message.id);
+  await drainQueue(db, 10_000);
+  assert.deepEqual(await answers(), before);
+  assert.ok((await ask("turbine yachtsman", {}, "p1")).hits.length > 0, "members find them");
+  for (const id of ids) await removeMessage(db, "p1", id);
+  await drainQueue(db, 10_000);
+});
+
+test("a misspelled word is put right before a search says that it found nothing", { skip }, async () => {
+  const { hits, correctedQuery, withheld } = await ask("turbine barometrs");
+  assert.deepEqual([hits.map(({ id }) => id).sort(), correctedQuery, withheld], [["x10", "x11", "x6", "x8", "x9"], "turbine barometers", undefined]);
+  // Nobody wrote anything like "yachtsman", so there is nothing to put right.
+  assert.deepEqual([(await ask("turbine yachtsman")).correctedQuery, (await ask("turbine yachtsman")).withheld], [null, true]);
 });
 
 test("Reef marks words, prefixes, near misses and Chinese text", { skip }, async () => {

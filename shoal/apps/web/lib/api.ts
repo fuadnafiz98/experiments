@@ -8,8 +8,8 @@ export const usesFixtures = process.env.NEXT_PUBLIC_SHOAL_FIXTURES === "1";
 /** Both are message ids: the page before one, or the page with one in the middle. */
 export interface MessageQuery { before?: Id; around?: Id; limit: number }
 export interface MessagePage { messages: Message[]; hasMore: boolean; hasNewer?: boolean }
-export interface MemoryQuery { kind?: string; status?: string; channelId?: Id; ownerId?: Id; from?: string; to?: string; q?: string }
-export interface MemoryResponse { records: MemoryRecord[]; facets: Facet[]; degraded: Degraded | null; reef: ReefCall[]; total?: number | null }
+export interface MemoryQuery { kind?: string; status?: string; channelId?: Id; ownerId?: Id; from?: string; to?: string; q?: string; nearest?: true }
+export interface MemoryResponse { records: MemoryRecord[]; facets: Facet[]; degraded: Degraded | null; reef: ReefCall[]; total?: number | null; correctedQuery?: string | null; notices?: string[]; withheld?: true }
 
 const fixtures = async () => (await import("./fixtures")).fixtureApi;
 
@@ -102,7 +102,7 @@ export async function searchHelp(body: SearchRequest & { rewrite?: boolean }, si
 }
 
 export async function getMemory(query: MemoryQuery, signal?: AbortSignal): Promise<MemoryResponse> {
-  return usesFixtures ? (await fixtures()).memory(query) : request("/api/memory", { ...query }, { signal });
+  return usesFixtures ? (await fixtures()).memory(query) : request("/api/memory", { ...query, nearest: query.nearest && "true" }, { signal });
 }
 
 export async function askAgent(body: AgentQuestion, signal?: AbortSignal): Promise<AgentAnswer> {

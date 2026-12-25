@@ -7,7 +7,7 @@ import { closestWords } from "./highlight";
 import { documentChunks } from "./namespaces";
 import { readSearches, rewriterFor } from "./rewrite";
 import { viewerFor } from "./scoped";
-import { search } from "./search";
+import { search, searchTyped } from "./search";
 import { closest, searchHelp } from "./search-help";
 import * as store from "./store";
 import { testDatabase } from "./testing/company";
@@ -57,6 +57,20 @@ test("a search tells whether words match, only the meaning, or nothing", async (
   };
   assert.equal(await fitAt("secret phrase to sign in", 0.4), "meaning");
   assert.equal(await fitAt("swimming lessons", 0.8), "weak");
+});
+
+test("next to vectors a search finds nothing only when the closest text is beyond the limit too", async () => {
+  const found = record("password policy");
+  const at = async (distance: number, change: Partial<SearchRequest> = {}) => {
+    near["shoal-decisions"] = [[found.id, distance]];
+    const { hits, total, withheld } = await searchTyped(db, viewer(), { ...request, query: "swimming lessons", scope: "memory", ...change }, { facets: false, correct: false });
+    return [hits.length, total, withheld];
+  };
+  for (const mode of ["hybrid", "semantic"] as const) {
+    assert.deepEqual(await at(0.59, { mode }), [1, null, undefined], mode);
+    assert.deepEqual(await at(0.61, { mode }), [0, 0, true], mode);
+    assert.deepEqual(await at(0.61, { mode, nearest: true }), [1, null, undefined], mode);
+  }
 });
 
 test("help ignores the filters of the search, never the permissions", async () => {
