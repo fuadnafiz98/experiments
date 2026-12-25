@@ -11,9 +11,9 @@ from collections import Counter
 
 import pytest
 
-from reef import plan
+from reef import bodies, plan
 from tests import differential
-from tests.differential import FAMILIES, MODES, PROFILES, Harness
+from tests.differential import FAMILIES, MODES, PROFILES, Difference, Harness
 
 SEED = int(os.getenv("REEF_DIFF_SEED", "1"))
 QUERIES = int(os.getenv("REEF_DIFF_QUERIES", "300"))
@@ -40,6 +40,12 @@ def make_harness(tmp_path):
             harness.close()
 
 
+def binary_documents(harness):
+    """How many stored documents have format 2."""
+    with harness.store.transaction() as db:
+        return db.execute("SELECT count(size) FROM payloads").fetchone()[0]
+
+
 @pytest.mark.parametrize("profile", PROFILES)
 @pytest.mark.parametrize("mode", [mode for mode in MODES if mode != "interleaved"])
 def test_paths_agree(make_harness, mode, profile):
@@ -58,6 +64,8 @@ def test_paths_agree(make_harness, mode, profile):
         if mode in CHOSEN and QUERIES >= 300 and profile == "shrunk":
             # Vectors are only trained, and so probed, under the small thresholds.
             assert harness.single.keys() == plan.SWITCHES.keys() - ELSEWHERE
+    if mode == "format2":
+        assert binary_documents(harness) > 100 and binary_documents(harness.format1) == 0
 
 
 # Switches that no request of these modes looks up, and where they are tested.
@@ -76,3 +84,40 @@ def test_paths_agree_while_namespaces_are_written_and_indexed(make_harness, prof
     assert stages["building"] and stages["settled"], stages
     # Clusters are trained from 16 vectors on in the shrunk profile, and at 1000 in the other.
     assert stages["draining"] or profile == "default" or not chosen, stages
+
+
+def finds_a_difference_between_the_formats(harness, what):
+    # World 0 is empty.
+    requests = harness.differential("default", "ordered", 20, differential.REQUESTS_PER_WORLD)
+    with pytest.raises(Difference, match=rf"^{what} \(format 1 against format 2\)"):
+        harness.run(requests)
+
+
+def test_the_mode_format2_notices_wrong_sizes(make_harness, monkeypatch):
+    """Scan and index bill the same wrong size, so only the database in format 1 shows the fault."""
+    read, size = bodies.read, bodies.size
+
+    def wrong(data, openings=()):
+        row, length = read(data, openings)
+        return row, length + bodies.is_binary(data)
+
+    monkeypatch.setattr(bodies, "read", wrong)
+    monkeypatch.setattr(bodies, "size", lambda data: size(data) + bodies.is_binary(data))
+    finds_a_difference_between_the_formats(make_harness("format2"), "billing")
+
+
+def test_the_mode_format2_notices_wrong_vectors(make_harness, monkeypatch):
+    """Scan and index return the same wrong vector, so only the database in format 1 shows the fault."""
+    read = bodies.read
+
+    def wrong(data, openings=()):
+        row, length = read(data, openings)
+        if bodies.is_binary(data) and isinstance(row.get("c"), list):
+            row["c"] = row["c"][::-1]
+        return row, length
+
+    harness = make_harness("format2")
+    # World 1 is written before the fault is there.
+    harness.run(harness.world("default", 1))
+    monkeypatch.setattr(bodies, "read", wrong)
+    finds_a_difference_between_the_formats(harness, "result")

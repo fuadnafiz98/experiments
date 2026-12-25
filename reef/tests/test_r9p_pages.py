@@ -7,7 +7,7 @@ from itertools import cycle
 
 import pytest
 
-from reef import index, source, text_index
+from reef import bodies, index, source, text_index
 from reef.deadline import QueryTimeout, query_deadline
 from reef.source import IndexedSource
 from reef.store import Store
@@ -118,10 +118,10 @@ def reference(client, monkeypatch, body):
 
 
 def stored_sizes(client):
-    """Stored body length by key."""
+    """Length by key of the JSON text of each document, which is what is billed in either format."""
     with client.app.state.startup.store.transaction() as db:
-        sql = "SELECT key,length(body) FROM docs JOIN payloads USING(pid) WHERE name='docs'"
-        return dict(db.execute(sql).fetchall())
+        sql = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name='docs'"
+        return {key: len(bodies.text(body)) for key, body in db.execute(sql)}
 
 
 def use_path(patch, path):

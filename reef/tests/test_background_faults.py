@@ -5,13 +5,15 @@ import random
 import sqlite3
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from types import SimpleNamespace
 
 import pytest
 from conftest import verified, write
 from fastapi.testclient import TestClient
 
-from reef import api, builder, index, maintenance, metrics
+from reef import api, builder, index, maintenance, metrics, sampler
 from reef import store as store_module
 from reef.index_meta import LEAVING, field_sets
 from reef.maintenance import DONE, RUNNING, Startup
@@ -175,6 +177,60 @@ def test_startup_starts_again_after_its_backfill_outlived_the_stop(tmp_path, mon
         assert all(verified(startup.store, name) == [] for name in "ab")
     finally:
         startup.stop(WAIT)
+
+
+def background_threads():
+    return {t for t in threading.enumerate() if t.name in ("reef-worker", "reef-startup")}
+
+
+def start_twice_at_once(one):
+    """Call start() on two threads at the same moment; return the threads it left running."""
+    before, together = background_threads(), threading.Barrier(2)
+
+    def start(_):
+        together.wait(WAIT)
+        one.start()
+
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(start, range(2)))
+    return background_threads() - before
+
+
+def slowly(make):
+    """`make` with a pause that lets another thread run between a check and what follows it."""
+
+    def made(*args, **kwargs):
+        time.sleep(0.1)
+        return make(*args, **kwargs)
+
+    return made
+
+
+def test_a_worker_started_twice_at_once_has_one_thread(tmp_path, monkeypatch):
+    monkeypatch.setattr(sampler, "Sampler", slowly(sampler.Sampler))
+    store = Store(tmp_path / "x.db")
+    one = Worker(store, {})
+    threads = start_twice_at_once(one)
+    one.stop(WAIT)
+    assert len(threads) == 1 and not any(thread.is_alive() for thread in threads)
+    assert store.worker is None
+
+
+def test_a_startup_started_twice_at_once_has_one_thread(tmp_path, monkeypatch):
+    startup = Startup(seed(tmp_path / "x.db", "a"))
+    started, thread = [], threading.Thread
+
+    def count(*args, **kwargs):
+        started.append(kwargs["name"])
+        return thread(*args, **kwargs)
+
+    slow = SimpleNamespace(Event=slowly(threading.Event), Thread=count)
+    monkeypatch.setattr(maintenance, "threading", slow)
+    threads = start_twice_at_once(startup)
+    assert startup.wait(WAIT)
+    startup.stop(WAIT)
+    assert started == ["reef-startup"]
+    assert not any(thread.is_alive() for thread in threads)
 
 
 class Clock:

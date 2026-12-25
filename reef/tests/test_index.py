@@ -363,7 +363,10 @@ def test_disabled_index_is_dropped_and_backfilled(tmp_path, monkeypatch, small):
     assert rows_in(store, "ns")["vectors"] == 0
     startup = create_app(tmp_path / "x.db", key="test-key").state.startup
     startup.start()  # The app lifespan starts backfill in the background; run it here.
-    assert startup.wait(30)
+    try:
+        assert startup.wait(30)
+    finally:
+        startup.stop(30)  # Else its worker thread outlives the test.
     for name in ("ns", "old"):
         assert (
             verified(store, name) == [] and rows_in(store, name)["vectors"] == 98 + (name == "old") * 2

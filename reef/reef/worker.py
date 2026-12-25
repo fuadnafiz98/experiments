@@ -72,12 +72,16 @@ class Worker:
         # When the current thread began its job.
         self._began = clock()
         self._thread = None
+        # Held by start() and stop(), so that two callers at once do not start two threads.
+        self._switching = threading.Lock()
 
     def start(self):
         """Start the thread unless it runs and take over the maintenance of the store."""
-        if self._thread is None:
-            from .sampler import Sampler
+        from .sampler import Sampler
 
+        with self._switching:
+            if self._thread is not None:
+                return
             self.sampler = Sampler(self.store, self.submit)
             self._jobs[SAMPLE] = self.sampler.run
             # An event of its own, so that a thread that stop() abandoned still ends.
@@ -115,8 +119,10 @@ class Worker:
 
     def stop(self, timeout):
         """Cancel, wait up to `timeout` seconds and give the maintenance back to the store."""
-        self.cancel()
-        if self._thread is not None:
+        with self._switching:
+            self.cancel()
+            if self._thread is None:
+                return
             self._thread.join(timeout)
             if self._thread.is_alive():
                 logger.warning("background job still running after %.1f s; abandoning it", timeout)

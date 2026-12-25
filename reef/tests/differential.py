@@ -30,6 +30,7 @@ from uuid import UUID
 from reef import (
     ann,
     attributes,
+    bodies,
     builder,
     bulk,
     config,
@@ -59,9 +60,10 @@ KEY = "differential"
 REQUESTS_PER_WORLD = 50
 PROFILES = ("default", "shrunk")
 # Further ways to run a Harness: every path of plan.SWITCHES that a request looks up is also switched
-# off alone; every namespace is pinned; every extension is on; and requests come between the writes of
-# a world, the steps of the builds that those ask for and the maintenance after them.
-MODES = ("switches", "pinned", "extensions", "interleaved")
+# off alone; every namespace is pinned; every extension is on; requests come between the writes of a
+# world, the steps of the builds that those ask for and the maintenance after them; and the documents
+# have format 2 (see reef/bodies.py), while a second database holds the same worlds in format 1.
+MODES = ("switches", "pinned", "extensions", "interleaved", "format2")
 
 # --------------------------------------------------------------------------------------------------
 # Thresholds. A world of at most 400 documents crosses none of the defaults, so the shrunk profile
@@ -950,6 +952,8 @@ def accounting_differs(body, shapes=DIFFERS_TODAY):
 _TIMES = re.compile(rb'"(server_total_ms|query_execution_ms|lock_wait_ms)":[0-9]+')
 # The scan may answer from a reader pool's memory; no other path reports these two.
 _CACHE = re.compile(rb'"cache_hit_ratio":[0-9.]+,"cache_temperature":"[a-z]+"')
+# When a namespace was written, which two databases with the same documents do not share.
+_WRITTEN = re.compile(rb'"last_included_write_at":"[^"]*"')
 COLD = b'"cache_hit_ratio":0.0,"cache_temperature":"cold"'
 _READ = re.compile(rb'"(?:billable_logical_bytes_queried|exhaustive_search_count)":([0-9]+)')
 
@@ -1009,7 +1013,7 @@ class Looks:
 class Harness:
     """One application on one database that holds every world built so far."""
 
-    def __init__(self, path, seed, mode=None):
+    def __init__(self, path, seed, mode=None, database="differential.db"):
         """`mode` is one of MODES, or None to compare settled namespaces with all paths on or off."""
         self.seed = seed
         self.mode = mode
@@ -1017,7 +1021,7 @@ class Harness:
         self.single = Counter()
         # The namespaces that are pinned now.
         self.pinned = []
-        self.app = create_app(path / "differential.db", KEY)
+        self.app = create_app(path / database, KEY)
         self.store = self.app.state.startup.store
         self.loop = asyncio.new_event_loop()
         self.worlds = {}
@@ -1026,9 +1030,17 @@ class Harness:
         # Finding word boundaries took a third of a run, and the same few texts are read every time.
         spans = lru_cache(maxsize=20_000)(lambda *args, find=text._raw_spans: tuple(find(*args)))
         self.memory = text, "_raw_spans", spans
+        # The same worlds with documents in format 1, whatever REEF_BODY_FORMAT says.
+        self.format1 = None
+        if mode == "format2":
+            self.store.body_format = bodies.BINARY_FORMAT
+            self.format1 = Harness(path, seed, database="format1.db")
+            self.format1.store.body_format = bodies.JSON_FORMAT
 
     def close(self):
         """Release the event loop."""
+        if self.format1:
+            self.format1.close()
         self.loop.run_until_complete(self.loop.shutdown_default_executor())
         self.loop.close()
 
@@ -1170,6 +1182,28 @@ class Harness:
                 return what, {"enabled": enabled, "without": answer}
         return None
 
+    async def across_formats(self, namespace, body, answers):
+        """What differs, as in compare, from the same runs on documents in format 1, or None.
+
+        Nothing else than the time of the last write may: not the billing of any shape, nor the plan.
+        """
+        other = self.format1
+        expected = {
+            "scan": await other.scan(namespace, body),
+            "today": await other.ask(namespace, body, Everything()),
+            "enabled": await other.ask(namespace, body),
+        }
+        for run, answer in expected.items():
+            written = _WRITTEN.search(answers[run].unread)
+            if written:
+                answer.unread = _WRITTEN.sub(written[0], answer.unread)
+            found = answers[run].differs(answer, exempt=False)
+            if not found and answers[run].plan != answer.plan:
+                found = f"plan {answer.plan} {answers[run].plan}"
+            if found:
+                return f"{found} (format 1 against format 2)", {"format1": answer, run: answers[run]}
+        return None
+
     async def compare(self, namespace, body):
         """(what differs, the answers by run), or None when all agree."""
         alone = self.mode in ("switches", "pinned")
@@ -1191,12 +1225,16 @@ class Harness:
             return f"{found} (new paths disabled against enabled)", answers
         if enabled.plan != today.plan and not everything.asked & CHANGES_PLAN:
             return f"plan {today.plan} {enabled.plan} (new paths disabled against enabled)", answers
+        if self.format1:
+            return await self.across_formats(namespace, body, answers)
         return await self.alone(namespace, body, scan) if alone else None
 
     async def cases(self, profile, family, first, count):
         """(index, rng, namespace, body) of a run of generated requests, thresholds set."""
         for number in range(first, first + count):
             world = await self.world(profile, number // REQUESTS_PER_WORLD)
+            if self.format1:
+                await self.format1.world(profile, number // REQUESTS_PER_WORLD)
             rng = random.Random(f"{self.seed}/{profile}/{family}/{number}")
             namespace = world.pick(rng)
             body = make_request(rng, world, family)

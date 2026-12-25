@@ -42,3 +42,7 @@ Checked by the lead engineer on the working tree: the nine files of the failing 
 - Rebuilt copy (1 test): a rebuild empties the log of changed vectors on purpose; expectation and a COMPATIBILITY.md row added.
 - `m7_regex_glob`: case-insensitive glob follows the reference again (long s is not s) and keeps the ranges fixed earlier.
 - Open: `test_background_faults.py::test_a_worker_starts_again_after_a_job_outlived_its_stop` fails when run after `test_index.py`, because one test there leaves a worker thread running. A plain full run is not affected.
+
+## Whole suite on commit a65c5c5
+
+Run by the lead engineer in two halves on copies of the committed tree, while other jobs used the machine: 1,405 passed and 1 skipped in one half, 1,549 passed in the other; 2,954 passed, 0 failed. SDK fixtures 121 of 121 on the same commit. Still not run: the latency comparison against the Round 0 baseline, the fuzz campaign script, and the suite with `REEF_BODY_FORMAT=2` (4 known failures in two files remain there).

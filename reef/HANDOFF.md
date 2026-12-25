@@ -2,9 +2,9 @@
 
 Work in `reef/`. Check `git status -sb` before resuming. Read this file first, then [how to verify](VERIFICATION.md) and [what changed for clients](COMPATIBILITY.md#what-changed-for-clients-since-the-release). The [independent review](docs/INDEPENDENT-REVIEW-3.md) covers the changes through `d4b3cf1`. The [work plan](PLAN.md) and [second review](docs/REVIEW-2.md) are historical.
 
-## State (2026-12-24, commit `37b8b9d`)
+## State (2026-12-25, commit `a65c5c5`)
 
-The [improvement plan](docs/IMPROVEMENT-PLAN.md) starts from release `08db7a8`. The packages below are in the code. Each was tested by its engineer and most were reviewed by a second one. **The full verification has not been run over the final tree** (see [VERIFICATION.md](VERIFICATION.md#full-verification)), and no measurement was repeated on an idle machine.
+The [improvement plan](docs/IMPROVEMENT-PLAN.md) starts from release `08db7a8`. The packages below are in the code. Each was tested by its engineer and most were reviewed by a second one. **The whole suite was last run at `e6b11c4`, before the latest fixes, with 13 failures.** They are fixed, but the whole suite has not been run since (see [VERIFICATION.md](VERIFICATION.md#last-results)). No measurement was repeated on an idle machine.
 
 ### Packages
 
@@ -15,26 +15,40 @@ The [improvement plan](docs/IMPROVEMENT-PLAN.md) starts from release `08db7a8`. 
 | 2 | P21, P22, P23, P24 | |
 | 3 | P31, P32, P72 | |
 | 4 | P41, P42, P43, P44, P73 | P73: samples 0.1% of the searches instead of 1%, because 1% raised the p99 by a third; not measured on the `ann_10` shape. P45: measured, and a pool of reader processes proposed; not built, needs the owner's decision ([report](docs/reports/r10/round-4/reader-processes.md)) |
-| 5 | P52, P74 | P51 (binary vectors in the document body) not started |
+| 5 | P51, P52, P74 | P51 (binary vectors in the document) is off by default, `REEF_BODY_FORMAT=2` switches it on; the suite does not pass with it (A-2 below) |
 | 6 | | P61 to P68: only on request, not started |
 | 7 to 12 | | P75 to P94 of the [roadmap](docs/SINGLE-INSTANCE-ROADMAP.md): not started |
 
-Three settings that the plan names do not exist: `REEF_READ_PROCESSES` (P45), `REEF_BODY_FORMAT` (P51) and `REEF_FILTER_WRITE_CHUNK_ROWS` (P62).
+Two settings that the plan names do not exist: `REEF_READ_PROCESSES` (P45) and `REEF_FILTER_WRITE_CHUNK_ROWS` (P62).
 
 Missed targets, with numbers, are in [README, Targets that were missed](README.md#targets-that-were-missed). They concern P11, P12, P16, P22, P23, P24, P31, P32, P42, P44, P45, P72 and P73.
 
 ### Open review findings
 
-All were confirmed by a second reader. None is a wrong answer to a query. Check the code before you start on one: another engineer may have fixed it since.
+State at `a65c5c5`. The Round 5 reviews of [binary vector storage](docs/reports/r10/round-5/review-binary-vectors.md) and of the [concurrency fixes](docs/reports/r10/round-5/review-concurrency-fixes.md) found no wrong answer, data loss, crash or deadlock. Check the code before you start on a finding: another engineer may have fixed it since.
+
+**Open, from Round 5**
 
 | ID | Finding | Where |
 | --- | --- | --- |
-| EQ-1 | Test gap: the differential test compares only all paths off with all on, never a subset | `tests/differential.py` |
-| EQ-2 | Test gap: it has no pinned namespace, no extensions, and no request between writes or during an index build | `tests/differential.py` |
+| A-2 | Test gap: the suite cannot check format 2. The differential test has no mode for it. With `REEF_BODY_FORMAT=2`, 25 of 55 tests in two files fail. The two failures of `test_r9p_pages.py` that the reviewer opened are expectations that hold only for format 1; the others were not opened | `tests/differential.py`, `tests/test_r9p_pages.py`, `tests/test_warm_hint.py` |
+| A-3 | Test gap: no committed test uses a database written by a real earlier release, or kills a conversion from outside. The reviewer did both by hand, without a failure | `tests/test_body_format.py` |
+| A-5 | Test gap: null and missing dense vectors in old data have only a unit test. The API refuses to write them | `bodies.py` |
+| B5-1 | Low: two threads that call `Worker.start()` at once start two worker threads, and one can never be stopped. The server calls it once, so this needs embedding or tests | `worker.py`; `Startup.start()` in `maintenance.py` has the same shape |
+| B5-2 | Low: a stop during the backfill waits its whole time limit if another connection holds the write lock | `index.py`, `maintenance.py` |
+| B5-3 | Low: a namespace that always fails keeps `x-reef-startup` at `running` for good. Only the logged traceback names it, and the README does not say so | `index.py`, `maintenance.py` |
+| B5-4 | **Decision needed.** A column that is scanned because of low recall is tried with probing again. If its contents then change for the worse, some answers fall below the recall floor until sampling returns it to the scan: 55 to 58 of the first 300 in a test that alternated the contents and sampled every query. Before the change such a column stayed exact | `ann.py`, `sampler.py` |
+| B5-5 | Low, by reading: the changes that make a trial due are counted for the namespace, not for the column, so changes to other attributes cause useless trials. No answer changes | `ann.py` |
+| | `test_a_worker_starts_again_after_a_job_outlived_its_stop` fails when it runs after `test_index.py`, where one test leaves a worker thread running. A plain full run is not affected | `tests/test_index.py`, `tests/test_background_faults.py` |
+
+**Open, from earlier reviews**
+
+| ID | Finding | Where |
+| --- | --- | --- |
 | TEST-1 | Two edits of existing tests narrowed what they cover: the test that an invalid query leaves a pinned namespace cold runs only with `REEF_INDEX=0`, and two recall memory tests switch off `vector-membership` | `tests/test_r8_validation.py`, `tests/test_recall_memory.py` |
-| M1 | Thresholds of the new read paths are module constants, not members of `index_settings` as the plan asks. The harness shrinks all but three | `walk.py`, `counts.py`, `predicate.py`, `source.py`, `text_index.py`, `vector_cache.py` |
-| M2 | `IndexedSource` does five jobs in 777 lines and 53 methods | `source.py` |
-| M3 | `create_app` is one function of 536 lines | `api.py` |
+| M1 | Thresholds of the new read paths are module constants, not members of `index_settings` as the plan asks | `walk.py`, `counts.py`, `predicate.py`, `source.py`, `text_index.py`, `vector_cache.py` |
+| M2 | `IndexedSource` does five jobs, and `source.py` has grown to 1,030 lines | `source.py` |
+| M3 | `create_app` is one function of more than 500 lines | `api.py` |
 | M4 | Modules use each other's private helpers, some through hidden import cycles | several |
 | M5 | The same logic exists in several modules, such as reading the keys of a predicate and parsing `rank_by` pairs | several |
 | M7 | New tests check private state, so refactoring breaks them | `tests/` |
@@ -42,16 +56,23 @@ All were confirmed by a second reader. None is a wrong answer to a query. Check 
 | M9 | Some comments, docstrings and names no longer match the code | several |
 | M10 | A function without a caller, `text.tokenize_positions` | `text.py` |
 
-Two questions of the security review are undecided: `POST /v1/namespaces/{name}/schema` shows the schema to a key with `write` but no `read`, and the 256 pinned namespaces are one quota for all keys.
+M1 to M9 were not checked again in Round 5. Two questions of the security review are undecided: `POST /v1/namespaces/{name}/schema` shows the schema to a key with `write` but no `read`, and the 256 pinned namespaces are one quota for all keys.
+
+**Fixed since the last version of this list**
+
+* EQ-1 and EQ-2, the gaps of the differential test: `tests/test_differential_modes.py` switches off single paths, and covers pinned namespaces, extensions and requests between writes and during index builds.
+* A-1 and A-4, documentation: the column `payloads.size` that opening an old database adds, and what an earlier release does with format 2, are described in [README](README.md#smaller-documents) and [COMPATIBILITY.md](COMPATIBILITY.md#what-changed-for-clients-since-the-release).
+* The 13 failing tests and the failing SDK fixture of the [full run](docs/reports/r10/round-5/full-run.md) at `e6b11c4`. The affected files and the SDK comparison pass; the whole suite was not run again.
 
 ### What to do first
 
-1. Run the full verification on an idle machine and put the results into VERIFICATION.md: `scripts/verify.sh`, the locked responses, the differential test with 20,000 requests and three new seeds, the fuzz campaign and 100 durability kills.
-2. Run `REEF_DIFF_MODES=all` with `tests/test_differential_modes.py` before a release: it switches off one path at a time, pins the namespaces, turns the extensions on, and queries while namespaces are written and indexed.
-3. A column that measured recall has switched to the scan stays there while its number of clusters does; let sampling find out when probing would do again (`Tuning.of` in `ann.py`).
-4. Extend the differential test (EQ-1, EQ-2) before any refactoring of M1 to M10.
-5. Measure the tables of README, How fast is it, again on an idle machine, before and after with the same method, and look at the missed targets with those numbers. `bm25_word` and `bm25_sentence` need it most: their only later figures are higher than the baseline.
-6. Ask the owner about P45. Then P51 is next in the plan.
+1. Run the whole suite again. The last run was before the fixes of `a65c5c5` and had 13 failures. Then run `scripts/verify.sh` and put the results into [VERIFICATION.md](VERIFICATION.md#last-results).
+2. Run the gates that are still missing, on an idle machine: the differential test with 20,000 requests and three new seeds, `REEF_DIFF_MODES=all` with at least 300 requests, the fuzz campaign, 100 durability kills, and upgrade and way back against the release at scale.
+3. Ask the owner about B5-4 (exact answers or another try at probing) and about P45 (reader processes).
+4. Before anyone relies on `REEF_BODY_FORMAT=2`, and before it becomes the default, close A-2 and A-3: a format 2 mode in the differential test, expectations that hold in both formats, and a green suite with the setting.
+5. Fix B5-1 to B5-3 and the test in `test_index.py` that leaves a thread running.
+6. Measure the tables of README, How fast is it, again on an idle machine, before and after with the same method, and look at the missed targets with those numbers. `bm25_word` and `bm25_sentence` need it most: their only later figures are higher than the baseline.
+7. Refactor M1 to M10 only after the suite is green.
 
 ## Follow-up review after d4b3cf1
 

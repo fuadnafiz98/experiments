@@ -16,7 +16,41 @@ scripts/verify.sh
 
 The runner checks lint and formatting, runs pytest and the Lean comparisons, verifies the versioned replay corpus against its checked-in gzip contents, and runs the SDK suites. It fetches the pinned Blowfish revision by default. Pass a local checkout with `scripts/verify.sh /path/to/blowfish`. The TypeScript checks require Node and npm and install their dependencies through npm.
 
-**The full run over the final tree has not happened yet.** The packages of the [improvement plan](docs/IMPROVEMENT-PLAN.md) were checked one by one, with the tests of the files they touched, and whole-suite runs exist only for earlier states. The last complete gate is that of Round 1. `scripts/verify.sh` passed, with 1,593 tests, 1 skipped (the replay test, which needs a file) and the Python and TypeScript SDK checks. The 207 locked responses were identical. Three differential seeds with 5,000 requests for each family and profile (the plan asks for 20,000), two seeds of the fuzz campaign, and two runs in which the release and the new build took turns on one file found no difference. At `37b8b9d`, only the Lean comparison has been run in full, and all its counts below agreed.
+### Last results
+
+**The whole suite was last run before the latest fixes, and that run was not green.** It ran on 25 December 2026 at commit `e6b11c4`, on a shared machine with four cores ([report](docs/reports/r10/round-5/full-run.md)). The fixes for its failures are in `a65c5c5`. After them only the affected tests and the SDK comparison were repeated, so no complete green run exists for the current code.
+
+| Step | At `e6b11c4` | After the fixes |
+| --- | --- | --- |
+| Ruff, lint and format | clean | not recorded for the whole tree |
+| Whole suite | **13 failed**, 2,917 passed, 1 skipped, 12 subtests passed, in 14 minutes | **not repeated**; nine files, those of the failing tests and their neighbours: 596 passed |
+| Lean comparison and replay corpus | pass: 7,203, 2,187 and 1,248 cases, 20,000 filter traces, 4,560 `limit.per` traces | not repeated |
+| SDK fixtures | **120 of 121** (`m7_regex_glob`, step 8) | 121 of 121 |
+| Model and SDK retry scenarios | 7 of 7, 4 of 4 | 7 of 7, 4 of 4 |
+| TypeScript SDK | pass | not repeated |
+| Locked responses | 207 valid, 0 errors | not repeated |
+
+The failures had these causes:
+
+* Nine tests of damaged documents and one of a rebuilt copy expected behavior that had changed on purpose. The expectations were changed, and the behavior is declared in COMPATIBILITY.md.
+* Three tests of an interrupted backfill watched code that the builder no longer uses. They now watch the builder. No leak was found.
+* The SDK fixture failed because of an earlier fix to case-insensitive globs. The code follows the reference again.
+
+One failure is open: `test_background_faults.py::test_a_worker_starts_again_after_a_job_outlived_its_stop` fails when it runs after `test_index.py`, where one test leaves a worker thread running. The report says that a plain full run is not affected.
+
+The longer gates ran separately, also at `e6b11c4`, and found no failure ([report](docs/reports/r10/round-5/long-gates.md)):
+
+| Gate | Length | Result |
+| --- | --- | --- |
+| Simulation | seeds 101 to 104, 1,024 steps each | 4 passed |
+| Wire fuzz | seed 4242, 3,000 steps | 1 passed |
+| Differential test | seed 4242, 1,500 requests for each family and profile | all 58 passed, but in two runs: the first reached its limit of 8 minutes after 40 |
+| Differential modes, all | seed 4242, 20 requests for each family and profile | 8 passed; the check that every switch was used needs 300 and did not run |
+| Oracle | default seeds | 356 passed |
+
+Not run at `e6b11c4` or later: the differential test with 20,000 requests and three seeds that the plan asks for, the fuzz campaign script, a latency comparison with the baseline of Round 0, upgrade and way back against the release at scale, and the suite with `REEF_BODY_FORMAT=2`. The reports name no run of 100 durability kills either.
+
+The last complete gate that passed is that of Round 1: `scripts/verify.sh` with 1,593 tests and 1 skipped (the replay test, which needs a file), the SDK checks in Python and TypeScript, the 207 locked responses, three differential seeds with 5,000 requests for each family and profile, two seeds of the fuzz campaign, and two runs in which the release and the new build took turns on one file.
 
 ## The gates
 
@@ -45,7 +79,13 @@ REEF_DIFF_SEED=1 REEF_DIFF_QUERIES=20000 python -m pytest -q tests/test_differen
 
 `REEF_DIFF_QUERIES` is the number of requests for each family and profile (default 300), `REEF_DIFF_SEED` the seed (default 1). The switches are names in `index_settings.disabled` (`reef/config.py`), which no environment variable sets; every newer read path skips itself if its name is in the set. The exceptions, where billing or the plan may differ between the runs, are the tables `DIFFERS_TODAY`, `DIFFERS_WHEN_ENABLED` and `CHANGES_PLAN` in `tests/differential.py`.
 
-Limits: it never switches off one path alone, never queries a pinned namespace or one with extensions, and sends no request between two writes or during an index build. A few hand-written tests cover these cases, and the review ran scripts for them that found no difference. Three thresholds are not shrunk: `source.READ_COST`, `predicate.MAX_PARAMETERS` and `vector_cache.LOAD_ROWS`.
+[test_differential_modes.py](tests/test_differential_modes.py) covers what this file leaves out, in four modes: `switches` turns off one path at a time, `pinned` queries pinned namespaces, `extensions` turns the extensions on, and `interleaved` sends requests while namespaces are written and indexed. The suite runs a few requests of each. `REEF_DIFF_MODES=all` (or names separated by commas) runs them with `REEF_DIFF_QUERIES` requests; use at least 300, because only then does the test check that every switch was used.
+
+```sh
+REEF_DIFF_MODES=all REEF_DIFF_QUERIES=300 python -m pytest -q tests/test_differential_modes.py
+```
+
+Limits: no mode stores documents in body format 2; only `tests/test_body_format.py` does. Three thresholds are not shrunk: `source.READ_COST`, `predicate.MAX_PARAMETERS` and `vector_cache.LOAD_ROWS`.
 
 ## Locked responses
 

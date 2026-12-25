@@ -77,6 +77,8 @@ class Startup:
         self._stop = threading.Event()
         self._done = threading.Event()
         self._thread = None
+        # Held by start() and stop(), so that two callers at once do not start two threads.
+        self._switching = threading.Lock()
 
     @property
     def state(self):
@@ -89,8 +91,10 @@ class Startup:
 
     def start(self):
         """Start the worker and the background thread unless they run; again after a stop."""
-        self.worker.start()
-        if self._thread is None:
+        with self._switching:
+            self.worker.start()
+            if self._thread is not None:
+                return
             # Events of its own, so that a thread that stop() abandoned still ends.
             self._stop, self._done = threading.Event(), threading.Event()
             self._thread = threading.Thread(
@@ -130,16 +134,21 @@ class Startup:
         return self._done.wait(timeout)
 
     def stop(self, timeout):
-        """Ask the work to stop after its current step and wait up to `timeout` seconds."""
-        deadline = time.monotonic() + timeout
-        self._stop.set()
-        self.worker.cancel()
-        if self._thread is not None:
-            self._thread.join(timeout)
-            if self._thread.is_alive():
-                logger.warning("startup work still running after %.1f s; abandoning it", timeout)
-            self._thread = None
-        self.worker.stop(max(0.0, deadline - time.monotonic()))
+        """Ask the work to stop after its current step and wait up to `timeout` seconds.
+
+        A step that waits for a write lock held by another process does not notice the stop: SQLite
+        does not end that wait when interrupted. The thread is then abandoned and ends by itself.
+        """
+        with self._switching:
+            deadline = time.monotonic() + timeout
+            self._stop.set()
+            self.worker.cancel()
+            if self._thread is not None:
+                self._thread.join(timeout)
+                if self._thread.is_alive():
+                    logger.warning("startup work still running after %.1f s; abandoning it", timeout)
+                self._thread = None
+            self.worker.stop(max(0.0, deadline - time.monotonic()))
 
     def _maintain(self, name, stop):
         metrics.inc("reef_index_maintenance_runs_total")

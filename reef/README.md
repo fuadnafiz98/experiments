@@ -171,7 +171,7 @@ The image also sets `OPENBLAS_NUM_THREADS=1`; keep it when running directly, bec
 2. Stop the server, install the new version and start it again. Only one process may open the database (see below), so never run old and new side by side on one file.
 3. The index format is 6. On upgrade, pending operations recover in the background. An index of format 4 stays in use and gets the attribute index in value order added; older ones are rebuilt. Queries can fall back to scans. Allow space for the database and WAL. The work is done in steps that hold the write lock for about 40 ms each, so writes go on. Wait for `x-reef-startup: done` and check the server logs for errors before verifying indexes.
 4. Afterwards run `python -m reef.index check --db "$REEF_DB"`. It opens the file read-only and can run beside the server.
-5. To roll back, stop the server and restore the pre-upgrade backup into a fresh directory. This is the supported way back. If the database has documents of body format 2, no earlier release can read them, and the backup from before is the only way back unless you [convert them](#smaller-documents) first. Release `08db7a8` was seen to open, write and read files of this version, and then rebuilds indexes at its start, but that was tried on test databases only.
+5. To roll back, stop the server and restore the pre-upgrade backup into a fresh directory. This is the supported way back. Never start an earlier release on a database that may have documents of body format 2. It does not refuse the file: many queries fail, and writes go through ([Smaller documents](#smaller-documents)). [Convert them](#smaller-documents) first, or restore the backup. Release `08db7a8` was seen to open, write and read files of this version, and then rebuilds indexes at its start, but that was tried on test databases only.
 
 ### Backup and restore
 
@@ -260,7 +260,9 @@ By default a document is stored as JSON text, with every number of a vector writ
 python -m reef.rewrite --body-format 2 --db "$REEF_DB"
 ```
 
-**One-way for earlier releases.** A release without this setting cannot read format 2: its queries fail. To go back to one, unset `REEF_BODY_FORMAT`, restart, convert the documents to format 1, stop the server, and only then start the earlier release:
+**The table changes even without the setting.** When this release opens an older database for writing, it adds a nullable column `size` to the table `payloads` and rewrites four triggers (`size_insert`, `size_delete`, `build_insert`, `build_delete`) to use it, also with `REEF_BODY_FORMAT` unset and before any write request. In format 1 the column stays NULL and documents are stored as before. Release `08db7a8` and commit `a43544c`, the last one before this change, still read and wrote such a file in a review with small test databases. Opening the file read-only does not change it.
+
+**Warning: do not point an earlier release at a database with format 2.** A release without this setting cannot read these documents, and nothing stops it from opening the file. With release `08db7a8` on a fully converted test database, 274 of 500 queries answered 400 (`'utf-8' codec can't decode byte ...`), 173 answered 500, and 53 answered 200 with the right rows. Writes are not refused: 3 of 4 answered 200. So a health check or a few good answers do not show that the file is safe. What such writes leave behind for this release was not tested; if it happened, restore a backup from before. To go back to an earlier release, unset `REEF_BODY_FORMAT`, restart, convert the documents to format 1, stop the server, and only then start the earlier release:
 
 ```sh
 python -m reef.rewrite --body-format 1 --db "$REEF_DB"
