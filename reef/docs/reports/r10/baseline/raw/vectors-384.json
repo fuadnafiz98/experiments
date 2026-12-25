@@ -1,0 +1,51 @@
+[
+ {
+  "vectors": 10000,
+  "dims": 384,
+  "first_ms": 53.9,
+  "p50_ms": 46.9,
+  "microseconds_per_vector": 4.69
+ },
+ {
+  "vectors": 25000,
+  "dims": 384,
+  "first_ms": 130.8,
+  "p50_ms": 107.1,
+  "microseconds_per_vector": 4.28
+ },
+ {
+  "vectors": 50000,
+  "dims": 384,
+  "first_ms": 233.5,
+  "p50_ms": 217.3,
+  "microseconds_per_vector": 4.35
+ },
+ {
+  "vectors": 67764,
+  "dims": 384,
+  "first_ms": 305.5,
+  "p50_ms": 302.9,
+  "microseconds_per_vector": 4.47
+ },
+ {
+  "vectors": 100000,
+  "dims": 384,
+  "first_ms": 464.5,
+  "p50_ms": 414.1,
+  "microseconds_per_vector": 4.14
+ },
+ {
+  "vectors": 200000,
+  "dims": 384,
+  "first_ms": 894.7,
+  "p50_ms": 848.4,
+  "microseconds_per_vector": 4.24
+ },
+ {
+  "vectors": 400000,
+  "dims": 384,
+  "first_ms": 1653.3,
+  "p50_ms": 1735.6,
+  "microseconds_per_vector": 4.34
+ }
+]

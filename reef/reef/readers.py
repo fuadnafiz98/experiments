@@ -1,12 +1,19 @@
-"""Local namespace pinning. Workers share an immutable, versioned read snapshot."""
+"""Local namespace pinning: a bounded number of read workers per version of a namespace.
+
+A pinned namespace with an index is read through it, by at most as many requests at once as it has
+workers. Without one (encrypted, or not indexed yet) its workers share a decoded read snapshot.
+"""
 
 from concurrent.futures import Future, ThreadPoolExecutor
-from contextlib import asynccontextmanager
-from contextvars import copy_context
-from threading import Lock
+from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar, copy_context
+from threading import Condition, Lock
+from time import monotonic
 from typing import NamedTuple
 
+from .config import index_settings
 from .deadline import check, checked
+from .index import indexed
 from .layout import Codec, read_layout
 from .models import search
 from .query import _parse_limit, query
@@ -14,6 +21,12 @@ from .schema import embedding_aliases
 from .source import RowsNeeded, UnloadedSource, mentioned
 
 MAX_PINNED_NAMESPACES = 256
+# How often a request that waits for a worker looks whether its client has left or its time is over.
+WORKER_CHECK_SECONDS = 0.05
+
+# Seconds of its time limit that the current query spent waiting for others: for a slot, and for a
+# worker of a pinned namespace.
+waited = ContextVar("reef_waited", default=0.0)
 
 
 def configure(db, name, pin):
@@ -32,6 +45,24 @@ def configure(db, name, pin):
         if db.execute("SELECT count(*) FROM pins").fetchone()[0] >= MAX_PINNED_NAMESPACES:
             raise ValueError(f"At most {MAX_PINNED_NAMESPACES} namespaces can be pinned")
     db.execute("INSERT OR REPLACE INTO pins(name,workers) VALUES(?,?)", (name, count))
+
+
+class Pin(NamedTuple):
+    """The pinning of a namespace. A write to the namespace gives it another generation."""
+
+    generation: bytes
+    workers: int
+
+
+def pin_of(db, name):
+    """The Pin of a namespace, or None."""
+    row = db.execute("SELECT generation,workers FROM pins WHERE name=?", (name,)).fetchone()
+    return row and Pin(*row)
+
+
+def through_index(db, info, pin):
+    """Whether queries read the namespace through its index, given its Pin or None."""
+    return indexed(db, info) and (pin is None or "pinned-index" not in index_settings.disabled)
 
 
 def reject_invalid(store, db, info, body, run=search):
@@ -125,12 +156,17 @@ class Pinned(NamedTuple):
 
 
 class Readers:
-    """Reader thread pools of pinned namespaces, each serving an in-memory snapshot."""
+    """The read workers of pinned namespaces, and the in-memory snapshots of those without an index."""
 
     def __init__(self, store):
         self.store = store
         self.lock = Lock()
         self.pools = {}
+        # {name: generation} of namespaces whose current generation was read through the index.
+        self.warm = {}
+        # {(name, generation): the requests that read through the index, the waiting ones last}.
+        self.reading = {}
+        self.worker_freed = Condition(self.lock)
         self.loads = {}
         self.active = {}
         self.releases = 0
@@ -146,9 +182,10 @@ class Readers:
             self.pools.clear()
 
     def release(self, name):
-        """Shut down a namespace's reader pool, if any."""
+        """Forget that a namespace was read, and shut down its reader pool, if any."""
         with self.lock:
             self.releases += 1
+            self.warm.pop(name, None)
             old = self.pools.pop(name, None)
             if old:
                 old.pool.shutdown(wait=False)
@@ -162,11 +199,69 @@ class Readers:
     def status(self, name, generation, workers):
         """Pinning status (replicas and utilization) of the namespace's current generation."""
         with self.lock:
-            current = self.pools.get(name)
-            if current is None or current.generation != generation:
+            if not self._is_warm(name, generation):
                 return {"ready_replicas": 0, "replicas": 0, "utilization": 0.0}
-            used = self.active.get(current.pool, 0)
+            used = len(self.reading.get((name, generation), ()))
+            current = self.pools.get(name)
+            if current is not None and current.generation == generation:
+                used += self.active.get(current.pool, 0)
+            used = min(used, workers)
             return {"ready_replicas": workers, "replicas": workers, "utilization": used / workers}
+
+    def _is_warm(self, name, generation):
+        """Whether a query has read this generation of the namespace. Called under the lock."""
+        current = self.pools.get(name)
+        return self.warm.get(name) == generation or (
+            current is not None and current.generation == generation
+        )
+
+    def search_indexed(self, source, pin, body, *args):
+        """(search result, whether an earlier query had read the generation) through the index.
+
+        `source` reads the caller's SQLite snapshot, which `pin` was read from too. The query waits
+        for one of the workers, in order of arrival.
+        """
+        name, generation = source.name, pin.generation
+        with self.lock:
+            warm = self._is_warm(name, generation)
+            epoch = self.releases
+            if old := self.pools.pop(name, None):
+                # Loaded before the namespace had an index.
+                old.pool.shutdown(wait=False)
+                if warm:
+                    self.warm[name] = generation
+        with self._worker(name, pin):
+            result = search(source, body, *args)
+        if not warm and self.committed(name) == generation:
+            with self.lock:
+                if epoch == self.releases:
+                    self.warm[name] = generation
+        return result, warm
+
+    @contextmanager
+    def _worker(self, name, pin):
+        """Hold one of the workers of a pinned namespace's generation."""
+        key, place = (name, pin.generation), object()
+        with self.worker_freed:
+            places = self.reading.setdefault(key, [])
+            places.append(place)
+        arrived = monotonic()
+        try:
+            try:
+                with self.worker_freed:
+                    while place not in places[: pin.workers]:
+                        self.worker_freed.wait(WORKER_CHECK_SECONDS)
+                        check()
+            finally:
+                waited.set(waited.get() + monotonic() - arrived)
+            yield
+        finally:
+            with self.worker_freed:
+                places.remove(place)
+                if places:
+                    self.worker_freed.notify_all()
+                else:
+                    del self.reading[key]
 
     def _submit(self, pool, rows, body, args):
         def execute():
@@ -183,11 +278,14 @@ class Readers:
 
         return pool.submit(copy_context().run, execute)
 
-    def submit(self, db, info, body):
-        """Check the persisted generation in the caller's SQLite snapshot before every reuse."""
+    def submit(self, db, info, body, *model_args):
+        """Search the shared snapshot, or the documents of a namespace that is not pinned.
+
+        Check the persisted generation in the caller's SQLite snapshot before every reuse.
+        """
         name = info["name"]
-        args = info["schema"], info["metric"]
-        pin = db.execute("SELECT generation,workers FROM pins WHERE name=?", (name,)).fetchone()
+        args = info["schema"], info["metric"], *model_args
+        pin = pin_of(db, name)
         if pin is None:
             if name in self.pools:
                 self.release(name)
@@ -208,6 +306,7 @@ class Readers:
                     True,
                     self._submit(current.pool, current.rows, body, args),
                 )
+            warm = self._is_warm(name, generation)
             load = self.loads.get(key)
             owner = load is None
             if owner:
@@ -218,8 +317,8 @@ class Readers:
             with self.lock:
                 current = self.pools.get(name)
                 if current is not None and current.generation == generation:
-                    return rows, size, False, self._submit(current.pool, rows, body, args)
-            return rows, size, False, solved(rows, body, args)
+                    return rows, size, warm, self._submit(current.pool, rows, body, args)
+            return rows, size, warm, solved(rows, body, args)
         try:
             rows, size = scan(self.store, db, name)
             fresh = self.committed(name) == generation
@@ -239,4 +338,4 @@ class Readers:
                 self.pools[name] = Pinned(generation, pool, rows, size)
                 future = self._submit(pool, rows, body, args)
         load.set_result((rows, size))
-        return rows, size, False, future or solved(rows, body, args)
+        return rows, size, warm, future or solved(rows, body, args)

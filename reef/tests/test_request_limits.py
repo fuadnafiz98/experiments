@@ -249,7 +249,8 @@ def test_legacy_full_namespace_reads_share_the_global_query_cap(tmp_path, monkey
                 assert entered.acquire(timeout=WAIT)
                 assert client.get("/v1/namespaces/big").status_code == 429
                 assert client.head("/v1/namespaces/big").status_code == 429
-                assert client.get("/v1/namespaces/big/hint_cache_warm").status_code == 429
+                # A hint reads nothing itself and takes no slot.
+                assert client.get("/v1/namespaces/big/hint_cache_warm").status_code == 202
                 assert client.post("/v1/namespaces/big/query", json={"top_k": 1}).status_code == 429
             finally:
                 release.set()

@@ -37,6 +37,25 @@ For a quick check, use `--train-rows 128 --dims 16 --repetitions 1`. Larger valu
 
 The baseline in `results/` used `--docs 10000 --dims 384 --queries 30 --counts ann_filter_score=20,bm25_filter=15,hybrid=15,order_by=15,aggregate=15,point_writes=10,restart=10 --duration 10`.
 
+## Chat corpus: query shapes, overlapping requests and large edits
+
+These measure what an application with a permission filter on every request sees. `ChatCorpus` in `generate.py` builds one year of chat messages: 67,764 (`--scale full`) or 6,750 (`small`), 40 channels of unequal size, 200 authors, a `ts` datetime, `month`, `kind`, `thread_id`, a `participants` array, a text of 5 to 40 words and a 512-dimension vector. The namespace `chat` has a dense vector per text. In `chat-ties` a third of the messages repeat one of 50 texts, and vectors are hashed word counts, so equal texts have equal vectors and a query for a word that few texts contain is equally far from all others.
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.read_perf.shapes seed chat.db --corpus chat --scale full          # 2 min, 2.1 GB
+python -m benchmarks.read_perf.shapes measure chat.db shapes.json --corpus chat --max-seconds 10
+python -m benchmarks.read_perf.sweep chat.db sweep.json
+python -m benchmarks.read_perf.sweep chat.db abandon.json --abandon 5
+python -m benchmarks.write_perf chat.db write.json --workdir /tmp/write --repeats 3    # needs a second 2.1 GB
+```
+
+* `shapes --corpus chat` times each shape of `CHAT_SHAPES` on one connection. `scan_floor` reads every document for a filter that costs almost nothing: no path that reads all documents can be faster.
+* `sweep` runs 1, 2, 4 and 8 closed-loop clients under `REEF_MAX_CONCURRENT_QUERIES` 1, 2, 4 and 8, and records answers per second, latency, 429 answers, CPU time and context switches of all server threads. `--switch-interval` sets the server's interpreter switch interval. `--abandon n` times a search right after n requests whose clients left.
+* `write_perf` runs large deletes, a patch and a schema change on a copy of the database while another client posts to a second namespace, and batch writes, each with and without a searching client. It splits the time under the write lock into its phases.
+
+The first recorded run, with every command, is in [`docs/reports/r10/baseline`](../docs/reports/r10/baseline/README.md).
+
 ## Corpus
 
 `generate.py` is deterministic for a given `--seed`, `--docs`, `--dims` and `--corpus`. With `--corpus clustered` (the default and the corpus of every result before the r2 files) vectors are float32 draws from a mixture of about sqrt(N) well separated Gaussian clusters; every true neighbour lies in the query's cluster, so IVF recall is close to 1.0 by construction. With `--corpus gaussian` every vector is an independent standard-normal draw, which is the hard case for IVF. Text and attribute columns are identical for both. Each document has `text` (30-60 words from a Zipf-distributed 20k-word synthetic vocabulary, full-text indexed), `cat` (int, 20 uniform values), `tenant` (string, about N/100 values, so about 100 docs each), `score` (uniform float) and `ts` (datetime). Query vectors are half perturbed corpus points and half fresh draws from the same distribution; BM25 queries are 2-3 Zipf-sampled words.

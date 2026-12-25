@@ -1,7 +1,8 @@
 """Interpret written attribute values the way the API reference documents their storage."""
 
 import re
-from datetime import date
+from datetime import date, timedelta
+from uuid import UUID
 
 _ISO = re.compile(
     r"(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?)?(Z|[+-]\d{2}:\d{2})?"
@@ -10,6 +11,10 @@ _ISO = re.compile(
 
 class Ambiguous(Exception):
     """The reference does not pin down the semantics of this input."""
+
+
+class Rejected(Exception):
+    """The reference answers this request with HTTP 400."""
 
 
 def kind(schema, name):
@@ -34,12 +39,27 @@ def datetime_ms(text):
     return (minutes * 60 + int(second or 0)) * 1000 + int((fraction or "0")[:3].ljust(3, "0"))
 
 
+def datetime_text(ms):
+    """The wire form of a datetime: UTC with nine fractional digits."""
+    days, rest = divmod(ms, 86_400_000)
+    seconds, thousandths = divmod(rest, 1000)
+    clock = f"{seconds // 3600:02}:{seconds // 60 % 60:02}:{seconds % 60:02}.{thousandths:03}000000Z"
+    return f"{(date(1970, 1, 1) + timedelta(days=days)).isoformat()}T{clock}"
+
+
+def wire(value, typ):
+    """What a response shows for a comparable value."""
+    return datetime_text(value) if typ == "datetime" and value is not None else value
+
+
 def scalar(value, typ):
     """Comparable form of one non-null scalar of the given attribute type."""
     if typ == "datetime":
         return datetime_ms(value)
     if typ == "float":
         return float(value)
+    if typ == "uuid":
+        return str(UUID(value))
     return value
 
 

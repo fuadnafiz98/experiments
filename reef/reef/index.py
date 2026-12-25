@@ -7,22 +7,31 @@ be dropped, rebuilt and verified.
 """
 
 import logging
+import sqlite3
 import sys
 import time
 from collections import Counter
 from dataclasses import dataclass, field
 from itertools import batched
 from typing import NamedTuple
+from weakref import WeakKeyDictionary
 
-from . import attributes, index_meta, ivf, metrics, ordered, text_index
+from . import attributes, bodies, builder, index_meta, ivf, metrics, ordered, text_index
 from .ann import Fallback, select
 from .config import index_settings as settings
 from .index_meta import (
+    BUILDING,
+    BUILDING_SET,
+    FILTERS,
     FORMAT,
+    LEAVING,
+    TEXT,
     UPGRADABLE_FORMAT,
     IndexMeta,
     columns,
+    effective,
     enabled,
+    field_sets,
     measured_totals,
     read_meta,
     signature,
@@ -31,6 +40,7 @@ from .index_meta import (
 )
 from .ivf import maintain
 from .layout import read_layout
+from .worker import RETRY_SECONDS, is_busy
 
 logger = logging.getLogger(__name__)
 
@@ -55,9 +65,15 @@ DDL = (
     + index_meta.TRIGGERS
     + index_meta.SIZES_DDL
     + text_index.DDL
+    + builder.DDL
+    + index_meta.FIELD_SETS_DDL
 )
 # Documents decoded and indexed per step of a rebuild.
 REBUILD_BATCH_ROWS = 1000
+# The longest pause before a backfill tries a namespace again that it could not index.
+MAX_RETRY_SECONDS = 60.0
+# {Store: {name: None} of the namespaces that its latest backfill has not finished}
+_left = WeakKeyDictionary()
 TABLES = {
     **index_meta.TABLES,
     **ivf.TABLES,
@@ -79,6 +95,8 @@ def install(db):
         if "identity" not in fields:
             db.execute("ALTER TABLE index_meta ADD COLUMN identity BLOB")
             db.execute("UPDATE index_meta SET identity=randomblob(16)")
+        index_meta.install_revision(db)
+        ivf.restart_logs(db)
 
 
 def indexed(db, info):
@@ -98,15 +116,18 @@ def current(db, info):
 
 def drop(db, name):
     """Delete every derived index row of the namespace; documents are untouched."""
-    for table in TABLES:
+    for table in (*TABLES, *ivf.LOG_TABLES):
         db.execute(f"DELETE FROM {table} WHERE name=?", (name,))
+    builder.forget(db, name)
+    builder.forget_sets(db, name)
 
 
 class IndexedWrite(NamedTuple):
     """One write as index maintenance sees it, after its documents were stored."""
 
     encrypted: bool
-    # (schema, metric) before the write, or None when the write created the namespace.
+    # (schema, metric) before the write, or None when the write created the namespace. The schemas
+    # are the ones that clients asked for, not the effective ones.
     before: tuple | None
     schema: dict
     metric: str | None
@@ -115,6 +136,14 @@ class IndexedWrite(NamedTuple):
     changed: dict
     # How many stored documents the write deleted or replaced.
     removed: int
+    # The only attributes that may differ in the changed rows, if the write patched them, else None.
+    patched: frozenset | None
+
+
+def request_sets(db, name):
+    """Queue the building of FieldSets after the commit, if any is unfinished."""
+    if builder.unfinished_sets(db, name):
+        db.build_work.add(name)
 
 
 def request_maintenance(db, name):
@@ -132,35 +161,73 @@ def update(store, db, name, write):
     schema, metric, changed = write.schema, write.metric, write.changed
     # Every write's document changes are counted by the triggers; maintenance accounts for them.
     accounted = write.removed + len(changed)
-    current = signature(schema, metric)
+    sets, before = [], None
+    if write.before is not None:
+        sets = field_sets(db, name)
+        before = effective(write.before[0], sets), write.before[1]
     if write.before is None:
         drop(db, name)
+        current = signature(schema, metric)
         db.execute("INSERT INTO index_meta VALUES(?,?,0,?,0,randomblob(16))", (name, FORMAT, current))
         # A new namespace: its documents are all in this write, so the change count matches.
         meta = IndexMeta(FORMAT, docs=0, signature=current, changes=accounted)
         track_size(db, name)
     elif meta is None:
         return
-    elif meta.version not in (FORMAT, UPGRADABLE_FORMAT) or meta.signature != signature(*write.before):
+    elif meta.version == BUILDING:
+        # The build has yet to reach the other documents, and queues the maintenance at its end.
+        if passed := builder.follow(db, name, meta, write, accounted):
+            _maintain(store, db, name, passed, sets)
+        return
+    elif meta.version not in (FORMAT, UPGRADABLE_FORMAT) or meta.signature != signature(*before):
         # Never maintained for this schema: it must not become trusted by a later coincidence.
         drop(db, name)
         return
     elif meta.changes != accounted or (
-        meta.signature != current and columns(*write.before) != columns(schema, metric)
+        write.before != (schema, metric) and columns(*write.before) != columns(schema, metric)
     ):
         # Vector representation changed, or documents changed without index maintenance.
         rebuild(store, db, name)
         return
     db.execute(
-        "UPDATE index_meta SET docs=?,signature=?,changes=0 WHERE name=?",
-        (meta.docs - write.removed + len(changed), current, name),
+        "UPDATE index_meta SET docs=?,changes=0 WHERE name=?",
+        (meta.docs - write.removed + len(changed), name),
     )
-    old_schema = write.before[0] if write.before else {}
-    attributes.update(store, db, name, old_schema, schema, write.deleted, changed)
-    ordered.update(store, db, name, old_schema, schema, write.deleted, changed)
-    text_index.update(store, db, name, old_schema, schema, write.deleted, changed)
-    if ivf.update(db, name, columns(schema, metric), write.deleted, changed):
+    if meta.version == UPGRADABLE_FORMAT:
+        builder.account(db, name, accounted)
+    if _maintain(store, db, name, write, sets):
         request_maintenance(db, name)
+    if write.before is not None and write.before != (schema, metric):
+        # A few documents, or an index that an upgrade works on, are brought up to date at once.
+        later = meta.version == FORMAT and store.builds_later() and not builder.small(db, name)
+        builder.change_sets(store, db, name, write.before[0], schema, later)
+        sets = field_sets(db, name)
+        described = signature(effective(schema, sets), metric)
+        db.execute("UPDATE index_meta SET signature=? WHERE name=?", (described, name))
+    if sets:
+        request_sets(db, name)
+
+
+def _maintain(store, db, name, write, sets):
+    """Update the entries of a write's documents; return whether the vectors need maintenance.
+
+    The FieldSets are those before the write. What it changes about the indexing of an attribute that
+    documents already had is left to builder.change_sets.
+    """
+    changed = write.changed
+    before = effective(write.before[0], sets) if write.before else {}
+    after = {field: before.get(field, spec) for field, spec in write.schema.items()}
+    rows = write.deleted, changed, write.patched
+    for structure in (attributes, ordered):
+        structure.update(db, name, structure.fields(before), structure.fields(after), *rows)
+    stored = text_index.stored_names(before)
+    text_index.update(db, name, text_index.fields(before), text_index.fields(after), *rows, stored)
+    builder.follow_sets(db, name, sets, write)
+    vectors = columns(write.schema, write.metric)
+    if write.patched is not None and not write.patched & vectors.keys():
+        # The vectors are unchanged. The write still moves the index on, and may find training due.
+        changed = {}
+    return ivf.update(db, name, vectors, write.deleted, changed, migrate=store.worker is None)
 
 
 def rebuild(store, db, name):
@@ -197,6 +264,7 @@ def upgrade(store, db, name):
     write lock. Runs in the caller's transaction, so a crash leaves the old format, which queries
     do not use and the next start upgrades again.
     """
+    builder.forget(db, name)
     # An older build that dropped or rebuilt a newer index does not know this table.
     db.execute("DELETE FROM ordered WHERE name=?", (name,))
     indexed = ordered.fields(store.info(db, name)["schema"])
@@ -205,6 +273,32 @@ def upgrade(store, db, name):
     track_size(db, name)
     db.execute("UPDATE index_meta SET version=? WHERE name=?", (FORMAT, name))
     request_maintenance(db, name)
+
+
+def status(db, info, rows, size):
+    """The index status that metadata shows, for a namespace of `rows` documents of `size` bytes.
+
+    'updating' while a namespace that should have an index has none, or its queries wait for the
+    entries that a schema change asked for. What is unindexed then is estimated from the share of
+    the documents that the build has yet to reach.
+    """
+    if not enabled() or read_layout(db, info["name"]).encrypted:
+        return {"status": "up-to-date"}
+    left = rows
+    if (build := builder.read(db, info["name"])) is not None:
+        left = max(0, rows - build.docs)
+    elif valid(db, info):
+        cursors = [one.cursor for one in field_sets(db, info["name"]) if one.state == BUILDING_SET]
+        if not cursors:
+            return {"status": "up-to-date"}
+        if None not in cursors:
+            after = "SELECT count(*) FROM docs WHERE name=? AND key>?"
+            left = db.execute(after, (info["name"], min(cursors))).fetchone()[0]
+    return {
+        "status": "updating",
+        "unindexed_bytes": size * left // max(rows, 1),
+        "unindexed_rows": left,
+    }
 
 
 def clone(store, db, source, name):
@@ -220,29 +314,62 @@ def clone(store, db, source, name):
             (name, source),
         )
     db.execute("UPDATE index_meta SET identity=randomblob(16) WHERE name=?", (name,))
+    fields = "kind,stored,field,config,state,cursor"
+    db.execute(
+        f"""INSERT INTO field_sets(name,{fields},target)
+        SELECT ?,{fields},(SELECT identity FROM index_meta WHERE name=?) FROM field_sets
+        JOIN index_meta USING(name) WHERE name=? AND target=identity""",
+        (name, name, source),
+    )
+    request_sets(db, name)
     # A copy encodes its documents again, so their size is measured rather than assumed equal.
     track_size(db, name)
     request_maintenance(db, name)
 
 
 def backfill(store, stop=None):
-    """Index every unindexed, unencrypted namespace, one write transaction (commit) each.
+    """Index every unindexed, unencrypted namespace in short write transactions.
 
-    `stop` is an optional threading.Event checked between namespaces, so shutdown loses at most
-    the namespace in progress. Each rebuild is logged with its position and duration.
+    `stop` is an optional threading.Event checked between namespaces and between the steps of a
+    build, which the next start resumes. Each build is logged with its position and duration.
+
+    With `stop`, a namespace that fails is tried again, after pauses that grow, until it succeeds:
+    another writer may only have held the write lock for too long. Without, the error is raised.
     """
+    left = _left[store] = {}
     if not enabled():
         return
     with store.transaction() as db:
         names = [row[0] for row in db.execute("SELECT name FROM namespaces ORDER BY name")]
+    left.update(dict.fromkeys(names))
     started = time.monotonic()
-    rebuilt = 0
-    for position, name in enumerate(names, 1):
-        if stop is not None and stop.is_set():
-            logger.info("index backfill stopped after %d of %d namespaces", position - 1, len(names))
-            return
-        if _backfill_one(store, name, position, len(names)):
-            rebuilt += 1
+    rebuilt, pause = 0, RETRY_SECONDS
+    while left:
+        for position, name in enumerate(names, 1):
+            if name not in left:
+                continue
+            if stop is not None and stop.is_set():
+                logger.info("index backfill stopped after %d of %d namespaces", position - 1, len(names))
+                return
+            try:
+                complete = _backfill_one(store, name, position, len(names), stop)
+            except Exception as error:
+                if stop is None:
+                    raise
+                if is_busy(error):
+                    logger.info(
+                        "index backfill of namespace %s found the database busy; will retry", name
+                    )
+                    break  # So would the next namespace.
+                logger.exception("index backfill of namespace %s failed; will retry", name)
+                continue
+            rebuilt += complete
+            if complete or stop is None or not stop.is_set():
+                del left[name]
+                pause = RETRY_SECONDS
+        if left:
+            stop.wait(pause)
+            pause = min(2 * pause, MAX_RETRY_SECONDS)
     if rebuilt:
         logger.info(
             "index backfill rebuilt %d of %d namespaces in %.1f s",
@@ -252,10 +379,15 @@ def backfill(store, stop=None):
         )
 
 
-def _backfill_one(store, name, position, total):
+def backfill_left(store):
+    """How many namespaces the latest backfill of a store has yet to look at or to finish."""
+    return len(_left.get(store, ()))
+
+
+def _backfill_one(store, name, position, total, stop=None):
     """Rebuild or upgrade one namespace's index if it is not valid, else queue its maintenance.
 
-    Returns whether the index was not valid.
+    Returns whether the index was not valid and is now.
     """
     started = time.monotonic()
     with store.transaction(write=True) as db:
@@ -263,14 +395,20 @@ def _backfill_one(store, name, position, total):
         if not info or read_layout(db, name).encrypted:
             return False
         if valid(db, info):
+            builder.forget(db, name)  # Left by an older release that replaced the index.
+            builder.forget_void_sets(db, name)
+            request_sets(db, name)
             request_maintenance(db, name)
             return False
-        if valid(db, info, UPGRADABLE_FORMAT):
-            logger.info("index backfill %d of %d: upgrading namespace %s", position, total, name)
-            upgrade(store, db, name)
-        else:
-            logger.info("index backfill %d of %d: rebuilding namespace %s", position, total, name)
-            rebuild(store, db, name)
+        upgradable = valid(db, info, UPGRADABLE_FORMAT)
+        action = "upgrading" if upgradable else "rebuilding"
+        logger.info("index backfill %d of %d: %s namespace %s", position, total, action, name)
+        complete = builder.small(db, name)
+        if complete:
+            (upgrade if upgradable else rebuild)(store, db, name)
+    if not complete and not _build(store, name, stop):
+        logger.info("index backfill %d of %d: namespace %s is not complete", position, total, name)
+        return False
     metrics.inc("reef_index_rebuilds_total")
     logger.info(
         "index backfill %d of %d: namespace %s done in %.1f s",
@@ -282,14 +420,34 @@ def _backfill_one(store, name, position, total):
     return True
 
 
+def _build(store, name, stop):
+    """Run a build to its end; return whether it got there.
+
+    When other writers keep the write lock for too long, it goes on after a pause.
+    """
+    while True:
+        try:
+            return builder.run(store, name, stop)
+        except sqlite3.OperationalError as error:
+            if stop is None or not is_busy(error):
+                raise
+            logger.info("index build of namespace %s found the database busy; will retry", name)
+            stop.wait(RETRY_SECONDS)
+
+
 @dataclass
 class _Expected:
     """What the derived structures should hold, collected in one pass over the documents."""
 
+    # The one that clients asked for.
+    schema: dict
     found: dict
     attribute_fields: dict
     ordered_fields: dict
     text_fields: dict
+    # text_index.stored_names of these fields, and the FieldSets that lack some documents.
+    stored: dict
+    building: list
     docs: int = 0
     vectors: dict = field(default_factory=dict)
     attrs: set = field(default_factory=set)
@@ -301,15 +459,30 @@ class _Expected:
     def add(self, row):
         """Account for one stored document."""
         self.docs += 1
-        self.attrs.update(attributes.entries(row, self.attribute_fields))
-        self.ordered.update(ordered.entries(row, self.ordered_fields))
-        for name, key, words, length in text_index.entries(row, self.text_fields):
-            self.postings.update((name, term, key, tf, length) for term, tf in words.items())
-            self.lengths.add((name, key, length))
-            self.totals[name] += length
+        self._add_filters(row, self.attribute_fields, self.ordered_fields)
+        self._add_texts(row, self.text_fields, self.stored)
+        for one in self.building:
+            if one.cursor is None or str(row["id"]) > one.cursor:
+                continue
+            if one.kind == TEXT:
+                self._add_texts(row, {one.field: one.config}, {one.field: one.stored})
+            else:
+                only = {one.field: self.schema[one.field]}
+                self._add_filters(row, attributes.fields(only), ordered.fields(only))
         for col in self.found:
             if row.get(col) is not None:
                 self.vectors[col, str(row["id"])] = ivf.vector_blob(row[col])
+
+    def _add_filters(self, row, posted, numeric):
+        self.attrs.update(attributes.entries(row, posted))
+        self.ordered.update(ordered.entries(row, numeric))
+
+    def _add_texts(self, row, indexed, stored):
+        for name, key, words, length in text_index.entries(row, indexed):
+            name = stored.get(name, name)
+            self.postings.update((name, term, key, tf, length) for term, tf in words.items())
+            self.lengths.add((name, key, length))
+            self.totals[name] += length
 
 
 def _differences(name, label, items):
@@ -317,15 +490,31 @@ def _differences(name, label, items):
     return [f"{name}: {len(items)} {label}, e.g. {sorted(items)[:3]}"] if items else []
 
 
-def _stored_vectors(db, name):
-    """Stored sidecar vectors keyed by (column, document key)."""
-    rows = db.execute("SELECT col,key,vec FROM vectors WHERE name=?", (name,))
-    return {(col, key): bytes(vec) for col, key, vec in rows}
+def _entries(db, name, table):
+    """The index rows of a table with entries of attributes, without those of sets being deleted."""
+    kind = TEXT if table in builder.SET_TABLES[TEXT] else FILTERS
+    ignored = {
+        one.stored
+        for one in field_sets(db, name)
+        if one.kind == kind
+        and (one.state == LEAVING or one.state == BUILDING_SET and one.cursor is None)
+    }
+    rows = db.execute(f"SELECT {TABLES[table]} FROM {table} WHERE name=?", (name,))
+    return {tuple(row) for row in rows if row[0] not in ignored}
+
+
+def _stored_vectors(db, name, found):
+    """The vectors of the sidecar, of the columns `found`, keyed by (column, document key)."""
+    rows = db.execute(bodies.resolved(db, "SELECT col,key,vec FROM vectors WHERE name=?"), (name,))
+    return {
+        (col, key): bodies.vector(vec, found[col].dims).tobytes() if col in found else bytes(vec)
+        for col, key, vec in rows
+    }
 
 
 def verify_vectors(db, name, expected):
     """Problems with the vector sidecar's contents compared with the documents."""
-    actual = _stored_vectors(db, name)
+    actual = _stored_vectors(db, name, expected.found)
     wanted = expected.vectors
     differ = [key for key in wanted.keys() & actual.keys() if wanted[key] != actual[key]]
     return [
@@ -337,8 +526,7 @@ def verify_vectors(db, name, expected):
 
 def verify_attributes(db, name, expected):
     """Problems with the attribute postings compared with the documents."""
-    rows = db.execute("SELECT field,value,key FROM attrs WHERE name=?", (name,))
-    actual = {tuple(row) for row in rows}
+    actual = _entries(db, name, "attrs")
     return [
         *_differences(name, "attribute postings missing", expected.attrs - actual),
         *_differences(name, "unexpected attribute postings", actual - expected.attrs),
@@ -347,8 +535,7 @@ def verify_attributes(db, name, expected):
 
 def verify_ordered(db, name, expected):
     """Problems with the ordered attribute index compared with the documents."""
-    rows = db.execute("SELECT field,value,key FROM ordered WHERE name=?", (name,))
-    actual = {tuple(row) for row in rows}
+    actual = _entries(db, name, "ordered")
     return [
         *_differences(name, "ordered entries missing", expected.ordered - actual),
         *_differences(name, "unexpected ordered entries", actual - expected.ordered),
@@ -372,8 +559,7 @@ def verify_text(db, name, expected):
         ("text_lengths", expected.lengths),
         ("text_totals", set(expected.totals.items())),
     ):
-        rows = db.execute(f"SELECT {TABLES[table]} FROM {table} WHERE name=?", (name,))
-        actual = {tuple(row) for row in rows}
+        actual = _entries(db, name, table)
         problems += _differences(name, f"{table} entries missing", wanted - actual)
         problems += _differences(name, f"unexpected {table} entries", actual - wanted)
     return problems
@@ -382,7 +568,7 @@ def verify_text(db, name, expected):
 def verify_clusters(db, name, expected):
     """Problems with IVF placement, generations and per-column counts."""
     found = expected.found
-    actual = _stored_vectors(db, name)
+    actual = _stored_vectors(db, name, found)
     stray = set()
     for table in ivf.TABLES:
         stray.update(row[0] for row in db.execute(f"SELECT col FROM {table} WHERE name=?", (name,)))
@@ -427,6 +613,9 @@ def verify_clusters(db, name, expected):
 def verify(store, db, name):
     """Human-readable inconsistencies between a namespace's documents and its index."""
     info = store.info(db, name)
+    meta = read_meta(db, name)
+    if meta and meta.version == BUILDING:
+        return []  # Its rows are neither complete nor in use.
     if read_layout(db, name).encrypted or not valid(db, info):
         counts = {
             table: db.execute(f"SELECT count(*) FROM {table} WHERE name=?", (name,)).fetchone()[0]
@@ -439,15 +628,17 @@ def verify(store, db, name):
         ]
     schema, metric = info["schema"], info["metric"]
     expected = _Expected(
+        info["wanted_schema"],
         columns(schema, metric),
         attributes.fields(schema),
         ordered.fields(schema),
         text_index.fields(schema),
+        text_index.stored_names(schema),
+        [one for one in field_sets(db, name) if one.state == BUILDING_SET],
     )
     for row in store.documents(db, name):
         expected.add(row)
     problems = []
-    meta = read_meta(db, name)
     if meta.docs != expected.docs:
         problems.append(
             f"{name}: index_meta.docs is {meta.docs}, namespace has {expected.docs} documents"

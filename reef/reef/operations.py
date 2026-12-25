@@ -5,12 +5,14 @@ import logging
 import secrets
 import sqlite3
 import time
+from contextlib import contextmanager
 
-from . import metrics, recall
+from . import index, metrics, recall
 from .admission import QueryBusy
 from .config import env_int
 from .deadline import QueryTimeout
 from .layout import Codec, KeyUnavailable, Layout, read_layout
+from .source import QueryTooLarge
 from .store import Missing, check_name, encode, normalize_copy, now
 
 
@@ -121,9 +123,55 @@ def forget(db, name):
     db.execute("DELETE FROM operations WHERE name=?", (name,))
 
 
+# Percentage done of the copies that this process is running, by operation token. It is not stored with
+# the operation, because a copy is one transaction, before whose end nobody would see it.
+_percent_done = {}
+# A copied document takes about as long as this many index rows (measured on 67,763 chat messages).
+DOCUMENT_WEIGHT = 80
+# SQLite instructions between two updates of a percentage: some thousand rows.
+PROGRESS_INTERVAL = 100_000
+
+
+def _copy_size(store, name):
+    """(documents, index rows) of a namespace; both 0 if it does not exist."""
+    with store.transaction() as db:
+        return tuple(
+            sum(
+                db.execute(f"SELECT count(*) FROM {table} WHERE name=?", (name,)).fetchone()[0]
+                for table in tables
+            )
+            for tables in (["docs"], index.TABLES)
+        )
+
+
+@contextmanager
+def _measured(db, token, documents, rows):
+    """Keep the percentage of the enclosed copy, of a namespace of this size, for unpack()."""
+    before = db.total_changes
+    total = documents * DOCUMENT_WEIGHT + rows
+
+    def update():
+        # First the documents, two changed rows each, then the index.
+        changes = db.total_changes - before
+        copied = min(changes // 2, documents)
+        done = copied * DOCUMENT_WEIGHT + changes - 2 * copied
+        _percent_done[token] = min(99, 100 * done // max(total, 1))
+
+    db.set_progress_handler(update, PROGRESS_INTERVAL)
+    try:
+        yield
+    finally:
+        db.set_progress_handler(None, 0)
+
+
 def unpack(store, token, raw):
-    """An operation's stored state as JSON bytes, decrypting a sealed recall result."""
+    """An operation's state as JSON bytes, decrypting a sealed recall result.
+
+    A copy that is running now also has `progress_percent`.
+    """
     state = json.loads(raw)
+    if state.get("status") == "running" and (percent := _percent_done.get(token)) is not None:
+        return encode(state | {"progress_percent": percent})
     if "sealed" in state:
         codec = Codec(Layout(1, state["key"], bytes.fromhex(state["salt"])), store.keys)
         return codec.open("response:" + token, bytes.fromhex(state["sealed"]))
@@ -142,6 +190,7 @@ def _failure(exc):
         LifetimeChanged: 409,
         QueryBusy: 429,
         QueryTimeout: 503,
+        QueryTooLarge: 503,
     }.get(type(exc), 400)
     return {"error": {"status_code": code, "detail": {"error": str(exc), "status": "error"}}}
 
@@ -179,7 +228,7 @@ def complete(store, token):
                 with store.admit_query(name, {"rank_by": args.get("rank_by")}, db):
                     state["result"] = {"success": recall.evaluate(store, db, name, args)}
         except (ValueError, KeyUnavailable, QueryBusy, QueryTimeout) as exc:
-            if isinstance(exc, QueryTimeout):
+            if type(exc) is QueryTimeout:
                 metrics.inc("reef_queries_timed_out_total")
             elif isinstance(exc, QueryBusy):
                 metrics.inc("reef_queries_rejected_total")
@@ -205,6 +254,15 @@ def complete(store, token):
                 _finish(db, token, raw)
         return
 
+    _percent_done[token] = 0
+    try:
+        _copy(store, token, _copy_size(store, body["copy_from_namespace"]))
+    finally:
+        _percent_done.pop(token, None)
+
+
+def _copy(store, token, size):
+    """Run a pending copy of a namespace of `size`, as from _copy_size, and record its result."""
     with store.transaction(write=True) as db:
         row = db.execute(
             "SELECT name,result,body,lifetimes FROM operations JOIN pending USING(token) WHERE token=?",
@@ -217,7 +275,9 @@ def complete(store, token):
         db.execute("SAVEPOINT clone")
         try:
             _check_lifetimes(db, lifetimes)
-            state["result"] = {"success": store.write(db, name, json.loads(body))}
+            with _measured(db, token, *size):
+                copied = store.write(db, name, json.loads(body))
+            state["result"] = {"success": copied}
         except (ValueError, KeyUnavailable) as exc:
             db.execute("ROLLBACK TO clone")
             state["result"] = _failure(exc)

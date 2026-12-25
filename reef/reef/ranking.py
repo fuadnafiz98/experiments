@@ -6,12 +6,13 @@ import math
 import re
 from collections import Counter
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from dataclasses import field as dataclass_field
 
 import numpy as np
 
 from .deadline import check, checked
-from .schema import type_of
+from .filters import _datetime
+from .schema import is_vector_type, type_of
 from .text import tokenize as tokenize
 from .text import tokenize_query
 
@@ -35,7 +36,8 @@ def _schema_config(schema, field):
 def _bm25_query(field, query, schema, options=None):
     config = _schema_config(schema, field).get("full_text_search")
     if config is None or config is False:
-        raise ValueError(f"{field} must have full_text_search enabled")
+        unknown = "" if field in schema else f": unknown attribute {field!r}"
+        raise ValueError(f"{field} must have full_text_search enabled{unknown}")
     if options is None:
         options = {}
     if (
@@ -75,6 +77,8 @@ class BM25Field:
 class BM25Corpus:
     population: int
     fields: dict[str, BM25Field]
+    # {id(clause): IDs} for clauses of the rank expression that match no other documents.
+    matching: dict = dataclass_field(default_factory=dict)
 
 
 def bm25_page(ids, corpus, expr, schema, needed):
@@ -312,7 +316,12 @@ def _dense(rows, field, query, metric, schema):
     if any(
         not isinstance(row[field], (tuple, list)) or len(row[field]) != len(query) for row in present
     ):
-        raise ValueError("query vector dimension does not match stored vectors")
+        message = "query vector dimension does not match stored vectors"
+        if not is_vector_type(vector_type):
+            message += f": {field!r} is not a vector attribute"
+            if embed := column.get("embed"):
+                message += f"; rank by its vector attribute {embed['attribute']!r}"
+        raise ValueError(message)
     matrix = np.asarray([row[field] for row in present], dtype=np.float64)
     check()
     distances = dense_distances(matrix, query, metric)
@@ -330,18 +339,6 @@ def _duration(value):
         units = {"s": 1000, "m": 60_000, "h": 3_600_000, "d": 86_400_000, "w": 604_800_000}
         return float(match[1]) * units[match[2]]
     return _number(value)
-
-
-def _distance(left, right):
-    if isinstance(left, str) and isinstance(right, str):
-        left = datetime.fromisoformat(left)
-        right = datetime.fromisoformat(right)
-        if left.tzinfo is None:
-            left = left.replace(tzinfo=UTC)
-        if right.tzinfo is None:
-            right = right.replace(tzinfo=UTC)
-        return abs((left - right).total_seconds() * 1000)
-    return abs(_number(left) - _number(right))
 
 
 def _score(rows, expr, schema, corpus, *, depth=0, guarded=False):
@@ -385,16 +382,14 @@ def _score(rows, expr, schema, corpus, *, depth=0, guarded=False):
             and isinstance(operand[1], str)
             and type_of(schema.get(operand[1])) == "datetime"
         ):
-            epoch = "1970-01-01T00:00:00Z"
             if not isinstance(origin, str):
                 raise ValueError("Datetime Dist requires an ISO string origin")
-            missing = _distance(epoch, origin)
-            return [
-                _distance(row[operand[1]], origin) if row.get(operand[1]) is not None else missing
-                for row in rows
-            ]
-        _number(origin)
-        return [_distance(value, origin) for value in child(operand, safe=True)]
+            # Whole milliseconds, like stored values and the operands of filters. A document without a
+            # value counts as one at the epoch.
+            origin = _datetime(origin, operand[1])
+            return [float(abs((_datetime(row.get(operand[1])) or 0) - origin)) for row in rows]
+        origin = _number(origin)
+        return [abs(_number(value) - origin) for value in child(operand, safe=True)]
     if op in {"Saturate", "Decay"} and len(expr) == 3 and isinstance(expr[2], dict):
         midpoint = _duration(expr[2].get("midpoint"))
         exponent = _number(expr[2].get("exponent", 1))
@@ -426,6 +421,8 @@ def _score(rows, expr, schema, corpus, *, depth=0, guarded=False):
     from .filters import compile_filter
 
     predicate = compile_filter(expr, schema)
+    if isinstance(corpus, BM25Corpus) and (ids := corpus.matching.get(id(expr))) is not None:
+        return [float(row["id"] in ids and predicate(row)) for row in rows]
     return [float(predicate(row)) for row in rows]
 
 

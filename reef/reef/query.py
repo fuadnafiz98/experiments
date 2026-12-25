@@ -4,8 +4,10 @@ import base64
 import math
 import os
 import struct
+from bisect import bisect_right
 from collections import Counter, defaultdict
 from collections.abc import Callable
+from contextvars import ContextVar
 from itertools import product
 from statistics import mean
 from sys import float_info
@@ -13,13 +15,14 @@ from typing import NamedTuple
 
 import numpy as np
 
+from . import config
 from .aggregate_expr import INTEGER_RANGES, NUMERIC, compile_expression
 from .deadline import checked, query_deadline
 from .filters import candidate_safe, compile_filter
 from .highlight import highlight
-from .ranking import rank
-from .schema import is_vector_type, type_of
-from .source import IndexedSource, ListSource
+from .ranking import _bm25_query, rank
+from .schema import embedding_aliases, is_vector_type, type_of
+from .source import IndexedSource, ListSource, mentioned
 
 MAX_LIMIT = 10_000
 QUERY_FIELDS = {
@@ -35,12 +38,32 @@ QUERY_FIELDS = {
     "top_k",
     "offset",
 }
+# The field that the extension "max-distance" adds.
+MAX_DISTANCE = "max_distance"
 COMMON_FIELDS = {"consistency", "vector_encoding"}
+# A dict whose keys collect the attributes that the filters of the current request name but the
+# namespace does not have, or None where nobody asks. Such a filter is valid and matches as if the
+# value were null. The dict is shared with the contexts copied from this one (pinned readers).
+unknown_attributes = ContextVar("reef_unknown_attributes", default=None)
 
 
-def _integer(value, name, minimum, maximum):
+class DuplicateField(ValueError):
+    """A query names its ranking twice, as rank_by and as order_by (HTTP 422)."""
+
+
+def accept_order_by(body):
+    """Rename `order_by` to `rank_by`, of which it is an alias, in a request and its subqueries."""
+    queries = body.get("queries")
+    for part in [body, *(queries if isinstance(queries, list) else [])]:
+        if isinstance(part, dict) and "order_by" in part:
+            if "rank_by" in part:
+                raise DuplicateField("duplicate field rank_by")
+            part["rank_by"] = part.pop("order_by")
+
+
+def _integer(value, name, minimum, maximum, hint=""):
     if type(value) is not int or not minimum <= value <= maximum:
-        raise ValueError(f"{name} must be an integer from {minimum} to {maximum}")
+        raise ValueError(f"{name} must be an integer from {minimum} to {maximum}{hint}")
     return value
 
 
@@ -82,11 +105,18 @@ def _check_ranked_attributes(rank_by, schema):
     _known_attributes(names, schema)
 
 
+OFFSET_HINT = "; to read further, filter on the ranking attribute and repeat"
+
+
+def _is_zero(limit):
+    return type(limit) is int and limit == 0
+
+
 def _parse_limit(body, schema, *, required):
     if "limit" in body and "top_k" in body:
         raise ValueError("Specify only one of limit and top_k")
     limit = body.get("limit", body.get("top_k"))
-    offset = _integer(body.get("offset", 0), "offset", 0, MAX_LIMIT - 2)
+    offset = _integer(body.get("offset", 0), "offset", 0, MAX_LIMIT - 2, OFFSET_HINT)
     maximum = MAX_LIMIT - offset - bool(offset)
     if not body.keys() & {"limit", "top_k"}:
         if required:
@@ -101,12 +131,27 @@ def _parse_limit(body, schema, *, required):
             if not isinstance(per, dict) or set(per) != {"attributes", "limit"}:
                 raise ValueError("limit.per requires attributes and limit")
         limit = limit.get("total")
-    limit = _integer(limit, "limit", 1, maximum)
+    # Zero is valid too and asks for no rows; the message keeps naming the limits that return some.
+    if not _is_zero(limit):
+        limit = _integer(limit, "limit", 1, maximum)
     if per is not None:
         attributes = _attribute_list(per["attributes"], "limit.per.attributes")
         _known_attributes(attributes, schema)
         per = (attributes, _integer(per["limit"], "limit.per.limit", 1, MAX_LIMIT))
     return limit, offset, per
+
+
+def _nonzero_limit(body):
+    """`body` with a limit of 0 replaced by 2.
+
+    The index paths choose documents for a page of at least one row. Asking them for such a page
+    and returning none of it refuses the same requests as any other limit does. It is two rows
+    because only for one row does the billing depend on a switchable path ("wide-vector").
+    """
+    limit = body.get("limit", body.get("top_k"))
+    if isinstance(limit, dict):
+        return body | {"limit": limit | {"total": 2}} if _is_zero(limit.get("total")) else body
+    return body | {"limit" if "limit" in body else "top_k": 2} if _is_zero(limit) else body
 
 
 def _freeze(value):
@@ -249,7 +294,8 @@ MAX_GROUP_COMBINATIONS = 10_000
 MAX_GROUP_MEMBERSHIPS = 10_000_000
 
 
-def _group_aggregates(rows, spec, groups, offset, limit, encoding):
+def _grouped(rows, groups):
+    """({group: its rows}, {group: its values before _freeze}) of validated groups."""
     grouped = defaultdict(list)
     originals = {}
     budget = MAX_GROUP_MEMBERSHIPS
@@ -273,16 +319,25 @@ def _group_aggregates(rows, spec, groups, offset, limit, encoding):
             key = tuple(_freeze(value) for value in combination)
             originals[key] = combination
             grouped[key].append(row)
-    keys = sorted(grouped, key=lambda group: tuple((value is not None, value) for value in group))
-    group_types = [(alias, kind) for alias, kind, _, _ in groups]
-    return [
-        {
-            alias: _wire_value(value, kind, encoding)
-            for (alias, kind), value in zip(group_types, originals[key], strict=True)
-        }
-        | _aggregates(grouped[key], spec)
-        for key in keys[offset : offset + limit]
-    ]
+    return grouped, originals
+
+
+def _group_page(aggregates, originals, plan, encoding):
+    """The answer of a grouped query: its page of the groups in `originals`, in their order.
+
+    `aggregates` returns the aggregations of a group. `originals` holds the values of each.
+    """
+    keys = sorted(originals, key=lambda group: tuple((value is not None, value) for value in group))
+    return {
+        "aggregation_groups": [
+            {
+                alias: _wire_value(value, kind, encoding)
+                for (alias, kind, _, _), value in zip(plan.groups, originals[key], strict=True)
+            }
+            | aggregates(key)
+            for key in keys[plan.offset : plan.offset + plan.limit]
+        ]
+    }
 
 
 def _project_attributes(body, schema):
@@ -379,35 +434,142 @@ def _plan(body, schema, ranked):
 
 
 def _index_counts(source, body, schema, plan, encoding):
-    """The answer to a pure row count, or one per value of an attribute, if the index holds it."""
-    if any(get is not None for _, get, _, _ in plan.spec.values()):
+    """The answer to row counts and distinct counts, in total or per group, if the index holds it."""
+    if all(get is None for _, get, _, _ in plan.spec.values()):
+        if plan.groups is None:
+            matches = source.count_matches(body, schema)
+            return None if matches is None else {"aggregations": dict.fromkeys(plan.spec, matches)}
+        if len(plan.groups) == 1 and body.get("filters") is None:
+            (group,) = body["group_by"]
+            field = group if isinstance(group, str) else next(iter(group.values()))
+            counts = source.count_values(field, schema) if isinstance(field, str) else None
+            if counts is not None:
+                values = {(value,): (value,) for value in counts}
+                return _group_page(
+                    lambda key: dict.fromkeys(plan.spec, counts[key[0]]), values, plan, encoding
+                )
+    if (found := source.count_groups(body, schema)) is None:
         return None
+    counted, rows = found
     if plan.groups is None:
-        matches = source.count_matches(body, schema)
-        return None if matches is None else {"aggregations": dict.fromkeys(plan.spec, matches)}
-    if len(plan.groups) != 1 or body.get("filters") is not None:
-        return None
-    (group,) = body["group_by"]
-    field = group if isinstance(group, str) else next(iter(group.values()))
-    counts = source.count_values(field, schema) if isinstance(field, str) else None
-    if counts is None:
-        return None
-    ((alias, kind, _, _),) = plan.groups
-    # The order and page of _group_aggregates.
-    values = sorted(counts, key=lambda value: (value is not None, value))
-    return {
-        "aggregation_groups": [
-            {alias: _wire_value(value, kind, encoding)} | dict.fromkeys(plan.spec, counts[value])
-            for value in values[plan.offset : plan.offset + plan.limit]
-        ]
-    }
+        return {"aggregations": counted[()]}
+    # No counted group has any of these rows.
+    others, originals = _grouped(rows, plan.groups)
+    return _group_page(
+        lambda key: counted[key] if key in counted else _aggregates(others[key], plan.spec),
+        originals | {key: key for key in counted},
+        plan,
+        encoding,
+    )
 
 
-def _single(source, body, schema, metric, encoding):
+def _filter_attributes(expr):
+    """Every attribute that a filter tests, in the order of the filter, which need not be valid."""
+    pending = [expr]
+    while pending:
+        node = pending.pop()
+        if not isinstance(node, (list, tuple)):
+            continue
+        if len(node) > 2:
+            if isinstance(node[0], str):
+                yield node[0]
+        elif len(node) == 2 and node[0] == "Not":
+            pending.append(node[1])
+        elif len(node) == 2 and isinstance(node[1], (list, tuple)):
+            pending.extend(reversed(node[1]))
+
+
+# Most attributes that the error about an unknown one lists.
+MAX_LISTED_ATTRIBUTES = 50
+
+
+def _check_filter_attributes(expr, schema):
+    """Reject a filter on an attribute that the namespace does not have."""
+    known = schema.keys() | {"id"}
+    accepted = known | embedding_aliases(schema).keys()
+    unknown = next((name for name in _filter_attributes(expr) if name not in accepted), None)
+    if unknown is not None:
+        # A malformed filter gets its own error. Without a schema only the form is checked: some
+        # operators are refused on an attribute that the schema lacks, which is the error below.
+        compile_filter(expr, allow_ref_new=False)
+        listed = sorted(known)
+        if len(listed) > MAX_LISTED_ATTRIBUTES:
+            listed[MAX_LISTED_ATTRIBUTES:] = ["..."]
+        raise ValueError(
+            f"Unknown attribute {unknown!r} in filters; known attributes: {', '.join(listed)}"
+        )
+
+
+def _parse_max_distance(body):
+    """The largest distance that a row of a vector search may have, or None without such a limit."""
+    if MAX_DISTANCE not in body:
+        return None
+    rank_by = body.get("rank_by")
+    if not isinstance(rank_by, list) or len(rank_by) != 3 or rank_by[1] not in ("ANN", "kNN"):
+        raise ValueError(f"{MAX_DISTANCE} requires a rank_by with ANN or kNN")
+    value = body[MAX_DISTANCE]
+    if type(value) not in (int, float) or not -float_info.max <= value <= float_info.max:
+        raise ValueError(f"{MAX_DISTANCE} must be a finite number")
+    return value
+
+
+def _note_unknown_attributes(expr, schema):
+    """Add the attributes of a validated filter that the schema lacks to `unknown_attributes`."""
+    noted = unknown_attributes.get()
+    if noted is not None:
+        known = schema.keys() | {"id"}
+        noted.update(dict.fromkeys(name for name in _filter_attributes(expr) if name not in known))
+
+
+class _Prepared(NamedTuple):
+    """One query part after every check that needs no document."""
+
+    body: dict
+    metric: str | None
+    max_distance: float | None
+    # The compiled filter, or None without one.
+    predicate: Callable | None
+    # None if a document can make the filter fail: that error comes before those of the plan.
+    plan: Plan | None
+
+
+# Names that begin a score formula and not a BM25 leaf on an attribute of that name.
+FORMULAS = {"Sum", "Max", "Product", "Dist", "Saturate", "Decay", "Attribute"}
+
+
+def _is_bm25(rank_by):
+    """Whether a ranking with a string in front is one BM25 leaf."""
+    return len(rank_by) in (3, 4) and rank_by[1] == "BM25" and rank_by[0] not in FORMULAS
+
+
+def _check_ranking(rank_by, schema, metric):
+    """Raise the error that a sort, a vector search or one BM25 leaf gives whatever the documents.
+
+    Ranking no rows raises those of the first two. In a score formula an error that a document
+    causes in one clause comes before the error of the next clause, so a formula is left to the
+    ranking.
+    """
+    if not isinstance(rank_by, list) or not rank_by or not isinstance(rank_by[0], str):
+        rank([], rank_by, schema, metric)
+    elif rank_by[1:] in (["asc"], ["desc"]) or rank_by[1:2] in (["ANN"], ["kNN"]):
+        rank([], rank_by, schema, metric)
+    elif _is_bm25(rank_by):
+        field, _, query, *options = rank_by
+        _bm25_query(field, query, schema, *options)
+
+
+def _prepare(body, schema, metric):
+    """The _Prepared form of a query part, or the error that comes before any a document causes.
+
+    Errors come in this order: the filter's own, one a document causes in the filter, those of the
+    plan, then those of the ranking. Without a filter, or with one that no document can make fail,
+    nothing in between depends on documents, so all of these are raised here.
+    """
     if not isinstance(body, dict):
         raise ValueError("Each query must be an object")
-    if set(body) - QUERY_FIELDS:
-        raise ValueError(f"Unsupported query option {min(set(body) - QUERY_FIELDS)!r}")
+    fields = QUERY_FIELDS | {MAX_DISTANCE} if "max-distance" in config.extensions else QUERY_FIELDS
+    if set(body) - fields:
+        raise ValueError(f"Unsupported query option {min(set(body) - fields)!r}")
     metric = body.get("distance_metric", metric)
     if metric not in (None, "cosine_distance", "euclidean_squared"):
         raise ValueError("Invalid distance_metric")
@@ -418,34 +580,71 @@ def _single(source, body, schema, metric, encoding):
         raise ValueError("rank_by must be an array")
     if ranked:
         _check_ranked_attributes(body["rank_by"], schema)
-    # Errors come in this order: the filter's own, one a document causes in the filter, then the
-    # plan's. Without a filter, or with one that no document can make fail, nothing in between
-    # depends on documents, so the plan comes first and an invalid query fails before they are read.
+    max_distance = _parse_max_distance(body)
     predicate = plan = None
     filters = body.get("filters")
     if filters is not None:
+        if "strict-filters" in config.extensions:
+            _check_filter_attributes(filters, schema)
         predicate = compile_filter(filters, schema, allow_ref_new=False)
+        _note_unknown_attributes(filters, schema)
     if filters is None or candidate_safe(filters, schema):
         plan = _plan(body, schema, ranked)
+        if ranked:
+            _check_ranking(body["rank_by"], schema, metric)
+    return _Prepared(body, metric, max_distance, predicate, plan)
+
+
+def _cannot_fail(prepared):
+    """Whether no document can make a query part fail.
+
+    For sorts, one BM25 leaf without parameters (large ones overflow for some texts) and plain counts.
+    """
+    body, plan = prepared.body, prepared.plan
+    if plan is None or "compute_attributes" in body:
+        return False
+    if plan.spec is not None:
+        plain = all(isinstance(group, str) for group in body.get("group_by", []))
+        return plain and all(get is None for _, get, _, _ in plan.spec.values())
+    first, *rest = body["rank_by"]
+    if isinstance(first, list) or rest in (["asc"], ["desc"]):
+        return True
+    return isinstance(first, str) and len(rest) == 2 and _is_bm25(body["rank_by"])
+
+
+def _single(source, prepared, schema, encoding):
+    """The answer of a query part."""
+    body, metric, max_distance, predicate, plan = prepared
+    ranked = "rank_by" in body
     if plan is not None and plan.spec is not None and isinstance(source, IndexedSource):
         if (counted := _index_counts(source, body, schema, plan, encoding)) is not None:
             return counted
-    rows, corpus = source.select(body, schema, metric)
-    candidates = rows if predicate is None else [row for row in rows if predicate(row)]
-    limit, offset, per, select, spec, groups = plan or _plan(body, schema, ranked)
+    rows, corpus = source.select(_nonzero_limit(body) if ranked else body, schema, metric)
+    if predicate is None:
+        candidates = rows
+    elif isinstance(source, IndexedSource):
+        candidates = source.passing(rows, body["filters"], predicate)
+    else:
+        candidates = [row for row in rows if predicate(row)]
+    plan = plan or _plan(body, schema, ranked)
+    limit, offset, per, select, spec, groups = plan
     if spec is not None:
         if groups is None:
             return {"aggregations": _aggregates(candidates, spec)}
-        return {
-            "aggregation_groups": _group_aggregates(candidates, spec, groups, offset, limit, encoding)
-        }
+        grouped, originals = _grouped(candidates, groups)
+        return _group_page(lambda key: _aggregates(grouped[key], spec), originals, plan, encoding)
     output = []
-    page = _page(rank(candidates, body["rank_by"], schema, metric, corpus=corpus), limit, offset, per)
-    computed = _computed_attributes(body, [row for row, _ in page], schema, metric, corpus)
+    ordered = rank(candidates, body["rank_by"], schema, metric, corpus=corpus)
+    if max_distance is not None:
+        # A vector search is sorted by distance, and its candidates hold the first rows of that order.
+        del ordered[bisect_right(ordered, max_distance, key=lambda pair: pair[1]) :]
+    page = _page(ordered, limit, offset, per)
     rows = [row for row, _ in page]
     if isinstance(source, IndexedSource):
-        # Its rows may lack vectors that only the projection reads.
-        rows = source.complete(rows, select)
+        # Its rows may lack what only the projection or the computed attributes read.
+        named = mentioned(body) if "compute_attributes" in body else ()
+        rows = source.complete(rows, lambda name: name in named or select(name))
+    computed = _computed_attributes(body, rows, schema, metric, corpus)
     for row, (_, score) in zip(rows, page, strict=True):
         result = {"id": row["id"]}
         result.update(
@@ -462,7 +661,8 @@ def _single(source, body, schema, metric, encoding):
     return {"rows": output}
 
 
-def _fuse(source, results, specification, body, schema):
+def _fusion(specification, ranked):
+    """(rank constant, weights) of a rank fusion; `ranked` tells of each subquery whether it has rows."""
     if not isinstance(specification, list) or not (
         specification == ["RRF"]
         or len(specification) == 2
@@ -470,7 +670,7 @@ def _fuse(source, results, specification, body, schema):
         and isinstance(specification[1], dict)
     ):
         raise ValueError("rerank_by supports reciprocal rank fusion via ['RRF']")
-    if len(results) < 2 or any("rows" not in result for result in results):
+    if len(ranked) < 2 or not all(ranked):
         raise ValueError("RRF requires at least two ranked subqueries")
     options = specification[1] if len(specification) == 2 else {}
     if set(options) - {"rank_constant", "weights"}:
@@ -478,15 +678,19 @@ def _fuse(source, results, specification, body, schema):
     constant = options.get("rank_constant", 60)
     if type(constant) is not int or constant < 1:
         raise ValueError("RRF rank_constant must be a positive integer")
-    weights = options.get("weights", [1] * len(results))
+    weights = options.get("weights", [1] * len(ranked))
     if (
         not isinstance(weights, list)
-        or len(weights) != len(results)
+        or len(weights) != len(ranked)
         or any(
             type(weight) not in (int, float) or not 0 < weight <= float_info.max for weight in weights
         )
     ):
         raise ValueError("RRF weights require one positive number per subquery")
+    return constant, weights
+
+
+def _fuse(source, results, constant, weights, body, schema):
     scores = defaultdict(float)
     documents = {}
     for result, weight in zip(results, weights):
@@ -530,18 +734,36 @@ def _query(rows, body, schema, metric):
         _integer(consistency["max_staleness_seconds"], "consistency.max_staleness_seconds", 1, 3600)
     core = {name: value for name, value in body.items() if name not in COMMON_FIELDS}
     if "queries" not in core:
-        return _single(source, core, schema, metric, encoding)
+        return _single(source, _prepare(core, schema, metric), schema, encoding)
     if set(core) - {"queries", "rerank_by", "limit", "top_k", "offset"}:
         raise ValueError("Multi-query options belong inside each subquery")
     queries = core["queries"]
     if not isinstance(queries, list) or not 1 <= len(queries) <= 16:
         raise ValueError("queries must contain one to sixteen subqueries")
-    results = [_single(source, item, schema, metric, encoding) for item in queries]
+    # The errors of a subquery come after those that a document causes in an earlier one. Up to the
+    # first in which one can, all are checked before documents are read.
+    prepared = []
+    for item in queries:
+        prepared.append(_prepare(item, schema, metric))
+        if not _cannot_fail(prepared[-1]):
+            break
+    else:
+        _outer(core, queries)
+    results = [_single(source, part, schema, encoding) for part in prepared]
+    for item in queries[len(prepared) :]:
+        results.append(_single(source, _prepare(item, schema, metric), schema, encoding))
+    if (fusion := _outer(core, queries)) is not None:
+        return _fuse(source, results, *fusion, core, schema)
+    return {"results": results}
+
+
+def _outer(core, queries):
+    """What _fusion returns for the options beside valid `queries`, or None without a fusion."""
     if "rerank_by" in core:
-        return _fuse(source, results, core["rerank_by"], core, schema)
+        return _fusion(core["rerank_by"], ["rank_by" in part for part in queries])
     if set(core) & {"limit", "top_k", "offset"}:
         raise ValueError("An outer multi-query limit requires rerank_by")
-    return {"results": results}
+    return None
 
 
 def _attribute_type(name, schema):

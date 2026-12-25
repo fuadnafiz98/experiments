@@ -429,6 +429,15 @@ def _dense_vector(value, dims, dtype):
     return [_precision(point, dtype) for point in values]
 
 
+def parse_datetime(text, attribute=None):
+    """The datetime of an ISO 8601 string; the error names the attribute, if given, and the format."""
+    try:
+        return datetime.fromisoformat(text)
+    except ValueError as exc:
+        where = "" if attribute is None else f" for attribute {attribute!r}"
+        raise ValueError(f"{exc}{where}: expected a date and time such as 2026-01-31T00:00:00Z") from exc
+
+
 def _scalar(value, kind, filterable):
     if kind == "string" and isinstance(value, str):
         if _size(value) <= (_FILTERABLE_STRING_LIMIT if filterable else _ATTRIBUTE_LIMIT):
@@ -445,7 +454,7 @@ def _scalar(value, kind, filterable):
     if kind == "uuid" and isinstance(value, str):
         return str(UUID(value))
     if kind == "datetime" and isinstance(value, str):
-        parsed = datetime.fromisoformat(value)
+        parsed = parse_datetime(value)
         try:
             if parsed.tzinfo is not None:
                 parsed = parsed.astimezone(UTC)

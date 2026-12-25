@@ -1,11 +1,12 @@
 """Full-text tokenization, normalization, and source positions."""
 
 import unicodedata
-from functools import lru_cache
+from functools import lru_cache, partial
 
 import regex
 
 from .cjk import CJK_TOKENIZERS, dictionary_tokens
+from .config import index_settings
 
 _WORD_BOUNDARY = regex.compile(r"\b", regex.WORD)
 _WORD_LIKE = regex.compile(r"[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3\u05f4]")
@@ -80,6 +81,12 @@ def _stemmer(language):
     return snowballstemmer.stemmer(language)
 
 
+@lru_cache(maxsize=65_536)
+def _stem(language, word):
+    # A new stemmer each time: it takes a hundredth of the time stemming does.
+    return _stemmer(language).stemWord(word)
+
+
 def _ascii_fold(word):
     parts = []
     for grapheme in _GRAPHEME.findall(word):
@@ -114,13 +121,15 @@ def _raw_spans(part, tokenizer):
     if tokenizer == "whitespace":
         yield from (match.span() for match in _NON_WHITESPACE.finditer(part))
     elif tokenizer in {"word_v3", "word_v4"}:
+        # The regex module gives up the interpreter lock in every match unless told not to. Beside a busy
+        # query that made tokenizing ten times slower.
         start = 0
-        for boundary in _WORD_BOUNDARY.finditer(part):
+        for boundary in _WORD_BOUNDARY.finditer(part, concurrent=False):
             end = boundary.start()
-            if _WORD_LIKE.search(part, start, end):
+            if _WORD_LIKE.search(part, start, end, concurrent=False):
                 yield start, end
             start = end
-        if _WORD_LIKE.search(part, start):
+        if _WORD_LIKE.search(part, start, concurrent=False):
             yield start, len(part)
     elif tokenizer in {"word_v0", "word_v1", "word_v2"}:
         yield from _legacy_spans(part, tokenizer)
@@ -138,7 +147,11 @@ def _analyze(part, config):
         return
     language = config.get("language", "english")
     stopwords = _stopwords(language) if config.get("remove_stopwords") else ()
-    stemmer = _stemmer(language) if config.get("stemming") else None
+    stem = None
+    if config.get("stemming"):
+        stem = _stemmer(language).stemWord
+        if "stem-cache" not in index_settings.disabled:
+            stem = partial(_stem, language)
     for position, (start, end) in enumerate(_raw_spans(part, tokenizer)):
         word = part[start:end]
         if len(word.encode()) > max_length:
@@ -147,8 +160,8 @@ def _analyze(part, config):
             word = word.lower()
         if word in stopwords:
             continue
-        if stemmer is not None:
-            word = stemmer.stemWord(word)
+        if stem is not None:
+            word = stem(word)
         if config.get("ascii_folding") and not word.isascii():
             word = _ascii_fold(word)
             if not config.get("case_sensitive"):
@@ -172,22 +185,38 @@ def tokenize(value, config=None):
 
 
 def tokenize_query(value, config=None, *, last_as_prefix=False):
-    """Return the analyzed exact terms and optional final-token prefix."""
+    """Return the analyzed exact terms and optional final-token prefix.
+
+    There is no prefix if analysis drops the last word, as a stopword or because it is too long: the
+    word before it has been typed to its end.
+    """
     if value is None:
         raise ValueError("text query must be a string or an array of strings")
     exact = tokenize(value, config)
-    prefix = exact.pop() if last_as_prefix and exact else None
-    return exact, prefix
+    if not last_as_prefix or not exact or not _keeps_last_word(value, config):
+        return exact, None
+    return exact[:-1], exact[-1]
 
 
-def tokenize_positions(value, config=None):
-    """Preserve positions within a scalar string or a pre-tokenized array."""
+def _keeps_last_word(value, config):
+    """Whether the last word of a text, or of the last string with a word, becomes a token."""
     config = config if isinstance(config, dict) else {}
-    if config.get("tokenizer") == "pre_tokenized_array":
-        return [(word, position) for position, word in enumerate(tokenize(value, config))]
-    if not isinstance(value, str):
-        raise ValueError("phrase text must be a string")
-    return [(word, position) for word, _, _, position in _analyze(value, config)]
+    tokenizer = config.get("tokenizer", "word_v4")
+    if tokenizer == "pre_tokenized_array":
+        return True
+    for part in reversed(value if isinstance(value, (tuple, list)) else [value]):
+        if tokenizer in CJK_TOKENIZERS:
+            # These name punctuation too, which is not a word.
+            words = [
+                position
+                for position, (_, start, end) in enumerate(dictionary_tokens(part, tokenizer))
+                if any(map(str.isalnum, part[start:end]))
+            ]
+        else:
+            words = [position for position, _ in enumerate(_raw_spans(part, tokenizer))]
+        if words:
+            return words[-1] in {position for *_, position in _analyze(part, config)}
+    return False
 
 
 def tokenize_spans(value, config=None):

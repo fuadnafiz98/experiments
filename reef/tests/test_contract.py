@@ -56,7 +56,7 @@ def test_grants(client):
     assert client.get(BASE + "/metadata", headers=auth("list")).status_code == 403
     assert client.get(BASE + "/metadata", headers=auth("read")).is_success
     assert client.get("/v1/namespaces/outside", headers=auth("scoped")).status_code == 403
-    assert client.delete(BASE, headers=auth("scoped")).status_code == 403
+    assert client.delete("/v1/namespaces/team-a/index", headers=auth("scoped")).status_code == 403
     for route in (
         "/v1/namespaces/team-copy",
         "/v2/namespaces/team-copy",

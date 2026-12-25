@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from reef import builder, index
 from reef.store import Store
 
 EXIT_AT_CRASH = 73
@@ -16,11 +17,15 @@ import os
 import sqlite3
 import sys
 
+from reef import attributes
 from reef.store import Store
 
 path, point, mutation, exit_code = sys.argv[1:]
 store = Store(path)
 payload_inserts = 0
+if point == "second-payload":
+    # One row per statement, so that the crash falls between two rows.
+    attributes.WRITE_BATCH = 1
 
 def crash():
     os._exit(int(exit_code))
@@ -31,6 +36,8 @@ def trace(sql):
         payload_inserts += 1
         if payload_inserts == 2 and point == "second-payload":
             crash()
+    if sql.startswith("INSERT INTO docs") and point == "after-payloads":
+        crash()
     if sql == "COMMIT" and point == "before-commit":
         crash()
 
@@ -47,7 +54,7 @@ raise AssertionError(f"Missed crash point: {point}")
 """
 
 
-@pytest.mark.parametrize("point", ["second-payload", "before-commit", "after-commit"])
+@pytest.mark.parametrize("point", ["second-payload", "after-payloads", "before-commit", "after-commit"])
 def test_wal_recovery_after_writer_crash(tmp_path, point):
     path = tmp_path / "reef.sqlite"
     store = Store(path)
@@ -105,3 +112,76 @@ def test_wal_recovery_after_writer_crash(tmp_path, point):
         *expected,
         {"id": 5, "n": 50},
     ]
+
+
+BUILDER = """
+import os
+import sys
+
+from reef import builder, index
+from reef.store import Store
+
+path, point, steps, exit_code = sys.argv[1:]
+builder.FIRST_WORK_MS = builder.MIN_WORK_MS = builder.MAX_WORK_MS = 0
+step, taken = builder._step, 0
+
+def crash_in_step(store, db, *args):
+    global taken
+    complete = step(store, db, *args)
+    taken += 1
+    if taken == int(steps):
+        if point == "before-commit":
+            os._exit(int(exit_code))
+        db.commit()
+        os._exit(int(exit_code))
+    return complete
+
+builder._step = crash_in_step
+index.backfill(Store(path))
+raise AssertionError("Missed crash point")
+"""
+
+
+@pytest.mark.parametrize("version", [None, index.UPGRADABLE_FORMAT])
+@pytest.mark.parametrize("point", ["before-commit", "after-commit"])
+def test_a_crash_during_an_index_build_loses_at_most_one_step(tmp_path, monkeypatch, version, point):
+    path = tmp_path / "reef.sqlite"
+    store = Store(path)
+    rows = [{"id": i, "n": i, "word": f"w{i % 7}", "vector": [i, 1.0]} for i in range(500)]
+    schema = {"word": {"type": "string", "full_text_search": True}}
+    body = {"schema": schema, "distance_metric": "cosine_distance", "upsert_rows": rows}
+    with store.transaction(write=True) as db:
+        store.write(db, "main", body)
+        if version:
+            db.execute("UPDATE index_meta SET version=?", (version,))
+        else:
+            index.drop(db, "main")
+    root = Path(__file__).resolve().parents[1]
+    indexed = 0
+    # Every run gets a little further than the one before.
+    for _ in range(4):
+        command = [sys.executable, "-c", BUILDER, str(path), point, "3", str(EXIT_AT_CRASH)]
+        result = subprocess.run(
+            command, cwd=root, capture_output=True, text=True, timeout=30, check=False
+        )
+        assert result.returncode == EXIT_AT_CRASH, result.stderr
+        with store.transaction() as db:
+            build = builder.read(db, "main")
+            assert build.docs >= indexed
+            indexed = build.docs
+            info = store.info(db, "main")
+            assert index.indexed(db, info) == bool(version)
+            assert not index.current(db, info)
+    assert indexed >= 100
+    advance, starts = builder._advance, []
+    monkeypatch.setattr(
+        builder,
+        "_advance",
+        lambda db, info, build, until: starts.append(build.docs) or advance(db, info, build, until),
+    )
+    index.backfill(Store(path))
+    assert starts[0] == indexed
+    with store.transaction() as db:
+        assert index.current(db, store.info(db, "main"))
+        assert index.verify(store, db, "main") == []
+        assert db.execute("SELECT count(*) FROM index_builds").fetchone()[0] == 0

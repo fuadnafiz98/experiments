@@ -15,8 +15,8 @@ import numpy as np
 import pytest
 from conftest import verified, write
 
-from reef import attributes, index, ivf
-from reef.filters import compile_filter
+from reef import attributes, builder, index, ivf
+from reef.filters import UnknownOperator, compile_filter
 from reef.layout import Codec, read_layout
 from reef.models import search
 from reef.source import IndexedSource, ListSource
@@ -36,7 +36,11 @@ TABLES = [
 
 
 def both(store, name, body):
-    """Search through IndexedSource and through the full scan; return (indexed, exhaustive)."""
+    """Search through IndexedSource and through the full scan; return (indexed, exhaustive).
+
+    An answer is its text. A refused query is the status and message the API would send; any other
+    exception is a fault, and equal faults on both paths must not look like agreement.
+    """
     outcomes = []
     with store.transaction() as db:
         info = store.info(db, name)
@@ -46,8 +50,8 @@ def both(store, name, body):
                 outcomes.append(
                     json.dumps(search(source, copy.deepcopy(body), info["schema"], info["metric"])[0])
                 )
-            except Exception as error:
-                outcomes.append((type(error), str(error)))
+            except ValueError as error:
+                outcomes.append((422 if isinstance(error, UnknownOperator) else 400, str(error)))
     return outcomes
 
 
@@ -132,12 +136,15 @@ def test_indexed_source_equals_scan(tmp_path, monkeypatch, small, seed, metric):
     with store.transaction() as db:
         assert db.execute("SELECT count(*) FROM centroids").fetchone()[0] >= 3
     mismatches = []
+    answered = 0
     for _ in range(60):
         body = _query(rng, rows)
         indexed, exhaustive = both(store, "ns", body)
+        answered += isinstance(exhaustive, str)
         if indexed != exhaustive:
             mismatches.append((body, indexed, exhaustive))
     assert not mismatches, mismatches[:2]
+    assert answered >= 40
 
 
 def test_float32_sidecar_is_lossless(tmp_path):
@@ -356,7 +363,10 @@ def test_disabled_index_is_dropped_and_backfilled(tmp_path, monkeypatch, small):
     assert rows_in(store, "ns")["vectors"] == 0
     startup = create_app(tmp_path / "x.db", key="test-key").state.startup
     startup.start()  # The app lifespan starts backfill in the background; run it here.
-    assert startup.wait(30)
+    try:
+        assert startup.wait(30)
+    finally:
+        startup.stop(30)  # Else its worker thread outlives the test.
     for name in ("ns", "old"):
         assert (
             verified(store, name) == [] and rows_in(store, name)["vectors"] == 98 + (name == "old") * 2
@@ -388,7 +398,8 @@ def test_unfiltered_ann_reads_no_full_scan(tmp_path, monkeypatch):
             source, {"rank_by": ["v", "ANN", [1] * 8], "top_k": 10}, info["schema"], info["metric"]
         )[0]
     assert len(result["rows"]) == 10 and not scans and source.examined <= 64
-    assert not [s for s in statements if "FROM docs" in s and " AND key=" not in s]
+    by_key = " AND key=", " AND key IN "
+    assert not [s for s in statements if "FROM docs" in s and not any(part in s for part in by_key)]
 
 
 def test_indexed_recall_uses_the_index(tmp_path, monkeypatch):
@@ -693,12 +704,8 @@ def test_attribute_planner_falls_back_for_corpus_unsafe_and_broad_filters(tmp_pa
             assert attributes.candidates(source, body, info["schema"], cap=10) is None
             indexed, exhaustive = both(store, "docs", body)
             assert indexed == exhaustive
-        assert (
-            attributes.candidates(
-                source, {"filters": selective, "compute_attributes": {}}, info["schema"], cap=10
-            )
-            is None
-        )
+        computed = {"filters": selective, "compute_attributes": {"s": ["content", "BM25", "coral"]}}
+        assert attributes.candidates(source, computed, info["schema"], cap=10) is None
 
 
 def test_attribute_schema_changes_and_rollback_preserve_postings(tmp_path, monkeypatch):
@@ -831,6 +838,8 @@ def test_bm25_fallback_preserves_query_semantics(tmp_path, monkeypatch):
         {"rank_by": exact, "filters": ["And", [["tags", "Gt", ["sea", None]], ["id", "Eq", 17]]]},
         {"rank_by": ["Product", "BM25", "coral"]},
     ]
+    # The postings give the page of these; the others need every document. All are billed as scans.
+    paged = [queries[0], queries[1], queries[4]]
     with store.transaction() as db:
         info = store.info(db, "docs")
         for spec in queries:
@@ -841,8 +850,9 @@ def test_bm25_fallback_preserves_query_semantics(tmp_path, monkeypatch):
                 if spec == broad_tree:
                     patch.setattr(index.settings, "posting_budget", 3)
                 source = IndexedSource(store, db, info)
-                selected, corpus = source.select(body, info["schema"], info["metric"])
-            assert len(selected) == len(corpus) == source.examined == 20
+                selected, _ = source.select(body, info["schema"], info["metric"])
+            assert source.examined == 20
+            assert len(selected) == (2 if spec in paged else 20), body
 
 
 @pytest.mark.parametrize("id_kind", ["uint", "string"])
@@ -936,7 +946,7 @@ def test_bm25_filter_stream_rejects_non_scalar_or_non_exact_filters(tmp_path, mo
         cases = [
             (rank_by, ["tags", "Eq", ["a", "b"]]),
             (rank_by, ["category", "Eq", None]),
-            (rank_by, ["category", "In", [True]]),
+            (rank_by, ["category", "In", [True, None]]),
             (rank_by, ["weight", "Eq", 1.0]),
             (rank_by, ["And", [["category", "Eq", True], ["id", "Gt", 14]]]),
             (["Sum", [rank_by]], ["category", "Eq", True]),
@@ -1126,3 +1136,262 @@ def test_bm25_document_deletes_avoid_scanning_unrelated_postings(tmp_path):
         return samples
 
     assert patch_steps(3000) <= patch_steps(100) + 10
+
+
+def test_the_only_row_of_a_wide_cosine_query_has_the_distance_of_the_scan(tmp_path, monkeypatch):
+    """NumPy rounds the products of one wide row differently when no other row is beside it."""
+    store = Store(tmp_path / "wide.db")
+    rng = np.random.default_rng(12)
+    dims = 10_752
+    rows = [
+        {"id": key, "label": str(key % 2), "v": rng.normal(size=dims).astype("<f4").tolist()}
+        for key in range(4)
+    ]
+    schema = {"v": {"type": f"[{dims}]f32", "ann": True}}
+    write(store, "docs", {"schema": schema, "distance_metric": "cosine_distance", "upsert_rows": rows})
+    changed = 0
+    for number in range(60):
+        body = {"rank_by": ["v", "kNN", rng.normal(size=dims).tolist()], "top_k": 1}
+        if number % 2:
+            body["filters"] = ["label", "NotEq", "x"]
+        indexed, exhaustive = both(store, "docs", body)
+        assert indexed == exhaustive
+        with monkeypatch.context() as patch:
+            patch.setattr(index.settings, "disabled", {"wide-vector"})
+            changed += both(store, "docs", body)[0] != exhaustive
+    assert changed
+
+
+# Every way an attribute can be indexed, and vectors.
+BUILT_SCHEMA = {
+    "id": "uint",
+    "text": {"type": "string", "full_text_search": True},
+    "tag": "string",
+    "tags": "[]string",
+    "n": "int",
+    "f": "float",
+    "at": "datetime",
+    "v": {"type": "[2]f32", "ann": True},
+}
+
+
+def built_row(rng, row_id):
+    row = {
+        "id": row_id,
+        "text": " ".join(rng.choices(["reef", "coral", "kelp", "tide", ""], k=4)),
+        "tag": rng.choice("abc"),
+        "tags": rng.choices("xyz", k=rng.randrange(3)),
+        "n": rng.randrange(-4, 9),
+        "f": rng.choice([0.5, -0.0, 0.30000000000000004]),
+        "at": f"2024-01-0{rng.randrange(1, 9)}T00:00:00Z",
+        "v": [rng.randrange(5), 1.0],
+    }
+    for name in rng.sample(sorted(row.keys() - {"id", "v"}), 2):
+        row[name] = None
+    return row
+
+
+def random_write(rng, step):
+    """A write to any documents, or one that changes how stored documents are indexed."""
+    ids = rng.sample(range(150), rng.randrange(1, 9))
+    kind = rng.choice(["upsert", "patch", "delete", "filter", "mixed", "new", "schema"])
+    if kind == "upsert":
+        return {"upsert_rows": [built_row(rng, row_id) for row_id in ids]}
+    if kind == "patch":
+        return {"patch_rows": [{"id": row_id, "tag": "p", "text": "tide"} for row_id in ids]}
+    if kind == "delete":
+        return {"deletes": ids}
+    if kind == "filter":
+        return {"delete_by_filter": ["And", [["n", "Eq", 3], ["id", "Lt", 60]]]}
+    if kind == "mixed":
+        gone = set(ids[:3])
+        rows = [built_row(rng, row_id) for row_id in set(ids) - gone]
+        return {"upsert_rows": rows or [built_row(rng, 200)], "deletes": list(gone)}
+    if kind == "new":
+        return {"upsert_rows": [{**built_row(rng, ids[0]), f"extra{step}": step}]}
+    if rng.random() < 0.7:
+        return {"deletes": ids}
+    return {
+        "schema": rng.choice(
+            [
+                {"text": {"type": "string", "full_text_search": {"stemming": rng.random() < 0.5}}},
+                {"f": {"type": "float", "filterable": rng.random() < 0.5}},
+                {"tag": {"type": "string", "filterable": True, "full_text_search": rng.random() < 0.5}},
+            ]
+        )
+    }
+
+
+def between_steps(monkeypatch, action):
+    """Let every step of a build do as little as it can, and run `action(step)` after each."""
+    for name, value in (("FIRST_WORK_MS", 0), ("GROUP_ROWS", 3), ("CLEAR_ROWS", 40)):
+        monkeypatch.setattr(builder, name, value)
+    steps = []
+
+    def next_size(*args, **options):
+        steps.append(args)
+        action(len(steps))
+        return 0
+
+    monkeypatch.setattr(builder, "next_size", next_size)
+    return steps
+
+
+def built_store(tmp_path, version, count=120):
+    """A store with a namespace whose index has the given format version."""
+    store, rng = Store(tmp_path / "x.db"), random.Random(count)
+    body = {"schema": BUILT_SCHEMA, "distance_metric": "euclidean_squared"}
+    write(store, "ns", body | {"upsert_rows": [built_row(rng, i) for i in range(count)]})
+    with store.transaction(write=True) as db:
+        db.execute("UPDATE index_meta SET version=?", (version,))
+        if version == index.UPGRADABLE_FORMAT:
+            # The release that wrote this format had neither.
+            db.execute("DELETE FROM ordered")
+            db.execute("DELETE FROM namespace_sizes")
+    return store
+
+
+def index_rows(store, name):
+    """Every row of the derived index but what differs between two builds of it."""
+    with store.transaction() as db:
+        found = {
+            table: sorted(
+                map(repr, map(tuple, db.execute(f"SELECT {columns} FROM {table} WHERE name=?", (name,))))
+            )
+            for table, columns in index.TABLES.items()
+            if table != "index_meta"
+        }
+        for table, columns in (
+            ("index_meta", "version,docs,signature,changes"),
+            ("namespace_sizes", "docs,bytes"),
+        ):
+            found[table] = tuple(
+                db.execute(f"SELECT {columns} FROM {table} WHERE name=?", (name,)).fetchone()
+            )
+        return found
+
+
+def test_a_build_from_nothing_empties_every_index_table(tmp_path):
+    with Store(tmp_path / "x.db").transaction() as db:
+        found = {
+            table: ",".join(
+                row["name"]
+                for row in sorted(db.execute(f"PRAGMA table_info({table})"), key=lambda row: row["pk"])
+                if row["pk"] and row["name"] != "name"
+            )
+            for table in (*index.TABLES, *ivf.LOG_TABLES)
+            if table != "index_meta"
+        }
+    assert found == builder.PRIMARY_KEYS
+
+
+@pytest.mark.parametrize("version", [1, index.UPGRADABLE_FORMAT])
+@pytest.mark.parametrize("seed", range(6))
+def test_a_build_in_steps_equals_a_rebuild_whatever_is_written_meanwhile(
+    tmp_path, monkeypatch, seed, version
+):
+    rng = random.Random(seed)
+    store = built_store(tmp_path, version)
+    upgrading = version == index.UPGRADABLE_FORMAT
+    served = []
+
+    def act(step):
+        # Seldom enough that the build gets to its end.
+        if rng.random() < 0.6 and step < 150:
+            write(store, "ns", random_write(rng, step))
+        with store.transaction() as db:
+            info = store.info(db, "ns")
+            served.append(index.indexed(db, info))
+            assert not index.current(db, info)
+        body = {"rank_by": ["n", "asc"], "limit": 20, "filters": ["tag", "Eq", "a"]}
+        indexed, exhaustive = both(store, "ns", body)
+        assert json.loads(indexed)["rows"] == json.loads(exhaustive)["rows"]
+
+    steps = between_steps(monkeypatch, act)
+    index.backfill(store)
+    assert len(steps) > 30
+    # An index of the format before keeps answering; one built from nothing is not trusted.
+    assert set(served) == {upgrading}
+    assert verified(store, "ns") == []
+    before = index_rows(store, "ns")
+    with store.transaction(write=True) as db:
+        assert index.current(db, store.info(db, "ns"))
+        assert builder.read(db, "ns") is None
+        index.rebuild(store, db, "ns")
+    assert index_rows(store, "ns") == before
+
+
+@pytest.mark.parametrize("version", [1, index.UPGRADABLE_FORMAT])
+def test_a_build_starts_again_after_a_write_that_skipped_the_index(tmp_path, monkeypatch, version):
+    """An older release does not know the build. The one before format 6 even clears its counter."""
+    store = built_store(tmp_path, version)
+    seen = []
+
+    def act(step):
+        with store.transaction(write=True) as db:
+            build = builder.read(db, "ns")
+            seen.append(build and build.docs)
+            if (build and build.docs) == 60 and seen.count(60) == 1:
+                db.execute("DELETE FROM docs WHERE name='ns' AND key='0'")
+                codec = Codec(read_layout(db, "ns"), store.keys)
+                store.insert(db, "ns", codec, 0, encode({"id": 0, "n": 77}))
+                if version == index.UPGRADABLE_FORMAT:
+                    db.execute("DELETE FROM attrs WHERE name='ns' AND key='0'")
+                    db.execute("INSERT INTO attrs VALUES('ns','n','77','0'),('ns','id','0','0')")
+                    for table in ("postings", "text_lengths", "vectors", "ivf"):
+                        db.execute(f"DELETE FROM {table} WHERE name='ns' AND key='0'")
+                    db.execute(
+                        "UPDATE text_totals SET len=(SELECT sum(len) FROM text_lengths) WHERE name='ns'"
+                    )
+                    db.execute("UPDATE ivf_state SET count=(SELECT count(*) FROM vectors)")
+                    db.execute("UPDATE index_meta SET changes=0")
+
+    between_steps(monkeypatch, act)
+    index.backfill(store)
+    assert seen.count(60) == 2
+    assert verified(store, "ns") == []
+
+
+@pytest.mark.parametrize("version", [1, index.UPGRADABLE_FORMAT])
+@pytest.mark.parametrize(
+    "change", ["delete", "recreate", "encrypt", "drop", "disable", "copy", "branch"]
+)
+def test_a_namespace_replaced_or_copied_during_a_build(tmp_path, monkeypatch, version, change):
+    if change == "encrypt":
+        keys = tmp_path / "keys.json"
+        keys.write_text(json.dumps({"k": base64.b64encode(bytes(32)).decode()}))
+        monkeypatch.setenv("REEF_KEYS_FILE", str(keys))
+    store = built_store(tmp_path, version)
+
+    def act(step):
+        if step != 30:
+            return
+        if change in ("copy", "branch"):
+            write(store, "twin", {f"{change}_from_namespace": "ns"})
+        elif change == "drop":
+            with store.transaction(write=True) as db:
+                index.drop(db, "ns")
+        elif change == "disable":
+            with monkeypatch.context() as patch:
+                patch.setenv("REEF_INDEX", "0")
+                write(store, "ns", {"deletes": [3]})
+        else:
+            with store.transaction(write=True) as db:
+                db.execute("DELETE FROM namespaces WHERE name='ns'")
+            if change != "delete":
+                layout = {"encryption": {"mode": "customer-managed", "key_name": "k"}}
+                body = {"upsert_rows": [{"id": 1, "n": 1}]}
+                write(store, "ns", body | (layout if change == "encrypt" else {}))
+
+    steps = between_steps(monkeypatch, act)
+    index.backfill(store)
+    names = {"copy": ["ns", "twin"], "branch": ["ns", "twin"], "delete": []}.get(change, ["ns"])
+    # What was dropped on purpose stays dropped until the next start.
+    trusted = change not in ("encrypt", "drop", "disable")
+    assert len(steps) > 30 if len(names) == 2 else len(steps) == 30
+    with store.transaction() as db:
+        assert [row[0] for row in db.execute("SELECT name FROM namespaces ORDER BY name")] == names
+        assert db.execute("SELECT count(*) FROM index_builds").fetchone()[0] == 0
+        for name in names:
+            assert index.valid(db, store.info(db, name)) == trusted
+            assert index.verify(store, db, name) == []

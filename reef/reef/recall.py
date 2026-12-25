@@ -4,9 +4,7 @@ import random
 from contextlib import closing
 from operator import itemgetter
 
-import numpy as np
-
-from . import ann, index, ivf, readers
+from . import ann, bodies, ivf, readers
 from .config import env_int
 from .deadline import check, checked
 from .index_meta import columns
@@ -62,6 +60,14 @@ def validate(body):
 
 def evaluate(store, db, name, body):
     """Average recall of the namespace's ANN answers against exhaustive kNN, as the recall endpoint returns it."""
+    token = ann.sampled.set(False)
+    try:
+        return _evaluate(store, db, name, body)
+    finally:
+        ann.sampled.reset(token)
+
+
+def _evaluate(store, db, name, body):
     info = store.info(db, name)
     num, top_k = validate(body)
     rank = body.get("rank_by")
@@ -72,16 +78,15 @@ def evaluate(store, db, name, body):
         and rank[1] in ("ANN", "kNN", "VectorDist")
     ):
         raise ValueError("Expected a vector ranking")
-    pinned = db.execute("SELECT 1 FROM pins WHERE name=?", (name,)).fetchone()
-    indexed = not pinned and index.indexed(db, info)
+    indexed = readers.through_index(db, info, readers.pin_of(db, name))
     column = rank[0] if rank is not None else SAMPLE_COLUMN
     # Indexed columns sample and score from the float32 sidecar; others decode every document.
-    sidecar = indexed and column in columns(info["schema"], info["metric"])
+    sidecar = columns(info["schema"], info["metric"]).get(column) if indexed else None
     rows = None if sidecar else list(store.documents(db, name))
     if rank is not None:
         searches = [[column, "ANN", _vector_values(rank[2])]]
     else:
-        vectors = _sidecar_sample(db, name, num) if sidecar else _row_sample(rows, num)
+        vectors = _sidecar_sample(db, name, num, sidecar.dims) if sidecar else _row_sample(rows, num)
         if not vectors:
             raise ValueError("No vectors to sample")
         searches = [[column, "ANN", vector] for vector in vectors]
@@ -135,8 +140,11 @@ def _row_sample(rows, num):
     return random.choices(vectors, k=num) if vectors else []
 
 
-def _sidecar_sample(db, name, num):
-    """`num` stored SAMPLE_COLUMN vectors drawn with replacement from the float32 sidecar; empty when none exist."""
+def _sidecar_sample(db, name, num, dims=None):
+    """`num` stored SAMPLE_COLUMN vectors drawn with replacement from the index; empty when none exist.
+
+    Their number of dimensions may be left out if the index holds the vectors itself.
+    """
     check()
     params = (name, SAMPLE_COLUMN)
     count = ivf.stored_count(db, *params)
@@ -157,26 +165,38 @@ def _sidecar_sample(db, name, num):
                     raise ValueError("Recall sample exceeds the indexed vector count")
                 current, (key,) = row
             keys[sample] = key
+    read = bodies.resolved(db, f"SELECT vec FROM {ivf.VECTORS} AND key=?")
     return [
-        np.frombuffer(
-            db.execute(
-                "SELECT vec FROM vectors WHERE name=? AND col=? AND key=?", (name, SAMPLE_COLUMN, key)
-            ).fetchone()[0],
-            dtype="<f4",
-        ).tolist()
+        bodies.vector(db.execute(read, (name, SAMPLE_COLUMN, key)).fetchone()[0], dims).tolist()
         for key in checked(keys, interval=1)
     ]
 
 
-def _sidecar_truth(store, db, info, knn):
+def exact_ids(store, db, info, part):
+    """The IDs of the exact answer to a vector search, or None when only its documents can tell.
+
+    For part = {rank_by, limit} and possibly filters. Leaves no column in memory: the columns that
+    queries do not scan are the large ones, and would push out those they do.
+    """
+    found = _sidecar_truth(store, db, info, part, whole=False)
+    return None if found is None else [row["id"] for row in found]
+
+
+def _sidecar_truth(store, db, info, knn, whole=True):
     """Exact kNN rows from the bounded sidecar scan, or None when that scan cannot answer.
+
+    Unless `whole`, for a query that returns no attribute, and the column is not cached.
 
     The scan never reads the IVF clusters, so the ground truth stays independent of the ANN
     answer being measured; only documents the filter or the result needs are fetched.
     """
     schema, metric = info["schema"], info["metric"]
+    source = IndexedSource(store, db, info)
     try:
-        candidates = ann.select(IndexedSource(store, db, info), knn, schema, metric)
+        candidates = ann.select(source, knn, schema, metric, cached=whole)
     except ann.Fallback:
         return None
+    # Below, the engine runs on plain rows, which have to hold the vectors it returns.
+    if whole:
+        candidates = source.complete(candidates, lambda name: True)
     return query(candidates, knn, schema, metric)["rows"]

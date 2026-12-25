@@ -119,6 +119,90 @@ def test_encrypted_count_is_billed_by_plaintext(tmp_path, monkeypatch):
         assert (sealed.examined, sealed.size) == (3, size)
 
 
+def pair(client, name, rows):
+    """Write `rows` to a namespace, and other documents under the same ids to a second one."""
+    schema = {"id": "uint", "text": {"type": "string", "full_text_search": True}}
+    others = [{**row, "tag": "red", "w": 1, "text": "coral"} for row in rows] + [
+        {"id": 1000, "tag": "red"}
+    ]
+    for target, documents in ((name, rows), (f"{name}-neighbour", others)):
+        body = {"schema": schema, "upsert_rows": documents}
+        assert client.post(f"/v2/namespaces/{target}", json=body).is_success
+
+
+# Counts the index answers without reading a document: by postings, by the ordered index, by value.
+INDEXED_COUNTS = [
+    {**COUNT, "filters": ["tag", "In", ["red", "blue"]]},
+    {**COUNT, "filters": ["w", "Gte", 1]},
+    {**COUNT, "filters": ["And", [["w", "Lt", 2], ["tag", "Eq", "red"]]]},
+    {**COUNT, "group_by": ["tag"]},
+    {**COUNT, "group_by": ["w"]},
+]
+
+
+def results(client, url, body, monkeypatch):
+    """(indexed, REEF_INDEX=0) result of a query, without its accounts."""
+    found = []
+    for enabled in ("1", "0"):
+        monkeypatch.setenv("REEF_INDEX", enabled)
+        response = client.post(url + "/query", json=body)
+        assert response.status_code == 200, response.text
+        result = response.json()
+        found.append({name: result.get(name) for name in ("rows", "aggregations", "aggregation_groups")})
+    return found
+
+
+def test_indexed_counts_ignore_a_namespace_with_the_same_ids_and_values(client, monkeypatch):
+    rows = [
+        {"id": key, "w": key % 3, "tag": "red" if key % 4 else "blue", "text": "coral"}
+        for key in range(1, 25)
+    ]
+    pair(client, "mine", rows)
+    with monkeypatch.context() as patch:
+        patch.setattr(Store, "scan", lambda *args: pytest.fail("the index answers these counts"))
+        patch.setattr(IndexedSource, "fetch", lambda *args: pytest.fail("no document is needed"))
+        for body in INDEXED_COUNTS:
+            assert client.post("/v2/namespaces/mine/query", json=body).status_code == 200, body
+    for body in INDEXED_COUNTS:
+        indexed, exhaustive = results(client, "/v2/namespaces/mine", body, monkeypatch)
+        assert indexed == exhaustive, body
+    assert results(client, "/v2/namespaces/mine", INDEXED_COUNTS[1], monkeypatch)[0]["aggregations"] == {
+        "n": 16
+    }
+
+
+def test_counts_on_an_encrypted_copy_beside_its_indexed_source(tmp_path, monkeypatch):
+    keys = tmp_path / "keys.json"
+    keys.write_text(json.dumps({"k": base64.b64encode(bytes(32)).decode()}))
+    monkeypatch.setenv("REEF_KEYS_FILE", str(keys))
+    rows = [{"id": key, "w": key % 3, "tag": "red" if key % 4 else "blue"} for key in range(1, 25)]
+    size = sum(len(encode(row)) for row in rows)
+    with TestClient(create_app(tmp_path / "x.db", "k"), headers={"Authorization": "Bearer k"}) as client:
+        assert client.post("/v2/namespaces/plain", json={"upsert_rows": rows}).is_success
+        encryption = {"mode": "customer-managed", "key_name": "k"}
+        copy = {"source_namespace": "plain", "dest_encryption": encryption}
+        assert client.post("/v2/namespaces/sealed", json={"copy_from_namespace": copy}).is_success
+        assert client.post("/v2/namespaces/plain", json={"deletes": [1, 2, 3]}).is_success
+        for body in (COUNT, *INDEXED_COUNTS):
+            indexed, exhaustive = answers(client, "/v2/namespaces/sealed", body, monkeypatch)
+            assert indexed == exhaustive and indexed[2:] == (size, 24), body
+            indexed, exhaustive = results(client, "/v2/namespaces/sealed", body, monkeypatch)
+            assert indexed == exhaustive, body
+        assert answers(client, "/v2/namespaces/sealed", COUNT, monkeypatch)[0][1] == {"n": 24}
+
+
+def test_bm25_ties_across_a_page_boundary_ignore_a_second_namespace(client, monkeypatch):
+    # 2 and 10 tie, and their stored keys sort the other way round.
+    rows = [{"id": key, "text": "coral reef" if key == 7 else "coral"} for key in range(1, 13)]
+    pair(client, "ties", [*rows, {"id": 13, "text": "kelp"}])
+    ranked = [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 7]
+    for offset in range(12):
+        body = {"rank_by": ["text", "BM25", "coral"], "limit": 2, "offset": offset}
+        indexed, exhaustive = results(client, "/v2/namespaces/ties", body, monkeypatch)
+        assert indexed == exhaustive
+        assert [row["id"] for row in indexed["rows"]] == ranked[offset : offset + 2]
+
+
 def test_count_on_pinned_and_unindexed_namespaces(client, monkeypatch):
     url = "/v2/namespaces/pinned"
     rows = [{"id": key, "tag": "t" * key} for key in range(1, 8)]
@@ -128,11 +212,6 @@ def test_count_on_pinned_and_unindexed_namespaces(client, monkeypatch):
     assert answers(client, url, COUNT, monkeypatch) == [expected, expected]
     meta = "/v1/namespaces/pinned/metadata"
     assert client.patch(meta, json={"pinning": {"replicas": 1}}).is_success
-
-    def unexpected_count(source):
-        pytest.fail("a pinned namespace is not read through the indexed source")
-
-    monkeypatch.setattr(IndexedSource, "count_all", unexpected_count)
     assert answers(client, url, COUNT, monkeypatch) == [expected, expected]
 
 

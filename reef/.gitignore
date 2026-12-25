@@ -3,6 +3,7 @@
 .ruff_cache/
 __pycache__/
 data/
+!tests/data/
 .env
 *.sqlite3*
 *.egg-info/

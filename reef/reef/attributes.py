@@ -1,9 +1,10 @@
 """Persistent attribute postings and conservative filter candidate selection."""
 
 import json
-from itertools import chain
+from itertools import batched, chain
 
-from .config import env_int
+from . import bulk
+from .config import env_int, index_settings
 from .deadline import checked
 from .filters import candidate_safe, compile_filter
 from .schema import _scalar, type_of
@@ -20,6 +21,12 @@ CREATE INDEX IF NOT EXISTS attrs_keys ON attrs(name, key);
 """
 
 
+# Rows written, or keys deleted, by one SQL statement of a write. After every statement the thread may
+# lose the interpreter lock to a query, so a write of one statement per row crawls beside a search.
+WRITE_BATCH = 500
+# Key in the settings of an attribute of an effective schema (index_meta.effective): the entries for
+# its filters are still being built. No request can set a key that begins with $.
+UNBUILT = "$filters_unbuilt"
 # Longer values (chunk text, long URLs) are not posted: a filter on one falls back to the scan.
 MAX_POSTING_BYTES = env_int("REEF_ATTRIBUTE_POSTING_MAX_BYTES", 256, minimum=1)
 # Bytes of the longest encoded value other than a string: a UUID in quotes.
@@ -29,6 +36,70 @@ CANDIDATE_FRACTION = 4
 # Most keys one leaf of a filter may contribute when only keys are needed, not documents. Reading a
 # key takes about 0.4 us and 60 bytes, a hundredth of what scanning its document takes.
 MATCHING_KEY_BUDGET = 500_000
+# A list with more operands than this is looked up, one operand after the other, only if the namespace
+# has at least OPERAND_FRACTION documents for each: a lookup takes about twice as long as reading and
+# testing a document in a scan.
+FREE_OPERANDS = 1000
+OPERAND_FRACTION = 2
+# A filter whose lists together have more operands than this, and than the namespace has documents, is
+# left to the scan, which looks each document up in the lists: the index has to look each operand up.
+# At 3,000 and at 20,000 documents, as many operands as documents took about as long either way.
+SCANNED_OPERANDS = 1000
+# Most operands of an In whose matches scalar_equality_keys reads as one stream.
+MAX_STREAM_OPERANDS = 1000
+
+
+def _marks(values):
+    return ",".join("?" for _ in values)
+
+
+def insert_rows(db, target, rows, verb="INSERT"):
+    """Insert tuples of equal length into `target`, a table with or without a column list."""
+    for group in batched(rows, WRITE_BATCH):
+        row = f"({_marks(group[0])})"
+        values = ",".join([row] * len(group))
+        db.execute(f"{verb} INTO {target} VALUES {values}", tuple(chain.from_iterable(group)))
+
+
+def select_keys(db, columns, source, args, keys, suffix=""):
+    """Rows of `source`, a table with a WHERE clause taking `args`, that have one of the keys."""
+    for group in batched(keys, WRITE_BATCH):
+        sql = f"SELECT {columns} FROM {source} AND key IN ({_marks(group)}){suffix}"
+        yield from db.execute(sql, (*args, *group))
+
+
+def delete_keys(db, source, args, keys):
+    """Delete the rows of `source` (see select_keys) that have one of the keys; return their number."""
+    return sum(
+        db.execute(f"DELETE FROM {source} AND key IN ({_marks(group)})", (*args, *group)).rowcount
+        for group in batched(keys, WRITE_BATCH)
+    )
+
+
+def outdated(table, name, old, deleted, changed, patched, stored=None):
+    """(source, args, keys) for delete_keys of the entries that a write removes or replaces.
+
+    `old` are the fields the table held before the write. If `patched` is not None, only those
+    attributes may differ in the changed rows, and the entries of their other fields stay. `stored`
+    maps the fields that the table knows under another name to that name.
+    """
+    # SQLite otherwise sometimes reads all entries of a namespace for each key.
+    source = f"{table} INDEXED BY {table}_keys WHERE name=?"
+    if not old:
+        return
+    if patched is None:
+        yield source, (name,), [str(key) for key in (*deleted, *changed)]
+        return
+    yield source, (name,), [str(key) for key in deleted]
+    if fields := [(stored or {}).get(field, field) for field in old.keys() & patched]:
+        yield f"{source} AND field IN ({_marks(fields)})", (name, *fields), [str(key) for key in changed]
+
+
+def to_index(indexed, patched):
+    """The fields to index again for the changed rows of a write (see outdated)."""
+    if patched is None:
+        return indexed
+    return {field: kind for field, kind in indexed.items() if field in patched}
 
 
 def candidate_cap(attribute_cap, count):
@@ -41,10 +112,13 @@ def fields(schema):
     return {
         name: kind
         for name, spec in schema.items()
-        if (kind := type_of(spec))
-        and kind.removeprefix("[]") in _KINDS
-        and (not isinstance(spec, dict) or spec.get("filterable") is not False)
+        if (kind := type_of(spec)) and kind.removeprefix("[]") in _KINDS and filterable(spec)
     }
+
+
+def filterable(spec):
+    """Whether the settings of an attribute allow filters on it and its entries for them are built."""
+    return not isinstance(spec, dict) or spec.get("filterable") is not False and UNBUILT not in spec
 
 
 def _value(value):
@@ -77,41 +151,37 @@ def entries(row, indexed):
 def insert(db, name, indexed, rows):
     """Add the postings of `rows` for the `indexed` fields."""
     if indexed:
-        db.executemany(
-            "INSERT INTO attrs(name,field,value,key) VALUES(?,?,?,?)",
+        insert_rows(
+            db,
+            "attrs(name,field,value,key)",
             ((name, *entry) for row in rows for entry in entries(row, indexed)),
         )
 
 
-def fields_to_backfill(old_fields, new_fields, old_schema):
-    """Indexed fields whose postings must be rebuilt for documents the write did not touch.
+def update(db, name, old, indexed, deleted, changed, patched=None):
+    """Maintain attribute postings for one write; `old` and `indexed` are the fields before and after it.
 
-    Newly declared fields have no non-null values in prior documents; a changed indexing
-    configuration of an existing field does.
+    A field that only `indexed` has is new: no stored document has a value for it. `patched` names
+    the attributes that may differ in the changed rows, or is None if all may.
     """
-    return {
-        field: config
-        for field, config in new_fields.items()
-        if field in old_schema and old_fields.get(field) != config
-    }
+    db.executemany(
+        "DELETE FROM attrs WHERE name=? AND field=?", [(name, field) for field in old.keys() - indexed]
+    )
+    for entries_of in outdated("attrs", name, old, deleted, changed, patched):
+        delete_keys(db, *entries_of)
+    insert(db, name, to_index(indexed, patched), changed.values())
 
 
-def update(store, db, name, old_schema, schema, deleted, changed):
-    """Maintain attribute postings for one write; `old_schema` is {} when the write created the namespace."""
-    old, indexed = fields(old_schema), fields(schema)
-    db.executemany(
-        "DELETE FROM attrs WHERE name=? AND field=?",
-        ((name, field) for field, kind in old.items() if indexed.get(field) != kind),
-    )
-    if populate := fields_to_backfill(old, indexed, old_schema):
-        insert(
-            db, name, populate, (row for row in store.documents(db, name) if row["id"] not in changed)
-        )
-    db.executemany(
-        "DELETE FROM attrs WHERE name=? AND key=?",
-        ((name, str(key)) for key in (*deleted, *changed)),
-    )
-    insert(db, name, indexed, changed.values())
+def many_operands(expr, count):
+    """Whether a valid filter lists so many values that a scan of `count` documents is less work."""
+    operands, pending = 0, [expr]
+    while pending:
+        node = pending.pop()
+        if len(node) == 2:
+            pending.extend([node[1]] if node[0] == "Not" else node[1])
+        elif isinstance(node[2], (list, tuple)):
+            operands += len(node[2])
+    return operands > max(SCANNED_OPERANDS, count)
 
 
 def _uses_corpus(expr):
@@ -126,6 +196,42 @@ def _uses_corpus(expr):
     return False
 
 
+def needs_corpus(part):
+    """Whether computing attributes for the page may read documents outside it, as BM25 does.
+
+    Highlight ranks the fragments of one document against each other, and VectorDist reads one
+    vector. Anything else, malformed expressions included, needs the scan.
+    """
+    if "compute_attributes" not in part:
+        return False
+    computed = part["compute_attributes"]
+    if "computed-page" in index_settings.disabled or not isinstance(computed, dict):
+        return True
+    return not all(
+        isinstance(expr, list)
+        and (
+            len(expr) in (2, 3) and expr[0] == "Highlight" or len(expr) == 3 and expr[1] == "VectorDist"
+        )
+        for expr in computed.values()
+    )
+
+
+def normalised(expr):
+    """An equivalent of a validated filter for planning: the engine still applies the original.
+
+    An And or Or of one condition is that condition, and an And directly inside an And joins it.
+    One without conditions is constant and stays.
+    """
+    if len(expr) != 2 or expr[0] == "Not" or "normalise" in index_settings.disabled:
+        return expr
+    op, children = expr
+    children = [normalised(child) for child in children]
+    if op == "And":
+        nested = (child[1] if len(child) == 2 and child[0] == "And" else [child] for child in children)
+        children = [child for group in nested for child in group]
+    return children[0] if len(children) == 1 else [op, children]
+
+
 class _Planner:
     """Finds the keys a filter can match: a superset, or with `exact` precisely the matches.
 
@@ -137,6 +243,7 @@ class _Planner:
         self.name = source.name
         self.indexed = indexed
         self.cap = cap
+        self.most_operands = min(cap, max(FREE_OPERANDS, source.count // OPERAND_FRACTION))
         self.ranges = ranges
         self.exact = exact
 
@@ -157,12 +264,9 @@ class _Planner:
         return result
 
     def lookup(self, field, value):
-        rows = self.db.execute(
-            "SELECT key FROM attrs WHERE name=? AND field=? AND value=? LIMIT ?",
-            (self.name, field, value, self.cap + 1),
-        )
-        keys = {row[0] for row in checked(rows)}
-        return keys if len(keys) <= self.cap else None
+        source = "attrs WHERE name=? AND field=? AND value=?"
+        keys = bulk.keys(self.db, source, (self.name, field, value), limit=self.cap + 1)
+        return set(keys) if len(keys) <= self.cap else None
 
     def conjunction(self, children):
         """Keys matching every child; the ranges of one attribute are read as one interval."""
@@ -198,6 +302,9 @@ class _Planner:
             values = expected if op in ("In", "ContainsAny") else (expected,)
         if not array and None in values:
             return None
+        # Before the work of encoding them. Repeated operands count once.
+        if len(values) > self.most_operands and len(set(values)) > self.most_operands:
+            return None
         encoded = {
             _value(_scalar(value, kind, False) if value is not None else None)
             for value in checked(values)
@@ -213,54 +320,74 @@ class _Planner:
 def candidates(source, part, schema, cap, ranges=None):
     """Return bounded candidate keys, or None when a query needs the regular row source.
 
-    `ranges` is passed only where candidates replace a scan: elsewhere the number of candidates is
+    The query engine has validated the filter: doing it again takes long for a long list. `ranges` is passed only where candidates replace a scan: elsewhere the number of candidates is
     billed, so range comparisons must stay out of it.
     """
     expr = part.get("filters")
-    if expr is None or "compute_attributes" in part or _uses_corpus(part.get("rank_by")):
+    if expr is None or needs_corpus(part) or _uses_corpus(part.get("rank_by")):
         return None
-    return filter_keys(source, expr, schema, cap, ranges)
+    return _keys(source, expr, schema, cap, ranges)
 
 
 def filter_keys(source, expr, schema, cap, ranges=None):
     """Exact candidate keys for a filter, or None when it cannot be answered from postings within `cap`."""
     compile_filter(expr, schema, allow_ref_new=False)
+    return _keys(source, expr, schema, cap, ranges)
+
+
+def _keys(source, expr, schema, cap, ranges):
     if not candidate_safe(expr, schema):
         return None
-    return _Planner(source, fields(schema), cap, ranges).keys(expr)
+    return _Planner(source, fields(schema), cap, ranges).keys(normalised(expr))
 
 
 def matching_keys(source, expr, schema, ranges):
-    """The keys of precisely the documents a filter matches, or None when the index cannot tell.
+    """The keys of precisely the documents a valid filter matches, or None when the index cannot tell.
 
     Every leaf has to be a range, or an Eq, In, Contains or ContainsAny whose operands have
     postings: those answer exactly (see scalar_equality_keys), and so do their unions and
     intersections. A filter that a document can make fail is refused: an intersection stops at an
     empty part, which would hide the failure the scan reports.
     """
-    compile_filter(expr, schema, allow_ref_new=False)
     if not candidate_safe(expr, schema):
         return None
-    return _Planner(source, fields(schema), MATCHING_KEY_BUDGET, ranges, exact=True).keys(expr)
+    planner = _Planner(source, fields(schema), MATCHING_KEY_BUDGET, ranges, exact=True)
+    return planner.keys(normalised(expr))
 
 
 def scalar_equality_keys(source, expr, schema):
-    """Stream exact matches for a validated non-null scalar equality filter."""
+    """Stream exact matches, in key order, for a validated Eq or In on a scalar attribute, or None.
+
+    A document has one value, so it has a posting under at most one operand of an In: no key comes
+    twice, and exactly the documents with such a posting match.
+    """
+    expr = normalised(expr)
     if len(expr) != 3:
         return None
     field, op, value = expr
     kind = fields(schema).get(field)
-    if op != "Eq" or kind is None or kind.startswith("[]") or value is None:
+    if kind is None or kind.startswith("[]"):
         return None
-    encoded = _value(_scalar(value, kind, False))
-    if not postable(encoded):
+    if op == "Eq":
+        operands = (value,)
+    elif op == "In" and len(value) <= MAX_STREAM_OPERANDS and "in-stream" not in index_settings.disabled:
+        operands = value
+    else:
+        return None
+    if None in operands:
+        return None
+    encoded = {_value(_scalar(operand, kind, False)) for operand in operands}
+    if not all(map(postable, encoded)):
         # Callers treat the stream as the exact match set, and long values have no postings.
         return None
-    rows = source.db.execute(
-        "SELECT key FROM attrs WHERE name=? AND field=? AND value=? ORDER BY key",
-        (source.name, field, encoded),
-    )
-    return (row[0] for row in checked(rows))
+    if op == "Eq":
+        rows = source.db.execute(
+            "SELECT key FROM attrs WHERE name=? AND field=? AND value=? ORDER BY key",
+            (source.name, field, *encoded),
+        )
+        return (row[0] for row in checked(rows))
+    matching = f"attrs WHERE name=? AND field=? AND value IN ({','.join('?' for _ in encoded)})"
+    return iter(bulk.keys(source.db, matching, (source.name, field, *encoded)))
 
 
 def value_counts(source, field):
@@ -273,22 +400,19 @@ def value_counts(source, field):
 
 def unposted_keys(source, field):
     """Keys of the documents without a posting for `field`."""
-    rows = source.db.execute(
-        """SELECT key FROM docs WHERE name=? AND NOT EXISTS (SELECT 1 FROM attrs
-        WHERE attrs.name=docs.name AND attrs.key=docs.key AND field=?)""",
-        (source.name, field),
-    )
-    return [row[0] for row in checked(rows)]
+    unposted = """docs WHERE name=? AND NOT EXISTS (SELECT 1 FROM attrs
+        WHERE attrs.name=docs.name AND attrs.key=docs.key AND field=?)"""
+    return bulk.keys(source.db, unposted, (source.name, field))
 
 
 def values(source, field):
     """(key, value) of every posting of a scalar field."""
-    rows = source.db.execute(
-        "SELECT value,key FROM attrs WHERE name=? AND field=?", (source.name, field)
-    )
+    postings = "attrs WHERE name=? AND field=?"
+    names = order = "value", "key"
     encoded = value = None
-    for text, key in rows:
-        # Equal values follow each other, so each is decoded once.
-        if text != encoded:
-            encoded, value = text, json.loads(text)
-        yield key, value
+    for texts, keys in bulk.pages(source.db, postings, (source.name, field), names, order=order):
+        for text, key in zip(texts, keys, strict=True):
+            # Equal values follow each other, so each is decoded once.
+            if text != encoded:
+                encoded, value = text, json.loads(text)
+            yield key, value

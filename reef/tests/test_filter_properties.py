@@ -1,11 +1,18 @@
 """Deterministic differential coverage for the filter expression evaluator."""
 
+import base64
+import json
 import random
+from concurrent.futures import ThreadPoolExecutor
 from fnmatch import fnmatchcase
 
 import pytest
+import snowballstemmer
 
+from reef import text
+from reef.config import index_settings
 from reef.filters import compile_filter
+from tests import differential
 
 
 def test_generated_scalar_array_and_boolean_filters():
@@ -204,3 +211,53 @@ def test_phrase_filter_supports_consecutive_custom_tokens():
 def test_query_filter_cannot_reference_new_write_values():
     with pytest.raises(ValueError, match=r"\$ref_new is only valid in a write condition"):
         compile_filter(["Not", ["id", "Eq", {"$ref_new": "id"}]], allow_ref_new=False)
+
+
+@pytest.mark.parametrize("profile", differential.PROFILES)
+def test_wrapping_a_filter_in_single_conditions_changes_no_answer(tmp_path, monkeypatch, profile):
+    keys = tmp_path / "keys.json"
+    keys.write_text(json.dumps({"k": base64.b64encode(bytes(32)).decode()}))
+    monkeypatch.setenv("REEF_KEYS_FILE", str(keys))
+    harness = differential.Harness(tmp_path, 12)
+
+    async def compare(family):
+        async for _, rng, namespace, body in harness.cases(profile, family, 0, 150):
+            if body.get("filters") is None:
+                continue
+            wrapped = body["filters"]
+            for _ in range(rng.randint(1, 4)):
+                wrapped = [rng.choice(["And", "Or"]), [wrapped]]
+            plain = await harness.ask(namespace, body)
+            answer = await harness.ask(namespace, body | {"filters": wrapped})
+            assert (answer.status, answer.result) == (plain.status, plain.result), (body, wrapped)
+
+    try:
+        for family in ("ordered", "count", "group", "bm25_filter", "vector_filter", "highlight"):
+            harness.run(compare(family))
+    finally:
+        harness.close()
+
+
+WORD_LIST = """running runs runner happily happiness connection connected nationalities fisken fiskene
+laufen gelaufen Häuser chevaux continuellement niños corriendo nazionalità lopende katten jenter
+flickorna бегущий красивая házakban juoksevat correndo skibene opportunities generously"""
+
+
+@pytest.mark.parametrize("language", sorted(text._STOPWORD_LANGUAGES))
+def test_remembered_stems_equal_those_of_the_stemmer(monkeypatch, language):
+    config = {"stemming": True, "language": language}
+    words = WORD_LIST.lower().split()
+    fresh = [snowballstemmer.stemmer(language).stemWord(word) for word in words]
+    text._stem.cache_clear()
+    with ThreadPoolExecutor(8) as pool:
+        for tokens in pool.map(lambda _: text.tokenize(WORD_LIST, config), range(16)):
+            assert tokens == fresh
+    assert text._stem.cache_info().currsize == len(words)
+    monkeypatch.setattr(index_settings, "disabled", {"stem-cache"})
+    monkeypatch.setattr(text, "_stem", None)
+    assert text.tokenize(WORD_LIST, config) == fresh
+
+
+def test_an_unknown_stemming_language_fails_without_words():
+    with pytest.raises(ValueError, match="unsupported stemming language"):
+        text.tokenize("", {"stemming": True, "language": "klingon"})

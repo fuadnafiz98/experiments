@@ -7,7 +7,7 @@ from itertools import cycle
 
 import pytest
 
-from reef import index, source, text_index
+from reef import bodies, index, source, text_index
 from reef.deadline import QueryTimeout, query_deadline
 from reef.source import IndexedSource
 from reef.store import Store
@@ -118,10 +118,10 @@ def reference(client, monkeypatch, body):
 
 
 def stored_sizes(client):
-    """Stored body length by key."""
+    """Length by key of the JSON text of each document, which is what is billed in either format."""
     with client.app.state.startup.store.transaction() as db:
-        sql = "SELECT key,length(body) FROM docs JOIN payloads USING(pid) WHERE name='docs'"
-        return dict(db.execute(sql).fetchall())
+        sql = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name='docs'"
+        return {key: len(bodies.text(body)) for key, body in db.execute(sql)}
 
 
 def use_path(patch, path):
@@ -148,7 +148,10 @@ def test_deep_pages_parse_only_the_returned_documents(docs, monkeypatch, parsed,
             parsed.clear()
             rows, billed, examined = ask(docs, page)
         assert rows == expected, page
-        assert parsed == order[offset : offset + limit]
+        # A page of IDs and scores needs no document.
+        included = projection.get("include_attributes", "exclude_attributes" in projection)
+        shown = included if isinstance(included, bool) else {*included} - {"id"}
+        assert parsed == (order[offset : offset + limit] if shown else [])
         # As if every document up to the end of the page had been read.
         billable = order[: offset + limit]
         assert (billed, examined) == (sum(map(sizes.get, billable)), len(billable)), page

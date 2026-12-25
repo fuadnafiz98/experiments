@@ -54,6 +54,12 @@ def _wire_datetime(value):
     return value.replace(tzinfo=None).isoformat(timespec="milliseconds") + "000000Z"
 
 
+def _truncated(value, unit):
+    """The start of the unit of time that a UTC datetime lies in."""
+    smaller = _UNITS[_UNITS.index(unit) + 1 :]
+    return value.replace(microsecond=0, **dict.fromkeys(smaller, 0))
+
+
 def _binary(op, kind, a, b):
     if kind == "datetime":
         a, b = _datetime(a), _datetime(b)
@@ -102,8 +108,12 @@ def compile_expression(expr, schema):
 
             return first, cast
         if op in ("DateTrunc", "DatePart"):
-            if first not in _UNITS:
-                raise ValueError("Invalid date expression unit")
+            units = _UNITS[::-1]
+            if first not in units:
+                raise ValueError(
+                    f"Invalid date expression unit {first!r}: "
+                    f"expected {', '.join(units[:-1])} or {units[-1]}"
+                )
             kind, get = compile_node(second)
             if kind != "datetime":
                 raise ValueError(f"{op} requires a datetime")
@@ -115,8 +125,7 @@ def compile_expression(expr, schema):
                 parsed = _datetime(value)
                 if op == "DatePart":
                     return getattr(parsed, first)
-                truncate = {unit: 0 for unit in _UNITS[_UNITS.index(first) + 1 :]}
-                return _wire_datetime(parsed.replace(microsecond=0, **truncate))
+                return _wire_datetime(_truncated(parsed, first))
 
             return ("uint" if op == "DatePart" else "datetime"), date
         if op not in _BINARY:

@@ -5,16 +5,29 @@ from collections import Counter
 from fractions import Fraction
 
 from .bm25 import DEFAULTS, bm25
-from .distance import METRICS, stored
+from .distance import METRICS, late_interaction, sparse_dot, stored
 from .filters import matches
-from .values import Ambiguous, comparable, kind
+from .tokens import config_of, tokens
+from .values import comparable, datetime_ms, kind
+
+_DURATIONS = {"s": 1000, "m": 60_000, "h": 3_600_000, "d": 86_400_000, "w": 604_800_000}
 
 
 def vector_ranking(docs, schema, field, query, metric):
     """Ascending (distance, id); documents without the vector are not candidates."""
     typ = kind(schema, field)
     dtype = typ.rsplit("]", 1)[1]
+    ann = schema[field].get("ann") if isinstance(schema[field], dict) else None
+    if isinstance(ann, dict):
+        metric = ann.get("distance_metric", metric)
     ranked = []
+    if typ.startswith("[]"):
+        for doc in docs:
+            if doc.get(field):  # no vectors, no closest vector
+                vectors = [stored(vector, dtype) for vector in doc[field]]
+                distance = late_interaction(vectors, query, metric)
+                ranked.append((doc["id"], distance, tuple(map(tuple, vectors))))
+        return sorted(ranked, key=lambda entry: (entry[1], entry[0]))
     for doc in docs:
         if doc.get(field) is None:
             continue
@@ -32,27 +45,44 @@ def vector_ranking(docs, schema, field, query, metric):
 
 
 def _fts(schema, field):
-    entry = schema[field]
-    config = entry.get("full_text_search") if isinstance(entry, dict) else None
-    if not config:
-        raise ValueError(f"{field} has no full_text_search")
-    return {
-        name: (config.get(name, value) if isinstance(config, dict) else value)
-        for name, value in DEFAULTS.items()
-    }
+    config = config_of(schema, field)
+    return {name: config.get(name, value) for name, value in DEFAULTS.items()}
 
 
-def tokens(text):
-    # Test corpora use lowercase ASCII words with no stemming or stopword removal, so the
-    # analyzer reduces to whitespace splitting.
-    if text is None:
-        raise Ambiguous("null text: whether it counts toward N and the mean length is unspecified")
-    return text.split()
+def _curve(op, value, options):
+    """Saturate or Decay of a value, by the formulas in the full-text search reference."""
+    midpoint, exponent = options["midpoint"], options.get("exponent", 1)
+    if isinstance(midpoint, str):
+        midpoint = float(midpoint[:-1]) * _DURATIONS[midpoint[-1]]
+    ratio = (max(value, 0) / midpoint) ** exponent
+    return ratio / (1 + ratio) if op == "Saturate" else 1 / (1 + ratio)
+
+
+def _distance(expr, candidates, corpus, schema):
+    _, operand, origin = expr
+    if operand[0] == "Attribute" and kind(schema, operand[1]) == "datetime":
+        # COMPATIBILITY.md: a missing date counts as the epoch, a missing number as 0.
+        origin = datetime_ms(origin)
+        values = {doc["id"]: comparable(doc.get(operand[1]), "datetime") or 0 for doc in candidates}
+    else:
+        inner = scores(operand, candidates, corpus, schema)
+        values = {key: value for key, (value, _) in inner.items()}
+    return {key: (abs(value - origin), value) for key, value in values.items()}
 
 
 def scores(expr, candidates, corpus, schema):
     """Score expression over candidates; corpus (the whole namespace) feeds BM25 statistics."""
+    if isinstance(expr, (int, float)):
+        return {doc["id"]: (expr, expr) for doc in candidates}
     op = expr[0]
+    if op == "Attribute":
+        values = {doc["id"]: doc.get(expr[1]) or 0 for doc in candidates}
+        return {key: (value, value) for key, value in values.items()}
+    if op == "Dist":
+        return _distance(expr, candidates, corpus, schema)
+    if op in {"Saturate", "Decay"}:
+        inner = scores(expr[1], candidates, corpus, schema)
+        return {key: (_curve(op, value, expr[2]), tie) for key, (value, tie) in inner.items()}
     if op in {"Sum", "Max"}:
         parts = [scores(child, candidates, corpus, schema) for child in expr[1]]
         result = {}
@@ -72,12 +102,18 @@ def scores(expr, candidates, corpus, schema):
         }
     if len(expr) >= 3 and expr[1] == "BM25":
         options = expr[3] if len(expr) == 4 else {}
-        words = {doc["id"]: tokens(doc.get(op)) for doc in corpus}
-        query = expr[2].split()
+        words = {doc["id"]: tokens(doc.get(op), schema, op) for doc in corpus}
+        query = tokens(expr[2], schema, op)
         result = bm25(
             words, query, **_fts(schema, op), last_as_prefix=options.get("last_as_prefix", False)
         )
         return {doc["id"]: result[doc["id"]] for doc in candidates}
+    if len(expr) == 3 and expr[1] == "SparseKNN":
+        result = {}
+        for doc in candidates:
+            weights = {name: stored([w], "f16")[0] for name, w in (doc.get(op) or {}).items()}
+            result[doc["id"]] = (sparse_dot(weights, expr[2]), tuple(sorted(weights.items())))
+        return result
     return {doc["id"]: (float(matches(doc, expr, schema)),) * 2 for doc in candidates}
 
 
@@ -118,13 +154,16 @@ class _Desc:
         return self.value == other.value
 
 
-def paginate(ranked, docs_by_id, limit, offset=0, per=None):
+def paginate(ranked, docs_by_id, schema, limit, offset=0, per=None):
     if per is None:
         return ranked[offset : offset + limit]
     attributes, maximum = per
     seen, kept = Counter(), []
     for entry in ranked:
-        group = tuple(_hashable(docs_by_id[entry[0]].get(name)) for name in attributes)
+        group = tuple(
+            _hashable(comparable(docs_by_id[entry[0]].get(name), kind(schema, name)))
+            for name in attributes
+        )
         if seen[group] < maximum:
             seen[group] += 1
             kept.append(entry)

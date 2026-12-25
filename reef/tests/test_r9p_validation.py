@@ -69,7 +69,7 @@ RANKED = [
     {"rank_by": ["cat", "up"], "limit": 3},
 ]
 BAD_PLANS = [
-    {"limit": 0},
+    {"limit": -1},
     {"limit": "3"},
     {"limit": 3, "top_k": 3},
     {"limit": 3, "offset": -1},
@@ -99,6 +99,7 @@ SETTINGS = [
     ("plain", "1"),
     ("plain", "0"),
     ("pinned", "1"),
+    ("pinned", "0"),
     ("sharded", "0"),
     ("sealed", "1"),
     ("sealed", "0"),
@@ -183,7 +184,7 @@ def test_the_first_error_in_documented_order_wins(app, reads, monkeypatch, name,
 
 
 def test_a_document_that_fails_the_filter_still_beats_the_plan():
-    plan = {"rank_by": ["id", "asc"], "limit": 0}
+    plan = {"rank_by": ["id", "asc"], "limit": -1}
     limit = "limit must be an integer from 1 to 10000"
     for filters in FAILING:
         assert expected_error(plan | {"filters": filters}) == "Incompatible values for " + (
@@ -197,8 +198,8 @@ def test_legacy_queries_with_a_filter_fail_before_loading(app, reads):
     url = "/v1/namespaces/plain/query"
     for filters in (["cat", "Eq", "a"], {"cat": [["Eq", "a"]], "n": [["Gt", 1]]}):
         reads.clear()
-        response = app.post(url, json={"top_k": 0, "filters": filters})
+        response = app.post(url, json={"top_k": -1, "filters": filters})
         assert response.status_code == 400 and "limit" in response.json()["error"]
         assert not reads
-    response = app.post(url, json={"top_k": 0, "filters": {"nums": [["Lt", [1, None]]]}})
+    response = app.post(url, json={"top_k": -1, "filters": {"nums": [["Lt", [1, None]]]}})
     assert response.json()["error"] == "Incompatible values for Lt" and reads

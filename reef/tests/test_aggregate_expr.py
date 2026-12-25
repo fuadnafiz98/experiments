@@ -159,3 +159,23 @@ def test_api_aggregation_expressions_group_in_utc_and_omit_null_scores(tmp_path)
             json={"aggregate_by": {"x": ["Sum", ["Div", ["DatePart", "hour", "start"], 0]]}},
         )
         assert invalid.status_code == 400 and "division by zero" in invalid.json()["error"]
+
+
+def test_long_date_units_are_refused():
+    schema = {"at": "datetime"}
+    cases = [("DateTrunc", unit) for unit in ("week", "month", "quarter", "year")]
+    cases += [("DatePart", unit) for unit in ("weekday", "month", "year", ["day"])]
+    for op, unit in cases:
+        with pytest.raises(ValueError, match="expected second, minute, hour or day$"):
+            compile_expression([op, unit, "at"], schema)
+
+
+def test_date_expressions_are_in_utc():
+    _, start = compile_expression(["DateTrunc", "day", "at"], {"at": "datetime"})
+    _, day = compile_expression(["DatePart", "day", "at"], {"at": "datetime"})
+    for text, expected in [
+        ("2025-01-01T00:30:00+02:00", "2024-12-31"),
+        ("2024-12-31T23:30:00-02:00", "2025-01-01"),
+    ]:
+        assert start({"at": text}) == f"{expected}T00:00:00.000000000Z"
+        assert day({"at": text}) == int(expected[-2:])

@@ -13,6 +13,11 @@ from .writes import CONDITIONS, FILTER_FIELDS
 # matched; their results reveal document contents, so they also need read permission.
 READ_DEPENDENT_WRITE_FIELDS = frozenset({*CONDITIONS, *FILTER_FIELDS, "return_affected_ids"})
 
+# (method, path below the namespace) of the requests that the write permission allows.
+WRITE_ROUTES = frozenset(
+    {("POST", ""), ("POST", "schema"), ("POST", "async"), ("DELETE", ""), ("PATCH", "metadata")}
+)
+
 
 class Forbidden(Exception):
     pass
@@ -49,16 +54,25 @@ class Grant:
         ):
             raise Forbidden("Namespace access denied")
         tail = parts[4] if len(parts) == 5 else ""
-        if request.method in ("GET", "HEAD") or (
+        if tail == "hint_cache_warm":
+            accepted = ("read", "write")
+        elif request.method in ("GET", "HEAD") or (
             request.method == "POST" and tail in ("query", "explain_query", "_debug/recall")
         ):
-            permission = "read"
-        elif request.method == "POST" and tail in ("", "schema", "async"):
-            permission = "write"
+            accepted = ("read",)
+        elif (request.method, tail) in WRITE_ROUTES:
+            accepted = ("write",)
         else:
-            permission = "admin"
-        if not self.allows(permission):
-            raise Forbidden(f"{permission} permission required")
+            accepted = ("admin",)
+        if not any(map(self.allows, accepted)):
+            raise Forbidden(f"{' or '.join(accepted)} permission required")
+
+    def metadata_answer(self, result, changed):
+        """The answer to a change of metadata: without read permission only what the request set.
+
+        The write permission covers changing metadata, but getting it takes the read permission.
+        """
+        return result if self.allows("read") else dict(changed)
 
     def check_reads_in_write(self, body):
         """Require read permission for write fields that reveal stored document contents."""

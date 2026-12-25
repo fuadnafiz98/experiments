@@ -4,10 +4,11 @@ import sqlite3
 import threading
 
 import pytest
+from conftest import settle
 from fastapi.testclient import TestClient
 
-from reef import api, index
-from reef.store import Store
+from reef import api, builder, index, worker
+from reef.store import Store, WriteBusy
 
 KEY = "operability-admin-key"
 HEADERS = {"Authorization": f"Bearer {KEY}"}
@@ -84,6 +85,59 @@ def test_backfill_logs_progress_and_stops_between_namespaces(tmp_path, monkeypat
     assert any("stopped after 1 of 3" in m for m in messages)
 
 
+def test_a_stopped_backfill_goes_on_with_the_next_start(tmp_path, monkeypatch, caplog):
+    """A stop takes effect between two steps of a build, and queries scan until it is complete."""
+    path = tmp_path / "old.db"
+    seed(path)
+    advance, starts = builder._advance, []
+    monkeypatch.setattr(builder, "FIRST_WORK_MS", 0)
+    monkeypatch.setattr(builder, "MAX_WORK_MS", 0)
+    app = api.create_app(path, KEY)
+    startup = app.state.startup
+
+    def advance_then_stop(db, info, build, until):
+        starts.append(build.docs)
+        if len(starts) == 3:
+            startup._stop.set()
+        return advance(db, info, build, until)
+
+    monkeypatch.setattr(builder, "_advance", advance_then_stop)
+    with caplog.at_level("INFO", logger="reef.index"), TestClient(app, headers=HEADERS) as client:
+        assert startup.wait(WAIT)
+        assert client.get("/v2/namespaces/ns/metadata").json()["index"]["status"] == "updating"
+        scanned = client.post("/v2/namespaces/ns/query", json=TAG_QUERY).json()
+        assert scanned["performance"]["exhaustive_search_count"] == DOCS
+    assert starts == [0, 20, 40]
+    assert any("ns is not complete" in record.getMessage() for record in caplog.records)
+    with TestClient(app, headers=HEADERS) as client:
+        assert startup.wait(WAIT)
+        assert client.get("/v2/namespaces/ns/metadata").json()["index"] == {"status": "up-to-date"}
+        indexed = client.post("/v2/namespaces/ns/query", json=TAG_QUERY).json()
+        assert indexed["rows"] == scanned["rows"]
+        text = client.get("/metrics").text
+    assert starts[3] == 60 and starts[3:] == sorted(starts[3:])
+    assert 'reef_worker_step_seconds_count{kind="build"}' in text
+
+
+def test_a_build_waits_while_other_writers_keep_the_database(tmp_path, monkeypatch):
+    path = tmp_path / "old.db"
+    store = seed(path)
+    advance, calls = builder._advance, []
+
+    def busy_once(*args):
+        calls.append(1)
+        if len(calls) == 1:
+            raise WriteBusy(1.0)
+        return advance(*args)
+
+    monkeypatch.setattr(builder, "_advance", busy_once)
+    monkeypatch.setattr(index, "RETRY_SECONDS", 0)
+    index.backfill(store, threading.Event())
+    with store.transaction() as db:
+        assert index.valid(db, store.info(db, "ns"))
+    assert len(calls) > 1
+
+
 def test_recovery_stops_between_operations(tmp_path):
     from reef import operations
 
@@ -103,9 +157,9 @@ def test_shutdown_stops_startup_work(tmp_path, monkeypatch):
     seen = []
     backfill_one = index._backfill_one
 
-    def slow_one(store, name, position, total):
+    def slow_one(store, name, *args):
         seen.append(name)
-        return backfill_one(store, name, position, total)
+        return backfill_one(store, name, *args)
 
     monkeypatch.setattr(index, "_backfill_one", slow_one)
     release = blocked_backfill(monkeypatch)
@@ -348,6 +402,68 @@ def test_full_database_returns_507_reports_unwritable_and_delete_frees_space(
         assert client.get("/healthz").headers["x-reef-writable"] == "true"
 
 
+@pytest.fixture
+def small_volume(tmp_path):
+    """An empty 24 MB file system on a loop device; skips where the tests may not mount one."""
+    import os
+    import subprocess
+
+    image, volume = tmp_path / "volume.img", tmp_path / "volume"
+    volume.mkdir()
+    with open(image, "wb") as file:
+        file.truncate(24 * 1024 * 1024)
+    sudo = [] if os.geteuid() == 0 else ["sudo", "-n"]
+    owner = f"root_owner={os.geteuid()}:{os.getegid()}"
+    try:
+        subprocess.run(["mkfs.ext4", "-q", "-m", "0", "-E", owner, image], check=True)
+        subprocess.run([*sudo, "mount", "-o", "loop", image, volume], check=True)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        pytest.skip(f"cannot mount a small volume: {exc}")
+    yield volume
+    # Lazily: the application keeps its lock file open until it is garbage collected.
+    subprocess.run([*sudo, "umount", "-l", volume], check=True)
+
+
+def test_a_full_volume_recovers_once_a_little_room_lets_a_delete_through(small_volume):
+    """A delete appends to the write-ahead log before it frees anything, so it needs some room too."""
+    path, ballast = small_volume / "full.db", small_volume / "ballast"
+    ballast.write_bytes(bytes(8 * 1024 * 1024))
+    with TestClient(api.create_app(path, KEY), headers=HEADERS) as client:
+        full = fill(client)
+        assert full.status_code == 507 and full.headers["x-should-retry"] == "false"
+        kept = client.get("/v2/namespaces/fill1/metadata").json()["approx_row_count"]
+        assert client.delete("/v2/namespaces/fill0").status_code == 507
+        assert client.post("/v2/namespaces/fill1", json={"deletes": [50]}).status_code == 507
+        # So the message must not advise what is refused here: deletes, or a vacuum.
+        advice = full.json()["error"]
+        assert "enlarge the volume" in advice and "vacuum" not in advice
+        assert "deleting documents or namespaces needs free space too" in advice
+        assert client.get("/healthz").headers["x-reef-writable"] == "false"
+        ballast.unlink()
+        assert client.delete("/v2/namespaces/fill0").status_code == 200
+        settle(client)
+        rows = {"upsert_rows": [{"id": 10**6 + i, "s": "x" * 500} for i in range(1000)]}
+        assert client.post("/v2/namespaces/fill1", json=rows).status_code == 200
+        assert client.get("/healthz").headers["x-reef-writable"] == "true"
+        assert pages(path)[1] == 0
+    with TestClient(api.create_app(path, KEY), headers=HEADERS) as client:
+        assert client.app.state.startup.wait(WAIT)
+        meta = client.get("/v2/namespaces/fill1/metadata").json()
+        assert meta["approx_row_count"] == kept + 1000
+        assert client.post("/v2/namespaces/fill2", json=rows).status_code == 200
+
+
+def test_metrics_show_the_background_jobs(client):
+    settle(client)
+    client.app.state.startup.worker.submit("reclaim")
+    settle(client)
+    worker.next_size("reclaim", 1, 0.01, most=1)
+    text = client.get("/metrics").text
+    assert "\nreef_worker_jobs_waiting 0\n" in text
+    assert "\nreef_worker_jobs_running 0\n" in text
+    assert "# HELP reef_worker_step_seconds Time one step" in text
+
+
 def test_dropping_an_index_returns_its_pages(tmp_path):
     path = tmp_path / "idx.db"
     with TestClient(api.create_app(path, KEY), headers=HEADERS) as client:
@@ -355,6 +471,7 @@ def test_dropping_an_index_returns_its_pages(tmp_path):
         client.post("/v2/namespaces/ns", json={"upsert_rows": rows})
         before = pages(path)[0]
         assert client.delete("/v1/namespaces/ns/index").status_code == 200
+        settle(client)  # The worker may have been quicker than the request's own reclaim.
         assert pages(path)[1] == 0 and pages(path)[0] < before
 
 
@@ -523,3 +640,5 @@ def test_container_files_match_the_server():
     assert "USER 10001:10001" in dockerfile and "--no-access-log" in dockerfile
     compose = (root / "compose.yaml").read_text()
     assert "REEF_RECLAIM_PAGES:" in compose and "stop_grace_period" in compose
+    # Off by default in the server; in the container one query shape could exceed mem_limit without it.
+    assert 'REEF_QUERY_MEMORY_BYTES: "${REEF_QUERY_MEMORY_BYTES:-33554432}"' in compose

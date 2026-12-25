@@ -42,11 +42,11 @@ python -m benchmarks.read_perf.run --runs 2 --out "$raw/candidate-r$round"
 
 ## `r6-scale-50000/`: one namespace of 50,000 documents
 
-[`docs/reports/r5/scale.py`](../../../docs/reports/r5/scale.py), unchanged, in the order base-1, candidate-1,
+[`docs/history/reports/r5/scale.py`](../../../docs/history/reports/r5/scale.py), unchanged, in the order base-1, candidate-1,
 base-2, candidate-2, each from its own checkout:
 
 ```bash
-SCALE_N=50000 PYTHONPATH="$checkout" python docs/reports/r5/scale.py "$work/$label" "$label"
+SCALE_N=50000 PYTHONPATH="$checkout" python docs/history/reports/r5/scale.py "$work/$label" "$label"
 ```
 
 It seeds one namespace with one full-text field, starts Uvicorn with `--port`, then sends 5 warm-up and 30

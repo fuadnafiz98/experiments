@@ -7,7 +7,9 @@ from datetime import UTC, datetime
 from functools import lru_cache
 
 from . import deadline
-from .schema import _scalar, is_vector_type, type_of
+from .config import index_settings
+from .schema import _scalar, is_vector_type, parse_datetime, type_of
+from .text import tokenize, tokenize_query
 
 _COMPARISONS = {"Lt": operator.lt, "Lte": operator.le, "Gt": operator.gt, "Gte": operator.ge}
 _NEGATIONS = {"NotEq", "NotIn", "NotContains", "NotContainsAny", "NotGlob", "NotIGlob"}
@@ -108,16 +110,16 @@ def _compile_filter(expr, schema, *, allow_ref_new, _depth=0):
         if not allow_ref_new:
             raise ValueError("$ref_new is only valid in a write condition")
         reference = expected["$ref_new"]
-        _prepare(op, None, field, options, dynamic=True)
+        _prepare(op, None, name, field, options, dynamic=True)
 
         def evaluate(row, new=None):
             if new is None:
                 raise ValueError("$ref_new is only valid in a write condition")
-            return _prepare(op, new.get(reference), field, options)(row.get(name)) != negate
+            return _prepare(op, new.get(reference), name, field, options)(row.get(name)) != negate
 
         return evaluate
 
-    test = _prepare(op, expected, field, options)
+    test = _prepare(op, expected, name, field, options)
     return lambda row, new=None: test(row.get(name)) != negate
 
 
@@ -133,13 +135,14 @@ def _array(value):
     return value if isinstance(value, (list, tuple)) else ()
 
 
-def _datetime(value):
+def _datetime(value, attribute=None):
+    """Milliseconds since the epoch; an error about a string names the attribute, if given."""
     if value is None:
         return None
     if isinstance(value, int) and not isinstance(value, bool):
         return value
     if isinstance(value, str):
-        dt = datetime.fromisoformat(value)
+        dt = parse_datetime(value, attribute)
         if dt.tzinfo is None:
             dt = dt.replace(tzinfo=UTC)
         delta = dt - datetime(1970, 1, 1, tzinfo=UTC)
@@ -147,7 +150,8 @@ def _datetime(value):
     raise ValueError("Invalid datetime filter value")
 
 
-def _prepare(op, expected, field, options, dynamic=False):
+def _prepare(op, expected, name, field, options, dynamic=False):
+    """The test of one condition on the value of attribute `name`, before a negation is applied."""
     if not dynamic:
         _validate_literal(expected)
     if op in _ARRAY_VALUES and not dynamic and not isinstance(expected, (list, tuple)):
@@ -162,8 +166,13 @@ def _prepare(op, expected, field, options, dynamic=False):
         if kind is None or value is None:
             return value
         if kind == "datetime":
-            return _datetime(value)
-        return _scalar(value, kind, False) if operand or kind == "uuid" else value
+            return _datetime(value, name if operand else None)
+        if not operand and kind != "uuid":
+            return value
+        try:
+            return _scalar(value, kind, False)
+        except ValueError as exc:
+            raise ValueError(f"{exc} for attribute {name!r}") from exc
 
     def convert_whole(value, *, operand=False):
         if array_field and value is not None:
@@ -181,9 +190,21 @@ def _prepare(op, expected, field, options, dynamic=False):
     if op in _ARRAY_VALUES:
         values = [convert(value, operand=True) for value in _array(expected)]
 
-        def contains(value):
-            actual = convert(value)
-            return any(_equal(actual, expected) for expected in values)
+        # The type that all operands other than nulls have after convert(). Only an equal value of the
+        # same type, or null for null, is equal to one.
+        exact = {"string": str, "uuid": str, "int": int, "uint": int, "datetime": int}.get(kind)
+        if exact and "in-set" not in index_settings.disabled:
+            members = frozenset(values)
+
+            def contains(value):
+                actual = convert(value)
+                return (actual is None or type(actual) is exact) and actual in members
+
+        else:
+
+            def contains(value):
+                actual = convert(value)
+                return any(_equal(actual, expected) for expected in values)
 
         def intersects(actual):
             return any(contains(item) for item in _array(actual))
@@ -228,14 +249,13 @@ def _prepare(op, expected, field, options, dynamic=False):
         raise ValueError(f"{op} requires a string")
     # Pattern matches can be slow per value, so they check the query deadline each time.
     if op in {"Glob", "IGlob"}:
-        pattern = _glob_regex(expected.lower() if op == "IGlob" else expected)
+        # IGlob ignores case character by character, see _case_key. Lowercasing both sides would change
+        # the ranges of the pattern, and a lower case can have two characters or depend on its neighbours.
+        pattern = _glob_regex(expected, case_insensitive=op == "IGlob")
 
         def glob(actual):
             deadline.check()
-            return any(
-                pattern.fullmatch(value.lower() if op == "IGlob" else value) is not None
-                for value in _strings(actual)
-            )
+            return any(pattern.fullmatch(value) is not None for value in _strings(actual))
 
         return glob
     if op == "Regex":
@@ -273,12 +293,57 @@ def _validate_literal(value, depth=0):
         raise ValueError("Invalid filter literal")
 
 
+def _case_key(char):
+    """What IGlob compares: the lower case if it is one character, where a final sigma is a sigma."""
+    lower = char.lower()
+    return "σ" if lower == "ς" else lower if len(lower) == 1 else char
+
+
+@lru_cache(maxsize=1)
+def _case_variants():
+    """{character: all characters that IGlob takes for the same} for those that have others."""
+    groups = {}
+    for code in range(0x20000):  # no planes above the first two have letters with case
+        char = chr(code)
+        key = _case_key(char)
+        if key != char:
+            groups.setdefault(key, {key}).add(char)
+    return {char: frozenset(group) for group in groups.values() for char in group}
+
+
+def _class_variants(contents):
+    """The characters to add to a glob character class so that it ignores case."""
+    variants = _case_variants()
+    added = set()
+    i = 0
+    while i < len(contents):
+        low = high = contents[i]
+        if contents[i + 1 : i + 2] == "-" and i + 2 < len(contents):
+            high = contents[i + 2]
+            i += 2
+        i += 1
+        # A wide range is cheaper to go through by the letters that have case.
+        if ord(high) - ord(low) < len(variants):
+            inside = map(chr, range(ord(low), ord(high) + 1))
+        else:
+            inside = (char for char in variants if low <= char <= high)
+        for char in inside:
+            added.update(other for other in variants.get(char, ()) if not low <= other <= high)
+    return "".join(sorted(added))
+
+
 @lru_cache(maxsize=256)
 def _glob_regex(pattern, *, case_insensitive=False):
     """Translate glob syntax to an RE2 expression with bounded compilation."""
     if len(pattern) > 1024:
         raise ValueError("Glob pattern exceeds complexity limit")
-    result = ["(?is)" if case_insensitive else "(?s)"]
+
+    def literal(char):
+        # Not (?i), which also takes ſ for s; the reference does not.
+        same = _case_variants().get(char) if case_insensitive else None
+        return f"[{''.join(sorted(same))}]" if same else re.escape(char)
+
+    result = ["(?s)"]
     group = False
     i = 0
     while i < len(pattern):
@@ -287,7 +352,7 @@ def _glob_regex(pattern, *, case_insensitive=False):
             i += 1
             if i == len(pattern):
                 raise ValueError("Unterminated glob escape")
-            result.append(re.escape(pattern[i]))
+            result.append(literal(pattern[i]))
         elif char == "[":
             start = i + 1
             negated = start < len(pattern) and pattern[start] in "!^"
@@ -296,8 +361,10 @@ def _glob_regex(pattern, *, case_insensitive=False):
             if end < 0:
                 raise ValueError("Unterminated glob character class")
             contents = pattern[start:end].replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
-            if contents.startswith("^"):
+            if contents[0] in "^-":
                 contents = "\\" + contents
+            if case_insensitive:
+                contents = _class_variants(pattern[start:end]) + contents
             result.append("[" + ("^" if negated else "") + contents + "]")
             i = end
         elif char == "{":
@@ -320,7 +387,7 @@ def _glob_regex(pattern, *, case_insensitive=False):
         elif char == "?":
             result.append(".")
         else:
-            result.append(re.escape(char))
+            result.append(literal(char))
         i += 1
     if group:
         raise ValueError("Unterminated glob alternation")
@@ -342,8 +409,6 @@ def _regex(pattern):
 
 
 def _token_test(op, expected, config, options, *, dynamic=False):
-    from .ranking import tokenize
-
     prefix = options.get("last_as_prefix", False)
     if not isinstance(prefix, bool) or set(options) - {"last_as_prefix"}:
         raise ValueError("Invalid token filter options")
@@ -353,8 +418,8 @@ def _token_test(op, expected, config, options, *, dynamic=False):
         return None
     if not isinstance(expected, (str, list)):
         raise ValueError("Expected a string or token array")
-    query = tokenize(expected, config)
-    if not query:
+    query, prefix_token = tokenize_query(expected, config, last_as_prefix=prefix)
+    if not query and prefix_token is None:
         return lambda actual: False
 
     if op == "ContainsTokenSequence":
@@ -371,7 +436,6 @@ def _token_test(op, expected, config, options, *, dynamic=False):
 
         return contains_sequence
 
-    prefix_token = query.pop() if prefix else None
     required = set(query)
 
     def test(actual):
@@ -395,7 +459,10 @@ def _fuzzy_test(expected, options):
         or not isinstance(sensitive, bool)
         or set(options) - {"case_sensitive", "max_edit_distance"}
     ):
-        raise ValueError("Fuzzy requires max_edit_distance thresholds")
+        raise ValueError(
+            "Fuzzy requires max_edit_distance thresholds, "
+            'for example [{"min_query_chars": 6, "distance": 1}]'
+        )
     distance, last_threshold = None, 0
     for threshold in thresholds:
         if not isinstance(threshold, dict) or set(threshold) != {"min_query_chars", "distance"}:
@@ -405,7 +472,10 @@ def _fuzzy_test(expected, options):
         if type(minimum) is not int or type(edits) is not int or not 0 <= edits <= 2:
             raise ValueError("Invalid Fuzzy threshold")
         if minimum < 3 * (edits + 1) or minimum <= last_threshold:
-            raise ValueError("Invalid Fuzzy threshold order or minimum")
+            raise ValueError(
+                "Invalid Fuzzy threshold order or minimum: "
+                "min_query_chars must be at least 3 times (distance + 1) and increase"
+            )
         last_threshold = minimum
         if len(expected) >= minimum:
             distance = edits
@@ -413,7 +483,24 @@ def _fuzzy_test(expected, options):
         return lambda actual: False
     fold = str if sensitive else str.casefold
     query = fold(expected)
-    return lambda actual: any(_fuzzy_substring(query, fold(text), distance) for text in _strings(actual))
+    pieces = [""] if "fuzzy-prefilter" in index_settings.disabled else _pieces(query, distance + 1)
+
+    def test(actual):
+        for text in map(fold, _strings(actual)):
+            if any(piece in text for piece in pieces) and _fuzzy_substring(query, text, distance):
+                return True
+        return False
+
+    return test
+
+
+def _pieces(query, count):
+    """`query` cut into `count` pieces, one of which any text within `count` - 1 edits contains.
+
+    The pieces do not overlap, so each edit changes at most one of them.
+    """
+    cuts = [len(query) * i // count for i in range(count + 1)]
+    return [query[start:end] for start, end in zip(cuts, cuts[1:])]
 
 
 def _fuzzy_substring(query, text, distance):

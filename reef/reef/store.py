@@ -8,21 +8,40 @@ import re
 import sqlite3
 import time
 import weakref
-from collections import namedtuple
-from contextlib import closing, contextmanager
+from collections import deque, namedtuple
+from contextlib import closing, contextmanager, suppress
 from datetime import UTC, datetime
+from itertools import batched
 from pathlib import Path
-from threading import Lock
+from threading import Event, Lock
 from typing import NamedTuple
 
-from . import index, metrics
+from . import attributes, bodies, builder, index, index_meta, metrics
 from .admission import QueryGate, QueryLimit, slots
+from .bodies import encode
 from .config import env_int
 from .deadline import checked, query_deadline
-from .layout import Codec, create_layout, load_keys, read_layout, shard
+from .layout import Codec, KeyUnavailable, create_layout, load_keys, read_layout, shard
 from .models import Stale, auto_embed, embed_sources
-from .schema import is_vector_type, merge_schema, type_of, validate_filterable_strings
-from .writes import UPSERT_FIELDS, _documents, apply, logical_size
+from .schema import (
+    _FILTERABLE_STRING_LIMIT,
+    is_vector_type,
+    merge_schema,
+    type_of,
+    validate_filterable_strings,
+)
+from .source import unread_vectors
+from .worker import MAINTAIN, RECLAIM
+from .writes import (
+    CONDITIONS,
+    FILTER_FIELDS,
+    PATCH_FIELDS,
+    UPSERT_FIELDS,
+    Selection,
+    _documents,
+    apply,
+    logical_size,
+)
 
 DDL = """
 CREATE TABLE IF NOT EXISTS namespaces(
@@ -42,7 +61,7 @@ CREATE TRIGGER IF NOT EXISTS namespace_deleted AFTER DELETE ON namespaces BEGIN
     ON CONFLICT(name) DO UPDATE SET generation=generation+1;
 END;
 CREATE TABLE IF NOT EXISTS payloads(
-    pid INTEGER PRIMARY KEY, body BLOB NOT NULL
+    pid INTEGER PRIMARY KEY, size INTEGER, body BLOB NOT NULL
 );
 CREATE TABLE IF NOT EXISTS docs(
     name TEXT REFERENCES namespaces ON DELETE CASCADE,
@@ -93,9 +112,20 @@ copy_from_namespace branch_from_namespace sharding encryption
 )
 
 
+# Types of which one value has several valid forms: validation may store another than it was given.
+REWRITTEN_TYPES = {"float", "datetime", "uuid"}
+
+COPY_FIELDS = {"copy_from_namespace", "branch_from_namespace"}
+
 logger = logging.getLogger(__name__)
 # How long any connection waits for the SQLite write lock before reporting the database busy.
 BUSY_TIMEOUT_SECONDS = 15
+# How long a write waits for the other writers of this process (REEF_WRITE_WAIT_SECONDS).
+DEFAULT_WRITE_WAIT_SECONDS = 15
+# The shortest retry delay sent to a writer that waited in vain.
+MIN_WRITE_RETRY_MS = 200
+# REEF_FILTER_WRITES: filters read a snapshot before the write lock is taken, or run under the lock.
+FILTER_WRITES_SNAPSHOT, FILTER_WRITES_LOCKED = "snapshot", "locked"
 # Write backpressure: bytes are counted per window of this length; a throttled writer is told
 # to retry after the rest of the window, but never sooner than the minimum.
 BACKPRESSURE_WINDOW_MS = 1000
@@ -110,13 +140,38 @@ WAL_CHECKPOINT_RETRY_SECONDS = 1.0
 FINAL_CHECKPOINT_TIMEOUT_SECONDS = 2.0
 
 
+# Permissions of a new database file; an existing one keeps its own.
+NEW_DATABASE_MODE = 0o600
 # PRAGMA auto_vacuum value of new databases: deleted pages can be returned with incremental_vacuum.
 AUTO_VACUUM_INCREMENTAL = 2
+# Free pages are returned to the disk once they exceed this many bytes, or a tenth of a database.
+RECLAIM_BYTES = 64 * 1024 * 1024
+# Fewer free pages than this are left for the next writes, however small the database is.
+RECLAIM_MIN_PAGES = 256
 
 
 def is_full(exc):
     """Whether a SQLite error means the database or its disk is full (SQLITE_FULL)."""
     return getattr(exc, "sqlite_errorcode", None) == sqlite3.SQLITE_FULL
+
+
+def worth_reclaiming(db):
+    """Whether so many pages of the database are unused that they should be returned to the disk.
+
+    Asked after a commit, so an error is logged and does not make the write look failed.
+    """
+
+    def pragma(name):
+        return db.execute(f"PRAGMA {name}").fetchone()[0]
+
+    try:
+        free = pragma("freelist_count")
+        if free < RECLAIM_MIN_PAGES or pragma("auto_vacuum") != AUTO_VACUUM_INCREMENTAL:
+            return False
+        return free * pragma("page_size") > RECLAIM_BYTES or free > pragma("page_count") / 10
+    except sqlite3.Error:
+        logger.warning("could not count the unused pages of the database", exc_info=True)
+        return False
 
 
 # Lock files this process holds, by resolved database path: [open file, number of stores].
@@ -169,6 +224,102 @@ class Backpressure(Exception):
         self.wait = wait
 
 
+class WriteBusy(sqlite3.OperationalError):
+    """Other writers held the write lock for the whole wait; `held` seconds so far for the current one."""
+
+    def __init__(self, held):
+        super().__init__("Timed out waiting for other writes to finish")
+        self.sqlite_errorcode = sqlite3.SQLITE_BUSY
+        delay = max(MIN_WRITE_RETRY_MS, round(held * 1000))
+        self.headers = {"retry-after-ms": str(delay), "x-should-retry": "true"}
+
+
+class WriteQueue:
+    """Lets one writer of this process at a time ask SQLite for the write lock, in order of arrival.
+
+    SQLite's own waiting is a poll with growing pauses, which starves writers under load.
+    """
+
+    def __init__(self, wait):
+        self.wait = wait
+        self._lock = Lock()
+        self._waiting = deque()
+        # When the current writer's turn began; None while there is none.
+        self._since = None
+
+    @contextmanager
+    def turn(self):
+        """Wait for this writer's turn and hold it; raises WriteBusy after `wait` seconds."""
+        with self._lock:
+            ticket = None
+            if self._since is None:
+                self._since = time.monotonic()
+            else:
+                ticket = Event()
+                self._waiting.append(ticket)
+        if ticket is not None:
+            self._await(ticket)
+        try:
+            yield
+        finally:
+            self._pass_on()
+
+    def _await(self, ticket):
+        try:
+            if ticket.wait(self.wait):
+                return
+            with self._lock:
+                if ticket.is_set():
+                    return  # The turn came just as the wait ended.
+                self._waiting.remove(ticket)
+                raise WriteBusy(time.monotonic() - self._since)
+        except KeyboardInterrupt:
+            with self._lock:
+                if not ticket.is_set():
+                    self._waiting.remove(ticket)
+                    raise
+            self._pass_on()
+            raise
+
+    def _pass_on(self):
+        with self._lock:
+            if self._waiting:
+                self._since = time.monotonic()
+                self._waiting.popleft().set()
+            else:
+                self._since = None
+
+
+class PinMemory:
+    """Pin flags by namespace, remembered until the next committed write of this process.
+
+    A flag read from a snapshot that a commit has overtaken is not remembered.
+    """
+
+    def __init__(self):
+        self._lock = Lock()
+        self._flags = {}
+        self._commits = 0
+
+    def get(self, name, read):
+        """The flag of a namespace, from `read()` unless it is remembered."""
+        with self._lock:
+            if name in self._flags:
+                return self._flags[name]
+            commits = self._commits
+        flag = read()
+        with self._lock:
+            if commits == self._commits:
+                self._flags[name] = flag
+        return flag
+
+    def forget(self):
+        """Drop every flag, after a commit."""
+        with self._lock:
+            self._commits += 1
+            self._flags.clear()
+
+
 class Missing(ValueError):
     """The namespace does not exist (HTTP 404)."""
 
@@ -183,7 +334,12 @@ class MergedSchema(NamedTuple):
 
 
 class _Connection(sqlite3.Connection):
-    """Connection carrying `index_work`: namespaces whose index needs post-commit maintenance."""
+    """Connection of one transaction.
+
+    `index_work` holds the namespaces whose index needs post-commit maintenance, `build_work` those
+    with attributes whose index entries have to be built or deleted after the commit, `lock_wait` the
+    seconds a write transaction waited for the write lock, `lock_held` those until its commit ended.
+    """
 
 
 def now():
@@ -191,9 +347,14 @@ def now():
     return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
 
-def encode(value):
-    """Compact UTF-8 JSON bytes; NaN and infinity are rejected."""
-    return json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode()
+def stored_form(codec, key, raw):
+    """(size, body) columns of the payload that stores an encoded document.
+
+    The size is None in format 1, where it is the length of the body.
+    """
+    body = codec.seal(key, raw)
+    # A seal adds the same number of bytes to either format.
+    return (len(body) - len(raw) + bodies.size(raw) if bodies.is_binary(raw) else None), body
 
 
 def check_name(name):
@@ -222,6 +383,24 @@ def vector_columns(schema):
     return {name for name, field in schema.items() if is_vector_type(type_of(field))}
 
 
+def patched_attributes(body, schema):
+    """Names of the attributes that may change in the rows a valid write patches.
+
+    None if the write also changes rows in another way. Validation gives the whole patched row the
+    form values have today, so attributes of the types that it may rewrite are always included.
+    """
+    if body.keys() & UPSERT_FIELDS or not body.keys() & (PATCH_FIELDS | FILTER_FIELDS):
+        return None
+    names = set(body.get("patch_columns", ())).union(*body.get("patch_rows", ()))
+    if "patch_by_filter" in body:
+        names.update(body["patch_by_filter"]["patch"])
+    for name, field in schema.items():
+        kind = type_of(field)
+        if kind.removeprefix("[]") in REWRITTEN_TYPES or kind.endswith("f16"):
+            names.add(name)
+    return frozenset(names - {"id"})
+
+
 def embed_signature(schema):
     """Canonical description of the schema's embedding sources."""
     return json.dumps(sorted(embed_sources(schema)), sort_keys=True)
@@ -229,6 +408,30 @@ def embed_signature(schema):
 
 # Embedding sources the vectors were computed for, their stats, and the original request size.
 Prepared = namedtuple("Prepared", "signature stats size")
+
+
+class Plan(NamedTuple):
+    """Everything one write stores and answers, computed before the first row is changed."""
+
+    # (schema, metric) before the write, or None when it creates the namespace.
+    before: tuple | None
+    schema: dict
+    metric: str | None
+    # Ids mapped to the final rows.
+    changed: dict
+    deletes: list
+    response: dict
+    data_changed: bool
+    # See index.IndexedWrite.
+    patched: frozenset | None = None
+
+
+class Snapshot(NamedTuple):
+    """The first phase of a filter write: a namespace state, and what the write does to it."""
+
+    stamp: tuple
+    plan: Plan
+    selection: Selection
 
 
 class Rows:
@@ -248,16 +451,24 @@ class Rows:
         if self.scanned is not None:
             return self.scanned.get(row_id, default)
         if row_id not in self.fetched:
-            key = str(row_id)
-            found = self.db.execute(
-                "SELECT body FROM docs JOIN payloads USING(pid) WHERE name=? AND key=?",
-                (self.name, key),
-            ).fetchone()
-            row = found and json.loads(self.codec.open(key, found[0]))
-            # Keys are str(id), but a dict keyed by id never matched 1 to a stored "1".
-            self.fetched[row_id] = row if row and row["id"] == row_id else None
+            self.fetched[row_id] = self._fetch(row_id)
         row = self.fetched[row_id]
         return default if row is None else row
+
+    def _fetch(self, row_id):
+        """The stored row with this id, read by its key, or None."""
+        key = str(row_id)
+        found = self.db.execute(
+            "SELECT body FROM docs JOIN payloads USING(pid) WHERE name=? AND key=?",
+            (self.name, key),
+        ).fetchone()
+        row = found and bodies.decode(self.codec.open(key, found[0]))
+        # Keys are str(id), but a dict keyed by id never matched 1 to a stored "1".
+        return row if row and row["id"] == row_id else None
+
+    def some(self, ids):
+        """(id, row) of those ids that are stored."""
+        return ((row_id, row) for row_id in ids if (row := self.get(row_id)) is not None)
 
     def __contains__(self, row_id):
         return self.get(row_id) is not None
@@ -268,7 +479,7 @@ class Rows:
             self.scanned = {}
             sql = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name=?"
             for key, body in self.db.execute(sql, (self.name,)):
-                row = json.loads(self.codec.open(key, body))
+                row = bodies.decode(self.codec.open(key, body))
                 self.scanned[row["id"]] = self.fetched.get(row["id"]) or row
         return self.scanned
 
@@ -289,6 +500,74 @@ class Rows:
             return self.scanned.values()
         return [row for row in self.fetched.values() if row is not None]
 
+    def queried(self, schema):
+        """Logical bytes of the rows read so far: every row after a scan, else the point lookups."""
+        return sum(logical_size(row, schema) for row in self.loaded())
+
+
+class FilterRows(Rows):
+    """Stored rows for the filters of a write, decoded one at a time and not kept.
+
+    `items` and `some` leave out the vectors that no filter names: such a vector is an empty tuple,
+    which logical_size counts with its declared width like any other. `get` returns whole rows.
+    """
+
+    def __init__(self, db, name, codec, body, schema):
+        super().__init__(db, name, codec)
+        self.schema = schema
+        filters = {key: body[key] for key in (*FILTER_FIELDS, *CONDITIONS) if key in body}
+        self.unread = unread_vectors(filters, schema)
+        self._scans = []
+        self._bytes = 0
+
+    def get(self, row_id, default=None):
+        """The whole stored row with this id, or `default`."""
+        row = self._fetch(row_id)
+        return default if row is None else row
+
+    def items(self):
+        """Every stored (id, row) pair; the first scan also adds up the rows' logical bytes."""
+        self._scans.append(self._scan() if self._scans else self._measured_scan())
+        return self._scans[-1]
+
+    def some(self, ids):
+        """(id, row) of those ids that are stored."""
+        sql = "SELECT body FROM docs JOIN payloads USING(pid) WHERE name=? AND key=?"
+        for row_id in ids:
+            key = str(row_id)
+            found = self.db.execute(sql, (self.name, key)).fetchone()
+            row = found and self._lean(self.codec.open(key, found[0]))
+            if row and row["id"] == row_id:
+                yield row_id, row
+
+    def queried(self, schema):
+        """Logical bytes of every stored row, also when the first scan stopped at a limit."""
+        for _ in self._scans[0] if self._scans else ():
+            pass
+        return self._bytes
+
+    def close(self):
+        """End the scans, in the thread that began them."""
+        for scan in self._scans:
+            scan.close()
+
+    def _measured_scan(self):
+        for row_id, row in self._scan():
+            self._bytes += logical_size(row, self.schema)
+            yield row_id, row
+
+    def _scan(self):
+        sql = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name=?"
+        for key, body in self.db.execute(sql, (self.name,)):
+            row = self._lean(self.codec.open(key, body))
+            yield row["id"], row
+
+    def _lean(self, data):
+        left_out = [name for name, opening in self.unread.items() if bodies.holds(data, opening)]
+        row = bodies.decode(data, tuple(self.unread.values()))
+        row.update(dict.fromkeys(left_out, ()))
+        return row
+
 
 class Store:
     """One SQLite database: namespaces, documents, derived index and operations."""
@@ -305,6 +584,18 @@ class Store:
         self.clock = clock
         self.byte_limit = env_int("REEF_WRITE_BYTES_PER_SECOND", 0)
         self.wal_limit = env_int("REEF_WAL_CHECKPOINT_BYTES", 64 * 1024 * 1024)
+        self.write_queue = WriteQueue(env_int("REEF_WRITE_WAIT_SECONDS", DEFAULT_WRITE_WAIT_SECONDS))
+        self.filter_writes = os.environ.get("REEF_FILTER_WRITES") or FILTER_WRITES_SNAPSHOT
+        if self.filter_writes not in (FILTER_WRITES_SNAPSHOT, FILTER_WRITES_LOCKED):
+            raise ValueError("REEF_FILTER_WRITES must be snapshot or locked")
+        # The format of the documents that this store writes; it reads both.
+        self.body_format = env_int(bodies.FORMAT_VARIABLE, bodies.JSON_FORMAT, minimum=1)
+        if self.body_format not in bodies.FORMATS:
+            raise ValueError(f"{bodies.FORMAT_VARIABLE} must be 1 or 2")
+        # Only the process that holds the database's lock file sees every change of a pin.
+        self._pins = PinMemory() if exclusive else None
+        # The worker.Worker that maintains the indexes, while the server runs one.
+        self.worker = None
         self._checkpoint_lock = Lock()
         self._next_checkpoint = 0.0
         # Set when a write failed with SQLITE_FULL; cleared by the next committed write.
@@ -317,54 +608,107 @@ class Store:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         if exclusive:
             claim_database(self, self.path)
+        with suppress(FileExistsError):
+            # SQLite gives its -wal and -shm files the mode of the database.
+            os.close(os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, NEW_DATABASE_MODE))
         with closing(sqlite3.connect(self.path, timeout=BUSY_TIMEOUT_SECONDS)) as db:
             if db.execute("SELECT count(*) FROM sqlite_master").fetchone()[0] == 0:
                 # Only possible before the first table exists; older databases keep their mode.
                 db.execute(f"PRAGMA auto_vacuum={AUTO_VACUUM_INCREMENTAL}")
+            bodies.check_format(db)
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(DDL)
             index.install(db)
             with db:
                 db.execute("BEGIN IMMEDIATE")
-                if "shard" not in {row[1] for row in db.execute("PRAGMA table_info(docs)")}:
-                    db.execute("ALTER TABLE docs ADD COLUMN shard INTEGER NOT NULL DEFAULT 0")
+                bodies.install(db)
+                index_meta.add_column(db, "docs", "shard", "INTEGER NOT NULL DEFAULT 0")
                 db.execute("CREATE INDEX IF NOT EXISTS partitions ON docs(name,shard,key)")
-                if "last_write_at" not in {
-                    row[1] for row in db.execute("PRAGMA table_info(namespaces)")
-                }:
-                    db.execute("ALTER TABLE namespaces ADD COLUMN last_write_at TEXT")
+                if index_meta.add_column(db, "namespaces", "last_write_at", "TEXT"):
                     db.execute(
                         """UPDATE namespaces SET last_write_at=updated
                         WHERE EXISTS (SELECT 1 FROM docs WHERE name=namespaces.name)"""
                     )
-                if "lifetimes" not in {row[1] for row in db.execute("PRAGMA table_info(pending)")}:
-                    db.execute("ALTER TABLE pending ADD COLUMN lifetimes BLOB")
+                index_meta.add_column(db, "pending", "lifetimes", "BLOB")
+                index_meta.install_revision(db)
                 # Retain generation rows for deleted names too. This lets a queued
                 # operation distinguish continuous absence from a create/delete cycle.
                 db.execute("INSERT OR IGNORE INTO namespace_lifetimes SELECT name,1 FROM namespaces")
 
     @contextmanager
     def transaction(self, write=False):
-        """A connection in one read or write transaction; queued index maintenance runs after commit."""
+        """A connection in one read or write transaction.
+
+        Queued index maintenance runs after the commit: here, or on the worker if there is one.
+        """
+        worker, wasteful = self.worker, False
         connection = self._connect(write)
         with closing(connection) as db:
             db.row_factory = sqlite3.Row
-            db.index_work = set()
+            db.index_work, db.build_work = set(), set()
             db.execute("PRAGMA foreign_keys=ON")
+            if write:
+                # The commit returns only after its WAL frames are flushed to the disk, so an
+                # acknowledged write is durable. Some SQLite builds default to less.
+                db.execute("PRAGMA synchronous=FULL")
             if write and self.wal_limit:
                 # A writer that restarts the WAL also truncates the file to this size.
                 db.execute(f"PRAGMA journal_size_limit={self.wal_limit}")
-            with db:
-                db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-                yield db
+            if write:
+                with self._write_lock(db):
+                    yield db
+                wasteful = worker is not None and worth_reclaiming(db)
+            else:
+                with db:
+                    db.execute("BEGIN")
+                    yield db
         # A rollback skips this point. Maintenance uses its own connections and cannot
         # change the result of a write whose transaction has already committed.
         if write:
             self.full = False
+            if self._pins is not None:
+                self._pins.forget()
             self.checkpoint_wal()
+        if wasteful:
+            worker.submit(RECLAIM)
+        for name in db.build_work:
+            # The worker of the start of the transaction: a stop may have taken it away since.
+            if worker is not None and builder.BUILD in worker._jobs:
+                worker.submit(builder.BUILD, name)
+            else:
+                builder.finish_sets(self, name)
         for name in db.index_work:
-            metrics.inc("reef_index_maintenance_runs_total")
-            index.maintain(self, name)
+            if worker is not None:
+                worker.submit(MAINTAIN, name)
+            else:
+                metrics.inc("reef_index_maintenance_runs_total")
+                index.maintain(self, name)
+
+    def builds_later(self):
+        """Whether index entries that a schema change asks for are built after its commit.
+
+        That is so without a worker, and with one that has a job for it.
+        """
+        worker = self.worker  # Read once: a stop may take it away meanwhile.
+        return worker is None or builder.BUILD in worker._jobs
+
+    @contextmanager
+    def _write_lock(self, db):
+        """One write transaction of `db`, from this process's queue to the end of the commit."""
+        asked = time.monotonic()
+        with self.write_queue.turn():
+            begun = None
+            try:
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    begun = time.monotonic()
+                    db.lock_wait = begun - asked
+                    yield
+            finally:
+                if begun is not None:
+                    metrics.REGISTRY.observe("reef_write_lock_wait_seconds", begun - asked)
+                    db.lock_held = time.monotonic() - begun
+                    metrics.REGISTRY.observe("reef_write_lock_held_seconds", db.lock_held)
 
     def _connect(self, write):
         """New connection for one transaction; read-only stores open the file with mode=ro."""
@@ -373,7 +717,15 @@ class Store:
         if write:
             raise sqlite3.OperationalError("This store was opened read-only")
         uri = self.path.resolve().as_uri() + "?mode=ro"
-        return sqlite3.connect(uri, uri=True, timeout=BUSY_TIMEOUT_SECONDS, factory=_Connection)
+        db = sqlite3.connect(uri, uri=True, timeout=BUSY_TIMEOUT_SECONDS, factory=_Connection)
+        try:
+            bodies.check_format(db)
+            if not bodies.has_sizes(db):
+                bodies.add_sizes(db)
+        except BaseException:
+            db.close()
+            raise
+        return db
 
     def checkpoint_wal(self):
         """Checkpoint and truncate the WAL once it exceeds the limit; never raises.
@@ -419,7 +771,11 @@ class Store:
 
     @staticmethod
     def info(db, name, optional=False):
-        """The namespace record with its parsed schema; None (if optional) or Missing when absent."""
+        """The namespace record with its parsed schema; None (if optional) or Missing when absent.
+
+        `schema` is what queries follow. It differs from `wanted_schema`, the one clients asked for,
+        while index entries for a change are being built; see index_meta.effective.
+        """
         check_name(name)
         record = db.execute("SELECT * FROM namespaces WHERE name=?", (name,)).fetchone()
         if record is None:
@@ -427,7 +783,9 @@ class Store:
                 return None
             raise Missing(f"Namespace {name} not found")
         info = dict(record)
-        info["schema"] = json.loads(info.pop("schema_json"))
+        info["schema"] = info["wanted_schema"] = json.loads(info.pop("schema_json"))
+        if index_meta.enabled() and (sets := index_meta.field_sets(db, name)):
+            info["schema"] = index_meta.effective(info["wanted_schema"], sets)
         return info
 
     def scan(self, db, name, partition=None):
@@ -440,7 +798,7 @@ class Store:
             args += (partition,)
         for key, body in checked(db.execute(sql, args)):
             data = codec.open(key, body)
-            yield json.loads(data), len(data)
+            yield bodies.read(data)
 
     def documents(self, db, name):
         """Every decoded document of the namespace."""
@@ -448,12 +806,45 @@ class Store:
 
     @staticmethod
     def insert(db, name, codec, key, raw):
-        """Store one sealed payload and its document entry."""
-        pid = db.execute("INSERT INTO payloads(body) VALUES(?)", (codec.seal(key, raw),)).lastrowid
+        """Store one sealed payload and its document entry; `raw` is what bodies.py encoded."""
+        size, body = stored_form(codec, key, raw)
+        pid = db.execute("INSERT INTO payloads(size,body) VALUES(?,?)", (size, body)).lastrowid
+        if size is not None:
+            bodies.mark(db)
         db.execute(
             "INSERT INTO docs(name,key,pid,shard) VALUES(?,?,?,?)",
             (name, str(key), pid, shard(key, codec.count)),
         )
+
+    @staticmethod
+    def insert_all(db, name, codec, rows):
+        """Store (id, encoded document) pairs like insert, many in one statement."""
+        # What SQLite would assign: no other writer runs meanwhile.
+        pid = db.execute("SELECT coalesce(max(pid),0)+1 FROM payloads").fetchone()[0]
+        binary = False
+        for group in batched(rows, attributes.WRITE_BATCH):
+            stored = [(pid + position, key, raw) for position, (key, raw) in enumerate(group)]
+            binary = binary or any(bodies.is_binary(raw) for _, raw in group)
+            attributes.insert_rows(
+                db,
+                "payloads(pid,size,body)",
+                ((pid, *stored_form(codec, key, raw)) for pid, key, raw in stored),
+            )
+            attributes.insert_rows(
+                db,
+                "docs(name,key,pid,shard)",
+                ((name, str(key), pid, shard(key, codec.count)) for pid, key, _ in stored),
+            )
+            pid += len(group)
+        if binary:
+            bodies.mark(db)
+
+    def _encoder(self, schema, binary=False):
+        """A function that encodes a document for storing it in the configured format, or in binary."""
+        if self.body_format == bodies.JSON_FORMAT and not binary:
+            return encode
+        vectors = bodies.dense(schema)
+        return lambda row: bodies.encode_binary(row, vectors)
 
     def snapshot(self, name):
         """(info, documents) read in one transaction."""
@@ -471,16 +862,21 @@ class Store:
     def query_slot(self, name, body, db=None, weight=None):
         """Reserve namespace and execution slots for a query already holding a ticket."""
         deadline = time.monotonic() + self.query_gate.timeout
-        if db is None:
-            with self.transaction() as snapshot:
-                pinned = self._pinned(snapshot, name)
-        else:
+        if db is not None:
             pinned = self._pinned(db, name)
+        elif self._pins is not None:
+            pinned = self._pins.get(name, lambda: self._read_pin(name))
+        else:
+            pinned = self._read_pin(name)
         weight = slots(body) if weight is None else weight
         with self.query_gate.admit(name, pinned=pinned, weight=weight):
             with self.query_limit.execute(deadline), query_deadline():
                 metrics.inc("reef_queries_admitted_total")
                 yield
+
+    def _read_pin(self, name):
+        with self.transaction() as db:
+            return self._pinned(db, name)
 
     @staticmethod
     def _pinned(db, name):
@@ -526,7 +922,7 @@ class Store:
             VALUES(?,?,?,?,?,?,?)""",
             (
                 name,
-                json.dumps(info["schema"]),
+                json.dumps(info["wanted_schema"]),
                 info["metric"],
                 stamp,
                 stamp,
@@ -563,16 +959,24 @@ class Store:
                 "billing": {"billable_logical_bytes_written": 0},
             }
         codec = Codec(destination, self.keys)
-        count = size = 0
-        for row in self.documents(db, source):
-            self.insert(db, name, codec, row["id"], encode(row))
-            count += 1
-            size += logical_size(row, info["schema"], discounted=True)
+        keys, size = [], 0
+        # The copy of an index refers to the vectors in the documents of format 2.
+        encoders = [self._encoder(info["wanted_schema"], binary) for binary in (False, True)]
+        opened = Codec(origin, self.keys).open
+        sql = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name=?"
+        for key, body in checked(db.execute(sql, (source,))):
+            data = opened(key, body)
+            row = bodies.decode(data)
+            self.insert(db, name, codec, row["id"], encoders[bodies.is_binary(data)](row))
+            keys.append(key)
+            size += logical_size(row, info["wanted_schema"], discounted=True)
         index.clone(self, db, source, name)
+        if codec.cipher is None:
+            bodies.refer(db, name, bodies.stored_references(db, name, keys))
         return {
             "status": "OK",
             "message": "namespace cloned successfully",
-            "rows_affected": count,
+            "rows_affected": len(keys),
             "billing": {"billable_logical_bytes_written": size},
         }
 
@@ -593,7 +997,7 @@ class Store:
     @staticmethod
     def merged_schema(info, body):
         """The MergedSchema a write would produce; raises ValueError for metric or vector changes."""
-        old = info["schema"] if info else {}
+        old = info["wanted_schema"] if info else {}
         previous = info["metric"] if info else None
         metric = body.get("distance_metric", previous)
         if (
@@ -638,11 +1042,22 @@ class Store:
             return None
         return docs, schema, embed_signature(schema)
 
+    def update_schema(self, name, body):
+        """Change the settings of attributes; return the (schema, distance metric) asked for since then."""
+        request = {"schema": body, "create_namespace": False}
+        with self.transaction() as db:
+            fitting = self._stored_strings_fit(db, name, request)
+        with self.transaction(write=True) as db:
+            self.write(db, name, request, fitting=fitting)
+            info = self.info(db, name)
+            return info["wanted_schema"], info["metric"]
+
     def submit(self, name, body):
         """Write one request, calling embedding providers before taking the write lock."""
         for _ in range(EMBEDDING_WRITE_ATTEMPTS):
             with self.transaction() as db:
                 plan = self.prepare(db, name, body)
+                fitting = self._stored_strings_fit(db, name, body)
             request, prepared = body, Prepared(None, {}, None)
             if plan:
                 docs, schema, signature = plan
@@ -652,12 +1067,43 @@ class Store:
                 request["upsert_rows"] = docs
                 prepared = Prepared(signature, stats, len(encode(body)) if self.byte_limit else None)
             try:
+                snapshot = self._evaluate_filters(name, request, prepared)
                 with self.transaction(write=True) as db:
-                    return self.write(db, name, request, prepared=prepared)
+                    waited = db.lock_wait
+                    result = self.write(
+                        db, name, request, prepared=prepared, snapshot=snapshot, fitting=fitting
+                    )
             except Stale:
                 continue
+            result.setdefault("performance", {})["lock_wait_ms"] = round(1000 * waited)
+            return result
         # Storage-level contention, like a busy database: 503 tells clients to retry.
         raise sqlite3.OperationalError("Namespace embedding schema kept changing during the write")
+
+    def _evaluate_filters(self, name, body, prepared):
+        """The Snapshot of a write with filter operations, or None to evaluate them under the lock."""
+        if (
+            self.filter_writes == FILTER_WRITES_LOCKED
+            or not isinstance(body, dict)
+            or not body.keys() & FILTER_FIELDS
+            or body.keys() & COPY_FIELDS
+        ):
+            return None
+        with self.transaction() as db:
+            stamp = index_meta.state_stamp(db, name)
+            if stamp is None:
+                return None
+            info = self._check_request(db, name, body)
+            self.window(db, name, body)
+            merged = self.merged_schema(info, body)
+            if merged.old.keys() - merged.schema.keys():
+                return None  # Every document may have to be stored again, whatever the filters say.
+            codec = Codec(read_layout(db, name), self.keys)
+            with closing(FilterRows(db, name, codec, body, merged.schema)) as rows:
+                plan, selected = self._plan(db, name, info, merged, rows, body, prepared)
+        queried = plan.response["billing"]["query"]["billable_logical_bytes_queried"]
+        selection = Selection(selected, plan.response.get("rows_remaining", False), queried)
+        return Snapshot(stamp, plan, selection)
 
     @staticmethod
     def _without_dropped(rows, dropped):
@@ -670,9 +1116,10 @@ class Store:
                 changed[key] = row
         return changed
 
-    def _check_tightened_strings(self, db, name, old, schema, upserts, deletes):
-        """Validate kept documents against string attributes that this write makes filterable again."""
-        tightened = [
+    @staticmethod
+    def _tightened(old, schema):
+        """The string attributes that a schema change makes filterable again."""
+        return [
             field
             for field in old.keys() & schema.keys()
             if type_of(schema[field]) in {"string", "[]string"}
@@ -680,11 +1127,43 @@ class Store:
             and isinstance(old[field], dict)
             and old[field].get("filterable") is False
         ]
-        if tightened:
-            replaced = {row["id"] for row in upserts} | set(deletes)
-            for row in self.documents(db, name):
+
+    def _stored_strings_fit(self, db, name, body):
+        """The state of the namespace if its strings are short enough for the filters a write enables.
+
+        That takes reading every document, which no other writer has to wait for here: the write
+        need not check documents of the same state again. None if there is nothing to check, or if
+        the write has to find out itself what is wrong.
+        """
+        settings = body.get("schema") if isinstance(body, dict) else None
+        if not isinstance(settings, dict) or not any(
+            isinstance(spec, dict) and spec.get("filterable") is True for spec in settings.values()
+        ):
+            return None
+        try:
+            info = self.info(db, name, optional=True)
+            merged = self.merged_schema(info, body)
+            stamp = index_meta.state_stamp(db, name)
+            if stamp and (tightened := self._tightened(merged.old, merged.schema)):
+                self._check_strings(db, name, tightened)
+                return stamp
+        except (ValueError, KeyUnavailable):
+            pass
+        return None
+
+    def _check_strings(self, db, name, fields, replaced=()):
+        """Raise ValueError if a string of `fields` is too long in a document not among the `replaced`."""
+        info = self.info(db, name)
+        vectors = tuple(unread_vectors({}, info["wanted_schema"]).values())
+        codec = Codec(read_layout(db, name), self.keys)
+        sql = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name=?"
+        for key, body in checked(db.execute(sql, (name,))):
+            data = bodies.short_text(codec.open(key, body), vectors)
+            # No string is longer than the text it is in, and most documents are short.
+            if len(data) > _FILTERABLE_STRING_LIMIT:
+                row = json.loads(data)
                 if row["id"] not in replaced:
-                    validate_filterable_strings(row, tightened)
+                    validate_filterable_strings(row, fields)
 
     @staticmethod
     def _save_namespace(db, name, schema, metric, data_changed):
@@ -698,8 +1177,8 @@ class Store:
             (name, json.dumps(schema), metric, stamp, stamp, stamp if data_changed else None),
         )
 
-    def write(self, db, name, body, *, prepared=None):
-        """Apply one write request inside the caller's write transaction; return the write response."""
+    def _check_request(self, db, name, body):
+        """The namespace record (None when absent) of a request that may write to it."""
         if not isinstance(body, dict):
             raise ValueError("Expected a JSON object")
         if not body or body.keys() - WRITE_FIELDS:
@@ -714,59 +1193,124 @@ class Store:
         info = self.info(db, name, optional=create is not False)
         if info and info["read_only"]:
             raise ValueError("💔 Writes not permitted. This namespace is read-only.")
-        if "copy_from_namespace" in body or "branch_from_namespace" in body:
-            return self.copy(db, name, body)
-
-        if info and body.keys() & {"sharding", "encryption"}:
+        if info and not body.keys() & COPY_FIELDS and body.keys() & {"sharding", "encryption"}:
             raise ValueError("Set layout on creation or copy into a new namespace")
-        started, used = self.window(db, name, body)
-        old, previous, metric, schema = self.merged_schema(info, body)
-        if prepared and prepared.signature not in (None, embed_signature(schema)):
-            raise Stale
-        existing_vectors = vector_columns(old)
-        dropped = old.keys() - schema.keys()
+        return info
+
+    def write(self, db, name, body, *, prepared=None, snapshot=None, fitting=None):
+        """Apply one write request inside the caller's write transaction; return the write response.
+
+        With the Snapshot of an earlier read, its filters are not evaluated on every row again: its
+        plan is stored as it is if the namespace has not changed since, and otherwise the request is
+        applied to the rows that the filters found then. `fitting` is what _stored_strings_fit
+        returned.
+        """
+        info = self._check_request(db, name, body)
+        if body.keys() & COPY_FIELDS:
+            return self.copy(db, name, body)
+        window = self.window(db, name, body)
+        stamp = index_meta.state_stamp(db, name) if snapshot or fitting else None
+        if snapshot and snapshot.stamp == stamp:
+            plan = snapshot.plan
+        else:
+            merged = self.merged_schema(info, body)
+            rows = self._rows(db, name, info, merged, body, snapshot)
+            selection = snapshot.selection if snapshot and info else None
+            fits = fitting is not None and fitting == stamp
+            plan, _ = self._plan(db, name, info, merged, rows, body, prepared, fits, selection)
+        self._persist(db, name, body, plan)
+        if self.byte_limit:
+            started, used = window
+            db.execute(
+                "INSERT OR REPLACE INTO write_windows VALUES(?,?,?)",
+                (name, started, used + (prepared and prepared.size or len(encode(body)))),
+            )
+        return plan.response
+
+    def _rows(self, db, name, info, merged, body, snapshot):
+        """The stored rows as a write under the lock reads them; {} when it needs none."""
+        dropped = merged.old.keys() - merged.schema.keys()
         needs_rows = dropped or any(
             k.startswith(("patch_", "delete")) or k == "upsert_condition" for k in body
         )
-        rows = Rows(db, name, Codec(read_layout(db, name), self.keys)) if info and needs_rows else {}
-        changed = self._without_dropped(rows, dropped) if dropped else {}
-        upserts, deletes, result = apply(
-            rows, body, schema, metric, embedded=prepared.stats if prepared else None
+        if not info or not needs_rows:
+            return {}
+        codec = Codec(read_layout(db, name), self.keys)
+        if snapshot and not dropped:
+            return FilterRows(db, name, codec, body, merged.schema)
+        return Rows(db, name, codec)
+
+    def _plan(self, db, name, info, merged, rows, body, prepared, fits=False, selection=None):
+        """(Plan, ids selected by each filter operation) of a request; nothing is stored.
+
+        `fits` says that the stored strings fit the filters that the request enables.
+        """
+        old, previous, metric, schema = merged
+        if prepared and prepared.signature not in (None, embed_signature(schema)):
+            raise Stale
+        dropped = old.keys() - schema.keys()
+        changed = self._without_dropped(rows, dropped) if dropped and info else {}
+        embedded = prepared.stats if prepared else None
+        upserts, deletes, response, schema, selected = apply(
+            rows, body, schema, metric, embedded=embedded, selection=selection
         )
-        if info and vector_columns(schema) != existing_vectors:
+        if info and vector_columns(schema) != vector_columns(old):
             raise ValueError("Vector attributes must be configured at namespace creation")
-        if not info and not result.get("rows_upserted"):
-            if create and "id" not in schema:
-                raise ValueError("Empty namespace requires an id type")
-            if not create:
+        if not info and not response.get("rows_upserted"):
+            if body.get("create_namespace"):
+                if "id" not in schema:
+                    raise ValueError("Empty namespace requires an id type")
+            else:
                 raise Missing(f"Namespace {name} not found")
         if not metric and any(
             s.get("ann") and not (isinstance(s["ann"], dict) and s["ann"].get("distance_metric"))
             for s in schema.values()
         ):
             raise ValueError("Vector writes require distance_metric")
-
-        self._check_tightened_strings(db, name, old, schema, upserts, deletes)
-        data_changed = bool(upserts or deletes)
-        if not info or data_changed or schema != old or metric != previous:
-            self._save_namespace(db, name, schema, metric, data_changed)
-        layout = read_layout(db, name) if info else create_layout(db, name, body, self.keys)
-        codec = Codec(layout, self.keys)
-        changed.update((r["id"], r) for r in upserts)
+        if not fits and (tightened := self._tightened(old, schema)):
+            self._check_strings(db, name, tightened, {row["id"] for row in upserts} | set(deletes))
+        changed.update((row["id"], row) for row in upserts)
         for key in deletes:
             changed.pop(key, None)
-        removed = db.executemany(
-            "DELETE FROM docs WHERE name=? AND key=?", ((name, str(key)) for key in [*changed, *deletes])
-        ).rowcount
-        for key, row in changed.items():
-            self.insert(db, name, codec, key, encode(row))
         before = (old, previous) if info else None
+        data_changed = bool(upserts or deletes)
+        patched = None if dropped else patched_attributes(body, schema)
+        plan = Plan(before, schema, metric, changed, deletes, response, data_changed, patched)
+        return plan, selected
+
+    def _persist(self, db, name, body, plan):
+        """Store a plan: the namespace record, the documents and their index."""
+        if plan.data_changed or plan.before != (plan.schema, plan.metric):
+            self._save_namespace(db, name, plan.schema, plan.metric, plan.data_changed)
+        layout = read_layout(db, name) if plan.before else create_layout(db, name, body, self.keys)
+        codec = Codec(layout, self.keys)
+        keys = [str(key) for key in (*plan.changed, *plan.deletes)]
+        kept = self._kept_binary(db, name, plan)
+        removed = attributes.delete_keys(db, "docs WHERE name=?", (name,), keys)
+        encoders = [self._encoder(plan.schema, binary) for binary in (False, True)]
+        rows = ((key, encoders[str(key) in kept](row)) for key, row in plan.changed.items())
+        self.insert_all(db, name, codec, rows)
         encrypted = codec.cipher is not None
-        write = index.IndexedWrite(encrypted, before, schema, metric, deletes, changed, removed)
+        write = index.IndexedWrite(
+            encrypted,
+            plan.before,
+            plan.schema,
+            plan.metric,
+            plan.deletes,
+            plan.changed,
+            removed,
+            plan.patched,
+        )
         index.update(self, db, name, write)
-        if self.byte_limit:
-            db.execute(
-                "INSERT OR REPLACE INTO write_windows VALUES(?,?,?)",
-                (name, started, used + (prepared and prepared.size or len(encode(body)))),
-            )
-        return result
+        if plan.patched is not None and self.body_format == bodies.BINARY_FORMAT and not encrypted:
+            keys = [str(key) for key in plan.changed]
+            bodies.refer(db, name, bodies.stored_references(db, name, keys))
+
+    def _kept_binary(self, db, name, plan):
+        """The keys of patched documents that have to stay in format 2 whatever the setting says.
+
+        The index is not told about their vectors, which did not change, and may refer to them.
+        """
+        if plan.patched is None or self.body_format == bodies.BINARY_FORMAT or not bodies.marked(db):
+            return frozenset()
+        return bodies.binary_keys(db, name, map(str, plan.changed))

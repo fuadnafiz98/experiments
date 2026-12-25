@@ -3,6 +3,7 @@
 import math
 from collections import Counter
 from datetime import UTC, datetime, timedelta
+from zlib import crc32
 
 import numpy as np
 
@@ -152,6 +153,170 @@ class Corpus:
         if field == "tenant":
             value = int(value[1:])
         return {"Eq": column == value, "Lt": column < value}[op]
+
+
+CHAT_DOCS = {"full": 67_764, "small": 6_750}
+CHAT_KINDS = ("distinct", "ties")
+CHAT_DIMS = 512
+CHAT_CHANNELS = [f"c{i:02d}" for i in range(40)]
+# The channels of the permission filter: all but six of different sizes, which leaves most rows.
+CHAT_READABLE = [name for i, name in enumerate(CHAT_CHANNELS) if i % 6 != 5]
+CHAT_AUTHORS = 200
+CHAT_MESSAGE_KINDS = ("message", "question", "answer", "decision", "file")
+CHAT_EPOCH = datetime(2025, 1, 1, tzinfo=UTC)
+# Stemming and stop words as in a search application; without them a scan is about five times faster.
+CHAT_TEXT_SEARCH = {"stemming": True, "remove_stopwords": True}
+CHAT_SCHEMA = {
+    "id": "string",
+    "text": {"type": "string", "full_text_search": CHAT_TEXT_SEARCH, "fuzzy": True},
+    "ts": "datetime",
+    "vector": {"type": f"[{CHAT_DIMS}]f32", "ann": True},
+}
+# Words at fixed frequency ranks (1 is the most frequent), so queries can name them. `photos` is in
+# about an eighth of the texts, `password` in about one of 300. All other ranks are synthetic words.
+_CHAT_RANKS = dict(
+    enumerate("the to and a of is in we for on it that you this with at can not".split(), 1)
+) | {
+    19: "photos",
+    20: "please",
+    21: "was",
+    22: "have",
+    24: "customer",
+    30: "today",
+    45: "send",
+    120: "harbor",
+    150: "survey",
+    300: "relay",
+    500: "mast",
+    650: "password",
+    900: "barometer",
+    2500: "barometric",
+}
+CHAT_RARE_WORD = "heliograph"  # In two texts of every chat corpus.
+CHAT_PHRASE = ("relay", "mast")  # Side by side in one text of 700.
+_CHAT_REPEATED_TEXTS = 50
+_CHAT_BATCH = 1000
+
+
+def text_vector(text, dims=CHAT_DIMS):
+    """Unit vector of a text as the sum of one random direction per word: similar texts are near."""
+    vector = np.sum([_word_direction(word, dims) for word in text.split()], axis=0)
+    return vector / np.linalg.norm(vector)
+
+
+def word_count_vector(text, dims=CHAT_DIMS):
+    """Unit vector of signed word counts in hashed places; texts without a common word are orthogonal."""
+    vector = np.zeros(dims, dtype=np.float32)
+    for word in text.split():
+        place, sign = _word_place(word, dims)
+        vector[place] += sign
+    if not vector.any():
+        vector[0] = 1
+    return vector / np.linalg.norm(vector)
+
+
+def _word_direction(word, dims):
+    return np.random.default_rng(crc32(word.encode())).standard_normal(dims, dtype=np.float32)
+
+
+def _word_place(word, dims):
+    value = crc32(word.encode())
+    return value % dims, 1 if value >> 31 else -1
+
+
+class ChatCorpus:
+    """Seeded chat messages of one year in time order, with unequal channels, authors and threads.
+
+    ``kind="distinct"`` gives every text its own dense vector (text_vector), as a neural model does.
+    ``kind="ties"`` repeats one of 50 texts in a third of the messages and uses word_count_vector,
+    so equal texts have equal vectors and a one-word query is equally far from most messages.
+    ``extra`` messages follow the first ``docs`` ones without changing them, for write probes.
+    """
+
+    def __init__(self, docs, seed=0, kind="distinct", extra=0):
+        if kind not in CHAT_KINDS:
+            raise ValueError(f"unknown chat corpus kind {kind!r}; expected one of {CHAT_KINDS}")
+        self.docs, self.seed, self.kind, self.extra = docs, seed, kind, extra
+        self.words = np.append(vocabulary(seed), CHAT_RARE_WORD).astype(object)
+        for position, word in _CHAT_RANKS.items():
+            self.words[position - 1] = word
+        self.weights = np.append(zipf_weights(len(self.words) - 1), 0.0)
+        self.places = {word: i for i, word in enumerate(self.words)}
+        self.repeated = [
+            self._tokens(_rng(seed, 11, i), 1)[0] if kind == "ties" else None
+            for i in range(_CHAT_REPEATED_TEXTS)
+        ]
+        self.rare = {docs // 3, 2 * docs // 3}
+        self.threads = max(1, docs * 10 // 64)
+
+    def _tokens(self, rng, count):
+        lengths = rng.integers(5, 41, count)
+        tokens = rng.choice(len(self.words), lengths.sum(), p=self.weights)
+        return np.split(tokens, np.cumsum(lengths)[:-1])
+
+    def _batch_tokens(self, start):
+        """Word indexes of each text of one whole batch."""
+        rng = _rng(self.seed, 12, start)
+        texts = self._tokens(rng, _CHAT_BATCH)
+        if self.kind == "ties":
+            picks = rng.integers(0, 3 * _CHAT_REPEATED_TEXTS, _CHAT_BATCH)
+            texts = [
+                self.repeated[pick] if pick < _CHAT_REPEATED_TEXTS else text
+                for text, pick in zip(texts, picks)
+            ]
+        for offset, text in enumerate(texts):
+            position = start + offset
+            if position % 700 == 350:
+                texts[offset] = np.append(text, [self.places[word] for word in CHAT_PHRASE])
+            elif position in self.rare:
+                texts[offset] = np.append(text, self.places[CHAT_RARE_WORD])
+        return texts
+
+    def rows(self, start):
+        """The batch of up to 1,000 messages beginning at a multiple of 1,000."""
+        rng = _rng(self.seed, 13, start)
+        count = _CHAT_BATCH
+        channel = rng.choice(len(CHAT_CHANNELS), count, p=zipf_weights(len(CHAT_CHANNELS), 0.5))
+        author = rng.choice(CHAT_AUTHORS, count, p=zipf_weights(CHAT_AUTHORS, 0.6))
+        others = rng.integers(0, CHAT_AUTHORS, (count, 5))
+        thread = rng.integers(0, self.threads, count)
+        kind = rng.choice(len(CHAT_MESSAGE_KINDS), count, p=[0.7, 0.1, 0.1, 0.05, 0.05])
+        within = rng.random(count)
+        replies = rng.geometric(0.4, count) - 1
+        vectorize = text_vector if self.kind == "distinct" else word_count_vector
+        rows = []
+        for i, tokens in enumerate(self._batch_tokens(start)[: self.docs + self.extra - start]):
+            text = " ".join(self.words[tokens])
+            seconds = int((start + i + within[i]) / self.docs * 365 * 86400)
+            ts = CHAT_EPOCH + timedelta(seconds=seconds)
+            people = dict.fromkeys([author[i], *others[i][: thread[i] % 6]])
+            rows.append(
+                {
+                    "id": f"m{start + i:07d}",
+                    "channel_id": CHAT_CHANNELS[channel[i]],
+                    "author_id": f"p{author[i]}",
+                    "thread_id": f"t{thread[i]}",
+                    "participants": [f"p{person}" for person in people],
+                    "kind": CHAT_MESSAGE_KINDS[kind[i]],
+                    "month": ts.strftime("%Y-%m"),
+                    "ts": ts.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "reply_count": int(replies[i]),
+                    "text": text,
+                    "vector": vectorize(text).tolist(),
+                }
+            )
+        return rows
+
+    def batches(self):
+        for start in range(0, self.docs, _CHAT_BATCH):
+            yield self.rows(start)[: self.docs - start]
+
+    def later_rows(self):
+        """The ``extra`` messages after the first ``docs``."""
+        first = self.docs - self.docs % _CHAT_BATCH
+        starts = range(first, self.docs + self.extra, _CHAT_BATCH)
+        rows = [row for start in starts for row in self.rows(start)]
+        return rows[self.docs - first :]
 
 
 def ground_truth(vectors, queries, k, masks=None, chunk=20_000):

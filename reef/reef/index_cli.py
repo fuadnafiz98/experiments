@@ -1,12 +1,18 @@
-"""Check or rebuild the derived index of a Reef database: python -m reef.index check|rebuild."""
+"""Check or rebuild the derived index of a Reef database: python -m reef.index check|rebuild.
+
+A rebuild works in short write transactions, also beside a running server. Until a namespace is done
+its queries scan, and if the rebuild is stopped, the next start of the server completes it.
+"""
 
 import argparse
 import sqlite3
 import sys
 from pathlib import Path
 
+from . import builder
 from .config import db_path
-from .index import TABLES, read_meta, rebuild, verify
+from .index import TABLES, drop, enabled, verify
+from .layout import read_layout
 from .store import Store
 
 
@@ -30,12 +36,19 @@ def main(argv=None):
     if names is None:
         return 1
     for name in names:
-        # One write transaction per namespace: other writers wait until it finishes.
-        with store.transaction(write=True) as db:
-            rebuild(store, db, name)
-            state = "rebuilt" if read_meta(db, name) else "not indexed (encrypted or disabled)"
-        print(f"{name}: {state}")
+        print(f"{name}: {_rebuild(store, name)}")
     return 0
+
+
+def _rebuild(store, name):
+    """Rebuild the index of a namespace from nothing; return what became of it."""
+    with store.transaction(write=True) as db:
+        if store.info(db, name, optional=True) is None:
+            return "deleted meanwhile"
+        if not enabled() or read_layout(db, name).encrypted:
+            drop(db, name)
+            return "not indexed (encrypted or disabled)"
+    return "rebuilt" if builder.run(store, name, anew=True) else "not rebuilt: its index was dropped"
 
 
 def _selected_namespaces(store, namespace):
