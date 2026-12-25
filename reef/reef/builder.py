@@ -44,10 +44,10 @@ from .index_meta import (
 )
 from .layout import read_layout
 from .worker import AGAIN, next_size
+from .worker import BUILD as BUILD
 
 logger = logging.getLogger(__name__)
 
-BUILD = "build"
 REBUILD, UPGRADE = "rebuild", "upgrade"
 STEP_SECONDS = 0.04
 FIRST_WORK_MS, MIN_WORK_MS, MAX_WORK_MS = 15, 5, 40
@@ -304,6 +304,9 @@ def _step(store, db, name, until, first, anew):
         return False
     usable = build and build.kind == kind and not build.changes
     if anew or not usable or not (upgradable or valid(db, info, BUILDING)):
+        if kind == REBUILD:
+            forget_sets(db, name)
+            info = store.info(db, name)
         _start(db, name, kind, signature(info["schema"], info["metric"]))
         build = read(db, name)
     tables = PRIMARY_KEYS if kind == REBUILD else ("ordered",)

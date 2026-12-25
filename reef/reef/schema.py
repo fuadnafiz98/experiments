@@ -221,6 +221,11 @@ def embedding_aliases(schema):
     return {alias: target for alias, target in _default_embeddings(schema) if alias not in schema}
 
 
+def _explicit_ann(ann):
+    """The ann setting with an empty object, which leaves every option at its default, as true."""
+    return True if ann == {} else ann
+
+
 def _canonical_ann(ann, metric):
     if ann is True:
         return {"distance_metric": metric}
@@ -234,6 +239,9 @@ def merge_schema(schema, updates, metric):
     if not isinstance(updates, dict):
         raise ValueError("schema must be an object")
     result = deepcopy(schema)
+    for entry in result.values():
+        if isinstance(entry, dict) and "ann" in entry:
+            entry["ann"] = _explicit_ann(entry["ann"])
     reserved_targets = (
         set(result)
         | set(embedding_aliases(result))
@@ -289,6 +297,9 @@ def merge_schema(schema, updates, metric):
             _full_text(spec["full_text_search"], kind)
             if spec["full_text_search"] is not False and kind not in {"string", "[]string"}:
                 raise ValueError("Full-text search requires string or []string")
+            options = _text_options(spec["full_text_search"])
+            if options and options == _text_options(prior.get("full_text_search")):
+                spec["full_text_search"] = prior["full_text_search"]
         if spec.get("embed") is not None and kind != "string":
             raise ValueError("Native embedding requires a string field")
         if "embed" in update and update["embed"] is None:
@@ -305,7 +316,7 @@ def merge_schema(schema, updates, metric):
                 raise ValueError(f"Unsupported vector type: {kind}")
             default_ann = {"late_interaction": True} if dense["multi"] else True
             spec.setdefault("ann", default_ann)
-            ann = spec["ann"]
+            ann = spec["ann"] = _explicit_ann(spec["ann"])
             valid_ann = {"distance_metric"} | ({"late_interaction"} if dense["multi"] else set())
             if isinstance(ann, dict):
                 if set(ann) - valid_ann or ann.get("distance_metric", metric) not in (
@@ -331,9 +342,12 @@ def merge_schema(schema, updates, metric):
         spec.setdefault(
             "filterable",
             supports_filtering
-            and not any(
-                key in spec and spec[key] is not False
-                for key in ("full_text_search", "regex", "glob", "fuzzy", "sparse_knn")
+            and (
+                name == "id"
+                or not any(
+                    key in spec and spec[key] is not False
+                    for key in ("full_text_search", "regex", "glob", "fuzzy", "sparse_knn")
+                )
             ),
         )
         if spec["filterable"] and not supports_filtering:
@@ -622,6 +636,18 @@ _FTS_DEFAULTS = {
 }
 
 
+def _text_options(settings):
+    """Every option of a full_text_search setting with its value, or None if the search is off."""
+    if settings is False or settings is None:
+        return None
+    options = {**_FTS_DEFAULTS, **(settings if isinstance(settings, dict) else {})}
+    if options["tokenizer"] in _CJK_TOKENIZERS:
+        options["language"] = None
+    elif options["tokenizer"] == "pre_tokenized_array":
+        options.update(language=None, case_sensitive=True, max_token_length=None)
+    return options
+
+
 def public_schema(schema, metric, *, metadata=False):
     """Render attribute settings in the schema or metadata response format."""
     result = {}
@@ -629,18 +655,14 @@ def public_schema(schema, metric, *, metadata=False):
         spec = deepcopy(entry) if isinstance(entry, dict) else {"type": entry}
         if name == "id":
             spec.pop("filterable", None)
-        fts = spec.pop("full_text_search", False)
-        if fts is not False and fts is not None:
-            config = {**_FTS_DEFAULTS, **(fts if isinstance(fts, dict) else {})}
-            if config["tokenizer"] in _CJK_TOKENIZERS:
-                config["language"] = None
-            elif config["tokenizer"] == "pre_tokenized_array":
-                config.update(language=None, case_sensitive=True, max_token_length=None)
+        if config := _text_options(spec.pop("full_text_search", None)):
             spec["full_text_search"] = config
         if not metadata:
             spec.pop("sparse_knn", None)
             spec.setdefault("filterable", None)
             spec.setdefault("full_text_search", None)
+        if "ann" in spec:
+            spec["ann"] = _explicit_ann(spec["ann"])
         ann = spec.get("ann")
         if metadata and ann:
             spec["ann"] = {"distance_metric": metric, **(ann if isinstance(ann, dict) else {})}

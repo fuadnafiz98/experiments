@@ -12,7 +12,7 @@ python -m scripts.refine_schema
 REEF_SCHEMA_SEED=2 REEF_SCHEMA_TRACES=3000 python -m scripts.refine_schema
 ```
 
-The first command checks the theorems. The second checks them too and compares 10,340 requests of seed 1, in one to three minutes. It exits with 1 on any difference, and also if a run of 1,000 histories or more never reached one of the situations in `EXPECTED`.
+The first command checks the theorems. The second checks them too and compares 10,345 requests of seed 1, in one to three minutes. It exits with 1 on any difference, and also if a run of 1,000 histories or more never reached one of the situations in `EXPECTED`.
 
 ## What is modelled
 
@@ -46,7 +46,7 @@ Accepted changes are monotone:
 The code widens no type. An int attribute never becomes a float, and a scalar never an array. These are all the changes that it permits to an existing attribute:
 
 - `filterable`, `regex`, `glob` and `fuzzy` may be turned on and off, within what the type supports. The ID stays filterable.
-- `full_text_search` may be turned on and off and may get other options.
+- `full_text_search` may be turned on and off and may get other options. Another form with the same options leaves the stored form.
 - `ann` may be written in another form with the same meaning. The stored form stays.
 - `embed` may be added or removed (not modelled).
 - An attribute that is neither the ID nor a vector may be dropped.
@@ -63,24 +63,23 @@ The wire forms:
 
 | Theorem | Meaning |
 | --- | --- |
-| `metadata_roundtrip` | The metadata form of any reached schema can be sent back as the schema of a new namespace, and gives the same metadata again. The ID must have no text index. |
+| `metadata_roundtrip` | The metadata form of any reached schema can be sent back as the schema of a new namespace, and gives the same metadata again. |
 | `published_roundtrip` | The same for the answer of the schema endpoint, for schemas without `sparse_knn`, which that answer leaves out. |
-| `searchable_id_is_not_portable` | The condition on the ID is needed. See the next section. |
+| `metadata_sent_back_changes_nothing`, `published_sent_back_changes_nothing` | Sending either form back to the same namespace leaves every stored setting as it is. |
+| `searchable_id_roundtrips` | An example: the settings of an ID with `glob` come back unchanged in both forms. |
+| `empty_ann_means_on`, `empty_ann_is_never_stored` | `ann: {}` in a request has the same outcome as `ann: true`, and no history leads to a stored `ann: {}`. |
 
-## Known defects of the code
+## Defects found and fixed
 
-The model follows the code, so the comparison passes. When one of them is fixed, the comparison fails and the model has to change with the code.
-
-1. **The schema of a searchable ID cannot be sent back.** `{"id": {"type": "string", "glob": true, "filterable": true}}` is accepted. Both wire forms leave out that the ID is filterable. The default for an attribute with `glob`, `regex`, `fuzzy` or full-text search is false, so sending the answer back to create a namespace fails with "id must be filterable".
-2. **`ann: {}` is half on.** It is accepted for a dense vector, indexed, and equal to `ann: true` when settings are compared (`empty_ann_is_not_required`). But a document without the vector is accepted, which `ann: true` refuses, and the metadata shows `{}` without the metric.
-
-A third one is fixed: dropping an array attribute and giving its name a single value in one request failed with status 500, and other new types left entries of the old type in the index. Fixed histories of the comparison and `tests/test_text_rebuild.py` cover it.
+1. **The schema of a searchable ID could not be sent back (fixed).** Both wire forms leave out that the ID is filterable, and the default for an attribute with `glob`, `regex`, `fuzzy` or full-text search is false. Creating a namespace from the answer failed with "id must be filterable". The default for the ID is now true; an explicit `filterable: false` is still refused. Sending the answer back to the same namespace was accepted, but replaced a stored `full_text_search: true` by the object with all options, which built the text index again for any attribute. Settings that stand for the same options now leave the stored form.
+2. **`ann: {}` was half on (fixed).** It was accepted and indexed like `ann: true`, but documents could lack the vector, and the metadata showed `{}` without the metric. All fields of the object are optional, so an empty one now means `ann: true` and is stored as that. A `{}` that an older version stored is shown as true, and the next write replaces it. The model starts from an empty store and has no such state; `tests/test_schema_sent_back.py` covers it.
+3. **An array attribute dropped and used for a single value in one request (fixed).** It failed with status 500, and other new types left entries of the old type in the index. Fixed histories of the comparison and `tests/test_text_rebuild.py` cover it.
 
 ## What the comparison does
 
 It sends random histories of up to eight requests through `Store.submit` and `Store.update_schema`, each to a new namespace of a real store. The requests mostly suit the schema that the store has at that point, and otherwise break one of its rules. For a batch of two or more documents it sends the same history again with the last batch in another order. Fixed histories are added: every change from one type to another, every change of `ann` and `sparse_knn` on an existing attribute, and the limits of 1,024 attributes and 8 vectors.
 
-After every request it compares acceptance, metric, the stored schema with every setting, both wire forms, and what importing each wire form gives. The model reads the same JSON as the store. The script also checks on the store itself that a rejected request leaves the namespace record and all documents as they were, that types never change without a drop, and that two accepted orders agree.
+After every request it compares acceptance, metric, the stored schema with every setting, both wire forms, and what importing each wire form gives. The model reads the same JSON as the store. The script also checks on the store itself that every wire form can be imported and gives itself again, that sending it to the same namespace changes nothing, that a rejected request leaves the namespace record and all documents as they were, that types never change without a drop, and that two accepted orders agree.
 
 The random requests are shaped with the product's own `merge_schema`, so a fault there also changes what is generated.
 

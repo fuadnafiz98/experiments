@@ -11,7 +11,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from . import bodies, operations
+from . import bodies, index, operations
 from .backup import atomic_file, exit_on_sigterm
 from .config import db_path
 from .layout import Codec, KeyUnavailable, read_layout
@@ -23,6 +23,7 @@ LOAD_ROWS = 500
 LOAD_BYTES = 32 * 1024 * 1024
 MAX_DEPTH = 96
 FILE_MODE = 0o600
+REPORTED = (OSError, ValueError, KeyUnavailable, ModelUnavailable, sqlite3.Error)
 
 
 def _count(db, name):
@@ -102,37 +103,50 @@ def _batches(lines):
         yield batch
 
 
-def _prepare_target(store, name, header):
-    """Create the namespace, unless it exists with the same settings and without documents.
+RECORD = "SELECT schema_json,metric,updated,last_write_at FROM namespaces WHERE name=?"
 
-    It returns whether the namespace was created.
-    """
+
+def _check_target(store, name, header):
+    """Refuse a namespace that has documents or other settings; return its RECORD, None if absent."""
     with store.transaction() as db:
-        exists = Store.info(db, name, optional=True) is not None
-        found = _describe(db, name) if exists else None
-    if not exists:
-        settings = {key: header[key] for key in ("schema", "sharding", "encryption") if key in header}
-        if header["distance_metric"] is not None:
-            settings["distance_metric"] = header["distance_metric"]
-        store.submit(name, {"create_namespace": True, **settings})
-    elif found["documents"]:
+        if Store.info(db, name, optional=True) is None:
+            return None
+        found, record = _describe(db, name), tuple(db.execute(RECORD, (name,)).fetchone())
+    if found["documents"]:
         raise ValueError(f"Namespace {name} has documents; load into a new one")
-    elif found != {**header, "documents": 0}:
+    if found != {**header, "documents": 0}:
         raise ValueError(f"Namespace {name} exists with other settings; load into a new one")
-    return not exists
+    return record
 
 
-def _remove(store, name, loaded):
-    """Delete a namespace that load() created; return whether it is gone.
+def _create(store, name, header):
+    settings = {key: header[key] for key in ("schema", "sharding", "encryption") if key in header}
+    if header["distance_metric"] is not None:
+        settings["distance_metric"] = header["distance_metric"]
+    store.submit(name, {"create_namespace": True, **settings})
 
-    It stays if it does not hold exactly the `loaded` documents: another client then writes to it.
+
+def _undo(store, name, record, sent):
+    """Take back a load that may have stored up to `sent` documents; return whether that worked.
+
+    Without the `record` of an earlier namespace the load created it, and it is deleted. Nothing
+    changes if there are more documents than were sent: another client then writes to it.
     """
     try:
         with store.transaction(write=True) as db:
-            if _count(db, name) != loaded:
+            if _count(db, name) > sent:
                 return False
-            db.execute("DELETE FROM namespaces WHERE name=?", (name,))
-            operations.forget(db, name)
+            if record is None:
+                db.execute("DELETE FROM namespaces WHERE name=?", (name,))
+                operations.forget(db, name)
+            elif Store.info(db, name, optional=True) is not None:
+                db.execute("DELETE FROM docs WHERE name=?", (name,))
+                db.execute(
+                    """UPDATE namespaces SET schema_json=?,metric=?,updated=?,last_write_at=?
+                    WHERE name=?""",
+                    (*record, name),
+                )
+                index.rebuild(store, db, name)
     except sqlite3.Error:
         return False
     return True
@@ -141,28 +155,41 @@ def _remove(store, name, loaded):
 def load(store, name, lines):
     """Write the documents of a file, given as its lines, to an empty namespace; return how many.
 
-    If that fails, a namespace that did not exist before is deleted again. The documents are counted
-    at the end, since a repeated line replaces its first document and can hide a lost one.
-    Backpressure is off, as the limit on written bytes per second is for clients of the server.
+    If that fails or is interrupted, a namespace that did not exist before is deleted again, and one
+    that did is empty again. The documents are counted at the end, since a repeated line replaces
+    its first document and can hide a lost one. Backpressure is off, as the limit on written bytes
+    per second is for clients of the server.
     """
     lines = iter(lines)
     header = _read_header(next(lines, b""))
-    created = _prepare_target(store, name, header)
-    loaded, expected = 0, header["documents"]
+    record = _check_target(store, name, header)
+    exists = record is not None
+    loaded, sent, expected = 0, 0, header["documents"]
     try:
+        if not exists:
+            _create(store, name, header)
+            exists = True
         for batch in _batches(lines):
+            sent = loaded + len(batch)
             store.submit(name, {"upsert_rows": batch, "disable_backpressure": True})
-            loaded += len(batch)
+            loaded = sent
         if loaded != expected:
             raise ValueError("The input is not complete, or has lines added")
         with store.transaction() as db:
             if _count(db, name) != loaded:
                 raise ValueError("The input has a document ID twice, or another client wrote meanwhile")
-    except (ValueError, ModelUnavailable, sqlite3.Error) as error:
-        if created and _remove(store, name, loaded):
+    except BaseException as error:
+        if not exists and isinstance(error, ValueError):
+            raise
+        undone = _undo(store, name, record, loaded if isinstance(error, ValueError) else sent)
+        if not isinstance(error, REPORTED):
+            raise
+        if undone and record is None:
             advice = "; the namespace was deleted again"
+        elif undone:
+            advice = "; they were deleted again" if loaded else ""
         else:
-            advice = "; delete the namespace to start again" if loaded else ""
+            advice = "; delete the namespace to start again" if loaded or record is None else ""
         raise ValueError(f"{error} ({loaded} of {expected} documents loaded{advice})") from error
     return loaded
 

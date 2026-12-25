@@ -974,8 +974,7 @@ def load (rows : Nat) (file : File S V) (target : Option (Space S V)) :
       let done := writes rows file.lines.length [] 0 file.lines
       if done.finished = true ∧ done.loaded = count ∧ done.docs.length = done.loaded then
         (.ok done.loaded, some ⟨settings, done.docs⟩)
-      else if target.isNone && done.docs.length == done.loaded then (.failed done.loaded, none)
-      else (.failed done.loaded, some ⟨settings, done.docs⟩)
+      else (.failed done.loaded, target)
     else (.refused, target)
 
 /-- Documents in the order of their keys, each key once: what the primary key of a table gives. -/
@@ -1198,140 +1197,27 @@ theorem accepted_is_complete (rows : Nat) (file : File S V) (target after : Opti
         have same : _ = loaded := Outcome.ok.inj (congrArg Prod.fst accepted)
         rw [Nat.zero_add] at total
         exact ⟨settings, by rw [header, ← whole.2.1, total], by rw [← same, total], fine⟩
-      · split at accepted <;> cases accepted
+      · cases accepted
 
-/-- The documents of the well-formed lines. -/
-def documents : List (Option (Nat × V)) → List (Nat × V)
-  | [] => []
-  | none :: rest => documents rest
-  | some doc :: rest => doc :: documents rest
-
-theorem documents_append (xs ys : List (Option (Nat × V))) :
-    documents (xs ++ ys) = documents xs ++ documents ys := by
-  induction xs with
-  | nil => rfl
-  | cons line rest ih => cases line <;> simp [documents, ih]
-
-theorem documents_some (docs : List (Nat × V)) : documents (docs.map some) = docs := by
-  induction docs with
-  | nil => rfl
-  | cons doc rest ih => simp [documents, ih]
-
-theorem repeats_append (xs ys : List (Nat × V)) (distinct : repeats (xs ++ ys) = false) :
-    repeats ys = false ∧ ∀ x ∈ xs, ∀ y ∈ ys, x.1 ≠ y.1 := by
-  induction xs with
-  | nil => exact ⟨distinct, by intro x h; cases h⟩
-  | cons a rest ih =>
-    simp only [List.cons_append, repeats, Bool.or_eq_false_iff] at distinct
-    have tail := ih distinct.2
-    refine ⟨tail.1, ?_⟩
-    intro x member y other same
-    cases List.mem_cons.mp member with
-    | inl first =>
-      have found : (rest ++ ys).any (fun o => o.1 == a.1) = true :=
-        List.any_eq_true.mpr ⟨y, Backup.mem_append.mpr (Or.inr other), by simp [← same, first]⟩
-      exact absurd (found.symm.trans distinct.1) (by decide)
-    | inr later => exact tail.2 x later y other same
-
-theorem upsert_new (docs : List (Nat × V)) (doc : Nat × V) (new : ∀ old ∈ docs, old.1 ≠ doc.1) :
-    (upsert docs doc).length = docs.length + 1 ∧
-      ∀ other ∈ upsert docs doc, other = doc ∨ other ∈ docs := by
-  induction docs with
-  | nil => simp [upsert]
-  | cons old rest ih =>
-    have differs := new old (List.mem_cons_self _ _)
-    have tail := ih fun o m => new o (List.mem_cons_of_mem _ m)
-    unfold upsert
-    split
-    · exact ⟨rfl, fun other m => List.mem_cons.mp m⟩
-    · rw [if_neg fun same => differs same.symm]
-      refine ⟨by simp [tail.1], ?_⟩
-      intro other member
-      cases List.mem_cons.mp member with
-      | inl first => exact Or.inr (by rw [first]; exact List.mem_cons_self _ _)
-      | inr later =>
-        cases tail.2 other later with
-        | inl same => exact Or.inl same
-        | inr h => exact Or.inr (List.mem_cons_of_mem _ h)
-
-theorem foldl_new :
-    ∀ (batch docs : List (Nat × V)), repeats batch = false →
-      (∀ x ∈ docs, ∀ y ∈ batch, x.1 ≠ y.1) →
-      (batch.foldl upsert docs).length = docs.length + batch.length ∧
-        ∀ other ∈ batch.foldl upsert docs, other ∈ batch ∨ other ∈ docs := by
-  intro batch
-  induction batch with
-  | nil => intro docs _ _; exact ⟨rfl, fun other m => Or.inr m⟩
-  | cons doc rest ih =>
-    intro docs clean new
-    have one := upsert_new docs doc fun old m => new old m doc (List.mem_cons_self _ _)
-    have apart := repeats_append [doc] rest clean
-    have more := ih (upsert docs doc) apart.1 (by
-      intro x member y later
-      cases one.2 x member with
-      | inl same => exact apart.2 x (by simp [same]) y later
-      | inr old => exact new x old y (List.mem_cons_of_mem _ later))
-    refine ⟨by rw [List.foldl_cons, more.1, one.1, List.length_cons]; omega, ?_⟩
-    intro other member
-    cases more.2 other member with
-    | inl h => exact Or.inl (List.mem_cons_of_mem _ h)
-    | inr h =>
-      cases one.2 other h with
-      | inl same => exact Or.inl (by simp [same])
-      | inr old => exact Or.inr old
-
-theorem writes_counts (rows : Nat) :
-    ∀ fuel (docs : List (Nat × V)) (lines : List (Option (Nat × V))),
-      repeats (documents lines) = false →
-      (∀ x ∈ docs, ∀ y ∈ documents lines, x.1 ≠ y.1) →
-      (writes rows fuel docs docs.length lines).docs.length =
-        (writes rows fuel docs docs.length lines).loaded := by
-  intro fuel
-  induction fuel with
-  | zero => intro docs lines _ _; cases lines <;> rfl
-  | succ fuel ih =>
-    intro docs lines distinct apart
-    cases lines with
-    | nil => rfl
-    | cons line rest =>
-      unfold writes
-      split
-      · rfl
-      · next batch parsed =>
-        split
-        · rfl
-        · next clean =>
-          have front := parse_length _ _ parsed
-          have whole : documents (line :: rest) = batch ++ documents ((line :: rest).drop rows) := by
-            conv => lhs; rw [← List.take_append_drop rows (line :: rest), documents_append, front,
-              documents_some]
-          rw [whole] at distinct apart
-          have after := repeats_append _ _ distinct
-          have fold := foldl_new batch docs (by simpa using clean)
-            fun x m y h => apart x m y (Backup.mem_append.mpr (Or.inl h))
-          rw [← fold.1]
-          apply ih _ _ after.1
-          intro x member y later
-          cases fold.2 x member with
-          | inl fresh => exact after.2 x fresh y later
-          | inr old => exact apart x old y (Backup.mem_append.mpr (Or.inr later))
-
-/-- If a load that created its namespace fails, whatever the file holds, the namespace is gone again,
-provided that no ID occurs twice in the file. -/
-theorem failed_load_leaves_nothing (rows : Nat) (file : File S V) (after : Option (Space S V))
-    (loaded : Nat) (distinct : repeats (documents file.lines) = false)
-    (failed : load rows file none = (.failed loaded, after)) : after = none := by
-  have counts := writes_counts rows file.lines.length [] file.lines distinct
-    (by intro x h; cases h)
+/-- A load that fails, whatever the file holds, changes nothing: a namespace that it created is gone
+again, and one that existed before is as it was. -/
+theorem failed_load_changes_nothing (rows : Nat) (file : File S V)
+    (target after : Option (Space S V)) (loaded : Nat)
+    (failed : load rows file target = (.failed loaded, after)) : after = target := by
   unfold load at failed
   split at failed
   · cases failed
-  · simp only [List.length_nil] at counts
-    simp only [if_true] at failed
+  · dsimp only at failed
     split at failed
+    · split at failed
+      · cases failed
+      · exact (congrArg Prod.snd failed).symm
     · cases failed
-    · simp [counts] at failed
-      exact failed.2.symm
+
+/-- In particular a failed load leaves no namespace where there was none. -/
+theorem failed_load_leaves_nothing (rows : Nat) (file : File S V) (after : Option (Space S V))
+    (loaded : Nat) (failed : load rows file none = (.failed loaded, after)) : after = none :=
+  failed_load_changes_nothing rows file none after loaded failed
 
 theorem upsert_self (docs : List (Nat × V)) (doc : Nat × V) : doc ∈ upsert docs doc := by
   induction docs with
@@ -1448,19 +1334,14 @@ theorem accepted_loses_nothing (rows : Nat) (file : File S V) (target after : Op
       obtain ⟨_, all⟩ := writes_grows rows file.lines.length [] 0 file.lines
       refine ⟨settings, _, header, (congrArg Prod.snd accepted).symm, whole.2.2.trans whole.2.1, ?_⟩
       exact (all whole.1 (by simpa using whole.2.2)).2
-    · split at accepted <;> cases accepted
+    · cases accepted
   · cases accepted
 
-/-- A file that lost a document and has another one twice, in two write requests, is refused. -/
+/-- A file that lost a document and has another one twice, in two write requests, is refused, and the
+namespace created for it is gone. -/
 theorem repeated_line_refused :
     load 1 (⟨some ((), 2), [some (0, 7), some (0, 7)]⟩ : File Unit Nat) none =
-      (.failed 2, some ⟨(), [(0, 7)]⟩) := by decide
-
-/-- A limit of the product: after such a load the namespace that it created stays, since it does not
-hold as many documents as were counted. -/
-theorem repeated_line_leaves_namespace :
-    load 1 (⟨some ((), 3), [some (0, 7), some (0, 7)]⟩ : File Unit Nat) none =
-      (.failed 2, some ⟨(), [(0, 7)]⟩) := by decide
+      (.failed 2, none) := by decide
 
 end Export
 

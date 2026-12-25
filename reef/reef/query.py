@@ -12,6 +12,7 @@ from bisect import bisect_right
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from contextvars import ContextVar
+from fractions import Fraction
 from itertools import product
 from statistics import mean
 from sys import float_info
@@ -21,7 +22,7 @@ import numpy as np
 
 from . import config
 from .aggregate_expr import INTEGER_RANGES, NUMERIC, compile_expression
-from .deadline import checked, query_deadline
+from .deadline import checked, guard, query_deadline
 from .filters import candidate_safe, compile_filter
 from .highlight import highlight
 from .ranking import _bm25_query, rank
@@ -682,28 +683,50 @@ def _fusion(specification, ranked):
     return constant, weights
 
 
+def _exact_order(scores, parts):
+    """Return the keys of `scores`, highest exact sum of `parts` first, then by ascending key.
+
+    `parts` holds (numerator, denominator) pairs. Only neighbours whose rounded `scores` are too close
+    to tell them apart are compared as fractions: each score is within a relative 2^-51 of the sum.
+    """
+
+    def exact(key):
+        return -sum(Fraction(*part) for part in parts[key]), type(key).__name__, key
+
+    exact = guard(exact)
+    groups = []
+    previous = math.inf
+    for key in sorted(scores, key=scores.get, reverse=True):
+        if not math.isclose(scores[key], previous, rel_tol=2**-50, abs_tol=2**-1060):
+            groups.append([])
+        groups[-1].append(key)
+        previous = scores[key]
+    return [key for group in groups for key in (sorted(group, key=exact) if group[1:] else group)]
+
+
 def _fuse(source, results, constant, weights, body, schema):
     """Merge ranked results by reciprocal rank fusion.
 
     The parts of a score are rounded once, after adding all of them, so that the order of the
-    subqueries changes no score and documents with the same ranks in another order tie.
+    subqueries changes no score. Documents are in the order of their exact scores, so the rounded
+    score of a row can be a last bit above that of the row before it.
     """
     parts = defaultdict(list)
     documents = {}
     for result, weight in zip(results, weights):
         numerator, denominator = weight.as_integer_ratio()
         for position, row in enumerate(result["rows"], 1):
-            parts[row["id"]].append(numerator / (denominator * (constant + position)))
+            parts[row["id"]].append((numerator, denominator * (constant + position)))
             documents.setdefault(row["id"], {}).update(row)
     try:
-        scores = {key: math.fsum(values) for key, values in parts.items()}
+        scores = {key: math.fsum(a / b for a, b in pairs) for key, pairs in parts.items()}
         finite = all(map(math.isfinite, scores.values()))
     except OverflowError:
         finite = False
     if not finite:
         raise ValueError("RRF score exceeds the representable float range")
     limit, offset, per = _parse_limit(body, schema, required="offset" in body)
-    ordered = sorted(scores, key=lambda key: (-scores[key], type(key).__name__, key))
+    ordered = _exact_order(scores, parts)
     originals = source.lookup(ordered)
     page = _page([(originals[key], scores[key]) for key in ordered], limit, offset, per)
     return {"results": [{"rows": [documents[row["id"]] | {"$dist": score} for row, score in page]}]}

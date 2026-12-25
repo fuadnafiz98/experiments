@@ -1,7 +1,6 @@
 """Compare RankingMerge.lean with the selection and fusion code of the query engine.
 
-REEF_RANKING_SEED selects the random cases, REEF_RANKING_CASES their number per family, and
-REEF_RANKING_STRICT=1 also fails on fusions in which rounding decides between equal scores.
+REEF_RANKING_SEED selects the random cases and REEF_RANKING_CASES their number per family.
 """
 
 import math
@@ -211,14 +210,11 @@ def fusion_case(rng):
     return fusion_line(legs, constant, weights, offset, limit), check
 
 
-def rounded_case(rng, broken):
-    """Compare a whole fusion with ordinary weights.
-
-    Equal scores that rounding separates go to `broken`.
-    """
+def rounded_case(rng):
+    """Compare a whole fusion with ordinary weights, whose rows are in the exact order."""
     ids = some_ids(rng, rng.randint(1, 30))
     legs = some_legs(rng, ids, 20)
-    constant = rng.choice((1, 10, 60, 60))
+    constant = rng.choice((1, 10, 60, 60, 2**60))
     weights = [rng.choice(WEIGHTS) for _ in legs] if rng.random() < 0.5 else [1] * len(legs)
     orders = [range(len(legs)), range(len(legs) - 1, -1, -1)]
 
@@ -229,15 +225,9 @@ def rounded_case(rng, broken):
             return False
         exact = parse(expected, ids)
         scores = dict(exact)
-        if len(found) != len(exact) or {key for key, _ in found} != scores.keys():
-            return False
-        if any(abs(Fraction(score) - scores[key]) > scores[key] / 2**50 for key, score in found):
-            return False
-        if [scores[key] for key, _ in found] != [score for _, score in exact]:
-            return False
         if [key for key, _ in found] != [key for key, _ in exact]:
-            broken.append((legs, constant, weights))
-        return True
+            return False
+        return all(abs(Fraction(score) - scores[key]) <= scores[key] / 2**50 for key, score in found)
 
     return fusion_line(legs, constant, weights, 0, 100), check
 
@@ -263,14 +253,13 @@ def main():
     seed = int(os.environ.get("REEF_RANKING_SEED", "5701"))
     count = int(os.environ.get("REEF_RANKING_CASES", "1500"))
     rng = random.Random(seed)
-    broken = []
     families = {
         "formula pages": formula_case,
         "vector pages": vector_case,
         "heap pages": heap_case,
         "batched pages": batches_case,
         "exact fusions": fusion_case,
-        "rounded fusions": lambda rng: rounded_case(rng, broken),
+        "rounded fusions": rounded_case,
     }
     cases = [(name, *make(rng)) for name, make in families.items() for _ in range(count)]
     wrong = 0
@@ -285,13 +274,6 @@ def main():
     print(
         f"Lean and the ranking code agree on {len(cases)} cases: {count} each of {', '.join(families)}"
     )
-    print(
-        f"Rounding, not the ID, decided between equal scores in {len(broken)} of {count} rounded fusions"
-    )
-    if broken and os.environ.get("REEF_RANKING_STRICT") == "1":
-        legs, constant, weights = min(broken, key=lambda case: sum(map(len, case[0])))
-        print(f"Smallest: {legs=} {constant=} {weights=}", file=sys.stderr)
-        return 1
     return 0
 
 

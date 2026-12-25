@@ -42,13 +42,14 @@ GROUPS = (
 SCHEMA = {"id": "uint", "n": "int", "m": "int"}
 INVARIANTS = (
     "FilterHeldAtCommit ConditionHeldAtCommit NoLostWrite AnswerIsTrue PlanOnlyIfUnchanged "
-    "FilterHeldAtSnapshot SteadyMatchIsChanged OneHolder"
+    "FilterHeldAtSnapshot SteadyMatchIsChanged OverlapIsPatched OneHolder"
 ).split()
 EXPECTED = (
     "read phase",
     "plan stored unchanged",
     "applied again",
     "applied again to fewer documents",
+    "patched instead of deleted",
     "evaluated under the lock",
     "refused in the read phase",
     "refused under the lock",
@@ -208,9 +209,12 @@ class Recorder:
 
 def chosen(selected, remaining):
     """Return what the filters selected, as fields of an event."""
+    deleted = set(selected.get("delete_by_filter", ()))
+    patched = set(selected.get("patch_by_filter", ()))
     return {
-        "del": set(selected.get("delete_by_filter", ())),
-        "pat": set(selected.get("patch_by_filter", ())),
+        "del": deleted,
+        "pat": patched - deleted,
+        "both": patched & deleted,
         "remaining": remaining,
     }
 
@@ -563,6 +567,7 @@ def tally(traces, counts):
             counts["requests"] += kind == "start"
             if kind in kinds:
                 counts[kinds[kind]] += 1
+            counts["refused when applied again"] += kind == "refuse" and event["w"] in found
             if kind == "read":
                 found[event["w"]] = event
             if kind == "commit":
@@ -572,6 +577,7 @@ def tally(traces, counts):
                 before = found.get(event["w"], event)
                 fewer = (event["del"], event["pat"]) != (before["del"], before["pat"])
                 counts["applied again to fewer documents"] += fewer
+                counts["patched instead of deleted"] += bool(event["pat"] & before["del"])
 
 
 def main():

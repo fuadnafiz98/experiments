@@ -202,10 +202,11 @@ def withViewer (channels : List Id) : Option Filter → Filter
   | none => permission channels
   | some filter => .every [permission channels, filter]
 
-/-- What waits in the queue of writes for a namespace, as `waitingIn` tells it. -/
+/-- What waits in the queue of writes for a namespace, as `waitingIn` tells it. `rows` are the ids that the waiting records
+have in the index. Everything else about them is read when the answer is put together. -/
 structure Waiting where
   ids : List Id := []
-  rows : List Row := []
+  rows : List Id := []
   without : List Filter := []
 
 /-- The filter that goes to Reef. Rankings that load all matches are sent without the condition on waiting rows. -/
@@ -309,9 +310,13 @@ def sorted (keys : List (String × Bool)) (hits : List Hit) : List Hit :=
 def permittedNow (app : App) (viewer : Viewer) (permitted : Filter) : Filter :=
   .every [permitted, .among "channel_id" ((readableNow app viewer).map .text)]
 
+/-- `currentRows`: the waiting rows as the app has them when the answer is put together. -/
+def currentRows (app : App) (scope : Scope) (waiting : Waiting) : List Row :=
+  waiting.rows.filterMap fun id => (factOf app scope id).map (·.row id)
+
 /-- The waiting rows that the app adds itself. -/
-def ownRows (app : App) (viewer : Viewer) (waiting : Waiting) (permitted : Filter) : List Row :=
-  waiting.rows.filter (holds (permittedNow app viewer permitted))
+def ownRows (app : App) (viewer : Viewer) (scope : Scope) (waiting : Waiting) (permitted : Filter) : List Row :=
+  (currentRows app scope waiting).filter (holds (permittedNow app viewer permitted))
 
 def keptRows (waiting : Waiting) (scope : Scope) (hits : List Hit) : List Hit :=
   hits.filter fun hit => !waits waiting scope hit.row.id
@@ -319,7 +324,7 @@ def keptRows (waiting : Waiting) (scope : Scope) (hits : List Hit) : List Hit :=
 /-- `completed` for orders by attributes and for counts. -/
 def complete (app : App) (viewer : Viewer) (scope : Scope) (waiting : Waiting) (permitted : Filter)
     (rank : Rank) (limit : Nat) (result : Result) : Result :=
-  let own := ownRows app viewer waiting permitted
+  let own := ownRows app viewer scope waiting permitted
   match rank with
   | .groups fields => { result with groups := some (result.groups.getD [] ++ countBy fields own) }
   | .fields keys =>
@@ -531,33 +536,30 @@ theorem mem_of_mem_take {x : α} : ∀ {n : Nat} {l : List α}, x ∈ l.take n �
     simp only [List.take, List.mem_cons] at h
     exact h.elim (fun e => by simp [e]) fun m => List.mem_cons_of_mem _ (mem_of_mem_take m)
 
-/-- The waiting rows still tell the channel that the app has for them when the answer is put together.
-The app reads them before it asks Reef, so a message that moves during the request breaks this. -/
-def Fresh (app : App) (scope : Scope) (waiting : Waiting) : Prop :=
-  ∀ row ∈ waiting.rows, ∃ fact ∈ app.facts scope, fact.id = keyOf scope row.id
-    ∧ row.get "channel_id" = .text fact.channel
-
-theorem own_channel {app : App} {viewer : Viewer} {waiting : Waiting} {permitted : Filter} {row : Row}
-    (h : row ∈ ownRows app viewer waiting permitted) :
-    row ∈ waiting.rows ∧ ∃ c ∈ readableNow app viewer, row.get "channel_id" = .text c := by
+theorem own_channel {app : App} {viewer : Viewer} {scope : Scope} {waiting : Waiting} {permitted : Filter} {row : Row}
+    (h : row ∈ ownRows app viewer scope waiting permitted) :
+    row ∈ currentRows app scope waiting ∧ ∃ c ∈ readableNow app viewer, row.get "channel_id" = .text c := by
   simp only [ownRows, List.mem_filter, permittedNow, holds, holdEvery, Bool.and_true, Bool.and_eq_true,
     List.any_eq_true, List.mem_map] at h
   obtain ⟨hm, _, _, ⟨c, hc, rfl⟩, hs⟩ := h
   exact ⟨hm, c, hc, (sameValue_text _ _).1 hs⟩
 
+/-- A waiting row is readable under the channel that the app has for it when the answer is put together, also if it moved
+while the request ran. -/
 theorem own_readable {app : App} {viewer : Viewer} {scope : Scope} {waiting : Waiting} {permitted : Filter} {row : Row}
-    (fresh : Fresh app scope waiting) (h : row ∈ ownRows app viewer waiting permitted) :
-    Readable app viewer scope row := by
+    (h : row ∈ ownRows app viewer scope waiting permitted) : Readable app viewer scope row := by
   obtain ⟨hm, c, hc, hrow⟩ := own_channel h
-  obtain ⟨fact, hf, hid, hch⟩ := fresh row hm
+  simp only [currentRows, mem_filterMap, Option.map_eq_some'] at hm
+  obtain ⟨id, _, fact, hf, rfl⟩ := hm
+  have hch := fact_row_channel fact id
   have : c = fact.channel := by rw [hrow] at hch; exact Value.text.inj hch
   subst this
-  exact ⟨fact, hf, hid, hch, readableNow_mem hc⟩
+  exact ⟨fact, (find_some hf).1, by simpa using (find_some hf).2, hch, readableNow_mem hc⟩
 
 /-- **Every row is readable.** Whatever the index answers, also if it ignores the filter or invents rows, each row that
 `scopedQuery` returns is a record of the app in a channel that this person may read at that moment. -/
 theorem every_row_is_readable (app : App) (viewer : Viewer) (scope : Scope) (waiting : Waiting) (permitted : Filter)
-    (rank : Rank) (limit : Nat) (reply : Reply) (fresh : Fresh app scope waiting) :
+    (rank : Rank) (limit : Nat) (reply : Reply) :
     ∀ hit ∈ (answer app viewer scope waiting permitted rank limit reply).rows.getD [],
       Readable app viewer scope hit.row := by
   intro hit h
@@ -580,17 +582,17 @@ theorem every_row_is_readable (app : App) (viewer : Viewer) (scope : Scope) (wai
         · exact check_rows_readable (List.mem_filter.1 h).1
         · simp only [List.mem_map] at h
           obtain ⟨row, hr, rfl⟩ := h
-          exact own_readable fresh hr
+          exact own_readable hr
 
 /-- For an order by a score the model does not say which waiting rows are taken. Any choice is readable. -/
 theorem scored_rows_are_readable (app : App) (viewer : Viewer) (scope : Scope) (waiting : Waiting) (permitted : Filter)
-    (reply : Reply) (fresh : Fresh app scope waiting) (rows : List Row)
-    (chosen : ∀ row ∈ rows, row ∈ ownRows app viewer waiting permitted
+    (reply : Reply) (rows : List Row)
+    (chosen : ∀ row ∈ rows, row ∈ ownRows app viewer scope waiting permitted
       ∨ ∃ hit ∈ keptRows waiting scope ((check app viewer scope reply).rows.getD []), hit.row = row) :
     ∀ row ∈ rows, Readable app viewer scope row := by
   intro row h
   rcases chosen row h with h | ⟨hit, hm, rfl⟩
-  · exact own_readable fresh h
+  · exact own_readable h
   · exact check_rows_readable (List.mem_filter.1 hm).1
 
 theorem groupPasses_text {readable : List Id} {group : Group} (h : groupPasses readable group = true) :
@@ -707,14 +709,14 @@ theorem fused_rows_are_readable (app : App) (viewer : Viewer) (scope : Scope) (w
 
 /-- A spelling suggestion is made of texts that this person may read. -/
 theorem suggestions_come_from_readable_texts (app : App) (viewer : Viewer) (scope : Scope) (waiting : Waiting)
-    (permitted : Filter) (rank : Rank) (limit : Nat) (reply : Reply) (fresh : Fresh app scope waiting)
+    (permitted : Filter) (rank : Rank) (limit : Nat) (reply : Reply)
     (unique : ∀ a ∈ app.facts scope, ∀ b ∈ app.facts scope, a.id = b.id → a = b) :
     ∀ text ∈ suggestionTexts app scope (answer app viewer scope waiting permitted rank limit reply),
       ∃ fact ∈ app.facts scope, fact.body = text ∧ MayRead app viewer.person fact.channel := by
   intro text h
   simp only [suggestionTexts, mem_filterMap, Option.map_eq_some'] at h
   obtain ⟨hit, hm, fact, hf, rfl⟩ := h
-  obtain ⟨own, ho, hid, _, _, hr⟩ := every_row_is_readable app viewer scope waiting permitted rank limit reply fresh hit hm
+  obtain ⟨own, ho, hid, _, _, hr⟩ := every_row_is_readable app viewer scope waiting permitted rank limit reply hit hm
   have hmem := (find_some hf).1
   have hkey : fact.id = keyOf scope hit.row.id := by simpa using (find_some hf).2
   have : fact = own := unique _ hmem _ ho (hkey.trans hid.symm)
@@ -756,16 +758,42 @@ theorem administrators_get_the_same_answer (app : App) (administrators : List Id
 /-- Somebody who is not a member, administrator or not, gets no row of a private channel or direct message, also if
 they were a member when the search began. -/
 theorem no_private_rows_without_membership (app : App) (viewer : Viewer) (scope : Scope) (waiting : Waiting)
-    (permitted : Filter) (rank : Rank) (limit : Nat) (reply : Reply) (fresh : Fresh app scope waiting) (channel : Id)
+    (permitted : Filter) (rank : Rank) (limit : Nat) (reply : Reply) (channel : Id)
     (closed : ∀ c ∈ app.channels, c.id = channel → c.kind ≠ .everybody) (outside : (channel, viewer.person) ∉ app.members) :
     ∀ hit ∈ (answer app viewer scope waiting permitted rank limit reply).rows.getD [],
       hit.row.get "channel_id" ≠ .text channel := by
   intro hit h he
   obtain ⟨fact, _, _, hc, _, c, hm, hid, hk⟩ :=
-    every_row_is_readable app viewer scope waiting permitted rank limit reply fresh hit h
+    every_row_is_readable app viewer scope waiting permitted rank limit reply hit h
   have : fact.channel = channel := by rw [hc] at he; exact Value.text.inj he
   rw [this] at hid hk
   exact hk.elim (closed c hm hid) outside
+
+/-- The waiting rows of the answer are those of the records that the viewer may read. -/
+theorem ownRows_visible (app : App) (viewer : Viewer) (scope : Scope) (waiting : Waiting) (permitted : Filter) :
+    ownRows app viewer scope waiting permitted
+      = (waiting.rows.filterMap fun id => (visibleFact app viewer scope id).map (·.row id)).filter
+          (holds (permittedNow app viewer permitted)) := by
+  unfold ownRows currentRows
+  induction waiting.rows with
+  | nil => rfl
+  | cons id rest ih =>
+    cases hf : factOf app scope id with
+    | none => simpa [List.filterMap, visibleFact, Option.filter, hf] using ih
+    | some fact =>
+      by_cases hc : (readableNow app viewer).contains fact.channel = true
+      · have hv : visibleFact app viewer scope id = some fact := by simp only [visibleFact, hf, Option.filter, hc, if_true]
+        simp only [List.filterMap, hf, hv, Option.map_some', List.filter, ih]
+      · have hv : visibleFact app viewer scope id = none := by simp only [visibleFact, hf, Option.filter, hc]; rfl
+        have hidden : holds (permittedNow app viewer permitted) (fact.row id) = false := by
+          rw [Bool.eq_false_iff]
+          intro h
+          simp only [permittedNow, holds, holdEvery, Bool.and_true, Bool.and_eq_true, List.any_eq_true, List.mem_map] at h
+          obtain ⟨_, _, ⟨c, hm, rfl⟩, hs⟩ := h
+          have he := (sameValue_text _ _).1 hs
+          rw [fact_row_channel] at he
+          exact hc (contains_iff.2 (Value.text.inj he ▸ hm))
+        simp only [List.filterMap, hf, hv, Option.map_some', Option.map_none', List.filter, hidden, ih]
 
 /-- The answer depends on the app's records only through those that the viewer may read. Two databases that differ in
 hidden records give the same answer to every reply of the index. -/
@@ -779,8 +807,8 @@ theorem hidden_records_leave_no_trace (app other : App) (viewer : Viewer) (scope
     have : checkRow other viewer scope = checkRow app viewer scope := by
       funext found; simp [checkRow, visible]
     simp [check, this, channels]
-  have own : ownRows other viewer waiting permitted = ownRows app viewer waiting permitted := by
-    simp [ownRows, permittedNow, channels]
+  have own : ownRows other viewer scope waiting permitted = ownRows app viewer scope waiting permitted := by
+    simp [ownRows_visible, permittedNow, channels, visible]
   unfold answer complete
   simp only [checked, own]
 
@@ -960,7 +988,7 @@ def readRank (j : Json) : Reader Rank := do
   | _ => return .score
 
 def readWaiting (j : Json) : Reader Waiting :=
-  return ⟨← field j "ids" (listOf (·.getStr?)), ← field j "rows" (listOf readRow),
+  return ⟨← field j "ids" (listOf (·.getStr?)), ← field j "rows" (listOf (·.getStr?)),
     ← field j "without" (listOf readFilter)⟩
 
 def readViewer (j : Json) : Reader Viewer :=
@@ -1007,7 +1035,7 @@ def respondToQuery (world : World) (j : Json) : Reader Json := do
     return Json.mkObj [("sent", writeFilter filter), ("met", writeIds (met.map (·.id))), ("counted", counted),
       ("rows", orNull (fun hits => many (hits.map writeHit)) (result.bind (·.rows))),
       ("groups", orNull (fun groups => many (groups.map writeGroup)) (result.bind (·.groups))),
-      ("own", writeIds ((ownRows app viewer waiting permitted).map (·.id)))]
+      ("own", writeIds ((ownRows app viewer scope waiting permitted).map (·.id)))]
   return .mkObj [("answers", many answers), ("hidden", .bool (saysHidden app viewer replies))]
 
 def respond (world : World) (j : Json) : Reader (World × Json) := do

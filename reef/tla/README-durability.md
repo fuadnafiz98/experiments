@@ -18,7 +18,7 @@ Run the comparison from `reef/` with the development requirements:
 TLA2TOOLS=tla2tools.jar OPENBLAS_NUM_THREADS=1 python -m scripts.refine_durability
 ```
 
-`REEF_DURABILITY_REFINE_SEED` (default 1), `REEF_DURABILITY_REFINE_TRACES` (300 histories) and `REEF_DURABILITY_REFINE_KILLS` (5 servers) set the seed and the length. `REEF_DURABILITY_REFINE_TLC=0` leaves out the check against TLC. The exit code is 1 on a difference. It is also 1 if situations in `EXPECTED` never happened: more than two of them with 300 histories, or any with 1,000. The default run took five minutes on a busy machine with four cores: 300 histories with 910 processes and 9,635 compared states. A run with 1,000 histories and 30 killed servers, seed 77, took eight minutes: 3,079 processes, 31,931 compared states and 9,583 explained observations, no difference.
+`REEF_DURABILITY_REFINE_SEED` (default 1), `REEF_DURABILITY_REFINE_TRACES` (300 histories) and `REEF_DURABILITY_REFINE_KILLS` (5 servers) set the seed and the length. `REEF_DURABILITY_REFINE_TLC=0` leaves out the check against TLC. The exit code is 1 on a difference. It is also 1 if situations in `EXPECTED` never happened: more than two of them with 300 histories, or any with 1,000. The default run took five minutes on a busy machine with four cores: 300 histories with 910 processes and 10,324 compared states. A run with 1,000 histories and 30 killed servers, seed 77, took less than eight minutes: 3,076 processes, 34,002 compared states and 11,684 explained observations, no difference.
 
 ## What is modelled
 
@@ -27,7 +27,7 @@ TLA2TOOLS=tla2tools.jar OPENBLAS_NUM_THREADS=1 python -m scripts.refine_durabili
 | `disk` | What is committed: per namespace whether it exists, its lifetime number and its rows; per operation its state, whether it is in the table `pending`, the lifetimes it expects and its result. The value of a row is the number of the request that wrote it. |
 | `tx` | The open write transaction with its private copy of `disk` and the rows it still has to store. |
 | `client` | What the client of each request knows: nothing yet, acknowledged, refused, or lost because the server died. |
-| `run`, `recovery` | The threads that run operations: the background task of the request and the recovery of the start. Both may run the same operation. |
+| `run`, `recovery` | The threads that run operations: the background task of the request, the recovery of the start, and the thread that retries what storage errors held up in the other two. Any of them may run the same operation at the same time. |
 | `up`, `crashes`, `faults` | Whether the server runs, and how many crashes and errors have happened. |
 | `history` | For the invariants only: the requests whose effect was committed, in that order. |
 
@@ -47,13 +47,13 @@ A response that is sent but never arrives is not a separate action. It is a beha
 | `PendingUntilFinished` | An operation is in `pending` exactly until it is finished. |
 | `ResultOnlyWhenComplete` | A result can be seen only of a finished operation. A copy shows success exactly if its rows were published, and shows an error exactly if they were not. |
 | `RecallSawOneCommittedState` | A recall that succeeded has seen the rows of one committed state, not a mixture. |
-| `SomebodyOwnsEveryPendingOperation` | While the server runs, some thread works on every pending operation or will, unless that thread gave up after errors. |
+| `SomebodyOwnsEveryPendingOperation` | While the server runs, some thread works on every pending operation or will, whatever errors there were. |
 
 | Property | In plain words |
 | --- | --- |
 | `HistoryOnlyGrows` | No committed effect is ever undone or reordered. |
 | `FinishedIsFinal` | A result never changes. It can only expire or be forgotten with its namespace. |
-| `EveryOperationCompletes` | If crashes stop and there are fewer errors than the server retries, every pending operation finishes. |
+| `EveryOperationCompletes` | If crashes and errors stop, every pending operation finishes, without another start of the server. |
 | `EveryRequestIsAnswered` | Every request is answered, unless the server died. |
 
 ## What TLC explored
@@ -62,18 +62,18 @@ Two names, two keys, one retry; two workers on a shared machine with four cores.
 
 | Configuration | Requests | Crashes | Errors | Distinct states | Time |
 | --- | --- | --- | --- | --- | --- |
-| `Durability.cfg` | put, drop, copy, recall | 2 | 1 | 1,163,983 | 2 min 20 s |
-| `DurabilityRivals.cfg` | put, two copies to one name, a bad batch | 2 | 1 | 1,744,115 | 1 min 59 s |
-| `DurabilityEmptied.cfg` | put, clear, recall, copy over the emptied name, put | 1 | 0 | 1,825,924 | 2 min 55 s |
-| `DurabilityLive.cfg` | put, copy, recall; with both liveness properties | 2 | 1 | 191,976 | 3 min 22 s |
-| `DurabilityGivesUp.cfg` | put, copy | 0 | 2 | 1,719 | 2 s |
+| `Durability.cfg` | put, drop, copy, recall | 2 | 1 | 1,391,477 | 1 min 22 s |
+| `DurabilityRivals.cfg` | put, two copies to one name, a bad batch | 2 | 1 | 1,931,786 | 1 min 10 s |
+| `DurabilityEmptied.cfg` | put, clear, recall, copy over the emptied name, put | 1 | 0 | 1,825,924 | 1 min 28 s |
+| `DurabilityLive.cfg` | put, copy, recall; with both liveness properties | 2 | 1 | 229,638 | 1 min 41 s |
+| `DurabilityStorageErrors.cfg` | put, copy; with `EveryOperationCompletes` | 0 | 4 | 5,422 | 2 s |
 
-`DurabilityGivesUp.cfg` has to fail, with `EveryOperationCompletes` violated. It has more errors than retries and no restart, and shows a limit of the product: after five storage errors in a row `operations.run` leaves the operation pending, and nothing runs it again before the next start. Until then a poll answers `running`. The recovery at the start does not retry at all: one storage error makes it finish the operation with an error of status 503.
+`DurabilityStorageErrors.cfg` has more errors than quick retries and no restart. Before the fix it violated `EveryOperationCompletes` and showed a defect of the product, now fixed: after five storage errors in a row `operations.run` left the operation pending until the next start, and the recovery at the start finished an operation with an error of status 503 after a single one. Now both leave such an operation to a background thread, which tries it again after 8 seconds and then after pauses that double up to a minute. An error of status 503 is no longer the result of a storage error.
 
 ## How the code is compared
 
 1. The script has a transcription of the specification in Python. For four small scenarios TLC exports all states and transitions, and both sets have to be equal to those of the transcription.
-2. Random histories run the real application, called through its ASGI interface, in a forked process with the real recovery and index worker. A gate at the start of every transaction and before every answer lets one thread go on at a time. The process is killed with signal 9 at a random SQL statement, just before a commit, just after it, before an answer, or between two steps, and up to three more processes continue on the same database. SQL statements also fail at random. After every step a new connection reads all rows, lifetimes and operations, and they have to be those of the model. So do every status, every poll, the next transaction of every thread, and what another connection reads in the middle of a transaction. The last process of a history that had neither kills nor errors has to leave nothing pending.
+2. Random histories run the real application, called through its ASGI interface, in a forked process with the real recovery and index worker. A gate at the start of every transaction and before every answer lets one thread go on at a time. The process is killed with signal 9 at a random SQL statement, just before a commit, just after it, before an answer, or between two steps, and up to three more processes continue on the same database. SQL statements also fail at random. After every step a new connection reads all rows, lifetimes and operations, and they have to be those of the model. So do every status, every poll, the next transaction of every thread, and what another connection reads in the middle of a transaction. A process that ends its work without a kill has to leave nothing pending, however many errors it had. The thread that retries operations runs with one operation at a time here, so that each is one actor.
 3. A real server under Uvicorn is killed with signal 9 while four clients write, copy, measure recall and poll. Each has two namespaces of its own and at most two operations it has not seen finished. The transactions are not controlled there, so the script looks for any order that explains all answers and the state after each restart.
 
 ## What is not covered
@@ -89,4 +89,4 @@ Two names, two keys, one retry; two workers on a shared machine with four cores.
 
 ## Faults planted to test the check
 
-Each was put into a scratch copy of the code, and each was found: a copy published in one transaction and recorded as finished in the next; a recovery that skips operations that had already begun; a clean-up that also deletes pending operations; a recall that does not look again at the lifetimes when it stores its result; a write that commits in the middle; an answer before the commit. The first two and the last were also found with the killed servers alone. Five changes to the specification, among them an answer before the commit and a commit with rows missing, each violated an invariant.
+Each was put into a scratch copy of the code, and each was found: a copy published in one transaction and recorded as finished in the next; a recovery that skips operations that had already begun; a clean-up that also deletes pending operations; a recall that does not look again at the lifetimes when it stores its result; a write that commits in the middle; an answer before the commit; a request or a recovery that does not leave an operation to the thread that retries. The first two and the answer before the commit were also found with the killed servers alone. Five changes to the specification, among them an answer before the commit and a commit with rows missing, each violated an invariant.

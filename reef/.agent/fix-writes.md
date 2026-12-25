@@ -1,0 +1,3 @@
+- wrote tests/test_filter_write_overlap.py; ran on unchanged code (reproduces: overlap document neither deleted nor patched)
+- fixed reef/writes.py, brought model and refine script in step; running module tests, then TLC and trace comparison
+- models, 1000 traces, module tests pass; README of the model updated; old code is refused by the trace comparison

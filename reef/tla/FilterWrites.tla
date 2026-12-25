@@ -24,19 +24,25 @@ Pick(found, partial) ==
 
 PatchMatches(d, r, del) == Matched(d, r.patchIf, Ids \ del)
 
+SeenOverlaps(d, r, del) ==
+    LET overlap == Matched(d, r.patchIf, del) IN
+    IF Cardinality(PatchMatches(d, r, del)) > Limit THEN SUBSET overlap ELSE {overlap}
+
 Selections(d, r) ==
     LET deletable == Matched(d, r.deleteIf, Ids) IN
-    UNION {{[del |-> del, pat |-> pat,
+    UNION {{[del |-> del, pat |-> pat, both |-> both,
              remaining |-> \/ Cardinality(deletable) > Limit
                            \/ Cardinality(PatchMatches(d, r, del)) > Limit]
-            : pat \in Pick(PatchMatches(d, r, del), r.partial)}
+            : pat \in Pick(PatchMatches(d, r, del), r.partial), both \in SeenOverlaps(d, r, del)}
            : del \in Pick(deletable, r.partial)}
 
 Refuses(d, r) == Selections(d, r) = {}
 
-Recheck(d, r, s) ==
-    LET del == Matched(d, r.deleteIf, s.del) IN
-    [del |-> del, pat |-> Matched(d, r.patchIf, s.pat \ del), remaining |-> s.remaining]
+Rechecks(d, r, s) ==
+    LET del == Matched(d, r.deleteIf, s.del)
+        patchable == Matched(d, r.patchIf, (s.pat \cup s.both) \ del)
+    IN {[del |-> del, pat |-> pat, remaining |-> s.remaining \/ Cardinality(patchable) > Limit]
+        : pat \in Pick(patchable, r.partial)}
 
 AfterFilters(d, r, s) ==
     [i \in Ids |-> IF i \in s.del THEN None
@@ -151,7 +157,16 @@ CommitPlan(w) ==
 CommitAgain(w) ==
     /\ pc[w] = "holding"
     /\ snap[w] # None
-    /\ Commit(w, Outcome(docs, req[w], Recheck(docs, req[w], snap[w].found)), "again", snap[w].at)
+    /\ \E s \in Rechecks(docs, req[w], snap[w].found) :
+           Commit(w, Outcome(docs, req[w], s), "again", snap[w].at)
+
+RefuseAgain(w) ==
+    /\ pc[w] = "holding"
+    /\ snap[w] # None
+    /\ Rechecks(docs, req[w], snap[w].found) = {}
+    /\ Reject(w, "limit")
+    /\ holder' = None
+    /\ UNCHANGED queue
 
 CommitLocked(w, s) ==
     /\ pc[w] = "holding"
@@ -185,6 +200,7 @@ Read(w) == RefuseSnapshot(w) \/ \E s \in Selections(docs, req[w]) : ReadWith(w, 
 Finish(w) ==
     \/ CommitPlan(w)
     \/ CommitAgain(w)
+    \/ RefuseAgain(w)
     \/ RefuseLocked(w)
     \/ \E s \in Selections(docs, req[w]) : CommitLocked(w, s)
 

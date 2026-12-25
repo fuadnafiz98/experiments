@@ -6,8 +6,8 @@
 
 | Model | Code |
 | --- | --- |
-| `Score`: a fraction, compared and added exactly | a Python float |
-| `before`: highest score first, then ascending ID | the sort key of `ranking.rank`, `ranking.bm25_page` and `query._fuse` |
+| `Score`: a fraction, compared and added exactly | a Python float; in `query._exact_order` a `Fraction` where floats are too close |
+| `before`: highest score first, then ascending ID | the sort key of `ranking.rank` and `ranking.bm25_page`, and `query._exact_order` |
 | `nearer`: smallest distance first, then ascending ID | the sort key of `ranking._dense` |
 | `heapTopk`: a stream read into a heap of at most `k` documents whose root is the last of them; a document that precedes the root takes its place | `heapq.nsmallest` in `ranking.bm25_page` |
 | `rank`, `bm25Page`: documents of score zero are no results | `ranking.rank`, `ranking.bm25_page` |
@@ -44,19 +44,21 @@ There are 1,500 random cases of each kind by default, 9,000 in all, in about ten
 * **Heap pages** go through `ranking.bm25_page` and `ranking.rank`. The BM25 formula is replaced by given scores.
 * **Batched pages** go through `text_index._single_term_winners`. The postings and the BM25 formula are replaced.
 * **Exact fusions** go through `query.query` with two to six subqueries, in two orders. The weights make every contribution a whole number below 2^53, so floats are exact. Rows and scores must be equal.
-* **Rounded fusions** use ordinary weights. Every score must be within a relative 2^-50 of the exact one, and exact scores must descend. The subqueries in reverse must give the same rows and scores. Rows with equal exact scores may come in either order; the command counts the fusions in which that happened.
+* **Rounded fusions** use ordinary weights, and in some cases a rank constant so large that all scores of a subquery round to one float. The rows must be those of the model, in its order, and every score must be within a relative 2^-50 of the exact one. The subqueries in reverse must give the same rows and scores.
 
-## Known difference: rounding can break ties in a fusion
+## Finding, fixed: rounding broke ties in a fusion
 
-`fuse_ties` holds for exact scores and **not always for the product**. Each part of a score, weight / (constant + rank), is a rounded float. `query._fuse` adds them with `math.fsum`, which rounds once and does not depend on the order. So another order of the subqueries never changes rows or scores, and documents with the same ranks in another order tie and are sorted by ID. Two documents whose equal exact scores come from different parts can still differ in the last bit, and then the larger one comes first. That happened in 4 of 1,500 rounded fusions. Set `REEF_RANKING_STRICT=1` to make the command fail on such cases.
+`fuse_ties` did not hold for the product. `query._fuse` sorted by the rounded score. Two documents whose equal exact scores come from different ranks or weights can differ in the last bit, and then the larger ID could come first. That happened in 4 of 1,500 rounded fusions. Scores that differ by less than a float can show were sorted by ID instead of by score.
+
+`query._exact_order` now compares scores that are too close to tell apart as exact fractions. The score in the response is still the rounded one, so it can rise by a last bit from one row to the next. The comparison accepts no exception. `test_fusion_order.py` holds the smallest case found and random fusions.
 
 ## What is not covered
 
-* Floating point: scores and distances of real requests are rounded. The theorems are about exact fractions.
+* Floating point: scores and distances of real requests are rounded. The theorems are about exact fractions. Only the order of a fusion is exact in the product.
 * The values of scores: BM25, vector distances and the formulas of `rank_by` are inputs here.
 * Python's `sorted` and CPython's `heapq`: the model has its own heap, a melding tree instead of an array. The comparison connects the two for the generated cases only.
 * `heapq.nsmallest` has special paths for one element and for more elements than the stream has. The comparison runs them; the model does not have them.
-* IDs are natural numbers in the model. The comparison maps integers and strings to them in order. Documents have distinct IDs, which the store guarantees, and the IDs of one namespace have one type. The type name in the sort key of `_fuse` is not modelled.
+* IDs are natural numbers in the model. The comparison maps integers and strings to them in order. Documents have distinct IDs, which the store guarantees, and the IDs of one namespace have one type. The type name in the sort key of `_exact_order` is not modelled.
 * `limit.per` is in [ReadPaths.lean](ReadPaths.lean). Sorts by attributes, late interaction, reranking models, the approximate vector index, BM25 over several terms and the checks of request options are not covered.
 * Reef has no shards today. `merge_shards` is about any division of the documents; only the batches of postings use it.
 
