@@ -467,8 +467,22 @@ async function rerank(calls: ReefCall[], viewer: Viewer, scope: SearchScope, ran
   };
 }
 
-/** Further matches in the thread of each message, and how many threads there are. */
-async function countThreads(calls: ReefCall[], viewer: Viewer, namespaces: string[], request: FilteredRequest, matches: Matches | null, ids: string[]): Promise<{ inThread: Map<string, number>; threads: number }> {
+/**
+ * A count by a text condition comes from Reef alone, so nobody sees which rows it counted. When one of its groups is from a channel that the
+ * person cannot read, Reef did not keep to the filter, and its other groups are not believed either. `ask` passes that on, and `of` is
+ * then null, so that the caller counts rows that the app database knows. Without a text condition the groups are only filtered.
+ */
+function trust(request: CountedFilters) {
+  let isBroken = false;
+  return {
+    ask: (calls: ReefCall[], viewer: Viewer, namespace: string, queries: Query[]) => scopedQuery(calls, viewer, namespace, queries, undefined, () => { isBroken = true; }),
+    of: <T>(count: T): T | null => isBroken && request.matching ? null : count,
+  };
+}
+
+/** Further matches in the thread of each message, and how many threads there are. Null when Reef's counts cannot be trusted, see `trust`. */
+async function countThreads(calls: ReefCall[], viewer: Viewer, namespaces: string[], request: FilteredRequest, matches: Matches | null, ids: string[]): Promise<{ inThread: Map<string, number>; threads: number } | null> {
+  const { ask, of } = trust(request);
   const threadOf = (id: string, facts: Map<string, store.IndexedFacts>) => String(facts.get(id)?.conversation_id);
   const facts = store.indexedFacts(viewer.db, "messages", ids);
   const counts = new Map<string, number>();
@@ -484,7 +498,7 @@ async function countThreads(calls: ReefCall[], viewer: Viewer, namespaces: strin
       const filters = filtersFor("messages", namespace, request);
       if (request.matching) {
         // All threads with a match, so that one that goes on in the next year is one thread.
-        const [all] = await scopedQuery(calls, viewer, namespace, [{ aggregate_by: { count: ["Count"] }, group_by: ["channel_id", "conversation_id"], limit: mostRows, filters: allOf(filters) }]);
+        const [all] = await ask(calls, viewer, namespace, [{ aggregate_by: { count: ["Count"] }, group_by: ["channel_id", "conversation_id"], limit: mostRows, filters: allOf(filters) }]);
         const groups = all?.aggregation_groups ?? [];
         if (groups.length < mostRows) {
           for (const group of groups) { found.add(String(group.conversation_id)); add(group); }
@@ -492,7 +506,7 @@ async function countThreads(calls: ReefCall[], viewer: Viewer, namespaces: strin
         }
       }
       // Both say the channel, so that the second check can tell whose counts they are.
-      const [perThread, perChannel] = await scopedQuery(calls, viewer, namespace, [
+      const [perThread, perChannel] = await ask(calls, viewer, namespace, [
         { aggregate_by: { count: ["Count"] }, group_by: ["channel_id", "conversation_id"], limit: 10_000, filters: allOf([...filters, ["conversation_id", "In", shown]]) },
         { aggregate_by: { count: ["CountDistinct", "conversation_id"] }, group_by: ["channel_id"], limit: 10_000, filters: allOf(filters) },
       ]);
@@ -501,7 +515,7 @@ async function countThreads(calls: ReefCall[], viewer: Viewer, namespaces: strin
     });
     threads += found.size;
   }
-  return { inThread: new Map(ids.map(id => [id, Math.max(0, (counts.get(threadOf(id, facts)) ?? 1) - 1)])), threads };
+  return of({ inThread: new Map(ids.map(id => [id, Math.max(0, (counts.get(threadOf(id, facts)) ?? 1) - 1)])), threads });
 }
 
 type FacetField = Facet["field"];
@@ -516,16 +530,18 @@ function groupsOf(scope: SearchScope, { rows }: Matches): Group[] {
 /**
  * Counts the rows that meet the filters per combination of attributes, one aggregation query per grouping, in every namespace.
  * The channel is part of every grouping, because a count can only be checked against the permissions when it says where it is from.
+ * Null when Reef's counts cannot be trusted, see `trust`.
  */
-async function countGroups(calls: ReefCall[], viewer: Viewer, scope: SearchScope, namespaces: string[], request: CountedFilters, groupings: string[][]): Promise<Group[]> {
+async function countGroups(calls: ReefCall[], viewer: Viewer, scope: SearchScope, namespaces: string[], request: CountedFilters, groupings: string[][]): Promise<Group[] | null> {
+  const { ask, of } = trust(request);
   const aggregate: Query["aggregate_by"] = { count: scope === "documents" ? ["CountDistinct", "document_id"] : ["Count"] };
   const groups = await fanOut(calls, namespaces, async (namespace, _, calls) => {
     const filters = allOf(filtersFor(scope, namespace, request));
-    const results = await scopedQuery(calls, viewer, namespace, groupings.map(group => ({ aggregate_by: aggregate, group_by: [...new Set(["channel_id", ...group])], limit: 10_000, filters })));
+    const results = await ask(calls, viewer, namespace, groupings.map(group => ({ aggregate_by: aggregate, group_by: [...new Set(["channel_id", ...group])], limit: 10_000, filters })));
     // Each grouping counts all rows, so only the first may count them by channel.
     return results.flatMap((result, index) => ((result.aggregation_groups ?? []) as Group[]).map(({ channel_id, ...group }): Group => index ? group as Group : { ...group, channel_id } as Group));
   });
-  return groups.flat();
+  return of(groups.flat());
 }
 
 function sumBy(groups: Group[], attribute: string, valueOf: (raw: string) => string = raw => raw): Map<string, number> {
@@ -556,10 +572,11 @@ const chosenFields = { channel: "channelIds", author: "authorIds", kind: "kinds"
 /**
  * Counts by channel, author, year, month and kind, and the number of matches. The counts of a field ignore the choice made in that
  * field, so that another value can be added to it. Reef has no such option, so every chosen field is counted once more, or searched once
- * more where Reef cannot count matches quickly.
+ * more where Reef cannot count matches quickly. Null when Reef's counts cannot be trusted. With `byRows` it is not asked to count matches.
  */
-async function countFacets(calls: ReefCall[], db: DatabaseSync, viewer: Viewer, scope: SearchScope, namespaces: string[], request: FilteredRequest, matches: Matches | null): Promise<{ facets: Facet[]; total: number }> {
+async function countFacets(calls: ReefCall[], db: DatabaseSync, viewer: Viewer, scope: SearchScope, namespaces: string[], request: FilteredRequest, matches: Matches | null, byRows = false): Promise<{ facets: Facet[]; total: number } | null> {
   const facets = await facetsOf(calls, db, within(viewer, request.channelIds), scope, namespaces, request, matches);
+  if (!facets) return null;
   const total = facets[0].values.reduce((sum, value) => sum + value.count, 0);
   for (const facet of facets) {
     const chosen = facet.field === "year" || facet.field === "month" ? undefined : chosenFields[facet.field];
@@ -569,19 +586,22 @@ async function countFacets(calls: ReefCall[], db: DatabaseSync, viewer: Viewer, 
     const text = textOf(request);
     const again: FilteredRequest = { ...others, sort: isBoosted(others.sort) ? "relevance" : others.sort, mode: others.mode === "hybrid" ? "text" : others.mode };
     const isCut = byTimeOnly(again) && hasCutoff(again, text);
-    const matching = again.matching ?? (isCut ? null : await asCondition(scope, again, text));
+    const matching = byRows ? null : again.matching ?? (isCut ? null : await asCondition(scope, again, text));
     const found = !matching && (text || hasConditions(request.conditions)) ? await findMatches(calls, db, readable, scope, namespaces, again, text) : null;
-    facet.values = (await facetsOf(calls, db, readable, scope, namespaces, { ...others, matching: matching ?? undefined }, found, facet.field))[0].values;
+    const counted = await facetsOf(calls, db, readable, scope, namespaces, { ...others, matching: matching ?? undefined }, found, facet.field);
+    if (!counted) return null;
+    facet.values = counted[0].values;
   }
   return { facets, total };
 }
 
-async function facetsOf(calls: ReefCall[], db: DatabaseSync, viewer: Viewer, scope: SearchScope, namespaces: string[], request: CountedFilters, matches: Matches | null, only?: FacetField): Promise<Facet[]> {
+async function facetsOf(calls: ReefCall[], db: DatabaseSync, viewer: Viewer, scope: SearchScope, namespaces: string[], request: CountedFilters, matches: Matches | null, only?: FacetField): Promise<Facet[] | null> {
   const kind = kindAttribute[scope];
   const all: [FacetField, string][] = [["channel", "channel_id"], ["author", authorAttribute[scope]], ["year", "month"], ["month", "month"], ...(kind ? [["kind", kind] as [FacetField, string]] : [])];
   const attributes = all.filter(([field]) => !only || field === only);
   // Every grouping reads all rows, so fields share one. All four together could exceed the 10,000 groups Reef returns.
   const groups = matches ? groupsOf(scope, matches) : await countGroups(calls, viewer, scope, namespaces, request, only ? [[attributes[0]![1]]] : [[authorAttribute[scope]], ["month", ...(kind ? [kind] : [])]]);
+  if (!groups) return null;
   const labels = labelsOf(db);
   return attributes.map(([field, attribute]) => {
     const counts = sumBy(groups, attribute, field === "year" ? month => month.slice(0, 4) : undefined);
@@ -804,8 +824,20 @@ async function searchNow(db: DatabaseSync, viewer: Viewer, original: FilteredReq
 
   // A list of matches ends at 10,000. A Reef that counts from its index knows how many there are beyond.
   const beyond = withFacets && matches?.capped && !matches.neighbours && !(byTime && hasCutoff(request, text)) ? await asCondition(scope, { ...request, mode: "text" }, text) : null;
-  const counted = withFacets ? await countFacets(calls, db, viewer, scope, namespaces, beyond ? { ...request, matching: beyond } : request, beyond ? null : matches) : null;
-  const perThread = request.onePerThread && scope === "messages" && ids.length ? await countThreads(calls, reader, namespaces, request, matches, ids) : null;
+  /** What was counted: these matches, or everything that Reef counted by itself. */
+  let basis = beyond ? null : matches;
+  const count = async (request: FilteredRequest, byRows = false) => {
+    const facets = withFacets ? await countFacets(calls, db, viewer, scope, namespaces, basis ? { ...request, matching: undefined } : request, basis, byRows) : undefined;
+    const threads = facets !== null && request.onePerThread && scope === "messages" && ids.length ? await countThreads(calls, reader, namespaces, request, byRows ? basis : matches, ids) : undefined;
+    return facets === null || threads === null ? null : { facets, threads };
+  };
+  let counts = await count(beyond ? { ...request, matching: beyond } : request);
+  if (!counts) {
+    const unassisted = { ...request, matching: undefined };
+    basis = matches ?? await findMatches(calls, db, reader, scope, namespaces, unassisted, text);
+    counts = await count(unassisted, true);
+  }
+  const { facets: counted, threads: perThread } = counts ?? {};
   const marker = forPage && ids.length && running.shoalSearches! <= markedByReef ? await reefMarker(calls, reader, scope, namespacesOf(reader, scope, ids), request.query, request.conditions) : appMarker(request.query, request.conditions);
   const texts = store.indexedTexts(db, scope, ids);
   // Whoever asks for exact words gets only texts that have them. Next to a distance, words alone do not make a result weak.
@@ -821,8 +853,8 @@ async function searchNow(db: DatabaseSync, viewer: Viewer, original: FilteredReq
   });
   const hits = toHits(db, reader, scope, page, { distances: matches?.distances ?? new Map(), marker, extra });
   return {
-    hits, degraded, ...(requiresText(request.conditions) && !matches?.distances.size ? { fit: null } : fitOf(db, scope, text, matches ?? (rows ? { ranked, distances: new Map(), rarity: { frequencies: new Map(), texts: 0 } } : null), isWeak)), total: counted && (beyond || !matches?.capped) ? counted.total : null, facets: counted?.facets ?? [], correctedQuery: corrected,
-    threads: perThread && !matches?.capped ? perThread.threads : null, highlightedBy: marker.by, rerankMs: again?.ms ?? null,
+    hits, degraded, ...(requiresText(request.conditions) && !matches?.distances.size ? { fit: null } : fitOf(db, scope, text, matches ?? (rows ? { ranked, distances: new Map(), rarity: { frequencies: new Map(), texts: 0 } } : null), isWeak)), total: counted && !basis?.capped ? counted.total : null, facets: counted?.facets ?? [], correctedQuery: corrected,
+    threads: perThread && !matches?.capped && !basis?.capped ? perThread.threads : null, highlightedBy: marker.by, rerankMs: again?.ms ?? null,
     nextCursor: ranked.length > start + limit ? nextCursor(reader, scope, page.at(-1), byTime && !request.onePerThread, start + limit) : null,
     reef: calls, tookMs: Math.round(performance.now() - started),
   };
@@ -864,9 +896,10 @@ export async function countMessages(db: DatabaseSync, viewer: Viewer, groupBy: C
   const request: FilteredRequest = { ...filters, query: query?.trim() ?? "", scope: "messages", mode: "text", sort: "newest" };
   const text = textOf(request);
   const matching = hasCutoff(request, text) ? null : await asCondition("messages", request, text);
-  const matches = !matching && (text || hasConditions(filters.conditions)) ? await findMatches(calls, db, reader, "messages", namespaces, request, text) : null;
+  const countRows = async () => groupsOf("messages", await findMatches(calls, db, reader, "messages", namespaces, request, text));
   const attribute = { channel: "channel_id", author: "author_id", month: "month", year: "month", kind: "kind" }[groupBy];
-  const groups = matches ? groupsOf("messages", matches) : await countGroups(calls, reader, "messages", namespaces, { ...filters, matching: matching ?? undefined }, [[attribute]]);
+  const byReef = matching || !(text || hasConditions(filters.conditions)) ? await countGroups(calls, reader, "messages", namespaces, { ...filters, matching: matching ?? undefined }, [[attribute]]) : null;
+  const groups = byReef ?? await countRows();
   const label = labelsOf(db)[groupBy];
   const counts = [...sumBy(groups, attribute, groupBy === "year" ? month => month.slice(0, 4) : undefined)].map(([value, count]) => ({ value, count })).filter(({ value }) => label(value) !== undefined);
   const byTime = groupBy === "month" || groupBy === "year";

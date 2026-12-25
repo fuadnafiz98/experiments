@@ -33,12 +33,15 @@ export async function reefMetrics(): Promise<string | null> {
   return answer.ok ? answer.text() : null;
 }
 
-/** Reef refuses a field that it does not know before it looks at the value. Null while there is no namespace to ask. */
+/**
+ * Reef refuses a field that it does not know before it looks at the value. Null while there is no namespace to ask. This query does not
+ * go through `scoped.ts`, so its condition is one that no row meets: whatever Reef makes of it, no content comes back.
+ */
 async function knowsMaxDistance(): Promise<boolean | null> {
   const list = await ask("/v1/namespaces?prefix=shoal-&page_size=1");
   const [first] = list.ok ? (await list.json() as { namespaces: { id: string }[] }).namespaces : [];
   if (!first) return null;
-  const answer = await ask(`/v2/namespaces/${encodeURIComponent(first.id)}/query`, { rank_by: ["id", "asc"], limit: 1, max_distance: 1 });
+  const answer = await ask(`/v2/namespaces/${encodeURIComponent(first.id)}/query`, { rank_by: ["id", "asc"], filters: ["id", "In", []], limit: 1, include_attributes: false, max_distance: 1 });
   if (answer.status === 404) return null;
   return !/unsupported query option/i.test(await answer.text());
 }

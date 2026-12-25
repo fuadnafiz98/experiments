@@ -40,8 +40,9 @@ export const within = (viewer: Viewer, channelIds: Id[] | undefined): Viewer =>
 /**
  * With `channels`, each query reads only the channel at its position. Reef is not asked about rows whose write waits, except in rankings
  * by words that load all matches: another condition makes those slow, and the rows are dropped from the answer anyway.
+ * `onHidden` is told when Reef counted something that this person cannot read. It is dropped, and says that Reef's other counts may be wrong too.
  */
-export async function scopedQuery(calls: ReefCall[], viewer: Viewer, namespace: string, queries: Query[], channels?: Id[]): Promise<Result[]> {
+export async function scopedQuery(calls: ReefCall[], viewer: Viewer, namespace: string, queries: Query[], channels?: Id[], onHidden?: () => void): Promise<Result[]> {
   if (!viewer.channelIds.length) return queries.map(query => query.rank_by ? { rows: [] } : { aggregation_groups: [] });
   const permitted = queries.map((query, index) => ({ ...query, filters: withViewer(channels ? [channels[index]] : viewer.channelIds, query.filters as Filter | undefined) }));
   const waiting = waitingIn(viewer.db, namespace);
@@ -52,6 +53,7 @@ export async function scopedQuery(calls: ReefCall[], viewer: Viewer, namespace: 
   const person = personOf(viewer);
   const read = (results: Result[]) => {
     const { value, rows } = checked(viewer, namespace, results);
+    if (results.some(({ aggregation_groups: groups }, index) => (groups?.length ?? 0) > (value[index]!.aggregation_groups?.length ?? 0))) onHidden?.();
     if (!waiting.ids.size) return { value, rows };
     // The permissions count as they are now, also for what the app adds itself.
     const readable = [...readableNow(viewer)];

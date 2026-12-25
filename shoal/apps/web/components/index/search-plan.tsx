@@ -14,14 +14,17 @@ import { formatMs, formatNumber } from "../format";
 import { errorText } from "../use-resource";
 
 /** The plan of a request, and why Reef read every row if it did. */
-function Work({ call: { paths, plans } }: { call: ReefCall }) {
+export function Work({ call: { paths, plans } }: { call: ReefCall }) {
   if (!paths) return <span className="text-muted-foreground">Not said by this version of Reef</span>;
   const reads = [...new Set(plans?.flatMap((plan) => plan.match(/reads every one: ([^)]+)/)?.[1] ?? []))];
+  // Reef gives one line for each query of a request, and the queries of a search by words and spelling often share a plan.
+  const counts = new Map<string, number>();
+  for (const line of plans?.flatMap((plan) => plan.split("\n")) ?? []) if (line.trim()) counts.set(line, (counts.get(line) ?? 0) + 1);
   return (
     <span className="flex flex-col items-start gap-1">
       <Badge variant="secondary" className={paths.includes("scan") ? "bg-warning-muted text-warning" : ""}>{[...new Set(paths)].join(", ")}</Badge>
       {reads.map((reason) => <span key={reason} className="text-xs text-warning">Read every row: {reason}</span>)}
-      {plans?.map((plan, index) => <code key={index} className="text-xs text-muted-foreground">{plan}</code>)}
+      {[...counts].map(([plan, count]) => <span key={plan} className="text-xs text-muted-foreground"><code>{plan}</code>{count > 1 && ` ${count} times`}</span>)}
     </span>
   );
 }
@@ -63,9 +66,9 @@ export function SearchPlan() {
           <div className="flex flex-col gap-2">
             <h2 className="text-sm">What happened, in {formatMs(answer.tookMs)}</h2>
             <Table>
-              <TableHeader><TableRow><TableHead>Namespace</TableHead><TableHead>Request</TableHead><TableHead>How Reef found it</TableHead><TableHead className="text-right">Rows found</TableHead><TableHead className="text-right">Rows compared one by one</TableHead><TableHead className="text-right">Reef</TableHead></TableRow></TableHeader>
+              <TableHeader><TableRow><TableHead>Namespace</TableHead><TableHead>Request</TableHead><TableHead>How Reef found it</TableHead><TableHead className="text-right whitespace-normal">Rows found</TableHead><TableHead className="text-right whitespace-normal">Rows compared one by one</TableHead><TableHead className="text-right">Reef</TableHead></TableRow></TableHeader>
               <TableBody>{answer.reef.map((call, index) => (
-                <TableRow key={index}><TableCell><code>{call.namespace}</code></TableCell><TableCell className="max-w-md truncate" title={call.description}>{call.description}</TableCell><TableCell className="max-w-lg whitespace-pre-wrap"><Work call={call} /></TableCell><TableCell className="text-right">{formatNumber(call.rows)}</TableCell><TableCell className="text-right">{call.exhaustiveSearchCount === null ? "" : formatNumber(call.exhaustiveSearchCount)}</TableCell><TableCell className="text-right">{formatMs(call.serverMs)}</TableCell></TableRow>
+                <TableRow key={index}><TableCell><code>{call.namespace}</code></TableCell><TableCell className="min-w-48 whitespace-normal">{call.description}</TableCell><TableCell className="min-w-lg whitespace-pre-wrap"><Work call={call} /></TableCell><TableCell className="text-right">{formatNumber(call.rows)}</TableCell><TableCell className="text-right">{call.exhaustiveSearchCount === null ? "" : formatNumber(call.exhaustiveSearchCount)}</TableCell><TableCell className="text-right">{formatMs(call.serverMs)}</TableCell></TableRow>
               ))}</TableBody>
             </Table>
           </div>

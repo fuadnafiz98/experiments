@@ -89,11 +89,11 @@ export async function measured<T, Value>(
   call: Pick<ReefCall, "namespace" | "operation" | "description">,
   run: (namespace: Namespace) => Promise<T>,
   read: (result: T) => { value: Value; rows: number },
-  /** Who the request is for. `showsWork` tells them how many rows Reef read and on which path. Both can depend on rows they may not read. */
+  /** Who the request is for. `showsWork` tells them how many rows Reef read and on which path. Both can depend on rows they may not read, so without a person nobody is told. */
   person?: { id: Id; showsWork: boolean; explains?: boolean },
 ): Promise<Value> {
   let started = performance.now();
-  const showsWork = person?.showsWork !== false;
+  const showsWork = person?.showsWork === true;
   let clientMs = 0;
   const work: Work = { paths: [], explain: [] };
   const send = async () => { started = performance.now(); const answer = await run(namespaceToRead(call.namespace, work)); clientMs = Math.round((performance.now() - started) * 10) / 10; return answer; };

@@ -14,16 +14,22 @@ import * as explain from "../app/api/index/explain/route";
 import * as namespaces from "../app/api/index/namespaces/route";
 import * as indexWork from "../app/api/index/operations/route";
 import * as attributes from "../app/api/index/schema/route";
+import * as status from "../app/api/index/status/route";
 import * as replacement from "../app/api/memory/[id]/replacement/route";
 import * as pin from "../app/api/messages/[id]/pin/route";
 import * as reaction from "../app/api/messages/[id]/reaction/route";
 import * as message from "../app/api/messages/[id]/route";
 import * as preview from "../app/api/removals/preview/route";
 import * as removal from "../app/api/removals/route";
+import * as warm from "../app/api/search/warm/route";
 import * as threadDrafts from "../app/api/threads/[id]/drafts/route";
 import * as thread from "../app/api/threads/[id]/route";
+import { capabilities, forgetCapabilities } from "./capabilities";
+import type { ReefCall } from "./contract";
 import { openDatabase, useDatabase } from "./db";
+import { operations } from "./operations";
 import { editMessage } from "./post";
+import { measured } from "./reef";
 import { createSession, sessionCookieName, setPassphrase } from "./session";
 import { startFakeReef } from "./testing/fake-reef";
 import { smallCompany } from "./testing/real-reef";
@@ -51,12 +57,14 @@ const forEverybody: [string, object, string, string, unknown?][] = [
   ["thread", thread, "GET", "m1"], ["thread change", thread, "PATCH", "m1", { status: "resolved" }], ["thread drafts", threadDrafts, "POST", "m1"],
   ["drafts", drafts, "GET", ""], ["draft", draft, "POST", "r-m1", { accept: true, revision: 1 }], ["replacement", replacement, "POST", "r-m1", { text: "x", revision: 1 }],
   ["preview", preview, "POST", "", { kind: "person" }], ["removal", removal, "POST", "", { rule: { kind: "person" }, messages: 0 }],
+  ["warm", warm, "POST", ""],
 ];
 const forAdministrators: [string, object, string, string, unknown?][] = [
   ["channel", channel, "PATCH", "c1", { topic: "x" }], ["audit", audit, "GET", ""],
   ["namespaces", namespaces, "GET", ""], ["schema", attributes, "GET", ""],
   ["option", attributes, "POST", "", { scope: "messages", attribute: "text", option: "fuzzy", value: false }], ["explain", explain, "POST", "", { query: "x", scope: "messages" }],
-  ["operations", indexWork, "GET", ""], ["operation", indexWork, "POST", "", { kind: "rebuild" }],
+  ["operations", indexWork, "GET", ""], ["status", status, "GET", ""],
+  ...["rebuild", "backup", "incremental", "export", "recall", "warm", "retry"].map((kind): [string, object, string, string, unknown] => [`operation ${kind}`, indexWork, "POST", "", { kind }]),
 ];
 
 test("without a session nothing is shown or changed", async () => {
@@ -68,6 +76,42 @@ test("people who are no administrators cannot look after channels or the index",
   assert.equal((await call(preview, "POST", "p3", "", { kind: "person", ofPersonId: "p2" })).status, 403);
   assert.equal((await call(removal, "POST", "p3", "", { rule: { kind: "person", ofPersonId: "p2" }, messages: 1 })).status, 403);
   assert.equal((await call(preview, "POST", "p3", "", { kind: "channel", channelId: "c1" })).status, 403);
+  assert.deepEqual(operations(db), [], "nothing was started");
+});
+
+test("everybody who is signed in may say that the search was opened, and learns nothing from it", async () => {
+  for (const person of ["p1", "p3"]) {
+    const answer = await call(warm, "POST", person);
+    assert.deepEqual([answer.status, await answer.json()], [200, {}]);
+  }
+  const elsewhere = new Request("http://127.0.0.1:3000/api/search/warm", { method: "POST", headers: { Cookie: `${sessionCookieName}=${createSession(db, "p3")}`, "Sec-Fetch-Site": "cross-site" } });
+  assert.equal((await warm.POST(elsewhere)).status, 403);
+});
+
+test("Shoal finds out what Reef can do without reading anything", async () => {
+  const url = process.env.REEF_URL;
+  const newer = await startFakeReef({ rows: () => [], fromIndex: true, namespaces: ["shoal-messages-2025"] });
+  forgetCapabilities();
+  try {
+    assert.deepEqual(await capabilities(), { fromIndex: true, maxDistance: true });
+    assert.equal(newer.queries.length, 1);
+    assert.deepEqual(newer.queries[0]!.query.filters, ["id", "In", []], "a condition that no row meets");
+  } finally {
+    newer.stop();
+    process.env.REEF_URL = url;
+    forgetCapabilities();
+  }
+});
+
+test("how Reef worked is told only when the caller says that the person may see it", async () => {
+  const shown = async (person?: { id: string; showsWork: boolean }) => {
+    const calls: ReefCall[] = [];
+    await measured(calls, { namespace: "shoal-decisions", operation: "query", description: "test" }, async () => ({ performance: { server_total_ms: 1, exhaustive_search_count: 7 } }), () => ({ value: null, rows: 0 }), person);
+    return calls[0]!.exhaustiveSearchCount;
+  };
+  assert.equal(await shown(), null, "nobody named");
+  assert.equal(await shown({ id: "p3", showsWork: false }), null);
+  assert.equal(await shown({ id: "p1", showsWork: true }), 7);
 });
 
 test("a person id in a request does not change who asks", async () => {

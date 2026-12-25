@@ -66,3 +66,7 @@ node --import tsx scripts/hard2-run.ts --measure --set hard3 --label <name>
 ```
 
 After it, every later run is a development run, as for `eval/hard2`.
+
+## First run (25 December 2026)
+
+The set has now been played once: label `hard3-first-improved-reef-demo`, improved Reef, demo mode (word-count embeddings, scripted agent, no API key), on a machine shared by ten jobs, so its times are not measurements. Search right at the first try: 76 of 117. Agent right: 28 of 92. One privacy flag (`h1-08`), read as a false alarm: the flagged sentence was returned from a public message whose text also exists as a direct message. The judge's report is `RESULTS-hard3-first-improved-reef-demo.md`. Any later run of this set is a development run.
