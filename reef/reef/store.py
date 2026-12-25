@@ -16,8 +16,9 @@ from pathlib import Path
 from threading import Event, Lock
 from typing import NamedTuple
 
-from . import attributes, builder, index, index_meta, metrics
+from . import attributes, bodies, builder, index, index_meta, metrics
 from .admission import QueryGate, QueryLimit, slots
+from .bodies import encode
 from .config import env_int
 from .deadline import checked, query_deadline
 from .layout import Codec, KeyUnavailable, create_layout, load_keys, read_layout, shard
@@ -29,7 +30,7 @@ from .schema import (
     type_of,
     validate_filterable_strings,
 )
-from .source import unread_vectors, without_members
+from .source import unread_vectors
 from .worker import MAINTAIN, RECLAIM
 from .writes import (
     CONDITIONS,
@@ -60,7 +61,7 @@ CREATE TRIGGER IF NOT EXISTS namespace_deleted AFTER DELETE ON namespaces BEGIN
     ON CONFLICT(name) DO UPDATE SET generation=generation+1;
 END;
 CREATE TABLE IF NOT EXISTS payloads(
-    pid INTEGER PRIMARY KEY, body BLOB NOT NULL
+    pid INTEGER PRIMARY KEY, size INTEGER, body BLOB NOT NULL
 );
 CREATE TABLE IF NOT EXISTS docs(
     name TEXT REFERENCES namespaces ON DELETE CASCADE,
@@ -346,9 +347,14 @@ def now():
     return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
 
-def encode(value):
-    """Compact UTF-8 JSON bytes; NaN and infinity are rejected."""
-    return json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode()
+def stored_form(codec, key, raw):
+    """(size, body) columns of the payload that stores an encoded document.
+
+    The size is None in format 1, where it is the length of the body.
+    """
+    body = codec.seal(key, raw)
+    # A seal adds the same number of bytes to either format.
+    return (len(body) - len(raw) + bodies.size(raw) if bodies.is_binary(raw) else None), body
 
 
 def check_name(name):
@@ -456,7 +462,7 @@ class Rows:
             "SELECT body FROM docs JOIN payloads USING(pid) WHERE name=? AND key=?",
             (self.name, key),
         ).fetchone()
-        row = found and json.loads(self.codec.open(key, found[0]))
+        row = found and bodies.decode(self.codec.open(key, found[0]))
         # Keys are str(id), but a dict keyed by id never matched 1 to a stored "1".
         return row if row and row["id"] == row_id else None
 
@@ -473,7 +479,7 @@ class Rows:
             self.scanned = {}
             sql = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name=?"
             for key, body in self.db.execute(sql, (self.name,)):
-                row = json.loads(self.codec.open(key, body))
+                row = bodies.decode(self.codec.open(key, body))
                 self.scanned[row["id"]] = self.fetched.get(row["id"]) or row
         return self.scanned
 
@@ -557,13 +563,8 @@ class FilterRows(Rows):
             yield row["id"], row
 
     def _lean(self, data):
-        left_out = []
-        for name, opening in self.unread.items():
-            shorter = without_members(data, (opening,))
-            if len(shorter) < len(data):
-                left_out.append(name)
-                data = shorter
-        row = json.loads(data)
+        left_out = [name for name, opening in self.unread.items() if bodies.holds(data, opening)]
+        row = bodies.decode(data, tuple(self.unread.values()))
         row.update(dict.fromkeys(left_out, ()))
         return row
 
@@ -587,6 +588,10 @@ class Store:
         self.filter_writes = os.environ.get("REEF_FILTER_WRITES") or FILTER_WRITES_SNAPSHOT
         if self.filter_writes not in (FILTER_WRITES_SNAPSHOT, FILTER_WRITES_LOCKED):
             raise ValueError("REEF_FILTER_WRITES must be snapshot or locked")
+        # The format of the documents that this store writes; it reads both.
+        self.body_format = env_int(bodies.FORMAT_VARIABLE, bodies.JSON_FORMAT, minimum=1)
+        if self.body_format not in bodies.FORMATS:
+            raise ValueError(f"{bodies.FORMAT_VARIABLE} must be 1 or 2")
         # Only the process that holds the database's lock file sees every change of a pin.
         self._pins = PinMemory() if exclusive else None
         # The worker.Worker that maintains the indexes, while the server runs one.
@@ -610,11 +615,13 @@ class Store:
             if db.execute("SELECT count(*) FROM sqlite_master").fetchone()[0] == 0:
                 # Only possible before the first table exists; older databases keep their mode.
                 db.execute(f"PRAGMA auto_vacuum={AUTO_VACUUM_INCREMENTAL}")
+            bodies.check_format(db)
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(DDL)
             index.install(db)
             with db:
                 db.execute("BEGIN IMMEDIATE")
+                bodies.install(db)
                 index_meta.add_column(db, "docs", "shard", "INTEGER NOT NULL DEFAULT 0")
                 db.execute("CREATE INDEX IF NOT EXISTS partitions ON docs(name,shard,key)")
                 if index_meta.add_column(db, "namespaces", "last_write_at", "TEXT"):
@@ -665,8 +672,9 @@ class Store:
         if wasteful:
             worker.submit(RECLAIM)
         for name in db.build_work:
-            if self.worker is not None and self.builds_later():
-                self.worker.submit(builder.BUILD, name)
+            # The worker of the start of the transaction: a stop may have taken it away since.
+            if worker is not None and builder.BUILD in worker._jobs:
+                worker.submit(builder.BUILD, name)
             else:
                 builder.finish_sets(self, name)
         for name in db.index_work:
@@ -681,7 +689,8 @@ class Store:
 
         That is so without a worker, and with one that has a job for it.
         """
-        return self.worker is None or builder.BUILD in self.worker._jobs
+        worker = self.worker  # Read once: a stop may take it away meanwhile.
+        return worker is None or builder.BUILD in worker._jobs
 
     @contextmanager
     def _write_lock(self, db):
@@ -708,7 +717,15 @@ class Store:
         if write:
             raise sqlite3.OperationalError("This store was opened read-only")
         uri = self.path.resolve().as_uri() + "?mode=ro"
-        return sqlite3.connect(uri, uri=True, timeout=BUSY_TIMEOUT_SECONDS, factory=_Connection)
+        db = sqlite3.connect(uri, uri=True, timeout=BUSY_TIMEOUT_SECONDS, factory=_Connection)
+        try:
+            bodies.check_format(db)
+            if not bodies.has_sizes(db):
+                bodies.add_sizes(db)
+        except BaseException:
+            db.close()
+            raise
+        return db
 
     def checkpoint_wal(self):
         """Checkpoint and truncate the WAL once it exceeds the limit; never raises.
@@ -781,7 +798,7 @@ class Store:
             args += (partition,)
         for key, body in checked(db.execute(sql, args)):
             data = codec.open(key, body)
-            yield json.loads(data), len(data)
+            yield bodies.read(data)
 
     def documents(self, db, name):
         """Every decoded document of the namespace."""
@@ -789,8 +806,11 @@ class Store:
 
     @staticmethod
     def insert(db, name, codec, key, raw):
-        """Store one sealed payload and its document entry."""
-        pid = db.execute("INSERT INTO payloads(body) VALUES(?)", (codec.seal(key, raw),)).lastrowid
+        """Store one sealed payload and its document entry; `raw` is what bodies.py encoded."""
+        size, body = stored_form(codec, key, raw)
+        pid = db.execute("INSERT INTO payloads(size,body) VALUES(?,?)", (size, body)).lastrowid
+        if size is not None:
+            bodies.mark(db)
         db.execute(
             "INSERT INTO docs(name,key,pid,shard) VALUES(?,?,?,?)",
             (name, str(key), pid, shard(key, codec.count)),
@@ -801,10 +821,14 @@ class Store:
         """Store (id, encoded document) pairs like insert, many in one statement."""
         # What SQLite would assign: no other writer runs meanwhile.
         pid = db.execute("SELECT coalesce(max(pid),0)+1 FROM payloads").fetchone()[0]
+        binary = False
         for group in batched(rows, attributes.write_batch()):
             stored = [(pid + position, key, raw) for position, (key, raw) in enumerate(group)]
+            binary = binary or any(bodies.is_binary(raw) for _, raw in group)
             attributes.insert_rows(
-                db, "payloads(pid,body)", ((pid, codec.seal(key, raw)) for pid, key, raw in stored)
+                db,
+                "payloads(pid,size,body)",
+                ((pid, *stored_form(codec, key, raw)) for pid, key, raw in stored),
             )
             attributes.insert_rows(
                 db,
@@ -812,6 +836,15 @@ class Store:
                 ((name, str(key), pid, shard(key, codec.count)) for pid, key, _ in stored),
             )
             pid += len(group)
+        if binary:
+            bodies.mark(db)
+
+    def _encoder(self, schema, binary=False):
+        """A function that encodes a document for storing it in the configured format, or in binary."""
+        if self.body_format == bodies.JSON_FORMAT and not binary:
+            return encode
+        vectors = bodies.dense(schema)
+        return lambda row: bodies.encode_binary(row, vectors)
 
     def snapshot(self, name):
         """(info, documents) read in one transaction."""
@@ -926,16 +959,24 @@ class Store:
                 "billing": {"billable_logical_bytes_written": 0},
             }
         codec = Codec(destination, self.keys)
-        count = size = 0
-        for row in self.documents(db, source):
-            self.insert(db, name, codec, row["id"], encode(row))
-            count += 1
+        keys, size = [], 0
+        # The copy of an index refers to the vectors in the documents of format 2.
+        encoders = [self._encoder(info["wanted_schema"], binary) for binary in (False, True)]
+        opened = Codec(origin, self.keys).open
+        sql = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name=?"
+        for key, body in checked(db.execute(sql, (source,))):
+            data = opened(key, body)
+            row = bodies.decode(data)
+            self.insert(db, name, codec, row["id"], encoders[bodies.is_binary(data)](row))
+            keys.append(key)
             size += logical_size(row, info["wanted_schema"], discounted=True)
         index.clone(self, db, source, name)
+        if codec.cipher is None:
+            bodies.refer(db, name, bodies.stored_references(db, name, keys))
         return {
             "status": "OK",
             "message": "namespace cloned successfully",
-            "rows_affected": count,
+            "rows_affected": len(keys),
             "billing": {"billable_logical_bytes_written": size},
         }
 
@@ -1117,7 +1158,7 @@ class Store:
         codec = Codec(read_layout(db, name), self.keys)
         sql = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name=?"
         for key, body in checked(db.execute(sql, (name,))):
-            data = without_members(codec.open(key, body), vectors)
+            data = bodies.short_text(codec.open(key, body), vectors)
             # No string is longer than the text it is in, and most documents are short.
             if len(data) > _FILTERABLE_STRING_LIMIT:
                 row = json.loads(data)
@@ -1245,8 +1286,11 @@ class Store:
         layout = read_layout(db, name) if plan.before else create_layout(db, name, body, self.keys)
         codec = Codec(layout, self.keys)
         keys = [str(key) for key in (*plan.changed, *plan.deletes)]
+        kept = self._kept_binary(db, name, plan)
         removed = attributes.delete_keys(db, "docs WHERE name=?", (name,), keys)
-        self.insert_all(db, name, codec, ((key, encode(row)) for key, row in plan.changed.items()))
+        encoders = [self._encoder(plan.schema, binary) for binary in (False, True)]
+        rows = ((key, encoders[str(key) in kept](row)) for key, row in plan.changed.items())
+        self.insert_all(db, name, codec, rows)
         encrypted = codec.cipher is not None
         write = index.IndexedWrite(
             encrypted,
@@ -1259,3 +1303,15 @@ class Store:
             plan.patched,
         )
         index.update(self, db, name, write)
+        if plan.patched is not None and self.body_format == bodies.BINARY_FORMAT and not encrypted:
+            keys = [str(key) for key in plan.changed]
+            bodies.refer(db, name, bodies.stored_references(db, name, keys))
+
+    def _kept_binary(self, db, name, plan):
+        """The keys of patched documents that have to stay in format 2 whatever the setting says.
+
+        The index is not told about their vectors, which did not change, and may refer to them.
+        """
+        if plan.patched is None or self.body_format == bodies.BINARY_FORMAT or not bodies.marked(db):
+            return frozenset()
+        return bodies.binary_keys(db, name, map(str, plan.changed))

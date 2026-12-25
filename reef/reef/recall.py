@@ -4,9 +4,7 @@ import random
 from contextlib import closing
 from operator import itemgetter
 
-import numpy as np
-
-from . import ann, ivf, readers
+from . import ann, bodies, ivf, readers
 from .config import env_int
 from .deadline import check, checked
 from .index_meta import columns
@@ -83,12 +81,12 @@ def _evaluate(store, db, name, body):
     indexed = readers.through_index(db, info, readers.pin_of(db, name))
     column = rank[0] if rank is not None else SAMPLE_COLUMN
     # Indexed columns sample and score from the float32 sidecar; others decode every document.
-    sidecar = indexed and column in columns(info["schema"], info["metric"])
+    sidecar = columns(info["schema"], info["metric"]).get(column) if indexed else None
     rows = None if sidecar else list(store.documents(db, name))
     if rank is not None:
         searches = [[column, "ANN", _vector_values(rank[2])]]
     else:
-        vectors = _sidecar_sample(db, name, num) if sidecar else _row_sample(rows, num)
+        vectors = _sidecar_sample(db, name, num, sidecar.dims) if sidecar else _row_sample(rows, num)
         if not vectors:
             raise ValueError("No vectors to sample")
         searches = [[column, "ANN", vector] for vector in vectors]
@@ -142,8 +140,11 @@ def _row_sample(rows, num):
     return random.choices(vectors, k=num) if vectors else []
 
 
-def _sidecar_sample(db, name, num):
-    """`num` stored SAMPLE_COLUMN vectors drawn with replacement from the float32 sidecar; empty when none exist."""
+def _sidecar_sample(db, name, num, dims=None):
+    """`num` stored SAMPLE_COLUMN vectors drawn with replacement from the index; empty when none exist.
+
+    Their number of dimensions may be left out if the index holds the vectors itself.
+    """
     check()
     params = (name, SAMPLE_COLUMN)
     count = ivf.stored_count(db, *params)
@@ -164,13 +165,9 @@ def _sidecar_sample(db, name, num):
                     raise ValueError("Recall sample exceeds the indexed vector count")
                 current, (key,) = row
             keys[sample] = key
+    read = bodies.resolved(db, f"SELECT vec FROM {ivf.VECTORS} AND key=?")
     return [
-        np.frombuffer(
-            db.execute(
-                "SELECT vec FROM vectors WHERE name=? AND col=? AND key=?", (name, SAMPLE_COLUMN, key)
-            ).fetchone()[0],
-            dtype="<f4",
-        ).tolist()
+        bodies.vector(db.execute(read, (name, SAMPLE_COLUMN, key)).fetchone()[0], dims).tolist()
         for key in checked(keys, interval=1)
     ]
 

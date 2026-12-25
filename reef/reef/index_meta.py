@@ -6,7 +6,7 @@ import re
 import sqlite3
 from typing import NamedTuple
 
-from . import attributes, text_index
+from . import attributes, bodies, text_index
 from .schema import type_of
 
 # 4: attribute values longer than attributes.MAX_POSTING_BYTES have no postings.
@@ -53,18 +53,18 @@ CREATE TRIGGER IF NOT EXISTS index_delete AFTER DELETE ON docs BEGIN
     UPDATE index_meta SET changes=changes+1 WHERE name=old.name;
 END;
 """
-# Documents and stored body bytes per namespace, which every query billed as a scan reports. The
+# Documents and their bytes (bodies.SIZE) per namespace, which every query billed as a scan reports. The
 # triggers fire for every build that writes the database, so a row is exact for as long as it exists.
 # The delete trigger runs before the row goes, while its payload still exists. `rev` grows with every
 # stored or deleted document and never goes back while the row exists; see state_stamp.
-SIZE_TRIGGERS = """
+SIZE_TRIGGERS = f"""
 CREATE TRIGGER IF NOT EXISTS size_insert AFTER INSERT ON docs BEGIN
     UPDATE namespace_sizes SET rev=rev+1,docs=docs+1,bytes=bytes+
-        coalesce((SELECT length(body) FROM payloads WHERE pid=new.pid),0) WHERE name=new.name;
+        coalesce((SELECT {bodies.SIZE} FROM payloads WHERE pid=new.pid),0) WHERE name=new.name;
 END;
 CREATE TRIGGER IF NOT EXISTS size_delete BEFORE DELETE ON docs BEGIN
     UPDATE namespace_sizes SET rev=rev+1,docs=docs-1,bytes=bytes-
-        coalesce((SELECT length(body) FROM payloads WHERE pid=old.pid),0) WHERE name=old.name;
+        coalesce((SELECT {bodies.SIZE} FROM payloads WHERE pid=old.pid),0) WHERE name=old.name;
 END;
 """
 SIZES_DDL = (
@@ -209,9 +209,10 @@ def read_meta(db, name):
 
 
 def measured_totals(db, name):
-    """(documents, stored body bytes) of a namespace, read from every document's record header."""
+    """(documents, their bytes as bodies.SIZE counts them) of a namespace."""
     return db.execute(
-        "SELECT count(*),coalesce(sum(length(body)),0) FROM docs JOIN payloads USING(pid) WHERE name=?",
+        f"""SELECT count(*),coalesce(sum({bodies.SIZE}),0) FROM docs JOIN payloads USING(pid)
+        WHERE name=?""",
         (name,),
     ).fetchone()
 

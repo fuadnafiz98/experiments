@@ -51,14 +51,36 @@ HELP = {
     "reef_ann_recall_samples_total": "Sampled approximate vector searches by what became of the sample",
     "reef_ann_tunings_total": "Changes of the number of clusters that a vector column probes",
     "reef_shadow_samples_total": "Sampled queries for REEF_SHADOW_PATHS by what became of the sample",
-    "reef_shadow_compared_total": "Sampled queries that came to the switch of the path, answered again without it",
+    "reef_shadow_compared_total": "Sampled queries that the path answered, answered again without it",
     "reef_shadow_mismatch_total": "Sampled queries that had another answer without the path",
     "reef_index_maintenance_runs_total": "Post-commit vector index maintenance runs (drain and training)",
 }
-# Counters without labels, reported as 0 before their first increment.
-UNLABELED_COUNTERS = tuple(
-    name for name in HELP if name.endswith("_total") and not name.startswith("reef_http_")
-)
+# The label of each counter that has one, and those of its values that are reported as 0 before their
+# first increment. A name without its label is never reported: that series would end with the first.
+LABELS = {
+    "reef_http_requests_total": ("route", ()),
+    "reef_query_plans_total": (
+        "path",
+        ("candidates", "ordered-walk", "count-index", "group-index", "bm25-stream", "bm25-filtered")
+        + ("vector-exact", "vector-probe", "scan"),
+    ),
+    "reef_ann_recall_samples_total": (
+        "result",
+        ("measured", "tried", "empty", "stale", "overrun", "dropped", "failed"),
+    ),
+    "reef_ann_tunings_total": ("direction", ("more", "fewer")),
+    "reef_shadow_samples_total": (
+        "result",
+        ("compared", "unaffected", "stale", "overrun", "dropped", "failed"),
+    ),
+    # sampler.py reports the paths of REEF_SHADOW_PATHS from the start.
+    "reef_shadow_compared_total": ("path", ()),
+    "reef_shadow_mismatch_total": ("path", ()),
+}
+# (name, labels) of every counter that is reported as 0 before its first increment.
+ZEROS = [(name, ()) for name in HELP if name.endswith("_total") and name not in LABELS] + [
+    (name, ((label, value),)) for name, (label, values) in LABELS.items() for value in values
+]
 
 
 def _labels(pairs):
@@ -124,8 +146,8 @@ class Registry:
                 lines.append(f"# HELP {name} {text}")
                 lines.append(f"# TYPE {name} {kind}")
 
-        present = {name for (name, _), _ in counters}
-        counters += [((name, ()), 0) for name in UNLABELED_COUNTERS if name not in present]
+        present = {key for key, _ in counters}
+        counters += [(key, 0) for key in ZEROS if key not in present]
         for (name, labels), value in sorted(counters):
             header(name, "counter", HELP.get(name, name))
             lines.append(f"{name}{_labels(labels)} {value}")

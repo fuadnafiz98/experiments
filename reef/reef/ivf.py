@@ -9,7 +9,9 @@ from typing import NamedTuple
 
 import numpy as np
 
+from . import bodies
 from .attributes import delete_keys, insert_rows, select_keys, write_batch
+from .bodies import matrix as _matrix
 from .config import index_settings as settings
 from .index_meta import Column, columns, enabled, valid
 from .worker import MAINTAIN, next_size
@@ -101,10 +103,6 @@ def vector_blob(value):
     return np.asarray(value, dtype="<f4").tobytes()
 
 
-def _matrix(blobs, dims):
-    return np.frombuffer(b"".join(blobs), dtype="<f4").reshape(-1, dims)
-
-
 def _nearest(data, centroids, metric):
     """Index of the nearest centroid for every row, in blocks so memory stays bounded."""
     if metric == "cosine_distance":
@@ -173,19 +171,22 @@ def _apply(db, name, col, dims, metric, gone, changed, log=True):
     delete_keys(db, PLACES, (name, col), removed)
     fresh = []
     replaced = []
+    references = {}
     # In groups, so that the stored vectors of only one group are in memory.
     for group in batched(pending, write_batch()):
-        stored = dict(select_keys(db, "key,vec", VECTORS, (name, col), [key for key, _ in group]))
+        keys = [key for key, _ in group]
+        references |= bodies.stored_references(db, name, keys)
+        stored = dict(select_keys(db, "key,vec", VECTORS, (name, col), keys))
         for key, blob in group:
             if key not in stored:
                 fresh.append((key, blob))
-            elif stored[key] != blob:
+            # The document that a reference led to is gone, and nobody knows its vector any more.
+            elif stored[key] != blob or key in references:
                 replaced.append((key, blob))
     if fresh or replaced:
         moved = fresh + replaced
-        insert_rows(
-            db, "vectors", ((name, col, key, blob) for key, blob in moved), verb="INSERT OR REPLACE"
-        )
+        kept = ((name, col, key, references.get(key, {}).get(col, blob)) for key, blob in moved)
+        insert_rows(db, "vectors", kept, verb="INSERT OR REPLACE")
         delete_keys(db, PLACES, (name, col), [key for key, _ in replaced])
         newest = _newest(db, name, col)
         if newest is None:
@@ -336,10 +337,9 @@ def _train(store, name, col, stop):
             "SELECT key FROM ivf INDEXED BY ivf_keys WHERE name=? AND col=? ORDER BY key",
             (name, col),
         )
+        read = bodies.resolved(db, f"SELECT vec FROM {VECTORS} AND key=?")
         blobs = [
-            db.execute(
-                "SELECT vec FROM vectors WHERE name=? AND col=? AND key=?", (name, col, key)
-            ).fetchone()[0]
+            db.execute(read, (name, col, key)).fetchone()[0]
             for (key,) in islice(keys, 0, size * step, step)
         ]
     k = min(k, len(blobs))
@@ -357,11 +357,9 @@ def _train(store, name, col, stop):
 
 def _older(db, name, col, gen, limit):
     """(key, vector blob) of up to `limit` rows of the generations before `gen`, oldest first."""
-    return db.execute(
-        """SELECT ivf.key, vec FROM ivf JOIN vectors USING(name, col, key)
-        WHERE ivf.name=? AND ivf.col=? AND ivf.gen<? ORDER BY ivf.gen LIMIT ?""",
-        (name, col, gen, limit),
-    ).fetchall()
+    sql = """SELECT ivf.key, vec FROM ivf JOIN vectors USING(name, col, key)
+        WHERE ivf.name=? AND ivf.col=? AND ivf.gen<? ORDER BY ivf.gen LIMIT ?"""
+    return db.execute(bodies.resolved(db, sql), (name, col, gen, limit)).fetchall()
 
 
 def _assign(moving, newest, dims, metric):

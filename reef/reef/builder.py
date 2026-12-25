@@ -21,7 +21,7 @@ from contextlib import closing
 from itertools import chain, count
 from typing import NamedTuple
 
-from . import attributes, ivf, ordered, text_index
+from . import attributes, bodies, ivf, ordered, text_index
 from .config import index_settings
 from .index_meta import (
     BUILDING,
@@ -42,7 +42,7 @@ from .index_meta import (
     valid,
 )
 from .layout import read_layout
-from .worker import next_size
+from .worker import AGAIN, next_size
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +63,7 @@ CLEAR_ROWS = 500
 # `cursor` is the key of the last indexed document, null while rows of an earlier index are deleted.
 # `target` is the identity of the index being built. `docs` and `bytes` measure the documents up to
 # the cursor. `changes` counts, like index_meta.changes, the changes that no update accounted for.
-DDL = """
+DDL = f"""
 CREATE TABLE IF NOT EXISTS index_builds(
     name TEXT PRIMARY KEY REFERENCES namespaces ON DELETE CASCADE,
     kind TEXT NOT NULL, cursor TEXT, target BLOB NOT NULL,
@@ -74,14 +74,14 @@ CREATE TRIGGER IF NOT EXISTS build_insert AFTER INSERT ON docs BEGIN
     UPDATE index_builds SET changes=changes+1,
         docs=docs+coalesce(new.key<=cursor,0),
         bytes=bytes+CASE WHEN new.key<=cursor THEN
-            coalesce((SELECT length(body) FROM payloads WHERE pid=new.pid),0) ELSE 0 END
+            coalesce((SELECT {bodies.SIZE} FROM payloads WHERE pid=new.pid),0) ELSE 0 END
     WHERE name=new.name;
 END;
 CREATE TRIGGER IF NOT EXISTS build_delete BEFORE DELETE ON docs BEGIN
     UPDATE index_builds SET changes=changes+1,
         docs=docs-coalesce(old.key<=cursor,0),
         bytes=bytes-CASE WHEN old.key<=cursor THEN
-            coalesce((SELECT length(body) FROM payloads WHERE pid=old.pid),0) ELSE 0 END
+            coalesce((SELECT {bodies.SIZE} FROM payloads WHERE pid=old.pid),0) ELSE 0 END
     WHERE name=old.name;
 END;
 """
@@ -223,12 +223,13 @@ def _clear(db, name, tables, until, stored=None):
     return found
 
 
-def _groups(stored):
-    """(documents, key of the last one, stored bytes) for groups of (key, stored body) rows."""
+def _groups(stored, openings=()):
+    """(documents, key of the last one, their bytes) for groups of (key, stored body) rows; see _walk."""
     group, size = [], 0
     for key, body in stored:
-        group.append(json.loads(body))
-        size += len(body)
+        row, length = bodies.read(body, openings)
+        group.append(row)
+        size += length
         if len(group) >= GROUP_ROWS or size >= GROUP_BYTES:
             yield group, key, size
             group, size = [], 0
@@ -252,7 +253,7 @@ def _insert(db, info, kind, rows):
 
 
 class _Walked(NamedTuple):
-    """How far a walk over the documents got: key of the last one, their number and stored bytes."""
+    """How far a walk over the documents got: key of the last one, their number and bytes."""
 
     cursor: str | None
     docs: int
@@ -261,19 +262,18 @@ class _Walked(NamedTuple):
     finished: bool
 
 
-def _walk(db, name, cursor, until, insert, shortened=None):
+def _walk(db, name, cursor, until, insert, openings=()):
     """Pass the documents after the key `cursor` to `insert`, in groups, until the time `until`.
 
-    `shortened`, if given, leaves out parts of a stored body that `insert` does not need.
+    They lack the vectors that start with one of `openings`; see bodies.read.
     """
     after, args = ("", ()) if cursor is None else (" AND key>?", (cursor,))
     sql = f"SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name=?{after} ORDER BY key"
     docs, size = 0, 0
     with closing(db.execute(sql, (name, *args))) as stored:
-        bodies = ((key, shortened(body)) for key, body in stored) if shortened else stored
-        for rows, cursor, stored_bytes in _groups(bodies):
+        for rows, cursor, read in _groups(stored, openings):
             insert(rows)
-            docs, size = docs + len(rows), size + stored_bytes
+            docs, size = docs + len(rows), size + read
             if time.monotonic() >= until:
                 return _Walked(cursor, docs, size, False)
     return _Walked(cursor, docs, size, True)
@@ -347,10 +347,11 @@ def run(store, name, stop=None, anew=False):
     return _run_steps(store, stop, step)
 
 
-def _run_steps(store, stop, step):
+def _run_steps(store, stop, step, make_way=None):
     """Call step(db, until, first), each time in a write transaction, until it returns a result.
 
-    That is returned, or False once `stop` is set. `until` is the time at which the work should end.
+    That is returned, or False once `stop` is set, or AGAIN once the function `make_way` returns
+    true after a step. `until` is the time at which the work should end.
     """
     first, work = True, FIRST_WORK_MS
     with closing(sqlite3.connect(store.path)) as log:
@@ -369,6 +370,8 @@ def _run_steps(store, stop, step):
             log.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchall()
             # Writers of other processes get the lock, and queries the interpreter.
             time.sleep(min(index_settings.drain_pause, held))
+            if make_way is not None and make_way():
+                return AGAIN
     return False
 
 
@@ -513,11 +516,26 @@ def _insert_sets(db, name, schema, sets, rows):
         structure.insert(db, name, found, rows)
 
 
+def _clear_leaving(db, name, sets, until):
+    """Delete entries of the first LEAVING set, if there is one, and its record after the last one."""
+    leaving = next((one for one in sets if one.state == LEAVING), None)
+    if leaving and not _clear(db, name, SET_TABLES[leaving.kind], until, leaving.stored):
+        _delete_record(db, name, leaving.kind, leaving.stored)
+    return leaving is not None
+
+
 def _step_sets(store, db, name, until):
-    """One step of run_sets() in the transaction of `db`; return whether nothing is left to do."""
+    """One step of run_sets() in the transaction of `db`; return whether nothing is left to do.
+
+    Half of the step goes to sets that no query uses any more while another set is being built.
+    Otherwise one set after the other would stay behind while the options change faster than a
+    build ends.
+    """
     sets = field_sets(db, name)
     building = [one for one in sets if one.state == BUILDING_SET]
     if building:
+        now = time.monotonic()
+        _clear_leaving(db, name, sets, until if until == math.inf else now + (until - now) / 2)
         # The set that is furthest behind, and those that are as far.
         cursor = min((one.cursor for one in building), key=lambda key: (key is not None, key))
         group = [one for one in building if one.cursor == cursor]
@@ -527,17 +545,12 @@ def _step_sets(store, db, name, until):
                     return False
         _advance_sets(store, db, name, group, until)
         return False
-    for one in sets:
-        if one.state == LEAVING:
-            if not _clear(db, name, SET_TABLES[one.kind], until, one.stored):
-                _delete_record(db, name, one.kind, one.stored)
-            return False
-    return True
+    return not _clear_leaving(db, name, sets, until)
 
 
 def _advance_sets(store, db, name, sets, until):
     """Add further documents to sets with the same cursor; let queries use them if none is left."""
-    from .source import unread_vectors, without_members
+    from .source import unread_vectors
 
     schema = store.info(db, name)["wanted_schema"]
     vectors = tuple(unread_vectors({}, schema).values())
@@ -546,7 +559,7 @@ def _advance_sets(store, db, name, sets, until):
         _insert_sets(db, name, schema, sets, rows)
 
     cursor = sets[0].cursor
-    walked = _walk(db, name, cursor, until, insert, lambda body: without_members(body, vectors))
+    walked = _walk(db, name, cursor, until, insert, vectors)
     if walked.finished:
         for one in sets:
             _serve(db, name, one)
@@ -585,8 +598,11 @@ def finish_sets(store, name):
         logger.exception("building the attribute index of namespace %s failed", name)
 
 
-def run_sets(store, name, stop=None):
-    """Build and delete the FieldSets that schema changes left; return whether none is left."""
+def run_sets(store, name, stop=None, make_way=None):
+    """Build and delete the FieldSets that schema changes left; return whether none is left.
+
+    AGAIN means that some are left because `make_way` returned true; see _run_steps.
+    """
 
     def step(db, until, first):
         info = store.info(db, name, optional=True)
@@ -594,4 +610,4 @@ def run_sets(store, name, stop=None):
             return False
         return _step_sets(store, db, name, until) or None
 
-    return _run_steps(store, stop, step)
+    return _run_steps(store, stop, step, make_way)

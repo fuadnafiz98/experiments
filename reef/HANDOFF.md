@@ -29,12 +29,6 @@ All were confirmed by a second reader. None is a wrong answer to a query. Check 
 
 | ID | Finding | Where |
 | --- | --- | --- |
-| CONC-1 | If another write holds the lock for longer than the write wait (15 s) while the server starts, the start-up index work ends for good and health reports `done`. A namespace whose index was dropped stays on scans until the next start | `index.py`, `maintenance.py` |
-| CONC-2 | A `Worker` or `Startup` whose job outlives `stop()` cannot be started again in the same process | `worker.py`, `maintenance.py` |
-| CONC-3 | One worker thread runs a job to its end, so a long index build delays the vector maintenance of all other namespaces | `worker.py` |
-| CONC-4 | If text options change faster than a build finishes, the abandoned postings stay on disk until the changes stop | `builder.py` |
-| CONC-5 | A write that commits while the server stops can get a 500 although it is stored (from reading; shown with a forced order of events) | `store.py` |
-| CONC-6 | Test gap: no test kills the process during a text option build, a vector drain, a training or a cut of the change log | `tests/test_crash.py` |
 | EQ-1 | Test gap: the differential test compares only all paths off with all on, never a subset | `tests/differential.py` |
 | EQ-2 | Test gap: it has no pinned namespace, no extensions, and no request between writes or during an index build | `tests/differential.py` |
 | TEST-1 | Two edits of existing tests narrowed what they cover: the test that an invalid query leaves a pinned namespace cold runs only with `REEF_INDEX=0`, and two recall memory tests switch off `vector-membership` | `tests/test_r8_validation.py`, `tests/test_recall_memory.py` |
@@ -43,20 +37,17 @@ All were confirmed by a second reader. None is a wrong answer to a query. Check 
 | M3 | `create_app` is one function of 536 lines | `api.py` |
 | M4 | Modules use each other's private helpers, some through hidden import cycles | several |
 | M5 | The same logic exists in several modules, such as reading the keys of a predicate and parsing `rank_by` pairs | several |
-| M6 | The 27 switch names are bare strings; a misspelt one is silently ignored | `config.py` and 12 modules |
 | M7 | New tests check private state, so refactoring breaks them | `tests/` |
 | M8 | `text_index.py` and `builder.py` do two jobs each | those files |
 | M9 | Some comments, docstrings and names no longer match the code | several |
 | M10 | A function without a caller, `text.tokenize_positions` | `text.py` |
-| SEC-9 | `REEF_VECTOR_CACHE_BYTES` limits what is kept, not what is being loaded: searches of different columns at once can each need a whole column on top (from reading, not measured) | `vector_cache.py` |
-| DOC-8 | Labelled counters in `/metrics` first appear without a label as 0, and that line later vanishes | `metrics.py` |
 
 Two questions of the security review are undecided: `POST /v1/namespaces/{name}/schema` shows the schema to a key with `write` but no `read`, and the 256 pinned namespaces are one quota for all keys.
 
 ### What to do first
 
 1. Run the full verification on an idle machine and put the results into VERIFICATION.md: `scripts/verify.sh`, the locked responses, the differential test with 20,000 requests and three new seeds, the fuzz campaign and 100 durability kills.
-2. Fix CONC-1, then CONC-5 and CONC-2. They are small, and CONC-1 can leave a namespace slow without a sign. Write the tests of CONC-6 with them.
+2. Run `REEF_DIFF_MODES=all` with `tests/test_differential_modes.py` before a release: it switches off one path at a time, pins the namespaces, turns the extensions on, and queries while namespaces are written and indexed.
 3. A column that measured recall has switched to the scan stays there while its number of clusters does; let sampling find out when probing would do again (`Tuning.of` in `ann.py`).
 4. Extend the differential test (EQ-1, EQ-2) before any refactoring of M1 to M10.
 5. Measure the tables of README, How fast is it, again on an idle machine, before and after with the same method, and look at the missed targets with those numbers. `bm25_word` and `bm25_sentence` need it most: their only later figures are higher than the baseline.
@@ -111,6 +102,7 @@ Every file of the package `reef/`:
 | `writes.py` | Plans a write against a snapshot: conditions, patches, filter writes |
 | `schema.py` | Schema inference, types, limits and encoding |
 | `layout.py` | Shards and encrypted payloads |
+| `bodies.py` | The two forms of a stored document, their sizes, and references from the index to vectors in documents |
 | `readers.py` | Pinned namespaces: a bounded number of read workers for each version |
 | `query.py` | Projection, aggregation, paging and multi-queries over a row source |
 | `ranking.py` | Vector, text and attribute scores |
@@ -126,7 +118,7 @@ Every file of the package `reef/`:
 | `walk.py` | The first page of an attribute sort under a filter |
 | `counts.py` | Counts, and counts per group, from the index alone |
 | `text_index.py` | BM25 postings, their upkeep, and exact text rankings from them |
-| `ivf.py` | Stored vectors, clusters, training and the drain of new vectors |
+| `ivf.py` | Stored vectors or references to them, clusters, training and the drain of new vectors |
 | `ann.py` | `ANN` and `kNN`: all vectors or the nearest clusters |
 | `vector_cache.py` | Whole vector columns in memory between queries |
 | `bulk.py` | Many keys from SQLite as one value instead of row by row |
@@ -144,6 +136,7 @@ Every file of the package `reef/`:
 | `operations.py` | Copies and recalls in the background, resumed after a restart |
 | `backup.py` | `python -m reef.backup`: a checked copy of the database |
 | `chunkstore.py` | `python -m reef.chunkstore`: incremental backups |
+| `rewrite.py` | `python -m reef.rewrite`: documents from one form to the other |
 | `export.py` | `python -m reef.export`: one namespace to or from a file |
 
 Invariants to keep: failed batches leave schema and data unchanged; all subqueries read one committed snapshot; keep external I/O out of the SQLite write lock where possible; document bodies are authoritative and every index is derived and rebuildable; global corpus statistics are used even when a filter narrows candidates; deterministic tie ordering.

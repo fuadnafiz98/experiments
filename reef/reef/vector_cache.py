@@ -19,7 +19,7 @@ from weakref import WeakKeyDictionary
 
 import numpy as np
 
-from . import bulk, ivf
+from . import bodies, bulk, ivf
 from .attributes import select_keys
 from .config import env_int
 from .config import index_settings as settings
@@ -156,8 +156,8 @@ class _Cache:
     def __init__(self):
         self._lock = Lock()
         self._columns = OrderedDict()
-        # The (namespace, column) pairs that a query is reading or merging now.
-        self._busy = set()
+        # {(namespace, column): bytes} of the pairs that a query is reading or merging now.
+        self._busy = {}
 
     def get(self, place):
         """The Column stored for a (namespace, column) pair, or None."""
@@ -187,17 +187,22 @@ class _Cache:
             return sum(column.size for column in self._columns.values())
 
     @contextmanager
-    def alone(self, place):
-        """Yield whether no other query is producing the same column; if so, none does meanwhile."""
+    def alone(self, place, size, budget):
+        """Yield whether a query may produce a column of `size` bytes; no other produces it meanwhile.
+
+        It may not while another one does, nor when the columns that are being produced would
+        together take more than `budget`. So those and the stored ones take at most twice as much.
+        """
         with self._lock:
-            free = place not in self._busy
-            self._busy.add(place)
+            free = place not in self._busy and sum(self._busy.values()) + size <= budget
+            if free:
+                self._busy[place] = size
         try:
             yield free
         finally:
             if free:
                 with self._lock:
-                    self._busy.discard(place)
+                    del self._busy[place]
 
 
 _caches = WeakKeyDictionary()
@@ -259,11 +264,13 @@ def view(source, name):
     if len(changed) == most:
         return None
     check()
-    for key, blob in select_keys(source.db, "key,vec", ivf.VECTORS, (source.name, name), [*changed]):
-        changed[key] = np.frombuffer(blob, dtype="<f4")
+    read = bodies.resolved(source.db, "key,vec")
+    for key, blob in select_keys(source.db, read, ivf.VECTORS, (source.name, name), [*changed]):
+        changed[key] = bodies.vector(blob, column.matrix.shape[1])
     found = View(column, changed)
     if len(changed) > CHANGED_SHARE * len(column.keys):
-        with cache.alone(place) as free:
+        size, most = _size(len(found.keys), column.matrix.shape[1]), budget()
+        with cache.alone(place, size, most) as free:
             if free:
                 cache.put(place, found.stored(state.revision), budget())
     return found
@@ -289,15 +296,15 @@ class _Loading:
 def loading(source, name, dims):
     """Yield a _Loading to fill with the column, stored at the end if it is complete, or None.
 
-    None if the column is not to be cached: it does not fit, another query is reading it, or a later
-    revision of it is there already.
+    None if the column is not to be cached: it does not fit, also not beside those that other queries
+    are reading, another query is reading it, or a later revision of it is there already.
     """
     state, rows = _state(source, name), ivf.stored_count(source.db, source.name, name)
     if state is None or not rows or _size(rows, dims) > budget():
         yield None
         return
     cache, place = _of(source.store), (source.name, name)
-    with cache.alone(place) as free:
+    with cache.alone(place, _size(rows, dims), budget()) as free:
         old = cache.get(place)
         if not free or old and old.identity == state.identity and old.revision > state.revision:
             yield None
@@ -319,7 +326,7 @@ def load(source, name, dims):
     with loading(source, name, dims) as collected:
         if collected is None:
             return False
-        rows = source.db.execute(ivf.SCAN, (source.name, name))
+        rows = source.db.execute(bodies.resolved(source.db, ivf.SCAN), (source.name, name))
         while batch := rows.fetchmany(LOAD_ROWS):
             check()
             collected.add([key for key, _ in batch], ivf._matrix([blob for _, blob in batch], dims))

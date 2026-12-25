@@ -25,6 +25,7 @@ services:
       REEF_INDEX_DRAIN_PAUSE_MS:
       REEF_ATTRIBUTE_POSTING_MAX_BYTES:
       # Writes and disk space
+      REEF_BODY_FORMAT:
       REEF_WRITE_BATCH:
       REEF_FILTER_WRITES:
       REEF_WRITE_WAIT_SECONDS:

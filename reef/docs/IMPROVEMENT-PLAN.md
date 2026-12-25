@@ -9,12 +9,12 @@ Status (2026-12-24): approved and largely implemented. The text below is the pla
 | 2 | P21, P22, P23, P24 | |
 | 3 | P31, P32, P72 | |
 | 4 | P41, P42, P43, P44, P73 in part | P73: the server hands no query to the shadow comparison, and the metadata do not name columns compared exactly because of measured recall. P45: measured; a pool of reader processes is proposed and waits for the owner ([report](reports/r10/round-4/reader-processes.md)) |
-| 5 | P52, P74 | P51 |
+| 5 | P51, P52, P74 | |
 | 6 and 7 to 12 | | none started |
 
 The gate of section 4 has not been run over the final tree. The missed targets are listed in [README](../README.md#targets-that-were-missed), the open review findings in [HANDOFF](../HANDOFF.md#open-review-findings), and every change that clients see in [COMPATIBILITY](../COMPATIBILITY.md#what-changed-for-clients-since-the-release).
 
-Three settings named below do not exist in the code, because their packages are not built: `REEF_READ_PROCESSES` (P45), `REEF_BODY_FORMAT` (P51) and `REEF_FILTER_WRITE_CHUNK_ROWS` (P62).
+Two settings named below do not exist in the code, because their packages are not built: `REEF_READ_PROCESSES` (P45) and `REEF_FILTER_WRITE_CHUNK_ROWS` (P62).
 
 Owner decisions, recorded 2026-12-23. (1) Concurrent filter-based writes follow the reference API: Read Committed, as package P15 proposes; the setting that keeps today's serializable behaviour stays available but is not the default. (2) Package P45 may propose a pool of reader processes if its measurement shows the one-core limit still hurts. (3) The one-way storage format of package P51 is accepted, with its rewrite command. Implementation started on 2026-12-23.
 
@@ -738,7 +738,7 @@ Lane A: P51. Lane B: P52.
 
 #### P51 (lane A). Vectors in binary inside the document body
 
-*Status:* not started. `REEF_BODY_FORMAT` is read by no code.
+*Status:* built. Beyond the design below, the index refers to the vectors in documents of format 2 instead of holding copies, and the command is `python -m reef.rewrite`.
 
 *Goal and acceptance.* On the application's 512-dimension database: documents shrink from about 10.3 KB to about 4 KB each (247 MB to about 96 MB; the file from 416 MB to about 265 MB), measured with `python -m reef.maintenance stats`. Every response, billing fields included, is byte-identical between body format 1 and 2 across the whole test suite.
 

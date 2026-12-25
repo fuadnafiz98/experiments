@@ -10,7 +10,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from . import bulk, vector_cache
+from . import bodies, bulk, vector_cache
 from .attributes import needs_corpus, select_keys
 from .config import env_int
 from .config import index_settings as settings
@@ -56,6 +56,16 @@ TUNING_DDL = """CREATE TABLE IF NOT EXISTS ann_tuning(
     probes INTEGER NOT NULL, clusters INTEGER NOT NULL, updated TEXT NOT NULL,
     PRIMARY KEY(name, col)
 ) WITHOUT ROWID"""
+# The state of a column when sampler.py last decided whether to scan it: the identity of the index, the
+# newest generation and the revision of the namespace. Created with its first row, like ann_tuning.
+DECIDED_DDL = """CREATE TABLE IF NOT EXISTS ann_decided(
+    name TEXT REFERENCES namespaces ON DELETE CASCADE, col TEXT NOT NULL,
+    identity BLOB NOT NULL, gen INTEGER NOT NULL, rev INTEGER NOT NULL,
+    PRIMARY KEY(name, col)
+) WITHOUT ROWID"""
+# Documents stored and deleted, as a share of the vectors of a column, after which that decision is due
+# again. One that is replaced counts as both, so a quarter replaced or as many added as were there.
+CHANGED_SHARE = 0.5
 JOINED = """SELECT ivf.key, vec FROM ivf JOIN vectors USING(name, col, key)
 WHERE ivf.name=? AND ivf.col=? AND ivf.gen=?"""
 
@@ -67,6 +77,8 @@ UNSAFE_FILTER = "the filter fails for some documents, and only reading them tell
 
 # Whether the searches of the current context may be sampled; not so for those that measure others.
 sampled = ContextVar("reef_ann_sampled", default=True)
+# A Tuning that the searches of the current context follow instead of the one of their column.
+trying = ContextVar("reef_ann_trying", default=None)
 
 
 class Fallback(Exception):
@@ -116,7 +128,8 @@ class Tuning(NamedTuple):
         """The same share of k clusters.
 
         A share so large that the column is scanned instead holds for as long as the number of
-        clusters stays the same. After that, the largest share that is still probed is tried.
+        clusters stays the same, or until a trial (see trial). With another number of clusters, the
+        largest share that is still probed is used.
         """
         if k == self.clusters:
             return self.probes
@@ -125,17 +138,65 @@ class Tuning(NamedTuple):
 
 def tuning(db, name, col):
     """The Tuning of a column, or None if it is probed by default."""
+    if (tried := trying.get()) is not None:
+        return tried
     if "recall-loop" in settings.disabled:
         return None
+    row = _optional_row(db, "SELECT probes,clusters FROM ann_tuning WHERE name=? AND col=?", name, col)
+    return row and Tuning(*row)
+
+
+def _optional_row(db, sql, *args):
+    """The first row of a statement, or None, also if its table does not exist."""
     try:
-        row = db.execute(
-            "SELECT probes,clusters FROM ann_tuning WHERE name=? AND col=?", (name, col)
-        ).fetchone()
+        return db.execute(sql, args).fetchone()
     except sqlite3.OperationalError as error:
         if "no such table" not in str(error):
             raise
         return None
-    return row and Tuning(*row)
+
+
+def _state(db, name, col):
+    """(index identity, newest generation, revision of the namespace) of a trained column, or None."""
+    return db.execute(
+        """SELECT identity,(SELECT max(gen) FROM centroids WHERE name=index_meta.name AND col=?),rev
+        FROM index_meta JOIN namespace_sizes USING(name) WHERE name=?""",
+        (col, name),
+    ).fetchone()
+
+
+def decided(db, name, col):
+    """Remember that how many clusters to probe was decided for the present state of a column."""
+    state = _state(db, name, col)
+    if state is not None and None not in state:
+        db.execute(DECIDED_DDL)
+        db.execute("INSERT OR REPLACE INTO ann_decided VALUES(?,?,?,?,?)", (name, col, *state))
+
+
+def trial(db, name, col):
+    """The Tuning to try for a column that is scanned because probing found too little, or None.
+
+    It is the most clusters that are probed at all. A trial is due after another training, after a
+    rebuild, and once as many documents were stored and deleted as CHANGED_SHARE of the vectors.
+    """
+    if "recall-loop" in settings.disabled or probe_override() is not None:
+        return None
+    tuned, k = tuning(db, name, col), newest_clusters(db, name, col)
+    if tuned is None or k is None or probes(k, tuned) <= EXACT_PROBE_FRACTION * k:
+        return None
+    count, tried = stored_count(db, name, col), Tuning(int(EXACT_PROBE_FRACTION * k), k)
+    if count <= exact_below() or probes(k, tried) > EXACT_PROBE_FRACTION * k:
+        return None  # It would be scanned with any Tuning.
+    state = _state(db, name, col)
+    if state is None or None in state:
+        return None
+    last = _optional_row(
+        db, "SELECT identity,gen,rev FROM ann_decided WHERE name=? AND col=?", name, col
+    )
+    if last is not None and tuple(last)[:2] == tuple(state)[:2]:
+        if state[2] - last[2] < CHANGED_SHARE * count:
+            return None
+    return tried
 
 
 def probes(k, tuned=None):
@@ -265,7 +326,7 @@ class Candidates:
 
     def vectors(self, keys):
         """{key: float32 vector} of those `keys` that have one."""
-        return _stored_vectors(self.db, self.name, self.col, keys, self.view)
+        return _stored_vectors(self.db, self.name, self.col, self.dims, keys, self.view)
 
     def _scored(self, cursor, collected):
         """(keys, float64 distances) for each batch of SCAN_BATCH_ROWS rows of a (key, vec) cursor.
@@ -290,6 +351,7 @@ class Candidates:
     def _load(self, sql, args, collected=None):
         """Keys and distances of the rows `sql` selects, in its order, pruned to `keep` per batch."""
         check()
+        sql = bodies.resolved(self.db, sql)
         keys, parts = [], []
         for batch_keys, batch_distances in self._scored(self.db.execute(sql, args), collected):
             keys += batch_keys
@@ -413,8 +475,7 @@ def select(source, part, schema, metric, cached=True):
             source.bill_stored(keys)
             identity = identity_type(schema)
             page = _page_keys(planned, keys, distances, identity)
-            if not exact:
-                _offer_sample(source, part, planned, page, candidates.tuned)
+            _offer_sample(source, part, planned, page, candidates.tuned, exact)
             vectors = candidates.vectors(page)
             return [Stub({"id": identity(key), planned.column: vectors[key].tolist()}) for key in page]
         if "vector-membership" in settings.disabled:
@@ -427,18 +488,17 @@ def select(source, part, schema, metric, cached=True):
         if "vector-stubs" in settings.disabled:
             return list(source.fetch(keys).values())
         page = _page_keys(planned, keys, np.array(distances), identity_type(schema))
-        if not exact:
-            _offer_sample(source, part, planned, page, candidates.tuned)
+        _offer_sample(source, part, planned, page, candidates.tuned, exact)
         return _with_vectors(source, schema, planned, page, candidates.vectors(page))
     finally:
         source.vectors += candidates.loaded
 
 
-def _offer_sample(source, part, planned, page, tuned):
-    """Hand the answer of a search that probed clusters to the sampler of a running server."""
+def _offer_sample(source, part, planned, page, tuned, exact):
+    """Hand the answer of an approximate search, also if it was `exact`, to a running server's sampler."""
     sampler = getattr(source.store.worker, "sampler", None)
-    if sampler is not None and sampled.get():
-        sampler.searched(source, part, planned, page, tuned)
+    if sampler is not None and not planned.exact and sampled.get():
+        sampler.searched(source, part, planned, page, tuned, exact)
 
 
 def rank_few(source, part, schema, metric, keys):
@@ -455,7 +515,7 @@ def rank_few(source, part, schema, metric, keys):
     except (Fallback, ValueError):
         return None
     view = vector_cache.view(source, planned.column) if planned.dims <= STABLE_DIMS else None
-    vectors = _stored_vectors(source.db, source.name, planned.column, matching, view)
+    vectors = _stored_vectors(source.db, source.name, planned.column, planned.dims, matching, view)
     if not vectors:
         return []
     matrix = np.array([*vectors.values()], dtype=np.float64)
@@ -479,12 +539,12 @@ def _every_vector(schema):
     return unread_vectors({}, schema)
 
 
-def _stored_vectors(db, name, col, keys, view):
+def _stored_vectors(db, name, col, dims, keys, view):
     """{key: float32 vector} of those `keys` that have one, from a vector_cache.View if not None."""
     if view is not None:
         return view.vectors(keys)
-    found = select_keys(db, "key,vec", VECTORS, (name, col), keys)
-    return {key: np.frombuffer(vec, dtype="<f4") for key, vec in checked(found)}
+    found = select_keys(db, bodies.resolved(db, "key,vec"), VECTORS, (name, col), keys)
+    return {key: bodies.vector(vec, dims) for key, vec in checked(found)}
 
 
 def _page_keys(planned, keys, distances, identity):

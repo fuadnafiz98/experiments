@@ -45,6 +45,10 @@ MATCHING_KEY_BUDGET = 500_000
 # testing a document in a scan.
 FREE_OPERANDS = 1000
 OPERAND_FRACTION = 2
+# A filter whose lists together have more operands than this, and than the namespace has documents, is
+# left to the scan, which looks each document up in the lists: the index has to look each operand up.
+# At 3,000 and at 20,000 documents, as many operands as documents took about as long either way.
+SCANNED_OPERANDS = 1000
 # Most operands of an In whose matches scalar_equality_keys reads as one stream.
 MAX_STREAM_OPERANDS = 1000
 
@@ -175,6 +179,18 @@ def update(db, name, old, indexed, deleted, changed, patched=None):
     for entries_of in outdated("attrs", name, old, deleted, changed, patched):
         delete_keys(db, *entries_of)
     insert(db, name, to_index(indexed, patched), changed.values())
+
+
+def many_operands(expr, count):
+    """Whether a valid filter lists so many values that a scan of `count` documents is less work."""
+    operands, pending = 0, [expr]
+    while pending:
+        node = pending.pop()
+        if len(node) == 2:
+            pending.extend([node[1]] if node[0] == "Not" else node[1])
+        elif isinstance(node[2], (list, tuple)):
+            operands += len(node[2])
+    return operands > max(SCANNED_OPERANDS, count)
 
 
 def _uses_corpus(expr):
@@ -313,32 +329,35 @@ class _Planner:
 def candidates(source, part, schema, cap, ranges=None):
     """Return bounded candidate keys, or None when a query needs the regular row source.
 
-    `ranges` is passed only where candidates replace a scan: elsewhere the number of candidates is
+    The query engine has validated the filter: doing it again takes long for a long list. `ranges` is passed only where candidates replace a scan: elsewhere the number of candidates is
     billed, so range comparisons must stay out of it.
     """
     expr = part.get("filters")
     if expr is None or needs_corpus(part) or _uses_corpus(part.get("rank_by")):
         return None
-    return filter_keys(source, expr, schema, cap, ranges)
+    return _keys(source, expr, schema, cap, ranges)
 
 
 def filter_keys(source, expr, schema, cap, ranges=None):
     """Exact candidate keys for a filter, or None when it cannot be answered from postings within `cap`."""
     compile_filter(expr, schema, allow_ref_new=False)
+    return _keys(source, expr, schema, cap, ranges)
+
+
+def _keys(source, expr, schema, cap, ranges):
     if not candidate_safe(expr, schema):
         return None
     return _Planner(source, fields(schema), cap, ranges).keys(normalised(expr))
 
 
 def matching_keys(source, expr, schema, ranges):
-    """The keys of precisely the documents a filter matches, or None when the index cannot tell.
+    """The keys of precisely the documents a valid filter matches, or None when the index cannot tell.
 
     Every leaf has to be a range, or an Eq, In, Contains or ContainsAny whose operands have
     postings: those answer exactly (see scalar_equality_keys), and so do their unions and
     intersections. A filter that a document can make fail is refused: an intersection stops at an
     empty part, which would hide the failure the scan reports.
     """
-    compile_filter(expr, schema, allow_ref_new=False)
     if not candidate_safe(expr, schema):
         return None
     planner = _Planner(source, fields(schema), MATCHING_KEY_BUDGET, ranges, exact=True)

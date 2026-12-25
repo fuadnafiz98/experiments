@@ -8,7 +8,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from . import attributes, bulk
+from . import attributes, bodies, bulk
 from .attributes import (
     candidate_cap,
     delete_keys,
@@ -826,15 +826,15 @@ def _stubs(source, keys, schema):
     _leaves combines BM25 leaves only, and those read a row's ID and the corpus. The query engine
     completes the rows of the page (IndexedSource.complete), so documents that only an offset skips
     are never parsed. SQLite takes the length of a blob from its record header, so their bodies are
-    not read from disk either. Encrypted namespaces are never indexed, so the stored length is the
-    length of the document.
+    not read from disk either, with some exceptions in format 2. Encrypted namespaces are never
+    indexed, so bodies.SIZE is the length of the document.
     """
     sizes = {}
     for batch in checked(batched(keys, KEY_BATCH), interval=1):
         placeholders = ",".join("?" for _ in batch)
         sizes.update(
             source.db.execute(
-                f"""SELECT key,length(body) FROM docs JOIN payloads USING(pid)
+                f"""SELECT key,{bodies.SIZE} FROM docs JOIN payloads USING(pid)
                 WHERE name=? AND key IN ({placeholders})""",
                 (source.name, *batch),
             )

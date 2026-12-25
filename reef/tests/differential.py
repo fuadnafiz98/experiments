@@ -30,7 +30,9 @@ from uuid import UUID
 from reef import (
     ann,
     attributes,
+    builder,
     bulk,
+    config,
     counts,
     deadline,
     index,
@@ -46,13 +48,20 @@ from reef import (
 )
 from reef.api import PLAN_HEADER, create_app
 from reef.config import index_settings
+from reef.index_meta import valid
 from reef.layout import read_layout
+from reef.plan import SWITCHES
 from reef.store import Plan
+from reef.worker import MAINTAIN, Worker
 
 KEY = "differential"
 # Requests of one family that a world serves before the next world is built.
 REQUESTS_PER_WORLD = 50
 PROFILES = ("default", "shrunk")
+# Further ways to run a Harness: every path of plan.SWITCHES that a request looks up is also switched
+# off alone; every namespace is pinned; every extension is on; and requests come between the writes of
+# a world, the steps of the builds that those ask for and the maintenance after them.
+MODES = ("switches", "pinned", "extensions", "interleaved")
 
 # --------------------------------------------------------------------------------------------------
 # Thresholds. A world of at most 400 documents crosses none of the defaults, so the shrunk profile
@@ -127,15 +136,24 @@ def draw_thresholds(rng, profile):
 
 
 class Everything(set):
-    """A set that contains every name, so no path has to be registered to be switched off."""
+    """A set of every name but `kept`, so no path has to be registered to be switched off."""
 
-    def __init__(self):
+    def __init__(self, kept=()):
+        self.kept = kept
         # The names that were looked up.
         self.asked = set()
 
     def __contains__(self, name):
         self.asked.add(name)
-        return True
+        return name not in self.kept
+
+
+class Nothing(Everything):
+    """An empty set that remembers which names were looked up."""
+
+    def __contains__(self, name):
+        self.asked.add(name)
+        return False
 
 
 @contextmanager
@@ -809,6 +827,33 @@ def make_request(rng, world, family):
     return _spoil(rng, body) if _chance(rng, 0.06) else body
 
 
+DISTANCES = [0, 0.0, 0.5, 1, 1.0, 2, -1, 0.29289321881345254, 1e-9, 100, 10100.25, -0.5, 1e308]
+LONG_UNITS = {
+    "DateTrunc": ("week", "month", "quarter", "year"),
+    "DatePart": ("weekday", "month", "year"),
+}
+
+
+def extend_request(rng, body):
+    """Let a request use what config.extensions allows, where it has a place for it."""
+    parts = body.get("queries", [body])
+    for part in parts if isinstance(parts, list) else []:
+        if not isinstance(part, dict):
+            continue
+        rank, groups = part.get("rank_by"), part.get("group_by")
+        if isinstance(rank, list) and len(rank) == 3 and rank[1] in ("ANN", "kNN"):
+            if _chance(rng, 0.8):
+                part["max_distance"] = rng.choice(DISTANCES)
+        for group in groups if isinstance(groups, list) else []:
+            for expr in group.values() if isinstance(group, dict) else []:
+                if isinstance(expr, list) and expr and expr[0] in LONG_UNITS and _chance(rng, 0.7):
+                    expr[1] = rng.choice(LONG_UNITS[expr[0]])
+        if _chance(rng, 0.05):
+            unknown = ["surprise", rng.choice(["Eq", "NotEq", "In"]), rng.choice([None, 1, ["a"]])]
+            part["filters"] = ["And", [part["filters"], unknown]] if part.get("filters") else unknown
+    return body
+
+
 # --------------------------------------------------------------------------------------------------
 # Accounting. A request must be billed the same whichever path answers it, except for the shapes
 # listed here, for which the index has always read, and billed, only the documents it needed.
@@ -885,6 +930,7 @@ CHANGES_PLAN |= {
     "bm25-prefix",
     "vector-membership",
     "per-deepen",
+    "pinned-index",
 }
 
 
@@ -904,6 +950,7 @@ def accounting_differs(body, shapes=DIFFERS_TODAY):
 _TIMES = re.compile(rb'"(server_total_ms|query_execution_ms|lock_wait_ms)":[0-9]+')
 # The scan may answer from a reader pool's memory; no other path reports these two.
 _CACHE = re.compile(rb'"cache_hit_ratio":[0-9.]+,"cache_temperature":"[a-z]+"')
+COLD = b'"cache_hit_ratio":0.0,"cache_temperature":"cold"'
 _READ = re.compile(rb'"(?:billable_logical_bytes_queried|exhaustive_search_count)":([0-9]+)')
 
 
@@ -934,7 +981,7 @@ class Answer:
             return "status"
         if self.result != scan.result:
             return "result"
-        if self.unread != _CACHE.sub(b'"cache_hit_ratio":0.0,"cache_temperature":"cold"', scan.unread):
+        if self.unread != _CACHE.sub(COLD, scan.unread):
             return "accounts"
         if exempt:
             above = any(map(int.__gt__, self.read, (most or scan).read))
@@ -945,11 +992,31 @@ class Answer:
 EVERY_DOCUMENT = {"rank_by": ["id", "asc"], "limit": 1000, "include_attributes": True}
 
 
+class Looks:
+    """An event that is set once it has been looked at `most` times."""
+
+    def __init__(self, most):
+        self.left = most
+
+    def is_set(self):
+        self.left -= 1
+        return self.left < 0
+
+    def wait(self, timeout):
+        return self.is_set()
+
+
 class Harness:
     """One application on one database that holds every world built so far."""
 
-    def __init__(self, path, seed):
+    def __init__(self, path, seed, mode=None):
+        """`mode` is one of MODES, or None to compare settled namespaces with all paths on or off."""
         self.seed = seed
+        self.mode = mode
+        # The names of index_settings.disabled that were switched off alone, by number of requests.
+        self.single = Counter()
+        # The namespaces that are pinned now.
+        self.pinned = []
         self.app = create_app(path / "differential.db", KEY)
         self.store = self.app.state.startup.store
         self.loop = asyncio.new_event_loop()
@@ -1054,6 +1121,10 @@ class Harness:
 
     async def scan(self, namespace, body):
         """The oracle's Answer."""
+        if self.mode == "interleaved":
+            # Without the index, queries would follow a changed schema before its entries are built.
+            with replaced((index, "indexed", lambda db, info: False)):
+                return await self.ask(namespace, body)
         with environment(REEF_INDEX="0"):
             return await self.ask(namespace, body)
 
@@ -1062,13 +1133,56 @@ class Harness:
         with replaced((index_settings, "disabled", disabled)):
             return await self.send("POST", f"/v2/namespaces/{namespace}/query", body)
 
+    async def pin(self, world):
+        """Pin the namespaces of a world, and no others."""
+        if self.pinned == world.names:
+            return
+        for names, value in (self.pinned, None), (world.names, {"replicas": 2}):
+            for name in names:
+                body = {"pinning": value}
+                answer = await self.send("PATCH", f"/v1/namespaces/{name}/metadata", body)
+                assert answer.status == 200, (name, answer.text[:500])
+        self.pinned = world.names
+
+    async def alone(self, namespace, body, scan):
+        """What differs, as in compare, when one path at a time is switched off, or None."""
+        nothing = Nothing()
+        enabled = await self.ask(namespace, body, nothing)
+        # Without a name that this request did not look up, the same code would run again.
+        asked = nothing.asked & {"pinned-index"} if self.mode == "pinned" else nothing.asked
+        for name in sorted(asked):
+            assert name in SWITCHES, f"{name} is missing from plan.SWITCHES"
+            self.single[name] += 1
+            answer = await self.ask(namespace, body, frozenset({name}))
+            if self.mode == "pinned":
+                answer.unread = _CACHE.sub(COLD, answer.unread)
+            exempt = accounting_differs(body, DIFFERS_TODAY | DIFFERS_WHEN_ENABLED)
+            if found := answer.differs(scan, exempt):
+                return f"{found} (scan against all paths but {name})", {"scan": scan, "paths": answer}
+            # A part that another path answers without the switch had one that the registry names.
+            led_to = SWITCHES[name].paths
+            if (
+                answer.plan != enabled.plan
+                and led_to
+                and not led_to & {*(enabled.plan or "").split(",")}
+            ):
+                what = f"plan {enabled.plan} is not one of {name}, without which it is {answer.plan}"
+                return what, {"enabled": enabled, "without": answer}
+        return None
+
     async def compare(self, namespace, body):
-        """(what differs, the answers by run), or None when all three agree."""
+        """(what differs, the answers by run), or None when all agree."""
+        alone = self.mode in ("switches", "pinned")
         scan = await self.scan(namespace, body)
-        everything = Everything()
+        # Pinned namespaces were scanned before the one path that lets the others apply to them.
+        everything = Everything({"pinned-index"} if self.mode == "pinned" else ())
         today = await self.ask(namespace, body, everything)
         # A request that looked at no switch would run the same code again.
         enabled = await self.ask(namespace, body) if everything.asked else today
+        if self.mode == "pinned":
+            # The memory of a reader pool may have answered any of them.
+            for answer in (today, enabled):
+                answer.unread = _CACHE.sub(COLD, answer.unread)
         answers = {"scan": scan, "today": today, "enabled": enabled}
         self.statuses[scan.status] += 1
         if found := today.differs(scan, accounting_differs(body)):
@@ -1077,7 +1191,7 @@ class Harness:
             return f"{found} (new paths disabled against enabled)", answers
         if enabled.plan != today.plan and not everything.asked & CHANGES_PLAN:
             return f"plan {today.plan} {enabled.plan} (new paths disabled against enabled)", answers
-        return None
+        return await self.alone(namespace, body, scan) if alone else None
 
     async def cases(self, profile, family, first, count):
         """(index, rng, namespace, body) of a run of generated requests, thresholds set."""
@@ -1086,12 +1200,25 @@ class Harness:
             rng = random.Random(f"{self.seed}/{profile}/{family}/{number}")
             namespace = world.pick(rng)
             body = make_request(rng, world, family)
-            probes = "all" if profile == "shrunk" else None
-            with (
-                replaced(self.memory, *world.thresholds),
-                environment(REEF_INDEX=None, REEF_ANN_PROBES=probes),
-            ):
+            if self.mode == "pinned":
+                await self.pin(world)
+            with self.conditions(profile, world):
+                if self.mode == "extensions":
+                    body = extend_request(rng, body)
                 yield number, rng, namespace, body
+
+    @contextmanager
+    def conditions(self, profile, world):
+        """What the requests to a world are answered under."""
+        allowed = config.extensions
+        if self.mode == "extensions":
+            allowed = frozenset({"strict-filters", "date-units", "max-distance"})
+        probes = "all" if profile == "shrunk" else None
+        with (
+            replaced(self.memory, (config, "extensions", allowed), *world.thresholds),
+            environment(REEF_INDEX=None, REEF_ANN_PROBES=probes),
+        ):
+            yield
 
     async def differential(self, profile, family, count, first=0):
         """Raise Difference for the first request the paths answer differently."""
@@ -1102,6 +1229,100 @@ class Harness:
                 raise Difference(
                     self.report(profile, family, number, namespace, what, smallest, answers, body)
                 )
+
+    async def interleaved(self, profile, count, first=0):
+        """`count` requests to worlds that are still being written and indexed, as with a worker.
+
+        Raises Difference like differential(); `first` is the number of the first world.
+        """
+        left = count
+        for number in numbers(first):
+            if left <= 0:
+                return
+            rng = random.Random(f"{self.seed}/{profile}/interleaved/{number}")
+            world = World(f"{profile}-live-{number}", rng, draw_thresholds(rng, profile))
+            if len(world.ids) < 60:
+                continue  # Too few documents for a build in more than one step.
+            settings = (index_settings, "drain_pause", 0), (builder, "GROUP_ROWS", rng.choice([4, 20]))
+            # Its jobs are run here, between the requests.
+            self.store.worker = Worker(self.store, dict.fromkeys((builder.BUILD, MAINTAIN)))
+            try:
+                with replaced(*settings), self.conditions(profile, world):
+                    async for namespace, family, body in self.live(rng, world):
+                        self.statuses[await self.stage(namespace)] += 1
+                        if found := await self.compare(namespace, body):
+                            smallest = await self.reduce(namespace, body)
+                            what, answers = await self.compare(namespace, smallest) or found
+                            place = profile, f"interleaved/{family}", number, namespace
+                            raise Difference(self.report(*place, what, smallest, answers, body))
+                        left -= 1
+                    self.verify(world.names)
+            finally:
+                self.store.worker = None
+
+    async def live(self, rng, world):
+        """(namespace, family, body) of requests while the script of a world, and more, is applied."""
+        script, world.names = world.script, []
+        for _ in range(rng.randint(1, 3)):
+            options = rng.sample(ANALYZERS, 2)
+            for text_options in options[: rng.randint(1, 2)]:
+                spec = {"type": "string", "full_text_search": text_options}
+                script.append((world.main, {"schema": {rng.choice(["title", "body"]): spec}}))
+            shown = _chance(rng, 0.5)
+            hidden = {name: spec | {"filterable": shown} for name, spec in HIDDEN.items()}
+            script.append((world.main, {"schema": hidden}))
+            changes = world._changes(rng, world.main, max(3, len(world.ids) // 10))
+            script += [change for change in changes if any(change[1].values())]
+
+        def requests(most):
+            for _ in range(rng.randint(0, most)):
+                family = rng.choice([*FAMILIES])
+                yield world.pick(rng), family, make_request(rng, world, family)
+
+        for namespace, body in script:
+            await self.write(namespace, body)
+            world.names = list(dict.fromkeys([*world.names, namespace]))
+            for request in requests(3):
+                yield request
+            # Some builds and drains go on until later writes.
+            for _ in range(rng.choice([0, 1, 2, 5])):
+                self.work(rng.choice(world.names), Looks(rng.randint(1, 12)))
+                for request in requests(2):
+                    yield request
+        for name in world.names:
+            while self.work(name, Looks(rng.randint(8, 12))):
+                for request in requests(1):
+                    yield request
+            ivf.maintain(self.store, name)
+        for request in requests(8):
+            yield request
+
+    def work(self, name, stop):
+        """Do some of the index work that a namespace waits for; return whether anything changed.
+
+        That is one step of a build, else the training and moving of vectors until `stop` is set.
+        """
+        with self.store.transaction(write=True) as db:
+            if builder.unfinished_sets(db, name):
+                builder._step_sets(self.store, db, name, 0.0)
+                return True
+            if not valid(db, self.store.info(db, name)):
+                return False
+            before = db.execute("SELECT max(gen),min(gen) FROM ivf WHERE name=?", (name,)).fetchone()
+        ivf.run_maintenance(self.store, name, stop)
+        with self.store.transaction() as db:
+            after = db.execute("SELECT max(gen),min(gen) FROM ivf WHERE name=?", (name,)).fetchone()
+        return tuple(after) != tuple(before)
+
+    async def stage(self, name):
+        """What a namespace is waiting for: "building", "draining" or "settled"."""
+        with self.store.transaction() as db:
+            if builder.unfinished_sets(db, name):
+                return "building"
+            columns = db.execute(
+                "SELECT count(DISTINCT gen) FROM ivf WHERE name=? GROUP BY col", (name,)
+            )
+            return "draining" if any(count > 1 for (count,) in columns) else "settled"
 
     def report(self, profile, family, number, namespace, what, smallest, answers, body):
         """The text of a failure: how to repeat it, the reduced request and its answers."""

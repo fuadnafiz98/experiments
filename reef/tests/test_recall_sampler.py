@@ -10,7 +10,7 @@ import pytest
 from conftest import API_KEY, settle, write
 from fastapi.testclient import TestClient
 
-from reef import ann, index, ivf, metrics, recall, sampler, vector_cache
+from reef import ann, index, ivf, metrics, plan, recall, sampler, vector_cache
 from reef.api import create_app
 from reef.config import index_settings as settings
 from reef.models import search
@@ -502,6 +502,7 @@ def count_request(cats):
 
 @pytest.fixture
 def shadowed(served, monkeypatch):
+    monkeypatch.setitem(plan.SWITCHES, "planted", plan.Switch("", frozenset({"count-index"})))
     monkeypatch.setenv("REEF_SHADOW_PATHS", "planted, vector-cache")
     monkeypatch.setattr(settings, "attribute_cap", 10)
     return served

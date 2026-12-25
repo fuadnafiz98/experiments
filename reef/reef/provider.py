@@ -5,6 +5,7 @@ requests that failed for a passing reason, and turns every failure into a `Model
 the authorization and the proxy are server-side configuration, never request fields.
 """
 
+import html
 import http.client
 import itertools
 import json
@@ -51,24 +52,51 @@ HIDDEN = "[secret]"
 # Shorter values of the provider URL's query, such as a version, are hidden only where they follow
 # their name: elsewhere the same characters are most often not a secret.
 MIN_SECRET_CHARACTERS = 6
-# Secrets by their place in a text: the value of an authorization or key header, a bearer token, the
-# user and password of a URL, and the values of a query.
+# Quotes around a name or value, as JSON, JSON within JSON and HTML write them.
+_QUOTES = r"""(?:[\\"']|&(?:quot|\#3[49]);)*"""
+# The names of fields that hold a secret.
+_SECRET_NAMES = (
+    r"(?:authorization|api[-_]?key|x-[\w-]{0,40}(?:key|token)|"
+    r"(?:access|auth|refresh|id|session|security)[-_]?token|(?:access|private|secret)[-_]?key|"
+    r"secret|passw(?:or)?d|credential|signature)"
+)
+# Secrets by their place in a text: a value in quotes and one without after its name, cookies, a bearer
+# token, the user and password of a URL, and the values of a query. The last is the shape of the keys
+# that some providers issue.
 _SECRET_PLACES = (
     (
         re.compile(
-            r"""((?:authorization|api[-_]?key|x-[\w-]{0,40}(?:key|token))[\\"']*\s*[:=]\s*[\\"']*"""
+            rf"""((?:{_SECRET_NAMES}{_QUOTES}\s*[:=]|["']token\\*["']\s*:)\s*(\\*["']))"""
+            r"""(?!(?:bearer|basic|token|key|apikey)\s)(?:(?!\2).){1,1000}""",
+            re.IGNORECASE,
+        ),
+        rf"\1{HIDDEN}",
+    ),
+    (
+        re.compile(
+            rf"""({_SECRET_NAMES}{_QUOTES}\s*[:=]\s*{_QUOTES}"""
             r"""(?:(?:bearer|basic|token|key|apikey)\s+)?)[^\s"'\\,;&}]+""",
             re.IGNORECASE,
         ),
         rf"\1{HIDDEN}",
     ),
+    (re.compile(rf"""(\bcookie{_QUOTES}\s*[:=]\s*{_QUOTES})[^\r\n"'\\]+""", re.I), rf"\1{HIDDEN}"),
     (re.compile(r"(\bbearer\s+)(?:(?=\S*\d)\S{6,}|\S{16,})", re.IGNORECASE), rf"\1{HIDDEN}"),
     (
         re.compile(r"(\b[a-z][a-z0-9+.-]{0,20}:(?://|(?:\\/){2}))[^\s/?#\"'<>]+@", re.IGNORECASE),
         rf"\1{HIDDEN}@",
     ),
     (re.compile(r"""([?&][^\s?&=#"'<>]+=)[^\s&#"'<>\\]+"""), rf"\1{HIDDEN}"),
+    (
+        re.compile(
+            r"\b(?:[spr]k[-_][\w-]{16,}|hf_\w{16,}|gh[a-z]_\w{20,}|github_pat_\w{20,}|"
+            r"xox[a-z]-[\w-]{10,}|AIza[\w-]{30,}|A[KS]IA[A-Z0-9]{12,}|eyJ[\w-]{10,}(?:\.[\w-]+){0,4})"
+        ),
+        HIDDEN,
+    ),
 )
+# A part of the provider URL's path that is taken for a key: this long, with a letter and a digit.
+_PATH_KEY = re.compile(r"(?=.*[0-9])(?=.*[A-Za-z])[\w.~%+=-]{16,}")
 # Bytes that one remembered vector takes besides its numbers: the key, the array and the entries.
 ENTRY_BYTES = 300
 
@@ -249,8 +277,10 @@ class Client:
 
     def _shown(self, text):
         """The beginning of a provider's text as it may be logged and shown, without secrets."""
-        for secret, name in _secrets(self._token(), os.environ.get(f"REEF_{self.task}_URL", "")):
+        secrets = _secrets(self._token(), os.environ.get(f"REEF_{self.task}_URL", ""))
+        for secret, name in secrets:
             text = text.replace(secret, name)
+        text = _without_cut_secret(text, secrets)
         for place, hidden in _SECRET_PLACES:
             text = place.sub(hidden, text)
         return _shown(text)
@@ -363,12 +393,27 @@ def _seconds(text):
 
 
 def _forms(secret):
-    """A secret as it is, and as a URL or a JSON text may write it."""
+    """A secret as it is, and as a URL, a JSON text, an HTML page or a header may write it."""
     plain = {secret, unquote(secret), unquote_plus(secret)}
     encoded = {encode(one) for one in plain for encode in (quote, quote_plus)}
     encoded |= {quote(one, safe="") for one in plain}
     escaped = {json.dumps(one, ensure_ascii=ascii)[1:-1] for one in plain for ascii in (True, False)}
-    return plain | encoded | escaped | {one.replace("/", "\\/") for one in escaped}
+    encoded |= {quote(one, safe="") for one in encoded}
+    encoded |= {re.sub("%[0-9A-F]{2}", lambda code: code[0].lower(), one) for one in encoded}
+    escaped |= {one.replace("/", "\\/") for one in escaped} | {html.escape(one) for one in plain}
+    # Alone, and as the user or the password of a basic authorization without the other.
+    basic = {b64encode(form.encode()).decode() for one in plain for form in (one, f"{one}:", f":{one}")}
+    return plain | encoded | escaped | basic | {one.rstrip("=") for one in basic}
+
+
+def _without_cut_secret(text, secrets):
+    """The text without the beginning of a secret at its end, where reading a refusal stopped."""
+    text = text.rstrip("\ufffd")
+    for size in range(max((len(secret) for secret, _ in secrets), default=0), 3, -1):
+        end = text[-size:]
+        if len(end) == size and any(secret.startswith(end) for secret, _ in secrets):
+            return text[:-size] + HIDDEN
+    return text
 
 
 def _secrets(token, url):
@@ -378,11 +423,14 @@ def _secrets(token, url):
     try:
         parts = urlsplit(url)
         values += [value for pair in parts.query.split("&") if (value := pair.partition("=")[2])]
+        values += [part for part in parts.path.split("/") if _PATH_KEY.fullmatch(part)]
         proxy = proxy_for(parts.scheme, parts.hostname or "")
         for address in filter(None, (parts, proxy)):
             if address.username is not None:
                 user, password = unquote(address.username), unquote(address.password or "")
                 values += [address.password or "", b64encode(f"{user}:{password}".encode()).decode()]
+                if not password or _PATH_KEY.fullmatch(user):
+                    values.append(address.username)  # The user is the key.
     except ValueError:
         # A malformed address is reported where it is used.
         pass

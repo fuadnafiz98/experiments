@@ -5,7 +5,8 @@ from collections import Counter
 from functools import cached_property
 from itertools import batched
 
-from . import ann, attributes, bulk, counts, index, ordered, plan, predicate, text_index, walk
+from . import ann, attributes, bodies, bulk, counts, index, ordered, plan, predicate, text_index, walk
+from .bodies import without_members
 from .config import env_int, index_settings
 from .deadline import QueryTimeout, check, checked, scanning
 from .filters import compile_filter
@@ -26,7 +27,7 @@ def payload_totals(db, name):
     return tracked or measured_totals(db, name)
 
 
-# What can follow the closing quote of a string in compact JSON.
+# What can follow the closing quote of a string in compact JSON; see bodies.without_members.
 AFTER_STRING = (",", ":", "]", "}")
 
 
@@ -69,26 +70,6 @@ def unread_vectors(part, schema):
         for name in dense
         if name not in named
     }
-
-
-def without_members(data, openings):
-    """An encoded document without the flat numeric arrays that start with one of `openings`.
-
-    `openings` are `,"name":[` texts. Bodies are compact JSON, where a quote inside a string always
-    follows a backslash, so the quote after the comma opens or closes a string. It cannot close
-    one: the name would have to start with one of AFTER_STRING, which _separable excludes. So it
-    opens a string that is exactly the name, and the colon makes it a key holding an array. Only a
-    top-level attribute can match: the only nested objects are sparse vectors, whose values are
-    numbers. A dense vector holds numbers only, so the first `]` ends it, and removing the text
-    from the leading comma to that bracket leaves the other members byte for byte. A vector that
-    is null, or written any other way, does not match and is simply decoded.
-    """
-    for opening in openings:
-        start = data.find(opening)
-        if start >= 0:
-            end = data.index(b"]", start) + 1
-            data = data[:start] + data[end:]
-    return data
 
 
 # Most bytes of documents that one query may decode (0: no limit).
@@ -275,6 +256,10 @@ class IndexedSource:
 
     def _decode(self, data, openings=()):
         """The document encoded as `data`, without the vectors that start with one of `openings`."""
+        if bodies.is_binary(data):
+            row, size = bodies.read(data, openings)
+            self._spend(size)
+            return row
         data = without_members(data, openings)
         self._spend(len(data))
         return json.loads(data)
@@ -282,8 +267,7 @@ class IndexedSource:
     def bill_stored(self, keys):
         """Account for reading the documents stored under `keys`, without reading them.
 
-        SQLite takes the length of a body from its record header. Namespaces with an index are not
-        encrypted, so that is the length of the document.
+        Namespaces with an index are not encrypted, so bodies.SIZE is the length of the document.
         """
         if self.accounted:
             return
@@ -292,7 +276,7 @@ class IndexedSource:
         for batch in batched(fresh, SIZE_BATCH):
             check()
             count, size = self.db.execute(
-                f"""SELECT count(*),coalesce(sum(length(body)),0) FROM docs JOIN payloads USING(pid)
+                f"""SELECT count(*),coalesce(sum({bodies.SIZE}),0) FROM docs JOIN payloads USING(pid)
                 WHERE name=? AND key IN ({",".join("?" * len(batch))})""",
                 (self.name, *batch),
             ).fetchone()
@@ -322,7 +306,7 @@ class IndexedSource:
                 row = self.fetched.get(key)
                 if row is None and (data := self._body(key)) is not None:
                     row = self._decode(data, openings)
-                    self.bill(key, len(data))
+                    self.bill(key, bodies.size(data))
                 rows[key] = row
         return {key: rows[key] for key in keys if rows[key] is not None}
 
@@ -346,8 +330,13 @@ class IndexedSource:
             if rows is None:
                 rows = list(self.fetch(sorted(keys)).values())
             return rows, rows
+        many = self._many_operands(part)
         # Both planners below decline a limit.per, and the first one reads every document then.
-        if _limits_groups(part) and (selected := self._first_per_group(part, schema, metric)):
+        if (
+            not many
+            and _limits_groups(part)
+            and (selected := self._first_per_group(part, schema, metric))
+        ):
             return selected
         recorded = len(self.plans)
         selected = text_index.select(
@@ -358,6 +347,8 @@ class IndexedSource:
             if len(self.plans) == recorded:
                 self._planned("bm25-stream" if part.get("filters") is None else "bm25-filtered")
             return selected
+        if many:
+            return None
         try:
             rows = self._nearest(part, schema, metric)
         except ann.Fallback as declined:
@@ -367,6 +358,11 @@ class IndexedSource:
         exact = operator == "kNN" or ann.exact_planned(self.db, self.name, field)
         self._planned("vector-exact" if exact else "vector-probe")
         return rows, rows
+
+    def _many_operands(self, part):
+        """Whether a scan is less work than planning with the long lists in the filter of a part."""
+        expr = part.get("filters")
+        return expr is not None and attributes.many_operands(expr, self.count)
 
     def _nearest(self, part, schema, metric):
         """The rows that contain the page of a vector search, or ann.Fallback."""
@@ -402,6 +398,8 @@ class IndexedSource:
 
     def _predicate(self, expr, schema):
         """The predicate.Predicate of a filter, or None."""
+        if attributes.many_operands(expr, self.count):
+            return None
 
         def compute():
             if (found := predicate.compile(self, expr, schema)) is None:
@@ -478,6 +476,8 @@ class IndexedSource:
 
     def _exact_matches(self, expr, schema):
         """The keys of precisely the documents a filter matches, or None when the index cannot tell."""
+        if attributes.many_operands(expr, self.count):
+            return None
         return self._once(
             "matches", expr, lambda: attributes.matching_keys(self, expr, schema, self.ranges)
         )
@@ -554,7 +554,10 @@ class IndexedSource:
         if rows is None and _limits_groups(part):
             rows = self._first_ordered_per_group(part, schema, unread)
         if rows is None:
-            self._declined(self._unusable() or self.declined_reason or plan.declined(part, schema))
+            reason = self._unusable() or self.declined_reason
+            if reason is None and self._many_operands(part):
+                reason = plan.MANY_OPERANDS
+            self._declined(reason or plan.declined(part, schema))
             self.matched = None
             # At most one partial scan: 16 subqueries reading different vectors must not repeat it.
             rows = self._scan_partial(unread) if unread and self.partial is None else self.all()
@@ -913,7 +916,7 @@ class IndexedSource:
         sql = "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name=?"
         for key, body in checked(self.db.execute(sql, (self.name,))):
             data = self.codec.open(key, body)
-            size += len(data)
+            size += bodies.size(data)
             rows.append(self._decode(data, openings))
         self.partial = frozenset(unread), rows
         self.omitted |= unread.keys()

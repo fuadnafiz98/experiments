@@ -11,7 +11,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from . import operations
+from . import bodies, operations
 from .backup import atomic_file, exit_on_sigterm
 from .config import db_path
 from .layout import Codec, KeyUnavailable, read_layout
@@ -49,8 +49,8 @@ def dump(store, name, output):
         rows = db.execute(
             "SELECT key,body FROM docs JOIN payloads USING(pid) WHERE name=? ORDER BY key", (name,)
         )
-        # A stored body is the JSON text of its document, without line breaks.
-        output.writelines(codec.open(key, body) + b"\n" for key, body in rows)
+        # The JSON text of a document has no line breaks.
+        output.writelines(bodies.text(codec.open(key, body)) + b"\n" for key, body in rows)
     return header["documents"]
 
 

@@ -22,12 +22,110 @@ PATHS = (
 )
 SCAN = "scan"
 
+
+class Switch(NamedTuple):
+    """A name that index_settings.disabled can hold, which switches a way of answering queries off."""
+
+    # What it does while it is on.
+    text: str
+    # The PATHS of the query parts that it can have answered, or None if it takes part wherever its
+    # name is looked up.
+    paths: frozenset | None = None
+    # Whether it can be looked up for a part after the plan of the part is recorded.
+    late: bool = False
+
+
+def _switch(text, *paths, late=False):
+    return Switch(text, frozenset(paths) or None, late)
+
+
+# Every name of index_settings.disabled. The differential harness, REEF_SHADOW_PATHS and the README
+# go by this list, and tests/test_switches.py compares it with the names that the code looks up.
+SWITCHES = {
+    "bm25-filter": _switch("ranks one text query under a filter from its postings", "bm25-filtered"),
+    "bm25-filter-composite": _switch(
+        "ranks several text queries together from their postings", "bm25-stream", "bm25-filtered"
+    ),
+    "bm25-formula-stats": _switch(
+        "takes the word statistics of a score formula from the index", SCAN, "candidates"
+    ),
+    "bm25-prefix": _switch(
+        "ranks a text query whose last word is a prefix from its postings",
+        *("bm25-stream", "bm25-filtered"),
+    ),
+    "bulk": _switch("reads index entries as arrays instead of row by row"),
+    "computed-page": _switch(
+        "computes highlights and vector distances for the page only",
+        *(path for path in PATHS if path != SCAN),
+    ),
+    "count-predicate": _switch("counts the matches of a filter with one statement", "count-index"),
+    "filter-memo": _switch("evaluates a filter that several queries of a request share once"),
+    "fuzzy-prefilter": _switch("rules strings out before the edit distance is computed"),
+    "group-predicate": _switch(
+        "counts groups and distinct values in the index", "group-index", "count-index"
+    ),
+    "in-set": _switch("looks values up in the list of an In as a set"),
+    "in-stream": _switch("reads the matches of an In as one stream for a text ranking", "bm25-filtered"),
+    "matching-predicate": _switch(
+        "finds the few matches of words and negations in the index", "candidates"
+    ),
+    "normalise": _switch("plans And and Or without superfluous levels"),
+    "per-deepen": _switch(
+        "answers limit.per from longer and longer pages",
+        *("ordered-walk", "bm25-stream", "bm25-filtered", "vector-exact"),
+    ),
+    "pinned-index": _switch("reads pinned namespaces through their index"),
+    "rank-clause-candidates": _switch(
+        "finds the matches of word conditions in a score formula in the index", SCAN, "candidates"
+    ),
+    "recall-loop": _switch(
+        "adapts the number of probed clusters to the measured recall", "vector-exact", "vector-probe"
+    ),
+    "stem-cache": _switch("remembers the stems of words"),
+    "term-budget": _switch("counts only postings that exist towards the limit", "bm25-filtered"),
+    "vector-cache": _switch(
+        "keeps scanned vector columns in memory", "vector-exact", "candidates", late=True
+    ),
+    "vector-membership": _switch(
+        "tests the filter of a vector search in the index", "vector-exact", "vector-probe"
+    ),
+    "vector-stubs": _switch(
+        "reads documents of a vector search for the page only",
+        *("vector-exact", "vector-probe", "candidates"),
+        late=True,
+    ),
+    "walk-predicate": _switch("tests the filter of a sort in the index", "ordered-walk"),
+    "walk-two-keys": _switch("reads a sort by two attributes in index order", "ordered-walk"),
+    "wide-vector": _switch(
+        "plans two rows for one of a very wide cosine column",
+        *("vector-exact", "vector-probe", "candidates"),
+        late=True,
+    ),
+}
+
+
+def answered_by(name, looked_up, paths):
+    """Whether a switch can have answered a query part, and did not only decline one.
+
+    `looked_up` are the numbers of plans recorded each time that the name was looked up, and `paths`
+    are the recorded paths of all parts of the query that ran with it.
+    """
+    switch = SWITCHES[name]
+    if switch.paths is None:
+        return bool(looked_up)
+    parts = {*looked_up}
+    if switch.late:
+        parts |= {part - 1 for part in looked_up if part and paths[part - 1 : part] == ["candidates"]}
+    return any(paths[part] in switch.paths for part in parts if part < len(paths))
+
+
 # Reasons for a scan that concern the namespace, not the query.
 NOT_IN_USE = "the index is switched off (REEF_INDEX=0)"
 ENCRYPTED = "an encrypted namespace has no index"
 NOT_BUILT = "the index is not built"
 PINNED = "the namespace is pinned and served from memory"
 ALREADY_READ = "an earlier query of this request read every document"
+MANY_OPERANDS = "the filter lists more values than the namespace has documents"
 AGGREGATION = "the aggregation needs more than the index holds or can combine"
 
 

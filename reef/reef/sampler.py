@@ -4,15 +4,15 @@ A sampled approximate vector search is compared with the exact answer. The share
 each column are reported in /metrics, and decide how many clusters its searches probe: more while they
 find too little, down to a scan of the whole column, and fewer while they find nearly everything.
 
-A column that is scanned for this reason is not sampled any more. It stays so until a training makes
-another number of clusters. Neither replacing its documents nor rebuilding the index for as many
-vectors does, and at ivf.MAX_CLUSTERS no growth does. Deleting its row of ann_tuning makes it probe
-the default number again, from the next search on.
+A column that is scanned for this reason goes on trial after another training, a rebuild, or once
+documents were stored and deleted that are ann.CHANGED_SHARE of its vectors: its queries are still answered by the scan,
+and the worker looks how many of the rows probing would have found. If that is well above the floor,
+the column is probed again, else the scan stays until the next such event. So however its recall
+varies, a column changes to probing at most once per event, and the loop above does the rest.
 
-For the read paths named in REEF_SHADOW_PATHS, a sampled query of any kind is answered again without
-the path, and both answers have to be equal. This is done for queries that came to the switch of the
-path. Whether the path then answered them is not known here, so equal answers do not show that it was
-used: for that, compare queries that are known to take it.
+For the read paths named in REEF_SHADOW_PATHS (plan.SWITCHES), a sampled query of any kind is
+answered again without the path, and both answers have to be equal. Only queries that the path
+answered count as compared, by the plan that they had (plan.answered_by).
 
 Taking a sample copies references and returns, so it cannot change an answer.
 """
@@ -31,8 +31,8 @@ from contextvars import ContextVar, copy_context
 from hashlib import sha256
 from typing import NamedTuple
 
-from . import ann, metrics
-from .config import env_int
+from . import ann, metrics, plan
+from .config import env_int, env_names
 from .config import index_settings as settings
 from .deadline import (
     QueryCancelled,
@@ -74,6 +74,8 @@ WINDOW = 200
 MIN_SAMPLES = 20
 # Above this mean of a full window, unless the floor asks for a higher one, fewer clusters will do.
 AMPLE = 0.98
+# Samples of a trial. It ends after MIN_SAMPLES if they found less than the floor.
+TRIAL_SAMPLES = 50
 # Changes of the number of probed clusters.
 MORE, FEWER = 1.5, 0.9
 # Columns that are remembered, and those of them that /metrics names.
@@ -117,6 +119,8 @@ class _Search(NamedTuple):
     needed: int
     found: list
     tuned: ann.Tuning | None
+    # Whether all vectors were compared, so that `found` is the exact answer.
+    exact: bool
 
 
 class _Query(NamedTuple):
@@ -131,6 +135,8 @@ class _Query(NamedTuple):
     resolved: object
     # sha256 of the encoded result, which may be too long to keep.
     digest: bytes
+    # The path that answered each part.
+    paths: list
 
 
 class _Column:
@@ -149,11 +155,14 @@ class _Column:
 
 
 class _Without:
-    """A path that is switched off in the current context, and whether a query came to its switch."""
+    """A path that is switched off in the current context, and when a query came to its switch."""
 
     def __init__(self, path):
         self.path = path
-        self.reached = False
+        # The IndexedSource of the query, once there is one.
+        self.source = None
+        # How many plans the query had recorded each time.
+        self.reached = set()
 
 
 _without = ContextVar("reef_shadowed_path", default=None)
@@ -165,7 +174,7 @@ class Switches(set):
     def __contains__(self, name):
         without = _without.get()
         if without is not None and name == without.path:
-            without.reached = True
+            without.reached.add(len(without.source.plans) if without.source else 0)
             return True
         return super().__contains__(name)
 
@@ -188,9 +197,7 @@ class Sampler:
         self._submit = submit
         self.rate = share(SAMPLE_VARIABLE, DEFAULT_SAMPLE)
         self.floor = share(FLOOR_VARIABLE, DEFAULT_FLOOR)
-        self.shadowed = sorted(
-            {name.strip() for name in os.environ.get(SHADOW_VARIABLE, "").split(",")} - {""}
-        )
+        self.shadowed = sorted(env_names(SHADOW_VARIABLE, plan.SWITCHES))
         if self.shadowed and not isinstance(settings.disabled, Switches):
             settings.disabled = Switches(settings.disabled)
         for path in self.shadowed:  # A path that no query reaches shows as 0.
@@ -205,12 +212,19 @@ class Sampler:
         self._rested = -math.inf
         # {(namespace, column): _Column}, the least recently sampled first.
         self._columns = OrderedDict()
+        # {(namespace, column): [state on trial, recalls]}, the least recently sampled first.
+        self._trials = OrderedDict()
 
     # In the thread of a query.
 
-    def searched(self, source, part, planned, page, tuned):
-        """Consider a vector search that probed clusters and found the documents under `page`."""
+    def searched(self, source, part, planned, page, tuned, exact=False):
+        """Consider an approximate vector search that found the documents under `page`.
+
+        One that compared all vectors (`exact`) is a sample only while its column is on trial.
+        """
         if self._random.random() >= self.rate:
+            return
+        if exact and ann.trial(source.db, source.name, planned.column) is None:
             return
         if (stamp := state_stamp(source.db, source.name)) is None:
             return
@@ -220,7 +234,7 @@ class Sampler:
             "limit": planned.needed,
         }
         place = source.name, stamp, planned.column
-        self._offer(_Search(*place, encode(request), planned.needed, page, tuned))
+        self._offer(_Search(*place, encode(request), planned.needed, page, tuned, exact))
 
     def answered(self, source, body, resolved, result):
         """Consider a query for the shadow comparison, given what models.search got and returned.
@@ -234,8 +248,8 @@ class Sampler:
             return
         if (stamp := state_stamp(source.db, source.name)) is not None:
             digest = sha256(encode(result)).digest()
-            schema = source.info["schema"]
-            self._offer(_Query(source.name, stamp, encode(body), schema, resolved, digest))
+            schema, paths = source.info["schema"], [record.path for record in source.plans]
+            self._offer(_Query(source.name, stamp, encode(body), schema, resolved, digest, paths))
 
     def _offer(self, sample):
         size = len(sample.request)
@@ -315,6 +329,8 @@ class Sampler:
 
     def _measure(self, sample):
         """Compare a vector search with the exact answer; returns what became of the sample."""
+        if sample.exact:
+            return self._try(sample)
         with self._snapshot(sample) as (db, info):
             if db is None:
                 return "stale"
@@ -338,6 +354,74 @@ class Sampler:
         if place[1] == sample.tuned:
             self._record(sample, place, recall)
         return "measured"
+
+    def _try(self, sample):
+        """Compare the exact answer of a search with what probing finds, for a column on trial."""
+        if not sample.found:
+            return "empty"
+        with self._snapshot(sample) as (db, info):
+            if db is None or (tried := ann.trial(db, sample.name, sample.column)) is None:
+                return "stale"
+            part = json.loads(sample.request)
+            part["rank_by"][1] = "ANN"
+            token = ann.trying.set(tried)
+            try:
+                source = IndexedSource(self.store, db, info)
+                rows = ann.select(source, part, info["schema"], info["metric"])
+            except ann.Fallback:
+                return "overrun"
+            finally:
+                ann.trying.reset(token)
+        right = len({str(row["id"]) for row in rows}.intersection(sample.found))
+        self._judge(sample, tried, min(1.0, right / min(sample.needed, len(sample.found))))
+        return "tried"
+
+    def _judge(self, sample, tried, recall):
+        """Add a recall to those of a trial, and end the trial once they are enough."""
+        key, state = (sample.name, sample.column), (sample.stamp[1], tried)
+        with self._lock:
+            if key not in self._trials or self._trials[key][0] != state:
+                self._trials[key] = [state, []]
+            self._trials.move_to_end(key)
+            if len(self._trials) > MAX_COLUMNS:
+                self._trials.popitem(last=False)
+            recalls = self._trials[key][1]
+            recalls.append(recall)
+        mean = sum(recalls) / len(recalls)
+        if len(recalls) < (MIN_SAMPLES if mean < self.floor else TRIAL_SAMPLES):
+            return
+        passed = mean >= (1 + self.floor) / 2
+        with self.store.transaction(write=True) as db:
+            # Unless the column was trained or rebuilt meanwhile.
+            if ann.trial(db, *key) == tried:
+                ann.decided(db, *key)
+                if passed:
+                    self._store_tuning(db, key, *tried)
+            else:
+                passed = False
+        with self._lock:
+            self._trials.pop(key, None)
+        if passed:
+            metrics.inc("reef_ann_tunings_total", direction="fewer")
+        logger.info(
+            "probing %d of %d clusters of column %r of namespace %s would find %.3f of the right "
+            "answers; its searches %s",
+            *tried,
+            key[1],
+            key[0],
+            mean,
+            "do so from now on" if passed else "go on comparing all vectors",
+        )
+
+    @staticmethod
+    def _store_tuning(db, key, count, clusters):
+        """Let searches of a column probe `count` of `clusters`; nothing if its namespace is gone."""
+        db.execute(ann.TUNING_DDL)
+        db.execute(
+            """INSERT OR REPLACE INTO ann_tuning(name,col,probes,clusters,updated)
+            SELECT name,?,?,?,? FROM namespaces WHERE name=?""",
+            (key[1], count, clusters, now(), key[0]),
+        )
 
     def _record(self, sample, place, recall):
         """Add a recall to those of its column, and act on them."""
@@ -392,13 +476,8 @@ class Sampler:
         if count == before:
             return
         with self.store.transaction(write=True) as db:
-            db.execute(ann.TUNING_DDL)
-            # Nothing if the namespace has been deleted meanwhile.
-            db.execute(
-                """INSERT OR REPLACE INTO ann_tuning(name,col,probes,clusters,updated)
-                SELECT name,?,?,?,? FROM namespaces WHERE name=?""",
-                (key[1], count, k, now(), key[0]),
-            )
+            self._store_tuning(db, key, count, k)
+            ann.decided(db, *key)
         logger.info(
             "vector searches of column %r of namespace %s found %.3f of the right answers with %d of "
             "%d clusters; from now on they %s",
@@ -415,12 +494,13 @@ class Sampler:
 
     def _compare(self, sample):
         """Answer a query again without each shadowed path; returns what became of the sample."""
-        reached = False
+        compared = False
         for path in self.shadowed:
             with self._snapshot(sample) as (db, info), _switched_off(path) as without:
                 if db is None or info["schema"] != sample.schema:
                     return "stale"
                 source, body = IndexedSource(self.store, db, info), json.loads(sample.request)
+                without.source = source
                 try:
                     result, _ = search(source, body, sample.schema, info["metric"], sample.resolved)
                     digest = sha256(encode(result)).digest()
@@ -430,7 +510,9 @@ class Sampler:
                 continue
             if any(record.path == "vector-probe" for record in source.plans):
                 return "stale"  # The clusters were trained in between.
-            reached = True
+            if digest == sample.digest and not plan.answered_by(path, without.reached, sample.paths):
+                continue
+            compared = True
             metrics.inc("reef_shadow_compared_total", path=path)
             if digest != sample.digest:
                 metrics.inc("reef_shadow_mismatch_total", path=path)
@@ -440,7 +522,7 @@ class Sampler:
                     path,
                     sample.request.decode()[:SHOWN_REQUEST],
                 )
-        return "compared" if reached else "unaffected"
+        return "compared" if compared else "unaffected"
 
     # In the thread of a scrape.
 

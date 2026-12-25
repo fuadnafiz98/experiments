@@ -14,8 +14,9 @@ from collections import Counter
 from dataclasses import dataclass, field
 from itertools import batched
 from typing import NamedTuple
+from weakref import WeakKeyDictionary
 
-from . import attributes, builder, index_meta, ivf, metrics, ordered, text_index
+from . import attributes, bodies, builder, index_meta, ivf, metrics, ordered, text_index
 from .ann import Fallback, select
 from .config import index_settings as settings
 from .index_meta import (
@@ -69,6 +70,10 @@ DDL = (
 )
 # Documents decoded and indexed per step of a rebuild.
 REBUILD_BATCH_ROWS = 1000
+# The longest pause before a backfill tries a namespace again that it could not index.
+MAX_RETRY_SECONDS = 60.0
+# {Store: {name: None} of the namespaces that its latest backfill has not finished}
+_left = WeakKeyDictionary()
 TABLES = {
     **index_meta.TABLES,
     **ivf.TABLES,
@@ -275,12 +280,14 @@ def status(db, info, rows, size):
 
     'updating' while a namespace that should have an index has none, or its queries wait for the
     entries that a schema change asked for. What is unindexed then is estimated from the share of
-    the documents.
+    the documents that the build has yet to reach.
     """
     if not enabled() or read_layout(db, info["name"]).encrypted:
         return {"status": "up-to-date"}
     left = rows
-    if valid(db, info):
+    if (build := builder.read(db, info["name"])) is not None:
+        left = max(0, rows - build.docs)
+    elif valid(db, info):
         cursors = [one.cursor for one in field_sets(db, info["name"]) if one.state == BUILDING_SET]
         if not cursors:
             return {"status": "up-to-date"}
@@ -325,19 +332,44 @@ def backfill(store, stop=None):
 
     `stop` is an optional threading.Event checked between namespaces and between the steps of a
     build, which the next start resumes. Each build is logged with its position and duration.
+
+    With `stop`, a namespace that fails is tried again, after pauses that grow, until it succeeds:
+    another writer may only have held the write lock for too long. Without, the error is raised.
     """
+    left = _left[store] = {}
     if not enabled():
         return
     with store.transaction() as db:
         names = [row[0] for row in db.execute("SELECT name FROM namespaces ORDER BY name")]
+    left.update(dict.fromkeys(names))
     started = time.monotonic()
-    rebuilt = 0
-    for position, name in enumerate(names, 1):
-        if stop is not None and stop.is_set():
-            logger.info("index backfill stopped after %d of %d namespaces", position - 1, len(names))
-            return
-        if _backfill_one(store, name, position, len(names), stop):
-            rebuilt += 1
+    rebuilt, pause = 0, RETRY_SECONDS
+    while left:
+        for position, name in enumerate(names, 1):
+            if name not in left:
+                continue
+            if stop is not None and stop.is_set():
+                logger.info("index backfill stopped after %d of %d namespaces", position - 1, len(names))
+                return
+            try:
+                complete = _backfill_one(store, name, position, len(names), stop)
+            except Exception as error:
+                if stop is None:
+                    raise
+                if is_busy(error):
+                    logger.info(
+                        "index backfill of namespace %s found the database busy; will retry", name
+                    )
+                    break  # So would the next namespace.
+                logger.exception("index backfill of namespace %s failed; will retry", name)
+                continue
+            rebuilt += complete
+            if complete or stop is None or not stop.is_set():
+                del left[name]
+                pause = RETRY_SECONDS
+        if left:
+            stop.wait(pause)
+            pause = min(2 * pause, MAX_RETRY_SECONDS)
     if rebuilt:
         logger.info(
             "index backfill rebuilt %d of %d namespaces in %.1f s",
@@ -345,6 +377,11 @@ def backfill(store, stop=None):
             len(names),
             time.monotonic() - started,
         )
+
+
+def backfill_left(store):
+    """How many namespaces the latest backfill of a store has yet to look at or to finish."""
+    return len(_left.get(store, ()))
 
 
 def _backfill_one(store, name, position, total, stop=None):
@@ -466,15 +503,18 @@ def _entries(db, name, table):
     return {tuple(row) for row in rows if row[0] not in ignored}
 
 
-def _stored_vectors(db, name):
-    """Stored sidecar vectors keyed by (column, document key)."""
-    rows = db.execute("SELECT col,key,vec FROM vectors WHERE name=?", (name,))
-    return {(col, key): bytes(vec) for col, key, vec in rows}
+def _stored_vectors(db, name, found):
+    """The vectors of the sidecar, of the columns `found`, keyed by (column, document key)."""
+    rows = db.execute(bodies.resolved(db, "SELECT col,key,vec FROM vectors WHERE name=?"), (name,))
+    return {
+        (col, key): bodies.vector(vec, found[col].dims).tobytes() if col in found else bytes(vec)
+        for col, key, vec in rows
+    }
 
 
 def verify_vectors(db, name, expected):
     """Problems with the vector sidecar's contents compared with the documents."""
-    actual = _stored_vectors(db, name)
+    actual = _stored_vectors(db, name, expected.found)
     wanted = expected.vectors
     differ = [key for key in wanted.keys() & actual.keys() if wanted[key] != actual[key]]
     return [
@@ -528,7 +568,7 @@ def verify_text(db, name, expected):
 def verify_clusters(db, name, expected):
     """Problems with IVF placement, generations and per-column counts."""
     found = expected.found
-    actual = _stored_vectors(db, name)
+    actual = _stored_vectors(db, name, found)
     stray = set()
     for table in ivf.TABLES:
         stray.update(row[0] for row in db.execute(f"SELECT col FROM {table} WHERE name=?", (name,)))

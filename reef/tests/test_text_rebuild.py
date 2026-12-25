@@ -280,10 +280,11 @@ def test_a_second_change_abandons_the_running_build(store):
         for _ in range(3 + number):
             step(store)
         assert_like_the_scan(store)
-    assert states(store) == {(TEXT, "body"): ["building", "leaving", "leaving", "serving"]}
+    # Half of each step deletes what the abandoned builds left: the first of the two is gone already.
+    assert states(store) == {(TEXT, "body"): ["building", "leaving", "serving"]}
     # Asking for the options in force ends all builds.
     write(store, "ns", {"schema": {"body": {"type": "string", "full_text_search": True}}})
-    assert states(store) == {(TEXT, "body"): ["leaving"] * 3}
+    assert states(store) == {(TEXT, "body"): ["leaving"] * 2}
     finish(store)
     assert states(store) == {}
     assert_like_a_rebuild(store)
