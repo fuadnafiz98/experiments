@@ -93,7 +93,13 @@ EXPECTED = {
         "vector drop refused",
         "array retyped as one value",
     ),
-    *("metadata imported", "answer imported", "id with a text index", "settings changed", "at a limit"),
+    *(
+        "metadata imported",
+        "answer imported",
+        "searchable id imported",
+        "settings changed",
+        "at a limit",
+    ),
 }
 
 
@@ -318,12 +324,21 @@ def edges():
             first = {"schema": {"id": "uint", "a": old}, "create_namespace": True, "upsert_rows": []}
             later = [changes(a={key: setting}) for setting in settings]
             yield [first | {"distance_metric": METRIC}, *later]
+    for setting in (True, {}):
+        first = {"schema": {"a": {"type": "[2]f32", "ann": setting}}, **rows([1, 2])}
+        yield [first]
+        yield [first | {"distance_metric": METRIC}, {"upsert_rows": [{"id": 1}]}, rows([2, 1])]
     for values in ((1, 0.5), ([1], [0.5]), ([], 1), (None, 1), (1, "x"), (True, 1), ([True], [1])):
         yield [rows(*values)]
         yield [rows(*reversed(values))]
     for flag in ("glob", "regex", "fuzzy", "full_text_search"):
-        spec = {"type": "string", "filterable": True, flag: True}
-        yield [{"schema": {"id": spec}, "upsert_rows": [{"id": "a"}]}]
+        for given in ({}, {"filterable": True}, {"filterable": False}):
+            spec = {"type": "string", flag: True, **given}
+            yield [{"schema": {"id": spec}, "upsert_rows": [{"id": "a"}]}]
+    for old in (True, {}, {"k3": 8}, False):
+        first = {"schema": {"a": {"type": "string", "full_text_search": old}}, **rows("x")}
+        settings = ({"k3": 8}, {"k3": 8.0, "language": "english"}, True, {"k1": 2}, False)
+        yield [first, *(changes(a={"full_text_search": setting}) for setting in settings)]
     for text in ({"type": "string", "full_text_search": True}, "[]string"):
         for value in (1, 1.5, True, "x", ["x"], [1]):
             first = ["x"] if text == "[]string" else "x"
@@ -485,11 +500,19 @@ def note(counts, body, before, accepted, after):
     schema = after[0]["wanted_schema"]
     counts["at a limit"] += len(schema) == 1024
     metric = after[0]["metric"]
+    searchable = any(
+        schema["id"].get(key, False) is not False
+        for key in ("full_text_search", "regex", "glob", "fuzzy")
+    )
     for name, metadata in (("metadata imported", True), ("answer imported", False)):
         shown = wire(schema, metric, metadata)
         again = imported(shown, metric, metadata)
-        counts[name] += again == shown
-        counts["id with a text index"] += again is None
+        if again != shown:
+            raise AssertionError(f"Sending back {shown} gives {again}")
+        if merge_schema(schema, shown, metric) != schema:
+            raise AssertionError(f"Sending back {shown} changes {schema}")
+        counts[name] += 1
+        counts["searchable id imported"] += searchable
     for name, old in before[0]["wanted_schema"].items() if before else ():
         new = schema.get(name)
         if (body.get("schema") or {}).get(name) == {"drop": True}:

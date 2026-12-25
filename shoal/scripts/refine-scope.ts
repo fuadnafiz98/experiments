@@ -132,10 +132,10 @@ function tellModel({ db }: World): void {
     members: all("SELECT channel_id, person_id FROM memberships").map(row => [row.channel_id, row.person_id]),
     administrators: all("SELECT id FROM people WHERE is_admin = 1").map(({ id }) => id),
     facts: [
-      ["messages", all("SELECT * FROM messages WHERE removed_ts IS NULL").map(row => fact(row.id, row.channel_id, row.text!, { author_id: row.author_id, ts: row.ts, month: month(row.ts!), kind: row.kind }))],
-      ["threads", all("SELECT * FROM threads").map(row => fact(row.id, row.channel_id, row.summary!, { last_ts: row.last_ts, month: month(row.last_ts!), status: row.status }))],
-      ["memory", all("SELECT * FROM memory").map(row => fact(row.id, row.channel_id, `${row.topic}: ${row.statement}`, { owner_id: row.owner_id, ts: row.ts, month: month(row.ts!), kind: row.kind, status: row.status }))],
-      ["documents", all("SELECT * FROM documents").map(row => fact(row.id, row.channel_id, `${row.title}\n\n${row.body}`, { author_id: row.author_id, ts: row.ts, month: month(row.ts!) }))],
+      ["messages", all("SELECT * FROM messages WHERE removed_ts IS NULL").map(row => fact(row.id, row.channel_id, row.text!, { text: row.text, author_id: row.author_id, ts: row.ts, month: month(row.ts!), kind: row.kind, has_document: row.document_id !== null }))],
+      ["threads", all("SELECT *, (SELECT author_id FROM messages WHERE messages.id = threads.id) AS author_id FROM threads").map(row => fact(row.id, row.channel_id, row.summary!, { summary: row.summary, author_id: row.author_id, last_ts: row.last_ts, month: month(row.last_ts!), status: row.status }))],
+      ["memory", all("SELECT * FROM memory").map(row => fact(row.id, row.channel_id, `${row.topic}: ${row.statement}`, { statement: `${row.topic}: ${row.statement}`, owner_id: row.owner_id, ts: row.ts, month: month(row.ts!), kind: row.kind, status: row.status }))],
+      ["documents", all("SELECT * FROM documents").map(row => fact(row.id, row.channel_id, `${row.title}\n\n${row.body}`, { text: `${row.title}\n\n${row.body}`, author_id: row.author_id, ts: row.ts, month: month(row.ts!) }))],
     ],
   });
 }
@@ -216,21 +216,20 @@ function repliedGroups({ namespace, query }: RecordedQuery): Values[] {
   return groups;
 }
 
-const encodedWaiting = ({ ids, rows, without }: Waiting, known: Row[]) => ({ ids: [...ids], rows: rows.map(plain), without: without.map(filter => encode(filter, known)) });
+const indexIds = (scope: SearchScope, ids: Iterable<Id>): Id[] => [...new Set([...ids].map(id => scope === "documents" && !id.includes("-") ? `${id}-0` : id))].sort();
+const encodedWaiting = (scope: SearchScope, { ids, without }: Waiting, known: Row[]) => ({ ids: [...ids], rows: indexIds(scope, ids), without: without.map(filter => encode(filter, known)) });
 const noWaiting = { ids: [], rows: [], without: [] };
 const hitsOf = (rows: Values[]) => rows.map(row => [String(row.id), row.channel_id, String(row.$dist)]);
 const groupsOf = (groups: Values[]) => groups.map(({ count: sum, ...fields }) => ({ fields: Object.entries(fields), count: sum }));
 
-function assertReadable(what: string, viewer: Viewer, scope: SearchScope, rows: { id: string; channel?: unknown }[], stale: ReadonlySet<string> = new Set()): void {
+function assertReadable(what: string, viewer: Viewer, scope: SearchScope, rows: { id: string; channel?: unknown }[]): void {
   const { db } = current;
   const of = new Map((db.prepare(`SELECT id, channel_id FROM ${scope}`).all() as { id: string; channel_id: string }[]).map(row => [row.id, row.channel_id]));
   const channels = rows.map(({ id }) => ({ id, channel: of.get(scope === "documents" ? id.split("-")[0]! : id) }));
   ask<string[]>({ op: "now", viewer: { person: viewer.personId, channels: viewer.channelIds } }, now => {
     count("rows checked for permission", channels.length);
     for (const { id, channel } of channels) {
-      if (channel !== undefined && now.includes(channel)) continue;
-      if (stale.has(id)) count("waiting rows that moved out of sight during the request");
-      else differs(`${what} returned an unreadable row`, { id, channel, now, person: viewer.personId });
+      if (channel === undefined || !now.includes(channel)) differs(`${what} returned an unreadable row`, { id, channel, now, person: viewer.personId });
     }
   });
 }
@@ -297,12 +296,16 @@ function someQuery(world: World, scope: SearchScope): Query {
 
 type Results = Awaited<ReturnType<typeof scopedQuery>>;
 
-function compareQueries(what: string, { viewer, namespace, scope, known, waiting }: Prepared, queries: { query: Query; channels: Id[] }[], results: Results | null, usesQueue: boolean, isHidden: boolean | null): void {
+function compareQueries(what: string, { viewer, namespace, scope, known: before, waiting }: Prepared, queries: { query: Query; channels: Id[] }[], results: Results | null, usesQueue: boolean, isHidden: boolean | null): void {
   const requests = asked;
   const answered = mode;
+  const waitingNow = currentRows(current.db, namespace, [...waiting.ids]);
+  const known = [...before, ...waitingNow];
+  const channelsBefore = new Map(waiting.rows.map(row => [row.id, row.channel_id]));
+  if (usesQueue && results) count("waiting rows that moved during the request", waitingNow.filter(({ id, channel_id: channel }) => channelsBefore.has(id) && channelsBefore.get(id) !== channel).length);
   tellModel(current);
   ask<{ answers: Answer[]; hidden: boolean }>({
-    op: "query", viewer: modelViewer(viewer), scope, namespace, waiting: usesQueue ? encodedWaiting(waiting, known) : noWaiting, replies: requests.map(({ reply }) => reply),
+    op: "query", viewer: modelViewer(viewer), scope, namespace, waiting: usesQueue ? encodedWaiting(scope, waiting, known) : noWaiting, replies: requests.map(({ reply }) => reply),
     queries: queries.map(({ query, channels }, index) => ({
       channels, filter: query.filters ? encode(query.filters as Filter, known) : null, loadsAll: loadsAll(query), rank: encodedRank(query), limit: typeof query.limit === "number" ? query.limit : mostRows, reply: index,
     })),
@@ -332,7 +335,7 @@ function compareQueries(what: string, { viewer, namespace, scope, known, waiting
 
 async function plainQueries(world: World): Promise<void> {
   const prepared = prepare();
-  const { viewer, namespace, scope, waiting } = prepared;
+  const { viewer, namespace, scope } = prepared;
   const queries = Array.from({ length: random.int(1, 3) }, () => someQuery(world, scope));
   const perChannel = viewer.channelIds.length && random.chance(0.2) ? queries.map(() => random.pick(random.chance(0.8) ? viewer.channelIds : world.channels)) : undefined;
   mayChangeMeanwhile();
@@ -344,7 +347,7 @@ async function plainQueries(world: World): Promise<void> {
     return;
   }
   compareQueries("scopedQuery", prepared, queries.map((query, index) => ({ query, channels: perChannel ? [perChannel[index]!] : viewer.channelIds })), results, true, isHidden);
-  assertReadable("scopedQuery", viewer, scope, results.flatMap(({ rows = [] }) => rows.map(({ id }) => ({ id: String(id) }))), new Set(waiting.rows.map(({ id }) => String(id))));
+  assertReadable("scopedQuery", viewer, scope, results.flatMap(({ rows = [] }) => rows.map(({ id }) => ({ id: String(id) }))));
 }
 
 async function fused(world: World): Promise<void> {
@@ -356,7 +359,7 @@ async function fused(world: World): Promise<void> {
   count("calls of scopedFusion");
   compareQueries("scopedFusion", prepared, queries.map(query => ({ query, channels: viewer.channelIds })), null, true, null);
   const ids = [...new Set(asked.flatMap(({ reply }) => reply.rows!.map(([id]) => id)))];
-  ask<[string, string, string][]>({ op: "fusion", viewer: modelViewer(viewer), scope, waiting: encodedWaiting(waiting, known), reply: { rows: ids.map(id => [id, "0"]), groups: null, total: null } }, hits => {
+  ask<[string, string, string][]>({ op: "fusion", viewer: modelViewer(viewer), scope, waiting: encodedWaiting(scope, waiting, known), reply: { rows: ids.map(id => [id, "0"]), groups: null, total: null } }, hits => {
     compare("scopedFusion: rows", matches.map(({ id, row }) => `${id} ${row.channel_id}`).sort(), hits.map(([id, channel]) => `${id} ${channel}`).sort());
   });
   assertReadable("scopedFusion", viewer, scope, matches);
@@ -558,7 +561,7 @@ async function main(): Promise<number> {
   console.log(`seed ${seed}, ${worlds} databases, ${worlds * casesPerWorld} cases`);
   for (const [what, times] of [...counted].sort(([a], [b]) => a.localeCompare(b))) console.log(`${String(times).padStart(9)}  ${what}`);
   for (const found of differences) console.error(found);
-  const never = ["counts compared with the readable rows", "suggestions made", "suggestions withheld", "channel facets checked", "calls of scopedVectors", "calls of scopedHighlights", "waiting rows whose channel was left during the request", "waiting rows whose channel was archived during the request"].filter(what => !counted.get(what));
+  const never = ["counts compared with the readable rows", "suggestions made", "suggestions withheld", "channel facets checked", "calls of scopedVectors", "calls of scopedHighlights", "waiting rows whose channel was left during the request", "waiting rows whose channel was archived during the request", "waiting rows that moved during the request"].filter(what => !counted.get(what));
   for (const what of never) console.error(`This never happened, so nothing was compared: ${what}.`);
   return counted.get("differences") || never.length ? 1 : 0;
 }

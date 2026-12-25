@@ -26,17 +26,20 @@ It exits with 1 on any difference, and also if one of the events listed in `EXPE
 | `WorkerBuilder.cfg` | Safety: 2 documents, 2 options and none, 3 stored names, stops and starts, crashes, foreign writes | 211,666 distinct states, 2 minutes |
 | `WorkerBuilderWide.cfg` | Safety: 3 documents, foreign writes, writes without an index, namespaces so small that one write builds them; no stop and start | 92,228 distinct states, 2 minutes |
 | `WorkerBuilderLive.cfg` | Safety and liveness: as the first, without stop and start | 73,222 distinct states, 1.5 to 3.5 minutes |
-| `WorkerBuilderFilters.cfg` | Safety and liveness for the switch of `filterable`: 2 documents with 2 values, one of them missing, and all events but a lost job | 24,894 distinct states, 1 minute |
+| `WorkerBuilderFilters.cfg` | Safety and liveness for the switch of `filterable`: 2 documents with 2 values, one of them missing, failures and all other events | 66,942 distinct states, 1 minute |
+| `WorkerBuilderFails.cfg` | Safety and liveness: as `WorkerBuilderLive.cfg`, with up to 2 failures of the job in a row | 167,398 distinct states, 3.5 minutes |
 
 Each run explored every reachable state, with two TLC workers on a busy machine with four cores.
 
-`WorkerBuilderLost.cfg` is expected to fail; see "Known limits of the code".
+`WorkerBuilderGivesUp.cfg` is expected to fail; see "Known limits of the code".
+
+`Attempts` is the number of failures in a row after which a job is given up, 3 here and 8 in the code. `Faults` is the most failures in a row that happen: 0 in the first three configurations, 2 in the next two and 3 in `WorkerBuilderGivesUp.cfg`.
 
 ## What is modelled
 
 One namespace with one attribute. `db` is what is stored: the documents, the option that clients asked for (`want`, 0 is no search), the state of the index (`meta`), whether something changed the documents without telling the index (`stale`), the cursor of a build from nothing, and for each stored name of the attribute a set (`sets`) and its entries (`rows`). An entry is a number made of the option and the value of the document, so that an entry of old options or of an old document differs from the right one. 99 stands for rows that nobody may read. Set 0 has the name of the attribute, set n the name `$n:` and the attribute.
 
-Each action is one write transaction or one change of the queue of the worker: a write with any new documents and options, a step of `run_sets`, a step of the startup backfill, a stop and start that leaves the old threads behind with one more transaction to make, a crash, a write by a program that does not maintain the index, and a write by a server with `REEF_INDEX=0`. A step may index any number of documents, because the real one ends by the clock. `Kind = "filters"` is the switch of `filterable`, which has no old entries to serve meanwhile.
+Each action is one write transaction or one change of the queue of the worker: a write with any new documents and options, a step of `run_sets`, a step of the startup backfill, a failure of the job, which queues it again until it failed too often in a row, a stop and start that leaves the old threads behind with one more transaction to make, a crash, a write by a program that does not maintain the index, and a write by a server with `REEF_INDEX=0`. A step may index any number of documents, because the real one ends by the clock. `Kind = "filters"` is the switch of `filterable`, which has no old entries to serve meanwhile.
 
 ## What is checked
 
@@ -64,13 +67,18 @@ The default is 200 histories of about 40 events, some 8,000 compared transaction
 1. The actions are written a second time in Python (`Model`). For five small sets of constants, TLC exports every reachable state and every transition, and both sets must be equal to those of the Python version.
 2. Real stores run random histories: a `Store`, a `Startup` and a `Worker` with their own threads. The program holds each background thread at the start of a write transaction and decides who goes next, so a seed repeats a history. After each transaction it reads the tables with its own SQL, turns them into a state of the model, and requires that the model allows it. The expected words of each text are a table in the script, not a call of the tokenizer.
 3. A crash copies the database file and its log in the middle of a transaction, after a commit but before what follows it, or between two transactions. A new store opens the copy.
-4. Readers open a transaction, stay in it while others write, build and switch, and then query. The answer must be that of the state in which they began, and must come from the index if the state has one.
-5. `index.verify` must find nothing in any state with a valid index. At the end of each history all threads run until nothing is left, and the index must be complete.
+4. Some steps of `run_sets` end with an error before the commit. The job must be queued again and the count of its failures must be that of the model. The pause is 0 here.
+5. Readers open a transaction, stay in it while others write, build and switch, and then query. The answer must be that of the state in which they began, and must come from the index if the state has one.
+6. `index.verify` must find nothing in any state with a valid index. At the end of each history all threads run until nothing is left, and the index must be complete.
 
 ## Known limits of the code
 
-- **A set build that fails once is not tried again.** If a step fails for another reason than a lock, for instance a full disk, `Worker._run_job` logs the error and forgets the job. The old options keep serving and the metadata say `updating` until the next write to the namespace or the next start. `WorkerBuilderLost.cfg` adds that event, and `NoBuildIsForgotten` fails.
-- **A rebuild of an empty namespace can leave no index.** `builder.run(anew=True)`, which `python -m reef.index rebuild` calls, computes the signature of the index before it forgets the sets. If the options were switched before and all documents deleted since, it reports success with an index that nobody trusts, and the next write drops it. With documents, only the first step is wasted. The model has no action for that command.
+- **A build that keeps failing is given up.** After 8 failures in a row with an error that is not about a lock, over about two minutes, `Worker` logs `giving up` and leaves the build to the next write that needs one or the next start. The old options keep serving and the metadata say `updating` meanwhile. `WorkerBuilderGivesUp.cfg` shows it.
+
+## Findings that are fixed
+
+- **Fixed: a set build that failed once was not tried again.** `Worker._run_job` logged an error that was not about a lock and forgot the job. Now it queues the job again after 1 second, and after twice the pause for each further failure. `WorkerBuilderFails.cfg` has such failures, and `NoBuildIsForgotten` and `EveryBuildIsPublished` hold. Tests: [test_failed_builds.py](../tests/test_failed_builds.py).
+- **Fixed: a rebuild of an empty namespace could leave no index.** `builder.run(anew=True)`, which `python -m reef.index rebuild` calls, computed the signature of the index before it forgot the sets. If the options were switched before and all documents deleted since, it reported success with an index that nobody trusted. Now it forgets the sets first. The model has no action for that command; the same tests cover it.
 
 ## What is not covered
 

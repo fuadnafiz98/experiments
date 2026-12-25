@@ -12,7 +12,7 @@ Writes == {r \in Requests : What[r].kind \in {"put", "clear", "bad", "drop"}}
 Copies == {r \in Requests : What[r].kind = "copy"}
 Recalls == {r \in Requests : What[r].kind = "recall"}
 Tokens == Copies \cup Recalls
-Workers == {"task", "recovery"}
+Workers == {"task", "recovery", "retry"}
 Active == {"start", "begun", "seen", "failing"}
 
 NoRows == [k \in Keys |-> 0]
@@ -195,12 +195,16 @@ CommitRun ==
                   THEN Append(history, tx.of) ELSE history
     /\ UNCHANGED <<client, recovery, up, crashes, faults>>
 
-AfterFault(w, one, storage) ==
-    CASE one.phase = "failing" -> At("gaveup", 0, Waiting)
-      [] ~storage -> At("failing", 0, Failure(500))
-      [] w = "recovery" -> At("failing", 0, Failure(503))
-      [] one.tries < Retries -> At("start", one.tries + 1, Waiting)
-      [] OTHER -> At("gaveup", 0, Waiting)
+HandOver(w, t) ==
+    [run EXCEPT ![w][t] = Resting,
+                !["retry"][t] = IF @.phase = "idle" THEN At("start", 0, Waiting) ELSE @]
+
+AfterFault(w, t, storage) ==
+    LET tries == run[w][t].tries IN
+    CASE ~storage -> [run EXCEPT ![w][t] = At("failing", tries, Failure(500))]
+      [] w = "retry" -> [run EXCEPT ![w][t] = At("start", 0, Waiting)]
+      [] w = "task" /\ tries < Retries -> [run EXCEPT ![w][t] = At("start", tries + 1, Waiting)]
+      [] OTHER -> HandOver(w, t)
 
 Fault(storage) ==
     /\ up
@@ -213,13 +217,13 @@ Fault(storage) ==
        \/ /\ tx.role \in Workers
           /\ storage \/ tx.goal # "mark"
           /\ tx' = NoTx
-          /\ run' = [run EXCEPT ![tx.role][tx.of] = AfterFault(tx.role, @, storage)]
+          /\ run' = AfterFault(tx.role, tx.of, storage)
           /\ client' = client
        \/ \E w \in Workers, t \in Tokens :
           /\ MayStart(w, t) \/ run[w][t].phase \in {"begun", "seen", "failing"}
           /\ storage \/ run[w][t].phase # "failing"
           /\ ~(tx.role = w /\ tx.of = t)
-          /\ run' = [run EXCEPT ![w][t] = AfterFault(w, @, storage)]
+          /\ run' = AfterFault(w, t, storage)
           /\ UNCHANGED <<tx, client>>
     /\ UNCHANGED <<disk, recovery, up, crashes, history>>
 
@@ -293,10 +297,10 @@ TypeOK ==
     /\ disk.rows \in [Names -> [Keys -> 0..Cardinality(Requests)]]
     /\ \A t \in Requests :
         /\ disk.ops[t].state \in {"none", "queued", "working", "finished", "gone"}
-        /\ disk.ops[t].result.code \in {0, 200, 400, 404, 409, 500, 503}
+        /\ disk.ops[t].result.code \in {0, 200, 400, 404, 409, 500}
     /\ client \in [Requests -> {"new", "open", "committed", "acked", "refused", "lost"}]
     /\ \A w \in Workers, t \in Requests :
-        run[w][t].phase \in Active \cup {"idle", "listed", "gaveup"}
+        run[w][t].phase \in Active \cup {"idle", "listed"}
     /\ recovery \in {"off", "listing", "working"}
     /\ tx.role \in {"none", "client"} \cup Workers
 
@@ -330,7 +334,7 @@ RecallSawOneCommittedState ==
 SomebodyOwnsEveryPendingOperation ==
     \A t \in Tokens : disk.ops[t].pending =>
         \/ ~up \/ recovery = "listing" \/ client[t] = "committed"
-        \/ \E w \in Workers : run[w][t].phase \in Active \cup {"listed", "gaveup"}
+        \/ \E w \in Workers : run[w][t].phase \in Active \cup {"listed"}
 
 HistoryOnlyGrows ==
     [][Len(history') >= Len(history) /\ SubSeq(history', 1, Len(history)) = history]_vars

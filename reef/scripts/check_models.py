@@ -29,14 +29,13 @@ VIOLATED = re.compile(r"(?:Invariant|property|Property) (\w+) (?:is|was) violate
 CONFIGURATIONS = {
     "Durability": None,
     "DurabilityEmptied": None,
-    "DurabilityGivesUp": "EveryOperationCompletes",
     "DurabilityLive": None,
     "DurabilityRivals": None,
+    "DurabilityStorageErrors": None,
     "FilterWrites": None,
     "FilterWritesLive": None,
     "FilterWritesLocked": None,
     "FilterWritesNotSerialisable": "Serialisable",
-    "FilterWritesOverlap": "OverlapIsPatched",
     "QueryAdmission": None,
     "QueryAdmissionLive": None,
     "QueryAdmissionMixed": None,
@@ -50,9 +49,10 @@ CONFIGURATIONS = {
     "VectorCacheRebuild": None,
     "VectorCacheRollback": None,
     "WorkerBuilder": None,
+    "WorkerBuilderFails": None,
     "WorkerBuilderFilters": None,
+    "WorkerBuilderGivesUp": "NoBuildIsForgotten",
     "WorkerBuilderLive": None,
-    "WorkerBuilderLost": "NoBuildIsForgotten",
     "WorkerBuilderWide": None,
 }
 COMPARISONS = {
