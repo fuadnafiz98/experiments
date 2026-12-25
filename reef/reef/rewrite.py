@@ -1,9 +1,9 @@
 """Store the documents of a database in another format: python -m reef.rewrite --body-format 1|2.
 
-Format 2 is smaller (see bodies.py), and format 1 is the only one that releases before it read. New
-documents get the format that REEF_BODY_FORMAT names; this command converts those that are there. It
-works in short steps and may run beside the server. A document that is not converted yet stays
-readable, so it can be stopped at any time and started again: what is done is told by the documents.
+Format 2 is smaller (see bodies.py), and format 1 is the only one that releases before it can read.
+New documents get the format that REEF_BODY_FORMAT names; this command converts the stored ones. It
+works in short steps and may run beside the server. It can be stopped at any time and started again,
+as documents of both formats stay readable.
 """
 
 import argparse

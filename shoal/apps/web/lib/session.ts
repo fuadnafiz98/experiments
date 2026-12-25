@@ -8,7 +8,7 @@ import { databasePath } from "./db";
 import { person } from "./store";
 
 export const sessionCookieName = "shoal_session";
-/** The passphrase of everybody in the generated company. `npm run generate` sets it. */
+/** The passphrase of everybody in the generated company, which `npm run generate` sets. */
 export const samplePassphrase = "shoal-sample";
 
 const sessionSeconds = 7 * 24 * 60 * 60;
@@ -25,7 +25,10 @@ function signingKey(): string {
   return storedSecret ??= readOrCreateSecret(path.join(path.dirname(databasePath()), "session-secret"));
 }
 
-/** Linking fails if another process was faster, and never shows a half-written file. */
+/**
+ * Reads the session secret from a file, or creates it.
+ * Of several processes that start at the same time, one creates the file and the others read it, never half-written.
+ */
 export function readOrCreateSecret(file: string): string {
   const read = () => {
     const secret = readFileSync(file, "utf8").trim();
@@ -58,7 +61,7 @@ const credentialOf = (db: DatabaseSync, personId: Id) => db.prepare("SELECT salt
 const derive = promisify<string, string, number, Buffer>(scrypt);
 const hashOf = async (passphrase: string, salt: string) => (await derive(passphrase.normalize("NFKC"), salt, 32)).toString("base64url");
 
-/** Setting a passphrase also ends the person's sessions. */
+/** Sets a passphrase and ends the person's sessions. */
 export async function setPassphrase(db: DatabaseSync, personId: Id, passphrase: string, { sample } = { sample: false }): Promise<void> {
   const salt = randomBytes(16).toString("base64url");
   db.prepare("INSERT OR REPLACE INTO credentials (person_id, salt, hash, is_sample) VALUES (?, ?, ?, ?)").run(personId, salt, await hashOf(passphrase, salt), Number(sample));
@@ -67,7 +70,7 @@ export async function setPassphrase(db: DatabaseSync, personId: Id, passphrase: 
 /** Whether everybody who can sign in does it with the sample passphrase. Once one person has their own, real people may use this Shoal. */
 export const everybodyUsesSamplePassphrase = (db: DatabaseSync): boolean => (db.prepare("SELECT MIN(is_sample) AS sample FROM credentials").get() as { sample: number | null }).sample === 1;
 
-/** The work is done in either case, so that the time does not tell who has a passphrase. */
+/** Checks a passphrase, with the same work for a person who has none, so that the time does not reveal it. */
 export async function passphraseMatches(db: DatabaseSync, personId: Id, passphrase: string): Promise<boolean> {
   const known = credentialOf(db, personId);
   const hash = await hashOf(passphrase, known?.salt ?? "nobody");
@@ -81,7 +84,10 @@ function equal(a: string, b: string): boolean {
 
 const signature = (body: string, { salt, hash }: Credential) => createHmac("sha256", signingKey()).update([body, salt, hash].join("\n")).digest("base64url");
 
-/** The person's hash is part of what is signed, so a new passphrase ends all sessions that began with the old one. */
+/**
+ * Creates a signed token for a session.
+ * The person's hash is part of what is signed, so a new passphrase ends all sessions that began with the old one.
+ */
 export function createSession(db: DatabaseSync, personId: Id, now = Date.now()): string {
   const credential = credentialOf(db, personId);
   if (!credential) throw new Error("A person without a passphrase cannot have a session.");
@@ -110,7 +116,7 @@ export function sessionPerson(db: DatabaseSync, token: string | null, now = Date
   return session ? person(db, session.person) : undefined;
 }
 
-/** A copy of the cookie is worthless afterwards. */
+/** Ends a session, so that a copy of the cookie is worthless afterwards. */
 export function endSession(db: DatabaseSync, token: string | null, now = Date.now()): void {
   const session = readSession(db, token, now);
   if (!session) return;
@@ -121,7 +127,10 @@ export function endSession(db: DatabaseSync, token: string | null, now = Date.no
 export const sessionToken = (cookies: string | null): string | null =>
   cookies?.split(";").map(part => part.trim()).find(part => part.startsWith(`${sessionCookieName}=`))?.slice(sessionCookieName.length + 1) ?? null;
 
-/** The Set-Cookie header for a session, or for none. Over HTTPS, also behind a proxy, the browser never sends it in the clear. */
+/**
+ * Returns the Set-Cookie header for a session, or for none.
+ * Over HTTPS, also behind a proxy, the browser never sends the cookie in the clear.
+ */
 export function sessionCookie(request: Request, token: string | null): string {
   const secure = new URL(request.url).protocol === "https:" || request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() === "https";
   return [`${sessionCookieName}=${token ?? ""}`, "Path=/", "HttpOnly", "SameSite=Lax", `Max-Age=${token ? sessionSeconds : 0}`, ...(secure ? ["Secure"] : [])].join("; ");
@@ -131,7 +140,10 @@ const mostAttempts = 5;
 const attemptWindowMs = 5 * 60_000;
 const attempts = new Map<Id, { count: number; until: number }>();
 
-/** Counts an attempt before the passphrase is checked, so that attempts at the same time count too. False when there were too many. */
+/**
+ * Counts an attempt to sign in, and returns false when there were too many.
+ * Call it before the passphrase is checked, so that attempts at the same time count too.
+ */
 export function mayAttempt(personId: Id, now = Date.now()): boolean {
   const known = attempts.get(personId);
   const current = known && known.until > now ? known : { count: 0, until: now + attemptWindowMs };

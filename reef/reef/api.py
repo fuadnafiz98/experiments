@@ -1,10 +1,8 @@
 """Authenticated HTTP API for Reef's local engine.
 
-GZIP_LEVEL is 1 because, on 1,000 rows of 384 dimensions, it took 73 ms where level 9 took at least
-755 ms, for a body 8% to 43% larger
-(benchmarks/read_perf/results/r8-master-vs-tree/gzip-levels.txt). MAX_WARNINGS and
-MAX_WARNING_NAME_BYTES keep the warning header at 2 KB or less, below what proxies accept. Hints have
-threads of their own, apart from those of queries and writes, which wait.
+GZIP_LEVEL is 1 because higher levels take many times as long for a slightly smaller body.
+MAX_WARNINGS and MAX_WARNING_NAME_BYTES keep the warning header at 2 KB or less, below what proxies
+accept. Hints have their own threads, apart from those of queries and writes, which wait.
 """
 
 import asyncio
@@ -419,11 +417,10 @@ def configure_logging():
 def create_app(path=None, key=None):
     """The HTTP application over one database.
 
-    Only the deadline that a request opened on arrival runs while it waits for its slot. Queries
-    that call a model provider have a budget of their own, and hold no ticket, slot or read
-    transaction while they wait for it. The health probe runs on the event loop with its own thread,
-    so a saturated request pool cannot delay it. AccessMiddleware is added last and is therefore
-    outermost: it times and logs every request, including those refused with 401.
+    While a request waits for its slot, only the deadline opened on its arrival runs. Queries hold
+    no ticket, slot or read transaction while they wait for a model provider. The health probe has
+    its own thread, so a saturated request pool cannot delay it. AccessMiddleware has to be added
+    last, so that it is outermost and also logs requests refused with 401.
     """
     configure_logging()
     key = key or access.admin_key_from_env()
@@ -791,7 +788,7 @@ def create_app(path=None, key=None):
                 resolve(requests, resolved)
 
     def search_loaded(db, info, body, *resolved):
-        """cache.submit(), once more when it failed because of another request.
+        """Return cache.submit(), called once more when it failed because of another request.
 
         Requests for a pinned namespace share one load of its documents, which ends with
         QueryCancelled for all of them when the client of the loading request leaves.
@@ -805,8 +802,8 @@ def create_app(path=None, key=None):
     def search_admitted(name, body, start, resolved=None, repeat=False):
         """The Response to a query, or what is left to do for it outside the slot.
 
-        That is a function that calls the reranking model and returns the Response, or, with
-        `repeat`, None when the schema now asks for vectors that `resolved` lacks.
+        What is left is a function that calls the reranking model and returns the Response. With
+        `repeat`, the result is None when the schema now asks for vectors that `resolved` lacks.
         """
         unknown = {}
         unknown_attributes.set(unknown)

@@ -2,7 +2,7 @@ import type { Played, Results, Timed } from "./hard2-run";
 import { kinds, looksAt } from "./hard2-types";
 
 const share = (right: number, all: number): string => all ? `${right} of ${all} (${Math.round(right / all * 100)}%)` : "none played";
-/** The nearest value above the share, so that p95 of few requests is the slowest one. */
+/** Returns the nearest value above the share, so that p95 of few requests is the slowest one. */
 export const percentile = (values: number[], part: number): number | null => values.length ? [...values].sort((a, b) => a - b)[Math.max(0, Math.ceil(values.length * part) - 1)]! : null;
 const ms = (value: number | null): string => value === null ? "" : value < 10 ? value.toFixed(1) : String(Math.round(value));
 const cell = (text: string): string => text.replaceAll("|", "\\|").replace(/\s+/g, " ");
@@ -17,8 +17,9 @@ const isLate = ({ problems }: Played): boolean => problems.length > 0 && problem
 
 const looksFor = kinds.slice(0, 5) as readonly string[];
 /**
- * The number that counts. It joins two rules, so it names both: kinds 1 to 5 need their exact targets among the first five results, and
- * kind 7 needs the whole result to be right. The film shows the same sentence about its own scenes.
+ * Returns the sentence with the main score of a run.
+ * It joins two rules, so it names both. Kinds 1 to 5 need their exact targets among the first five results, and kind 7 needs the whole
+ * result to be right. The film shows the same sentence about its own scenes.
  */
 export function headline(played: Pick<Played, "kind" | "pass">[]): string {
   const found = played.filter(({ kind }) => looksFor.includes(kind)), whole = played.filter(({ kind }) => kind === "operators and features");

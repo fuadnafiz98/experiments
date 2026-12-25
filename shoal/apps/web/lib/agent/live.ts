@@ -95,8 +95,9 @@ const givesUp = /^\W*I (?:could not|couldn't|cannot|can't|did not|didn't) find\b
 const openingLength = 40;
 
 /**
- * Small models tend to give up when the first search, which the app made for them, does not hold the answer. If the first reply
- * does so, the model is asked again and has to search in its own words. Nobody sees the discarded reply.
+ * Wraps a model so that it has to search in its own words before it may give up.
+ * Small models tend to give up when the search that the app made for them does not hold the answer. If the first reply does so, it is
+ * discarded unseen and the model is asked again.
  */
 export function searchesBeforeGivingUp(model: ChatModel): ChatModel {
   let asked = false;
@@ -141,7 +142,11 @@ export function searchesBeforeGivingUp(model: ChatModel): ChatModel {
   };
 }
 
-/** Tools run one after the other, because parallel scans slow Reef down, and the last step has none, so the loop always ends with an answer. */
+/**
+ * Answers with a chat model that calls the tools.
+ * Tools run one after the other, because parallel scans slow Reef down. The last step has no tools, so the loop always ends with an
+ * answer.
+ */
 export async function liveAnswer(context: AgentContext, request: AgentRequest, { model, viewerName, signal, budgetMs }: Run) {
   const { question, history = [] } = request;
   const started = performance.now();

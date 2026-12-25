@@ -21,7 +21,7 @@ const reactionsOf = (db: DatabaseSync, ids: Id[]): Map<Id, { name: ReactionName;
   return found;
 };
 
-/** What the index stores about messages besides their text. */
+/** Reads what the index stores about messages besides their text. */
 export function messageFacts(db: DatabaseSync, ids: Id[]): Map<Id, MessageFacts> {
   const reactions = reactionsOf(db, ids);
   return new Map(storedFacts(db, ids).map(({ id, channelName, pinnedTs, revision }) => {
@@ -30,7 +30,7 @@ export function messageFacts(db: DatabaseSync, ids: Id[]): Map<Id, MessageFacts>
   }));
 }
 
-/** Messages with everything that a person sees around the text. */
+/** Adds to messages everything that a person sees around the text. */
 export function withState(db: DatabaseSync, messages: Message[]): Message[] {
   const ids = messages.map(({ id }) => id);
   const facts = new Map(storedFacts(db, ids).map(row => [row.id, row]));
@@ -45,13 +45,16 @@ export function withState(db: DatabaseSync, messages: Message[]): Message[] {
   });
 }
 
-/** Changes the text if nobody changed it since `version`. The database decides, so of two people who edit at the same time one always hears about it. */
+/**
+ * Changes the text of a message if nobody changed it since `version`, and returns whether it did.
+ * The database decides, so of two people who edit at the same time one always hears about it.
+ */
 export const changeText = (db: DatabaseSync, id: Id, version: number, text: string): boolean =>
   db.prepare("UPDATE messages SET text = ?, version = version + 1, revision = revision + 1, edited_ts = ? WHERE id = ? AND version = ? AND removed_ts IS NULL").run(text, new Date().toISOString(), id, version).changes === 1;
 
 const touch = (db: DatabaseSync, id: Id) => db.prepare("UPDATE messages SET revision = revision + 1 WHERE id = ?").run(id);
 
-/** False when it was like that already. */
+/** Pins or unpins a message, and returns false when it was like that already. */
 export function setPinned(db: DatabaseSync, id: Id, pinned: boolean): boolean {
   return db.prepare("UPDATE messages SET pinned_ts = ?, revision = revision + 1 WHERE id = ? AND (pinned_ts IS NOT NULL) <> ?").run(pinned ? new Date().toISOString() : null, id, Number(pinned)).changes === 1;
 }
@@ -73,13 +76,13 @@ export interface ChannelSettings { id: Id; name: string; kind: "public" | "priva
 export const channelSettings = (db: DatabaseSync, id: Id): ChannelSettings | undefined =>
   one<ChannelSettings>(db, "SELECT id, name, kind, topic, archived_ts AS archivedTs, retention_days AS retentionDays FROM channels WHERE id = ?", id);
 
-/** The index has the name of the channel in every message, so a new name is a change of each of them. */
+/** Renames a channel. The index has the name in every message, so each message of the channel counts as changed. */
 export function renameChannel(db: DatabaseSync, id: Id, name: string): void {
   db.prepare("UPDATE channels SET name = ? WHERE id = ?").run(name, id);
   db.prepare("UPDATE messages SET revision = revision + 1 WHERE channel_id = ?").run(id);
 }
 
-/** A status that somebody chose stays until they change it, whatever is written in the thread. */
+/** Returns the status of a thread. A status that somebody chose stays until they change it, whatever is written in the thread. */
 export function currentStatus(db: DatabaseSync, threadId: Id, messages: MarkedMessage[]): "open" | "resolved" {
   return one<{ status: "open" | "resolved" | null }>(db, "SELECT chosen_status AS status FROM threads WHERE id = ?", threadId)?.status ?? threadStatus(messages);
 }
@@ -87,11 +90,14 @@ export function currentStatus(db: DatabaseSync, threadId: Id, messages: MarkedMe
 export const chooseStatus = (db: DatabaseSync, threadId: Id, status: "open" | "resolved"): boolean =>
   db.prepare("UPDATE threads SET status = ?, chosen_status = ? WHERE id = ? AND status <> ?").run(status, status, threadId, status).changes === 1;
 
-/** The documents that were shared in a thread and nowhere else in its channel. */
+/** Finds the documents that were shared in a thread and nowhere else in its channel. */
 export const documentsOfThread = (db: DatabaseSync, threadId: Id): Id[] => all<{ id: Id }>(db, `SELECT DISTINCT d.id FROM messages m JOIN documents d ON d.id = m.document_id AND d.channel_id = m.channel_id
   WHERE (m.id = ? OR m.thread_id = ?) AND NOT EXISTS (SELECT 1 FROM messages o WHERE o.document_id = d.id AND o.id <> ? AND o.thread_id IS NOT ?)`, threadId, threadId, threadId, threadId).map(({ id }) => id);
 
-/** With everything that repeats what was said in it: its documents and the drafts of the agent. Otherwise people who may not read the new channel would still find it there. */
+/**
+ * Moves a thread to another channel, together with its documents and the drafts of the agent.
+ * These repeat what was said in the thread, so people who may not read the new channel would otherwise still find it.
+ */
 export function moveThread(db: DatabaseSync, threadId: Id, channelId: Id): { documentIds: Id[]; draftIds: Id[] } {
   const documentIds = documentsOfThread(db, threadId);
   const draftIds = all<{ id: Id }>(db, `UPDATE memory SET channel_id = ?, revision = revision + 1 WHERE drafted_by IS NOT NULL AND source_message_id IN (SELECT id FROM messages WHERE id = ? OR thread_id = ?) RETURNING id`, channelId, threadId, threadId).map(({ id }) => id);
@@ -120,8 +126,8 @@ export function updateThread(db: DatabaseSync, threadId: Id, summary?: string): 
 const comparable = ({ revision: _revision, ...record }: MemoryRecord) => JSON.stringify(Object.entries(record).sort(([a], [b]) => a < b ? -1 : 1));
 
 /**
- * Brings the records of some topics in line with their messages, and returns the ids of those that changed or went away. A record
- * that stays the same keeps its revision, so that nobody is told about a change that did not happen.
+ * Brings the records of some topics in line with their messages, and returns the ids of those that changed or went away.
+ * A record that stays the same keeps its revision, so that nobody is told about a change that did not happen.
  */
 export function refreshTopics(db: DatabaseSync, topics: Iterable<string | null>): Id[] {
   const changed: Id[] = [];
@@ -145,8 +151,8 @@ export interface Removed { messageIds: Id[]; threadIds: Id[]; recordIds: Id[] }
 export const removedText = "This message was removed.";
 
 /**
- * Removes messages with everything derived from them. The first message of a thread that goes on without it stays as an empty place,
- * otherwise the replies would have no home. Returns what the index has to follow.
+ * Removes messages with everything derived from them, and returns what the index has to follow.
+ * The first message of a thread that goes on without it stays as an empty place, because the replies need it.
  */
 export function removeMessages(db: DatabaseSync, ids: Id[]): Removed {
   const messages = [...store.messagesByIds(db, ids).values()];

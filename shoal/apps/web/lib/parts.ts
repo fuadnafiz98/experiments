@@ -8,7 +8,7 @@ type Query = NamespaceMultiQueryParams.Query;
 type Result = NamespaceMultiQueryResponse.Result;
 type Order = [attribute: string, direction: "asc" | "desc"];
 
-/** The channels that a filter allows, or null when it does not say. */
+/** Returns the channels that a filter allows, or null when it does not say. */
 export function channelsIn(filter: Filter | undefined): Id[] | null {
   if (!filter) return null;
   if (filter[0] === "And") return (filter[1] as Filter[]).map(channelsIn).find(found => found !== null) ?? null;
@@ -64,6 +64,7 @@ export function mergeResults(query: Query, results: Result[], fused = false): Re
 interface Answer { results: Result[]; performance: NamespaceMultiQueryResponse["performance"]; billing: NamespaceQueryResponse["billing"] }
 
 /**
+ * Reads the open and the encrypted part of a namespace as one.
  * It adds no permission of its own: the filter comes from scoped.ts, which also checks the merged answer. Parts are read one after the
  * other, because overlapping requests slow each other down in a single Reef process.
  */
@@ -111,7 +112,7 @@ export function readParts(db: DatabaseSync, open: Namespace, sealed: Namespace):
 }
 
 export type Queries = Pick<Namespace, "query" | "multiQuery">;
-/** The same namespace with other ways to ask it. */
+/** Returns the same namespace with other functions to query it. */
 export const withQueries = (namespace: Namespace, queries: Queries): Namespace =>
   new Proxy(namespace, { get: (target, name) => name in queries ? queries[name as keyof Queries] : Reflect.get(target, name) });
 
@@ -119,8 +120,8 @@ const nothing: Omit<NamespaceQueryResponse, "performance" | "billing"> & Result 
 const noWork = { performance: { server_total_ms: 0, exhaustive_search_count: 0 }, billing: {} } as unknown as Pick<NamespaceQueryResponse, "performance" | "billing">;
 
 /**
- * Reads a namespace that does not exist yet as an empty one while its first rows wait in the queue, as they can at the start of a
- * year. Without waiting rows it stays an error, because then somebody has to run the indexing.
+ * Reads a namespace that does not exist yet as an empty one while its first rows wait in the queue.
+ * That happens at the start of a year. Without waiting rows it stays an error, because then somebody has to run the indexing.
  */
 export function emptyWhileWaiting(namespace: Namespace, isWaiting: () => boolean): Namespace {
   const orEmpty = async <T>(ask: () => PromiseLike<T>, empty: T): Promise<T> => {

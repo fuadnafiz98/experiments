@@ -6,7 +6,7 @@ import { ArrowRightIcon } from "@workspace/ui/components/icons";
 import { startConversation } from "../agent/conversation";
 import { useWorkspace } from "../workspace-provider";
 
-/** Opens the agent with a text that somebody already typed somewhere else. */
+/** Returns a function that opens the agent with a text that somebody already typed somewhere else. */
 export function useAskAgent(): (question: string) => void {
   const router = useRouter();
   const { session } = useWorkspace();

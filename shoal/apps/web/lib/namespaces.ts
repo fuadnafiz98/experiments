@@ -11,7 +11,7 @@ export const singleNamespace: Record<Exclude<SearchScope, "messages">, string> =
   threads: "shoal-threads", memory: "shoal-decisions", documents: "shoal-documents",
 };
 
-/** A copy of the memory in which the agent may write drafts, see drafts.ts. */
+/** The name of the copy of the memory in which the agent may write drafts, see drafts.ts. */
 export const sandboxNamespace = "shoal-sandbox";
 
 export function scopeOf(namespace: string): SearchScope {
@@ -21,7 +21,7 @@ export function scopeOf(namespace: string): SearchScope {
   return found ?? "messages";
 }
 
-/** The text attribute of each scope. It has a BM25 index and an embedding. */
+/** The text attribute of each scope, which has a BM25 index and an embedding. */
 export const textAttribute: Record<SearchScope, string> = { messages: "text", threads: "summary", memory: "statement", documents: "text" };
 /** The datetime attribute that date filters and sorting use. */
 export const timeAttribute: Record<SearchScope, string> = { messages: "ts", threads: "last_ts", memory: "ts", documents: "ts" };
@@ -38,7 +38,7 @@ const time: AttributeSchema = { type: "datetime", filterable: true };
 const count: AttributeSchema = { type: "uint", filterable: true };
 const flag: AttributeSchema = { type: "bool", filterable: true };
 
-/** The schema that Shoal starts with. Administrators can change options on the Index page, see index-schema.ts. */
+/** The schemas that Shoal starts with. Administrators can change options on the Index page, see index-schema.ts. */
 export const schemas: Record<SearchScope, () => Schema> = {
   messages: () => ({
     text: searchable(), channel_id: key, author_id: key, thread_id: key, ts: time, month: key, kind: key, is_root: flag, has_document: flag, reply_count: count,
@@ -62,12 +62,16 @@ const month = (ts: string) => ts.slice(0, 7);
 
 const textHash = (text: string) => createHash("sha256").update(text).digest("base64url").slice(0, 12);
 
-/** What can change about a message without its text. No thread id is empty, because Reef treats all rows without a value as one group. */
+/** What can change about a message without its text. */
 export interface MessageFacts { channelName: string; pinned: boolean; reactions: string[]; reactionCount: number; revision: number }
 
 const unchanged: MessageFacts = { channelName: "", pinned: false, reactions: [], reactionCount: 0, revision: 1 };
 
-/** The API truncates dates to days at most, so counting by month or year needs a stored month. */
+/**
+ * Builds the index row of a message.
+ * The month is stored, because the API truncates dates to days at most and could not count by month or year. `conversation_id` is never
+ * empty, because Reef treats all rows without a value as one group.
+ */
 export const messageRow = (m: MarkedMessage, facts = unchanged): Row => ({
   id: m.id, text: m.text, channel_id: m.channelId, author_id: m.authorId, thread_id: m.threadId, ts: m.ts, month: month(m.ts), kind: m.kind,
   is_root: m.isRoot, has_document: m.documentId !== null, reply_count: m.replyCount,
@@ -80,7 +84,7 @@ export const threadRow = (t: StoredThread): Row => ({
   message_count: t.messageCount, participants: t.participants, status: t.status, text_hash: textHash(t.summary),
 });
 
-/** The topic is part of the indexed text, because statements often leave out what they are about. */
+/** Builds the index row of a record. The topic is part of the indexed text, because statements often leave out what they are about. */
 export const memoryRow = (r: MemoryRecord): Row => ({
   id: r.id, statement: `${r.topic}: ${r.statement}`, kind: r.kind, status: r.status, channel_id: r.channelId, thread_id: r.threadId, owner_id: r.ownerId, ts: r.ts,
   month: month(r.ts), topic: r.topic, source_message_id: r.sourceMessageId, revision: r.revision ?? 1, text_hash: textHash(`${r.topic}: ${r.statement}`),
@@ -89,8 +93,8 @@ export const memoryRow = (r: MemoryRecord): Row => ({
 const chunkLength = 600;
 
 /**
- * Splits a document on paragraphs into chunks of about 600 characters. A heading stays with the paragraph below it. Of twelve documents
- * described in other words, passages of 600 characters put eleven among the first five, passages of 1,400 characters nine.
+ * Splits a document on paragraphs into chunks of about 600 characters.
+ * A heading stays with the paragraph below it. Longer chunks are found less often when somebody describes them in other words.
  */
 export function documentChunks(body: string): string[] {
   const chunks: string[] = [];
@@ -105,7 +109,7 @@ export function documentChunks(body: string): string[] {
   return chunks;
 }
 
-/** Each chunk starts with the document title so that it can be found by name. */
+/** Builds the index rows of a document, one per chunk. Each chunk starts with the title, so that it can be found by name. */
 export const documentRows = (d: SharedDocument): Row[] =>
   documentChunks(d.body).map((text, chunk) => ({
     id: `${d.id}-${chunk}`, text: `${d.title}\n\n${text}`, document_id: d.id, channel_id: d.channelId, author_id: d.authorId, ts: d.ts, month: month(d.ts), title: d.title, chunk, text_hash: textHash(`${d.title}\n\n${text}`),

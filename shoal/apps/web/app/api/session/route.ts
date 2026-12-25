@@ -8,13 +8,13 @@ import { people, person } from "../../../lib/store";
 
 export const dynamic = "force-dynamic";
 
-/** What the sign-in page needs. The only route besides signing in that answers without a session. */
+/** Returns what the sign-in page needs. Besides signing in, this is the only route that answers without a session. */
 export const GET = () => respond((): SignInOptions => {
   const db = database();
   return { people: people(db).map(({ id, name }) => ({ id, name })), samplePassphrase: everybodyUsesSamplePassphrase(db) ? samplePassphrase : null };
 });
 
-/** Every failure gets the same answer, so that it does not tell who has a passphrase. */
+/** Signs a person in. Every failure gets the same answer, so that it does not tell who has a passphrase. */
 export async function POST(request: Request): Promise<Response> {
   let token: string | null = null;
   const response = await respond(async () => {

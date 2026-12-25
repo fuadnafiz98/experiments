@@ -15,7 +15,7 @@ export interface Marker {
   snippet: (id: string, indexedText: string, cuts?: Range[]) => string;
 }
 
-/** Finds the matches with the app's own rules. */
+/** Finds the matches in a text with the app's own rules. */
 export function appRanges(text: string, words: string, conditions: TextConditions = {}): Range[] {
   const prefixes = [...new Set((conditions.prefixes ?? []).map(prefix => prefix.toLowerCase()))];
   const starts = prefixes.length ? [...text.matchAll(/[\p{L}\p{N}]+/gu)].filter(([word]) => { const lower = word.toLowerCase(); return prefixes.some(prefix => lower.startsWith(prefix)); }).map((match): Range => [match.index, match.index + match[0].length]) : [];
@@ -31,8 +31,9 @@ function patternRanges(text: string, { patterns = [] }: TextConditions): Range[]
 }
 
 /**
- * Where a wildcard matches, one part after the other. Reef runs its expression in linear time. JavaScript tries every way to share a
- * text among the stars, so a short search for "a*a*a*a*b" could keep the server busy for seconds.
+ * Finds where a wildcard matches, one part after the other.
+ * A regular expression is not used, because JavaScript tries every way to share a text among the stars, and a short search like
+ * "a*a*a*a*b" could keep the server busy for seconds.
  */
 export function wildcardRanges(text: string, typed: string, parts = wildcardParts(typed)): Range[] {
   if (parts.length === 1) return [...text.matchAll(new RegExp(parts[0]!, "gi"))].map((match): Range => [match.index, match.index + match[0].length]);
@@ -53,7 +54,7 @@ export function wildcardRanges(text: string, typed: string, parts = wildcardPart
   });
 }
 
-/** The text without the parts that are not shown, and the ranges moved to their new places. */
+/** Removes the parts of a text that are not shown, and moves the ranges to their new places. */
 export function withoutCuts(text: string, ranges: Range[], cuts: Range[]): { text: string; ranges: Range[] } {
   const kept: Range[] = [];
   let position = 0;
@@ -68,7 +69,7 @@ export function withoutCuts(text: string, ranges: Range[], cuts: Range[]): { tex
   return { text: kept.map(([from, to]) => text.slice(from, to)).join(""), ranges: moved };
 }
 
-/** Marks without a request to Reef. */
+/** Creates a marker that needs no request to Reef. */
 export const appMarker = (words: string, conditions?: TextConditions): Marker => ({
   by: words || requiresText(conditions) ? "app" : null,
   snippet: (_, text, cuts = []) => { const shown = withoutCuts(text, [], cuts).text; return markRanges(shown, appRanges(shown, words, conditions)); },
@@ -87,7 +88,10 @@ function clausesFor(attribute: string, words: string, { phrases = [], prefixes =
 const highlight = (attribute: string, clauses: unknown[]) =>
   ["Highlight", attribute, { include_offsets: "utf-16", fragment_limit: mostSentences, rank_fragments_by: clauses.length > 1 ? ["Sum", clauses] : clauses[0] }];
 
-/** Fuzzy marks the letters that are alike, "baromete" in "barometers". The whole word reads better, if it is the same but for a letter. */
+/**
+ * Extends fuzzy ranges to the whole word if it is the same but for a letter.
+ * Reef's Fuzzy filter marks only the letters that are alike, such as "baromete" in "barometers".
+ */
 export function wholeWords(text: string, ranges: Range[], words: string[]): Range[] {
   const sorted = [...ranges].sort((a, b) => a[0] - b[0]);
   let next = 0;
@@ -100,8 +104,9 @@ export function wholeWords(text: string, ranges: Range[], words: string[]): Rang
 }
 
 /**
- * Reef cannot highlight a Regex or Glob filter, and its Fuzzy filter allows one wrong letter from six letters on, so Shoal looks itself
- * where Reef cannot.
+ * Creates a marker that uses the highlights of Reef.
+ * Reef cannot highlight a Regex or Glob filter, and its Fuzzy filter allows a wrong letter only from six letters on, so Shoal looks itself
+ * in those cases.
  */
 export async function reefMarker(calls: ReefCall[], viewer: Viewer, scope: SearchScope, pages: Map<string, string[]>, words: string, conditions: TextConditions = {}): Promise<Marker> {
   const own = appMarker(words, conditions);

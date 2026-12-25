@@ -17,7 +17,7 @@ import { type AgentContext, channelNamesOf, channelProblem } from "./tools";
 
 export type AgentMessage = UIMessage<never, { step: ToolStep; answer: AgentAnswer }>;
 
-/** The mode of a run. Tests pass their own models. */
+/** The mode of a run, with the models to use in live mode. */
 export type AgentMode = { mode: "demo" } | { mode: "live"; models: ChatModel[]; budgetMs: number; demoFallback: boolean };
 
 export function configuredMode(): AgentMode {
@@ -27,7 +27,10 @@ export function configuredMode(): AgentMode {
 
 interface Listener { onStep?: (step: ToolStep) => void; onText?: (delta: string) => void; signal?: AbortSignal }
 
-/** No model is asked when no tool may answer, and what tools return is the same in demo and live mode, because answers become history. */
+/**
+ * Answers one question of a person with the scripted agent or a chat model.
+ * No model is asked when no tool may answer. What tools return is the same in both modes, because answers become history.
+ */
 export async function runAgent(db: DatabaseSync, asked: AgentRequest, mode: AgentMode, { onStep, onText, signal }: Listener = {}): Promise<AgentAnswer> {
   const started = performance.now();
   const modelCalls: ModelCall[] = [];
@@ -118,7 +121,7 @@ async function askModels(context: AgentContext, request: AgentRequest, { models,
   return { answer, citations: filter.citations };
 }
 
-/** `data-step` parts as tools finish, text parts for the answer, and one `data-answer` part at the end. */
+/** Streams an answer as `data-step` parts while tools finish, text parts, and one `data-answer` part at the end. */
 export function streamAgent(db: DatabaseSync, request: AgentRequest, mode: AgentMode, signal?: AbortSignal) {
   return createUIMessageStream<AgentMessage>({
     onError: error => {

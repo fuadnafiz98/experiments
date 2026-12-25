@@ -2,8 +2,8 @@
  * Plays the second hard scenario set against a running Shoal, over its HTTP routes and with real sessions.
  *   node --import tsx scripts/hard2-run.ts --smoke                      proves that the runner works, with scenarios that are not measured
  *   node --import tsx scripts/hard2-run.ts --measure --label <name>     the measurement
- * Options: --set hard3 (another frozen set of eval/), --base http://127.0.0.1:3000, --kinds 1,2 (by number), --no-agent, --out <folder>, --allow-models.
- * Each text is typed once. Nothing is repeated, warmed up or worded again. eval/hard2/README.md has the rules.
+ * Options are --set hard3 (another frozen set of eval/), --base http://127.0.0.1:3000, --kinds 1,2 (by number), --no-agent, --out <folder>
+ * and --allow-models. Each text is typed once. Nothing is repeated, warmed up or worded again. eval/hard2/README.md has the rules.
  */
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -41,7 +41,10 @@ if (corpus.facts().sha256 !== facts.sha256) throw new Error("The generator makes
 const privateText = new PrivateText(corpus);
 const closed = new Set(facts.hidden.map(({ id }) => id));
 
-/** One request and where its time went. `reefMs` adds up what Shoal reports and is at most `ms`. Null where the app reports nothing. */
+/**
+ * Describes one request and where its time went.
+ * `reefMs` adds up what Shoal reports and is at most `ms`. It is null where the app reports nothing.
+ */
 export interface Timed { kind: "search" | "write" | "agent" | "other"; ms: number; reefMs: number | null; budgetMs?: number }
 export interface Problem { step: string; text: string; late?: true; leak?: true }
 export interface Played {
@@ -290,7 +293,10 @@ for (const scenario of ordered) {
   console.log(`${result.pass ? "pass" : "FAIL"} ${result.id} ${result.title}${result.agent ? ` (agent ${result.agent.pass ? "pass" : "FAIL"})` : ""}${result.problems[0] ? `\n     ${result.problems[0].step}: ${result.problems[0].text}` : ""}`);
 }
 
-/** Only the first run of a measured set is a measurement, and every report that takes its numbers has to repeat what they are worth. */
+/**
+ * Describes the results of a run.
+ * Only the first run of a measured set is a measurement, so every report that takes these numbers has to repeat `standing`.
+ */
 export interface Results {
   set: string; setSha256: string; label: string; run: number | null;
   standing: string; started: string; finished: string;

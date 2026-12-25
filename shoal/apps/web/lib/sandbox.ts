@@ -8,7 +8,7 @@ import { type Route, routeOf, saveRoute, sealedKeyName, sealedName, storedRoute 
 
 const branch = (from: string, to: string) => reef().namespace(to).branchFrom({ source_namespace: from }, { maxRetries: 0 });
 
-/** Makes the branch when the first draft needs it. It shares its rows with the memory until one of them changes. */
+/** Creates the branch of the memory for drafts, if there is none yet. It shares its rows with the memory until one of them changes. */
 export const openSandbox = (db: DatabaseSync): Promise<void> => exclusively(db, singleNamespace.memory, async () => {
   if (storedRoute(db, sandboxNamespace)) return;
   const memory = routeOf(db, singleNamespace.memory);
@@ -27,7 +27,7 @@ export const openSandbox = (db: DatabaseSync): Promise<void> => exclusively(db, 
 export const draftIds = (db: DatabaseSync, condition = "1", ...values: string[]) =>
   (db.prepare(`SELECT id FROM memory WHERE drafted_by IS NOT NULL AND ${condition} ORDER BY ts DESC, id`).all(...values) as { id: Id }[]).map(({ id }) => id);
 
-/** Without drafts nobody needs the branch, and a new one starts from the memory of its day. */
+/** Removes the branch when no draft is left, so that the next one starts from the memory of its day. */
 export function closeSandboxIfEmpty(db: DatabaseSync): void {
   const route = storedRoute(db, sandboxNamespace);
   if (!route || draftIds(db).length) return;

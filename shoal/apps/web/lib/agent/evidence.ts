@@ -1,6 +1,6 @@
 import type { Citation } from "../contract";
 
-/** Tools register what they return, and answers refer to it as [n]. */
+/** Collects what tools return, so that answers can refer to it as [n]. */
 export class Evidence {
   private readonly items: Citation[] = [];
 
@@ -38,9 +38,9 @@ export const withoutCitations = (text: string) => text.replace(marker, "");
 const toolTag = /<\/?(?:invoke|parameter|function|tool_call|function_calls)\b[^>\n]*>/gi;
 
 /**
- * Tidies the text of a model while it streams. The first source mentioned becomes [1], and numbers that no
- * tool returned are dropped, because nothing could be opened for them. So are sources that do not state the claim before the number,
- * which `supports` decides. A marker may arrive in pieces, so an open bracket waits.
+ * Tidies the citations in the text of a model while it streams.
+ * The first source mentioned becomes [1]. Numbers that no tool returned are dropped, and so are sources that do not state the claim before
+ * the number, which `supports` decides. A marker may arrive in pieces, so an open bracket is held back until it closes.
  */
 export function answerFilter(evidence: Evidence, supports: (source: Citation, claim: string) => boolean = () => true) {
   const citations: Citation[] = [];

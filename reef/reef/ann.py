@@ -1,12 +1,12 @@
 """ANN and kNN candidate planning over the IVF index, exact for the probed clusters.
 
+By default, columns of up to REEF_ANN_EXACT_BELOW vectors are scanned exactly, because probing can
+have low recall on data without clusters. Probing costs more per vector than the scan, so a probe
+set above EXACT_PROBE_FRACTION of the column is scanned too.
+
 A query with a component above MAX_QUERY_COMPONENT scans, since its float64 distances could
 overflow. Above STABLE_DIMS dimensions NumPy rounds a matrix of one row differently from one of
-several, so a query for one row plans for two. By default, columns of up to REEF_ANN_EXACT_BELOW
-vectors are scanned exactly: at 100k x 384 that took 0.4 s with recall 1.0, where probing reached
-0.31 on independent Gaussian vectors. Probing costs about 4x as much per vector as the scan, so a
-probe set above EXACT_PROBE_FRACTION of the column is scanned too
-(benchmarks/results/r3-gaussian-100k-sweep.json).
+several, so a query for one row plans for two.
 """
 
 import math
@@ -300,10 +300,8 @@ def plan(part, schema, metric):
 def prepare(part, schema, metric):
     """(VectorPlan, compiled filter or None) of a query part, or raise Fallback.
 
-    No document can make the filter fail.
-
-    An invalid filter falls back, because the engine reports it before a wrong limit or query
-    vector.
+    No document can make the returned filter fail. An invalid filter falls back, because the engine
+    reports it before a wrong limit or query vector.
     """
     try:
         planned = plan(part, schema, metric)
@@ -416,8 +414,8 @@ def _stored_vectors(db, name, col, dims, keys, view):
 def _page_keys(planned, keys, distances, identity):
     """The keys of the first `planned.needed` rows in the engine's order: by distance, then ID.
 
-    The distance of a row does not depend on the rows it is computed with, so these are the
-    distances the engine will compute. Only above STABLE_DIMS that does not hold, and all are kept.
+    Up to STABLE_DIMS dimensions the distance of a row does not depend on the rows it is computed
+    with, so these are the distances that the engine will compute. Above that, all keys are kept.
     """
     if len(keys) <= planned.needed or planned.dims > STABLE_DIMS:
         return keys
@@ -451,14 +449,14 @@ class _Documents:
             raise Fallback from exc
 
     def finish(self):
-        """Nothing: fetch() has billed the documents."""
+        """Do nothing, because fetch() has billed the documents."""
 
 
 class _Members:
     """Tests keys with a Predicate, without their documents, but bills those as if they were read.
 
-    Above filter_budget _Documents leaves the answer to an exact scan. This one goes on, so that a
-    search that probes clusters stays approximate there.
+    Unlike _Documents, it goes on above filter_budget, so that a search that probes clusters stays
+    approximate there.
     """
 
     def __init__(self, source, selected):

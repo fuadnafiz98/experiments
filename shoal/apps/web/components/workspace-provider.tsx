@@ -6,7 +6,7 @@ import type { Channel, Id, Person, Session } from "../lib/contract";
 import { useResource } from "./use-resource";
 
 const CHANGED_KEY = "shoal.session-changed";
-/** Written at every sign-in and sign-out, because browsers tell all other tabs about it. */
+/** Tells all other tabs that somebody signed in or out. Browsers announce a change of local storage to every other tab. */
 export const announceSessionChange = () => window.localStorage.setItem(CHANGED_KEY, String(Date.now()));
 
 interface Workspace {
@@ -19,7 +19,10 @@ interface Workspace {
 
 const WorkspaceContext = createContext<Workspace | null>(null);
 
-/** All tabs share one cookie, so a page of the last person must not stay open in another tab or in the history. */
+/**
+ * Provides the session to the app, and reloads the page when the person changes.
+ * All tabs share one cookie, so a page of the last person must not stay open in another tab or in the history.
+ */
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const { data: session, error, reload } = useResource("session", getSession);
 

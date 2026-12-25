@@ -2,8 +2,8 @@
 
 Four derived structures are kept per namespace: attribute postings (attributes.py), the ordered
 numeric index (ordered.py), BM25 postings (text_index.py) and the float32 vector sidecar with its
-IVF index (ivf.py); ann.py plans vector queries over them. Payload bodies stay the source of truth: everything here can
-be dropped, rebuilt and verified.
+IVF index (ivf.py); ann.py plans vector queries over them. Stored documents stay the source of
+truth, so everything here can be dropped, rebuilt and verified.
 """
 
 import logging
@@ -84,7 +84,8 @@ TABLES = {
 def install(db):
     """Create the index tables; the triggers count document changes made by any build.
 
-    Indexes from before the triggers count as changed, since older builds could leave them stale.
+    Indexes without the triggers count as changed, since the build that wrote them may have left
+    them stale.
     """
     with db:
         db.executescript("BEGIN IMMEDIATE;\n" + DDL)
@@ -102,9 +103,9 @@ def install(db):
 def indexed(db, info):
     """Whether queries on the namespace may use its derived index now.
 
-    An index still in UPGRADABLE_FORMAT counts: it holds everything but the structures the upgrade
-    adds, and `current` tells whether those may be used too. Otherwise every query would scan
-    until the first start after an upgrade had gone through all namespaces.
+    An index still in UPGRADABLE_FORMAT counts, so that queries need not scan until it is upgraded.
+    It lacks only the structures that the upgrade adds, and `current` tells whether those may be
+    used too.
     """
     return enabled() and (valid(db, info) or valid(db, info, UPGRADABLE_FORMAT))
 
@@ -209,8 +210,8 @@ def update(store, db, name, write):
 def _retyped(write):
     """The attributes that a write dropped and gave back with another type.
 
-    To the index they are attributes that left and new ones that came: the write stored every
-    document that had a value, and the old type says nothing about the new values.
+    To the index these attributes left and new ones came, since the old type says nothing about the
+    new values.
     """
     if write.before is None:
         return set()
@@ -269,12 +270,9 @@ def rebuild(store, db, name):
 def upgrade(store, db, name):
     """Bring a valid UPGRADABLE_FORMAT index to FORMAT by adding only what that format lacks.
 
-    A rebuild would also recreate the text index and retrain the vectors, all while holding the
-    write lock. Runs in the caller's transaction, so a crash leaves the old format, which queries
-    do not use and the next start upgrades again.
-
-    The rows of `ordered` go too, as an older build that replaced a newer index does not know this
-    table.
+    This avoids recreating the text index and retraining the vectors under the write lock. It runs
+    in the caller's transaction, so a crash leaves the old format, which the next start upgrades.
+    The rows of `ordered` are deleted first, as an older build may have left stale ones.
     """
     builder.forget(db, name)
     db.execute("DELETE FROM ordered WHERE name=?", (name,))
@@ -344,10 +342,9 @@ def backfill(store, stop=None):
     """Index every unindexed, unencrypted namespace in short write transactions.
 
     `stop` is an optional threading.Event checked between namespaces and between the steps of a
-    build, which the next start resumes. Each build is logged with its position and duration.
-
-    With `stop`, a namespace that fails is tried again, after pauses that grow, until it succeeds:
-    another writer may only have held the write lock for too long. Without, the error is raised.
+    build, which the next start resumes. With `stop`, a namespace that fails is tried again, after
+    pauses that grow, until it succeeds, as another writer may have held the write lock for too
+    long. Without it, the error is raised.
     """
     left = _left[store] = {}
     if not enabled():
@@ -400,7 +397,7 @@ def backfill_left(store):
 def _backfill_one(store, name, position, total, stop=None):
     """Rebuild or upgrade one namespace's index if it is not valid, else queue its maintenance.
 
-    Returns whether the index was not valid and is now.
+    It returns whether the index was not valid and is now.
     """
     started = time.monotonic()
     with store.transaction(write=True) as db:

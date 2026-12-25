@@ -105,7 +105,7 @@ def _batches(lines):
 def _prepare_target(store, name, header):
     """Create the namespace, unless it exists with the same settings and without documents.
 
-    Returns whether it was created.
+    It returns whether the namespace was created.
     """
     with store.transaction() as db:
         exists = Store.info(db, name, optional=True) is not None
@@ -141,11 +141,8 @@ def _remove(store, name, loaded):
 def load(store, name, lines):
     """Write the documents of a file, given as its lines, to an empty namespace; return how many.
 
-    If that fails, a namespace that did not exist before is deleted again.
-
-    At the end the documents are counted, since a line that a file has twice, perhaps in the place of
-    a lost one, replaces its first document.
-
+    If that fails, a namespace that did not exist before is deleted again. The documents are counted
+    at the end, since a repeated line replaces its first document and can hide a lost one.
     Backpressure is off, as the limit on written bytes per second is for clients of the server.
     """
     lines = iter(lines)

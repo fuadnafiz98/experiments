@@ -4,13 +4,13 @@ import { exporting, type InventedWords, posting, removing, searching, smallSearc
 import type { ActionScenario, Crowd, Step } from "./hard2-types";
 import type { Wording } from "./hard2-wording";
 
-/** What a person should wait at most while ten work at the same time. Set as a goal before anything was measured. */
+/** Sets how long a person should wait at most while ten work at the same time, in milliseconds. These are goals and not measured values. */
 export const budgets = { list: 800, words: 1_000, counted: 1_500, hybrid: 1_500, export: 2_000, post: 1_000 } as const;
 
 const searchesEach = 3;
 const postsEach = 3;
 
-/** Eight people search at once while two post, and every answer has to be right and in time. */
+/** Makes the scenarios in which eight people search at once while two post. Every answer has to be right and in time. */
 export function load(corpus: Corpus, invented: InventedWords, leaving: string, { load: own, writes: { say, place }, isTaken, hasSmoke }: Wording): Draft<ActionScenario>[] {
   const channel = (name: string) => corpus.channel(name).id;
   const pool = corpus.outsiders().filter(id => id !== leaving);

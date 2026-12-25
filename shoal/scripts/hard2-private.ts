@@ -39,8 +39,9 @@ const aboutTheChannel = /\b(?:there(?! (?:is|are|was|were|has|have)\b)|therein|i
 const lookedThrough = [3, 4];
 
 /**
- * What a step states about its response, for `leaks`. With the request it also names the search, from which hard2-expected.ts works out
- * every number that belongs into the log. A step that expects nothing at all states zero.
+ * Returns what a step states about its response, for `leaks`.
+ * With the request it also names the search, from which hard2-expected.ts works out every number that belongs in the log. A step that
+ * expects nothing at all states zero.
  */
 export const statedBy = (expect: Expect, request?: Request): Stated => ({
   count: expect.tally?.total ?? expect.total ?? (expect.none ? 0 : undefined), facets: expect.facets, dates: JSON.stringify(expect), ...(request ? { request } : {}),
@@ -50,7 +51,10 @@ export const statedBy = (expect: Expect, request?: Request): Stated => ({
 type By = Map<string, Set<string>>;
 interface Named { id: string; name: string; pattern: RegExp; counts: Record<string, number> }
 
-/** What was typed may come back only as the very same token, never with a label, a notice that something is there, or a count. */
+/**
+ * Finds private content in what an outsider receives.
+ * What was typed may come back only as the very same token, never with a label, a notice that something is there, or a count.
+ */
 export class PrivateText {
   private readonly ids: By = new Map();
   private readonly runs: By = new Map();

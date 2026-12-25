@@ -143,9 +143,9 @@ def _parse_limit(body, schema, *, required):
 def _nonzero_limit(body):
     """`body` with a limit of 0 replaced by 2.
 
-    The index paths choose documents for a page of at least one row. Asking them for such a page
-    and returning none of it refuses the same requests as any other limit does. It is two rows
-    because only for one row does the billing depend on a switchable path ("wide-vector").
+    The index paths choose documents for a page of at least one row, so a limit of 0 is planned as
+    another one, and refuses the same requests. It is two rows because the billing for one row
+    depends on a switchable path ("wide-vector").
     """
     limit = body.get("limit", body.get("top_k"))
     if isinstance(limit, dict):
@@ -539,9 +539,8 @@ def _is_bm25(rank_by):
 def _check_ranking(rank_by, schema, metric):
     """Raise the error that a sort, a vector search or one BM25 leaf gives whatever the documents.
 
-    Ranking no rows raises those of the first two. In a score formula an error that a document
-    causes in one clause comes before the error of the next clause, so a formula is left to the
-    ranking.
+    A score formula is left to the ranking, because an error that a document causes in one clause
+    comes before the error of the next clause.
     """
     if not isinstance(rank_by, list) or not rank_by or not isinstance(rank_by[0], str):
         rank([], rank_by, schema, metric)
@@ -555,9 +554,9 @@ def _check_ranking(rank_by, schema, metric):
 def _prepare(body, schema, metric):
     """The _Prepared form of a query part, or the error that comes before any a document causes.
 
-    Errors come in this order: the filter's own, one a document causes in the filter, those of the
-    plan, then those of the ranking. Without a filter, or with one that no document can make fail,
-    nothing in between depends on documents, so all of these are raised here.
+    Errors come in this order: the filter's own, one that a document causes in the filter, those of
+    the plan, then those of the ranking. If a document can make the filter fail, the later ones are
+    left until the documents are read.
     """
     if not isinstance(body, dict):
         raise ValueError("Each query must be an object")
@@ -592,7 +591,8 @@ def _prepare(body, schema, metric):
 def _cannot_fail(prepared):
     """Whether no document can make a query part fail.
 
-    For sorts, one BM25 leaf without parameters (large ones overflow for some texts) and plain counts.
+    This holds for sorts, for one BM25 leaf without parameters, as large ones overflow for some
+    texts, and for plain counts.
     """
     body, plan = prepared.body, prepared.plan
     if plan is None or "compute_attributes" in body:

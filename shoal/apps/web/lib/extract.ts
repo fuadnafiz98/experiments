@@ -8,7 +8,7 @@ export const memoryKinds = ["decision", "problem", "solution", "question", "idea
 /** A message with the topic that ties related records together. */
 export type MarkedMessage = Message & { topic: string | null };
 
-/** Demo mode uses rules over message markers, live mode asks the chat model. */
+/** Finds out what messages say, with rules over markers in demo mode and with the chat model in live mode. */
 export interface Extractor {
   classify(text: string, threadTopic: string | null): Promise<{ kind: MemoryKind; topic: string } | null>;
   summarize(messages: MarkedMessage[]): Promise<string>;
@@ -36,7 +36,7 @@ export function classifyByRules(text: string, threadTopic: string | null): { kin
   return null;
 }
 
-/** Root message plus the outcome, if the thread reached one. */
+/** Summarizes a thread by its first message and the outcome, if it reached one. */
 export function summarizeByRules(messages: MarkedMessage[]): string {
   const [root, ...replies] = messages;
   const outcome = replies.findLast(message => message.kind === "decision" || message.kind === "solution");
@@ -92,8 +92,9 @@ const isMemory = (message: MarkedMessage): message is MarkedMessage & { kind: Me
 export interface Directory { idByHandle: Map<string, string>; publicChannelIds: Set<string> }
 
 /**
- * Records for every marked message of one topic. A later decision supersedes earlier ones. Messages in a private
- * channel never change the status of records outside it, because the status alone would reveal them.
+ * Creates the records for every marked message of one topic.
+ * A later decision supersedes earlier ones. Messages in a private channel never change the status of records outside it, because the
+ * status alone would reveal them.
  */
 export function recordsForTopic(messages: MarkedMessage[], { idByHandle, publicChannelIds }: Directory): MemoryRecord[] {
   const marked = messages.filter(isMemory);

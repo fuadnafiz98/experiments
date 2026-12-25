@@ -19,7 +19,7 @@ export function chosenOptions(db: DatabaseSync, scope: SearchScope): Map<string,
   return new Map((db.prepare("SELECT attribute, options FROM index_options WHERE scope = ?").all(scope) as { attribute: string; options: string }[]).map(({ attribute, options }) => [attribute, JSON.parse(options) as AttributeOptions]));
 }
 
-/** They are kept in the app database, so that every later write and every rebuild uses them too. */
+/** Saves the chosen options of an attribute, so that every later write and every rebuild uses them. */
 export function saveOptions(db: DatabaseSync, scope: SearchScope, attribute: string, options: AttributeOptions): void {
   db.prepare("INSERT OR REPLACE INTO index_options (scope, attribute, options) VALUES (?, ?, ?)").run(scope, attribute, JSON.stringify(options));
 }
@@ -37,7 +37,7 @@ export function withOptions(schema: AttributeSchemaConfig, { search, language, s
 
 const asConfig = (schema: AttributeSchema): AttributeSchemaConfig => typeof schema === "string" ? { type: schema } : schema as AttributeSchemaConfig;
 
-/** The schema that writes send: Shoal's own with the chosen options. */
+/** Returns the schema that writes send: Shoal's own with the chosen options. */
 export function schemaFor(db: DatabaseSync, scope: SearchScope): Record<string, AttributeSchemaConfig> {
   const chosen = chosenOptions(db, scope);
   return Object.fromEntries(Object.entries(schemas[scope]()).map(([name, schema]) => [name, chosen.has(name) ? withOptions(asConfig(schema), chosen.get(name)!) : asConfig(schema)]));

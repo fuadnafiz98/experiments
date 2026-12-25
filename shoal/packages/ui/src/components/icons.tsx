@@ -73,8 +73,9 @@ import { cn } from "@workspace/ui/lib/utils"
 type IconProps = React.SVGProps<SVGSVGElement> & { size?: number | string; title?: string }
 
 /**
- * Icons are Nucleo's free Micro Bold set (nucleo-micro-bold-essential), 20px grid, 2px stroke. After `shadcn add`, point the imports from
- * "lucide-react" here.
+ * Shows an arrow that points down.
+ * The icons here are Nucleo's free Micro Bold set (nucleo-micro-bold-essential) with a 20px grid and a 2px stroke. After `shadcn add`,
+ * point the imports from "lucide-react" here.
  */
 export const ArrowDownIcon = IconArrowDown
 export const ArrowLeftIcon = IconArrowLeft
@@ -134,6 +135,7 @@ export const UsersIcon = IconUsers
 
 export const BellIcon = IconBellFill18
 /**
+ * Shows a chevron that points down.
  * Micro Bold has no chevrons, X, plus, minus, search, bell, credit card, spinner or link, so those are from nucleo-ui-essential-fill-18.
  * The circle check and the sidebar panel are from nucleo-core-essential-fill-24.
  */
@@ -145,14 +147,14 @@ export const CreditCardIcon = IconCreditCardFill18
 export const LinkIcon = IconLinkFill18
 export const Loader2Icon = IconLoaderFill18
 export const MinusIcon = IconMinusFill18
-/** A stand-in (unordered list), because no free Nucleo set has a "more" icon. */
+/** Shows an unordered list in place of a "more" icon, because no free Nucleo set has one. */
 export const MoreHorizontalIcon = IconUnorderedListFill18
 export const PlusIcon = IconPlusFill18
 export const SearchIcon = IconMagnifierFill18
 export const XIcon = IconXmarkFill18
 export const CircleCheckIcon = IconCircleCheckFill24
 
-/** Mirrored, because Nucleo's free sets only have a right-hand sidebar icon. */
+/** Shows a sidebar on the left. It is mirrored, because Nucleo's free sets only have a right-hand sidebar icon. */
 export function PanelLeftIcon({ className, ...props }: IconProps) {
   return <IconSidebarRightFill24 className={cn("-scale-x-100", className)} {...props} />
 }
@@ -162,8 +164,9 @@ const SIDEBAR_FRAME =
 const SIDEBAR_HOLLOW = "M3,18V6c0-.551.449-1,1-1h11v14H4c-.551,0-1-.449-1-1Z"
 
 /**
- * IconSidebarRightFill24's path split into the frame and the hollow it cuts out. Open, a second copy of the hollow slides 2 units and thins
- * the bar.
+ * Shows a sidebar whose bar gets thinner when it is open.
+ * The path of IconSidebarRightFill24 is split into the frame and the hollow it cuts out. When open, a second copy of the hollow slides 2
+ * units over the bar.
  */
 export function SidebarToggleIcon({
   open,

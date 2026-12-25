@@ -160,8 +160,8 @@ const citations: Citation[] = [
 ];
 
 /**
- * Sample data for working without a server (NEXT_PUBLIC_SHOAL_FIXTURES=1). Set localStorage "shoal.fixtures" to "empty" or "error" to see
- * those states.
+ * Sample data for working without a server (NEXT_PUBLIC_SHOAL_FIXTURES=1).
+ * Set localStorage "shoal.fixtures" to "empty" or "error" to see those states.
  */
 export const fixtureApi = {
   async signInOptions(): Promise<SignInOptions> {

@@ -60,15 +60,18 @@ export async function dropIndex(db: DatabaseSync): Promise<void> {
   db.exec("DELETE FROM index_progress; DELETE FROM index_namespaces; DELETE FROM index_builds; DELETE FROM index_jobs");
 }
 
-/** The jobs that bring the rows of these messages, threads and records in line with the app. `known` has the time of messages that are gone. */
+/**
+ * Returns the jobs that bring the rows of these messages, threads and records in line with the app.
+ * `known` has the time of messages that are gone.
+ */
 export function rowsToFollow(db: DatabaseSync, { messageIds = [], threadIds = [], recordIds = [] }: { messageIds?: Id[]; threadIds?: Id[]; recordIds?: Id[] }, asker?: Asker, known?: ReadonlyMap<Id, string>): Request[] {
   const rows = (lane: string, ids: Id[]): Request[] => ids.length ? [{ lane, work: { type: "rows", ids: [...new Set(ids)] }, asker }] : [];
   return [...[...byYear(db, messageIds, known)].flatMap(([lane, ids]) => rows(lane, ids)), ...rows(singleNamespace.threads, threadIds), ...rows(singleNamespace.memory, recordIds)];
 }
 
 /**
- * Reads what a message says and updates everything that follows from it: its kind, its thread and the memory. `before` is the topic
- * it had, when its text was edited. Returns the ids of the jobs.
+ * Reads what a message says and updates what follows from it: its kind, its thread and the memory.
+ * `before` is the topic it had, when its text was edited. Returns the ids of the jobs.
  */
 export async function followMessage(db: DatabaseSync, id: Id, extractor: Extractor, asker: Asker, before: string | null = null): Promise<number[]> {
   const message = store.message(db, id)!;
@@ -85,7 +88,7 @@ export async function followMessage(db: DatabaseSync, id: Id, extractor: Extract
   });
 }
 
-/** The same, sent to Reef while somebody waits. */
+/** Does the same as `followMessage` and sends the jobs to Reef while somebody waits. */
 export async function indexMessage(db: DatabaseSync, id: Id, extractor: Extractor, asker: Asker, before: string | null = null): Promise<ReefCall[]> {
   return flush(db, await followMessage(db, id, extractor, asker, before));
 }

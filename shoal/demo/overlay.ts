@@ -64,7 +64,10 @@ function pointer(): void {
 
 const escape = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
 
-/** It is part of the recording only. The app runs in a frame below, so nothing of it is covered or changed. */
+/**
+ * Shows what the recording says around the app.
+ * It is part of the recording only. The app runs in a frame below, so nothing of it is covered or changed.
+ */
 export class Overlay {
   private page: any;
 

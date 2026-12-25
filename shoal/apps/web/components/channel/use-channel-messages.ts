@@ -16,7 +16,7 @@ interface Loaded {
   hasNewer: boolean;
 }
 
-/** The messages of one channel: the newest page, or the page around `anchor` when a link points at an older message. */
+/** Loads the messages of one channel. It loads the newest page, or the page around `anchor` when a link points at an older message. */
 export function useChannelMessages(channelId: Id, viewerId: Id | undefined, anchor: Id | null) {
   const [loaded, setLoaded] = useState<Loaded>();
   const [error, setError] = useState<string>();

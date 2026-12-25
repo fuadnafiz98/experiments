@@ -5,8 +5,9 @@ export type Shape = "ticket" | "file" | "code" | "wildcard";
 export interface Pattern { operator: "Regex" | "Glob" | "IGlob"; value: string; typed: string; shape: Shape }
 
 /**
- * Conditions that a text has to meet, apart from how well it matches. None of what is under `without` may be in it. Reef shortens a prefix
- * like a word, so "story" becomes "stori" and no longer begins "storyboard".
+ * Conditions that a text has to meet, apart from how well it matches.
+ * Nothing under `without` may be in the text. Reef shortens a prefix like a word, so "story" becomes "stori" and no longer begins
+ * "storyboard".
  */
 export interface TextConditions {
   phrases?: string[];
@@ -36,7 +37,7 @@ function isNumbered(typed: string): boolean {
   return parts.length > 2 || /^(?!(?:19|20)\d\d$)\d{4,}$/.test(parts[1]!);
 }
 
-/** The filter for a word that names one particular thing. A part of a longer number does not count as a match. */
+/** Builds the filter for a word that names one particular thing, or returns null. A part of a longer number does not count as a match. */
 export function identifierPattern(typed: string): Pattern | null {
   if (/^[A-Z][A-Z0-9]{1,9}-\d{1,8}$/.test(typed) || /^[a-z]{2,10}-(?!(?:19|20)\d\d$)\d{3,8}$/.test(typed)) return { operator: "Regex", value: `(?i)\\b${escaped(typed)}\\b`, typed, shape: "ticket" };
   if (isNumbered(typed)) return { operator: "Regex", value: `(?i)\\b${escaped(typed)}\\b`, typed, shape: "ticket" };
@@ -51,7 +52,7 @@ function wildcardPattern(typed: string): Pattern | null {
   return { operator: "Regex", value: `(?i)${wildcardParts(typed).join("\\S*")}`, typed, shape: "wildcard" };
 }
 
-/** What has to stand between the stars, as expressions without repetition. */
+/** Returns what has to stand between the stars of a wildcard, as expressions without repetition. */
 export function wildcardParts(typed: string): string[] {
   const edge = (letter: string | undefined) => letter && /[\p{L}\p{N}_]/u.test(letter) ? "\\b" : "";
   const parts = typed.replace(/^\*+|\*+$/g, "").split(/\*+/).map(escaped);
@@ -71,7 +72,8 @@ function leaveOut(plain: string, without: ParsedQuery["without"]): boolean {
 }
 
 /**
- * It reads "exact phrase", prefix*, +required, either|or, -without, from:, in:, before:, after: and has:document. A minus before a number
+ * Reads the operators in a typed query.
+ * They are "exact phrase", prefix*, +required, either|or, -without, from:, in:, before:, after: and has:document. A minus before a number
  * stays one, because people write about -40 degrees.
  */
 export function parseQuery(raw: string): ParsedQuery {
@@ -102,28 +104,28 @@ export function parseQuery(raw: string): ParsedQuery {
   return parsed;
 }
 
-/** Whether a text has to contain something. */
+/** Whether the conditions say that a text has to contain something. */
 export const requiresText = (conditions: TextConditions | undefined): conditions is TextConditions =>
   Boolean(conditions && (conditions.phrases?.length || conditions.prefixes?.length || conditions.all?.length || conditions.any?.length || conditions.patterns?.length));
 
-/** Whether a text must not contain something. */
+/** Whether the conditions say that a text must not contain something. */
 export const leavesOut = (conditions: TextConditions | undefined): conditions is TextConditions =>
   Boolean(conditions?.without && Object.values(conditions.without).some(list => list.length > 0));
 
 export const hasConditions = (conditions: TextConditions | undefined): conditions is TextConditions => requiresText(conditions) || leavesOut(conditions);
 
-/** All words that a ranking can use, required ones and names included. */
+/** Returns all words that a ranking can use, required ones and names included. */
 export const rankedText = (words: string, { phrases = [], all = [], any = [], patterns = [] }: TextConditions = {}): string =>
   [words, ...phrases, ...all, ...any.flat(), ...patterns.filter(({ shape }) => shape !== "wildcard").map(({ typed }) => typed)].filter(Boolean).join(" ");
 
 /**
- * Whether each text that meets the conditions contains a word that the ranking looks for. Then the ranking already found all
- * candidates, and Reef checks the conditions on those only. It reads every text otherwise, a second for each year.
+ * Whether each text that meets the conditions contains a word that the ranking looks for.
+ * Then the ranking finds all candidates, and Reef checks the conditions on those only. Otherwise it reads every text, which is slow.
  */
 export const isAnchored = ({ phrases = [], all = [], any = [] }: TextConditions): boolean =>
   phrases.some(phrase => queryWords(phrase).length > 0) || all.some(one => !ignoresWord(one)) || any.some(group => !group.some(ignoresWord));
 
-/** The conditions as filters, cheap ones first: Reef stops at the first that fails, and splitting a text into words is slow. */
+/** Turns the conditions into filters, cheap ones first. Reef stops at the first that fails, and splitting a text into words is slow. */
 export function conditionFilters(attribute: string, { phrases = [], prefixes = [], all = [], any = [], patterns = [], without }: TextConditions): Filter[] {
   const filters: unknown[] = patterns.map(({ operator, value }) => [attribute, operator, value]);
   for (const prefix of prefixes) {
@@ -141,7 +143,7 @@ export function conditionFilters(attribute: string, { phrases = [], prefixes = [
 const phraseFilter = (attribute: string, phrase: string): unknown[] => queryWords(phrase).length ? [attribute, "ContainsTokenSequence", phrase]
   : [attribute, "Regex", `(?i)${phrase.trim().split(/\s+/).map(escaped).join("\\s+")}`];
 
-/** What must not be in a text, again the cheap ones first. A word counts in every form, like in a search for it. */
+/** Builds the filters for what must not be in a text, cheap ones first. A word counts in every form, like in a search for it. */
 export function exclusionFilters(attribute: string, { words, phrases, patterns }: NonNullable<TextConditions["without"]>): Filter[] {
   const indexed = words.filter(one => !ignoresWord(one));
   return [
@@ -152,7 +154,7 @@ export function exclusionFilters(attribute: string, { words, phrases, patterns }
   ].map(filter => ["Not", filter]) as Filter[];
 }
 
-/** 2025, 2025-03 or 2025-03-14 as the time it begins and ends. */
+/** Returns when a period such as 2025, 2025-03 or 2025-03-14 begins and ends, or null. */
 export function periodOf(value: string): { start: string; end: string } | null {
   const found = value.match(/^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?$/);
   if (!found) return null;

@@ -21,7 +21,7 @@ export function requireOpenChannel(db: DatabaseSync, channelId: Id): void {
   if (channelSettings(db, channelId)?.archivedTs) throw new RequestError(409, "This channel is archived. Nothing in it can be changed.");
 }
 
-/** A message that the person may read. Everything else does not exist for them. */
+/** Returns a message that the person may read, and reports every other one as not existing. */
 export function readableMessage(db: DatabaseSync, personId: Id, id: Id): MarkedMessage {
   const message = store.message(db, id);
   if (!message || !store.canRead(db, personId, message.channelId)) throw new RequestError(404, "This message does not exist or you cannot read it.");
@@ -38,8 +38,8 @@ function changeable(db: DatabaseSync, personId: Id, id: Id): MarkedMessage {
 export const shownMessage = (db: DatabaseSync, id: Id): Message => withState(db, [store.toMessage(store.message(db, id)!)])[0]!;
 
 /**
- * Everything is written to the app database first, together with the jobs that tell Reef. A kind given by a model comes later, from
- * `readWithModel`.
+ * Posts a message and indexes it.
+ * The app database is written first, together with the jobs that tell Reef. A kind given by a model comes later, from `readWithModel`.
  */
 export async function postMessage(db: DatabaseSync, input: { channelId: Id; authorId: Id; text: string; threadId: Id | null }): Promise<Changed> {
   requireOpenChannel(db, input.channelId);
@@ -58,7 +58,10 @@ export async function postMessage(db: DatabaseSync, input: { channelId: Id; auth
   return { message: shownMessage(db, message.id), reef };
 }
 
-/** `version` is the one of the text that the person started from. If somebody changed it since, nothing happens and they are told. */
+/**
+ * Changes the text of a message.
+ * `version` is the one that the person started from. If somebody changed the text since, nothing happens and they are told.
+ */
 export async function editMessage(db: DatabaseSync, personId: Id, id: Id, { text, version }: { text: string; version: number }): Promise<Changed> {
   const message = changeable(db, personId, id);
   if (message.authorId !== personId) throw new RequestError(403, "Only the author can edit a message.");
@@ -122,8 +125,9 @@ export async function markThread(db: DatabaseSync, personId: Id, threadId: Id, s
 }
 
 /**
- * Moves a thread to another channel. Reef changes only the channel in the rows, unless private channels are encrypted and the thread
- * goes to one: its rows then move to the other namespace.
+ * Moves a thread to another channel.
+ * Reef changes only the channel in the rows, unless private channels are encrypted and the thread goes to one. Its rows then move to the
+ * other namespace.
  */
 export async function moveThreadTo(db: DatabaseSync, personId: Id, threadId: Id, channelId: Id): Promise<{ reef: ReefCall[] }> {
   const root = threadRoot(db, personId, threadId);
@@ -156,8 +160,8 @@ export async function moveThreadTo(db: DatabaseSync, personId: Id, threadId: Id,
 }
 
 /**
- * Lets the chat model find decisions that carry no marker, and summarize the thread. Does nothing in demo mode, and nothing for
- * channels whose text must not go to a provider.
+ * Lets the chat model find decisions that carry no marker, and summarize the thread.
+ * It does nothing in demo mode and for channels whose text must not go to a provider.
  */
 export async function readWithModel(db: DatabaseSync, id: Id): Promise<void> {
   const reader = extractor();

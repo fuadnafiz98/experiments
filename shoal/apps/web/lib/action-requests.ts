@@ -7,7 +7,7 @@ const version = z.number().int().min(1);
 const scope = z.enum(["messages", "threads", "memory", "documents"]);
 const days = z.number().int().min(1).max(36_500);
 
-/** No schema here names the person who asks, that is the session's part. */
+/** The body of a request that edits a message. No schema in this file names the person who asks, because only the session decides that. */
 export const editSchema = z.object({ text, version });
 export const reactionSchema = z.object({ name: z.enum(reactionNames), on: z.boolean() });
 export const pinSchema = z.object({ pinned: z.boolean() });

@@ -1,4 +1,4 @@
-/** Seeded pseudo-random source (mulberry32), so a seed always produces the same company. */
+/** Gives pseudo-random numbers from a seed (mulberry32), so that a seed always produces the same company. */
 export class Random {
   private state: number;
 

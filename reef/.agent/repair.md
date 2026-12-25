@@ -1,0 +1,11 @@
+# repair Fri Dec 25 18:34:13 UTC 2026
+- retype defect fixed (index.update/_retyped, builder.forget_fields), test in test_text_rebuild
+- access: change_answer, model + comparison (3024 requests, 0 differences; reverted leak caught)
+- bodies: cut body refused; written_cases in refine_bodies; b4 b5 caught
+- schema: known-defect allowance gone, vector drop checked alone; c3 and unfixed retype caught
+- shoal: lostMeanwhile, t4 and t1 caught
+- backup damaged chunk + export repeated line fixed with tests; Backup.lean next
+- Backup.lean: restore_backup unconditional, accepted_loses_nothing; refine agrees
+- RRF fsum, test
+- docs, VERIFICATION, knowledge sentences done; check_models started after bk2 plant
+- final checks done: 52/52, ruff clean

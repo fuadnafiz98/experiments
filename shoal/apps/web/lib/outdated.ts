@@ -17,7 +17,10 @@ const listedIds = 100;
 const nothing: Waiting = { ids: new Set(), rows: [], without: [] };
 const unused = new Set(["reactions", "reaction_count", "channel_name"]);
 
-/** What waits for one namespace. Shoal leaves these rows out of what Reef answers and answers for them itself. A failed write counts as waiting. */
+/**
+ * Returns the writes that wait for one namespace, failed ones included.
+ * Shoal leaves these rows out of what Reef answers and answers for them itself.
+ */
 export const waitingIn = (db: DatabaseSync, namespace: string): Waiting => unlessChanged(db, `waiting in ${namespace}`, () => read(db, namespace));
 
 function read(db: DatabaseSync, namespace: string): Waiting {
@@ -59,5 +62,5 @@ const rowsOfChannels = (db: DatabaseSync, scope: SearchScope, namespace: string,
 const rowsOfThread = (db: DatabaseSync, scope: SearchScope, namespace: string, threadId: Id): Id[] => scope === "threads" ? [threadId]
   : (db.prepare("SELECT id FROM messages WHERE (thread_id = ? OR id = ?) AND substr(ts, 1, 4) = ?").all(threadId, threadId, namespace.slice(-4)) as { id: Id }[]).map(({ id }) => id);
 
-/** Whether the write about a row waits. */
+/** Whether the write about a row still waits. */
 export const waits = ({ ids }: Waiting, scope: SearchScope, id: Id): boolean => ids.has(id) || (scope === "documents" && ids.has(id.split("-")[0]!));

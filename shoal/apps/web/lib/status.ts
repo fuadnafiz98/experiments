@@ -10,7 +10,10 @@ import { queueStatus } from "./queue";
 import { recentCalls, reef, reefUrl } from "./reef";
 import { routes } from "./routing";
 
-/** What Reef measured about its own vector searches, or null when it did not. It only looks at searches that skip a part of the vectors. */
+/**
+ * Reads what Reef measured about its own vector searches, or null when it did not.
+ * Reef only measures searches that skip a part of the vectors.
+ */
 export function recallFrom(metrics: string): RecallMetrics | null {
   const values = (name: string) => metrics.split("\n").filter(line => line.startsWith(name) && /[{ ]/.test(line[name.length] ?? "")).map(line => Number(line.slice(line.lastIndexOf(" ") + 1)));
   const sum = (name: string) => values(name).reduce((total, value) => total + value, 0);
@@ -18,7 +21,7 @@ export function recallFrom(metrics: string): RecallMetrics | null {
   return samples ? { samples, mean: sum("reef_ann_recall_sum") / samples, low: sum("reef_ann_recall_low_total"), scanned: sum("reef_ann_exact_by_recall") } : null;
 }
 
-/** For administrators. It covers the whole index, but of the recent requests only those of the person who asks. */
+/** Returns the state of the whole index for administrators. Of the recent requests it has only those of the person who asks. */
 export async function indexStatus(personId: Id, db = database()): Promise<IndexStatus> {
   const status = {
     reefUrl: reefUrl(), mode: modelConfig().mode, embedModel: embeddingModel(), recent: recentCalls(personId), queue: queueStatus(db),

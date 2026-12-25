@@ -1,8 +1,8 @@
 """Counts, and counts per group, of the documents that a predicate selects, from the index alone.
 
-MAX_GROUPS and MAX_MEMBERSHIPS are at most the limits of the engine, which then refuses the request
-in its own words. MAX_COLUMNS stays below the 64 tables that SQLite joins, of which the filter can
-be one.
+MAX_GROUPS and MAX_MEMBERSHIPS are at most the limits of the engine, so that the engine itself
+refuses a request above them. MAX_COLUMNS stays below the 64 tables that SQLite joins, of which the
+filter can be one.
 """
 
 import json
@@ -66,9 +66,8 @@ def _requested(source, part, schema):
     """(_Columns of the groups, {label: _Column} of the distinct counts), or None.
 
     The part has passed validation. None stands for an aggregate or group that is not counted here.
-
-    SQLite reports either of 0.0 and -0.0 for their group, so groups of floats are left to the
-    engine.
+    Groups of floats are left to the engine, as SQLite reports either of 0.0 and -0.0 for their
+    group.
     """
     groups, distinct = [], {}
     for group in part.get("group_by", []):
@@ -99,10 +98,8 @@ class _Statements:
     def entries(self, results, column, joins=(), suffix="", names=("a", "b")):
         """Columns `names` of `results` over the entries of `column` as v0, joined with others.
 
-        `joins` are (SQL join, alias, _Column) triples.
-
-        The + before the key keeps the entries in the order of their values, in which they are
-        counted.
+        `joins` are (SQL join, alias, _Column) triples. The + before the key keeps the entries in
+        the order of their values, in which they are counted.
         """
         name = self.source.name
         tested, where, operands = "", "v0.name=? AND v0.field=?", [name, column.field]
@@ -145,9 +142,9 @@ class _Statements:
 def grouped(source, part, schema, predicate):
     """({group: {label: count}}, keys of other documents to count), or None to read documents.
 
-    A part without groups has the one group (). Every document that has an entry for each grouped
-    attribute is counted. The others have a null or a value that is not in the index; they are in
-    none of the counted groups, except in (), for which add_unposted() completes the counts.
+    A part without groups has the one group (). The documents to count lack an entry for a grouped
+    attribute, because their value is null or not in the index. They are in none of the counted
+    groups, except in (), for which add_unposted() completes the counts.
     """
     if (requested := _requested(source, part, schema)) is None:
         return None
@@ -188,7 +185,7 @@ def add_unposted(counts, part, schema, rows):
 def _count_groups(statements, part, groups, distinct, cap):
     """What grouped() returns for a part with groups, at most MAX_COLUMNS of them.
 
-    The group of a distinct value without a posting is known only from the document.
+    A distinct value without a posting needs its document, as only that tells the group.
     """
     names = [f"v{i}" for i in range(len(groups))]
     joins = [("CROSS JOIN", name, column) for name, column in zip(names[1:], groups[1:], strict=True)]

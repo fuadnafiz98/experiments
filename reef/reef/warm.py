@@ -2,10 +2,8 @@
 
 A run loads the vector columns that queries scan into vector_cache.py, and reads the parts of the
 index that queries start from, so that the operating system keeps them in memory. It reads no
-document and changes no data.
-
-The statements name the primary key, since SQLite would otherwise count rows in a smaller index that
-few queries use.
+document and changes no data. The statements name the primary key, since SQLite would otherwise
+count rows in a smaller index that few queries use.
 """
 
 import logging

@@ -10,8 +10,8 @@ const pageSize = 2_000;
 export interface SearchExport { rows: ExportRow[]; truncated: boolean }
 
 /**
- * Reads the results page by page with the cursor of the search. What the person may read is looked up again for every page and for
- * every row, because somebody can leave a channel while a long export runs.
+ * Reads all results of a search page by page.
+ * What the person may read is looked up again for every page and every row, because somebody can leave a channel while a long export runs.
  */
 export async function exportSearch(db: DatabaseSync, personId: Id, request: SearchRequest, { signal, most = deepest, page = pageSize }: { signal?: AbortSignal; most?: number; page?: number } = {}): Promise<SearchExport> {
   const rows: ExportRow[] = [];
@@ -46,8 +46,9 @@ function cell(value: string): string {
 }
 
 /**
- * Begins with a byte order mark, because spreadsheets otherwise misread letters with accents. A cell that begins like a formula would run
- * in a spreadsheet, and anybody can write such a message.
+ * Writes rows as CSV for spreadsheets.
+ * It begins with a byte order mark, because letters with accents are misread otherwise. A cell that begins like a formula is made
+ * harmless, because a spreadsheet would run it and anybody can write such a message.
  */
 export const toCsv = (rows: ExportRow[]): string => `\uFEFF${[columns, ...rows.map(row => columns.map(column => row[column]))].map(line => line.map(cell).join(",")).join("\r\n")}\r\n`;
 

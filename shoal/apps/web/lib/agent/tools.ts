@@ -23,7 +23,7 @@ export interface AgentContext {
   named?: NamedChannel[];
 }
 
-/** An input the caller can correct. Its message goes back to the model. */
+/** An input that the caller can correct, with a message that goes back to the model. */
 export class ToolInputError extends Error {}
 
 const learning = (context: AgentContext, scope: SearchScope) => ({ onRarity: ({ frequencies, texts }: Rarity) => {
@@ -39,9 +39,12 @@ interface Tool<Input extends z.ZodType, Result> {
 }
 const defineTool = <Input extends z.ZodType, Result>(tool: Tool<Input, Result>) => tool;
 
-/** How well a hit fits by its meaning. "close" ones say something like the query, "loose" ones are only the nearest there are. */
+/** How well a hit fits by its meaning. A "close" hit says something like the query, a "loose" one is only among the nearest there are. */
 export type Closeness = "close" | "loose";
-/** `weak` ones share only ordinary words with the query and are no evidence. */
+/**
+ * One thing that a tool found, with the number under which it is cited.
+ * A `weak` item shares only ordinary words with the query and is no evidence.
+ */
 export interface FoundItem { citation: number; id: Id; closeness?: Closeness; weak?: true; title?: string; channel: string; author: string | null; date: string; text: string; threadId: Id | null; kind: string | null; moreInThread?: number }
 export interface FoundRecord { citation: number; closeness?: Closeness; weak?: true; kind: MemoryRecord["kind"]; status: MemoryRecord["status"]; statement: string; topic: string; owner: string | null; channel: string; date: string; threadId: Id | null }
 
@@ -80,7 +83,7 @@ export const channelNamesOf = ({ db, viewer }: Pick<AgentContext, "db" | "viewer
   return viewer.channelIds.flatMap(id => names.get(id) ?? []);
 };
 
-/** Why no tool can look into a channel. One the person cannot read is reported exactly like one that does not exist. */
+/** Says why no tool can look into a channel. A channel that the person cannot read is reported exactly like one that does not exist. */
 export function channelProblem(context: Pick<AgentContext, "db" | "viewer" | "named">, typed: string): string {
   const { db, viewer: { personId } } = context;
   const name = typed.trim().replace(/^#/, "").toLowerCase();
@@ -262,8 +265,8 @@ function readThread(context: AgentContext, threadId: Id) {
 }
 
 /**
- * The scripted planner and the model both call them, always as one viewer. No tool answers from another channel when the named one cannot
- * be found.
+ * The tools that the scripted planner and the model call, always as one viewer.
+ * No tool answers from another channel when the named one cannot be found.
  */
 export const tools = {
   search_by_meaning: defineTool({

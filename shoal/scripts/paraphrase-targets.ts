@@ -33,7 +33,10 @@ function candidates(db: DatabaseSync, viewerId: string): Target[] {
   ].filter(target => readable.has([...channels].find(([, name]) => name === target.channel)![0]));
 }
 
-/** The same seed gives the same targets. Each topic is used once, and the years take turns. */
+/**
+ * Picks the messages, threads, documents and records that the descriptions look for.
+ * The same seed gives the same targets. Each topic is used once, and the years take turns.
+ */
 export function pickTargets(db: DatabaseSync, viewerId: string, seed: number): Target[] {
   const random = new Random(seed);
   const all = candidates(db, viewerId);
@@ -52,7 +55,7 @@ export function pickTargets(db: DatabaseSync, viewerId: string, seed: number): T
   });
 }
 
-/** Words of the query that also occur in the text, compared by stem and by a common beginning of five letters. */
+/** Returns the words of the query that also occur in the text. Words are compared by stem and by a common beginning of five letters. */
 export function sharedWords(query: string, text: string): string[] {
   const inText = queryWords(text).map(word => ({ word, stem: stem(word) }));
   return queryWords(query).filter(word => inText.some(other => other.stem === stem(word) || (word.length >= 5 && other.word.length >= 5 && word.slice(0, 5) === other.word.slice(0, 5))));

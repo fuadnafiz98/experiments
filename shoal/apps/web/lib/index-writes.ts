@@ -10,11 +10,15 @@ import { measured, reef } from "./reef";
 import { buildOf, type Route, saveRoute, sealedKeyName, sealedName, storedRoute } from "./routing";
 import * as store from "./store";
 
-/** Reef embeds at most 256 texts per write by default. */
+/** The number of rows per write, because Reef embeds at most 256 texts at once by default. */
 export const batchRows = 256;
 const patchedRows = 50_000;
 
-/** Who a write is for. They are told how many rows of their own channel it had, because a new record can change others in channels that they may not read. */
+/**
+ * The person a write is for and the channel they wrote in.
+ * They are told only how many rows of that channel were written, because a new record can change others in channels that they may not
+ * read.
+ */
 export interface Asker { id: Id; channelId: Id | null }
 type Write = Omit<NamespaceWriteParams, "namespace">;
 
@@ -28,9 +32,9 @@ export async function namespaceExists(name: string): Promise<boolean> {
 }
 
 /**
- * Creates both parts of a namespace without rows. Reef takes the key only at that moment, so the first private row must not find the
- * encrypted part missing, and searches ask both parts even if only one has rows.
- * The first write to a namespace decides whether private channels get an encrypted part, and it stays so until a rebuild.
+ * Creates both parts of a namespace without rows.
+ * Reef takes the key only at that moment, and searches ask both parts even if only one has rows. Whether private channels get an encrypted
+ * part is decided at the first write and stays so until a rebuild.
  */
 export async function createParts(db: DatabaseSync, scope: SearchScope, { open, sealed }: Route): Promise<void> {
   const key = sealedKeyName();
@@ -51,7 +55,7 @@ async function prepared(db: DatabaseSync, name: string): Promise<Route> {
   return route;
 }
 
-/** An empty namespace is found empty. A missing one is reported as a missing index. */
+/** Creates an empty namespace, so that searches find nothing instead of reporting a missing index. */
 export const createEmpty = async (db: DatabaseSync, name: string): Promise<void> => createParts(db, scopeOf(name), await prepared(db, name));
 
 const parts = (route: Route) => [{ name: route.open, sealed: false }, ...route.sealed ? [{ name: route.sealed, sealed: true }] : []];
@@ -91,15 +95,19 @@ async function everywhere(db: DatabaseSync, name: string, work: (route: Route, l
 }
 
 /**
- * Rows are built from the app database when they are sent, never earlier, and older rows never replace newer ones. Reef embeds every text
- * that comes without a vector, so text that must not reach the embedding model gets one that means nothing.
+ * Writes rows into a namespace, and into the copy that a rebuild is filling.
+ * Build the rows from the app database right before the call, so that older rows never replace newer ones. Reef embeds every text that
+ * comes without a vector, so text that must not reach the embedding model gets a vector without meaning.
  */
 export const upsertRows = (db: DatabaseSync, name: string, rows: Row[], calls: ReefCall[] = [], asker?: Asker, moved = false): Promise<void> =>
   rows.length ? everywhere(db, name, (route, live) => upsertInto(db, calls, name, route, rows, asker, live, moved)) : Promise.resolve();
 
 export const upsertIntoBuild = (db: DatabaseSync, name: string, build: Route, rows: Row[]): Promise<void> => upsertInto(db, [], name, build, rows, undefined, false);
 
-/** The rows that the app has for these ids now, as they belong into the index. What was removed, archived or never existed is missing. */
+/**
+ * Returns the rows that the app has for these ids now, as they belong into the index.
+ * What was removed, archived or never existed is missing.
+ */
 export function currentRows(db: DatabaseSync, name: string, ids: Id[]): Row[] {
   const scope = scopeOf(name);
   const listed = JSON.stringify(ids);
@@ -113,7 +121,7 @@ export function currentRows(db: DatabaseSync, name: string, ids: Id[]): Row[] {
   return wanted.flatMap(id => { const document = store.sharedDocument(db, id); return document && !channelSettings(db, document.channelId)?.archivedTs ? documentRows(document) : []; });
 }
 
-/** One thing that Reef has to be told. It names rows and never carries their texts. */
+/** One thing that Reef has to be told, which names rows and never carries their texts. */
 export type Work =
   | { type: "rows"; ids: Id[]; moved?: boolean }
   | { type: "attributes"; ids: Id[]; attributes: string[] }
@@ -205,7 +213,7 @@ async function patchWhere(db: DatabaseSync, calls: ReefCall[], name: string, fil
   });
 }
 
-/** The namespaces that hold rows of these messages, with the ids in each. */
+/** Groups the ids of messages by the namespace that holds them. */
 export function byYear(db: DatabaseSync, ids: Id[], known: ReadonlyMap<Id, string> = new Map()): Map<string, Id[]> {
   const found = new Map<string, Id[]>();
   const messages = store.messagesByIds(db, ids);

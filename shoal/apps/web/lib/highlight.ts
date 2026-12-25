@@ -7,12 +7,13 @@ const ignored = new Set((
 const indexed = /[\p{L}\p{N}]+(?:(?:_+|(?<=\p{L})[.'’:·](?=\p{L})|(?<=\p{N})[.,;'’](?=\p{N}))[\p{L}\p{N}]+)*/gu;
 
 /**
- * The words of a text in lower case as the index has them, in order and with every repetition. A sign between two digits or two letters
- * joins them, so "31.20", "v2.4.1" and "report.pdf" are one word each. A hyphen, a slash and the signs of percent and money end one.
+ * Splits a text into lower-case words as the index does, in order and with every repetition.
+ * A sign between two digits or two letters joins them, so "31.20", "v2.4.1" and "report.pdf" are one word each. A hyphen, a slash and the
+ * signs of percent and money end a word.
  */
 export const indexedWords = (text: string): string[] => text.toLowerCase().match(indexed) ?? [];
 
-/** Words of several parts, in one piece. */
+/** Finds the words of a text that have several parts, such as "v2.4.1", in one piece. */
 export const namesIn = (text: string): string[] => [...new Set(text.match(indexed) ?? [])].filter(word => /[^\p{L}\p{N}]/u.test(word));
 
 const isNumberPart = (part: string): boolean => /^\p{L}?\p{N}+$/u.test(part);
@@ -22,16 +23,19 @@ export const queryWords = (query: string): string[] =>
 
 const plainWord = (word: string): string => /n['’]t$/.test(word) ? "not" : word.replace(/['’](?:s|re|ll|ve|d|m)$/, "");
 
-/** What a ranking looks for: the words, and names and numbers of several parts in one piece. Parts of a number are left out. */
+/**
+ * Returns what a ranking looks for: the words of a query, with names and numbers of several parts in one piece.
+ * Parts of a number are left out.
+ */
 export const searchWords = (query: string): string[] => [...new Set(indexedWords(query).map(plainWord).flatMap(word => {
   const parts = word.match(/[\p{L}\p{N}]+/gu)!;
   return parts.length > 1 ? [...parts.filter(part => !isNumberPart(part)), word] : [word];
 }).filter(word => !ignored.has(word)))];
 
-/** What a text has to say to answer a query, each thing once: words, and numbers and versions in one piece. */
+/** Returns each thing that a text has to say to answer a query, once. Numbers and versions stay in one piece. */
 export const termsOf = (query: string): string[] => [...new Map(indexedWords(query).map(plainWord).flatMap(word => /\p{N}/u.test(word) ? [word] : word.match(/[\p{L}\p{N}]+/gu)!).filter(word => !ignored.has(word)).map(word => [stem(word), word])).values()];
 
-/** Every form under which a text can be found, stemmed. */
+/** Returns the stems of every form under which a text can be found. */
 export const stemsIn = (text: string): Set<string> => new Set([...searchWords(text), ...queryWords(text)].map(stem));
 
 /** Whether a word is so common that a search leaves it out. */
@@ -39,10 +43,10 @@ export const ignoresWord = (word: string): boolean => ignored.has(word.toLowerCa
 
 const withoutAccents = (word: string) => word.normalize("NFD").replace(/\p{M}/gu, "");
 
-/** Light suffix stripping, close enough to the index's English stemmer for marking words. */
+/** Strips common endings from a word, close enough to the index's English stemmer for marking words. */
 export const stem = (word: string): string => word.length < 4 || /\p{N}$/u.test(word) ? word : withoutAccents(word).replace(/(ies|ied)$/, "y").replace(/(ings?|ed|es|s|e|ly)$/, "").replace(/(.)\1$/, "$1");
 
-/** The share of the query's words that a text contains, in any form. */
+/** Returns the share of the query's words that a text contains, in any form. */
 export function wordShare(query: string, text: string): number {
   const wanted = termsOf(query);
   if (!wanted.length) return 0;
@@ -50,7 +54,10 @@ export function wordShare(query: string, text: string): number {
   return wanted.filter(word => present.has(stem(word))).length / wanted.length;
 }
 
-/** Replaces each word that no text contains by the one that differs in one letter or, if `complete`, continues it. The most frequent wins. */
+/**
+ * Replaces each word that no text contains by the most frequent similar one.
+ * A similar word differs in one letter or, with `complete`, continues the typed one.
+ */
 export function closestWords(words: string[], texts: string[], { complete } = { complete: true }): string[] {
   const counts = new Map<string, number>();
   for (const word of texts.flatMap(text => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])) counts.set(word, (counts.get(word) ?? 0) + 1);
@@ -58,7 +65,7 @@ export function closestWords(words: string[], texts: string[], { complete } = { 
   return words.map(word => counts.has(word) || word.length < 4 || /\p{N}/u.test(word) ? word : (complete ? known.find(other => other.startsWith(word)) : undefined) ?? known.find(other => other.length > 2 && differsInOneLetter(word, other)) ?? word);
 }
 
-/** One letter was added, left out or replaced. */
+/** Whether one letter was added, left out or replaced between two words. */
 export function differsInOneLetter(a: string, b: string): boolean {
   if (Math.abs(a.length - b.length) > 1) return false;
   let start = 0;
@@ -70,7 +77,7 @@ export function differsInOneLetter(a: string, b: string): boolean {
 /** A part of a text, as positions in it. */
 export type Range = [start: number, end: number];
 
-/** Where a text contains the words of a query in any form. */
+/** Finds where a text contains the words of a query in any form. */
 export function wordRanges(text: string, query: string): Range[] {
   const stems = new Set(searchWords(query).map(stem));
   const isWanted = (word: string) => stems.has(stem(word.toLowerCase()));
@@ -82,7 +89,7 @@ export function wordRanges(text: string, query: string): Range[] {
 
 export const snippet = (text: string, query: string, length = 240): string => markRanges(text, wordRanges(text, query), length);
 
-/** The part of a text with the most of the ranges in it, and <mark> around each. */
+/** Cuts out the part of a text with the most ranges in it, and puts <mark> around each. */
 export function markRanges(text: string, ranges: Range[], length = 240): string {
   const start = windowStart(text, ranges.map(([from]) => from), length);
   const end = Math.min(text.length, start + length);

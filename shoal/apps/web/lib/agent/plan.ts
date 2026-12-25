@@ -38,7 +38,7 @@ const patterns: [Intent, RegExp][] = [
 
 const groupPhrase = /,?\s*\b(?:per|by|for each|in each) (?:month|year|person|author|channel)\b/i;
 
-/** The questions in a text, without greetings and thanks. A second one counts only if it names its own subject. */
+/** Splits a text into its questions, without greetings and thanks. A second question counts only if it names its own subject. */
 export function splitQuestions(text: string): string[] {
   const asked = /[?]/.test(text) ? text.slice(0, text.lastIndexOf("?") + 1) : text;
   const question = asked.replace(/^.*\b(?:tell me|let me know|like to know|wondering)\b[\s:,]*/is, "").trim() || text;
@@ -49,19 +49,19 @@ export function splitQuestions(text: string): string[] {
 /** Whether a question speaks about something named before it. */
 export const refersBack = (question: string): boolean => /\b(it|its|that|they|them|this|those|these)\b/i.test(question);
 
-/** A follow-up together with the last question that names its own subject. "No, the earlier one" means nothing without it. */
+/** Joins a follow-up with the last question that names its own subject. A text like "No, the earlier one" means nothing without it. */
 export function wholeQuestion({ question, history = [] }: Pick<AgentRequest, "question" | "history">): string {
   if (!history.length || (!refersBack(question) && queryWords(question).length > 3)) return question;
   const subject = history.findLast(turn => turn.role === "user" && !refersBack(turn.text)) ?? history.findLast(turn => turn.role === "user");
   return subject ? `${subject.text} ${question}` : question;
 }
 
-/** "The earlier one", "before the change": asks for what was replaced. */
+/** Whether a question asks for what was replaced, as in "the earlier one" or "before the change". */
 export const asksForEarlier = (question: string): boolean => /\b(earlier|previous(ly)?|former(ly)?|before (that|we|it|the)|used to|old(er)? (one|version|rule|way))\b/i.test(question);
 
 export const yearsIn = (question: string): string[] => [...new Set(question.match(/\b20\d{2}\b/g) ?? [])];
 
-/** People named in a text by their full or first name. First names that several people share stand for nobody. */
+/** Finds the people named in a text by their full or first name. A first name that several people share stands for nobody. */
 export function peopleIn(text: string, people: { name: string }[]): string[] {
   const words = new Set(text.toLowerCase().match(/[\p{L}]+/gu) ?? []);
   const first = ({ name }: { name: string }) => name.split(" ")[0].toLowerCase();
@@ -75,7 +75,10 @@ const countGroups: [CountGroup, RegExp][] = [
   ["channel", /./],
 ];
 
-/** `named` are the channels meant, for a follow-up that names other ones than the question before it. */
+/**
+ * Chooses the tools and filters for a question by rules.
+ * `named` are the channels meant, for a follow-up that names other ones than the question before it.
+ */
 export function planQuestion(question: string, people: { name: string }[], channels: string[], named: NamedChannel[] = channelsNamed(question, channels)): Plan {
   let text = plainHyphens(question.trim());
   const plan: Plan = { intent: patterns.find(([, pattern]) => pattern.test(text))?.[0] ?? "lookup", question, query: "", groupBy: "channel", exact: exactIn(question) };
@@ -116,14 +119,14 @@ export function planQuestion(question: string, people: { name: string }[], chann
 
 const stemsOf = (text: string) => new Set(queryWords(text).map(stem));
 
-/** The share of the question's words that appear in a text, ignoring word endings. */
+/** Returns the share of the question's words that appear in a text, ignoring word endings. */
 export function coverage(question: string, text: string): number {
   const wanted = [...stemsOf(question)];
   const present = stemsOf(text);
   return wanted.length ? wanted.filter(word => present.has(word)).length / wanted.length : 0;
 }
 
-/** Orders texts by the question words they contain. A word that few of the texts share counts more. Ties keep their order. */
+/** Orders texts by the question words they contain. A word that few of the texts share counts more, and ties keep their order. */
 export function orderByRelevance<T>(question: string, items: T[], textOf: (item: T) => string): T[] {
   const entries = items.map(item => ({ item, stems: stemsOf(textOf(item)) }));
   const weights = [...stemsOf(question)].map(word => ({ word, weight: Math.log(1 + items.length / (1 + entries.filter(entry => entry.stems.has(word)).length)) }));
@@ -131,7 +134,7 @@ export function orderByRelevance<T>(question: string, items: T[], textOf: (item:
   return entries.map(entry => ({ item: entry.item, score: score(entry.stems) })).sort((a, b) => b.score - a.score).map(entry => entry.item);
 }
 
-/** The sentence of a passage that shares the most words with the question. */
+/** Returns the sentence of a passage that shares the most words with the question. */
 export function bestSentence(question: string, passage: string): string {
   const sentences = passage.replace(/^#.*$/gm, "").split(/(?<=[.!?])\s+|\n+/).map(sentence => sentence.trim()).filter(Boolean);
   return orderByRelevance(question, sentences, sentence => sentence)[0] ?? "";

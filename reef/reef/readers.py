@@ -67,11 +67,9 @@ def through_index(db, info, pin):
 def reject_invalid(store, db, info, body, run=search):
     """Raise the error of a query that is invalid whatever the documents, before loading them.
 
-    Runs the query up to its first use of a document. That is a prefix of the evaluation that
-    follows the load, depending only on the body and schema, so it raises exactly what the
-    evaluation would and nothing for a query that gets further. An unavailable namespace key
-    still wins, as it does when loading. Queries that embed text are left to the evaluation: their
-    model call comes before the documents and must happen once.
+    It runs the query up to its first use of a document, so it raises exactly what the evaluation
+    would. An unavailable namespace key still wins, as it does when loading. Queries that embed text
+    are left to the evaluation, as their model call comes before the documents and must happen once.
     """
     Codec(read_layout(db, info["name"]), store.keys)
     if "Embed" in mentioned(body):
@@ -277,7 +275,7 @@ class Readers:
     def submit(self, db, info, body, *model_args):
         """Search the shared snapshot, or the documents of a namespace that is not pinned.
 
-        Check the persisted generation in the caller's SQLite snapshot before every reuse.
+        The persisted generation is checked in the caller's SQLite snapshot before every reuse.
         """
         name = info["name"]
         args = info["schema"], info["metric"], *model_args

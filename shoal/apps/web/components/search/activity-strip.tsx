@@ -13,7 +13,7 @@ const config = { count: { label: "Results", color: "var(--chart-3)" } } satisfie
 const monthName = new Intl.DateTimeFormat(undefined, { month: "short", year: "numeric", timeZone: "UTC" });
 const nameOf = (month: string) => monthName.format(new Date(`${month}-01T00:00:00Z`));
 
-/** Results per month. A click on a month shows only that month, and the select does the same without a mouse. */
+/** Shows the number of results per month. A click on a month shows only that month, and the select does the same without a mouse. */
 export function ActivityStrip({ facet, filters, update }: { facet: Facet | undefined; filters: Filters; update: (change: Partial<Filters>) => void }) {
   const data = everyMonth(facet?.values ?? []);
   const chosen = data.find(({ month }) => monthRange(month).from === filters.from && monthRange(month).to === filters.to)?.month;

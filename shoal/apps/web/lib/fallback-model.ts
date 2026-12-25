@@ -6,7 +6,7 @@ type CallOptions = Parameters<ChatModel["doStream"]>[0];
 type StreamPart = Awaited<ReturnType<ChatModel["doStream"]>>["stream"] extends ReadableStream<infer Part> ? Part : never;
 type Usage = Extract<StreamPart, { type: "finish" }>["usage"];
 
-/** Its message is written for the person who asked, and never repeats what the provider sent. */
+/** No model could answer. The message is written for the person who asked and never repeats what the provider sent. */
 export class ModelsUnavailableError extends Error {}
 class EmptyAnswerError extends Error {}
 class SilentModelError extends Error {}
@@ -54,8 +54,9 @@ function throwIfHopeless(error: unknown): void {
 }
 
 /**
- * The first model that answers wins, and one that fails rests for a while. Until the first words or tool call a failure is invisible, so
- * another model can take over.
+ * Combines several models into one that answers with the first that works.
+ * A model that fails rests for a while. Another one can take over unseen until the first words or tool call have arrived, but not after
+ * that.
  */
 export function fallbackModel(models: ChatModel[], { onCall, silenceMs = 40_000, pauseMs = 2_000 }: Options = {}): ChatModel {
   async function firstThatAnswers<T>(signal: AbortSignal | undefined, run: (model: ChatModel, signal: AbortSignal, started: number) => Promise<T>): Promise<T> {

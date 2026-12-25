@@ -100,7 +100,7 @@ export function reply(random: Random, channel: string): string {
   return random.pick(social ? socialReplies : workReplies)(random);
 }
 
-/** Threads that mention a decided topic without stating the outcome. */
+/** Lists openings of threads that mention a decided topic without stating the outcome. */
 export const distractorOpeners: ((topic: string, rejected: string) => string)[] = [
   topic => `Where did we write down the outcome on ${topic}? A customer asked and I could not find it.`,
   (topic, rejected) => `Playing devil's advocate on ${topic}: did anyone consider ${rejected}?`,

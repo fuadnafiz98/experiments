@@ -13,7 +13,7 @@ import type { QueryExplanation, ReefCall, SearchScope } from "../../lib/contract
 import { formatMs, formatNumber } from "../format";
 import { errorText } from "../use-resource";
 
-/** The plan of a request, and why Reef read every row if it did. */
+/** Shows the plan of a request, and the reason if Reef read every row. */
 export function Work({ call: { paths, plans } }: { call: ReefCall }) {
   if (!paths) return <span className="text-muted-foreground">Not said by this version of Reef</span>;
   const reads = [...new Set(plans?.flatMap((plan) => plan.match(/reads every one: ([^)]+)/)?.[1] ?? []))];
@@ -28,7 +28,7 @@ export function Work({ call: { paths, plans } }: { call: ReefCall }) {
   );
 }
 
-/** For a search that somebody calls slow: what Reef plans to do, and what it did when the search ran again. */
+/** Explains a search that somebody calls slow. It shows what Reef plans to do, and what Reef did when the search ran again. */
 export function SearchPlan() {
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<SearchScope>("messages");

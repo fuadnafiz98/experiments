@@ -16,7 +16,7 @@ import { pages } from "./store";
 const scopes: SearchScope[] = ["messages", "threads", "memory", "documents"];
 const fixed = new Set(["channel_id", "author_id", "thread_id", "document_id", "month", "revision", "text_hash"]);
 
-/** The namespaces of a kind that have been written to. A new company has no memory yet, for example. */
+/** Returns the namespaces of a kind that have been written to. There may be none, for example because a new company has no memory yet. */
 export async function namespacesOf(db: DatabaseSync, scope: SearchScope): Promise<string[]> {
   const names = scope === "messages" ? pages.years(db).map(messageNamespace) : [singleNamespace[scope]];
   const exist = await Promise.all(names.map(name => namespaceExists(routeOf(db, name).open)));
@@ -36,7 +36,7 @@ function isNeeded(scope: SearchScope, name: string, option: OptionName): boolean
 
 const precisionOf = (type: string | undefined): string | null => type?.match(/(f32|f16|i8)$/)?.[1] ?? null;
 
-/** The schema that Reef has, from the newest namespace of each kind. */
+/** Reads the schema that Reef has, from the newest namespace of each kind. */
 export async function schemaView(db: DatabaseSync): Promise<SchemaView> {
   const attributes: AttributeView[] = [];
   for (const scope of scopes) {
@@ -74,9 +74,9 @@ function checked({ scope, attribute, option, value }: OptionChange): AttributeOp
 }
 
 /**
- * Applies an option to every namespace of its kind. Reef writes the new index inside the request, so the operation shows which
- * namespace is at it. The precision of vectors is fixed when a namespace is made, so that waits for the next rebuild.
- * Attributes for permissions and dates stay filterable, because searches fail for everybody without them.
+ * Applies an option to every namespace of its kind.
+ * Reef writes the new index inside the request, so the operation shows which namespace it is working on. The precision of vectors is fixed
+ * when a namespace is made, so that change waits for the next rebuild.
  */
 export function changeOption(db: DatabaseSync, personId: Id, change: OptionChange): { operation: number | null; finished: Promise<void> } {
   const { scope, attribute, option, value } = change;

@@ -33,9 +33,10 @@ export function exclusively<T>(db: DatabaseSync, lane: string, work: () => Promi
 export interface Request { lane: string; work: Work; asker?: Asker; background?: boolean; notBefore?: number }
 
 /**
- * Saves jobs. Call it in the transaction that changes the app, so that neither exists without the other. A change is saved together with
- * its job, so nobody loses a message when Reef is away. Jobs of one namespace run one after the other, and so does background work of all
- * of them, because Reef has one writer and SQLite does not queue who waits for it.
+ * Saves jobs for Reef and returns their ids.
+ * Call it in the transaction that changes the app, so that neither exists without the other and nothing is lost while Reef is away. Jobs
+ * of one namespace run one after the other. So does all background work, because Reef has one writer and SQLite does not queue who waits
+ * for it.
  */
 export function enqueue(db: DatabaseSync, requests: Request[]): number[] {
   const { sending } = stateOf(db);
@@ -65,7 +66,7 @@ export function enqueue(db: DatabaseSync, requests: Request[]): number[] {
 
 const statusOf = (error: unknown): number => (error as { status?: number }).status ?? 0;
 
-/** How long Reef asks to wait, in milliseconds. */
+/** Returns how long Reef asks to wait, in milliseconds, or null. */
 export function retryHint(error: unknown): number | null {
   const headers = (error as { headers?: Headers }).headers;
   if (!headers?.get) return null;
@@ -78,7 +79,10 @@ export function retryHint(error: unknown): number | null {
   return wait >= 0 ? wait : null;
 }
 
-/** When to send again, or null when the same request would fail again. A full disk needs somebody to make room, so it is asked rarely. */
+/**
+ * Returns the milliseconds until a failed request is sent again, or null when it would fail again.
+ * A full disk needs somebody to make room, so it is tried rarely.
+ */
 export function retryDelay(error: unknown, attempts: number): number | null {
   const status = statusOf(error);
   const growing = (base: number) => Math.min(60_000, base * 2 ** Math.min(attempts, 10));
@@ -175,7 +179,7 @@ export function resumeQueue(db: DatabaseSync): void {
   for (const { lane } of db.prepare("SELECT DISTINCT lane FROM index_jobs WHERE failed = 0").all() as { lane: string }[]) work(db, lane);
 }
 
-/** Waits until nothing is left but failed jobs. For scripts, which end afterwards. */
+/** Waits until nothing is left but failed jobs, for scripts that end afterwards. */
 export async function drainQueue(db: DatabaseSync, patienceMs: number): Promise<number> {
   const ids = (db.prepare("SELECT id FROM index_jobs WHERE failed = 0").all() as { id: number }[]).map(({ id }) => id);
   await flush(db, ids, patienceMs);

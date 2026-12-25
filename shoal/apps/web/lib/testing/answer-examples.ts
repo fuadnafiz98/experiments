@@ -1,9 +1,7 @@
 /**
- * Questions to choose and to check when the scripted agent answers, see `agent/support.ts`. The first list has questions that somebody
- * recorded an answer to, each with its topic in the memory of the demo company. The second has questions without one: some about things
- * that never came up, some about a known subject of which nobody wrote what is asked, and some whose answer is in private channels.
- * Every second question is for choosing, the others are for measuring, see `halves`. No topic is asked about twice, and the topics
- * of the questions in the ground truth that the present rules lost are left out. Measure with apps/web/scripts/measure-answers.ts.
+ * Questions that somebody recorded an answer to, each with its topic in the memory of the demo company.
+ * Every second question is for choosing the rules in `agent/support.ts` and the others are for measuring them, see `halves`. No topic is
+ * asked about twice. Measure with apps/web/scripts/measure-answers.ts.
  */
 export const answerable: { topic: string; question: string }[] = [
   { topic: "alert escalation", question: "How many minutes until an unanswered flood warning goes to the next person?" },
@@ -94,7 +92,7 @@ export const unanswerable: string[] = [
   "What do we pay for each pressure sensor?", "Which security hole in the gateway is still open?", "Whose access token got out?",
 ];
 
-/** A further set, written after one attempt at better rules had failed on the second half, to measure the next one with. */
+/** A further set of questions with a recorded answer, kept apart to measure new rules with. */
 export const laterAnswerable: { topic: string; question: string }[] = [
   { topic: "Harbour pilot", question: "When do the pilot probes go into the harbour?" },
   { topic: "Shoreline 4 launch", question: "Since when does every customer have Shoreline 4?" },

@@ -5,27 +5,28 @@ export const kinds = [
 ] as const;
 export type Kind = (typeof kinds)[number];
 
-/** Results that count. A person looks at the first ones, not at all of them. */
+/** Sets how many of the first results count, because a person does not look at all of them. */
 export const looksAt = 5;
 
-/** Who asks. `joined` are the public channels, `private` the private channels and direct messages of this person. */
+/** Describes who asks. `joined` holds the public channels, and `private` the private channels and direct messages of this person. */
 export interface Asker { id: string; name: string; administrator: boolean; joined: string[]; private: string[] }
 
-/** A set of ids. Long ones are kept as a number and a SHA-256 of the sorted ids, one per line. */
+/** Describes a set of ids. Long ones are kept as a number and a SHA-256 of the sorted ids, one per line. */
 export interface IdSet { count: number; sha256: string; ids?: string[] }
 
 export type ScopedId = { scope: SearchScope; id: string };
 
 /**
- * One text that is typed once. `{person}` and `{title}` stand for what the look before showed. `find` holds the ids that all have to be
- * among the first five, and the response must not call them weak. "nothing" wants an empty result without a count or a suggestion.
+ * Describes one text that is typed once.
+ * `{person}` and `{title}` stand for what the look before showed. `find` holds the ids that all have to be among the first five, and the
+ * response must not call them weak. "nothing" wants an empty result without a count or a suggestion.
  */
 export interface Look {
   text: string; scope: SearchScope; find: string[] | "nothing";
   take?: "author" | "mentioned" | "title";
 }
 
-/** What the agent has to say. */
+/** Describes what the agent has to say. */
 export interface AgentAnswerWanted {
   says: string[];
   mentions: string[];
@@ -37,8 +38,9 @@ export interface AgentAnswerWanted {
 }
 
 /**
- * Counts by name in an answer of the agent. No other number may be in the answer or in the log of its tools. Asked for "each", it has to
- * give all names or some with the total. Asked for the "total" it has to give that, and may split it.
+ * Describes counts by name in an answer of the agent.
+ * No other number may be in the answer or in the log of its tools. Asked for "each", the agent has to give all names, or some with the
+ * total. Asked for the "total", it has to give that and may split it.
  */
 export interface Tally { asked: "each" | "total"; counts: Record<string, number>; total: number }
 
@@ -48,12 +50,15 @@ interface Base {
   missingFeature?: string;
 }
 
-/** Kinds 1 to 5. The looks are judged as search only. The question goes to the agent once and is judged apart. */
+/**
+ * Describes a scenario of kinds 1 to 5, in which somebody looks for something.
+ * The looks are judged as search only. The question goes to the agent once and is judged apart.
+ */
 export interface FindScenario extends Base { form: "find"; looks: Look[]; question: string; answer: AgentAnswerWanted | "nothing" }
 
 export interface Request { method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; path: string; body?: unknown }
 
-/** What a response has to be. Ids may be names of saved responses, such as "$first". */
+/** Describes what a response has to be. Ids may be names of saved responses, such as "$first". */
 export interface Expect {
   status?: number;
   first?: string[];
@@ -80,7 +85,7 @@ export interface Expect {
   cell?: { row: string; column: string; value: string };
 }
 
-/** What a step says beforehand about its response. A number that is stated is no leak, whatever a hidden channel has. */
+/** Describes what a step says beforehand about its response. A number that is stated is no leak, whatever a hidden channel has. */
 export interface Stated {
   count?: number;
   sizes?: number[];
@@ -99,20 +104,23 @@ export interface Step {
   budgetMs?: number;
 }
 
-/** Requests that are sent at the same time. Exactly one may win. The text of the winner is kept as "$winner.text", of the losers as "$loser.text". */
+/**
+ * Describes requests that are sent at the same time, of which exactly one may win.
+ * The text of the winner is kept as "$winner.text", that of the losers as "$loser.text".
+ */
 export interface Race { name: string; race: Step[]; statuses: number[] }
 
-/** Several people at once. Each sends their own steps one after the other. */
+/** Describes several people who act at once. Each sends their own steps one after the other. */
 export interface Crowd { name: string; together: { as: string; does: "search" | "post"; steps: Step[] }[] }
 
 export type Action = Step | Race | Crowd;
 
-/** Kinds 6 to 9. Every step has to hold. `cleanup` undoes what the scenario wrote and is not judged. */
+/** Describes a scenario of kinds 6 to 9, in which every step has to hold. `cleanup` undoes what the scenario wrote and is not judged. */
 export interface ActionScenario extends Base { form: "actions"; actions: Action[]; cleanup: Step[]; destructive?: true }
 
 export type Scenario = FindScenario | ActionScenario;
 
-/** A channel that only its members may know about. */
+/** Describes a channel that only its members may know about. */
 export interface HiddenChannel { id: string; name: string; kind: "private" | "dm"; memberIds: string[]; ids: string[] }
 
 export interface Corpus {
@@ -122,7 +130,7 @@ export interface Corpus {
   hidden: HiddenChannel[];
 }
 
-/** The builder writes these shapes, the runner plays them, and neither knows the other. */
+/** Describes a set of scenarios. The builder writes these shapes and the runner plays them, and neither knows the other. */
 export interface ScenarioSet { version: 1; name: string; corpus: Corpus; scenarios: Scenario[] }
 
 export type SearchBody = Partial<SearchRequest> & { query: string };

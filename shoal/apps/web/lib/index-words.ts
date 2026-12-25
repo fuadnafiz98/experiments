@@ -15,7 +15,7 @@ const derived: [RegExp, string][] = [[/ational$/, "ate"], [/ization$/, "ize"], [
 const shortened: [RegExp, string][] = [[/ational$/, "ate"], [/tional$/, "tion"], [/alize$/, "al"], [/icate$/, "ic"], [/iciti$/, "ic"], [/ative$/, ""], [/ical$/, "ic"], [/ness$/, ""], [/ful$/, ""]];
 const dropped = /(?:ement|ance|ence|able|ible|ment|ant|ent|ism|ate|iti|ous|ive|ize|ion|al|er|ic)$/;
 
-/** The English stemmer of Snowball 3.2, which Reef uses. */
+/** Reduces a word to its stem with the English stemmer of Snowball 3.2, which Reef uses. */
 export function snowball(typed: string): string {
   const own = special.get(typed);
   if (own !== undefined) return own;
@@ -88,8 +88,8 @@ function formOf(word: string): string {
 }
 
 /**
- * Chinese and Japanese characters are words by themselves. Shoal computes the scores of a search from them. Marks and notices use the
- * lighter `stem`, which leaves words readable.
+ * Returns the terms under which Reef indexes a text, for computing scores.
+ * Chinese and Japanese characters are words by themselves. Marks and notices use the lighter `stem`, which leaves words readable.
  */
 export const indexTerms = (text: string): string[] => indexedWords(text).flatMap(word => ideograph.test(word) ? word.match(pieces)! : [word])
   .filter(word => !notIndexed.has(word) && (word.length <= longest / 3 || Buffer.byteLength(word) <= longest)).map(formOf);

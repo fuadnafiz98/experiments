@@ -13,7 +13,7 @@ export interface Understood {
 
 const quoted = (text: string) => `“${text}”`;
 
-/** Reads the operators of a query. A channel that the viewer cannot read is reported exactly like one that does not exist. */
+/** Reads the operators of a typed search. A channel that the viewer cannot read is reported exactly like one that does not exist. */
 export function understand(db: DatabaseSync, viewer: Viewer, original: SearchRequest): Understood {
   const parsed = parseQuery(original.query);
   const request: Understood["request"] = { ...original, query: parsed.words };
@@ -85,7 +85,7 @@ export function understand(db: DatabaseSync, viewer: Viewer, original: SearchReq
   return { request, understood, notices, impossible };
 }
 
-/** The end of a day when only a date is given, which includes the whole day. */
+/** Returns the end of a period, which includes the whole day when only a date is given. */
 export function dayAfter(to: string): string {
   const end = new Date(to);
   if (/^\d{4}-\d{2}-\d{2}$/.test(to)) end.setUTCDate(end.getUTCDate() + 1);
@@ -102,7 +102,7 @@ function sayConditions(parsed: ParsedQuery, say: (kind: UnderstoodPart["kind"], 
   for (const left of [...words, ...phrases.map(quoted), ...patterns.map(({ typed }) => typed)]) say("without", `without ${left}`);
 }
 
-/** Without the names that were only recognised by their shape, for when nothing contains them. Null when there are none. */
+/** Drops the names that were only recognised by their shape, for when nothing contains them. Null when there are none. */
 export function withoutGuesses({ request, understood, notices }: Understood): Understood | null {
   const guesses = request.conditions?.patterns?.filter(({ shape }) => shape !== "wildcard") ?? [];
   if (!guesses.length || !request.conditions) return null;

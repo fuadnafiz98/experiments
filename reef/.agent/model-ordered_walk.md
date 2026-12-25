@@ -1,0 +1,5 @@
+- 16:05 read code; plan: Lean model with lexicographic List Int keys, spans, first_keys, first_by_two
+- 16:20 wrote proofs/OrderedWalk.lean, fixing proofs
+- 16:35 wrote scripts/refine_ordered_walk.py, first run
+- 16:50 model proven, seed 1 equal, faults planted in scratch copy
+- 17:00 README, 11 faults caught, seeds 1 2 3 equal; done

@@ -1,10 +1,10 @@
 """Persistent attribute postings and conservative filter candidate selection.
 
 A write changes WRITE_BATCH rows per statement, because after every statement the thread may lose
-the interpreter lock to a query. Reading a key takes about a hundredth of what scanning its document
-takes, hence MATCHING_KEY_BUDGET. Looking up an operand takes about twice as long as testing a
-document in a scan, hence FREE_OPERANDS and SCANNED_OPERANDS. No request can set a key that begins
-with $, such as UNBUILT.
+the interpreter lock to a query. No request can set a key that begins with $, such as UNBUILT.
+
+Reading a key costs far less than scanning its document, hence MATCHING_KEY_BUDGET. Looking up an
+operand costs more than testing a document in a scan, hence FREE_OPERANDS and SCANNED_OPERANDS.
 """
 
 import json
@@ -71,11 +71,9 @@ def outdated(table, name, old, deleted, changed, patched, stored=None):
     """(source, args, keys) for delete_keys of the entries that a write removes or replaces.
 
     `old` are the fields the table held before the write. If `patched` is not None, only those
-    attributes may differ in the changed rows, and the entries of their other fields stay. `stored`
-    maps the fields that the table knows under another name to that name.
-
-    The source names its index, as SQLite otherwise sometimes reads all entries of a namespace for
-    each key.
+    attributes may differ in the changed rows, and the entries of other fields stay. `stored` maps
+    fields to the other names under which the table knows them. The source names its index, as
+    SQLite may otherwise read all entries of a namespace for each key.
     """
     source = f"{table} INDEXED BY {table}_keys WHERE name=?"
     if not old:
@@ -313,8 +311,9 @@ class _Planner:
 def candidates(source, part, schema, cap, ranges=None):
     """Return bounded candidate keys, or None when a query needs the regular row source.
 
-    The query engine has validated the filter: doing it again takes long for a long list. `ranges` is passed only where candidates replace a scan: elsewhere the number of candidates is
-    billed, so range comparisons must stay out of it.
+    The filter must have been validated by the query engine. Pass `ranges` only where candidates
+    replace a scan: elsewhere the number of candidates is billed, and range comparisons would change
+    it.
     """
     expr = part.get("filters")
     if expr is None or needs_corpus(part) or _uses_corpus(part.get("rank_by")):
@@ -338,9 +337,8 @@ def matching_keys(source, expr, schema, ranges):
     """The keys of precisely the documents a valid filter matches, or None when the index cannot tell.
 
     Every leaf has to be a range, or an Eq, In, Contains or ContainsAny whose operands have
-    postings: those answer exactly (see scalar_equality_keys), and so do their unions and
-    intersections. A filter that a document can make fail is refused: an intersection stops at an
-    empty part, which would hide the failure the scan reports.
+    postings. A filter that a document can make fail is refused: an intersection stops at an empty
+    part, which would hide the failure that the scan reports.
     """
     if not candidate_safe(expr, schema):
         return None
@@ -351,11 +349,8 @@ def matching_keys(source, expr, schema, ranges):
 def scalar_equality_keys(source, expr, schema):
     """Stream exact matches, in key order, for a validated Eq or In on a scalar attribute, or None.
 
-    A document has one value, so it has a posting under at most one operand of an In: no key comes
-    twice, and exactly the documents with such a posting match.
-
-    Callers treat the stream as the exact match set, so there is none for a value too long for a
-    posting.
+    No key comes twice, since a document has one value. The result is None for a value too long for
+    a posting, because callers treat the stream as the exact match set.
     """
     expr = normalised(expr)
     if len(expr) != 3:

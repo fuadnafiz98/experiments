@@ -30,7 +30,7 @@ import { activeFilterCount, modes, noFilters, scopes, sortsFor, useFilters, type
 
 const PAGE = 20;
 
-/** Its own address updates arrive late and must not undo newer typing. */
+/** Shows the search page. Its own address updates arrive late and must not undo newer typing. */
 export function SearchView() {
   const { session, error: sessionError, reload: reloadSession } = useWorkspace();
   const { filters, update } = useFilters();

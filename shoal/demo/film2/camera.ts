@@ -3,17 +3,20 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 
-/** Chromium sends its pictures in the resolution of the device only when it is started with this. */
+/** Makes Chromium send its pictures in the resolution of the device. It does so only when it is started with this argument. */
 export const browserArguments = ["--force-device-scale-factor=2"];
 
-/** `at` is in seconds since 1970. From `speeds[i].at` on the film plays at `speeds[i].speed`, and the strip says so. */
+/**
+ * Describes the pictures of a recording and the speed at which they play.
+ * `at` is in seconds since 1970. From `speeds[i].at` on the film plays at `speeds[i].speed`, and the strip says so.
+ */
 export interface Recording { frames: { file: string; at: number }[]; speeds: { at: number; speed: number }[]; endedAt: number }
 
 const framesPerSecond = 15;
 
 /**
- * Chromium sends a picture whenever something changed, in 2560 by 1440 pixels, because Playwright's own video is too small for the text of
- * the app.
+ * Records the pictures that Chromium sends whenever something changes.
+ * They have 2560 by 1440 pixels. Playwright's own video is too small for the text of the app.
  */
 export class Camera {
   private readonly recording: Recording = { frames: [], speeds: [], endedAt: 0 };
@@ -46,7 +49,7 @@ export class Camera {
   }
 }
 
-/** How long each picture stays, played at the speed that the strip showed at that time. */
+/** Returns how long each picture stays, at the speed that the strip showed at that time. */
 export function durations({ frames, speeds, endedAt }: Recording): number[] {
   const played = (from: number, to: number): number => {
     const cuts = [from, ...speeds.map(({ at }) => at).filter(at => at > from && at < to), to];

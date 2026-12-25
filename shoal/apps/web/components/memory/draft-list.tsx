@@ -13,7 +13,10 @@ import { InlineText } from "../rich-text";
 import { errorText, useResource } from "../use-resource";
 import { useWorkspace } from "../workspace-provider";
 
-/** What the agent proposes to remember. It is kept apart from the memory, so neither search nor the agent's answers use it yet. */
+/**
+ * Shows what the agent proposes to remember.
+ * Drafts are kept apart from the memory, so neither search nor the agent's answers use them until somebody accepts them.
+ */
 export function DraftList({ viewerId, onAccepted }: { viewerId: Id; onAccepted: () => void }) {
   const { data, error, reload } = useResource(`drafts:${viewerId}`, getDrafts);
   if (error) return <p role="alert" className="border-b p-4 text-sm text-destructive">The proposals of the agent did not load. {error}</p>;

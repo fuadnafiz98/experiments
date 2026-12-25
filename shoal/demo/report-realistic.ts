@@ -23,9 +23,9 @@ const judgedNow = (item: JourneyOutcome) => item.checks === checksVersion;
 const inSight = (rank: number | null | undefined) => typeof rank === "number" && rank <= looksAt;
 
 /**
- * What the first typed text had found after each step. Null when the journey looks for no single thing. Each step includes the ones
- * before it, because the person had them on screen. Somebody who starts at the agent sees neither the search nor the help: what they
- * would have shown is asked for beside the journey, and says nothing about the answer. The agent then counts only by its own answer.
+ * Returns what the first typed text had found after each step, or null when the journey looks for no single thing.
+ * Each step includes the ones before it, because the person had them on screen. For somebody who starts at the agent, the search and the
+ * help are only asked for beside the journey, so the agent counts by its own answer alone.
  */
 export function steps(item: JourneyOutcome): Levels | null {
   const { reached, plain } = item;
@@ -37,7 +37,7 @@ export function steps(item: JourneyOutcome): Levels | null {
 
 const range = (values: number[]) => Math.min(...values) === Math.max(...values) ? String(values[0]) : `${Math.min(...values)} to ${Math.max(...values)}`;
 
-/** One table line per way to start, with the lowest and highest count when there are several runs. */
+/** Returns one table line per way to start, with the lowest and highest count when there are several runs. */
 export function threeNumbers(runs: JourneyRun[]): string {
   const row = (name: string, belongs: (item: JourneyOutcome) => boolean): string[] => {
     const perRun = runs.map(run => run.outcomes.filter(belongs).flatMap(item => steps(item) ?? []));
@@ -92,7 +92,7 @@ function everything(run: JourneyRun): string {
   }));
 }
 
-/** Runs of the same version of the app belong together: "final", "final-2" and "final-3". */
+/** Returns the name that runs of the same version of the app share. Runs labelled "final", "final-2" and "final-3" belong together. */
 export const groupOf = ({ mode, label }: Pick<JourneyRun, "mode" | "label">): string => `${mode} ${label.replace(/-\d+$/, "")}`;
 
 function currentGroup(runs: JourneyRun[]): string {

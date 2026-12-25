@@ -15,11 +15,11 @@ export const database = openDatabase();
 export const viewerId = people(database)[0]!.id;
 export const readable: Filter = ["channel_id", "In", readableChannelIds(database, viewerId)];
 export const messages = "shoal-messages-2025";
-/** The probes write to copies with these names and delete them again. */
+/** Names the copies that the probes write to and delete again. */
 export const scratch = "probe-messages";
 
 export const and = (...filters: Filter[]): Filter => ["And", filters];
-/** The setting of a Fuzzy filter that allows one wrong letter in words of six letters or more. */
+/** Sets a Fuzzy filter to allow one wrong letter in words of six letters or more. */
 export const oneTypo = { max_edit_distance: [{ min_query_chars: 6, distance: 1 }] };
 export const percentile = (values: number[], share: number) => values.toSorted((a, b) => a - b)[Math.min(values.length - 1, Math.ceil(values.length * share) - 1)] ?? 0;
 export const round = (value: number) => Math.round(value * 10) / 10;

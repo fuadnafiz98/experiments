@@ -1,16 +1,13 @@
 """Whole vector columns kept in memory between queries, for the exact scan in ann.py.
 
-A cached Column holds the vectors of a column as of one revision of its namespace. A query whose
-snapshot is newer reads the keys that changed in between from the log that ivf.py writes, and their
-vectors from its own snapshot; both together are the column as the snapshot has it. A query that
-finds no usable column reads the vectors from SQLite, and leaves them here for the next one.
+A cached Column holds the vectors of a column as of one revision of its namespace. A query with a
+newer snapshot reads the keys that changed since from the log that ivf.py writes, and their vectors
+from its own snapshot. An entry is trusted only for the index identity it was read under, which
+every rebuild and copy renews, and only if the log goes back to its revision. Every Store has a
+cache of its own, because opening a database empties the log (ivf.restart_logs).
 
-An entry is trusted only for the index identity it was read under, which every rebuild and every
-copy of a namespace renews, and only if the log goes back to its revision. Every Store has a cache of
-its own, because opening a database empties the log (ivf.restart_logs).
-
-SCORE_ROWS float64 rows are 2 MB at 512 dimensions, which stay in the processor's cache until they
-are scored. Looking a vector up by its key costs about 4x as much as reading it in a scan, hence
+SCORE_ROWS is small enough for the rows to stay in the processor's cache until they are scored.
+Looking a vector up by its key costs several times as much as reading it in a scan, hence
 RELOAD_SHARE.
 """
 
@@ -42,7 +39,7 @@ KEY_BYTES = 100
 class Column(NamedTuple):
     """The vectors of a column at one revision: row i of `matrix` (float32) belongs to `keys[i]`.
 
-    In key order, which is the order in which SQLite returns them. Never changed once stored.
+    The rows are in key order, as SQLite returns them, and never change once stored.
     """
 
     identity: bytes
@@ -184,8 +181,9 @@ class _Cache:
     def alone(self, place, size, budget):
         """Yield whether a query may produce a column of `size` bytes; no other produces it meanwhile.
 
-        It may not while another one does, nor when the columns that are being produced would
-        together take more than `budget`. So those and the stored ones take at most twice as much.
+        It may not while another query produces the same column, nor when the columns that are being
+        produced would together take more than `budget`. So those and the stored ones take at most
+        twice as much.
         """
         with self._lock:
             free = place not in self._busy and sum(self._busy.values()) + size <= budget
@@ -291,7 +289,7 @@ class _Loading:
 def loading(source, name, dims):
     """Yield a _Loading to fill with the column, stored at the end if it is complete, or None.
 
-    None if the column is not to be cached: it does not fit, also not beside those that other queries
+    None means that the column is not to be cached: it does not fit beside those that other queries
     are reading, another query is reading it, or a later revision of it is there already.
     """
     state, rows = _state(source, name), ivf.stored_count(source.db, source.name, name)

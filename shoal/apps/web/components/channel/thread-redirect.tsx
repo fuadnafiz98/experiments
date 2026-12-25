@@ -10,7 +10,7 @@ import { ErrorState, LoadingRows } from "../states";
 import { useResource } from "../use-resource";
 import { useWorkspace } from "../workspace-provider";
 
-/** /t/<thread> only knows the thread. Once it is loaded, the thread opens in its channel. */
+/** Opens a thread in its channel once the thread is loaded. The address /t/<thread> does not name the channel. */
 export function ThreadRedirect({ threadId }: { threadId: Id }) {
   const router = useRouter();
   const { session, error: sessionError, reload: reloadSession } = useWorkspace();

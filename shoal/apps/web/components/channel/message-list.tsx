@@ -19,7 +19,11 @@ interface MessageListProps extends MessageHandlers {
   onLoadOlder: () => void; onShowLatest: () => void; onOpenThread: (id: Id) => void; onOpenDocument: (id: Id) => void;
 }
 
-/** The scroller keeps its place on prepend only when the first child of the content changes, so what stands above the list is outside of it. */
+/**
+ * Shows the messages of a channel in a scroller.
+ * The scroller keeps its place when older messages arrive only if the first child of its content changes, so anything above the list has to
+ * stay outside of that content.
+ */
 export function MessageList(props: MessageListProps) {
   if (!props.messages.length) return <EmptyState icon={SendIcon} title="No messages yet" description="Write the first message in this channel." />;
   return (

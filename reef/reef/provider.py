@@ -1,13 +1,13 @@
 """HTTP client for the operator's embedding and reranking providers, and the memory of their vectors.
 
 One `Client` per task posts JSON to `REEF_<task>_URL` over connections that are kept open, repeats
-requests that failed for a passing reason, and turns every failure into a `ModelUnavailable`. The URL,
-the authorization and the proxy are server-side configuration, never request fields.
+requests that failed for a passing reason, and turns every failure into a `ModelUnavailable`. The
+URL, the authorization and the proxy are server-side configuration, never request fields.
 
-All pauses of a query's request together stay below MAX_QUERY_PAUSE, because it holds an execution
-slot for which others wait only 0.8 s. A connection idle for IDLE_SECONDS is not used again, as a
-firewall on the way may have forgotten it without telling. Values shorter than MIN_SECRET_CHARACTERS
-are hidden only after their name, since elsewhere the same characters are most often not a secret.
+All pauses of a query's request together stay below MAX_QUERY_PAUSE, so that a query does not hold
+up others for long. A connection idle for IDLE_SECONDS is not used again, as a firewall may have
+dropped it silently. Values shorter than MIN_SECRET_CHARACTERS are hidden only after their name,
+since elsewhere the same characters are most often not a secret.
 """
 
 import html

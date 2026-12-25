@@ -8,7 +8,7 @@ import { textOf } from "./scenario-file";
 
 const short = (text: string, length: number) => text.length > length ? `${text.slice(0, length - 1).trimEnd()}…` : text;
 
-/** The rule for a text in words, for the strip. */
+/** Says in words, for the strip, when the results for a text are right. */
 export function describeLook({ find }: Look, facts: Pick<Facts, "all">): string {
   if (find === "nothing") return "Passes if the search gives no result, no count and no other spelling";
   const names = find.map(id => `"${short(facts.all<{ title: string }>("SELECT title FROM documents WHERE id = ?", id)[0]?.title ?? textOf(facts as Facts, id) ?? id, find.length > 1 ? 45 : 80)}"`);
@@ -48,7 +48,10 @@ async function watched<T>(film: Film, act: (statusOf: (path: string, text: strin
   } finally { film.shoal.page.off("response", note); }
 }
 
-/** Who, what and when it is right all come from the set, and scripts/hard2-judge.ts decides exactly as in the measurement. */
+/**
+ * Makes the scenes of the film from the scenarios of a set.
+ * Who, what and when it is right all come from the set, and scripts/hard2-judge.ts decides exactly as in the measurement.
+ */
 export const journeyScenes = (scenarios: FindScenario[], facts: Pick<Facts, "all">, secrets: PrivateText): Scene[] => scenarios.flatMap((scenario): Scene[] => {
   const { id, kind, title, asker, pass, looks, question, answer } = scenario;
   const people = facts.all<{ id: string; name: string; handle: string }>("SELECT id, name, handle FROM people");

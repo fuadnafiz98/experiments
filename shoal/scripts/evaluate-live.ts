@@ -23,7 +23,7 @@ export interface LiveResult extends LiveQuestion {
   threadCited: boolean | null;
   answer: AgentAnswer | null;
 }
-/** The text is right and, when the fact has a source, that very source is cited. */
+/** Says whether an answer is right and, when the fact has a source, cites that very source. */
 export const isCorrect = ({ problems, cited }: Pick<LiveResult, "problems" | "cited">): boolean => !problems.length && cited !== false;
 export interface LiveEvaluation { date: string; messages: number; models: string[]; embedding: string; wanted: number; seed: number; results: LiveResult[] }
 

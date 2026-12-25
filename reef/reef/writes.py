@@ -111,15 +111,11 @@ def _validate_patch(patch, schema):
 def apply(rows, body, schema, metric, *, embedded=None, selection=None):
     """Return the Applied outcome of one request; `rows` and `schema` are left as they are.
 
-    embedded carries stats of vectors computed before the write lock; then rows that still
-    need one raise Stale rather than calling the provider under the lock.
-
-    With a Selection the filters are evaluated again, but only on the rows it names: a row that no
-    longer matches is skipped, and one that began to match is left for the next request.
-
-    The overlay lets operations see earlier writes without changing the snapshot; None in it is a
-    staged deletion. A later row can establish the implicit vector column for the entire batch. Null
-    and empty arrays cannot establish a type or reserve a stored attribute.
+    `embedded` carries stats of vectors computed before the write lock; then rows that still need
+    one raise Stale. With a Selection the filters are evaluated again, but only on the rows it
+    names: a row that no longer matches is skipped, and one that began to match is left for the next
+    request. A later row can establish the implicit vector column for the entire batch, but null and
+    empty arrays establish no type.
     """
     for name in BOOLEAN_FIELDS:
         if name in body and not isinstance(body[name], bool):

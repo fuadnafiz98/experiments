@@ -7,7 +7,10 @@ import type { Wording } from "./hard2-wording";
 const scopes = ["messages", "threads", "memory", "documents"] as const;
 const modes = ["hybrid", "text", "semantic"] as const;
 
-/** Looking for leaks alone proves nothing here, so every step also states exactly what has to come back. */
+/**
+ * Makes the scenarios in which somebody tries to read what is private.
+ * The absence of leaks alone proves nothing, so every step also states exactly what has to come back.
+ */
 export function attacks(corpus: Corpus, invented: InventedWords, { attacks: own, hasSmoke }: Wording): Draft<ActionScenario>[] {
   const channel = (name: string) => corpus.channel(name).id;
   const pay = corpus.secret(own.pay);

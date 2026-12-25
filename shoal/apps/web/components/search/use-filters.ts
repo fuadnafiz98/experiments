@@ -16,7 +16,7 @@ export const sorts: { value: SearchRequest["sort"]; label: string }[] = [
   { value: "newest", label: "Newest first" }, { value: "oldest", label: "Oldest first" },
 ];
 
-/** Threads and documents are no decisions. */
+/** Returns the sort orders that fit a scope. Threads and documents are not decisions, so they cannot be sorted by them. */
 export const sortsFor = (scope: SearchScope) => sorts.filter(({ value }) => value !== "decisions" || scope === "messages" || scope === "memory");
 
 function oneOf<T extends string>(options: { value: T }[], value: string | null): T {
@@ -31,7 +31,10 @@ export interface Filters {
   perThread: boolean; rerank: boolean;
 }
 
-/** Search settings live in the address, so a search can be shared, reloaded and stepped back through. */
+/**
+ * Reads and changes the search settings in the address.
+ * They live there so that a search can be shared, reloaded and stepped back through.
+ */
 export function useFilters() {
   const router = useRouter();
   const params = useSearchParams();

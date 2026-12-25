@@ -37,7 +37,7 @@ function compare(a: unknown, b: unknown): number {
   return String(a) < String(b) ? -1 : Number(String(a) > String(b));
 }
 
-/** Whether a row meets a filter. The attributes have the names of the index. */
+/** Whether a row meets a filter, with attributes named as in the index. */
 export function meets(row: Values, filter: Filter): boolean {
   if (filter[0] === "And") return (filter[1] as Filter[]).every(one => meets(row, one));
   if (filter[0] === "Or") return (filter[1] as Filter[]).some(one => meets(row, one));
@@ -116,9 +116,9 @@ function attributesOf(rank: unknown): [string, "asc" | "desc"][] | null {
 }
 
 /**
- * One result out of what Reef said and what the app knows better. `result` has only rows that passed the second check, with the
- * attributes that the app has for them.
- * It knows only the filters, orders and counts that Shoal uses.
+ * Completes a result of Reef with the rows that the app knows better, because their writes still wait.
+ * `result` may only have rows that passed the permission check, with the attributes that the app has for them. Only the filters, orders
+ * and counts that Shoal uses are supported.
  */
 export function completed(db: DatabaseSync, scope: SearchScope, namespace: string, query: Query, result: Result, waiting: Waiting, channelIds: Id[]): Result {
   const rank = query.rank_by as unknown[] | undefined;

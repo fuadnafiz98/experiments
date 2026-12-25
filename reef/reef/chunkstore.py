@@ -153,10 +153,9 @@ def _read_chunk(directory, digest, size):
 def restore(manifest_path, output):
     """Write the database file of one backup to the new file `output`, checking every chunk.
 
-    The directory may come from another machine, so no more than the manifest's size is written.
-
-    An existing write-ahead log is refused, because SQLite would apply it to the restored database.
-    The partial file is opened as immutable, so that SQLite creates no files beside it.
+    No more than the manifest's size is written, as the directory may come from another machine. An
+    existing write-ahead log is refused, because SQLite would apply it to the restored database. The
+    partial file is opened as immutable, so that SQLite creates no files beside it.
     """
     for path in (output, Path(f"{output}-wal"), Path(f"{output}-shm")):
         if path.exists():
@@ -204,11 +203,9 @@ def _delete_unused(chunks, used):
 def prune(directory, keep):
     """Delete all but the newest `keep` backups and unused chunks; return how many of each.
 
-    A manifest that was given another name, of any ending, is not counted, and is kept with its
-    chunks. Any other file in the manifests folder stops the run. Files that no
-    backup wrote are kept too, and symbolic links are not followed.
-
-    The kept manifests are read before anything is deleted, so that a damaged one stops the run.
+    A renamed manifest is not counted, and is kept with its chunks. Any other file in the manifests
+    folder stops the run, and so does a damaged manifest, before anything is deleted. Files that no
+    backup wrote are kept, and symbolic links are not followed.
     """
     if keep < 1:
         raise ValueError("At least one backup must be kept")

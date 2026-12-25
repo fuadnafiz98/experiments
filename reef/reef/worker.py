@@ -34,11 +34,10 @@ def is_busy(exc):
 def next_size(kind, size, held, most, least=1, target=None):
     """Items for the step after one of `size` items that held the write lock for `held` seconds.
 
-    `target` is how long a step aims to hold it, if not STEP_SECONDS.
-    Never fewer than `least` (or `most`, if that is smaller), however long the step took: part of
-    the time does not depend on the size. Also records `held` for /metrics.
-
-    It changes at most by a factor of two, so that one slow commit does not decide.
+    `target` is how long a step aims to hold it, if not STEP_SECONDS. The result is at least `least`
+    (or `most`, if that is smaller), as part of the time does not depend on the size, and changes at
+    most by a factor of two, so that one slow commit does not decide. `held` is also recorded for
+    /metrics.
     """
     metrics.REGISTRY.observe("reef_worker_step_seconds", held, kind=kind)
     factor = min(2.0, max(0.5, (target or STEP_SECONDS) / max(held, 1e-6)))
@@ -153,7 +152,7 @@ class Worker:
         """Run one job and queue it again if it has more to do.
 
         A job that a stop cut short is queued again if the worker was started again meanwhile, as
-        the backfill of that start may have queued it while this thread was still at it.
+        the backfill of that start may have queued it while this thread was still running it.
         """
         kind, name = job
         try:

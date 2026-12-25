@@ -5,14 +5,14 @@ type Page = any;
 type Frame = any;
 type Locator = any;
 
-/** What a recording shows around the app. overlay.ts and film2/strip.tsx have one each. */
+/** Describes what a recording shows around the app. Both overlay.ts and film2/strip.tsx implement it. */
 export interface Surround {
   mount(page: any, base: string): Promise<any>;
   typed(text: string): Promise<void>; start(action: string): unknown; run(): unknown; stop(timing: Timing): unknown;
   signedIn?(name: string | null): Promise<void>;
 }
 
-/** One wait: from the last key or click until the first and the last piece of the answer were on screen. */
+/** Describes one wait, from the last key or click until the first and the last piece of the answer were on screen. */
 export interface Timing {
   action: string; firstMs: number; doneMs: number; reefMs: number; reef: ReefCall[];
   startedAt?: number;
@@ -62,7 +62,7 @@ export async function askAs<T>(base: string, viewerId: string, route: string, bo
   return await response.json() as T;
 }
 
-/** It works the interface the way a person does and times what that person waits for. Playwright must be installed globally. */
+/** Works the interface the way a person does and times what that person waits for. Playwright must be installed globally. */
 export class Shoal {
   timings: Timing[] = [];
   private readonly answers: { path: string; sent: string; body: Promise<string> }[] = [];

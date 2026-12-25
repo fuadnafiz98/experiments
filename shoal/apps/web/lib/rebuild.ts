@@ -99,9 +99,10 @@ async function sweep(db: DatabaseSync, target: IndexTarget, build: Build, expect
 export interface RebuildResult { rows: number; vectorsKept: number; removed: number; branched: number; namespaces: number }
 
 /**
- * Rebuilds everything. Started again after an interruption, it goes on with the copies that exist. New messages go to both meanwhile. Where
- * it can, a successor starts as a branch, so that unchanged texts keep their vectors. Another embedding model or precision, or a key that
- * was taken away, needs an empty namespace.
+ * Rebuilds every namespace in a copy and then moves searches over to it.
+ * After an interruption it goes on with the copies that exist, and new messages go to both meanwhile. A copy starts as a branch where it
+ * can, so that unchanged texts keep their vectors. Another embedding model or precision, or a key that was taken away, needs an empty
+ * namespace.
  */
 export async function rebuildIndex(db: DatabaseSync, report: (progress: Progress) => void): Promise<RebuildResult> {
   const targets = indexTargets(db);

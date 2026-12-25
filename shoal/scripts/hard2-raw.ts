@@ -4,7 +4,7 @@ import { sha256 } from "./hard2-corpus";
 import type { Request, Step } from "./hard2-types";
 
 export interface RawResponse { status: number; type: string | null; ms: number; text: string }
-/** Everything that was sent for one step. A step that reads further pages has one response for each. */
+/** Describes everything that was sent for one step. A step that reads further pages has one response for each. */
 export interface Exchange {
   step: string; as: Step["as"]; request: Request; responses: RawResponse[];
   comparedWith?: string;
@@ -13,14 +13,18 @@ export interface Exchange {
 }
 export interface RawProblem { step: string; text: string; late?: true; leak?: true }
 
-/** In bytes. Flagged steps may use the whole size of a run, the others leave `reserved` of it free, so that many failures never crowd out a leak. */
+/**
+ * Sets the size limits of the raw file in bytes.
+ * Flagged steps may use the whole size of a run. The others leave `reserved` of it free, so that many failures never crowd out a leak.
+ */
 export const caps = { response: 1_048_576, run: 67_108_864, reserved: 16_777_216 };
 
 const parsed = (text: string): unknown => { try { return JSON.parse(text) as unknown; } catch { return text; } };
 
 /**
- * It has private content of the generated company, so it stays out of git. It never has a session: neither cookies nor other headers are
- * written.
+ * Writes the raw responses of a run to a file.
+ * The file has private content of the generated company, so it stays out of git. It never has a session, because neither cookies nor other
+ * headers are written.
  */
 export class RawFile {
   private bytes = 0;

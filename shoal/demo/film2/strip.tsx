@@ -116,7 +116,7 @@ function inPage() {
 
 const wait = (ms: number) => ms < 1_000 ? `${Math.round(ms)} ms` : `${(ms / 1_000).toFixed(2)} s`;
 
-/** Endpoint and functions that answered, such as "POST /v2/namespaces/…/query, 5 requests: BM25, RRF. Path: index". */
+/** Names the endpoint and the functions that answered. An example is "POST /v2/namespaces/…/query, 5 requests: BM25, RRF. Path: index". */
 export function answeredBy({ endpoints, requests, apis, paths }: ReefUse, first: readonly ApiId[] = []): string {
   if (!requests) return "Answered without Reef, from the app database";
   const labels = [...new Set([...first.filter(id => apis.includes(id)), ...apis])].map(id => reefApis[id].label);
@@ -149,7 +149,10 @@ function pointer(): void {
 
 export interface SceneText { scene: string; caption: string; typed?: string; rule: string; progress: number }
 
-/** It is part of the recording only. The app runs in a frame below, unchanged and never covered. */
+/**
+ * Shows the strip above the app in a film.
+ * It is part of the recording only. The app runs in a frame below, unchanged and never covered.
+ */
 export class FilmStrip {
   private page: any;
   readonly problems = new Set<string>();

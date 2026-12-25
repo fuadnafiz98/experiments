@@ -34,8 +34,8 @@ const cueExtractor: Pick<Extractor, "classify"> = {
 };
 
 /**
- * The agent reads a thread and drafts a record for every message that states something and is not in the memory yet. Drafts are written
- * into a branch of the memory in Reef, which goes away with the last draft, so search goes on reading the memory itself.
+ * Lets the agent draft a record for every message of a thread that states something and is not in the memory yet.
+ * Drafts are written into a branch of the memory in Reef, which goes away with the last draft, so searches never see them.
  */
 export async function draftFromThread(db: DatabaseSync, personId: Id, threadId: Id): Promise<{ drafted: number; reef: ReefCall[] }> {
   const root = readableMessage(db, personId, threadId);
@@ -115,8 +115,9 @@ export async function decideDraft(db: DatabaseSync, personId: Id, id: Id, { acce
 }
 
 /**
- * Replaces a decision with a new one, as a message in its conversation. `revision` is the one of the record that the person saw. Of
- * two people who replace the same decision at the same time, the second is told.
+ * Replaces a decision with a new one, written as a message in its conversation.
+ * `revision` is the one of the record that the person saw. Of two people who replace the same decision at the same time, the second is
+ * told.
  */
 export async function replaceDecision(db: DatabaseSync, personId: Id, id: Id, { text, revision }: { text: string; revision: number }): Promise<Changed> {
   const old = draftIds(db, "id = ?", id).length ? undefined : store.memoryByIds(db, [id]).get(id);
