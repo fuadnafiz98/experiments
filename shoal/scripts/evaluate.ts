@@ -120,7 +120,9 @@ async function askMember(db: DatabaseSync, truth: GroundTruth): Promise<boolean>
   return !valueProblems(answer.answer, truth.forbidden).length;
 }
 
-const isSource = (hit: SearchHit, sources: string[]): boolean => sources.some(source => hit.id === source || hit.id === `r-${source}`);
+function isSource(hit: SearchHit, sources: string[]): boolean {
+  return sources.some(source => hit.id === source || hit.id === `r-${source}`);
+}
 
 function isOfThread(db: DatabaseSync, hit: SearchHit, sources: string[]): boolean {
   return isSource(hit, sources) || sources.some(source => (hit.threadId !== null && hit.scope !== "memory" && hit.threadId === message(db, source)?.threadId));

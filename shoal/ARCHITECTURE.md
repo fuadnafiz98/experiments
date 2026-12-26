@@ -157,7 +157,7 @@ compares the answers with those after the writes.
    chosen value is counted once more without that choice, so that another value can be added.
 4. Sorting by date orders the same matches by time. Of several words, only matches with at least half of the best score
    count then, because a list sorted by date hides weak matches less well than a ranked one.
-5. When nothing matches, a `Fuzzy` filter finds similar words in the newest year, and the search runs again with them. The
+5. When nothing matches, a `Fuzzy` filter finds similar words in the newest year, or in every year with a Reef that has them in its index, and the search runs again with them. The
    status line says which words were used.
 
 The steps above are those for the released Reef. The next section says what is different with a newer one.
@@ -166,7 +166,7 @@ The steps above are those for the released Reef. The next section says what is d
 
 `capabilities.ts` asks once per address what Reef can do and remembers it until the connection breaks. `fromIndex` is true if `/metrics` has
 `reef_query_plans_total`, which came with the versions that count, sort, mark and filter words from the index. `maxDistance` is found by a query
-that uses the option. `SHOAL_REEF_FEATURES=released` turns both off. `search-capabilities.test.ts` asks one Reef in both ways and expects the same answers.
+that uses the option, and `patterns` by one with a `Regex`, whose plan says whether Reef read every text. `SHOAL_REEF_FEATURES=released` turns all of them off. `search-capabilities.test.ts` asks one Reef in both ways and expects the same answers.
 
 | | Released Reef | `fromIndex` |
 |---|---|---|
@@ -194,7 +194,8 @@ same reason `sideBySide` in `reef.ts` lists requests in the order of the years a
 
 Each is in its own file:
 
-- `query-syntax.ts` reads operators, `search-box.ts` turns names of people and channels into filters and says what it understood. A channel that
+- `query-syntax.ts` reads operators, `search-box.ts` turns names of people and channels into filters and says what it understood. A name with one wrong
+  letter is compared with the names in the app database, because Reef has only the ids of people. A channel that
   the viewer cannot read is answered like one that does not exist. Names such as ticket numbers become `Regex`, `IGlob` or `Glob` filters.
   What follows a minus becomes `Not` around the same filters. It takes away from the matches and adds none. Help for unsure people keeps it too.
 - `highlight.ts` splits texts like Reef's index, by the Unicode rules for words. A sign between two digits joins them, so `118.5`, `12,500` and

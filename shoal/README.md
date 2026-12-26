@@ -4,11 +4,7 @@ Shoal is a team chat with channels, threads, direct messages and shared document
 
 The company, its people and all messages are generated. Nothing in the data is real.
 
-[Watch the walkthrough](demo/shoal-walkthrough-2.mp4) (8 minutes 12 seconds, in real time): 44 scenes, one for each feature, with who is signed in, the time in Reef, in the embedding model and in the chat model, the path that Reef chose, and a verdict. 41 pass and 3 fail: a member of a private channel does not get the message with the raise budget on the first page of a hybrid search, before the rebuild of the index and after it. In the third, the export, the check of the film was wrong and not the app.
-
-[Watch people search for what they only half remember](demo/shoal-journeys-2.mp4) (3 minutes 57 seconds, in real time): 11 people first search and then ask the agent, 22 scenes. 12 pass and 10 fail: 5 of 11 searches and 7 of 11 answers are right at the first try. These scenarios were played before while the film was made, so this is no measurement, see [Evaluation](#evaluation).
-
-Both films use live mode with `google/gemini-3.1-flash-lite`, vectors from `openai/text-embedding-3-small` with 512 dimensions, 20,001 messages and an improved Reef (see [Another Reef](#another-reef)). Making them cost 0.07 USD, rehearsals included.
+[Watch the video](demo/shoal-setup-and-walkthrough.mp4) (6 min 54 s): both programs are installed, filled, used and tested, see [Video](#video).
 
 ![Search results with filters on the left and the requests to Reef on the right](../docs/screenshots/shoal-search.png)
 
@@ -36,7 +32,7 @@ Choose any name on the sign-in page. Everybody in the generated company has the 
 Things to try:
 
 - Open a thread, post a message, then search for a word from it. It is found right away.
-- Open the question mark in the search box. `"pressure sensor" in:support after:2025`, `calib*`, `from:me`, `has:document` and names such as `ABC-1234` all work. A minus leaves something out: `pump -valve`, `-"alert page"`, `-report.pdf`. Sort by decisions first, show one result per thread, or export the results.
+- Open the question mark in the search box. `"pressure sensor" in:support after:2025`, `calib*`, `from:me`, `has:document` and names such as `ABC-1234` all work. A minus leaves something out: `pump -valve`, `-"alert page"`, `-report.pdf`. A name with one wrong letter after `from:` or `in:` stands for the person or channel it resembles, and the page says so. Sort by decisions first, show one result per thread, or export the results.
 - Edit, pin or react to a message, mark a thread as resolved, or move it to another channel. The search follows at once.
 - As an administrator, open "Channels and data" to archive or delete, and "Index" to look after Reef.
 - Search for `gateway firmware`, switch between the kinds of match and choose a channel. The panel on the right lists each request to Reef with its time.
@@ -62,7 +58,7 @@ Things to try:
 | `npm run findings` | Repeats the slow Reef requests of [REEF-FINDINGS.md](REEF-FINDINGS.md) |
 | `npm run demo` | Plays 73 scenarios in a browser against the running app, checks them and writes [demo/RESULTS.md](demo/RESULTS.md). `-- --record` also films them. It posts messages, so use a fresh index |
 | `npm run demo -- --suite realistic` | Plays 54 journeys of people who are vague, misspell or remember wrongly, and writes [demo/RESULTS-realistic.md](demo/RESULTS-realistic.md). Needs a neural model |
-| `npx tsx --tsconfig demo/film2/tsconfig.json scripts/film2-record.mts --film walkthrough` | Records a film like the two above, after `npm run build`. `--film journeys` plays people who search, `--speed 1` is real time. The head of the script lists the options. Needs a global Playwright and ffmpeg |
+| `npx tsx --tsconfig demo/film2/tsconfig.json scripts/film2-record.mts --film setup` | Records the [video](#video) again, after `npm run build`. `--film walkthrough` plays one scene for each feature, and `--film journeys` plays people who search. Both write to `data/film2`, and `--speed 1` makes them play in real time. The head of the script lists the options. Needs a global Playwright and ffmpeg |
 
 ## Run it with models
 
@@ -188,11 +184,32 @@ How often the thing itself is found is not known in any of the three ways. The s
 
 The app was improved after reading failures of the 54, and the history of the repository cannot show that the journeys were written before that. Any score on them is optimistic. Direct results take 0.9 s (p50). Help is complete after 1.6 s without a chat model and 5.3 s with `google/gemini-3.1-flash-lite`, an agent answer after 1.1 s and 2.1 s (p95 7.9 s). A run with this model costs 0.04 to 0.05 USD. [demo/RESULTS-realistic.md](demo/RESULTS-realistic.md) has every journey.
 
+## Video
+
+[demo/shoal-setup-and-walkthrough.mp4](demo/shoal-setup-and-walkthrough.mp4) has five chapters:
+
+1. **Build and set up.** A real terminal: installing Reef and Shoal, starting Reef, `npm run setup`, `npm run build` and `npm start`.
+2. **What Reef holds.** Namespaces, document counts, the schema of the messages, and the check of every index.
+3. **Using Shoal.** People ask in vague and misspelt words, filter, open messages, a thread, a decision and a document, and ask the agent. A private channel stays hidden from somebody outside it. The strip above the app shows the time and the requests to Reef for each answer.
+4. **New in this Reef.** The same query with and without the trigram index, ranges of strings, empty lists, the 404 for a missing namespace, and a filtered vector search.
+5. **How it is tested.** Tests that run to their end, and two cards with measured numbers and where they come from.
+
+Chapter 3 is in live mode: `google/gemini-3.1-flash-lite` answers for the agent, and the vectors come from `openai/text-embedding-3-small`. Its questions were chosen for the film, so they do not measure how often a search succeeds. The other chapters are in stand-in mode, where no model is asked and the vectors count words. The terminal scenes leave out long waits, and the times on screen are the real ones.
+
+One command records it again. It copies the repository, runs the commands of chapters 1, 2, 4 and 5 in a real shell, which needs `jq`, `curl` 8, free ports 3000, 8787 and 8790, and about six minutes, and then films the app:
+
+```sh
+npx tsx --tsconfig demo/film2/tsconfig.json scripts/film2-record.mts --film setup
+```
+
+The terminal session is kept in `data/film2/session.json` and used again until you delete it. For live mode, set the variables of [Semantic search](#semantic-search) and start the relay first. Without them the agent is scripted, the vectors count words, and the card of chapter 3 says so.
+
 ## Another Reef
 
 `SHOAL_REEF_DIR` is the folder of the Reef that every script and test starts, `../reef` if it is not set. Shoal works with the released Reef and with newer ones. It asks once what Reef can do, and again after the connection broke:
 
 - A Reef that counts, sorts and marks words from its index (it has `reef_query_plans_total` in `/metrics`) gets fewer and shorter requests: one list per word with the permission filter instead of one per channel, counts and lists by time from Reef instead of from all matches, and one result per thread with `limit.per`.
+- A Reef that finds similar words and patterns in its index is asked for the spelling of a word in every year, and not only in the newest one. Searches for ticket numbers, file names and `calib*ed` are faster there without any setting.
 - With `REEF_EXTENSIONS=max-distance` Reef leaves out results that are too far away by itself. `npm run reef` turns this on, and `strict-filters` too unless `NODE_ENV=production`, so that a misspelled attribute is an error during development. A Reef without these extensions ignores the setting.
 - `SHOAL_REEF_FEATURES=released` makes Shoal treat any Reef like the released one.
 
@@ -369,7 +386,7 @@ In live mode nearly all of the wait is the model, Reef takes 40 ms of the median
 
 ## Reef findings
 
-[REEF-FINDINGS.md](REEF-FINDINGS.md) lists 51 problems that Shoal ran into with the released Reef, with requests and times for 20,000 and 200,000 messages, and says which of them a newer Reef solves. The five that matter most:
+[REEF-FINDINGS.md](REEF-FINDINGS.md) lists 52 problems that Shoal ran into with the released Reef, with requests and times for 20,000 and 200,000 messages, and says which of them a newer Reef solves. The five that matter most:
 
 1. Requests that overlap slow each other down. Four people together get less than a thirtieth of what one person gets, and Reef keeps working for clients that have left.
 2. A permission filter turns text search into a full scan once a query matches many rows: 1.1 s instead of 10 ms, and 10.5 s instead of 33 ms on the large set.
