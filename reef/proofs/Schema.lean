@@ -171,6 +171,11 @@ def Search.valid (k : Kind) : Search → Bool
   | .on => k.isText
   | .config t => k.isText && t.valid k
 
+/-- The setting that is stored for a requested one: an empty object is `true` (`_explicit_ann`). -/
+def Ann.explicit : Ann → Ann
+  | .config none false => .on
+  | ann => ann
+
 /-- `ann` for a type when the metric of the namespace, if it is known yet, is `metric`. -/
 def Ann.valid (metric : Option Metric) (k : Kind) (ann : Option Ann) : Bool :=
   match k with
@@ -180,7 +185,8 @@ def Ann.valid (metric : Option Metric) (k : Kind) (ann : Option Ann) : Bool :=
       | none => false
       | some .off => multi
       | some .on => !multi
-      | some (.config own late) => (own.isSome || metric.isSome) && late == multi)
+      | some (.config own late) =>
+        (own.isSome || metric.isSome) && late == multi && (own.isSome || late))
   | _ => ann.isNone
 
 def defaultAnn : Kind → Option Ann
@@ -215,7 +221,7 @@ def overlay (n : String) (prior : Option Entry) (u : Settings) (kind : Kind) : E
     new.orElse (fun _ => prior.bind old)
   let bare : Entry := {
     kind
-    ann := (was u.ann Entry.ann).orElse (fun _ => defaultAnn kind)
+    ann := ((was u.ann Entry.ann).map Ann.explicit).orElse (fun _ => defaultAnn kind)
     regex := was u.regex Entry.regex
     glob := was u.glob Entry.glob
     fuzzy := was u.fuzzy Entry.fuzzy
@@ -224,12 +230,59 @@ def overlay (n : String) (prior : Option Entry) (u : Settings) (kind : Kind) : E
   let given := was u.filterable Entry.filterable
   { bare with
     filterable := if kind.filters || given.isSome || n != "vector"
-      then some (given.getD (kind.filters && !(bare.hasTextIndex || bare.sparse))) else none }
+      then some (given.getD (kind.filters && (n == "id" || !(bare.hasTextIndex || bare.sparse)))) else none }
 
 /-- Whether settings leave the type and the vector index of an attribute as they were. -/
 def keeps (metric : Option Metric) (old spec : Entry) : Bool :=
   spec.kind == old.kind && spec.sparse == old.sparse &&
     spec.ann.map (Ann.meaning metric) == old.ann.map (Ann.meaning metric)
+
+def defaults : Text := {
+  tokenizer := some (.word 4), language := some (some (.stopwords 0))
+  longest := some (some ⟨false, 39, 0⟩), caseSensitive := some false, stemming := some false
+  removeStopwords := some false, asciiFolding := some false
+  k1 := some ⟨true, 12, 1⟩, b := some ⟨true, 75, 2⟩, k3 := some ⟨true, 80, 1⟩ }
+
+/-- The settings that a response shows for `full_text_search`. -/
+def Text.shown (t : Text) : Text :=
+  let given {α : Type} (new old : Option α) : Option α := new.orElse (fun _ => old)
+  let full : Text := {
+    tokenizer := some t.tokens
+    language := if t.tokens.languageFree then some none else given t.language defaults.language
+    longest := if t.tokens == .pretokenized then some none else given t.longest defaults.longest
+    caseSensitive := if t.tokens == .pretokenized then some true
+      else given t.caseSensitive defaults.caseSensitive
+    stemming := given t.stemming defaults.stemming
+    removeStopwords := given t.removeStopwords defaults.removeStopwords
+    asciiFolding := given t.asciiFolding defaults.asciiFolding
+    k1 := given t.k1 defaults.k1
+    b := given t.b defaults.b
+    k3 := given t.k3 defaults.k3 }
+  full
+
+def Search.shown : Option Search → Option Search
+  | none | some .off => none
+  | some .on => some (.config defaults)
+  | some (.config t) => some (.config t.shown)
+
+def Num.same (a b : Num) : Bool := a.mantissa * 10 ^ b.exponent == b.mantissa * 10 ^ a.exponent
+
+def sameNum (a b : Option Num) : Bool :=
+  match a, b with
+  | none, none => true
+  | some a, some b => a.same b
+  | _, _ => false
+
+/-- Whether two settings objects are equal when 8 and 8.0 are the same number. -/
+def Text.same (a b : Text) : Bool :=
+  { a with k1 := none, b := none, k3 := none } == { b with k1 := none, b := none, k3 := none } &&
+    sameNum a.k1 b.k1 && sameNum a.b b.b && sameNum a.k3 b.k3
+
+/-- The full-text setting to store: the old one if the new one stands for the same options. -/
+def Search.kept (new old : Option Search) : Option Search :=
+  match Search.shown new, Search.shown old with
+  | some (.config a), some (.config b) => if a.same b then old else new
+  | _, _ => new
 
 /-- One iteration of the loop of `merge_schema`, for an attribute that is not dropped. -/
 def mergeEntry (metric : Option Metric) (n : String) (prior : Option Entry) (u : Settings) :
@@ -241,7 +294,8 @@ def mergeEntry (metric : Option Metric) (n : String) (prior : Option Entry) (u :
     if spec.valid metric n then
       match prior with
       | none => some spec
-      | some old => if keeps metric old spec then some { spec with ann := old.ann } else none
+      | some old => if keeps metric old spec then some {
+          spec with ann := old.ann, search := Search.kept spec.search old.search } else none
     else none
 
 def validName (n : String) : Bool :=
@@ -418,9 +472,9 @@ structure Request where
   updates : List (String × Update) := []
   rows : List Row := []
 
-/-- Whether every document needs the vector. An empty object counts as false in the code. -/
+/-- Whether every document needs the vector. -/
 def Ann.active : Option Ann → Bool
-  | none | some .off | some (.config none false) => false
+  | none | some .off => false
   | _ => true
 
 def Ann.needsMetric : Option Ann → Bool
@@ -477,38 +531,9 @@ def history (env : Reading) (old : Option Namespace) : List Request → Option N
   | [] => old
   | q :: rest => history env (commit env old q) rest
 
-def defaults : Text := {
-  tokenizer := some (.word 4), language := some (some (.stopwords 0))
-  longest := some (some ⟨false, 39, 0⟩), caseSensitive := some false, stemming := some false
-  removeStopwords := some false, asciiFolding := some false
-  k1 := some ⟨true, 12, 1⟩, b := some ⟨true, 75, 2⟩, k3 := some ⟨true, 80, 1⟩ }
-
-/-- The settings that a response shows for `full_text_search`. -/
-def Text.shown (t : Text) : Text :=
-  let given {α : Type} (new old : Option α) : Option α := new.orElse (fun _ => old)
-  let full : Text := {
-    tokenizer := some t.tokens
-    language := if t.tokens.languageFree then some none else given t.language defaults.language
-    longest := if t.tokens == .pretokenized then some none else given t.longest defaults.longest
-    caseSensitive := if t.tokens == .pretokenized then some true
-      else given t.caseSensitive defaults.caseSensitive
-    stemming := given t.stemming defaults.stemming
-    removeStopwords := given t.removeStopwords defaults.removeStopwords
-    asciiFolding := given t.asciiFolding defaults.asciiFolding
-    k1 := given t.k1 defaults.k1
-    b := given t.b defaults.b
-    k3 := given t.k3 defaults.k3 }
-  full
-
-def Search.shown : Option Search → Option Search
-  | none | some .off => none
-  | some .on => some (.config defaults)
-  | some (.config t) => some (.config t.shown)
-
 def Ann.shown (metric : Option Metric) : Ann → Ann
   | .off => .off
   | .on => .config metric false
-  | .config none false => .config none false
   | .config own late => .config (own.orElse (fun _ => metric)) late
 
 /-- `public_schema` with `metadata=True`: the schema in the metadata of a namespace. -/
@@ -1366,7 +1391,7 @@ theorem Ann.valid_metric {metric : Metric} {k : Kind} {ann : Option Ann}
     cases a with
     | config own late =>
       simp only [Bool.and_eq_true, Bool.or_eq_true] at h ⊢
-      exact ⟨h.1, Or.inr rfl, h.2.2⟩
+      exact ⟨h.1, ⟨Or.inr rfl, h.2.1.2⟩, h.2.2⟩
     | _ => exact h
 
 theorem Entry.valid_metric {metric : Option Metric} {n : String} {e : Entry} {before : Option Metric}
@@ -1404,8 +1429,14 @@ theorem mergeEntry_valid {metric : Option Metric} {n : String} {prior : Option E
           have before := past old rfl
           unfold Entry.valid at good before ⊢
           simp only [Bool.and_eq_true] at good before ⊢
-          refine ⟨⟨⟨⟨good.1.1.1.1, ?_⟩, good.1.1.2⟩, good.1.2⟩, good.2⟩
-          rw [kept.1.1]; exact before.1.1.1.2
+          refine ⟨⟨⟨⟨⟨⟨good.1.1.1.1.1.1, ?_⟩, good.1.1.1.1.2⟩, ?_⟩, good.1.1.2⟩, good.1.2⟩, good.2⟩
+          · unfold Search.kept
+            split
+            · split
+              · rw [kept.1.1]; exact before.1.1.1.1.1.2
+              · exact good.1.1.1.1.1.2
+            · exact good.1.1.1.1.1.2
+          · rw [kept.1.1]; exact before.1.1.1.2
         · simp at h
     · simp at h
 
@@ -1874,8 +1905,9 @@ theorem search_shown {k : Kind} {search : Option Search} (h : search.all (Search
 
 theorem ann_shown {metric : Option Metric} {k : Kind} {ann : Option Ann}
     (h : Ann.valid metric k ann = true) (known : (metric.isSome || !Ann.needsMetric ann) = true) :
-    Ann.valid metric k ((ann.map (Ann.shown metric)).orElse fun _ => defaultAnn k) = true ∧
-    ((ann.map (Ann.shown metric)).orElse fun _ => defaultAnn k).map (Ann.shown metric) =
+    Ann.valid metric k
+      (((ann.map (Ann.shown metric)).map Ann.explicit).orElse fun _ => defaultAnn k) = true ∧
+    (((ann.map (Ann.shown metric)).map Ann.explicit).orElse fun _ => defaultAnn k).map (Ann.shown metric) =
       ann.map (Ann.shown metric) := by
   cases k with
   | dense multi dims width =>
@@ -1883,36 +1915,33 @@ theorem ann_shown {metric : Option Metric} {k : Kind} {ann : Option Ann}
     · simp [Ann.valid] at h
     · exact ⟨h, rfl⟩
     · cases metric <;> cases multi <;>
-        simp_all [Ann.valid, Ann.shown, Ann.needsMetric, Option.orElse, Option.map]
+        simp_all [Ann.valid, Ann.shown, Ann.explicit, Ann.needsMetric, Option.orElse, Option.map]
     · cases multi <;> cases metric <;> cases own <;> cases late <;>
-        simp_all [Ann.valid, Ann.shown, Ann.needsMetric, Option.orElse, Option.map]
+        simp_all [Ann.valid, Ann.shown, Ann.explicit, Ann.needsMetric, Option.orElse, Option.map]
   | _ =>
     cases ann with
     | none => exact ⟨rfl, rfl⟩
     | some a => simp [Ann.valid] at h
 
 theorem ann_default {metric : Option Metric} {k : Kind} {ann : Option Ann}
-    (h : Ann.valid metric k ann = true) : (ann.orElse fun _ => defaultAnn k) = ann := by
-  cases k <;> cases ann <;> simp_all [Ann.valid, defaultAnn, Option.orElse]
-
-/-- An id without a text index. Only for these does the wire form say all there is. -/
-def Entry.portable (n : String) (e : Entry) : Bool := n != "id" || !e.hasTextIndex
+    (h : Ann.valid metric k ann = true) : ((ann.map Ann.explicit).orElse fun _ => defaultAnn k) = ann := by
+  cases k <;> rcases ann with _ | _ | _ | ⟨_ | _, _ | _⟩ <;>
+    simp_all [Ann.valid, Ann.explicit, defaultAnn, Option.orElse]
 
 /-- The entry `e` with the vector index and the full-text settings of `u`. -/
 def imported (u : Settings) (e : Entry) : Entry :=
-  { e with ann := u.ann.orElse (fun _ => defaultAnn e.kind), search := u.search }
+  { e with
+    ann := (u.ann.map Ann.explicit).orElse (fun _ => defaultAnn e.kind), search := u.search }
 
 /-- Importing what a response shows: with the same settings otherwise, an entry is valid and has the
 same filter setting, provided its `ann` and full-text settings came through. -/
 theorem overlay_import {metric : Option Metric} {n : String} {e : Entry} {u : Settings}
-    (valid : e.valid metric n = true) (portable : e.portable n = true)
+    (valid : e.valid metric n = true)
     (filterable : u.filterable = if n = "id" then none else e.filterable)
     (regex : u.regex = e.regex) (glob : u.glob = e.glob) (fuzzy : u.fuzzy = e.fuzzy)
     (search : u.search.all (Search.valid e.kind) = true)
-    (indexed : (u.search != none && u.search != some .off) =
-      (e.search != none && e.search != some .off))
     (sparse : u.sparse = e.sparse)
-    (ann : Ann.valid metric e.kind (u.ann.orElse fun _ => defaultAnn e.kind) = true) :
+    (ann : Ann.valid metric e.kind ((u.ann.map Ann.explicit).orElse fun _ => defaultAnn e.kind) = true) :
     (overlay n none u e.kind).valid metric n = true ∧
     overlay n none u e.kind = imported u e := by
   have same : overlay n none u e.kind = imported u e := by
@@ -1928,18 +1957,7 @@ theorem overlay_import {metric : Option Metric} {n : String} {e : Entry} {u : Se
     · subst id
       have stored : e.filterable = some true := by simpa [on] using valid.1.2
       have filters : e.kind.filters = true := by simpa [stored, on] using valid.1.1.2
-      have plain : e.hasTextIndex = false := by simpa [Entry.portable] using portable
-      have notSparse : e.sparse = false := by
-        have := valid.1.1.1.1.2
-        cases s : e.sparse with
-        | false => rfl
-        | true =>
-          simp only [s, Bool.not_true, Bool.false_eq_true, false_or, beq_iff_eq] at this
-          rw [this] at filters; simp [Kind.filters] at filters
-      unfold Entry.hasTextIndex at plain ⊢
-      dsimp only
-      rw [indexed, plain, notSparse, filters, stored]
-      rfl
+      simp [filters, stored]
     · simp only [if_neg id]
       cases f : e.filterable with
       | some b => simp
@@ -1958,8 +1976,7 @@ theorem overlay_import {metric : Option Metric} {n : String} {e : Entry} {u : Se
 
 /-- Importing the metadata of an attribute gives an attribute with the same metadata. -/
 theorem metadata_entry_roundtrip {metric : Option Metric} {n : String} {e : Entry}
-    (valid : e.valid metric n = true) (known : (metric.isSome || !Ann.needsMetric e.ann) = true)
-    (portable : e.portable n = true) :
+    (valid : e.valid metric n = true) (known : (metric.isSome || !Ann.needsMetric e.ann) = true) :
     ∃ e', mergeEntry metric n none (metadataEntry metric n e) = some e' ∧
       metadataEntry metric n e' = metadataEntry metric n e := by
   have parts := valid
@@ -1967,8 +1984,8 @@ theorem metadata_entry_roundtrip {metric : Option Metric} {n : String} {e : Entr
   simp only [Bool.and_eq_true] at parts
   have s := search_shown parts.1.1.1.1.1.2
   have a := ann_shown parts.1.1.1.2 known
-  obtain ⟨good, same⟩ := overlay_import (u := metadataEntry metric n e) valid portable rfl rfl rfl
-    rfl s.1 s.2.2 rfl a.1
+  obtain ⟨good, same⟩ := overlay_import (u := metadataEntry metric n e) valid rfl rfl rfl
+    rfl s.1 rfl a.1
   refine ⟨overlay n none (metadataEntry metric n e) e.kind, ?_, ?_⟩
   · exact (if_pos good : (if (overlay n none (metadataEntry metric n e) e.kind).valid metric n = true
       then some (overlay n none (metadataEntry metric n e) e.kind) else none) = _)
@@ -1978,7 +1995,7 @@ theorem metadata_entry_roundtrip {metric : Option Metric} {n : String} {e : Entr
 /-- Importing what the schema endpoint answers gives an attribute with the same answer. The answer
 leaves out `sparse_knn`, so this holds for attributes without it. -/
 theorem published_entry_roundtrip {metric : Option Metric} {n : String} {e : Entry}
-    (valid : e.valid metric n = true) (portable : e.portable n = true) (dense : e.sparse = false) :
+    (valid : e.valid metric n = true) (dense : e.sparse = false) :
     ∃ e', mergeEntry metric n none (publicEntry n e) = some e' ∧
       publicEntry n e' = publicEntry n e := by
   have parts := valid
@@ -1987,8 +2004,8 @@ theorem published_entry_roundtrip {metric : Option Metric} {n : String} {e : Ent
   have s := search_shown parts.1.1.1.1.1.2
   have a := parts.1.1.1.2
   have d := ann_default a
-  obtain ⟨good, same⟩ := overlay_import (u := publicEntry n e) valid portable rfl rfl rfl
-    rfl s.1 s.2.2 dense.symm (by simp only [publicEntry]; rw [d]; exact a)
+  obtain ⟨good, same⟩ := overlay_import (u := publicEntry n e) valid rfl rfl rfl
+    rfl s.1 dense.symm (by simp only [publicEntry]; rw [d]; exact a)
   refine ⟨overlay n none (publicEntry n e) e.kind, ?_, ?_⟩
   · exact (if_pos good : (if (overlay n none (publicEntry n e) e.kind).valid metric n = true
       then some (overlay n none (publicEntry n e) e.kind) else none) = _)
@@ -2037,20 +2054,147 @@ theorem merge_imports {metric : Option Metric} {wire : String → Entry → Sett
       simp
     · simp only [List.map, same, g]
 
-/-- The id has no text index: full-text search, `regex`, `glob` and `fuzzy` are all off. -/
-def PlainId (s : Schema) : Prop := ∀ e, find s "id" = some e → e.hasTextIndex = false
+theorem put_known {s : Schema} {n : String} {e : Entry} (h : find s n = some e) : put s n e = s := by
+  induction s with
+  | nil => simp [find] at h
+  | cons q rest ih =>
+    obtain ⟨m, old⟩ := q
+    unfold find at h
+    split at h
+    · rename_i g; simp only [Option.some.injEq] at h; simp [put, g, h]
+    · rename_i g; simp only [put, if_neg g, ih h]
 
-theorem PlainId.portable {s : Schema} (h : PlainId s) {n : String} {e : Entry}
-    (known : find s n = some e) : e.portable n = true := by
-  unfold Entry.portable
-  by_cases id : n = "id"
-  · subst id; simp [h e known]
-  · simp [id]
+theorem sameNum_self (a : Option Num) : sameNum a a = true := by
+  cases a <;> simp [sameNum, Num.same]
+
+theorem Text.same_self (t : Text) : t.same t = true := by
+  simp [Text.same, sameNum_self]
+
+/-- The full-text setting stays as it is stored when the options that it stands for are sent. -/
+theorem search_resent (search : Option Search) :
+    Search.kept ((Search.shown search).orElse fun _ => search) search = search := by
+  rcases search with _ | _ | _ | t
+  · rfl
+  · rfl
+  · simp [Search.kept, Search.shown, Option.orElse, defaults_shown, Text.same_self]
+  · simp [Search.kept, Search.shown, Option.orElse, Text.shown_shown, Text.same_self]
+
+theorem ann_resent {metric : Option Metric} {k : Kind} {ann : Option Ann} {sent : Option Ann}
+    (h : Ann.valid metric k ann = true) (known : (metric.isSome || !Ann.needsMetric ann) = true)
+    (same : sent = ann ∨ sent = ann.map (Ann.shown metric)) :
+    let spec := ((sent.orElse fun _ => ann).map Ann.explicit).orElse fun _ => defaultAnn k
+    Ann.valid metric k spec = true ∧
+      (spec.map (Ann.meaning metric) == ann.map (Ann.meaning metric)) = true := by
+  cases k with
+  | dense multi dims width =>
+    rcases ann with _ | _ | _ | ⟨_ | own, _ | _⟩ <;> rcases same with rfl | rfl <;>
+      cases metric <;> cases multi <;>
+      simp_all [Ann.valid, Ann.shown, Ann.explicit, Ann.needsMetric, Ann.meaning, Option.orElse]
+  | _ =>
+    cases ann with
+    | none => rcases same with rfl | rfl <;> exact ⟨rfl, rfl⟩
+    | some a => simp [Ann.valid] at h
+
+/-- Sending an attribute back as a response shows it leaves the stored attribute as it is. -/
+theorem entry_resent {metric : Option Metric} {n : String} {e : Entry} {u : Settings}
+    (valid : e.valid metric n = true) (known : (metric.isSome || !Ann.needsMetric e.ann) = true)
+    (kind : u.kind = some e.kind)
+    (ann : u.ann = e.ann ∨ u.ann = e.ann.map (Ann.shown metric))
+    (filterable : u.filterable = if n = "id" then none else e.filterable)
+    (regex : u.regex = e.regex) (glob : u.glob = e.glob) (fuzzy : u.fuzzy = e.fuzzy)
+    (search : u.search = Search.shown e.search) (sparse : u.sparse = e.sparse ∨ u.sparse = false) :
+    mergeEntry metric n (some e) u = some e := by
+  have parts := valid
+  unfold Entry.valid at parts
+  simp only [Bool.and_eq_true] at parts
+  have again : ∀ {α : Type} (x : Option α), (x.orElse fun _ => x) = x := by
+    intro α x; cases x <;> rfl
+  have whole : ∀ {α : Type} (x : Option α) (f : Entry → Option α),
+      (x.orElse fun _ => (some e).bind f) = x.orElse fun _ => f e := by intros; rfl
+  have a := ann_resent parts.1.1.1.2 known ann
+  have s := search_shown parts.1.1.1.1.1.2
+  have spec : overlay n (some e) u e.kind = { e with
+      ann := ((u.ann.orElse fun _ => e.ann).map Ann.explicit).orElse fun _ => defaultAnn e.kind
+      search := u.search.orElse fun _ => e.search } := by
+    unfold overlay
+    simp only [whole, regex, glob, fuzzy, again, filterable]
+    have f : ((if n = "id" then none else e.filterable).orElse fun _ => e.filterable) =
+        e.filterable := by
+      split
+      · rfl
+      · exact again _
+    rw [f]
+    congr 1
+    · cases g : e.filterable with
+      | some b => simp
+      | none =>
+        have := parts.2
+        simp only [g, Option.isSome, Bool.false_or, Bool.and_eq_true, beq_iff_eq,
+          Bool.not_eq_true'] at this
+        simp [this.1, this.2]
+    · rcases sparse with h | h <;> rw [h] <;> simp [Option.map, Option.getD]
+  have searchable : (u.search.orElse fun _ => e.search).all (Search.valid e.kind) = true := by
+    rw [search]
+    cases shown : Search.shown e.search with
+    | none => exact parts.1.1.1.1.1.2
+    | some x => rw [shown] at s; exact s.1
+  have good : (overlay n (some e) u e.kind).valid metric n = true := by
+    rw [spec]
+    unfold Entry.valid
+    simp only [Bool.and_eq_true]
+    exact ⟨⟨⟨⟨⟨⟨parts.1.1.1.1.1.1, searchable⟩, parts.1.1.1.1.2⟩, a.1⟩, parts.1.1.2⟩, parts.1.2⟩,
+      parts.2⟩
+  have kept : keeps metric e (overlay n (some e) u e.kind) = true := by
+    rw [spec]
+    simp only [keeps, beq_self_eq_true, Bool.true_and]
+    exact a.2
+  unfold mergeEntry
+  simp only [kind, Option.orElse, good, kept, if_true]
+  rw [spec, search]
+  simp only [search_resent]
+
+theorem merge_resent {metric : Option Metric} {wire : String → Entry → Settings} {s : Schema}
+    (each : ∀ n e, find s n = some e → validName n = true ∧
+      mergeEntry metric n (some e) (wire n e) = some e) :
+    ∀ sent : Schema, (∀ n e, (n, e) ∈ sent → find s n = some e) →
+      merge metric s (sent.map fun p => (p.1, .set (wire p.1 p.2))) = some s := by
+  intro sent
+  induction sent with
+  | nil => intro _; rfl
+  | cons p rest ih =>
+    obtain ⟨n, e⟩ := p
+    intro known
+    have here := known n e (List.mem_cons_self _ _)
+    obtain ⟨name, merged⟩ := each n e here
+    simp only [List.map, merge, name, if_true, here, merged, put_known here]
+    exact ih (fun m f mem => known m f (List.mem_cons_of_mem _ mem))
+
+/-- Sending the schema in the metadata back to the same namespace changes nothing. -/
+theorem metadata_sent_back_changes_nothing {env : Reading} {qs : List Request} {ns : Namespace}
+    (reached : history env none qs = some ns) :
+    merge ns.metric ns.schema (asUpdates (metadata ns.metric ns.schema)) = some ns.schema := by
+  have sound := history_sound env qs ns reached
+  have := merge_resent (wire := metadataEntry ns.metric) (metric := ns.metric) (s := ns.schema)
+    (fun n e known => ⟨sound.named n e known, entry_resent (sound.valid n e known)
+      (sound.metric n e known) rfl (Or.inr rfl) rfl rfl rfl rfl rfl (Or.inl rfl)⟩)
+    ns.schema (fun n e mem => (mem_find sound.distinct n e).mp mem)
+  simpa [asUpdates, metadata, Function.comp] using this
+
+/-- Nor does the answer of the schema endpoint, also if there are attributes with `sparse_knn`. -/
+theorem published_sent_back_changes_nothing {env : Reading} {qs : List Request} {ns : Namespace}
+    (reached : history env none qs = some ns) :
+    merge ns.metric ns.schema (asUpdates (published ns.schema)) = some ns.schema := by
+  have sound := history_sound env qs ns reached
+  have := merge_resent (wire := publicEntry) (metric := ns.metric) (s := ns.schema)
+    (fun n e known => ⟨sound.named n e known, entry_resent (sound.valid n e known)
+      (sound.metric n e known) rfl (Or.inl rfl) rfl rfl rfl rfl rfl (Or.inr rfl)⟩)
+    ns.schema (fun n e mem => (mem_find sound.distinct n e).mp mem)
+  simpa [asUpdates, published, Function.comp] using this
 
 /-- The schema in the metadata of any reached namespace can be sent back to create one with the same
-metadata, if its id has no text index. -/
+metadata. -/
 theorem metadata_roundtrip {env : Reading} {qs : List Request} {ns : Namespace}
-    (reached : history env none qs = some ns) (plain : PlainId ns.schema) :
+    (reached : history env none qs = some ns) :
     ∃ t, merge ns.metric [] (asUpdates (metadata ns.metric ns.schema)) = some t ∧
       metadata ns.metric t = metadata ns.metric ns.schema := by
   have sound := history_sound env qs ns reached
@@ -2058,12 +2202,12 @@ theorem metadata_roundtrip {env : Reading} {qs : List Request} {ns : Namespace}
     (fun n e mem => by
       have known := (mem_find sound.distinct n e).mp mem
       exact ⟨sound.named n e known, metadata_entry_roundtrip (sound.valid n e known)
-        (sound.metric n e known) (plain.portable known)⟩) [] (fun _ _ _ => rfl)
+        (sound.metric n e known)⟩) [] (fun _ _ _ => rfl)
   simpa [asUpdates, metadata, Function.comp] using this
 
 /-- The same for the answer of the schema endpoint, for schemas without `sparse_knn`. -/
 theorem published_roundtrip {env : Reading} {qs : List Request} {ns : Namespace}
-    (reached : history env none qs = some ns) (plain : PlainId ns.schema)
+    (reached : history env none qs = some ns)
     (dense : ∀ n e, find ns.schema n = some e → e.sparse = false) :
     ∃ t, merge ns.metric [] (asUpdates (published ns.schema)) = some t ∧
       published t = published ns.schema := by
@@ -2072,7 +2216,7 @@ theorem published_roundtrip {env : Reading} {qs : List Request} {ns : Namespace}
     (fun n e mem => by
       have known := (mem_find sound.distinct n e).mp mem
       exact ⟨sound.named n e known, published_entry_roundtrip (sound.valid n e known)
-        (plain.portable known) (dense n e known)⟩) [] (fun _ _ _ => rfl)
+        (dense n e known)⟩) [] (fun _ _ _ => rfl)
   simpa [asUpdates, published, Function.comp] using this
 
 def noStrings : Reading := ⟨fun _ => false, fun _ => false, fun _ => false, fun _ => none⟩
@@ -2095,19 +2239,31 @@ theorem order_decides_empty_lists :
     (step noStrings none { rows := [row 1 "x" one, row 2 "x" (.list [])] }).isSome = false := by
   decide
 
-/-- Without the condition on the id the round trip fails: a response leaves out that the id is
-filterable, and a text index makes the default false, which is invalid for an id. -/
-theorem searchable_id_is_not_portable :
+/-- The id is filterable by default, also with a text index, so an answer may leave that out. -/
+theorem searchable_id_roundtrips :
     let stored : Entry := {
       kind := .scalar .string, filterable := some true, glob := some true }
-    stored.valid none "id" = true ∧
-      mergeEntry none "id" none (metadataEntry none "id" stored) = none := by decide
+    mergeEntry none "id" none (metadataEntry none "id" stored) = some stored ∧
+      mergeEntry none "id" none (publicEntry "id" stored) = some stored := by decide
 
-/-- `ann: {}` means the same as `ann: true` when settings are compared, but not when documents are
-checked: a document may then lack the vector. -/
-theorem empty_ann_is_not_required :
-    Ann.meaning (some .cosine) (.config none false) = Ann.meaning (some .cosine) .on ∧
-    Ann.active (some .on) = true ∧ Ann.active (some (.config none false)) = false := by decide
+/-- `ann: {}` in a request has the same outcome as `ann: true`. -/
+theorem empty_ann_means_on (metric : Option Metric) (n : String) (prior : Option Entry)
+    (u : Settings) :
+    mergeEntry metric n prior { u with ann := some (.config none false) } =
+      mergeEntry metric n prior { u with ann := some .on } := rfl
+
+/-- No reached namespace stores `ann: {}`. -/
+theorem empty_ann_is_never_stored {env : Reading} {qs : List Request} {ns : Namespace}
+    (reached : history env none qs = some ns) {n : String} {e : Entry}
+    (known : find ns.schema n = some e) : e.ann ≠ some (.config none false) := by
+  intro empty
+  have valid := (history_sound env qs ns reached).valid n e known
+  unfold Entry.valid at valid
+  simp only [Bool.and_eq_true] at valid
+  have ann := valid.1.1.1.2
+  rw [empty] at ann
+  unfold Ann.valid at ann
+  cases kind : e.kind <;> simp [kind] at ann
 
 /-- A drop is the only way to another type, also within one request. -/
 theorem drop_frees_the_type :

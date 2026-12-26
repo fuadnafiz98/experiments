@@ -316,6 +316,7 @@ def test_pending_recalls_per_namespace_are_capped(tmp_path, monkeypatch):
 
 
 def test_failing_pending_operation_does_not_stop_startup(tmp_path, monkeypatch, caplog):
+    """An operation that a full disk holds up stays pending, and finishes once there is space."""
     from reef import operations
     from reef.store import Store
 
@@ -330,6 +331,9 @@ def test_failing_pending_operation_does_not_stop_startup(tmp_path, monkeypatch, 
     def full_disk(self, db, name, body):
         raise sqlite3.OperationalError("database or disk is full")
 
+    monkeypatch.setattr(operations, "FIRST_RETRY_SECONDS", 0.05)
+    monkeypatch.setattr(operations, "MAX_RETRY_SECONDS", 0.05)
+    working = Store.write
     monkeypatch.setattr(Store, "write", full_disk)
     with caplog.at_level("ERROR", logger="reef"):
         app = api.create_app(path, KEY)
@@ -338,11 +342,18 @@ def test_failing_pending_operation_does_not_stop_startup(tmp_path, monkeypatch, 
     assert any(copy in record.getMessage() for record in caplog.records)
     with TestClient(app, headers=HEADERS) as client:
         assert client.get("/healthz").status_code == 200
-        failed = client.get(f"/v1/namespaces/dst/operations/{copy}").json()
-        assert failed["status"] == "finished"
-        assert failed["result"]["error"]["status_code"] == 503
+        held_up = client.get(f"/v1/namespaces/dst/operations/{copy}").json()
+        assert held_up["status"] == "running"
         done = client.get(f"/v1/namespaces/src/operations/{recall_token}").json()
         assert done["result"]["success"]["avg_recall"] == 1.0
+        monkeypatch.setattr(Store, "write", working)
+        deadline = time.monotonic() + 30
+        while held_up["status"] == "running" and time.monotonic() < deadline:
+            time.sleep(0.05)
+            held_up = client.get(f"/v1/namespaces/dst/operations/{copy}").json()
+        assert held_up["status"] == "finished"
+        assert "success" in held_up["result"]
+        assert client.get("/v2/namespaces/dst/metadata").json()["approx_row_count"] == 1
     with sqlite3.connect(path) as db:
         assert db.execute("SELECT count(*) FROM pending").fetchone()[0] == 0
 

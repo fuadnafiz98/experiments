@@ -9,6 +9,7 @@ import json
 import logging
 import secrets
 import sqlite3
+import threading
 import time
 from contextlib import contextmanager
 
@@ -286,40 +287,85 @@ def _copy(store, token, size):
 logger = logging.getLogger("reef")
 
 
-def _mark_failed(store, token, status_code=500):
-    """Finish a pending operation with an error result; log instead of raising if storage fails."""
+def _mark_failed(store, token):
+    """Finish a pending operation with an error result; storage errors propagate for retry."""
     state = {"status": "finished", "finish_time": now()}
-    message = "Storage unavailable" if status_code == 503 else "Operation failed"
     state["result"] = {
-        "error": {"status_code": status_code, "detail": {"error": message, "status": "error"}}
+        "error": {"status_code": 500, "detail": {"error": "Operation failed", "status": "error"}}
     }
+    with store.transaction(write=True) as db:
+        if db.execute("SELECT 1 FROM pending WHERE token=?", (token,)).fetchone():
+            _finish(db, token, encode(state))
+
+
+def _attempt(store, token):
+    """Run an operation; return False if it is still pending because storage failed, else True."""
     try:
-        with store.transaction(write=True) as db:
-            if db.execute("SELECT 1 FROM pending WHERE token=?", (token,)).fetchone():
-                _finish(db, token, encode(state))
-    except sqlite3.OperationalError:
-        logger.exception("Operation %s could not be marked failed; it stays pending", token)
-
-
-def run(store, token, sleep=time.sleep, delays=(0.5, 1, 2, 4)):
-    """Complete an operation, retrying storage errors after `delays`; other errors mark it failed."""
-    for delay in (*delays, None):
         try:
-            return complete(store, token)
+            complete(store, token)
         except sqlite3.OperationalError:
-            if delay is None:
-                logger.exception("Operation %s left pending for recovery", token)
-                return
-            sleep(delay)
+            raise
         except Exception:
             logger.exception("Operation %s failed", token)
             _mark_failed(store, token)
+    except Exception:
+        logger.exception("Operation %s stays pending and is tried again", token)
+        return False
+    return True
+
+
+FIRST_RETRY_SECONDS = 8
+MAX_RETRY_SECONDS = 60
+_unfinished = {}
+_unfinished_lock = threading.Lock()
+
+
+def run(store, token, sleep=time.sleep, delays=(0.5, 1, 2, 4)):
+    """Complete an operation, retrying storage errors after `delays`; other errors mark it failed.
+
+    An operation that is still pending then is left to a background thread, which goes on trying.
+    """
+    for delay in (*delays, None):
+        if _attempt(store, token):
             return
+        if delay is not None:
+            sleep(delay)
+    _retry_later(store, token)
+
+
+def _retry_later(store, token):
+    """Leave an operation to the thread that retries those of this store; start it if none runs."""
+    with _unfinished_lock:
+        if store in _unfinished:
+            _unfinished[store].add(token)
+            return
+        threading.Thread(target=_retry, args=(store,), name="reef-operations", daemon=True).start()
+        _unfinished[store] = {token}
+
+
+def _retry(store, sleep=time.sleep):
+    """Try the unfinished operations of a store until none is left, with pauses that grow to a limit.
+
+    A stopped server does not wait for it: what is pending then is recovered at the next start.
+    """
+    pause = FIRST_RETRY_SECONDS
+    while True:
+        sleep(pause)
+        with _unfinished_lock:
+            tokens = sorted(_unfinished[store])
+        finished = {token for token in tokens if _attempt(store, token)}
+        with _unfinished_lock:
+            _unfinished[store] -= finished
+            if not _unfinished[store]:
+                del _unfinished[store]
+                return
+        pause = min(2 * pause, MAX_RETRY_SECONDS)
 
 
 def recover(store, stop=None):
     """Re-run pending operations at startup; a failing operation is logged and marked failed, never fatal.
 
+    One that a storage error leaves pending is left to the background thread that `run` uses.
     `stop` is an optional threading.Event checked between operations; the rest stay pending.
     """
     with store.transaction() as db:
@@ -330,9 +376,5 @@ def recover(store, stop=None):
         if stop is not None and stop.is_set():
             logger.info("operation recovery stopped; remaining operations stay pending")
             return
-        try:
-            complete(store, token)
-        except Exception as exc:
-            logger.exception("Pending operation %s failed during startup recovery", token)
-            status = 503 if isinstance(exc, sqlite3.OperationalError) else 500
-            _mark_failed(store, token, status)
+        if not _attempt(store, token):
+            _retry_later(store, token)

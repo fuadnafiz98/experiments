@@ -2,6 +2,8 @@
 
 A job is a kind and a namespace. Jobs work in short steps, each of which waits for the write lock
 like any other writer. A long job makes way for due maintenance between two steps (Worker.make_way).
+An index job that fails is tried again after pauses that double from RETRY_SECONDS. After ATTEMPTS
+failures in a row it is given up until the next write or start queues it anew.
 A store without a worker does the same maintenance itself, after the commit.
 """
 
@@ -14,9 +16,10 @@ from . import deadline, metrics
 
 logger = logging.getLogger(__name__)
 
-MAINTAIN, RECLAIM = "maintain", "reclaim"
+BUILD, MAINTAIN, RECLAIM = "build", "maintain", "reclaim"
 SAMPLE = "sample"
 RETRY_SECONDS = 1.0
+ATTEMPTS = {BUILD: 8, MAINTAIN: 5}
 STEP_SECONDS = 0.025
 AGAIN = "again"
 TURN_SECONDS = 0.25
@@ -62,6 +65,7 @@ class Worker:
         self._stop = threading.Event()
         self._waiting = {}
         self._running = []
+        self._failures = {}
         self._began = clock()
         self._thread = None
         self._switching = threading.Lock()
@@ -148,6 +152,20 @@ class Worker:
         while (job := self._next(stop)) is not None:
             self._run_job(job, stop)
 
+    def _retry_failed(self, job):
+        """Log the error being handled and queue its job again, unless that failed too often in a row."""
+        kind, name = job
+        failures = self._failures.pop(job, 0) + 1
+        if failures < ATTEMPTS.get(kind, 1):
+            self._failures[job] = failures
+            pause = RETRY_SECONDS * 2 ** (failures - 1)
+            logger.exception("background job %s %s failed; will retry in %g s", kind, name, pause)
+            self.submit(kind, name, pause)
+        else:
+            logger.exception(
+                "background job %s %s failed %d times in a row; giving up", kind, name, failures
+            )
+
     def _run_job(self, job, stop):
         """Run one job and queue it again if it has more to do.
 
@@ -157,6 +175,7 @@ class Worker:
         kind, name = job
         try:
             again = self._jobs[kind](name, stop) is AGAIN
+            self._failures.pop(job, None)
             if again or stop.is_set() and self._stop is not stop:
                 self.submit(kind, name)
         except Exception as exc:
@@ -164,7 +183,7 @@ class Worker:
                 logger.info("background job %s %s found the database busy; will retry", kind, name)
                 self.submit(kind, name, RETRY_SECONDS)
             else:
-                logger.exception("background job %s %s failed", kind, name)
+                self._retry_failed(job)
         finally:
             with self._changed:
                 self._running.remove(job)

@@ -9,9 +9,9 @@ A document has two attributes: `n`, which filters and conditions test, and `m`, 
 A writer goes through these steps:
 
 1. `StartWith`: the client sends the request.
-2. `ReadWith` or `RefuseSnapshot` (only `Mode = "snapshot"`, only with a filter): the filters run on the committed state. The writer remembers the revision, the documents found and the whole plan. Above the limit the request is refused, or keeps any `Limit` of the documents if it is partial.
+2. `ReadWith` or `RefuseSnapshot` (only `Mode = "snapshot"`, only with a filter): the filters run on the committed state. The writer remembers the revision, the documents found and the whole plan. It also remembers which of the documents to delete match the filter of the patch (`both`). Above the limit the request is refused, or keeps any `Limit` of the documents if it is partial.
 3. `Enqueue`, then `Acquire`: writers get the lock in order of arrival. `GiveUp` is a writer that waited too long.
-4. `CommitPlan` stores the plan of step 2 if the revision is still the same. `CommitAgain` applies the request again, to the documents found in step 2 that still match. `CommitLocked` and `RefuseLocked` evaluate a request that has no first phase. `Abort` is a write that fails under the lock.
+4. `CommitPlan` stores the plan of step 2 if the revision is still the same. `CommitAgain` applies the request again, to the documents found in step 2 that still match; a document of `both` that no longer matches the filter to delete by is patched. If that makes more documents to patch than the limit, a partial request answers that rows remain, and `RefuseAgain` refuses any other. `CommitLocked` and `RefuseLocked` evaluate a request that has no first phase. `Abort` is a write that fails under the lock.
 5. `Acknowledge`: the client gets the answer.
 
 `log` keeps every commit with the state before it. Only the properties read it.
@@ -23,6 +23,7 @@ A writer goes through these steps:
 | `FilterHeldAtCommit` | Every document that a filter changed satisfied the filter in the committed state just before this commit, and a request changes no document that it neither names nor finds. |
 | `FilterHeldAtSnapshot` | It also satisfied the filter in the state that the first phase read. A document that begins to match later is left alone. |
 | `SteadyMatchIsChanged` | A document that matched in every state from the first phase to the commit is changed, unless the answer says that rows remain. |
+| `OverlapIsPatched` | A document that matched the filter of `patch_by_filter` in all these states is patched or deleted, unless the answer says that rows remain. |
 | `ConditionHeldAtCommit` | A conditional upsert, patch or delete is carried out if and only if its condition holds at the commit. The document tested is the one that the filters of the same request left. |
 | `NoLostWrite` | Each attribute of each document has the value that the last committed request setting it gave it, or its first value. No plan made from an older state overwrites another write. |
 | `AnswerIsTrue` | An acknowledged write is committed exactly once. A refused or failed one is not in the database. |
@@ -32,10 +33,11 @@ A writer goes through these steps:
 | `SerialInCommitOrder` (locked) | The order of the commits is such an order. |
 | `EveryWriteFinishes` | Every started write is acknowledged or rejected. This assumes that each step a writer can take is taken in the end, and in particular that the holder of the lock finishes. Giving up and failing are possible but not assumed. |
 
-Two properties are **false** in the default mode. Their configurations exist to show the counterexample, and TLC must end with status 12:
+One property is **false** in the default mode. Its configuration exists to show the counterexample, and TLC must end with status 12: `Serialisable` in `FilterWritesNotSerialisable.cfg`. This is Read Committed: two filter writes may each miss what the other makes match.
 
-* `Serialisable` in `FilterWritesNotSerialisable.cfg`. This is Read Committed: two filter writes may each miss what the other makes match.
-* `OverlapIsPatched` in `FilterWritesOverlap.cfg`: "a document that satisfies the filter of `patch_by_filter` all the time is patched or deleted". In a request with both filters, the first phase gives a document that matches both to `delete_by_filter`. If another write then makes it miss the delete filter, it is neither deleted nor patched, although it matched the patch filter throughout. `SteadyMatchIsChanged` therefore asks that the document never matched the delete filter.
+## Finding
+
+**Fixed.** `OverlapIsPatched` did not hold. In a request with both filters, the first phase gave a document that matched both to `delete_by_filter` only. If another write then made it miss the delete filter, it was neither deleted nor patched, although it matched the patch filter throughout, and the answer did not say so. The first phase now keeps such documents for the patch as well. The property is an invariant of both modes and of the replayed traces; `tests/test_filter_write_overlap.py` has the example.
 
 ## Commands
 
@@ -47,10 +49,10 @@ java -cp "$TLA2TOOLS" tlc2.TLC -noGenerateSpecTE -workers 2 -config FilterWrites
 
 | Configuration | Bounds | Distinct states | Time on a busy machine |
 | --- | --- | --- | --- |
-| `FilterWrites.cfg` | snapshot mode, 3 writers, 3 documents, limit 2, 9 kinds of request, 2 first states | 272,980 | 59 s to 82 s |
+| `FilterWrites.cfg` | snapshot mode, 3 writers, 3 documents, limit 2, 9 kinds of request, 2 first states | 271,780 | 45 s to 82 s |
 | `FilterWritesLocked.cfg` | the same in locked mode | 101,578 | 40 s |
 | `FilterWritesLive.cfg` | `EveryWriteFinishes`, 3 writers, 4 kinds of request, 1 first state, no symmetry | 193,834 | 152 s |
-| `FilterWritesNotSerialisable.cfg`, `FilterWritesOverlap.cfg` | 2 writers; must report a violation | stops early | 5 s |
+| `FilterWritesNotSerialisable.cfg` | 2 writers; must report a violation | stops early | 5 s |
 
 The first two configurations count states that differ only in the names of the writers once.
 

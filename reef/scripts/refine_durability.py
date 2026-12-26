@@ -32,6 +32,7 @@ import time
 from collections import Counter
 from contextlib import closing
 from contextvars import ContextVar
+from copy import copy as shallow_copy
 from pathlib import Path
 from typing import NamedTuple
 from unittest import mock
@@ -51,7 +52,7 @@ KEYS = (1, 2)
 UNLIMITED = 10**6
 CALM = 0.2
 ACTIVE = ("start", "begun", "seen", "failing")
-WORKERS = ("task", "recovery")
+WORKERS = ("task", "recovery", "retry")
 
 
 class Request(NamedTuple):
@@ -278,7 +279,9 @@ class Model:
             return
         listed = Phase("listed", 0, self.waiting)
         ones = tuple(listed if op.pending else self.resting for op in state.disk.ops)
-        yield state._replace(recovery="working", run=(state.run[0], ones))
+        yield state._replace(
+            recovery="working", run=replaced(state.run, WORKERS.index("recovery"), ones)
+        )
 
     def may_start(self, state, w, t):
         phase = self.runner(state, w, t).phase
@@ -351,16 +354,21 @@ class Model:
         state = state._replace(disk=tx.db, tx=NO_TX, history=history)
         yield self.with_runner(state, tx.role, tx.of, one)
 
-    def after_fault(self, w, one, storage):
-        if one.phase == "failing":
-            return Phase("gaveup", 0, self.waiting)
+    def hand_over(self, state, w, t):
+        state = self.with_runner(state, w, t, self.resting)
+        if self.runner(state, "retry", t).phase == "idle":
+            state = self.with_runner(state, "retry", t, Phase("start", 0, self.waiting))
+        return state
+
+    def after_fault(self, state, w, t, storage):
+        tries = self.runner(state, w, t).tries
         if not storage:
-            return Phase("failing", 0, self.failure(500))
-        if w == "recovery":
-            return Phase("failing", 0, self.failure(503))
-        if one.tries < self.retries:
-            return Phase("start", one.tries + 1, self.waiting)
-        return Phase("gaveup", 0, self.waiting)
+            return self.with_runner(state, w, t, Phase("failing", tries, self.failure(500)))
+        if w == "retry":
+            return self.with_runner(state, w, t, Phase("start", 0, self.waiting))
+        if w == "task" and tries < self.retries:
+            return self.with_runner(state, w, t, Phase("start", tries + 1, self.waiting))
+        return self.hand_over(state, w, t)
 
     def fault(self, state, storage):
         if not state.up or state.faults >= self.max_faults:
@@ -369,14 +377,13 @@ class Model:
         if tx.role == "client":
             yield self.answered(state, tx.of, "refused")._replace(tx=NO_TX)
         elif tx.role in WORKERS and (storage or tx.goal != "mark"):
-            one = self.after_fault(tx.role, self.runner(state, tx.role, tx.of), storage)
-            yield self.with_runner(state, tx.role, tx.of, one)._replace(tx=NO_TX)
+            yield self.after_fault(state, tx.role, tx.of, storage)._replace(tx=NO_TX)
         for w in WORKERS:
             for t in self.tokens:
                 one = self.runner(state, w, t)
                 ready = one.phase in ("begun", "seen") or one.phase == "failing" and storage
                 if (ready or self.may_start(state, w, t)) and (tx.role, tx.of) != (w, t):
-                    yield self.with_runner(state, w, t, self.after_fault(w, one, storage))
+                    yield self.after_fault(state, w, t, storage)
 
     def expire(self, state, t):
         if self.free(state) and state.disk.ops[t - 1].state == "finished":
@@ -675,6 +682,7 @@ def request_of(r, one, names=NAMES):
 
 RECOVERY = 0
 READER = -1
+RETRIER = 1000
 acting = ContextVar("acting", default=None)
 
 
@@ -705,7 +713,10 @@ class Watched(store_module._Connection):
 
 
 class Rig:
-    """One life of the server: the real application, and threads that run one transaction at a time."""
+    """One life of the server: the real application, and threads that run one transaction at a time.
+
+    The retry thread gets a copy of the store for each operation, so that it is one actor for each.
+    """
 
     def __init__(self, path, what, sent, pipe, rng, plan):
         self.path, self.what, self.unsent, self.pipe, self.rng = path, what, sent, pipe, rng
@@ -714,6 +725,7 @@ class Rig:
         self.blocked, self.ended, self.granted = {}, set(), None
         self.mode, self.left, self.fired, self.answers = "run", 0, False, {}
         self.recovering, self.pace = False, {}
+        self.retriers, self.stores = set(), {}
         Watched.rig = self
         store_module._Connection = Watched
         connect = Store._connect
@@ -739,6 +751,24 @@ class Rig:
             self.end(RECOVERY)
 
         operations.recover = recovery
+        retry, retry_later = operations._retry, operations._retry_later
+
+        def retrying(store):
+            with operations._unfinished_lock:
+                (token,) = operations._unfinished[store]
+            who = RETRIER + int(token.removeprefix("token-"))
+            acting.set(who)
+            retry(store, sleep=lambda _: None)
+            self.end(who)
+
+        def retrying_later(store, token):
+            who = RETRIER + int(token.removeprefix("token-"))
+            with self.turn:
+                self.retriers.add(who)
+                self.ended.discard(who)
+            retry_later(self.stores.setdefault(token, shallow_copy(store)), token)
+
+        operations._retry, operations._retry_later = retrying, retrying_later
         self.app = create_app(path, KEY)
         self.loop = asyncio.new_event_loop()
         threading.Thread(target=self.loop.run_forever, daemon=True).start()
@@ -911,6 +941,8 @@ class Rig:
         if label == "send" and self.mode == "kill":
             self.die("inside")
         self.grant(who)
+        for retrier in self.retriers:
+            self.wait_for(retrier)
         disturbed = self.fired and self.mode in ("storage", "other")
         self.mode = "run"
         self.report("ran", self.fired and disturbed, who=who)
@@ -995,8 +1027,8 @@ class Follower:
             code, kind = state.disk.ops[t - 1].result.code, self.model.asked(t).kind
             situations = {
                 f"{kind} finished with {code}": code,
-                "given up until the next start": "gaveup" in tasks,
-                "two threads on one operation": all(phase in ACTIVE for phase in tasks),
+                "handed to the retry thread": tasks[2] != "idle",
+                "two threads on one operation": sum(phase in ACTIVE for phase in tasks) > 1,
             }
             for text, found in situations.items():
                 if found and (t, text) not in self.noticed:
@@ -1018,7 +1050,6 @@ class Follower:
         copying = self.model.asked(t).kind == "copy"
         return {
             "idle": (None,),
-            "gaveup": (None,),
             "failing": ("_mark_failed:w",),
             "begun": ("_copy_size:r", "_copy:w") if copying else ("complete:r",),
         }.get(phase, ("complete:w",))
@@ -1031,6 +1062,8 @@ class Follower:
             if not left:
                 return label is None
             return any(label in self.gates(state, "recovery", t) for t in left)
+        if who > RETRIER:
+            return label in self.gates(state, "retry", who - RETRIER)
         how = state.client[who - 1]
         if how == "refused" and who in self.answered:
             return label is None
@@ -1064,12 +1097,12 @@ class Follower:
         if fault:
             opened = set(model.open_run(state, w, t)) if label.endswith(":w") else set()
             opened = {s for s in opened if s.tx != NO_TX} or {state}
-            wanted = model.after_fault(w, model.runner(state, w, t), fault == "storage")
             return {
                 after
                 for one in opened
                 for after in model.fault(one, fault == "storage")
-                if model.runner(after, w, t) == wanted and after.tx == NO_TX
+                if after.run == model.after_fault(one, w, t, fault == "storage").run
+                and after.tx == NO_TX
             }
         if label == "_copy_size:r":
             return {state}
@@ -1084,6 +1117,8 @@ class Follower:
                 return {state} if fault else set(self.model.list_pending(state))
             steps = (self.runner_step(state, "recovery", t, label, fault) for t in self.at_work(state))
             return set().union(*steps)
+        if who > RETRIER:
+            return self.runner_step(state, "retry", who - RETRIER, label, fault)
         if state.client[who - 1] == "acked":
             return self.runner_step(state, "task", who, label, fault)
         return self.client_step(state, who, label, fault)
@@ -1185,11 +1220,10 @@ class Follower:
             self.keep(self.states, seen_disk(self.path))
             self.states = {after for state in self.states for after in self.model.restart(state)}
             self.counts["lives"] += 1
+            if finished and any(op.pending for state in self.states for op in state.disk.ops):
+                self.fail("an operation is still pending although the server had finished its work")
             if finished and faults == 0:
                 break
-        for state in self.states:
-            if any(op.pending for op in state.disk.ops):
-                self.fail("an operation is still pending although nothing failed")
         return self.counts
 
 
@@ -1442,10 +1476,9 @@ EXPECTED = (
     "copy finished with 404",
     "copy finished with 409",
     "copy finished with 500",
-    "copy finished with 503",
     "recall finished with 200",
     "recall finished with 409",
-    "given up until the next start",
+    "handed to the retry thread",
     "two threads on one operation",
     "looks inside a transaction",
     "kills between steps",

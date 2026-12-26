@@ -1,16 +1,17 @@
 ---------------------------- MODULE WorkerBuilder ----------------------------
 EXTENDS Naturals, FiniteSets, TLC
 
-CONSTANTS MaxKey, Values, Blank, MaxOption, MaxSlot, Few, Kind, Events
+CONSTANTS MaxKey, Values, Blank, MaxOption, MaxSlot, Few, Kind, Events, Attempts, Faults
 
 ASSUME /\ Kind \in {"text", "filters"}
        /\ Kind = "filters" => MaxOption = 1 /\ MaxSlot = 0
-       /\ Events \subseteq {"foreign", "disabled", "lost", "restart", "quiet"}
+       /\ Events \subseteq {"foreign", "disabled", "restart", "quiet"}
+       /\ Attempts \in Nat \ {0} /\ Faults \in Nat
 
-VARIABLES db, up, waiting, running, owed, old, backfill, quiet
+VARIABLES db, up, waiting, running, failures, owed, old, backfill, quiet
 
-vars == <<db, up, waiting, running, owed, old, backfill, quiet>>
-queue == <<waiting, running, owed, old, backfill>>
+vars == <<db, up, waiting, running, failures, owed, old, backfill, quiet>>
+queue == <<waiting, running, failures, owed, old, backfill>>
 
 Keys == 1..MaxKey
 Slots == 0..MaxSlot
@@ -151,7 +152,7 @@ Init ==
     /\ \E d \in Documents, o \in Options :
         db = [docs |-> d, want |-> o, meta |-> "ok", stale |-> FALSE, cursor |-> 0,
               sets |-> NoSets, rows |-> Only(d, o)]
-    /\ up = TRUE /\ waiting = FALSE /\ running = FALSE /\ owed = FALSE
+    /\ up = TRUE /\ waiting = FALSE /\ running = FALSE /\ failures = 0 /\ owed = FALSE
     /\ old = {} /\ backfill = "off" /\ quiet = FALSE
 
 Write ==
@@ -159,39 +160,44 @@ Write ==
     /\ \E d \in Documents, o \in Options : \E n \in Written(db, d, o) :
         /\ db' = n
         /\ owed' = (owed \/ (Valid(n) /\ Unfinished(n)))
-    /\ UNCHANGED <<up, waiting, running, old, backfill, quiet>>
+    /\ UNCHANGED <<up, waiting, running, old, backfill, quiet, failures>>
 
 Submit ==
     /\ up /\ owed
     /\ owed' = FALSE /\ waiting' = TRUE
-    /\ UNCHANGED <<db, up, running, old, backfill, quiet>>
+    /\ UNCHANGED <<db, up, running, old, backfill, quiet, failures>>
 
 Take ==
     /\ up /\ waiting /\ ~running
     /\ waiting' = FALSE /\ running' = TRUE
-    /\ UNCHANGED <<db, up, owed, old, backfill, quiet>>
+    /\ UNCHANGED <<db, up, owed, old, backfill, quiet, failures>>
 
 JobStep ==
     /\ up /\ running /\ Valid(db) /\ Unfinished(db)
     /\ db' \in SetsSteps(db)
-    /\ \/ UNCHANGED <<running, waiting>>
-       \/ running' = FALSE /\ waiting' = TRUE
+    /\ \/ UNCHANGED <<running, waiting, failures>>
+       \/ running' = FALSE /\ waiting' = TRUE /\ failures' = 0
     /\ UNCHANGED <<up, owed, old, backfill, quiet>>
 
 JobDone ==
     /\ up /\ running /\ ~(Valid(db) /\ Unfinished(db))
-    /\ running' = FALSE
+    /\ running' = FALSE /\ failures' = 0
     /\ UNCHANGED <<db, up, waiting, owed, old, backfill, quiet>>
 
 Busy ==
     /\ up /\ running
     /\ running' = FALSE /\ waiting' = TRUE
-    /\ UNCHANGED <<db, up, owed, old, backfill, quiet>>
+    /\ UNCHANGED <<db, up, owed, old, backfill, quiet, failures>>
 
-Lost ==
-    /\ "lost" \in Events /\ up /\ running
+Failed ==
+    /\ failures < Faults
+    /\ IF failures + 1 < Attempts THEN failures' = failures + 1 /\ waiting' = TRUE
+       ELSE failures' = 0 /\ UNCHANGED waiting
+
+Fail ==
+    /\ up /\ running /\ Failed
     /\ running' = FALSE
-    /\ UNCHANGED <<db, up, waiting, owed, old, backfill, quiet>>
+    /\ UNCHANGED <<db, up, owed, old, backfill, quiet>>
 
 BackfillCheck ==
     /\ up /\ backfill = "check"
@@ -200,19 +206,21 @@ BackfillCheck ==
        ELSE /\ UNCHANGED owed
             /\ IF Small(db.docs) THEN db' = Rebuilt(db) /\ backfill' = "off"
                ELSE db' = db /\ backfill' = "build"
-    /\ UNCHANGED <<up, waiting, running, old, quiet>>
+    /\ UNCHANGED <<up, waiting, running, old, quiet, failures>>
 
 BackfillStep ==
     /\ up /\ backfill = "build"
     /\ IF Valid(db) THEN db' = db ELSE db' \in BuildSteps(db)
     /\ backfill' = IF db'.meta = "ok" THEN "off" ELSE "build"
-    /\ UNCHANGED <<up, waiting, running, owed, old, quiet>>
+    /\ UNCHANGED <<up, waiting, running, owed, old, quiet, failures>>
 
 OldJob ==
     /\ up /\ "job" \in old
-    /\ \/ db' = db
-       \/ Valid(db) /\ Unfinished(db) /\ db' \in SetsSteps(db)
-    /\ old' = old \ {"job"} /\ waiting' = TRUE
+    /\ \/ /\ \/ db' = db
+             \/ Valid(db) /\ Unfinished(db) /\ db' \in SetsSteps(db)
+          /\ waiting' = TRUE /\ failures' = 0
+       \/ db' = db /\ Failed
+    /\ old' = old \ {"job"}
     /\ UNCHANGED <<up, running, owed, backfill, quiet>>
 
 OldBuild ==
@@ -220,7 +228,7 @@ OldBuild ==
     /\ \/ db' = db
        \/ ~Valid(db) /\ db' \in BuildSteps(db)
     /\ old' = old \ {"build"}
-    /\ UNCHANGED <<up, running, owed, waiting, backfill, quiet>>
+    /\ UNCHANGED <<up, running, owed, waiting, backfill, quiet, failures>>
 
 OldCheck ==
     /\ up /\ "check" \in old
@@ -228,7 +236,7 @@ OldCheck ==
        \/ Valid(db) /\ Unfinished(db) /\ owed' = TRUE /\ UNCHANGED db
        \/ ~Valid(db) /\ Small(db.docs) /\ db' = Rebuilt(db) /\ UNCHANGED owed
     /\ old' = old \ {"check"}
-    /\ UNCHANGED <<up, waiting, running, backfill, quiet>>
+    /\ UNCHANGED <<up, waiting, running, backfill, quiet, failures>>
 
 Restart ==
     /\ "restart" \in Events /\ up /\ ~quiet
@@ -236,11 +244,11 @@ Restart ==
                            \cup ({backfill} \ {"off"})) :
         old' = old \cup left
     /\ running' = FALSE /\ backfill' = "check"
-    /\ UNCHANGED <<db, up, waiting, owed, quiet>>
+    /\ UNCHANGED <<db, up, waiting, owed, quiet, failures>>
 
 Crash ==
     /\ up /\ ~quiet
-    /\ up' = FALSE /\ waiting' = FALSE /\ running' = FALSE /\ owed' = FALSE
+    /\ up' = FALSE /\ waiting' = FALSE /\ running' = FALSE /\ failures' = 0 /\ owed' = FALSE
     /\ old' = {} /\ backfill' = "off"
     /\ UNCHANGED <<db, quiet>>
 
@@ -249,24 +257,24 @@ Foreign ==
     /\ \E d \in Documents \ {db.docs} :
         db' = [db EXCEPT !.docs = d, !.stale = TRUE, !.cursor = 0,
                          !.rows = [s \in Slots |-> Spoiled(@[s])]]
-    /\ UNCHANGED <<up, waiting, running, owed, old, backfill, quiet>>
+    /\ UNCHANGED <<up, waiting, running, owed, old, backfill, quiet, failures>>
 
 Disabled ==
     /\ "disabled" \in Events /\ ~up /\ ~quiet
     /\ \E d \in Documents, o \in Options :
         db' = [docs |-> d, want |-> o, meta |-> "none", stale |-> FALSE, cursor |-> 0,
                sets |-> NoSets, rows |-> [s \in Slots |-> Empty]]
-    /\ UNCHANGED <<up, waiting, running, owed, old, backfill, quiet>>
+    /\ UNCHANGED <<up, waiting, running, owed, old, backfill, quiet, failures>>
 
 Start ==
     /\ ~up
     /\ up' = TRUE /\ backfill' = "check"
-    /\ UNCHANGED <<db, waiting, running, owed, old, quiet>>
+    /\ UNCHANGED <<db, waiting, running, owed, old, quiet, failures>>
 
-Quiet == "quiet" \in Events /\ ~quiet /\ quiet' = TRUE /\ UNCHANGED <<db, up, waiting, running, owed, old, backfill>>
+Quiet == "quiet" \in Events /\ ~quiet /\ quiet' = TRUE /\ UNCHANGED <<db, up, waiting, running, failures, owed, old, backfill>>
 
 Next ==
-    \/ Write \/ Submit \/ Take \/ JobStep \/ JobDone \/ Busy \/ Lost
+    \/ Write \/ Submit \/ Take \/ JobStep \/ JobDone \/ Busy \/ Fail
     \/ BackfillCheck \/ BackfillStep \/ OldJob \/ OldCheck \/ OldBuild
     \/ Restart \/ Crash \/ Foreign \/ Disabled \/ Start \/ Quiet
 
@@ -289,7 +297,8 @@ TypeOK ==
         /\ db.sets[s].state \in {"free", "serving", "building", "leaving"}
         /\ db.sets[s].config \in Options /\ db.sets[s].cursor \in 0..MaxKey
         /\ DOMAIN db.rows[s] = Keys
-    /\ up \in BOOLEAN /\ waiting \in BOOLEAN /\ running \in BOOLEAN /\ owed \in BOOLEAN
+    /\ up \in BOOLEAN /\ waiting \in BOOLEAN /\ running \in BOOLEAN
+    /\ failures \in 0..(Attempts - 1) /\ owed \in BOOLEAN
     /\ old \subseteq {"job", "check", "build"} /\ backfill \in {"off", "check", "build"}
 
 ReaderSeesACompleteIndex ==

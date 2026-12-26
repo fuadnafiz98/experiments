@@ -1,5 +1,6 @@
 """Plan a write against a snapshot. Persistence applies the plan atomically."""
 
+from contextlib import suppress
 from copy import deepcopy
 from itertools import chain
 from typing import NamedTuple
@@ -30,7 +31,11 @@ FILTER_FIELDS = {"patch_by_filter", "delete_by_filter"}
 
 
 class Selection(NamedTuple):
-    """What the filter operations of a write found in a snapshot read before the write lock."""
+    """What the filter operations of a write found in a snapshot read before the write lock.
+
+    `ids` holds the matches of each operation; those of the patch include documents that the same
+    request deletes.
+    """
 
     ids: dict
     rows_remaining: bool
@@ -160,18 +165,24 @@ def apply(rows, body, schema, metric, *, embedded=None, selection=None):
             raise ValueError(f"{operation} requires a filter expression")
         limit = FILTER_LIMITS[operation]
         predicate = compile_filter(expr, working_schema, allow_ref_new=False)
-        found = selected[operation] = []
+        found = []
+        matching = selected[operation] = []
         if body.get(f"{operation}_allow_partial"):
             response.setdefault("rows_remaining", selection is not None and selection.rows_remaining)
         candidates = rows.items() if selection is None else rows.some(selection.ids[operation])
         for row_id, row in candidates:
-            if row_id not in overlay and predicate(row):
+            if row_id in overlay:
+                with suppress(ValueError):
+                    if predicate(row):
+                        matching.append(row_id)
+            elif predicate(row):
                 if len(found) == limit:
                     if not body.get(f"{operation}_allow_partial"):
                         raise ValueError(f"{operation} can modify at most {limit} documents")
                     response["rows_remaining"] = True
                     break
                 found.append(row_id)
+                matching.append(row_id)
                 read[row_id] = logical_size(row, schema)
         return found
 

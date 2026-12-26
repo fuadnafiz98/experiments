@@ -41,7 +41,7 @@ NAME = "ns"
 WAIT = 30
 JUNK = 99
 WRONG = -1
-EVERY_EVENT = ("foreign", "disabled", "lost", "restart", "quiet")
+EVERY_EVENT = ("foreign", "disabled", "restart", "quiet")
 
 
 class One(NamedTuple):
@@ -71,6 +71,7 @@ class State(NamedTuple):
     up: bool = True
     waiting: bool = False
     running: bool = False
+    failures: int = 0
     owed: bool = False
     old: frozenset = frozenset()
     backfill: str = "off"
@@ -88,6 +89,8 @@ class Constants(NamedTuple):
     few: int
     kind: str
     events: tuple = ("foreign", "disabled", "restart")
+    attempts: int = 3
+    faults: int = 0
 
 
 def subsets(items):
@@ -342,19 +345,27 @@ class Model:
         if state.running and self._has_work(state.db):
             for db in self.sets_steps(state.db):
                 yield state._replace(db=db)
-                yield state._replace(db=db, running=False, waiting=True)
+                yield state._replace(db=db, running=False, waiting=True, failures=0)
 
     def _job_done(self, state):
         if state.running and not self._has_work(state.db):
-            yield state._replace(running=False)
+            yield state._replace(running=False, failures=0)
 
     def _busy(self, state):
         if state.running:
             yield state._replace(running=False, waiting=True)
 
-    def _lost(self, state):
-        if state.running and "lost" in self.c.events:
-            yield state._replace(running=False)
+    def failed(self, state):
+        """Yield the state after a job failed with an error that is not about a lock."""
+        if state.failures < self.c.faults:
+            if state.failures + 1 < self.c.attempts:
+                yield state._replace(failures=state.failures + 1, waiting=True)
+            else:
+                yield state._replace(failures=0)
+
+    def _fail(self, state):
+        if state.running:
+            yield from self.failed(state._replace(running=False))
 
     def _backfill_check(self, state):
         if state.backfill != "check":
@@ -378,7 +389,8 @@ class Model:
             return
         steps = self.sets_steps(state.db) if self._has_work(state.db) else set()
         for db in {state.db} | steps:
-            yield state._replace(db=db, old=state.old - {"job"}, waiting=True)
+            yield state._replace(db=db, old=state.old - {"job"}, waiting=True, failures=0)
+        yield from self.failed(state._replace(old=state.old - {"job"}))
 
     def _old_check(self, state):
         if "check" not in state.old:
@@ -433,7 +445,7 @@ ACTIONS = (
     "job_step",
     "job_done",
     "busy",
-    "lost",
+    "fail",
     "backfill_check",
     "backfill_step",
     "old_job",
@@ -526,6 +538,8 @@ def configuration(constants):
         f"Few = {c.few}",
         f'Kind = "{c.kind}"',
         f"Events = {shown(c.events)}",
+        f"Attempts = {c.attempts}",
+        f"Faults = {c.faults}",
         "CHECK_DEADLOCK FALSE",
     )
     return "\n".join(lines) + "\n"
@@ -776,7 +790,8 @@ class Stepped(Store):
     """A store whose background threads wait for permission before each write transaction.
 
     `crash` is None, "inside" for a crash before the commit, or "after" for one between the commit
-    and what follows it. The files are copied at that moment, and the thread ends.
+    and what follows it. The files are copied at that moment, and the thread ends. It is "fault" for
+    an error at the end of the transaction, after which the thread goes on.
     """
 
     def __init__(self, path):
@@ -808,6 +823,9 @@ class Stepped(Store):
             if write and self.crash == "inside":
                 self._copy()
                 raise Crashed
+            if write and self.crash == "fault":
+                self.crash = None
+                raise OSError("a planted fault")
 
     def _interrupted(self):
         if self.copied is None:
@@ -844,7 +862,7 @@ class Rig:
         self.rng, self.kind = rng, Kind(kind)
         few = rng.choice((1, 2))
         options, slots = (3, 11) if kind == "text" else (1, 0)
-        self.c = Constants(6, (1, 2, BLANK), BLANK, options, slots, few, kind)
+        self.c = Constants(6, (1, 2, BLANK), BLANK, options, slots, few, kind, faults=2)
         self.model = Model(self.c)
         work = rng.choice((0, 0, 1000))
         self.patches = [
@@ -857,6 +875,8 @@ class Rig:
                 MAX_WORK_MS=work,
             ),
             mock.patch.object(worker, "TURN_SECONDS", rng.choice((0, 1000))),
+            mock.patch.object(worker, "RETRY_SECONDS", 0),
+            mock.patch.dict(worker.ATTEMPTS, {builder.BUILD: self.c.attempts}),
             mock.patch.object(index_settings, "drain_pause", 0),
         ]
         self.path = Path(directory) / "x.db"
@@ -924,7 +944,8 @@ class Rig:
         backfill = arrived.get(starting, "off")
         waiting = (builder.BUILD, NAME) in self.startup.worker._waiting
         running = arrived.get(current) == "job"
-        return State(found, True, waiting, running, False, old, backfill)
+        failures = self.startup.worker._failures.get((builder.BUILD, NAME), 0)
+        return State(found, True, waiting, running, failures, False, old, backfill)
 
     def compare(self, action, allowed):
         """Check that the observed state is one of the allowed ones, or follows from one of them."""
@@ -1051,13 +1072,20 @@ class Rig:
             "build": ("backfill_step",),
         }
         actions = (f"old_{what}",) if old else names[what]
-        allowed = {after for one in actions for after in self.model.act(one, self.state)}
+        fault = crash is None and what == "job" and self.state.failures < self.c.faults
+        fault = fault and self.rng.random() < 0.1
+        if fault:
+            crash = "fault"
+            before = self.state._replace(old=self.state.old - {"job"}) if old else self.state
+            allowed = set(self.model.failed(before) if old else self.model.act("fail", before))
+        else:
+            allowed = {after for one in actions for after in self.model.act(one, self.state)}
         self._crash_at(crash)
         with self.store.gate:
             self.store.permitted = thread
             self.store.gate.notify_all()
-        action = f"old {what}" if old else what
-        if crash:
+        action = ("failed " if fault else "") + (f"old {what}" if old else what)
+        if crash and not fault:
             thread.join(WAIT)
             if thread.is_alive():
                 raise Mismatch("a crashed thread goes on")
@@ -1234,12 +1262,14 @@ SMALL = (
     Constants(2, (1,), 0, 2, 1, 0, "text", ()),
     Constants(1, (1, 2), 2, 2, 2, 0, "text", ()),
     Constants(2, (1,), 0, 1, 1, 1, "text", ("foreign", "disabled")),
-    Constants(1, (1,), 0, 1, 1, 0, "text", EVERY_EVENT),
-    Constants(2, (1,), 0, 1, 0, 1, "filters", EVERY_EVENT),
+    Constants(1, (1,), 0, 1, 1, 0, "text", EVERY_EVENT, 2, 2),
+    Constants(2, (1,), 0, 1, 0, 1, "filters", EVERY_EVENT, 3, 2),
 )
 EXPECTED = (
     "publications",
     "job",
+    "failed job",
+    "failed old job",
     "check",
     "build",
     "restart",

@@ -5,6 +5,7 @@ import { capabilities } from "./capabilities";
 import type { Id, ReefCall, SearchScope } from "./contract";
 import { scopeOf } from "./namespaces";
 import { completed } from "./app-query";
+import { currentRows } from "./index-writes";
 import { waitingIn, waits } from "./outdated";
 import { measured, queryBackoff, withBackoff } from "./reef";
 import type { Range } from "./highlight";
@@ -38,7 +39,8 @@ export const within = (viewer: Viewer, channelIds: Id[] | undefined): Viewer =>
  * Runs queries with the permissions of a person and checks every row and group that comes back against the app database.
  * No content of a query to Reef may reach a person except through this file, so a hidden channel stays hidden even if the index ignored
  * the filter. With `channels`, each query reads only the channel at its position. `onHidden` is called when Reef counted something that
- * the person cannot read, which means that its other counts may be wrong too.
+ * the person cannot read, which means that its other counts may be wrong too. Rows whose write waits are read from the app database when
+ * Reef has answered, so a row that moves during the request counts for its new channel only.
  */
 export async function scopedQuery(calls: ReefCall[], viewer: Viewer, namespace: string, queries: Query[], channels?: Id[], onHidden?: () => void): Promise<Result[]> {
   if (!viewer.channelIds.length) return queries.map(query => query.rank_by ? { rows: [] } : { aggregation_groups: [] });
@@ -53,7 +55,9 @@ export async function scopedQuery(calls: ReefCall[], viewer: Viewer, namespace: 
     if (results.some(({ aggregation_groups: groups }, index) => (groups?.length ?? 0) > (value[index]!.aggregation_groups?.length ?? 0))) onHidden?.();
     if (!waiting.ids.size) return { value, rows };
     const readable = [...readableNow(viewer)];
-    return { rows, value: value.map((result, index) => completed(viewer.db, scopeOf(namespace), namespace, { ...permitted[index]!, filters: ["And", [permitted[index]!.filters, ["channel_id", "In", readable]]] as Filter }, result, waiting, viewer.channelIds)) };
+    const isUnchanged = waitingIn(viewer.db, namespace) === waiting;
+    const current = isUnchanged ? waiting : { ...waiting, rows: currentRows(viewer.db, namespace, [...waiting.ids]) };
+    return { rows, value: value.map((result, index) => completed(viewer.db, scopeOf(namespace), namespace, { ...permitted[index]!, filters: ["And", [permitted[index]!.filters, ["channel_id", "In", readable]]] as Filter }, result, current, viewer.channelIds)) };
   };
   if (scoped.length === 1) {
     return withBackoff(() => measured(calls, { namespace, operation: "query", description }, ns => ns.query(scoped[0], { signal: viewer.signal }), result => read([result]), person), queryBackoff);

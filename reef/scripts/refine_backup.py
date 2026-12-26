@@ -334,7 +334,16 @@ IDS = {
     "uint": [*range(12), 100, 2**63],
     "string": [*"ab", "a b", "é", "10", "9", "\U0001f642", "\uffff"],
 }
-MALFORMED = (b"no JSON", b'{"a":1}', b"[" * 200, b'{"id":[1]}', b'{"id":-1,"a":[}')
+UNREADABLE = b"unreadable"
+MALFORMED = (UNREADABLE, b"no JSON", b'{"a":1}', b"[" * 200, b'{"id":[1]}', b'{"id":-1,"a":[}')
+
+
+def reading(lines):
+    """Yield the lines of a file up to one at which reading it fails."""
+    for line in lines:
+        if line == UNREADABLE:
+            raise OSError("The input cannot be read")
+        yield line + b"\n"
 
 
 class Files:
@@ -468,8 +477,7 @@ class Files:
         rows = rng.choice((1, 2, 3, export.LOAD_ROWS))
         with mock.patch.object(export, "LOAD_ROWS", rows):
             try:
-                file = b"".join(line + b"\n" for line in (first_line, *lines))
-                outcome = f"ok {export.load(self.store, name, io.BytesIO(file))}"
+                outcome = f"ok {export.load(self.store, name, reading((first_line, *lines)))}"
             except ValueError as error:
                 partial = re.search(r"\((\d+) of -?\d+ documents loaded", str(error))
                 outcome = f"failed {partial[1]}" if partial else "refused"

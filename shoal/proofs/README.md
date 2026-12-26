@@ -14,7 +14,7 @@ node --disable-warning=ExperimentalWarning --import tsx scripts/refine-scope.ts
 SHOAL_SCOPE_SEED=2 SHOAL_SCOPE_WORLDS=1000 node --disable-warning=ExperimentalWarning --import tsx scripts/refine-scope.ts
 ```
 
-`LEAN` names another Lean binary. The comparison takes about half a minute with its defaults and returns 1 on a difference, or if one of eight kinds of comparison never happened.
+`LEAN` names another Lean binary. The comparison takes about half a minute with its defaults and returns 1 on a difference, or if one of nine kinds of comparison never happened.
 
 ## What the theorems say
 
@@ -27,7 +27,7 @@ A person may read a public channel, and any private channel or direct message wi
 | `withViewer_intersects`, `caller_never_widens` | Whatever filter a caller adds, the result is an intersection with the permission |
 | `sent_filter_reads_only_readable` | An index that keeps to the filter reads only rows in channels that the person may read, for every caller filter, choice of channels and queue of writes |
 | `within_only_narrows` | Choosing channels never adds one |
-| `every_row_is_readable` | For any answer of the index, each row that `scopedQuery` returns is a record of the app in a channel that the person asked about and may read when the answer arrives |
+| `every_row_is_readable` | For any answer of the index, each row that `scopedQuery` returns is a record of the app, under the channel it is in when the answer arrives, which the person asked about and may then read |
 | `scored_rows_are_readable` | The same for orders by a score, whichever waiting rows are taken |
 | `every_group_is_readable` | For any answer, each count or facet group names a channel that the person may read |
 | `group_without_channel_is_dropped`, `total_is_never_used` | A count that names no channel goes no further |
@@ -36,7 +36,7 @@ A person may read a public channel, and any private channel or direct message wi
 | `highlights_show_readable_texts` | A marked text is the app's own text of a readable row |
 | `vectors_are_of_readable_rows` | A vector goes further only under the id of a readable row |
 | `suggestions_come_from_readable_texts` | The texts that spelling suggestions are taken from are readable |
-| `no_private_rows_without_membership` | Without a membership nobody gets a row of a private channel or direct message, administrator or not, also if they left while the search ran. Needs `Fresh` |
+| `no_private_rows_without_membership` | Without a membership nobody gets a row of a private channel or direct message, administrator or not, also if they left while the search ran. |
 | `administrators_get_the_same_answer` | Being an administrator changes nothing in the answer. The model has no other place for administrators, so this rests on the comparison, where four in ten people are administrators |
 | `hidden_records_leave_no_trace` | Two databases that differ only in hidden records give the same answer to every reply of the index |
 | `hidden_index_rows_leave_no_trace` | With an index that keeps to the filter, removing all hidden rows from it changes no row and no count |
@@ -47,9 +47,12 @@ The theorems use no `sorry` and no axiom beyond the three of Lean's own library 
 
 ### What they assume
 
-- `Fresh`, which `every_row_is_readable`, `scored_rows_are_readable` and `no_private_rows_without_membership` need: the rows whose write waits still have the channel that the app has for them when the answer is put together. The app reads these rows before it asks Reef. If a message moves to another channel while the request runs, `scopedQuery` returns it once more under its old channel, and `countMessages` counts it there. The person could read it when the request began. Search drops such a row from its results, because it checks the channel again. The comparison produces this case and counts it as "waiting rows that moved out of sight during the request".
 - `every_group_is_readable` needs `channel_id` among the fields that a query groups by. All counts of Shoal have it.
 - `suggestions_come_from_readable_texts` needs ids that are unique within a table, which the primary keys ensure.
+
+### Finding, fixed
+
+`scopedQuery` read the rows whose write waits before it asked Reef. When a message moved to another channel while the request ran, it was returned once more under its old channel, and `countMessages` counted it there, also for somebody who could not read the new channel. The theorems needed an assumption, `Fresh`, that excluded this. Now `scopedQuery` reads these rows again when Reef has answered. The model looks them up in the same way, so the theorems hold without the assumption, and the comparison no longer allows such a case. `scoped.test.ts` tests it.
 
 ## What is compared
 
@@ -59,10 +62,11 @@ The default run uses seed 1 and makes 160 small databases with people, administr
 | --- | --- |
 | Cases, each one call or two of the real functions | 4,000 |
 | Requests whose filter equals the filter of the model and passes the same rows of an index | 6,067 |
-| Rows whose channel was looked up again | 7,790 |
+| Rows whose channel was looked up again | 7,791 |
 | Words traced to the channel in which they were said | 1,052 |
 | Rows with a waiting write whose channel the person left during the request | 68 |
 | The same with a channel that was archived | 87 |
+| Rows with a waiting write that moved to another channel during the request | 14 |
 
 All seven query functions of `scoped.ts` are called directly, and `countMessages`, `respelled` and `search` through their own code. The rows of `scopedQuery` (id, channel, score) and its groups must equal those of the model, in the same order; fused rows are compared as a set, and for `scopedChannelQueries` and `search` only the filters or the permission of what comes back are checked. With an index that keeps to the filter, `countMessages` must equal a count over the readable rows of the app. The tables are read with plain SQL for the model, not through `store.ts`, so a wrong permission rule there is a difference too.
 

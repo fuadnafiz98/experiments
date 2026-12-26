@@ -189,11 +189,11 @@ def test_load_deletes_the_documents_it_wrote_into_its_own_namespace(store, monke
 def test_load_never_deletes_the_namespace_of_others(store, monkeypatch):
     monkeypatch.setattr(export, "LOAD_ROWS", 1)
     write(store, "old", {"create_namespace": True, "schema": {"id": "uint"}})
-    with pytest.raises(ValueError, match="1 of 2 documents loaded; delete the namespace"):
+    with pytest.raises(ValueError, match="1 of 2 documents loaded; they were deleted again"):
         with store.transaction() as db:
             header = export._describe(db, "old") | {"documents": 2}
         export.load(store, "old", lines(b'{"id":1}', b"[", header=header))
-    assert len(store.snapshot("old")[1]) == 1
+    assert store.snapshot("old")[1] == []
 
     def shared():
         yield from lines(b'{"id":1}')
