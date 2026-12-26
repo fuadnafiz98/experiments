@@ -1,0 +1,256 @@
+[
+ {
+  "id": "T31",
+  "also_shows": ["T32", "T33", "T34"],
+  "area": "text search",
+  "title": "Saturate formula",
+  "url": "https://turbopuffer.com/docs/fts#rank-by-attribute",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {
+      "title": {"type": "string", "full_text_search": true},
+      "body": {"type": "string", "full_text_search": true},
+      "clicks": "uint"
+     },
+     "upsert_rows": [
+      {"id": 1, "title": "whale", "body": "whale song", "clicks": 100, "n": -3},
+      {"id": 2, "title": "fox", "body": "a whale", "clicks": 5, "n": 7},
+      {"id": 3, "title": "fox", "body": "bear", "clicks": 1, "n": 1}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["Saturate", ["Attribute", "clicks"], {"midpoint": 100}], "limit": 10},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.*.id", "equals", [1, 2, 3]],
+      ["rows.*.$dist", "close", [0.5, 0.047619047619047616, 0.009900990099009901]]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["Saturate", ["Attribute", "clicks"], {"midpoint": 50, "exponent": 2}], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.0.$dist", "close", 0.8]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["Saturate", ["Attribute", "clicks"]], "limit": 10},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["Saturate", ["Attribute", "n"], {"midpoint": 7}], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.0.id", "equals", 2], ["rows.0.$dist", "close", 0.5]]}
+   }
+  ]
+ },
+ {
+  "id": "T29",
+  "also_shows": ["T28", "T30", "A285"],
+  "area": "text search",
+  "title": "Attribute on a signed type refused unless wrapped in Max",
+  "url": "https://turbopuffer.com/docs/fts#rank-by-attribute",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {
+      "title": {"type": "string", "full_text_search": true},
+      "body": {"type": "string", "full_text_search": true},
+      "clicks": "uint"
+     },
+     "upsert_rows": [
+      {"id": 1, "title": "whale", "body": "whale song", "clicks": 100, "n": -3},
+      {"id": 2, "title": "fox", "body": "a whale", "clicks": 5, "n": 7},
+      {"id": 3, "title": "fox", "body": "bear", "clicks": 1, "n": 1}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["Attribute", "clicks"], "limit": 10},
+    "expect": {
+     "status": 200,
+     "body": [["rows.*.id", "equals", [1, 2, 3]], ["rows.*.$dist", "close", [100, 5, 1]]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["Attribute", "n"], "limit": 10},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "signed"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["Max", [0, ["Attribute", "n"]]], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.0.id", "equals", 2], ["rows.0.$dist", "close", 7]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["Max", [-1, ["Attribute", "n"]]], "limit": 10},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["Sum", [["title", "BM25", "whale"], ["Max", [0, ["Attribute", "n"]]]]],
+     "limit": 10,
+     "compute_attributes": {"b": ["title", "BM25", "whale"]}
+    },
+    "expect": {"status": 200, "body": [["rows.0.id", "equals", 2]]}
+   }
+  ]
+ },
+ {
+  "id": "T37",
+  "also_shows": ["T38"],
+  "area": "text search",
+  "title": "Decay operator and formula",
+  "url": "https://turbopuffer.com/docs/fts#rank-by-attribute",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {
+      "title": {"type": "string", "full_text_search": true},
+      "body": {"type": "string", "full_text_search": true},
+      "clicks": "uint"
+     },
+     "upsert_rows": [
+      {"id": 1, "title": "whale", "body": "whale song", "clicks": 100, "n": -3},
+      {"id": 2, "title": "fox", "body": "a whale", "clicks": 5, "n": 7},
+      {"id": 3, "title": "fox", "body": "bear", "clicks": 1, "n": 1}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["Decay", ["Attribute", "clicks"], {"midpoint": 5}], "limit": 10},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.*.id", "equals", [3, 2, 1]],
+      ["rows.*.$dist", "close", [0.8333333333333334, 0.5, 0.047619047619047616]]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["Decay", ["Attribute", "clicks"], {"midpoint": 5, "exponent": 2}], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.2.$dist", "close", 0.0024937655860349127]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["Decay", ["Attribute", "clicks"], {"midpoint": 0}], "limit": 10},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   }
+  ]
+ },
+ {
+  "id": "T39",
+  "also_shows": ["T40", "T41", "T42", "T43", "T44", "T45", "A286"],
+  "area": "text search",
+  "title": "Dist operator inside Decay on a datetime",
+  "url": "https://turbopuffer.com/docs/fts#rank-by-distance",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"at": "datetime"},
+     "upsert_rows": [{"id": 1, "at": "2026-01-01T06:00:00Z"}, {"id": 2, "at": "2026-01-01T07:00:00Z"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["Decay", ["Dist", ["Attribute", "at"], "2026-01-01T06:00:00Z"], {"midpoint": "1h"}],
+     "limit": 10
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]], ["rows.*.$dist", "close", [1, 0.5]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["Decay", ["Dist", ["Attribute", "at"], "2026-01-01T06:00:00Z"], {"midpoint": "60m"}],
+     "limit": 10
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]], ["rows.*.$dist", "close", [1, 0.5]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["Decay", ["Dist", ["Attribute", "at"], "2026-01-01T06:00:00Z"], {"midpoint": "3600s"}],
+     "limit": 10
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]], ["rows.*.$dist", "close", [1, 0.5]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["Decay", ["Dist", ["Attribute", "at"], "2026-01-01T06:00:00Z"], {"midpoint": 3600000}],
+     "limit": 10
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]], ["rows.*.$dist", "close", [1, 0.5]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["Decay", ["Dist", ["Attribute", "at"], "2026-01-01T06:00:00Z"], {"midpoint": "1d"}],
+     "limit": 10
+    },
+    "expect": {"status": 200, "body": [["rows.*.$dist", "close", [1, 0.96]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["Decay", ["Dist", ["Attribute", "at"], "2026-01-01T06:00:00Z"], {"midpoint": "1w"}],
+     "limit": 10
+    },
+    "expect": {"status": 200, "body": [["rows.*.$dist", "close", [1, 0.9940828402366864]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["Decay", ["Dist", ["Attribute", "at"], "2026-01-01T06:00:00Z"], {"midpoint": "100ms"}],
+     "limit": 10
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "duration"]]}
+   }
+  ]
+ }
+]

@@ -19,16 +19,16 @@ This file is the durable record of the work that follows [API-MAP.md](API-MAP.md
 
 | Round | Lane | Item | State |
 | --- | --- | --- | --- |
-| 1 | A writes and schema | Empty arrays kept in every row order, update and copy | open |
-| 1 | A | `sparse_knn` in the schema answer | open |
-| 1 | A | The same `sharding` sent again is accepted | open |
-| 1 | B routes and models | 404 for deleting a missing namespace | open |
-| 1 | B | `embed.attribute` may name a new vector attribute | open |
-| 1 | B | Embedding text is cut by characters, not bytes | open |
-| 1 | C suite and documents | Compatibility suite: manifest, runner, report | open |
-| 1 | C | Replayable cases for the partial and missing rows of the map | open |
-| 1 | C | Correct COMPATIBILITY.md, README and the three reclassified rows | open |
-| 1 | gate | One full test pass on the combined tree | open |
+| 1 | A writes and schema | Empty arrays kept in every row order, update and copy | done |
+| 1 | A | `sparse_knn` in the schema answer | done; open decision: the recorded hosted answer (Blowfish fixture `m7_schema`) leaves it out, so the SDK comparison gives 120 of 121 |
+| 1 | A | The same `sharding` sent again is accepted | done |
+| 1 | B routes and models | 404 for deleting a missing namespace | done |
+| 1 | B | `embed.attribute` may name a new vector attribute | done for a write that creates the namespace |
+| 1 | B | Embedding text is cut by characters, not bytes | done: a character was never split; the cut is now the context length of the model at 4 bytes per token. Row D125 stays partial, because tokens are estimated |
+| 1 | C suite and documents | Compatibility suite: manifest, runner, report | done |
+| 1 | C | Replayable cases for the partial and missing rows of the map | done; rows without a case have a reason in `compatibility/README.md` |
+| 1 | C | Correct COMPATIBILITY.md, README and the three reclassified rows | done |
+| 1 | gate | One full test pass on the combined tree | done, except the SDK comparison: 120 of 121, see `sparse_knn` above |
 | 2 | A | The same `encryption` sent again is accepted after validation | open |
 | 2 | A | Glob syntax and character classes | open |
 | 2 | B | String, UUID and float attribute indexes | open |

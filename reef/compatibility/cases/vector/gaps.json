@@ -1,0 +1,236 @@
+[
+ {
+  "id": "V38",
+  "area": "vector search",
+  "title": "Recall samples random vectors from the namespace",
+  "url": "https://turbopuffer.com/docs/recall",
+  "classification": "partial",
+  "difference": "Recall can only sample a column named vector; other columns need rank_by with a query vector.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"other": {"type": "[2]f32", "ann": true}},
+     "upsert_rows": {"$rows": [20, {"id": "$n", "other": ["$n", 1]}]}
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v1/namespaces/ns/_debug/recall",
+    "body": {"num": 2, "top_k": 3},
+    "documented": {"status": 200, "body": [["avg_recall", "equals", 1.0]]},
+    "observed": {"status": 400, "body": [["error", "contains", "No vectors to sample"]]}
+   }
+  ]
+ },
+ {
+  "id": "V43",
+  "area": "vector search",
+  "title": "Recall num (integer)",
+  "url": "https://turbopuffer.com/docs/recall",
+  "classification": "partial",
+  "difference": "num is limited to 100; the page states no limit.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": {"$rows": [20, {"id": "$n", "vector": ["$n", 1]}]}
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v1/namespaces/ns/_debug/recall",
+    "body": {"num": 101, "top_k": 1},
+    "documented": {"status": 200, "body": [["avg_recall", "equals", 1.0]]},
+    "observed": {"status": 400, "body": [["error", "contains", "sample size"]]}
+   }
+  ]
+ },
+ {
+  "id": "V46",
+  "area": "vector search",
+  "title": "Recall top_k (integer)",
+  "url": "https://turbopuffer.com/docs/recall",
+  "classification": "partial",
+  "difference": "num times top_k is limited to 10,000; the page states no limit.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": {"$rows": [20, {"id": "$n", "vector": ["$n", 1]}]}
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v1/namespaces/ns/_debug/recall",
+    "body": {"num": 100, "top_k": 101},
+    "documented": {"status": 200, "body": [["avg_recall", "equals", 1.0]]},
+    "observed": {"status": 400, "body": [["error", "contains", "must not exceed 10000"]]}
+   }
+  ]
+ },
+ {
+  "id": "V52",
+  "area": "vector search",
+  "title": "Recall rank_by with the text form [\"Embed\",text]",
+  "url": "https://turbopuffer.com/docs/recall",
+  "classification": "missing",
+  "difference": "The Embed form of rank_by is refused.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"text": {"type": "string", "embed": "local/hash-v1"}},
+     "upsert_rows": [{"id": 1, "text": "blue whale"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v1/namespaces/ns/_debug/recall",
+    "body": {"rank_by": ["text", "ANN", ["Embed", "whale"]]},
+    "documented": {"status": 200, "body": [["avg_recall", "equals", 1.0]]},
+    "observed": {"status": 400}
+   }
+  ]
+ },
+ {
+  "id": "V53",
+  "area": "vector search",
+  "title": "Recall rank_by with a non-vector ranking (SparseKNN, BM25)",
+  "url": "https://turbopuffer.com/docs/recall",
+  "classification": "partial",
+  "difference": "Only vector rankings can be evaluated; the page links to every ranking function.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": true}},
+     "upsert_rows": [{"id": 1, "t": "blue whale"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v1/namespaces/ns/_debug/recall",
+    "body": {"rank_by": ["t", "BM25", "whale"]},
+    "documented": {"status": 200, "body": [["avg_recall", "equals", 1.0]]},
+    "observed": {"status": 400, "body": [["error", "contains", "vector ranking"]]}
+   }
+  ]
+ },
+ {
+  "id": "V60",
+  "area": "vector search",
+  "title": "Recall on an empty namespace (page implies an unbilled answer)",
+  "url": "https://turbopuffer.com/docs/recall",
+  "classification": "partial",
+  "difference": "Recall of an empty namespace is refused; the page implies an unbilled answer.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "create_namespace": true,
+     "schema": {"id": "uint", "vector": {"type": "[2]f32", "ann": true}}
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v1/namespaces/ns/_debug/recall",
+    "body": {},
+    "documented": {"status": 200},
+    "observed": {"status": 400, "body": [["error", "contains", "No vectors to sample"]]}
+   }
+  ]
+ },
+ {
+  "id": "V88",
+  "area": "vector search",
+  "title": "Limitation: branching not supported on sharded namespaces",
+  "url": "https://turbopuffer.com/docs/sharding",
+  "classification": "partial",
+  "difference": "Reef branches a sharded namespace.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "sharding": {"num_shards": 2},
+     "upsert_rows": [{"id": 1, "vector": [1, 0]}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/branch",
+    "body": {"branch_from_namespace": "ns"},
+    "documented": {"status": 400},
+    "observed": {"status": 200}
+   }
+  ]
+ },
+ {
+  "id": "V66",
+  "also_shows": ["W111", "A255", "K15"],
+  "area": "vector search",
+  "title": "Re-sending the identical sharding configuration is allowed",
+  "url": "https://turbopuffer.com/docs/sharding",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "sharding": {"num_shards": 2},
+     "upsert_rows": [{"id": 1, "vector": [1, 0]}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "sharding": {"num_shards": 2},
+     "upsert_rows": [{"id": 2, "vector": [0, 1]}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "sharding": {"num_shards": 3},
+     "upsert_rows": [{"id": 3, "vector": [0, 1]}]
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {
+     "status": 200,
+     "body": [["sharding.num_shards", "equals", 2], ["approx_row_count", "equals", 2]]
+    }
+   }
+  ]
+ }
+]

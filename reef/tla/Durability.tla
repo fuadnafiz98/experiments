@@ -88,7 +88,7 @@ StoreRow(k) ==
 
 Invalid(r) ==
     \/ What[r].kind = "bad"
-    \/ What[r].kind \in {"recall", "clear"} /\ ~disk.live[What[r].name]
+    \/ What[r].kind \in {"recall", "clear", "drop"} /\ ~disk.live[What[r].name]
 
 CommitRequest ==
     /\ up

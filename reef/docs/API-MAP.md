@@ -1,23 +1,23 @@
 # API map: Reef against the turbopuffer documentation
 
-This file compares Reef with the public turbopuffer documentation, item by item. It was measured on 2026-12-26 on commit `6aaa0bc`. It covers 37 documentation pages and the public types of the official Python SDK 3.5.0 and TypeScript SDK 2.16.0. Two engineers worked on each area, one after the other, mostly with live HTTP requests or SDK calls to a fresh Reef. The second one checked every gap again, and many of the rows that are done. The hosted service was never called. So "done" means that Reef does what the page says, not that both services were compared. No real embedding or reranking model was called either; stand-ins were used. Timings come from a shared machine with 4 cores and are only rough.
+This file compares Reef with the public turbopuffer documentation, item by item. It was measured on 2026-12-26 on commit `6aaa0bc`; the rows closed by [round 1](COMPAT-ROUNDS.md) are updated. It covers 37 documentation pages and the public types of the official Python SDK 3.5.0 and TypeScript SDK 2.16.0. Two engineers worked on each area, one after the other, mostly with live HTTP requests or SDK calls to a fresh Reef. The second one checked every gap again, and many of the rows that are done. The hosted service was never called. So "done" means that Reef does what the page says, not that both services were compared. No real embedding or reranking model was called either; stand-ins were used. Timings come from a shared machine with 4 cores and are only rough.
 
 ## Counts
 
 | Area | Rows | Done | Partial | Missing | Not applicable |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [Writes and ingestion](#w-rows) | 211 | 173 | 20 | 4 | 14 |
+| [Writes and ingestion](#w-rows) | 211 | 175 | 20 | 2 | 14 |
 | [Queries, aggregations, explain, performance](#q-rows) | 259 | 211 | 30 | 5 | 13 |
 | [Filters](#f-rows) | 112 | 99 | 6 | 7 | 0 |
 | [Full-text and hybrid search](#t-rows) | 160 | 147 | 9 | 1 | 3 |
-| [Vector search, recall, sharding, testing](#v-rows) | 101 | 72 | 13 | 3 | 13 |
-| [Schema, metadata, namespaces, pinning](#s-rows) | 256 | 205 | 26 | 4 | 21 |
-| [Embedding, reranking, export, branching, backups](#d-rows) | 185 | 109 | 51 | 2 | 23 |
-| [Service: API basics, errors, limits, security, roadmap](#a-rows) | 366 | 235 | 49 | 30 | 52 |
-| [Official SDKs (Python 3.5.0, TypeScript 2.16.0)](#k-rows) | 80 | 62 | 13 | 1 | 4 |
-| **Total** | **1730** | **1313** | **217** | **57** | **143** |
+| [Vector search, recall, sharding, testing](#v-rows) | 101 | 74 | 13 | 1 | 13 |
+| [Schema, metadata, namespaces, pinning](#s-rows) | 256 | 207 | 26 | 2 | 21 |
+| [Embedding, reranking, export, branching, backups](#d-rows) | 185 | 110 | 51 | 1 | 23 |
+| [Service: API basics, errors, limits, security, roadmap](#a-rows) | 366 | 240 | 44 | 30 | 52 |
+| [Official SDKs (Python 3.5.0, TypeScript 2.16.0)](#k-rows) | 80 | 66 | 10 | 0 | 4 |
+| **Total** | **1730** | **1329** | **209** | **49** | **143** |
 
-Without the rows that cannot apply, 1313 of 1587 rows are done (83 %).
+Without the rows that cannot apply, 1329 of 1587 rows are done (84 %).
 
 How to read the status:
 
@@ -26,13 +26,13 @@ How to read the status:
 * **missing**: Reef does not have it.
 * **not applicable**: prices, regions, hosted hardware, contracts or plain advice. There is nothing to build.
 
-The areas overlap, because the pages repeat each other. One gap can therefore appear in several rows, and the row counts are higher than the number of different gaps. A few overlapping rows also have different statuses, because the engineers read different pages:
+The areas overlap, because the pages repeat each other. One gap can therefore appear in several rows, and the row counts are higher than the number of different gaps. One pair of overlapping rows also has different statuses, because the engineers read different pages:
 
-* Sending the same sharding again is "missing" where the sharding guide allows it, and "partial" where a page only says that the value cannot be changed.
-* Deleting a namespace that does not exist is "missing" in two areas and "partial" in two others. The behaviour is the same.
 * Stemming together with `case_sensitive: true` is "done" for text search, because the vendor's published analyzer has the same rule. It is "partial" for the SDK, because no page states the rule.
 
 Row numbers such as W12 are used in the list of gaps below the tables. "First mapping" or "first mapper" in a row means the first of the two engineers; the second one did not repeat that point. Long texts are cut.
+
+Many rows can be replayed: the [compatibility suite](../compatibility/README.md) holds the requests and the documented answers, and names the open rows that have no case.
 
 <a id="w-rows"></a>
 
@@ -44,7 +44,7 @@ Row numbers such as W12 are used in the list of gaps below the tables. "First ma
 | W2 | Namespace created implicitly by the first document | [write](https://turbopuffer.com/docs/write) | done | Upsert to a new name -> 200, then queryable |
 | W3 | Namespace name must match \[A-Za-z0-9-_.\]{1,128} | [write](https://turbopuffer.com/docs/write) | done | 128 characters and 'A-z_0.9' -> 200; 129 characters and 'bad name' -> 400 Invalid namespace name |
 | W4 | Requires a valid API key | [write](https://turbopuffer.com/docs/write) | done | Wrong token -> 401 {status:error, error:Invalid API key} |
-| W5 | Requires the write role | [write](https://turbopuffer.com/docs/write) | partial | A read key gets 403 as documented. A key with only write is also refused for all three conditions, delete_by_filter, patch_by_filter, return_affected_ids, copy_from_namespace and branch_from_namespace. The write page and the roles table ask only for the write role. |
+| W5 | Requires the write role | [write](https://turbopuffer.com/docs/write) | partial | Deliberate difference: a key with only write is refused for conditional writes, filter writes, return_affected_ids, copies and branches, because their affected counts and results would disclose document contents. The write page and the roles table ask only for the write role. A read key gets 403 as documented. |
 | W6 | Request payload up to 512 MB | [write](https://turbopuffer.com/docs/write) | partial | Reef's limit is 512,000,000 bytes, which matches '512 MB' here; the limits and errors pages say 512 MiB (536,870,912). Over the limit the default status is 400, not 413; 413 needs REEF_REFERENCE_STATUS=1. |
 | W7 | IDs: unsigned 64-bit integers | [write](https://turbopuffer.com/docs/write) | done | 18446744073709551615 -> 200 and returned exactly; 2^64 and -1 -> 400 Expected id type uint |
 | W8 | IDs: 128-bit UUIDs | [write](https://turbopuffer.com/docs/write) | done | Page schema example with id:'uuid' -> 200, id returned the same |
@@ -150,7 +150,7 @@ Row numbers such as W12 are used in the list of gaps below the tables. "First ma
 | W108 | sharding: 1 to 8 by default, up to 256 on request | [write](https://turbopuffer.com/docs/write) | done | Reef allows 1 to 256 without asking |
 | W109 | sharding scales beyond a single index | [write](https://turbopuffer.com/docs/write) | partial | The setting is stored, but one process and one SQLite file serve every shard |
 | W110 | sharding cannot be changed in place | [write](https://turbopuffer.com/docs/write) | done | Another num_shards on an existing namespace -> 400 |
-| W111 | Re-sending the identical sharding configuration on later writes is allowed (sharding guide, linked from the parameter) | [write](https://turbopuffer.com/docs/write) | missing | Reef refuses it. An ingestion loop that sends sharding with every batch fails from the second batch on. |
+| W111 | Re-sending the identical sharding configuration on later writes is allowed (sharding guide, linked from the parameter) | [write](https://turbopuffer.com/docs/write) | done | The same num_shards on a later write -> 200; another value -> 400 |
 | W112 | create_namespace=true together with sharding (empty first write) | [write](https://turbopuffer.com/docs/write) | done | {create_namespace:true, schema:{id:'uint'}, sharding:{num_shards:8}} -> 200, metadata num_shards:8 |
 | W113 | encryption mode customer-managed, GCP key name example | [write](https://turbopuffer.com/docs/write) | partial | The name selects a local AES key from REEF_KEYS_FILE; no cloud KMS is called |
 | W114 | encryption mode customer-managed, AWS key ARN example | [write](https://turbopuffer.com/docs/write) | partial | Same: local keyring, no KMS |
@@ -191,14 +191,14 @@ Row numbers such as W12 are used in the list of gaps below the tables. "First ma
 | W149 | Example: configuring the schema | [write](https://turbopuffer.com/docs/write) | done | Re-probed with the page body: schema shows uuid id, full-text text, \[\]uuid permissions |
 | W150 | Example: column-based write | [write](https://turbopuffer.com/docs/write) | done | Re-probed with the page body: 4 rows, nulls absent and \[\] kept |
 | W151 | Example: conditional write (version check) | [write](https://turbopuffer.com/docs/write) | done | rows_affected:2; 101 -> version 3, 102 stays at 5, 103 created |
-| W152 | Example: query without rank_by, ns.query(limit=10, include_attributes=True) | [write](https://turbopuffer.com/docs/write) | missing | The conditional write example reads back this way in Python and Ruby; Java and Rust use order_by for the same step. Reef requires rank_by or aggregate_by, and the query page says so too, so the documentation contradicts itself. Hosted behaviour is not confirmed. |
+| W152 | Example: query without rank_by, ns.query(limit=10, include_attributes=True) | [write](https://turbopuffer.com/docs/write) | done | Reef answers 400, as the query page requires: rank_by is needed unless aggregate_by is set. The example on the write page leaves it out and contradicts that page. |
 | W153 | Example: read back with order_by | [write](https://turbopuffer.com/docs/write) | done | Re-probed with the SDK: order_by=\['id','asc'\], limit 10 -> rows; rank_by and order_by together -> 422 duplicate field rank_by as documented |
 | W154 | Conditional write: missing document skipped for patches and deletes | [write](https://turbopuffer.com/docs/write) | done | Id 9 with patch_condition and with delete_condition -> not counted |
 | W155 | Example: delete by ID | [write](https://turbopuffer.com/docs/write) | done | SDK write(deletes=\[2,3\]) -> rows_deleted 1 (only id 2 existed) |
 | W156 | Example: delete by filter with And, IGlob, Lte | [write](https://turbopuffer.com/docs/write) | done | Re-probed with the page body: rows_affected 1 |
 | W157 | Example: patch by filter with And, Eq, Lte | [write](https://turbopuffer.com/docs/write) | done | First pass, SDK: rows_affected 2; 101 and 103 archived, 102 published |
 | W158 | Endpoint POST /v2/namespaces/:namespace/async | [write](https://turbopuffer.com/docs/write) | done | 202, Location header, {token} |
-| W159 | async: requires the write role | [write](https://turbopuffer.com/docs/write) | partial | A write-only key is refused, because Reef also wants read access to the source |
+| W159 | async: requires the write role | [write](https://turbopuffer.com/docs/write) | partial | Deliberate difference: a write-only key is refused, because a copy would disclose the contents of its source |
 | W160 | async: body contains only copy_from_namespace | [write](https://turbopuffer.com/docs/write) | done | Reef also accepts sharding and encryption with it |
 | W161 | async: copy_from_namespace takes the same values (string or object) | [write](https://turbopuffer.com/docs/write) | done | String re-probed; first pass: object with the local source_region -> 202 |
 | W162 | async: always 202, never runs synchronously | [write](https://turbopuffer.com/docs/write) | done | 3-row copy, non-empty destination and missing source: always 202 with a token, the error is in the operation |
@@ -352,7 +352,7 @@ Row numbers such as W12 are used in the list of gaps below the tables. "First ma
 | Q92 | queries (multi-query) | [query](https://turbopuffer.com/docs/query) | done | ANN + Count -> results with rows and aggregations in request order |
 | Q93 | Up to 16 subqueries | [query](https://turbopuffer.com/docs/query) | done | 16 -> 200; 17 -> 400 |
 | Q94 | Each subquery counts against the concurrency limit | [query](https://turbopuffer.com/docs/query) | done | 8 kNN subqueries -> 200, 9 -> 400 'a kNN query counts twice' |
-| Q95 | Concurrent query limit of the namespace (16, linked limits page) | [query](https://turbopuffer.com/docs/query) | partial | By default 8 queries run at once for the whole server, not 16 per namespace. REEF_MAX_CONCURRENT_QUERIES=16 gives the documented number, but the queries share one Python process |
+| Q95 | Concurrent query limit of the namespace (16, linked limits page) | [query](https://turbopuffer.com/docs/query) | partial | The limit of 16 per namespace matches the page. Reef's own guard for the whole server comes first: 8 queries run at once and others wait, up to 0.8 s. REEF_MAX_CONCURRENT_QUERIES changes it |
 | Q96 | vector_encoding and consistency only on the root object | [query](https://turbopuffer.com/docs/query) | done | Consistency in a subquery -> 400 'Unsupported query option'; root -> 200 |
 | Q97 | queries excludes other query fields | [query](https://turbopuffer.com/docs/query) | done | Queries + filters -> 400 'Multi-query options belong inside each subquery' |
 | Q98 | rerank_by model reranking, single query | [query](https://turbopuffer.com/docs/query) | partial | Needs a configured reranking endpoint; without one only local/lexical-v1 (word overlap) works |
@@ -875,7 +875,7 @@ Row numbers such as W12 are used in the list of gaps below the tables. "First ma
 | V63 | sharding on an empty create_namespace write | [sharding](https://turbopuffer.com/docs/sharding) | done | {create_namespace:true,schema:{id:uint},sharding:{num_shards:4}} -> 200 rows_affected 0 ; metadata num_shards 4 (first mapper) |
 | V64 | sharding with copy_from_namespace (reshard) | [sharding](https://turbopuffer.com/docs/sharding) | done | 8 -> 16 shards: rows_affected 521, metadata num_shards 16 |
 | V65 | Shard an unsharded namespace by copying it | [sharding](https://turbopuffer.com/docs/sharding) | done | Copy with num_shards 2 -> 200, 6 rows |
-| V66 | Re-sending the identical sharding configuration is allowed | [sharding](https://turbopuffer.com/docs/sharding) | missing | A client that sends its sharding setting with every write fails from the second write on |
+| V66 | Re-sending the identical sharding configuration is allowed | [sharding](https://turbopuffer.com/docs/sharding) | done | Three writes with the same sharding -> 200, also num_shards 1 on a namespace without shards; another value -> 400 |
 | V67 | Changing num_shards on an existing namespace is rejected | [sharding](https://turbopuffer.com/docs/sharding) | done | num_shards 4 on an 8-shard namespace -> 400 |
 | V68 | Adding sharding to an existing unsharded namespace is rejected | [sharding](https://turbopuffer.com/docs/sharding) | done | num_shards 2 on an unsharded namespace -> 400 |
 | V69 | Metadata reports sharding.num_shards | [sharding](https://turbopuffer.com/docs/sharding) | done | Sharding {num_shards:8}; absent for unsharded (and num_shards 1) namespaces; SDK ShardingConfig(num_shards=8) |
@@ -902,7 +902,7 @@ Row numbers such as W12 are used in the list of gaps below the tables. "First ma
 | V90 | Copy without sharding inherits the source configuration | [sharding](https://turbopuffer.com/docs/sharding) | done | Copy -> metadata num_shards 8 |
 | V91 | Create a random-named namespace per test on first write | [testing](https://turbopuffer.com/docs/testing) | done | The page's pytest example with SDK 3.5.0 and base_url -> 1 passed |
 | V92 | Delete the namespace after the test (delete_all) | [testing](https://turbopuffer.com/docs/testing) | done | DELETE of a branch -> 200 {status:OK} ; next query 404 (first mapper) |
-| V93 | Deleting a namespace that never existed returns 404 / NotFoundError | [testing](https://turbopuffer.com/docs/testing) | missing | The page's fixtures still pass because they ignore the error; code that detects a missing namespace this way does not |
+| V93 | Deleting a namespace that never existed returns 404 / NotFoundError | [testing](https://turbopuffer.com/docs/testing) | done | 404; the SDK raises NotFoundError |
 | V94 | Branch a namespace to test against real data | [testing](https://turbopuffer.com/docs/testing) | done | {branch_from_namespace:rc} -> 200 'namespace branch successful' |
 | V95 | Branch creation is constant-time regardless of size (p50 440 ms) | [testing](https://turbopuffer.com/docs/testing) | partial | Time grows with the number of documents, about 2 s per 100,000, though about 4 times faster than a copy |
 | V96 | The source is unaffected by the branch and its deletion | [testing](https://turbopuffer.com/docs/testing) | done | Branch of 120,000: 1 upsert and 1 delete, then branch deleted; source still 120,000 with id 5 present |
@@ -1134,8 +1134,8 @@ Row numbers such as W12 are used in the list of gaps below the tables. "First ma
 | S214 | Name can be reused after 200 | [delete-namespace](https://turbopuffer.com/docs/delete-namespace) | done | Write with a:5 after a was a string -> 200 |
 | S215 | Path parameter namespace | [delete-namespace](https://turbopuffer.com/docs/delete-namespace) | done | 'bad name' -> 400 'Invalid namespace name' |
 | S216 | Response status OK | [delete-namespace](https://turbopuffer.com/docs/delete-namespace) | done | {"status":"OK"}; the older /v1 route answers 'ok' |
-| S217 | 404 for a namespace that does not exist | [delete-namespace](https://turbopuffer.com/docs/delete-namespace) | missing | A typing error in the name looks like a successful delete; clients that expect NotFoundError do not get it |
-| S218 | 404 text: namespace '\<name>' was not found | [delete-namespace](https://turbopuffer.com/docs/delete-namespace) | missing | Text absent on delete and worded differently elsewhere |
+| S217 | 404 for a namespace that does not exist | [delete-namespace](https://turbopuffer.com/docs/delete-namespace) | done | 404, and the SDK raises NotFoundError |
+| S218 | 404 text: namespace '\<name>' was not found | [delete-namespace](https://turbopuffer.com/docs/delete-namespace) | done | The same text on delete. Other routes say 'Namespace \<name> not found' |
 | S219 | SDK ns.delete_all() | [delete-namespace](https://turbopuffer.com/docs/delete-namespace) | done | NamespaceDeleteAllResponse(status='OK') |
 | S220 | Delete is not billed, storage billing stops | [delete-namespace](https://turbopuffer.com/docs/delete-namespace) | not applicable | Billing |
 | S221 | GET /v1/namespaces/:namespace/hint_cache_warm | [warm-cache](https://turbopuffer.com/docs/warm-cache) | done | 202; missing namespace -> 404; POST -> 405 |
@@ -1239,7 +1239,7 @@ Row numbers such as W12 are used in the list of gaps below the tables. "First ma
 | D56 | embed.model (object form) | [embedding](https://turbopuffer.com/docs/embedding) | done | Embed {model,dims:1024} -> 200 (configured server) |
 | D57 | embed.dims | [embedding](https://turbopuffer.com/docs/embedding) | done | Every documented size of all 26 models -> 200 for f16 and f32, embedding query on each -> 200 (configured server) |
 | D58 | embed.dtype, the choice among a model's data types | [embedding](https://turbopuffer.com/docs/embedding) | partial | I8 refused |
-| D59 | embed.attribute naming a new vector attribute | [embedding](https://turbopuffer.com/docs/embedding) | missing | Works only if the vector attribute exists or is declared in the same schema |
+| D59 | embed.attribute naming a new vector attribute | [embedding](https://turbopuffer.com/docs/embedding) | done | The write that creates the namespace also creates the vector attribute, with the requested dimensions and type or the defaults of the model. An existing namespace gets 400 |
 | D60 | embed.attribute naming an existing vector attribute | [embedding](https://turbopuffer.com/docs/embedding) | done | Schema-only write {model,attribute:vector} on text plus a 1024 vector -> 200, dims inferred, rows_affected 0 |
 | D61 | Default target attribute embed_\<attribute> | [embedding](https://turbopuffer.com/docs/embedding) | done | Schema also lists \$embed_text; that is the name the SDK's own docstring uses, not the page |
 | D62 | Vectors generated on upsert_rows | [embedding](https://turbopuffer.com/docs/embedding) | done | Provider got both texts, rows searchable |
@@ -1305,7 +1305,7 @@ Row numbers such as W12 are used in the list of gaps below the tables. "First ma
 | D122 | Data type f32 for embeddings | [embedding](https://turbopuffer.com/docs/embedding) | done | 200 for all 26 models at every size (configured server) |
 | D123 | Data type i8 for embeddings (12 listed models) | [embedding](https://turbopuffer.com/docs/embedding) | missing | I8 embeddings cannot be generated or used with Embed |
 | D124 | Default output dimension per model | [embedding](https://turbopuffer.com/docs/embedding) | done | Embed "\<model>" gave the documented default for all 26, compared by script with the fetched page (configured server) |
-| D125 | Input longer than the context length is truncated, not rejected | [embedding](https://turbopuffer.com/docs/embedding) | partial | Cut by a byte count, not the model's token limit; for 8k-token models the default exceeds the context and the endpoint may refuse |
+| D125 | Input longer than the context length is truncated, not rejected | [embedding](https://turbopuffer.com/docs/embedding) | partial | Cut at the context length of the model, counted as 4 bytes per token. Usual English text fits. Text with more tokens per byte, such as lists of numbers, can still exceed the limit, and the endpoint may refuse it |
 | D126 | Long source text and the filterable limit | [embedding](https://turbopuffer.com/docs/embedding) | done | Follows the documented 4 KiB limit and the documented filterable default, which embed does not switch off. |
 | D127 | Query and document prompts added per model | [embedding](https://turbopuffer.com/docs/embedding) | partial | Nothing is added unless the operator configures templates, so models that tell queries from documents may lose quality silently; an input type field cannot be sent at all |
 | D128 | Pricing per million tokens and calculator | [embedding](https://turbopuffer.com/docs/embedding) | not applicable | Billing |
@@ -1378,7 +1378,7 @@ Row numbers such as W12 are used in the list of gaps below the tables. "First ma
 | A3 | A key has one or more roles | [api-overview](https://turbopuffer.com/docs/api-overview) | done | Access file entry with permissions \[write, read\]: write and query 200, list 403 |
 | A4 | Key without the role returns 403 | [api-overview](https://turbopuffer.com/docs/api-overview) | done | Message text differs |
 | A5 | Role admin calls every endpoint | [api-overview](https://turbopuffer.com/docs/api-overview) | done | All probed calls accepted with the admin key |
-| A6 | Role write: write documents | [api-overview](https://turbopuffer.com/docs/api-overview) | partial | Conditional, filter, ID-returning, copy and branch writes also need read; the page gives the whole Write endpoint to write |
+| A6 | Role write: write documents | [api-overview](https://turbopuffer.com/docs/api-overview) | partial | Deliberate difference: conditional, filter, ID-returning, copy and branch writes also need read, because their results would disclose document contents. The page gives the whole Write endpoint to write |
 | A7 | Role write: delete namespace | [api-overview](https://turbopuffer.com/docs/api-overview) | done | DELETE /v2/namespaces/x with write key: 200 {"status":"OK"} |
 | A8 | Role write: update namespace metadata | [api-overview](https://turbopuffer.com/docs/api-overview) | done | Without read, only the sent fields are returned |
 | A9 | Role write: warm cache | [api-overview](https://turbopuffer.com/docs/api-overview) | done | GET hint_cache_warm with write key: 202 ACCEPTED |
@@ -1429,7 +1429,7 @@ Row numbers such as W12 are used in the list of gaps below the tables. "First ma
 | A54 | 403 missing role | [errors](https://turbopuffer.com/docs/errors) | done | 403 'read permission required' and similar |
 | A55 | 403 read key lists namespaces | [errors](https://turbopuffer.com/docs/errors) | done | 403 'List permission required' |
 | A56 | 404 query of a missing namespace | [errors](https://turbopuffer.com/docs/errors) | done | 404 'Namespace nope not found'; SDK raises NotFoundError |
-| A57 | 404 delete of a missing namespace | [errors](https://turbopuffer.com/docs/errors) | partial | Documented 404; Reef reports success |
+| A57 | 404 delete of a missing namespace | [errors](https://turbopuffer.com/docs/errors) | done | 404 with namespace '\<name>' was not found |
 | A58 | 404 metadata request of a missing namespace | [errors](https://turbopuffer.com/docs/errors) | done | GET and PATCH metadata, schema, warm hint and recall: 404 |
 | A59 | Namespace is created by its first write | [errors](https://turbopuffer.com/docs/errors) | done | First upsert 200; metadata 200 afterwards |
 | A60 | 408 Request Timeout | [errors](https://turbopuffer.com/docs/errors) | partial | 503 by default, and in both modes SDKs are told not to retry, while the page says to retry |
@@ -1484,7 +1484,7 @@ Row numbers such as W12 are used in the list of gaps below the tables. "First ma
 | A109 | Max queries (global): unlimited | [limits](https://turbopuffer.com/docs/limits) | partial | No horizontal scaling |
 | A110 | Max queries per namespace 5k+ queries/s | [limits](https://turbopuffer.com/docs/limits) | partial | Far below 5,000 queries/s even on a trivial namespace |
 | A111 | Max queries in a multi-query request 16 | [limits](https://turbopuffer.com/docs/limits) | done | 16: 200; 17: 400 |
-| A112 | Max concurrent queries per unpinned namespace 16 | [limits](https://turbopuffer.com/docs/limits) | partial | The server cap of 8 comes before the documented 16, and parallel scans slow each other far more than linearly on 4 cores |
+| A112 | Max concurrent queries per unpinned namespace 16 | [limits](https://turbopuffer.com/docs/limits) | partial | The limit of 16 per namespace matches the page. Reef's own guard for the whole server runs 8 at once by default (REEF_MAX_CONCURRENT_QUERIES), and parallel scans slow each other far more than linearly on 4 cores |
 | A113 | Max read replicas unlimited | [limits](https://turbopuffer.com/docs/limits) | partial | Workers in the same process, at most 8 |
 | A114 | Vector search recall@10 90-100% | [limits](https://turbopuffer.com/docs/limits) | partial | Can fall below 90% above 100,000 vectors on data without clusters; REEF_ANN_PROBES raises it |
 | A115 | Max attribute value size 8 MiB | [limits](https://turbopuffer.com/docs/limits) | done | 8 MiB string: 200; one byte more: 400 |
@@ -1533,8 +1533,8 @@ Row numbers such as W12 are used in the list of gaps below the tables. "First ma
 | A158 | Permissions stored as uuid (\[\]uuid in the schema) | [permissions](https://turbopuffer.com/docs/permissions) | done | Schema p \[\]uuid, ContainsAny of two uuids: row 1 |
 | A159 | uuid not declared is inferred as string | [permissions](https://turbopuffer.com/docs/permissions) | done | Metadata: p {"type":"\[\]string"} |
 | A160 | Public documents by \["is_public","Eq",true\] | [permissions](https://turbopuffer.com/docs/permissions) | done | Row 4 |
-| A161 | Filter on an empty array \["groups","Eq",\[\]\] | [permissions](https://turbopuffer.com/docs/permissions) | partial | An undeclared \[\] is dropped when no earlier row has set the type (see the next row), so the filter misses those documents |
-| A162 | Writing an empty array to an undeclared attribute (permissions example data) | [permissions](https://turbopuffer.com/docs/permissions) | partial | The written \[\] is silently lost and reads as null; declaring the type avoids it |
+| A161 | Filter on an empty array \["groups","Eq",\[\]\] | [permissions](https://turbopuffer.com/docs/permissions) | done | Finds the documents written with \[\], also when no row has given the attribute a type |
+| A162 | Writing an empty array to an undeclared attribute (permissions example data) | [permissions](https://turbopuffer.com/docs/permissions) | done | The written \[\] is kept and returned; it gives the attribute no type. A type other than an array, given later, turns it into null |
 | A163 | Data at rest encrypted with AES-256 by default | [encryption](https://turbopuffer.com/docs/encryption) | missing | Default namespaces are plaintext; use an encrypted disk or customer-managed mode |
 | A164 | encryption {mode: customer-managed, key_name} | [encryption](https://turbopuffer.com/docs/encryption) | done | Keys come from REEF_KEYS_FILE; the key name, and per the first mapping IDs and schema, stay readable |
 | A165 | key_name is a GCP resource id or AWS ARN | [encryption](https://turbopuffer.com/docs/encryption) | partial | The name is accepted if the local key file has it; no cloud KMS call |
@@ -1627,7 +1627,7 @@ Row numbers such as W12 are used in the list of gaps below the tables. "First ma
 | A252 | Rust client (Oct 2026), C# client (May 2026), Java, Go, Ruby, TypeScript clients | [roadmap](https://turbopuffer.com/docs/roadmap) | not applicable | Client libraries; only the Python SDK was run against Reef in this check |
 | A253 | Pinning on BYOC, marketplaces, new regions, pricing changes, merchandise (all months) | [roadmap](https://turbopuffer.com/docs/roadmap) | not applicable | Hosted service and company news; one row for all such changelog lines |
 | A254 | Sharding generally available (Sep 2026) | [roadmap](https://turbopuffer.com/docs/roadmap) | partial | Does not scale capacity on one host |
-| A255 | Sending the same sharding again on later writes | [roadmap](https://turbopuffer.com/docs/roadmap) | partial | The hosted answer to an equal value is not documented |
+| A255 | Sending the same sharding again on later writes | [roadmap](https://turbopuffer.com/docs/roadmap) | done | The same value -> 200. The page does not state the hosted answer; the sharding guide allows it |
 | A256 | offset in queries (Sep 2026) | [roadmap](https://turbopuffer.com/docs/roadmap) | done | Offset 3 of 5: ids 3, 4 |
 | A257 | Monitor a copy: POST /v2/namespaces/:ns/async (Sep 2026) | [roadmap](https://turbopuffer.com/docs/roadmap) | done | 202 with token and Location; poll has start_time, progress, progress_percent, finish_time |
 | A258 | Native embedding (Aug 2026; beta Jul 2026) | [roadmap](https://turbopuffer.com/docs/roadmap) | partial | Built-in model is hashed word counts; real models need an own endpoint |
@@ -1676,7 +1676,7 @@ Row numbers such as W12 are used in the list of gaps below the tables. "First ma
 | A301 | Prefix queries (Sep 2025) | [roadmap](https://turbopuffer.com/docs/roadmap) | done | 'lazy wal' with last_as_prefix: rows 0, 1, 4 |
 | A302 | disable_backpressure (Sep 2025) | [roadmap](https://turbopuffer.com/docs/roadmap) | done | 200 where the same write without it gets 429 |
 | A303 | Org-level option to enforce private networking (Sep 2025) | [roadmap](https://turbopuffer.com/docs/roadmap) | not applicable | Hosted networking |
-| A304 | Eq on arrays (Aug 2025) | [roadmap](https://turbopuffer.com/docs/roadmap) | partial | The operator is right; an undeclared \[\] is lost at write time. See the permissions rows |
+| A304 | Eq on arrays (Aug 2025) | [roadmap](https://turbopuffer.com/docs/roadmap) | done | Also for an undeclared \[\]; see the permissions rows |
 | A305 | group_by (Aug 2025) | [roadmap](https://turbopuffer.com/docs/roadmap) | done | By c and b: two groups; DateTrunc and ForEachUnique also 200 |
 | A306 | AnyLt (Aug 2025) | [roadmap](https://turbopuffer.com/docs/roadmap) | done | AnyLt 2: rows 0, 1 |
 | A307 | AnyLte (Aug 2025) | [roadmap](https://turbopuffer.com/docs/roadmap) | done | AnyLte 2: rows 0, 1, 2 |
@@ -1727,7 +1727,7 @@ Row numbers such as W12 are used in the list of gaps below the tables. "First ma
 | A352 | Prefix filtering of namespaces (May 2024) | [roadmap](https://turbopuffer.com/docs/roadmap) | done | GET /v1/namespaces?prefix=s&page_size=1: one id and next_cursor; SDK namespaces(prefix='pin25') lists 8 (probed now) |
 | A353 | Named API keys (May 2024) | [roadmap](https://turbopuffer.com/docs/roadmap) | missing | Keys have no display name |
 | A354 | And, Or, range queries (Mar and Feb 2024) | [roadmap](https://turbopuffer.com/docs/roadmap) | done | And of an Or on id and n Lt 20: row 1 (probed now) |
-| A355 | Number and array attribute types (Mar 2024) | [roadmap](https://turbopuffer.com/docs/roadmap) | done | An undeclared empty array is lost; see the permissions rows |
+| A355 | Number and array attribute types (Mar 2024) | [roadmap](https://turbopuffer.com/docs/roadmap) | done | An undeclared empty array is kept, without a type |
 | A356 | API key read/write permissions (Mar 2024) | [roadmap](https://turbopuffer.com/docs/roadmap) | done | See the role rows |
 | A357 | Recall measurement (Mar 2024) | [roadmap](https://turbopuffer.com/docs/roadmap) | done | _debug/recall num 10 top_k 10: avg_recall 1.0 (probed now) |
 | A358 | Row-based upsert (Feb 2024) | [roadmap](https://turbopuffer.com/docs/roadmap) | done | upsert_rows 200 (probed now) |
@@ -1760,14 +1760,14 @@ Row numbers such as W12 are used in the list of gaps below the tables. "First ma
 | K12 | write: encryption on an existing namespace | Python SDK: types/namespace_write_params.py encryption, [write#param-encryption](https://turbopuffer.com/docs/write#param-encryption) | partial | The field is refused even when it changes nothing, so a loader that sends it with every batch fails from the second batch. |
 | K13 | encryption.encryption_context | Python SDK: types/encryption_param.py CustomerManaged.encryption_context | not applicable | Refused. The field only has meaning with AWS KMS. |
 | K14 | write: sharding {num_shards} on the first write or with a copy | Python SDK: types/sharding_config_param.py | done | 8 and 256 shards accepted; 257 gives 400 'num_shards must be between 1 and 256', which equals the documented upper limit (hosted default is 8). |
-| K15 | write: the same sharding repeated on a later write | Python SDK: types/namespace_write_params.py sharding | partial | An unchanged value is refused. The docs only say that it cannot be changed; the hosted answer to a repeat is not documented. |
+| K15 | write: the same sharding repeated on a later write | Python SDK: types/namespace_write_params.py sharding | done | The same value -> 200, another one -> 400, as the sharding guide says |
 | K16 | namespace.branch_from(source_namespace) | Python SDK: resources/namespaces.py branch_from | done | 200 OK, sync and async client. |
 | K17 | namespace.copy_from(source_namespace, dest_encryption, source_api_key, source_region) | Python SDK: resources/namespaces.py copy_from | done | rows_affected 6. Through the SDK this runs as 202 plus polling, and the polled result has no performance field (optional in the type). |
 | K18 | namespace.start_copy_from(all parameters) | Python SDK: resources/namespaces.py start_copy_from | done | 202 with {token} and a Location header to /v1/namespaces/\<name>/operations/\<token>. |
 | K19 | namespace.poll_copy_from(token) | Python SDK: resources/namespaces.py poll_copy_from | done | Finished with result.success rechecked in the TypeScript SDK; an unknown token gives 404 'Operation not found'; a copy of a missing source ends in a 404 error. |
 | K20 | Prefer: respond-async, 202 and transparent polling (used by default for copy_from and recall) | Python SDK: lib/respond_async.py, [api-overview#asynchronous-requests](https://turbopuffer.com/docs/api-overview#asynchronous-requests) | done | The wire log shows POST 202 with preference-applied: respond-async, then GET /operations/\<token>, for copy_from() and recall(). |
 | K21 | namespace.delete_all() | Python SDK: resources/namespaces.py delete_all | done | {status: OK}; exists() is False afterwards. |
-| K22 | delete_all() of a namespace that does not exist | TypeScript SDK: CHANGELOG.md 'the delete 404', [delete-namespace](https://turbopuffer.com/docs/delete-namespace) | partial | No NotFoundError is raised, so a wrong name looks like success. |
+| K22 | delete_all() of a namespace that does not exist | TypeScript SDK: CHANGELOG.md 'the delete 404', [delete-namespace](https://turbopuffer.com/docs/delete-namespace) | done | NotFoundError is raised, as documented |
 | K23 | namespace.exists() | Python SDK: resources/namespaces.py exists | done | True for an existing namespace, False for a missing one. |
 | K24 | namespace.metadata() | Python SDK: resources/namespaces.py metadata | done | All required fields present. index 'updating' with unindexed_bytes and unindexed_rows was now produced: after adding full-text search to 60,000 rows it counted down ... |
 | K25 | metadata branching {parent} | Python SDK: docs/metadata branching (not in the SDK type, [metadata](https://turbopuffer.com/docs/metadata) | done | A branch shows {parent: 'a', depth: 1}; metadata().branching works in Python. depth is an extra field of Reef. |
@@ -1775,15 +1775,15 @@ Row numbers such as W12 are used in the list of gaps below the tables. "First ma
 | K27 | namespace.update_metadata(read_only, pinning) | Python SDK: resources/namespaces.py update_metadata | done | read_only=True makes writes and update_schema fail with 400 'Writes not permitted. This namespace is read-only.'; False allows them. |
 | K28 | update_metadata() response: encryption | Python SDK: docs/update-metadata, [update-metadata](https://turbopuffer.com/docs/update-metadata) | partial | Only the value for default encryption differs (false instead of true). The SDK type does not fit the hosted form either. |
 | K29 | pinning.replicas | Python SDK: types/pinning_config_param.py replicas | partial | Replicas are local read workers, at most 8, not separate machines. |
-| K30 | namespace.schema() | Python SDK: resources/namespaces.py schema | done | Types and options returned and parsed. It adds full_text_search null, and filterable null on id and vector. sparse_knn and the distance metric are left out |
-| K31 | sparse_knn in the answers of schema() and update_schema() | Python SDK: types/attribute_schema_config.py sparse_knn | missing | The setting is left out, so a copied schema silently loses the sparse index. Worse than a refusal, and a small fix. |
+| K30 | namespace.schema() | Python SDK: resources/namespaces.py schema | done | Types and options returned and parsed. It adds full_text_search null, and filterable null on id and vector. The distance metric is left out |
+| K31 | sparse_knn in the answers of schema() and update_schema() | Python SDK: types/attribute_schema_config.py sparse_knn | done | Both answers contain it, and a copied schema keeps it. The recording of the hosted service in the SDK comparison (Blowfish fixture m7_schema) leaves it out of schema(), so that comparison reports one difference |
 | K32 | ann.distance_metric in the answer of schema() | Python SDK: types/attribute_schema_config.py AnnAnnConfig.distance_metric | partial | The metric cannot be read from schema(). The SDK type allows both forms and the docs point to metadata(), so the hosted form of this v1 route is unconfirmed. |
 | K33 | namespace.update_schema(schema) | Python SDK: resources/namespaces.py update_schema | done | {drop: true} removed attribute f, embed null removed the embedding, full_text_search was added to 60,000 existing rows. |
 | K34 | namespace.hint_cache_warm() | Python SDK: resources/namespaces.py hint_cache_warm | done | HTTP 202 with {status: ACCEPTED, message: 'cache warm hint accepted'}, exactly as documented; a missing namespace gives 404. |
 | K35 | namespace.query() | Python SDK: resources/namespaces.py query | done | Rows, aggregations and aggregation_groups have the documented shape; every documented billing and performance field is present, last_included_write_at included. |
 | K36 | query: limit (int, {total, per}), top_k, offset, order_by, filters, include_attributes, exclude_attributes, distance_metric, vector_encoding, compute_attributes | Python SDK: types/namespace_query_params.py | done | Rechecked against computed answers: \$dist equals the calculated euclidean_squared values, and distance_metric overrides it to cosine; limit.per gave one row per cat |
 | K37 | query: consistency strong and eventual with max_staleness_seconds | Python SDK: types/namespace_query_params.py ConsistencyStrong, ConsistencyEventual | done | Strong rechecked in Python, eventual with 9 seconds in TypeScript; bounds 1 to 3600 are from the first mapping. |
-| K38 | decode_vector / decode_vector_numpy / decodeVector with dtype f16 or i8 on base64 answers | Python SDK: lib/vector.py decode_vector, [query#param-vector_encoding](https://turbopuffer.com/docs/query#param-vector_encoding) | partial | With the documented dtype argument the numbers are wrong and no error is raised. Which side the hosted service follows is unconfirmed; both SDKs contradict the page. |
+| K38 | decode_vector / decode_vector_numpy / decodeVector with dtype f16 or i8 on base64 answers | Python SDK: lib/vector.py decode_vector, [query#param-vector_encoding](https://turbopuffer.com/docs/query#param-vector_encoding) | done | Reef sends little-endian float32 for every element type, as the query page says. Called with dtype f16 or i8, both SDK helpers contradict that page and misread the numbers, without an error; without dtype they are right. |
 | K39 | rank_by ANN, kNN, late-interaction ANN and kNN, SparseKNN | Python SDK: types/custom.py RankByAnn, RankByAnnMulti, RankByKnn, RankByKnnMulti, RankBySparseKnn | done | ANN distances rechecked against calculated values, also with a numpy query vector. The kNN, late-interaction and working SparseKNN queries are from the first mapping. |
 | K40 | rank_by ANN or kNN with Embed, and EmbedParams.model | Python SDK: types/custom.py RankByAnnExpr, RankByKnnExpr | done | ('t','ANN',('Embed','coral')) rechecked on a namespace embedded by a provider; the kNN and explicit model forms are from the first mapping. |
 | K41 | Hosted model names for embed, Embed and rerank_by | Python SDK: types/attribute_embed_config_param.py model | partial | The names work only after the operator registers a provider; otherwise only local/hash-v1 and local/lexical-v1 exist. |
@@ -1816,7 +1816,7 @@ Row numbers such as W12 are used in the list of gaps below the tables. "First ma
 | K68 | TypeScript namespace.multiQuery() | TypeScript SDK: resources/namespaces.d.ts multiQuery | done | Rerun: RRF with rank_constant 20, weights \[1,2\], limit {total: 2} and offset 1 gave 2 rows; the scores 3/22 and 3/23 fit the formula. |
 | K69 | TypeScript namespace.explainQuery() | TypeScript SDK: resources/namespaces.d.ts explainQuery | done | plan_text 'vector-exact (6 documents) -> Exact ranking -> Project'. |
 | K70 | TypeScript namespace.recall() | TypeScript SDK: resources/namespaces.d.ts recall | done | {avg_ann_count: 2, avg_exhaustive_count: 2, avg_recall: 1}. |
-| K71 | TypeScript namespace.schema() | TypeScript SDK: resources/namespaces.d.ts schema | done | Returned every attribute. The missing sparse_knn applies here too, since the route is the same. |
+| K71 | TypeScript namespace.schema() | TypeScript SDK: resources/namespaces.d.ts schema | done | Returned every attribute. |
 | K72 | TypeScript namespace.updateSchema() | TypeScript SDK: resources/namespaces.d.ts updateSchema | done | Added attribute z. |
 | K73 | TypeScript namespace.metadata() | TypeScript SDK: resources/namespaces.d.ts metadata | done | Row count 6, index up-to-date, encryption {mode: default}, last_write_at present. |
 | K74 | TypeScript namespace.updateMetadata() | TypeScript SDK: resources/namespaces.d.ts updateMetadata | done | read_only false and pinning null accepted. The answer has encryption {sse: false}, as in the Python row. |
@@ -1825,30 +1825,25 @@ Row numbers such as W12 are used in the list of gaps below the tables. "First ma
 | K77 | TypeScript namespace.branchFrom() | TypeScript SDK: resources/namespaces.d.ts branchFrom | done | 200 'namespace branch successful'. |
 | K78 | TypeScript namespace.startCopyFrom() | TypeScript SDK: resources/namespaces.d.ts startCopyFrom | done | Returned a token. |
 | K79 | TypeScript namespace.pollCopyFrom() | TypeScript SDK: resources/namespaces.d.ts pollCopyFrom | done | Finished with result.success, rows_affected 6. |
-| K80 | TypeScript namespace.deleteAll() | TypeScript SDK: resources/namespaces.d.ts deleteAll | done | {status: OK}. For a missing namespace also 200; see the delete_all() row. |
+| K80 | TypeScript namespace.deleteAll() | TypeScript SDK: resources/namespaces.d.ts deleteAll | done | {status: OK}. 404 for a missing namespace. |
 
 <a id="gaps"></a>
 
 ## What is missing or partial, by value
 
-All 274 partial and missing rows are here, grouped by cause. The value is the highest one that a reviewer gave to a row of the group. The row numbers point to the tables above.
+All 258 partial and missing rows are here, grouped by cause. The value is the highest one that a reviewer gave to a row of the group. The row numbers point to the tables above.
 
 ### High value
 
-* **Empty arrays can be lost** (partial). If an attribute is not declared and no earlier row gives its type, a written `[]` is dropped without an error. A filter for `[]` then misses those documents. Declaring the type avoids it. (A161 to A162, A304)
 * **No index for Regex, Glob, IGlob and Fuzzy** (missing and partial). The answers are right apart from two glob syntax cases, listed under low value. But queries that return rows read every document, also for a simple prefix. On 60,000 documents this took 330 to 1,010 ms, against 3 ms for `Eq`. (S61, S65 to S66, S68, F67 to F68, F72, F77, F88, F101, F108, Q218, Q222 to Q223)
 * **No hosted embedding models** (partial). The documented model names work only after the operator sets up an endpoint. The built-in `local/hash-v1` only compares words. All external models share one address and token. (D55, D94 to D119, S90, V8, T157, Q18 to Q20, Q193, W106, A243, A251, A258, K41)
 * **No hosted reranking models** (partial). Without an endpoint there is only `local/lexical-v1`, which counts shared words. With one, a server can use only one external reranker at a time. (D142, D155 to D161, T156, Q98 to Q99, Q217, A245)
 * **No query and document prompts by default** (partial). Reef sends the text unchanged unless the operator sets templates. Models that treat queries and documents differently can lose quality without a warning. (D127)
-* **`embed.attribute` cannot name a new vector attribute** (missing). The write gets 400 unless the vector attribute is declared too. An official example fails because of this. (D59)
-* **Fewer queries at the same time** (partial). The whole server runs 8 at once by default. The documentation says 16 per namespace. Parallel scans also slow each other down a lot. (A112, A69, A71, Q95)
-* **The same `sharding` cannot be sent again** (missing and partial). The sharding guide allows it. Reef answers 400, so a loader that sends it with every batch fails at the second batch. (V66, W111, A255, K15)
+* **Fewer queries at the same time** (partial). The limit of 16 per namespace matches the documentation. Reef also has its own guard for the whole server, which runs 8 at once by default; `REEF_MAX_CONCURRENT_QUERIES` changes it. Parallel scans slow each other down a lot. (A112, A69, A71, Q95)
 
 ### Medium value
 
 * **`encryption` cannot be sent on a later write** (missing and partial). Reef answers 400 even when the value is unchanged. The pages contradict each other about changing it. (W117, K12, A168)
-* **Deleting a namespace that does not exist answers 200** (missing and partial). The documentation says 404. A typing error in the name looks like success. (S217 to S218, V93, A57, K22)
-* **`schema()` leaves out `sparse_knn`** (missing). A copied schema loses the sparse setting without an error. Only a later SparseKNN query fails. This is a small fix. (K31)
 * **Default storage is not encrypted** (missing and partial). The documentation promises AES-256 by default. Reef encrypts only namespaces with a customer-managed key. (A163, A184)
 * **Encrypted namespaces have no index** (partial). Every query reads all documents. On 20,000 documents a filter took 90 ms instead of 3 ms. (A171)
 * **Some comparisons do not use the index** (missing and partial). When rows are returned, ranges on strings and UUIDs, `Eq` on floats and the `Any...` comparisons read every document. (F104 to F105)
@@ -1857,14 +1852,12 @@ All 274 partial and missing rows are here, grouped by cause. The value is the hi
 * **No index for late interaction** (partial). ANN on `[][N]f32` is an exact scan, so the time grows with the namespace. (S49, V26)
 * **Vector recall can fall below 90 %** (partial). This happened above 100,000 vectors on random data without structure (0.59 and 0.77). Structured test data reached 1.0. Real embeddings were not tested. (V5, A114)
 * **Branches are not made in constant time** (partial). The time grows with the number of documents: 8 s for 400,000. Other writes can wait meanwhile. (W89, Q206, V95, D3)
-* **A write-only key can do less** (partial). Conditional writes, filter writes, returned IDs, copies and branches also need the read role. (A6, W5, W159)
+* **A write-only key can do less** (partial, kept on purpose). Conditional writes, filter writes, returned IDs, copies and branches also need the read role, because their results would disclose document contents. (A6, W5, W159)
 * **Too many stopwords outside English** (partial). In 12 languages Reef removes ordinary words that the vendor keeps. A search for such a word finds nothing. (T135)
 * **Chinese and Japanese words are split differently** (partial). Reef uses other dictionaries, so some searches miss documents that the vendor's analyzer finds. (T98 to T99, K59)
-* **`decode_vector` misreads f16 and i8** (partial). Reef sends float32, as the query page says. Both SDKs expect the type of the vector. Which one the hosted service sends is not known. (K38)
 * **No i8 embeddings** (missing and partial). Twelve listed models offer them. Reef answers 400. (D123, D58)
-* **Long texts are cut by bytes, not tokens** (partial). A model with a short context can still refuse the text. (D125)
+* **Long texts are cut by estimated tokens** (partial). Reef counts 4 bytes per token. A text with more tokens per byte can still exceed the context of the model, which may refuse it. (D125)
 * **Recall works only for a column named `vector`** (missing and partial). Other columns need your own query vector. The `Embed` form is refused. (V38, V52)
-* **A query without `rank_by` is refused** (missing). Examples on the write page use one, but the query page requires `rank_by`. The hosted behaviour is not known. (W152)
 * **`explain_query` shows little** (partial). It names the path in one line. It does not show which conditions run before or after the ranking. (Q185, Q184)
 * **Lower speed and throughput** (partial). There is one process and one writer. Eight clients reached 169 small queries per second. The documentation says more than 5,000. (A97, A110, A96, A98, Q3 to Q4, Q209, W204)
 * **Replicas are workers of one process** (partial). They help vector queries up to the CPU limit. They do not add machines and do not speed up scans. (S246, S184, Q213)
@@ -1929,7 +1922,7 @@ All 274 partial and missing rows are here, grouped by cause. The value is the hi
 
 ## Where COMPATIBILITY.md disagrees
 
-[COMPATIBILITY.md](../COMPATIBILITY.md) counts 253 of 266 rows as "verified". There, "verified" means that a test covers the feature. It does not mean that every documented detail holds. The points below should be corrected or completed there. Line numbers are those of the commit above.
+[COMPATIBILITY.md](../COMPATIBILITY.md) counted 253 of 266 rows as "verified". There, "verified" means that a test covers the feature. It does not mean that every documented detail holds. The points below have since been corrected there, and 22 rows are now "partial". The list stays as the record of what was wrong. Line numbers are those of the commit above. Round 1 has since fixed five of the gaps themselves: `Eq` on an array, `sparse_knn` in the schema answers, the same `sharding` sent again, a new target for `embed`, and the 404 for deleting a missing namespace.
 
 **Statements that are no longer true**
 
@@ -1964,4 +1957,4 @@ Most of them stand in the list "Historical findings". That list marks some point
 * **Concurrency (line 129).** It names 16 queries per namespace. The server limit of 8 takes effect first.
 * **Rows that do not exist there.** Audit logs, the IP allow list, the MCP server and the default encryption promise have no row. The `/v1/vectors` routes are listed as not probed. They do not exist in Reef.
 
-The [README](../README.md) also needs one correction. It says that the index tests equality, lists, ranges and word filters. For rows, this does not hold for string and UUID ranges and for equality on floats.
+The [README](../README.md) had one wrong statement, also corrected. It said that the index tests equality, lists, ranges and word filters. For rows, this does not hold for string and UUID ranges, for equality on floats and for the `Any...` comparisons.

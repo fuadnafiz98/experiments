@@ -57,6 +57,7 @@ from .models import (
     _resolve,
     _with_vectors,
     calls_provider,
+    declare_embedding_targets,
     resolve,
     unresolved,
 )
@@ -645,7 +646,7 @@ def create_app(path=None, key=None):
             response.headers["Preference-Applied"] = "respond-async"
             return response
         start = time.monotonic()
-        result = store.submit(name, body)
+        result = store.submit(name, declare_embedding_targets(store, name, body))
         result.setdefault("performance", {})["server_total_ms"] = elapsed(start)
         return result
 
@@ -680,7 +681,9 @@ def create_app(path=None, key=None):
     def delete(request: Request, tasks: BackgroundTasks, name: str):
         check_name(name)
         with store.transaction(write=True) as db:
-            db.execute("DELETE FROM namespaces WHERE name=?", (name,))
+            deleted = db.execute("DELETE FROM namespaces WHERE name=?", (name,)).rowcount
+            if not deleted:
+                raise Missing(f"namespace '{name}' was not found")
             operations.forget(db, name)
         cache.release(name)
         tasks.add_task(reclaim, store.path)

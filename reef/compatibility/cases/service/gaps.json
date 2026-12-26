@@ -1,0 +1,370 @@
+[
+ {
+  "id": "A20",
+  "area": "service",
+  "title": "Response compression (Accept-Encoding)",
+  "url": "https://turbopuffer.com/docs/api-overview",
+  "classification": "partial",
+  "difference": "Only gzip is used for answers; other encodings give an uncompressed answer.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"text": {"type": "string", "filterable": false}},
+     "upsert_rows": [{"id": 1, "text": {"$repeat": ["whale ", 1000]}}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "headers": {"Accept-Encoding": "deflate"},
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": ["text"]},
+    "documented": {"status": 200, "headers": [["content-encoding", "equals", "deflate"]]},
+    "observed": {"status": 200, "headers": [["content-encoding", "absent", true]]}
+   }
+  ]
+ },
+ {
+  "id": "A21",
+  "area": "service",
+  "title": "All endpoints return {status:error, error} on failure",
+  "url": "https://turbopuffer.com/docs/api-overview",
+  "classification": "partial",
+  "difference": "An unknown route and a wrong method answer with another error body.",
+  "steps": [
+   {
+    "method": "GET",
+    "path": "/v1/unknown",
+    "documented": {"status": 404, "body": [["status", "equals", "error"], ["error", "absent", false]]},
+    "observed": {"status": 404, "body": [["detail", "equals", "Not Found"]]}
+   },
+   {
+    "method": "PUT",
+    "path": "/v1/namespaces",
+    "documented": {"status": 405, "body": [["status", "equals", "error"], ["error", "absent", false]]},
+    "observed": {"status": 405, "body": [["detail", "equals", "Method Not Allowed"]]}
+   }
+  ]
+ },
+ {
+  "id": "A40",
+  "area": "service",
+  "title": "Error message starts with an emoji",
+  "url": "https://turbopuffer.com/docs/errors",
+  "classification": "partial",
+  "difference": "Most messages do not start with an emoji.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/none/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "documented": {"status": 404, "body": [["error", "matches", "^[^\\x00-\\x7f]"]]},
+    "observed": {"status": 404, "body": [["error", "matches", "^[\\x00-\\x7f]"]]}
+   }
+  ]
+ },
+ {
+  "id": "A41",
+  "area": "service",
+  "title": "Error body field help_url",
+  "url": "https://turbopuffer.com/docs/errors",
+  "classification": "partial",
+  "difference": "help_url is only sent when REEF_HELP_URL is set.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/none/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "documented": {"status": 404, "body": [["help_url", "absent", false]]},
+    "observed": {"status": 404, "body": [["error", "absent", false], ["help_url", "absent", true]]}
+   }
+  ]
+ },
+ {
+  "id": "A60",
+  "area": "service",
+  "title": "408 Request Timeout",
+  "url": "https://turbopuffer.com/docs/errors",
+  "classification": "partial",
+  "difference": "A query over its time limit answers 503 instead of 408.",
+  "environment": {"REEF_QUERY_TIMEOUT_SECONDS": "0.001"},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": {"$rows": [3000, {"id": "$n", "a": "some text to compare"}]},
+     "schema": {"a": {"type": "string", "regex": true}}
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["a", "Regex", "(t|e|x)+ .* z$"]},
+    "documented": {"status": 408},
+    "observed": {"status": 503}
+   }
+  ]
+ },
+ {
+  "id": "A63",
+  "area": "service",
+  "title": "413 Content Too Large",
+  "url": "https://turbopuffer.com/docs/errors",
+  "classification": "partial",
+  "difference": "A body over the limit answers 400 instead of 413 unless REEF_REFERENCE_STATUS=1 is set.",
+  "environment": {"REEF_MAX_WRITE_BODY_BYTES": "2000"},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "a": {"$repeat": ["x", 3000]}}]},
+    "documented": {"status": 413},
+    "observed": {"status": 400, "body": [["error", "contains", "exceeds 2000 bytes"]]}
+   }
+  ]
+ },
+ {
+  "id": "A77",
+  "area": "service",
+  "title": "502 provider error includes Retry-After",
+  "url": "https://turbopuffer.com/docs/errors",
+  "classification": "partial",
+  "difference": "An answer 502 has no Retry-After header.",
+  "environment": {"REEF_EMBED_MODELS": "{\"voyage/voyage-4\": {}, \"baai/bge-m3\": {}}", "REEF_MODEL_RETRIES": "0"},
+  "model_endpoint": {"status": 500},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"text": {"type": "string", "embed": "baai/bge-m3"}},
+     "upsert_rows": [{"id": 1, "text": "a refused text"}]
+    },
+    "documented": {"status": 502, "headers": [["retry-after", "absent", false]]},
+    "observed": {"status": 502, "headers": [["retry-after", "absent", true]]}
+   }
+  ]
+ },
+ {
+  "id": "A152",
+  "area": "service",
+  "title": "$dist values shown in the permissions example",
+  "url": "https://turbopuffer.com/docs/permissions",
+  "classification": "partial",
+  "difference": "The order is the same, the BM25 scores differ from those printed on the page.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {
+       "id": 1,
+       "vector": [1, 1],
+       "content": "changes in the leadership team",
+       "groups": [],
+       "user_ids": [123, 453, 125, 189],
+       "is_public": false
+      },
+      {
+       "id": 2,
+       "vector": [2, 1],
+       "content": "simon & nikhil - 1:1 notes",
+       "groups": [],
+       "user_ids": [123, 125],
+       "is_public": false
+      },
+      {
+       "id": 3,
+       "vector": [6, 1],
+       "content": "notes on planned Kubernetes migration",
+       "groups": ["eng"],
+       "user_ids": [96],
+       "is_public": false
+      },
+      {
+       "id": 4,
+       "vector": [3, 1],
+       "content": "company-wide resources and the latest meeting notes",
+       "groups": [],
+       "user_ids": [],
+       "is_public": true
+      }
+     ],
+     "schema": {"content": {"type": "string", "full_text_search": true}},
+     "distance_metric": "cosine_distance"
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["content", "BM25", "notes"],
+     "filters": [
+      "Or",
+      [["groups", "Contains", "design"], ["user_ids", "Contains", 96], ["is_public", "Eq", true]]
+     ],
+     "limit": 10,
+     "include_attributes": ["content"]
+    },
+    "expect": {"body": [["rows.*.id", "equals", [3, 4]]]},
+    "documented": {"status": 200, "body": [["rows.*.$dist", "close", [0.9686553, 0.6209813]]]},
+    "observed": {"status": 200, "body": [["rows.0.$dist", "at_most", 0.9]]}
+   }
+  ]
+ },
+ {
+  "id": "A161",
+  "also_shows": ["A162", "A304"],
+  "area": "service",
+  "title": "Filter on an empty array [\"groups\",\"Eq\",[]]",
+  "url": "https://turbopuffer.com/docs/permissions",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {
+       "id": 1,
+       "vector": [1, 1],
+       "content": "changes in the leadership team",
+       "groups": [],
+       "user_ids": [123, 453, 125, 189],
+       "is_public": false
+      },
+      {
+       "id": 2,
+       "vector": [2, 1],
+       "content": "simon & nikhil - 1:1 notes",
+       "groups": [],
+       "user_ids": [123, 125],
+       "is_public": false
+      },
+      {
+       "id": 3,
+       "vector": [6, 1],
+       "content": "notes on planned Kubernetes migration",
+       "groups": ["eng"],
+       "user_ids": [96],
+       "is_public": false
+      },
+      {
+       "id": 4,
+       "vector": [3, 1],
+       "content": "company-wide resources and the latest meeting notes",
+       "groups": [],
+       "user_ids": [],
+       "is_public": true
+      }
+     ],
+     "schema": {"content": {"type": "string", "full_text_search": true}},
+     "distance_metric": "cosine_distance"
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "filters": ["groups", "Eq", []],
+     "limit": 10,
+     "include_attributes": ["groups", "user_ids"]
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.*.id", "equals", [1, 2, 4]],
+      ["rows.*.groups", "equals", [[], [], []]],
+      ["rows.2.user_ids", "equals", []]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/copy",
+    "body": {"copy_from_namespace": "ns"},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/copy/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["groups", "Eq", []]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2, 4]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"patch_rows": [{"id": 3, "groups": []}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["groups", "Eq", []]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2, 3, 4]]]}
+   }
+  ]
+ },
+ {
+  "id": "A168",
+  "also_shows": ["K12"],
+  "area": "service",
+  "title": "Sending the same encryption again on later writes",
+  "url": "https://turbopuffer.com/docs/encryption",
+  "classification": "partial",
+  "difference": "Sending the unchanged encryption setting again is refused.",
+  "encryption_key_names": ["key-1"],
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1}], "encryption": {"mode": "customer-managed", "key_name": "key-1"}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 2}], "encryption": {"mode": "customer-managed", "key_name": "key-1"}},
+    "documented": {"status": 200},
+    "observed": {"status": 400, "body": [["error", "contains", "new namespace"]]}
+   }
+  ]
+ },
+ {
+  "id": "A337",
+  "area": "service",
+  "title": "/v1/vectors routes (deprecated Dec 2024)",
+  "url": "https://turbopuffer.com/docs/roadmap",
+  "classification": "missing",
+  "difference": "The deprecated /v1/vectors routes do not exist.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v1/vectors/ns",
+    "documented": {"status": 200},
+    "observed": {"status": 404}
+   }
+  ]
+ }
+]

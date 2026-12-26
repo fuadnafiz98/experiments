@@ -5,6 +5,7 @@ import time
 from fastapi import Depends, Response
 
 from .layout import Codec, read_layout
+from .models import declare_embedding_targets
 from .query import query
 from .readers import reject_invalid
 
@@ -103,7 +104,7 @@ def register(app, store, payload, run_query):
     @app.post(BASE)
     def write(name: str, body=Depends(payload)):
         start = time.monotonic()
-        result = store.submit(name, translate(body))
+        result = store.submit(name, declare_embedding_targets(store, name, translate(body)))
         result.setdefault("performance", {})["server_total_ms"] = round(
             (time.monotonic() - start) * 1000
         )

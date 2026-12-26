@@ -62,15 +62,14 @@ def test_typed_empty_array_is_kept(client):
     assert docs(client, "c")[1]["tags"] == []
 
 
-@pytest.mark.parametrize("value", [None, []])
-def test_untyped_attributes_do_not_bloat_stored_documents(client, tmp_path, value):
-    rows = [{"id": i, **{f"field_{i}_{j}": value for j in range(600)}} for i in range(2)]
+def test_untyped_nulls_do_not_bloat_stored_documents(client, tmp_path):
+    rows = [{"id": i, **{f"field_{i}_{j}": None for j in range(600)}} for i in range(2)]
     response = write(client, "untyped", {"upsert_rows": rows})
     assert response.status_code == 200, response.text
     response = write(
         client,
         "untyped",
-        {"patch_rows": [{"id": 0, "marker": True, **{f"extra_{j}": value for j in range(600)}}]},
+        {"patch_rows": [{"id": 0, "marker": True, **{f"extra_{j}": None for j in range(600)}}]},
     )
     assert response.status_code == 200, response.text
     store = Store(tmp_path / "test.db")

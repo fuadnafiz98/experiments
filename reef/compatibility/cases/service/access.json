@@ -1,0 +1,208 @@
+[
+ {
+  "id": "A1",
+  "also_shows": ["W4", "A51"],
+  "area": "service",
+  "title": "Authorization: Bearer <API_KEY>",
+  "url": "https://turbopuffer.com/docs/api-overview",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "GET",
+    "path": "/v1/namespaces",
+    "headers": {"Authorization": "Bearer wrong"},
+    "expect": {
+     "status": 401,
+     "body": [["status", "equals", "error"], ["error", "contains", "Invalid API key"]]
+    }
+   },
+   {"method": "GET", "path": "/v1/namespaces", "expect": {"status": 200}}
+  ]
+ },
+ {
+  "id": "A10",
+  "also_shows": ["A11", "A12", "A13", "A14", "A54", "A55", "S148", "S201", "V40", "D39", "Q179", "A356", "A4"],
+  "area": "service",
+  "title": "Role read: query",
+  "url": "https://turbopuffer.com/docs/api-overview",
+  "classification": "done",
+  "roles": {"reader": ["read"], "writer": ["write"], "lister": ["list"], "editor": ["read", "write"]},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "role": "reader",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "role": "reader",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "role": "reader",
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces/ns/metadata",
+    "role": "reader",
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v1/namespaces/ns/_debug/recall",
+    "role": "reader",
+    "body": {"num": 1},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces/ns/hint_cache_warm",
+    "role": "reader",
+    "expect": {"status": 202}
+   },
+   {"method": "GET", "path": "/v1/namespaces", "role": "reader", "expect": {"status": 403}},
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "role": "reader",
+    "body": {"upsert_rows": [{"id": 1, "vector": [1, 0]}]},
+    "expect": {"status": 403}
+   },
+   {"method": "DELETE", "path": "/v2/namespaces/ns", "role": "reader", "expect": {"status": 403}},
+   {
+    "method": "PATCH",
+    "path": "/v1/namespaces/ns/metadata",
+    "role": "reader",
+    "body": {"read_only": true},
+    "expect": {"status": 403}
+   }
+  ]
+ },
+ {
+  "id": "A7",
+  "also_shows": ["A8", "A9", "A17", "S179", "S213", "S222"],
+  "area": "service",
+  "title": "Role write: delete namespace",
+  "url": "https://turbopuffer.com/docs/api-overview",
+  "classification": "done",
+  "roles": {"reader": ["read"], "writer": ["write"], "lister": ["list"], "editor": ["read", "write"]},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "role": "writer",
+    "body": {"upsert_rows": [{"id": 5, "vector": [1, 0]}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "PATCH",
+    "path": "/v1/namespaces/ns/metadata",
+    "role": "writer",
+    "body": {"read_only": false},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces/ns/hint_cache_warm",
+    "role": "writer",
+    "expect": {"status": 202}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "role": "writer",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 403}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "role": "writer",
+    "expect": {"status": 403}
+   },
+   {"method": "DELETE", "path": "/v2/namespaces/ns", "role": "writer", "expect": {"status": 200}}
+  ]
+ },
+ {
+  "id": "A16",
+  "also_shows": ["A3", "S200", "A277"],
+  "area": "service",
+  "title": "Role list: list namespaces",
+  "url": "https://turbopuffer.com/docs/api-overview",
+  "classification": "done",
+  "roles": {"reader": ["read"], "writer": ["write"], "lister": ["list"], "editor": ["read", "write"]},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces",
+    "role": "lister",
+    "expect": {"status": 200, "body": [["namespaces", "equals", [{"id": "ns"}]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "role": "lister",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 403}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "role": "editor",
+    "body": {"upsert_rows": [{"id": 5, "vector": [1, 0]}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "role": "editor",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 200}
+   },
+   {"method": "GET", "path": "/v1/namespaces", "role": "editor", "expect": {"status": 403}}
+  ]
+ }
+]
