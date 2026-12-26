@@ -18,7 +18,7 @@ export function recallFrom(metrics: string): RecallMetrics | null {
   const values = (name: string) => metrics.split("\n").filter(line => line.startsWith(name) && /[{ ]/.test(line[name.length] ?? "")).map(line => Number(line.slice(line.lastIndexOf(" ") + 1)));
   const sum = (name: string) => values(name).reduce((total, value) => total + value, 0);
   const samples = sum("reef_ann_recall_count");
-  return samples ? { samples, mean: sum("reef_ann_recall_sum") / samples, low: sum("reef_ann_recall_low_total"), scanned: sum("reef_ann_exact_by_recall") } : null;
+  return samples ? { samples, mean: sum("reef_ann_recall_sum") / samples, low: sum("reef_ann_recall_low_total") } : null;
 }
 
 /** Returns the state of the whole index for administrators. Of the recent requests it has only those of the person who asks. */

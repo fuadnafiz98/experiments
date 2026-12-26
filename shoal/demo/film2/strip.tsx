@@ -4,20 +4,22 @@ import { compile } from "@tailwindcss/node";
 import { Scanner } from "@tailwindcss/oxide";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Badge } from "@workspace/ui/components/badge";
+import { CodeBlock, CodeBlockContent, CodeBlockHeader, CodeBlockTitle } from "@workspace/ui/components/code-block";
 import { Progress } from "@workspace/ui/components/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@workspace/ui/components/table";
 import type { Timing } from "../driver";
 import { type ApiId, reefApis } from "./reef-apis";
+import type { Piece } from "./screen";
+import { size } from "./size";
 import type { ReefUse } from "./tap";
 
-export const size = { width: 1280, height: 720 };
 const stripHeight = 172;
 const scale = 0.9;
 const address = "/recording-of-shoal";
 const styles = path.resolve(import.meta.dirname, "../../packages/ui/src/styles");
 
 const Figure = ({ id, label }: { id: string; label: string }) => (
-  <div className="flex min-w-0 flex-col"><dt className="text-xs text-muted-foreground">{label}</dt><dd id={id} className="truncate text-base text-title tabular-nums" /></div>
+  <div id={`figure-${id}`} className="flex min-w-0 flex-col"><dt className="text-xs text-muted-foreground">{label}</dt><dd id={id} className="truncate text-base text-title tabular-nums" /></div>
 );
 
 function Strip() {
@@ -49,9 +51,10 @@ function Strip() {
           </div>
           <div id="progress" className="-mx-4 h-1 shrink-0"><Progress value={0} aria-label="Progress of the film" /></div>
         </header>
-        <div className="overflow-hidden" style={{ height: size.height - stripHeight }}>
+        <div className="overflow-clip" style={{ height: size.height - stripHeight }}>
           <iframe name="app" title="Shoal" className="block border-0" style={{ width: size.width / scale, height: (size.height - stripHeight) / scale, transform: `scale(${scale})`, transformOrigin: "0 0" }} />
         </div>
+        <section id="terminal" aria-label="Terminal" className="fixed inset-x-0 bottom-0 z-40 hidden bg-background p-4" style={{ top: stripHeight }} />
         <main id="card" className="fixed inset-0 z-50 hidden flex-col justify-center gap-4 bg-background px-20 py-10" />
         {/* Upstream fix: the compiler of tsx calls __name on functions, and the page has none. */}
         <script dangerouslySetInnerHTML={{ __html: `const __name = value => value; window.strip = (${inPage.toString()})();` }} />
@@ -72,10 +75,18 @@ function inPage() {
     at("reason").textContent = reason;
   };
   const advance = (progress: number) => { document.querySelector<HTMLElement>("[data-slot=progress-indicator]")!.style.scale = `${progress} 1`; };
+  let signedIn = "";
+  const showTerminal = (isShown: boolean) => {
+    at("terminal").classList.toggle("hidden", !isShown);
+    for (const id of ["reef", "embedding", "model"]) at(`figure-${id}`).classList.toggle("invisible", isShown);
+  };
   const hideCard = () => { at("card").classList.replace("flex", "hidden"); };
   return {
-    scene({ scene, caption, typed, rule, progress }: { scene: string; caption: string; typed: string; rule: string; progress: number }) {
+    scene({ scene, caption, typed, rule, progress, speed, isTerminal }: { scene: string; caption: string; typed: string; rule: string; progress: number; speed: string; isTerminal: boolean }) {
       startedAt = 0;
+      showTerminal(isTerminal);
+      at("speed").textContent = speed;
+      at("who").textContent = isTerminal ? "Terminal" : signedIn;
       hideCard();
       clear("total", "reef", "embedding", "model", "answered");
       verdict(null, "");
@@ -86,6 +97,7 @@ function inPage() {
       advance(progress);
     },
     advance,
+    signedIn(text: string) { signedIn = text; at("who").textContent = text; },
     set(id: string, text: string) { at(id).textContent = text; },
     typed(text: string) { at("typed").textContent = text && `Types: ${text}`; },
     start(action: string) { startedAt = 0; clear("reef", "embedding", "model"); verdict(null, ""); at("total").textContent = "0 ms"; at("answered").textContent = action; },
@@ -99,6 +111,7 @@ function inPage() {
       at("answered").textContent = answered;
     },
     verdict,
+    terminal(html: string, realMs: number) { at("terminal").innerHTML = html; at("total").textContent = format(realMs); },
     card(html: string) { at("card").innerHTML = html; at("card").classList.replace("hidden", "flex"); },
     hideCard,
     problems(): string[] {
@@ -132,8 +145,8 @@ export function answeredBy({ endpoints, requests, apis, paths }: ReefUse, first:
 async function stylesheet(): Promise<string> {
   const { build } = await compile(readFileSync(path.join(styles, "globals.css"), "utf8"), { base: styles, onDependency: () => undefined });
   const scanner = new Scanner({ sources: [
-    { base: import.meta.dirname, pattern: "strip.tsx", negated: false },
-    ...["badge", "progress", "table"].map(name => ({ base: path.resolve(styles, "../components"), pattern: `${name}.tsx`, negated: false })),
+    { base: import.meta.dirname, pattern: "s*.ts*", negated: false },
+    ...["badge", "code-block", "progress", "table"].map(name => ({ base: path.resolve(styles, "../components"), pattern: `${name}.tsx`, negated: false })),
   ] });
   return build(scanner.scan()).replace(/url\((["']?)([^"')]+\.woff2)\1\)/g, (_, _quote, font: string) => `url(data:font/woff2;base64,${readFileSync(path.resolve(styles, font)).toString("base64")})`);
 }
@@ -147,7 +160,7 @@ function pointer(): void {
   }, true);
 }
 
-export interface SceneText { scene: string; caption: string; typed?: string; rule: string; progress: number }
+export interface SceneText { scene: string; caption: string; typed?: string; rule: string; progress: number; isTerminal?: boolean }
 
 /**
  * Shows the strip above the app in a film.
@@ -178,9 +191,18 @@ export class FilmStrip {
     for (const problem of problems) this.problems.add(problem);
   };
 
-  scene = ({ typed = "", ...text }: SceneText): Promise<void> => this.call("scene", { ...text, typed });
-  signedIn = (name: string | null): Promise<void> => this.call("set", "who", name ? `Signed in: ${name}` : "Nobody is signed in");
-  speed = (speed: number): Promise<void> => this.call("set", "speed", speed === 1 ? "Film in real time" : `Film at ${speed} times speed, times are real`);
+  private pace = "";
+
+  scene = ({ typed = "", isTerminal = false, ...text }: SceneText): Promise<void> => this.call("scene", { ...text, typed, isTerminal, speed: isTerminal ? "Waits are cut, the time shown is real" : this.pace });
+
+  terminal = (title: string, lines: Piece[][], realMs: number): Promise<void> => this.page.evaluate(([html, ms]: [string, number]) => (window as any).strip.terminal(html, ms), [renderToStaticMarkup(
+    <CodeBlock className="h-full"><CodeBlockHeader><CodeBlockTitle>{title}</CodeBlockTitle></CodeBlockHeader>
+      <CodeBlockContent className="text-lg">{lines.map((line, index) => <span key={index} className="block min-h-lh whitespace-pre">{line.map(({ text, style }, piece) => <span key={piece} className={style}>{text}</span>)}</span>)}</CodeBlockContent>
+    </CodeBlock>), realMs]);
+
+  answered = (text: string): Promise<void> => this.call("set", "answered", text);
+  signedIn = (name: string | null): Promise<void> => this.call("signedIn", name ? `Signed in: ${name}` : "Nobody is signed in");
+  speed = (speed: number): Promise<void> => this.call("set", "speed", this.pace = speed === 1 ? "Film in real time" : `Film at ${speed} times speed, times are real`);
   typed = (text: string): Promise<void> => this.page.evaluate((shown: string) => (window as any).strip.typed(shown), text.length > 170 ? `${text.slice(0, 169)}…` : text);
   start = (action: string): Promise<void> => this.call("start", action.length > 150 ? `${action.slice(0, 149)}…` : action);
   run = (): Promise<void> => this.call("run");
@@ -201,9 +223,9 @@ export class FilmStrip {
   async card(title: string, lines: string[], ms: number, rows: string[][] = []): Promise<void> {
     const [head, ...body] = rows;
     await this.call("card", renderToStaticMarkup(<>
-      <h1 className="text-2xl text-title">{title}</h1>
-      {lines.map(line => <p key={line} className="max-w-5xl text-base">{line}</p>)}
-      {head && <Table><TableHeader><TableRow>{head.map((cell, index) => <TableHead key={index}>{cell}</TableHead>)}</TableRow></TableHeader>
+      <h1 className="text-3xl text-title">{title}</h1>
+      {lines.map(line => <p key={line} className="max-w-5xl text-lg">{line}</p>)}
+      {head && <Table className="text-base"><TableHeader><TableRow>{head.map((cell, index) => <TableHead key={index}>{cell}</TableHead>)}</TableRow></TableHeader>
         <TableBody>{body.map((row, index) => <TableRow key={index}>{row.map((cell, column) => <TableCell key={column} className="py-1 whitespace-normal">{cell}</TableCell>)}</TableRow>)}</TableBody></Table>}
     </>));
     await this.page.waitForTimeout(ms);

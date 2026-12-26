@@ -32,7 +32,7 @@ test("recall is shown only when Reef measured some, over all columns", () => {
   assert.equal(recallFrom(""), null);
   assert.equal(recallFrom("# TYPE reef_ann_recall_samples_total counter\nreef_ann_recall_samples_total 0\nreef_ann_recall_low_total 0\n"), null);
   const metrics = [
-    'reef_ann_recall_bucket{le="0.9"} 1', "reef_ann_recall_count 4", "reef_ann_recall_sum 3.8", "reef_ann_recall_low_total 1", 'reef_ann_exact_by_recall{namespace="a"} 1', 'reef_ann_exact_by_recall{namespace="b"} 0',
+    'reef_ann_recall_bucket{le="0.9"} 1', "reef_ann_recall_count 4", "reef_ann_recall_sum 3.8", "reef_ann_recall_low_total 1", 'reef_ann_recall_samples_total{result="measured"} 4', 'reef_ann_recall_rolling{namespace="a",attribute="embed_text"} 0.95',
   ].join("\n");
-  assert.deepEqual(recallFrom(metrics), { samples: 4, mean: 0.95, low: 1, scanned: 1 });
+  assert.deepEqual(recallFrom(metrics), { samples: 4, mean: 0.95, low: 1 });
 });

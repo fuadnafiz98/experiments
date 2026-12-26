@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
+import { size } from "./size";
 
 /** Makes Chromium send its pictures in the resolution of the device. It does so only when it is started with this argument. */
 export const browserArguments = ["--force-device-scale-factor=2"];
@@ -16,7 +17,7 @@ const framesPerSecond = 15;
 
 /**
  * Records the pictures that Chromium sends whenever something changes.
- * They have 2560 by 1440 pixels. Playwright's own video is too small for the text of the app.
+ * They have twice the pixels of the film in each direction. Playwright's own video is too small for the text of the app.
  */
 export class Camera {
   private readonly recording: Recording = { frames: [], speeds: [], endedAt: 0 };
@@ -35,7 +36,7 @@ export class Camera {
       this.writes.push(writeFile(path.join(this.folder, file), Buffer.from(data, "base64")));
       setTimeout(() => this.client?.send("Page.screencastFrameAck", { sessionId }).catch(() => undefined), 1_000 / framesPerSecond);
     });
-    await this.client.send("Page.startScreencast", { format: "jpeg", quality: 92, maxWidth: 2560, maxHeight: 1440 });
+    await this.client.send("Page.startScreencast", { format: "jpeg", quality: 92, maxWidth: 2 * size.width, maxHeight: 2 * size.height });
   }
 
   speed = (speed: number): void => void this.recording.speeds.push({ at: Date.now() / 1_000, speed });
@@ -66,6 +67,6 @@ export function assemble(folder: string, file: string): number {
   const list = path.join(folder, "frames.txt");
   // Upstream fix: ffmpeg ignores the duration of the last entry unless the picture is named once more.
   writeFileSync(list, `ffconcat version 1.0\n${recording.frames.map((frame, index) => `file ${frame.file}\nduration ${lengths[index]!.toFixed(4)}`).join("\n")}\nfile ${recording.frames.at(-1)!.file}\n`);
-  execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "concat", "-i", list, "-fps_mode", "cfr", "-r", "25", "-c:v", "libx264", "-preset", "medium", "-tune", "stillimage", "-crf", "24", "-pix_fmt", "yuv420p", "-movflags", "+faststart", file]);
+  execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "concat", "-i", list, "-vf", `scale=${size.width}:${size.height}:flags=lanczos`, "-fps_mode", "cfr", "-r", "25", "-c:v", "libx264", "-preset", "medium", "-tune", "stillimage", "-crf", "24", "-pix_fmt", "yuv420p", "-movflags", "+faststart", file]);
   return Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file], { encoding: "utf8" }));
 }

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -10,9 +10,11 @@ import { assemble, browserArguments, Camera } from "../demo/film2/camera";
 import { Film, type Outcome, type Scene, textOf } from "../demo/film2/film";
 import { journeyScenes } from "../demo/film2/journeys";
 import { type ApiId, reefApis } from "../demo/film2/reef-apis";
+import { chapters, closing, recordSession, setupScenes } from "../demo/film2/setup";
 import { type Journeys, misfits, privateTextOf, readJourneys } from "../demo/film2/scenario-file";
 import { Stack } from "../demo/film2/stack";
-import { FilmStrip, size } from "../demo/film2/strip";
+import { size } from "../demo/film2/size";
+import { FilmStrip } from "../demo/film2/strip";
 import { walkthrough } from "../demo/film2/walkthrough";
 import { headline } from "./hard2-report";
 import { latestDevelopmentRun, measuredFirst, remember, sideBySide, standingOf } from "./hard2-set";
@@ -20,27 +22,30 @@ import { signIn } from "./sign-in.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const { values } = parseArgs({ options: {
-  film: { type: "string" }, scenarios: { type: "string", default: path.join(root, "demo/film2/stand-in.json") }, only: { type: "string" }, speed: { type: "string", default: "1.3" }, out: { type: "string" },
+  film: { type: "string" }, scenarios: { type: "string", default: path.join(root, "demo/film2/stand-in.json") }, only: { type: "string" }, speed: { type: "string" }, out: { type: "string" },
   data: { type: "string" }, app: { type: "string", default: path.join(root, "apps/web") }, stills: { type: "string", default: "0" }, rehearse: { type: "boolean", default: false }, check: { type: "boolean", default: false },
 } });
-if (values.film !== "walkthrough" && values.film !== "journeys") throw new Error("--film is walkthrough or journeys");
-const isWalkthrough = values.film === "walkthrough";
-const speed = Number(values.speed);
+if (values.film !== "setup" && values.film !== "walkthrough" && values.film !== "journeys") throw new Error("--film is setup, walkthrough or journeys");
+const isWalkthrough = values.film === "walkthrough", isSetup = values.film === "setup";
+const speed = Number(values.speed ?? (isSetup ? "1" : "1.3"));
 if (!(speed > 0)) throw new Error("--speed is a number above 0");
-const out = path.resolve(values.out ?? path.join(root, "data/film2", `${values.film}.mp4`));
+const out = path.resolve(values.out ?? (isSetup ? path.join(root, "demo/shoal-setup-and-walkthrough.mp4") : path.join(root, "data/film2", `${values.film}.mp4`)));
 const pictures = `${out.replace(/\.mp4$/, "")}-recording`;
 mkdirSync(path.dirname(out), { recursive: true });
 const seconds = (ms: number) => ms < 1_000 ? `${Math.round(ms)} ms` : `${(ms / 1_000).toFixed(2)} s`;
 
-const journeys = isWalkthrough ? null : readJourneys(path.resolve(values.scenarios));
+const journeys = isWalkthrough || isSetup ? null : readJourneys(path.resolve(values.scenarios));
 const measured = journeys?.home && !values.check ? measuredFirst(journeys.home) : null;
 const developed = measured && latestDevelopmentRun(journeys!.home!);
 const seed = journeys?.seed ?? 7;
 
 const seenBefore = "This film plays a set whose failures have been read. Its score is a development figure, no measurement of something unseen.";
 
+const data = path.resolve(values.data ?? path.join(root, "data", seed === 7 ? "film2" : `film2-seed-${seed}`));
+mkdirSync(data, { recursive: true });
+const session = isSetup ? await recordSession(path.dirname(root), data) : {};
 console.log("Starting Reef and the web app");
-const stack = await Stack.start({ data: path.resolve(values.data ?? path.join(root, "data", seed === 7 ? "film2" : `film2-seed-${seed}`)), app: path.resolve(values.app), seed });
+const stack = await Stack.start({ data, app: path.resolve(values.app), seed });
 const { chromium } = createRequire(path.join(execFileSync("npm", ["root", "-g"], { encoding: "utf8" }).trim(), "/"))("playwright");
 const browser = await chromium.launch({ args: browserArguments });
 let failed = true;
@@ -60,7 +65,7 @@ async function record(): Promise<boolean> {
 
   const wrong = journeys ? misfits(journeys.scenarios, facts) : [];
   if (wrong.length) throw new Error(`The scenarios do not fit:\n${wrong.join("\n")}`);
-  const storyboard = journeys ? journeyScenes(journeys.scenarios, facts, privateTextOf(facts, journeys.seed)) : walkthrough;
+  const storyboard = journeys ? journeyScenes(journeys.scenarios, facts, privateTextOf(facts, journeys.seed)) : isSetup ? setupScenes(session) : walkthrough;
   const wanted = values.only?.split(",").map(id => id.trim());
   const unknown = wanted?.filter(id => !storyboard.some(scene => scene.id === id)) ?? [];
   if (unknown.length) throw new Error(`Unknown: ${unknown.join(", ")}. There are ${storyboard.map(({ id }) => id).join(", ")}`);
@@ -87,26 +92,45 @@ async function record(): Promise<boolean> {
   if (journeys?.home) remember({ event: "filmed", set: journeys.sha, at: new Date().toISOString(), scenes: scenes.map(({ id }) => id), rehearsal: values.rehearse }, journeys.home);
   const camera = new Camera(pictures);
   const film = new Film(shoal, strip, stack, facts);
+  film.isQuick = values.rehearse;
   const pause = (ms: number) => values.rehearse ? 0 : ms * speed;
   await strip.speed(speed);
   camera.speed(speed);
-  if (!values.rehearse) await camera.start(page);
-
   const messages = facts.one<{ n: number }>("SELECT COUNT(*) AS n FROM messages").n.toLocaleString("en");
-  await strip.card(isWalkthrough ? "Shoal, feature by feature" : "Shoal, searched by people who are not sure", [
+  const opening = (ms: number) => isSetup ? strip.card("Reef and Shoal, from the first command to daily use", [
+    "Reef is a search server that speaks the HTTP API of turbopuffer. Shoal is a team chat whose search and agent run on it.",
+    `The company in it does not exist: ${messages} messages, all generated. The film shows ${scenes.length} scenes in ${chapters.length} chapters.`,
+    "Every time on screen was measured. Terminal scenes leave out long waits, and everything else plays in real time.",
+  ], ms) : strip.card(isWalkthrough ? "Shoal, feature by feature" : "Shoal, searched by people who are not sure", [
     isWalkthrough ? `${scenes.length} scenes in the running app. Each names what it needs from Reef, the search engine below.` : `${scenes.length} journeys in the running app. ${journeys!.name}.`,
     `${messages} messages of a company that does not exist. Everybody signs in on the sign-in page.`,
     `${isLive ? "A chat model answers for the agent" : "The agent follows scripted rules, no chat model is used"}. Vectors from ${status.embedModel}${isNeural ? "" : ", which counts words"}.`,
     speed === 1 ? "The film plays in real time." : `The film plays at ${speed} times speed. Every time shown in the strip was measured in real time.`,
-  ], pause(5_000));
+  ], ms);
+  await opening(values.rehearse ? 0 : 200);
+  if (!values.rehearse) await camera.start(page);
+  const startedAt = Date.now();
+  await opening(pause(isSetup ? 6_500 : 5_000));
   let chapter = "";
+  const begun: { title: string; at: number }[] = [];
   for (const [index, scene] of scenes.entries()) {
+    if (isSetup && scene.chapter !== chapter) {
+      const { title, sentence, mode } = chapters.find(({ title }) => title.endsWith(` ${scene.chapter}`))!;
+      chapter = scene.chapter;
+      begun.push({ title, at: (Date.now() - startedAt) / 1_000 / speed });
+      await strip.card(title, [sentence, mode(isLive, status.embedModel)], pause(4_500));
+    }
     if (isWalkthrough && scene.chapter !== chapter) await strip.card(chapter = scene.chapter, [scenes.filter(item => item.chapter === chapter).map(({ title }) => title).join(". ")], pause(1_800));
     const outcome = await film.play(scene, index + 1, scenes.length);
     console.log(`${outcome.passed ? "pass" : "FAIL"} ${scene.id.padEnd(22)} ${outcome.passed ? outcome.found.replace(/\s+/g, " ").slice(0, 130) : outcome.problems.join(" | ").slice(0, 400)}`);
     if (!outcome.passed && index < scenes.length - 1) await shoal.visit(scene.who ? "/search" : "/sign-in").catch(() => undefined);
   }
-  await ending(strip, film.outcomes, leftOut, status, pause, journeys);
+  if (isSetup) {
+    const { checks, times } = closing(session, readFileSync(path.join(root, "../reef/docs/COMPAT-ROUNDS.md"), "utf8"));
+    begun.push({ title: "Measured numbers", at: (Date.now() - startedAt) / 1_000 / speed });
+    await strip.card("What was checked", [], pause(8_000), checks);
+    await strip.card("What the new index changed", [`Times are from ${times.source}. Searches became faster, and building the index became slower.`, "Still open: a pattern inside Not reads every text, and so does a pattern without three known letters in a row."], pause(9_000), times.rows);
+  } else await ending(strip, film.outcomes, leftOut, status, pause, journeys);
 
   let length = 0;
   if (!values.rehearse) {
@@ -121,7 +145,7 @@ async function record(): Promise<boolean> {
   }
   await context.close();
   const passed = film.outcomes.filter(outcome => outcome.passed).length;
-  writeFileSync(out.replace(/\.mp4$/, ".json"), `${JSON.stringify({ film: values.film, recordedAt: new Date().toISOString(), mode: status.mode, embedModel: status.embedModel, speed, length, scenarios: journeys?.name, setSha256: journeys?.sha, headline: journeys ? scoreOf(film.outcomes) : undefined, measured: measured ? { run: measured.run, label: measured.label, at: measured.at, played: measured.played, headline: measured.headline, standing: standingOf(1) } : undefined, latestDevelopmentRun: developed ? { run: developed.run, label: developed.label, at: developed.at, played: developed.played, headline: developed.headline, standing: standingOf(developed.run) } : undefined, standing: measured ? seenBefore : undefined, passed, leftOut: leftOut.map(({ id, needs }) => ({ id, needs })), layoutProblems: [...strip.problems], pageErrors: [...errors], outcomes: film.outcomes }, null, 1)}\n`);
+  writeFileSync(out.replace(/\.mp4$/, ".json"), `${JSON.stringify({ film: values.film, chapters: begun, recordedAt: new Date().toISOString(), mode: status.mode, embedModel: status.embedModel, speed, length, scenarios: journeys?.name, setSha256: journeys?.sha, headline: journeys ? scoreOf(film.outcomes) : undefined, measured: measured ? { run: measured.run, label: measured.label, at: measured.at, played: measured.played, headline: measured.headline, standing: standingOf(1) } : undefined, latestDevelopmentRun: developed ? { run: developed.run, label: developed.label, at: developed.at, played: developed.played, headline: developed.headline, standing: standingOf(developed.run) } : undefined, standing: measured ? seenBefore : undefined, passed, leftOut: leftOut.map(({ id, needs }) => ({ id, needs })), layoutProblems: [...strip.problems], pageErrors: [...errors], outcomes: film.outcomes }, null, 1)}\n`);
   console.log(`${passed} of ${scenes.length} pass${leftOut.length ? `, left out: ${leftOut.map(({ id, needs }) => `${id} (${needs})`).join(", ")}` : ""}`);
   if (strip.problems.size) console.log(`The strip had problems:\n${[...strip.problems].join("\n")}`);
   if (errors.size) console.log(`Errors in the page:\n${[...errors].join("\n")}`);

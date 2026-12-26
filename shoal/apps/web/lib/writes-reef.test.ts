@@ -306,7 +306,7 @@ test("recall, plans and warming work on the live index", { skip }, async () => {
   const { recall } = await measureRecall(db, "p1", () => {}) as { recall: Record<string, number | null> };
   assert.equal(recall["shoal-messages-2024"], 1);
   const { plans, reef: calls } = await explainSearch(db, "p1", { query: "photo uploads", scope: "messages" });
-  const { fromIndex } = await capabilities();
+  const { fromIndex, patterns } = await capabilities();
   assert.equal(plans.length, fromIndex ? 0 : 4);
   assert.ok(plans.every(({ plan }) => plan.length > 10) && calls.length > 0);
   const warmed = await warmIndex(db, () => {});
@@ -315,7 +315,7 @@ test("recall, plans and warming work on the live index", { skip }, async () => {
     assert.equal(warmed.accepted, 5);
     assert.ok(calls.every(call => call.paths?.length && call.plans?.length && !call.paths.includes("scan")), JSON.stringify(calls));
     const { reef: wildcard } = await explainSearch(db, "p1", { query: "upl*ds", scope: "messages" });
-    assert.ok(wildcard.some(call => call.paths?.includes("scan") && call.plans?.some(plan => /reads every one: .*Regex/.test(plan))), JSON.stringify(wildcard));
+    assert.equal(wildcard.some(call => call.paths?.includes("scan") && call.plans?.some(plan => /reads every one: .*Regex/.test(plan))), !patterns, JSON.stringify(wildcard));
   }
   assert.equal(await hintWarm(db), fromIndex);
   assert.equal(await hintWarm(db), false, "once is enough for a while");
