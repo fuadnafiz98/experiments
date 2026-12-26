@@ -250,9 +250,8 @@ class Model:
 
     def invalid(self, state, r):
         one = self.asked(r)
-        return (
-            one.kind == "bad" or one.kind in ("recall", "clear") and not state.disk.live[self.place(r)]
-        )
+        needs_namespace = one.kind in ("recall", "clear", "drop")
+        return one.kind == "bad" or needs_namespace and not state.disk.live[self.place(r)]
 
     def commit_request(self, state):
         tx = state.tx

@@ -1,0 +1,212 @@
+[
+ {
+  "id": "A87",
+  "area": "service",
+  "title": "Max number of namespaces: unlimited",
+  "url": "https://turbopuffer.com/docs/limits",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/n${n}",
+    "body": {"upsert_rows": [{"id": 1}]},
+    "expect": {"status": 200},
+    "repeat": 300
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces?page_size=1000",
+    "expect": {"status": 200, "body": [["namespaces", "length", 300]]}
+   }
+  ]
+ },
+ {
+  "id": "A116",
+  "also_shows": ["A119", "A156"],
+  "area": "service",
+  "title": "Array value: 8 MiB in total, any number of elements",
+  "url": "https://turbopuffer.com/docs/limits",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "[]string", "filterable": false}},
+     "upsert_rows": [{"id": 1, "t": {"$repeat": [[{"$repeat": ["x", 1024]}], 8192]}}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 2, "t": {"$repeat": [[{"$repeat": ["x", 1024]}], 8193]}}]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "8 MiB"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {
+      "a0": {"type": "string", "filterable": false},
+      "a1": {"type": "string", "filterable": false},
+      "a2": {"type": "string", "filterable": false},
+      "a3": {"type": "string", "filterable": false},
+      "a4": {"type": "string", "filterable": false},
+      "a5": {"type": "string", "filterable": false},
+      "a6": {"type": "string", "filterable": false},
+      "a7": {"type": "string", "filterable": false},
+      "a8": {"type": "string", "filterable": false}
+     },
+     "upsert_rows": [
+      {
+       "id": 3,
+       "a0": {"$repeat": ["x", 8388608]},
+       "a1": {"$repeat": ["x", 8388608]},
+       "a2": {"$repeat": ["x", 8388608]},
+       "a3": {"$repeat": ["x", 8388608]},
+       "a4": {"$repeat": ["x", 8388608]},
+       "a5": {"$repeat": ["x", 8388608]},
+       "a6": {"$repeat": ["x", 8388608]}
+      }
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {
+       "id": 4,
+       "a0": {"$repeat": ["x", 8388608]},
+       "a1": {"$repeat": ["x", 8388608]},
+       "a2": {"$repeat": ["x", 8388608]},
+       "a3": {"$repeat": ["x", 8388608]},
+       "a4": {"$repeat": ["x", 8388608]},
+       "a5": {"$repeat": ["x", 8388608]},
+       "a6": {"$repeat": ["x", 8388608]},
+       "a7": {"$repeat": ["x", 8388608]},
+       "a8": {"$repeat": ["x", 8388608]}
+      }
+     ]
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "64 MiB"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 3]]]}
+   }
+  ]
+ },
+ {
+  "id": "A157",
+  "also_shows": ["A340"],
+  "area": "service",
+  "title": "Filter with tens of thousands of ids",
+  "url": "https://turbopuffer.com/docs/permissions",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": {"$rows": [2000, {"id": "$n", "p": ["$n"]}]}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "filters": ["p", "ContainsAny", {"$rows": [20000, "$n"]}]
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"n": ["Count"]}, "filters": ["id", "In", {"$rows": [100000, "$n"]}]},
+    "expect": {"status": 200, "body": [["aggregations.n", "equals", 2000]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"n": ["Count"]}, "filters": ["Not", ["id", "In", {"$rows": [1999, "$n"]}]]},
+    "expect": {"status": 200, "body": [["aggregations.n", "equals", 1]]}
+   }
+  ]
+ },
+ {
+  "id": "A159",
+  "area": "service",
+  "title": "uuid not declared is inferred as string",
+  "url": "https://turbopuffer.com/docs/permissions",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "p": ["ee1f7c89-a3aa-43c1-8941-c987ee03e7bc"]}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {"status": 200, "body": [["schema.p.type", "equals", "[]string"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "filters": ["p", "Contains", "ee1f7c89-a3aa-43c1-8941-c987ee03e7bc"]
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   }
+  ]
+ },
+ {
+  "id": "A123",
+  "area": "service",
+  "title": "Max attribute names per namespace 1,024",
+  "url": "https://turbopuffer.com/docs/limits",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"schema": {"$fields": ["a", 1023, "int"]}, "upsert_rows": [{"id": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 2, "one_more": 1}]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "1024"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 2, "one_more": []}]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "1024"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 2, "a1023": 5}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["a1023", "Eq", 5]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2]]]}
+   }
+  ]
+ }
+]

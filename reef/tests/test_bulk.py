@@ -189,16 +189,19 @@ def test_each_page_of_the_index_tables_is_a_seek(tmp_path, monkeypatch):
         "id": "uint",
         "n": "int",
         "cat": "string",
+        "flag": "bool",
         "text": {"type": "string", "full_text_search": True},
     }
     documents = [{"id": i, "n": i // 9, "cat": "abc"[i % 3], "text": "coral kelp"} for i in range(300)]
+    documents = [row | {"flag": row["id"] % 3 == 0} for row in documents]
     write(store, "ns", {"schema": schema, "upsert_rows": documents})
     monkeypatch.setattr(bulk, "PAGE", 40)
     counts = {
-        "attrs WHERE name=? AND field=? AND value=?": (("ns", "cat", '"a"'), {}, 100),
+        "ordered WHERE name=? AND field=? AND value=?": (("ns", "cat", "a"), {}, 100),
+        "attrs WHERE name=? AND field=? AND value=?": (("ns", "flag", "true"), {}, 100),
         "postings WHERE name=? AND field=? AND term=?": (("ns", "text", "coral"), {}, 300),
         "docs WHERE name=?": (("ns",), {}, 300),
-        "attrs WHERE name=? AND field=?": (("ns", "cat"), {"order": ("value", "key")}, 300),
+        "attrs WHERE name=? AND field=?": (("ns", "flag"), {"order": ("value", "key")}, 300),
         "ordered WHERE name=? AND field=?": (
             ("ns", "n"),
             {"order": ("value", "key"), "rest": " AND value>=? AND value<?", "rest_params": (2, 30)},

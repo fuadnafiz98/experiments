@@ -1,9 +1,10 @@
 """Derived index lifecycle: install, trust, update, rebuild, clone, backfill, drop and verify.
 
-Four derived structures are kept per namespace: attribute postings (attributes.py), the ordered
-numeric index (ordered.py), BM25 postings (text_index.py) and the float32 vector sidecar with its
-IVF index (ivf.py); ann.py plans vector queries over them. Stored documents stay the source of
-truth, so everything here can be dropped, rebuilt and verified.
+Six derived structures are kept per namespace: attribute postings (attributes.py), the index in value
+order (ordered.py), trigrams (grams.py), BM25 postings (text_index.py), the float32 vector sidecar with
+its IVF index (ivf.py), which ann.py plans vector queries over, and sparse vectors (sparse_index.py,
+which tells by itself whether its sets are complete). Stored documents stay the source of truth, so
+everything here can be dropped, rebuilt and verified.
 """
 
 import logging
@@ -16,16 +17,30 @@ from itertools import batched
 from typing import NamedTuple
 from weakref import WeakKeyDictionary
 
-from . import attributes, bodies, builder, index_meta, ivf, metrics, ordered, text_index
+from . import (
+    attributes,
+    bodies,
+    builder,
+    grams,
+    index_meta,
+    ivf,
+    metrics,
+    ordered,
+    sparse_index,
+    text_index,
+)
 from .ann import Fallback, select
 from .config import index_settings as settings
 from .index_meta import (
     BUILDING,
     BUILDING_SET,
-    FILTERS,
+    DOUBLED_FORMAT,
     FORMAT,
+    GRAMS,
     LEAVING,
+    NUMERIC_FORMAT,
     TEXT,
+    UPGRADABLE,
     UPGRADABLE_FORMAT,
     IndexMeta,
     columns,
@@ -33,6 +48,7 @@ from .index_meta import (
     enabled,
     field_sets,
     measured_totals,
+    posted_in,
     read_meta,
     signature,
     track_size,
@@ -47,6 +63,7 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "FORMAT",
+    "UPGRADABLE_FORMAT",
     "Fallback",
     "IndexedWrite",
     "columns",
@@ -66,6 +83,7 @@ DDL = (
     + index_meta.TRIGGERS
     + index_meta.SIZES_DDL
     + text_index.DDL
+    + grams.DDL
     + builder.DDL
     + index_meta.FIELD_SETS_DDL
 )
@@ -78,6 +96,7 @@ TABLES = {
     **attributes.TABLES,
     **ordered.TABLES,
     **text_index.TABLES,
+    **grams.TABLES,
 }
 
 
@@ -97,22 +116,26 @@ def install(db):
             db.execute("ALTER TABLE index_meta ADD COLUMN identity BLOB")
             db.execute("UPDATE index_meta SET identity=randomblob(16)")
         index_meta.install_revision(db)
+        builder.request_grams(db)
         ivf.restart_logs(db)
 
 
 def indexed(db, info):
     """Whether queries on the namespace may use its derived index now.
 
-    An index still in UPGRADABLE_FORMAT counts, so that queries need not scan until it is upgraded.
+    An index still in an UPGRADABLE format counts, so that queries need not scan until it is upgraded.
     It lacks only the structures that the upgrade adds, and `current` tells whether those may be
     used too.
     """
-    return enabled() and (valid(db, info) or valid(db, info, UPGRADABLE_FORMAT))
+    return enabled() and valid(db, info, FORMAT, *UPGRADABLE)
 
 
 def current(db, info):
-    """Whether the index is usable in the current format, with every derived structure."""
-    return enabled() and valid(db, info)
+    """Whether every derived structure is usable.
+
+    The ordered index of NUMERIC_FORMAT lacks texts and arrays, see ordered.Reader.
+    """
+    return enabled() and valid(db, info, FORMAT, DOUBLED_FORMAT, NUMERIC_FORMAT)
 
 
 def drop(db, name):
@@ -174,9 +197,9 @@ def update(store, db, name, write):
         return
     elif meta.version == BUILDING:
         if passed := builder.follow(db, name, meta, write, accounted):
-            _maintain(store, db, name, passed, sets)
+            _maintain(store, db, name, passed, sets, attributes.posted)
         return
-    elif meta.version not in (FORMAT, UPGRADABLE_FORMAT) or meta.signature != signature(*before):
+    elif meta.version not in (FORMAT, *UPGRADABLE) or meta.signature != signature(*before):
         drop(db, name)
         return
     elif meta.changes != accounted or (
@@ -193,9 +216,9 @@ def update(store, db, name, write):
         "UPDATE index_meta SET docs=?,changes=0 WHERE name=?",
         (meta.docs - write.removed + len(changed), name),
     )
-    if meta.version == UPGRADABLE_FORMAT:
+    if meta.version in UPGRADABLE:
         builder.account(db, name, accounted)
-    if _maintain(store, db, name, write, sets):
+    if _maintain(store, db, name, write, sets, posted_in(meta.version)):
         request_maintenance(db, name)
     if write.before is not None and write.before != (schema, metric):
         later = meta.version == FORMAT and store.builds_later() and not builder.small(db, name)
@@ -219,9 +242,11 @@ def _retyped(write):
     return {field for field in old.keys() & new.keys() if type_of(old[field]) != type_of(new[field])}
 
 
-def _maintain(store, db, name, write, sets):
+def _maintain(store, db, name, write, sets, posted):
     """Update the entries of a write's documents; return whether the vectors need maintenance.
 
+    `posted` is what posted_in returns for the index. An attribute that leaves the schema may have
+    postings of an older format besides.
     The FieldSets are those before the write. What it changes about the indexing of an attribute that
     documents already had is left to builder.change_sets.
     """
@@ -229,10 +254,13 @@ def _maintain(store, db, name, write, sets):
     before = effective(write.before[0], sets) if write.before else {}
     after = {field: before.get(field, spec) for field, spec in write.schema.items()}
     rows = write.deleted, changed, write.patched
-    for structure in (attributes, ordered):
-        structure.update(db, name, structure.fields(before), structure.fields(after), *rows)
+    dropped = {field: spec for field, spec in before.items() if field not in write.schema}
+    held = posted(before) | attributes.fields(dropped)
+    attributes.update(db, name, held, posted(after), *rows)
+    ordered.update(db, name, ordered.fields(before), ordered.fields(after), *rows)
     stored = text_index.stored_names(before)
     text_index.update(db, name, text_index.fields(before), text_index.fields(after), *rows, stored)
+    grams.update(db, name, grams.fields(before), grams.fields(after), *rows)
     builder.follow_sets(db, name, sets, write)
     vectors = columns(write.schema, write.metric)
     if write.patched is not None and not write.patched & vectors.keys():
@@ -251,15 +279,17 @@ def rebuild(store, db, name):
         (name, FORMAT, signature(info["schema"], info["metric"])),
     )
     found = columns(info["schema"], info["metric"])
-    indexed = attributes.fields(info["schema"])
+    indexed = attributes.posted(info["schema"])
     ordered_fields = ordered.fields(info["schema"])
     text_fields = text_index.fields(info["schema"])
+    gram_fields = grams.fields(info["schema"])
     docs = 0
     for rows in batched(store.documents(db, name), REBUILD_BATCH_ROWS):
         docs += len(rows)
         attributes.insert(db, name, indexed, rows)
         ordered.insert(db, name, ordered_fields, rows)
         text_index.insert(db, name, text_fields, rows)
+        grams.insert(db, name, gram_fields, rows)
         ivf.insert(db, name, found, rows)
     db.execute("UPDATE index_meta SET docs=? WHERE name=?", (docs, name))
     track_size(db, name)
@@ -268,19 +298,23 @@ def rebuild(store, db, name):
 
 
 def upgrade(store, db, name):
-    """Bring a valid UPGRADABLE_FORMAT index to FORMAT by adding only what that format lacks.
+    """Bring a valid index of an UPGRADABLE format to FORMAT by adding only what that format lacks.
 
     This avoids recreating the text index and retraining the vectors under the write lock. It runs
     in the caller's transaction, so a crash leaves the old format, which the next start upgrades.
     The rows of `ordered` are deleted first, as an older build may have left stale ones.
     """
     builder.forget(db, name)
-    db.execute("DELETE FROM ordered WHERE name=?", (name,))
-    indexed = ordered.fields(store.info(db, name)["schema"])
-    for rows in batched(store.documents(db, name), REBUILD_BATCH_ROWS):
-        ordered.insert(db, name, indexed, rows)
-    track_size(db, name)
+    info = store.info(db, name)
+    if read_meta(db, name).version != DOUBLED_FORMAT:
+        db.execute("DELETE FROM ordered WHERE name=?", (name,))
+        for rows in batched(store.documents(db, name), REBUILD_BATCH_ROWS):
+            ordered.insert(db, name, ordered.fields(info["schema"]), rows)
+        track_size(db, name)
+    builder.clear_doubled(db, name, info["wanted_schema"])
     db.execute("UPDATE index_meta SET version=? WHERE name=?", (FORMAT, name))
+    builder.restart_filter_sets(db, name)
+    request_sets(db, name)
     request_maintenance(db, name)
 
 
@@ -298,6 +332,7 @@ def status(db, info, rows, size):
         left = max(0, rows - build.docs)
     elif valid(db, info):
         cursors = [one.cursor for one in field_sets(db, info["name"]) if one.state == BUILDING_SET]
+        cursors += sparse_index.cursors(db, info["name"])
         if not cursors:
             return {"status": "up-to-date"}
         if None not in cursors:
@@ -410,12 +445,13 @@ def _backfill_one(store, name, position, total, stop=None):
             request_sets(db, name)
             request_maintenance(db, name)
             return False
-        upgradable = valid(db, info, UPGRADABLE_FORMAT)
+        upgradable = valid(db, info, *UPGRADABLE)
         action = "upgrading" if upgradable else "rebuilding"
         logger.info("index backfill %d of %d: %s namespace %s", position, total, action, name)
         complete = builder.small(db, name)
         if complete:
             (upgrade if upgradable else rebuild)(store, db, name)
+            request_sets(db, name)
     if not complete and not _build(store, name, stop):
         logger.info("index backfill %d of %d: namespace %s is not complete", position, total, name)
         return False
@@ -455,6 +491,7 @@ class _Expected:
     ordered_fields: dict
     text_fields: dict
     stored: dict
+    gram_fields: dict
     building: list
     docs: int = 0
     vectors: dict = field(default_factory=dict)
@@ -462,6 +499,7 @@ class _Expected:
     ordered: set = field(default_factory=set)
     postings: set = field(default_factory=set)
     lengths: set = field(default_factory=set)
+    gram_texts: set = field(default_factory=set)
     totals: Counter = field(default_factory=Counter)
 
     def add(self, row):
@@ -469,14 +507,17 @@ class _Expected:
         self.docs += 1
         self._add_filters(row, self.attribute_fields, self.ordered_fields)
         self._add_texts(row, self.text_fields, self.stored)
+        self.gram_texts.update(grams.entries(row, self.gram_fields))
         for one in self.building:
             if one.cursor is None or str(row["id"]) > one.cursor:
                 continue
             if one.kind == TEXT:
                 self._add_texts(row, {one.field: one.config}, {one.field: one.stored})
+            elif one.kind == GRAMS:
+                self.gram_texts.update(grams.entries(row, {one.field: None}))
             else:
                 only = {one.field: self.schema[one.field]}
-                self._add_filters(row, attributes.fields(only), ordered.fields(only))
+                self._add_filters(row, attributes.posted(only), ordered.fields(only))
         for col in self.found:
             if row.get(col) is not None:
                 self.vectors[col, str(row["id"])] = ivf.vector_blob(row[col])
@@ -500,7 +541,7 @@ def _differences(name, label, items):
 
 def _entries(db, name, table):
     """The index rows of a table with entries of attributes, without those of sets being deleted."""
-    kind = TEXT if table in builder.SET_TABLES[TEXT] else FILTERS
+    kind = next(kind for kind, tables in builder.SET_TABLES.items() if table in tables)
     ignored = {
         one.stored
         for one in field_sets(db, name)
@@ -533,8 +574,14 @@ def verify_vectors(db, name, expected):
 
 
 def verify_attributes(db, name, expected):
-    """Problems with the attribute postings compared with the documents."""
+    """Problems with the attribute postings compared with the documents.
+
+    That of DOUBLED_FORMAT may have some of the postings that the upgrade deletes, or none.
+    """
     actual = _entries(db, name, "attrs")
+    if read_meta(db, name).version == DOUBLED_FORMAT:
+        own = attributes.posted(expected.schema)
+        actual = {entry for entry in actual if entry[0] in own}
     return [
         *_differences(name, "attribute postings missing", expected.attrs - actual),
         *_differences(name, "unexpected attribute postings", actual - expected.attrs),
@@ -542,11 +589,19 @@ def verify_attributes(db, name, expected):
 
 
 def verify_ordered(db, name, expected):
-    """Problems with the ordered attribute index compared with the documents."""
-    actual = _entries(db, name, "ordered")
+    """Problems with the ordered attribute index compared with the documents.
+
+    That of NUMERIC_FORMAT may have some of the entries that the upgrade adds, or none.
+    """
+    actual, wanted = _entries(db, name, "ordered"), expected.ordered
+    if read_meta(db, name).version == NUMERIC_FORMAT:
+        numbers = ordered.sorted_fields(expected.schema)
+        actual, wanted = (
+            {entry for entry in found if entry[0] in numbers} for found in (actual, wanted)
+        )
     return [
-        *_differences(name, "ordered entries missing", expected.ordered - actual),
-        *_differences(name, "unexpected ordered entries", actual - expected.ordered),
+        *_differences(name, "ordered entries missing", wanted - actual),
+        *_differences(name, "unexpected ordered entries", actual - wanted),
     ]
 
 
@@ -567,6 +622,17 @@ def verify_text(db, name, expected):
         ("text_lengths", expected.lengths),
         ("text_totals", set(expected.totals.items())),
     ):
+        actual = _entries(db, name, table)
+        problems += _differences(name, f"{table} entries missing", wanted - actual)
+        problems += _differences(name, f"unexpected {table} entries", actual - wanted)
+    return problems
+
+
+def verify_grams(db, name, expected):
+    """Problems with the trigrams and the folded texts compared with the documents."""
+    problems, texts = [], expected.gram_texts
+    trigrams = {(field, gram, key) for field, key, text in texts for gram in grams.grams(text)}
+    for table, wanted in ("grams", trigrams), ("gram_texts", texts):
         actual = _entries(db, name, table)
         problems += _differences(name, f"{table} entries missing", wanted - actual)
         problems += _differences(name, f"unexpected {table} entries", actual - wanted)
@@ -624,7 +690,7 @@ def verify(store, db, name):
     meta = read_meta(db, name)
     if meta and meta.version == BUILDING:
         return []
-    if read_layout(db, name).encrypted or not valid(db, info):
+    if read_layout(db, name).encrypted or not valid(db, info, FORMAT, DOUBLED_FORMAT, NUMERIC_FORMAT):
         counts = {
             table: db.execute(f"SELECT count(*) FROM {table} WHERE name=?", (name,)).fetchone()[0]
             for table in TABLES
@@ -638,10 +704,11 @@ def verify(store, db, name):
     expected = _Expected(
         info["wanted_schema"],
         columns(schema, metric),
-        attributes.fields(schema),
+        posted_in(meta.version)(schema),
         ordered.fields(schema),
         text_index.fields(schema),
         text_index.stored_names(schema),
+        grams.fields(schema),
         [one for one in field_sets(db, name) if one.state == BUILDING_SET],
     )
     for row in store.documents(db, name):
@@ -657,10 +724,11 @@ def verify(store, db, name):
         verify_ordered,
         verify_sizes,
         verify_text,
+        verify_grams,
         verify_clusters,
     ):
         problems += check(db, name, expected)
-    return problems
+    return problems + sparse_index.verify(store, db, name)
 
 
 if __name__ == "__main__":

@@ -10,14 +10,27 @@ from collections import Counter
 from functools import cached_property
 from itertools import batched
 
-from . import ann, attributes, bodies, bulk, counts, index, ordered, plan, predicate, text_index, walk
+from . import (
+    ann,
+    attributes,
+    bodies,
+    bulk,
+    counts,
+    grams,
+    index,
+    ordered,
+    plan,
+    predicate,
+    text_index,
+    walk,
+)
 from .bodies import without_members
 from .config import env_int, index_settings
 from .deadline import QueryTimeout, check, checked, scanning
 from .filters import compile_filter
-from .index_meta import measured_totals
+from .index_meta import NUMERIC_FORMAT, measured_totals, read_meta
 from .layout import Codec, read_layout
-from .schema import _DENSE, is_vector_type, type_of
+from .schema import _DENSE, is_vector_type, type_of, untyped_attributes
 
 PROJECTIONS = {"include_attributes", "exclude_attributes"}
 
@@ -473,12 +486,14 @@ class IndexedSource:
         kind = attributes.fields(schema).get(field, "[]")
         if kind.startswith("[]"):
             return None
-        found = Counter(attributes.value_counts(self, field))
+        if (posted := attributes.postings(self, field, kind)) is None:
+            return None
+        found = Counter(attributes.value_counts(self, posted))
         if (missing := self.count - found.total()) and attributes.may_be_unposted(kind):
             if missing > attributes.candidate_cap(index_settings.filter_budget, self.count):
                 return None
             self._planned("group-index")
-            keys = attributes.unposted_keys(self, field)
+            keys = attributes.unposted_keys(self, posted)
             unread = unread_vectors({"group_by": [field]}, schema)
             found.update(row.get(field) for row in self._read_scanned(sorted(keys), unread))
         else:
@@ -509,7 +524,7 @@ class IndexedSource:
         self._planned("group-index" if "group_by" in part else "count-index")
         rows = self._read_scanned(sorted(others), unread_vectors(part, schema))
         if "group_by" not in part:
-            counts.add_unposted(counted[()], part, schema, rows)
+            counts.add_unposted(self, counted[()], part, schema, rows)
         return counted, rows
 
     def scan(self, part, schema):
@@ -599,7 +614,13 @@ class IndexedSource:
         """The ordered index of this namespace, or None while it is not in the current format."""
         if not self.current:
             return None
-        return ordered.Reader(self.db, self.name, self.info["schema"], self.count)
+        complete = read_meta(self.db, self.name).version != NUMERIC_FORMAT
+        return ordered.Reader(self.db, self.name, self.info["schema"], self.count, complete)
+
+    @cached_property
+    def gram_counts(self):
+        """The grams.Counts that all conditions of a request share."""
+        return grams.Counts(self.db, self.name, self.count)
 
     def account_scan(self):
         """Bill the whole namespace, as a scan does, for a query answered without one."""
@@ -804,7 +825,7 @@ class IndexedSource:
         found = {}
         for batch in batched(keys, SIZE_BATCH):
             sql = f"""SELECT key,value FROM {column.table} INDEXED BY {column.table}_keys
-                WHERE name=? AND field=? AND key IN ({",".join("?" * len(batch))})"""
+                WHERE name=? AND field=? AND key IN ({",".join("?" * len(batch))}){column.whole()}"""
             values = (self.name, name, *batch)
             among, entries = bulk.columns(self.db, sql, values, ["key", "value"])
             found.update(zip(among, column.decode(entries), strict=True))
@@ -816,13 +837,16 @@ class IndexedSource:
         """Rows for an aggregation holding only the attributes it reads, or None to read documents.
 
         An aggregation reaches an attribute only through its name in the request, so if the index
-        holds every value of the named ones, the engine computes the same from these rows. They are
-        in the key order of a scan. This visits the attributes of every document, but not its text.
+        holds every value of the named ones, the engine computes the same from these rows. It has no
+        empty arrays of attributes without a type. The rows are in the key order of a scan. This
+        visits the attributes of every document, but not its text.
         """
         if not self.covered or "aggregate_by" not in part:
             return None
-        posted = attributes.fields(schema)
-        names = mentioned(part) & schema.keys() - {"id"}
+        posted, named = attributes.fields(schema), mentioned(part)
+        if named & untyped_attributes(schema):
+            return None
+        names = named & schema.keys() - {"id"}
         kinds = [self.ranges.kind(name) or posted.get(name, "[]") for name in names]
         if any(kind.startswith("[]") for kind in kinds):
             return None
@@ -856,7 +880,9 @@ class IndexedSource:
         """{key: value} of an indexed scalar, or None if too many of `keys` have an unposted value."""
         if kind := self.ranges.kind(name):
             return dict(checked(counts.values(self, name, kind)))
-        column = dict(checked(attributes.values(self, name)))
+        if (found := attributes.postings(self, name, posted[name])) is None:
+            return None
+        column = dict(checked(attributes.values(self, found)))
         if attributes.may_be_unposted(posted[name]):
             missing = [key for key in keys if key not in column]
             if len(missing) > attributes.candidate_cap(index_settings.filter_budget, self.count):

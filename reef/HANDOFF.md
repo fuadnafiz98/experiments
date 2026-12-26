@@ -99,8 +99,10 @@ Every file of the package `reef/`:
 | `text.py`, `cjk.py` | Tokenizers; the dictionaries for Chinese, Japanese and Korean |
 | `source.py` | Row sources: `ListSource` (decoded documents) and `IndexedSource`, which picks the read path |
 | `plan.py` | Names the path of each part of a query, and the reason for a scan |
-| `attributes.py` | Postings of filterable values; selects candidates for selective filters |
-| `ordered.py` | Numbers and dates in value order: ranges and sorts |
+| `attributes.py` | Postings of the filterable values that `ordered.py` does not hold; selects candidates for selective filters |
+| `ordered.py` | Values and array elements in value order: equality, ranges, glob prefixes; sorts by numbers and dates |
+| `grams.py` | Trigrams of strings: the candidates of `Regex`, `Glob`, `IGlob` and `Fuzzy` |
+| `sparse_index.py` | Postings of sparse vectors, their upkeep and trust, and exact `SparseKNN` rankings from them |
 | `predicate.py` | A filter as SQL over the index: a test of one key, or all matching keys |
 | `walk.py` | The first page of an attribute sort under a filter |
 | `counts.py` | Counts, and counts per group, from the index alone |
@@ -110,8 +112,8 @@ Every file of the package `reef/`:
 | `vector_cache.py` | Whole vector columns in memory between queries |
 | `bulk.py` | Many keys from SQLite as one value instead of row by row |
 | `index.py` | Life of an index: install, trust, update, rebuild, clone, drop, verify |
-| `index_meta.py` | Index format (6), signature and whether an index may be used |
-| `builder.py` | Index builds and text option changes in short write transactions |
+| `index_meta.py` | Index format (9), signature and whether an index may be used |
+| `builder.py` | Index builds, upgrades, new trigrams and sparse vectors, and text option changes in short write transactions |
 | `index_cli.py` | `python -m reef.index check` and `rebuild` |
 | `worker.py` | One background thread for index upkeep, builds, free space and samples |
 | `maintenance.py` | Start-up work, return of free pages, `python -m reef.maintenance stats` and `vacuum` |

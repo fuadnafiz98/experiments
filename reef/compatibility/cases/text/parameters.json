@@ -1,0 +1,544 @@
+[
+ {
+  "id": "T117",
+  "area": "text search",
+  "title": "Language arabic (stemming)",
+  "url": "https://turbopuffer.com/docs/fts#supported-languages",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"language": "arabic", "stemming": true}}},
+     "upsert_rows": [{"id": 1, "t": "كتابان"}, {"id": 2, "t": "بحر"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "كتاب"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/plain",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"language": "arabic"}}},
+     "upsert_rows": [{"id": 1, "t": "كتابان"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/plain/query",
+    "body": {"rank_by": ["t", "BM25", "كتاب"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", []]]}
+   }
+  ]
+ },
+ {
+  "id": "T121",
+  "area": "text search",
+  "title": "Language finnish (stemming)",
+  "url": "https://turbopuffer.com/docs/fts#supported-languages",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"language": "finnish", "stemming": true}}},
+     "upsert_rows": [{"id": 1, "t": "taloissa"}, {"id": 2, "t": "meri"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "talo"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/plain",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"language": "finnish"}}},
+     "upsert_rows": [{"id": 1, "t": "taloissa"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/plain/query",
+    "body": {"rank_by": ["t", "BM25", "talo"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", []]]}
+   }
+  ]
+ },
+ {
+  "id": "T123",
+  "area": "text search",
+  "title": "Language german (stemming)",
+  "url": "https://turbopuffer.com/docs/fts#supported-languages",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"language": "german", "stemming": true}}},
+     "upsert_rows": [{"id": 1, "t": "katzen"}, {"id": 2, "t": "meer"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "katze"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/plain",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"language": "german"}}},
+     "upsert_rows": [{"id": 1, "t": "katzen"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/plain/query",
+    "body": {"rank_by": ["t", "BM25", "katze"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", []]]}
+   }
+  ]
+ },
+ {
+  "id": "T124",
+  "area": "text search",
+  "title": "Language greek (stemming)",
+  "url": "https://turbopuffer.com/docs/fts#supported-languages",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"language": "greek", "stemming": true}}},
+     "upsert_rows": [{"id": 1, "t": "θάλασσες"}, {"id": 2, "t": "βουνό"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "θάλασσα"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/plain",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"language": "greek"}}},
+     "upsert_rows": [{"id": 1, "t": "θάλασσες"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/plain/query",
+    "body": {"rank_by": ["t", "BM25", "θάλασσα"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", []]]}
+   }
+  ]
+ },
+ {
+  "id": "T129",
+  "area": "text search",
+  "title": "Language romanian (stemming)",
+  "url": "https://turbopuffer.com/docs/fts#supported-languages",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"language": "romanian", "stemming": true}}},
+     "upsert_rows": [{"id": 1, "t": "casele"}, {"id": 2, "t": "munte"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "casa"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/plain",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"language": "romanian"}}},
+     "upsert_rows": [{"id": 1, "t": "casele"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/plain/query",
+    "body": {"rank_by": ["t", "BM25", "casa"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", []]]}
+   }
+  ]
+ },
+ {
+  "id": "T120",
+  "area": "text search",
+  "title": "Language english (default)",
+  "url": "https://turbopuffer.com/docs/fts#supported-languages",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"stemming": true}}},
+     "upsert_rows": [{"id": 1, "t": "running foxes"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {"status": 200, "body": [["schema.t.full_text_search.language", "equals", "english"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "run fox"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   }
+  ]
+ },
+ {
+  "id": "T17",
+  "area": "text search",
+  "title": "stemming option",
+  "url": "https://turbopuffer.com/docs/fts#combine-and-weight-scores",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"stemming": true}}},
+     "upsert_rows": [{"id": 1, "t": "connected walrus"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "connection"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "connecting"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "walruses"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/plain",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": true}},
+     "upsert_rows": [{"id": 1, "t": "connected walrus"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/plain/query",
+    "body": {"rank_by": ["t", "BM25", "connection"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", []]]}
+   }
+  ]
+ },
+ {
+  "id": "T18",
+  "area": "text search",
+  "title": "stemming / remove_stopwords together with case_sensitive:true is refused",
+  "url": "https://turbopuffer.com/docs/fts#combine-and-weight-scores",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"case_sensitive": true, "stemming": true}}},
+     "upsert_rows": [{"id": 1, "t": "x"}]
+    },
+    "expect": {
+     "status": 400,
+     "body": [["status", "equals", "error"], ["error", "contains", "case-insensitive"]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {
+      "t": {"type": "string", "full_text_search": {"case_sensitive": true, "remove_stopwords": true}}
+     },
+     "upsert_rows": [{"id": 1, "t": "x"}]
+    },
+    "expect": {
+     "status": 400,
+     "body": [["status", "equals", "error"], ["error", "contains", "case-insensitive"]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "T138",
+  "area": "text search",
+  "title": "k1: small ignores term frequency, large is near linear, default 1.2",
+  "url": "https://turbopuffer.com/docs/fts#advanced-tuning",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/small",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"k1": 0.0001, "b": 0}}},
+     "upsert_rows": [{"id": 1, "t": "cat"}, {"id": 2, "t": "cat cat cat cat cat cat"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/small/query",
+    "save": {"a": "rows.0.$dist"},
+    "body": {
+     "rank_by": ["t", "BM25", "cat"],
+     "limit": 10,
+     "compute_attributes": {"near": ["Product", 1.0, ["t", "BM25", "cat"]]}
+    },
+    "expect": {"status": 200, "body": [["rows", "length", 2]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/none",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"k1": 0.0001, "b": 0}}},
+     "upsert_rows": [{"id": 1, "t": "cat"}, {"id": 2, "t": "cat cat cat cat cat cat"}, {"id": 3, "t": "dog"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/large",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"k1": 1000000, "b": 0}}},
+     "upsert_rows": [{"id": 1, "t": "cat"}, {"id": 2, "t": "cat cat cat cat cat cat"}, {"id": 3, "t": "dog"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/none/query",
+    "body": {"rank_by": ["t", "BM25", "cat"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.$dist", "close", [0.47, 0.47]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/large/query",
+    "body": {"rank_by": ["t", "BM25", "cat"], "limit": 10},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.0.id", "equals", 2],
+      ["rows.0.$dist", "at_least", 2.8],
+      ["rows.1.$dist", "at_most", 0.48]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {}}},
+     "upsert_rows": [{"id": 1, "t": "x"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {"status": 200, "body": [["schema.t.full_text_search.k1", "equals", 1.2]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/zero",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"k1": 0}}},
+     "upsert_rows": [{"id": 1, "t": "x"}]
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   }
+  ]
+ },
+ {
+  "id": "T139",
+  "area": "text search",
+  "title": "b: 0.0 ignores length, 1.0 full normalization, default 0.75",
+  "url": "https://turbopuffer.com/docs/fts#advanced-tuning",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/zero",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"b": 0}}},
+     "upsert_rows": [{"id": 1, "t": "cat"}, {"id": 2, "t": "cat a b c d e f g h i"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/one",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"b": 1}}},
+     "upsert_rows": [{"id": 1, "t": "cat"}, {"id": 2, "t": "cat a b c d e f g h i"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/zero/query",
+    "body": {"rank_by": ["t", "BM25", "cat"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.$dist", "close", [0.18232, 0.18232]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/one/query",
+    "body": {"rank_by": ["t", "BM25", "cat"], "limit": 10},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.*.id", "equals", [1, 2]],
+      ["rows.0.$dist", "at_least", 0.1],
+      ["rows.1.$dist", "at_most", 0.3]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {}}},
+     "upsert_rows": [{"id": 1, "t": "x"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {"status": 200, "body": [["schema.t.full_text_search.b", "equals", 0.75]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/more",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"b": 1.1}}},
+     "upsert_rows": [{"id": 1, "t": "x"}]
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   }
+  ]
+ },
+ {
+  "id": "T140",
+  "area": "text search",
+  "title": "k3: near 0 ignores repeats, large is near linear, default 8.0",
+  "url": "https://turbopuffer.com/docs/fts#advanced-tuning",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/small",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"k3": 0.0001}}},
+     "upsert_rows": [{"id": 1, "t": "cat"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/large",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"k3": 1000000}}},
+     "upsert_rows": [{"id": 1, "t": "cat"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/small/query",
+    "body": {"rank_by": ["t", "BM25", "cat"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.$dist", "close", [0.28768]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/small/query",
+    "body": {"rank_by": ["t", "BM25", "cat cat cat"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.$dist", "close", [0.28768]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/large/query",
+    "body": {"rank_by": ["t", "BM25", "cat"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.$dist", "close", [0.28768]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/large/query",
+    "body": {"rank_by": ["t", "BM25", "cat cat cat"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.$dist", "close", [0.86304]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {}}},
+     "upsert_rows": [{"id": 1, "t": "x"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {"status": 200, "body": [["schema.t.full_text_search.k3", "equals", 8.0]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/zero",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"k3": 0}}},
+     "upsert_rows": [{"id": 1, "t": "x"}]
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   }
+  ]
+ }
+]

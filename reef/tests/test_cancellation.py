@@ -18,7 +18,7 @@ from reef.layout import Codec
 WAIT = 5
 ROWS = 3000
 QUERY = "/v2/namespaces/ns/query"
-SCAN = {"aggregate_by": {"n": ["Count"]}, "filters": ["text", "Glob", "*absent*"]}
+SCAN = {"aggregate_by": {"n": ["Count"]}, "filters": ["text", "Glob", "*zz*"]}
 FIRST = {"rank_by": ["id", "asc"], "top_k": 1}
 LONG_STATEMENT = """WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200000000)
     SELECT count(*) FROM n"""

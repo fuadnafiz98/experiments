@@ -1,0 +1,299 @@
+[
+ {
+  "id": "Q9",
+  "area": "queries",
+  "title": "kNN requires filters",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "partial",
+  "difference": "kNN without filters is answered unless REEF_REQUIRE_KNN_FILTERS=1 is set.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["vector", "kNN", [1, 0]], "limit": 2},
+    "documented": {"status": 400},
+    "observed": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]]]}
+   }
+  ]
+ },
+ {
+  "id": "Q101",
+  "also_shows": ["D146"],
+  "area": "queries",
+  "title": "rerank attribute must be in include_attributes",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "partial",
+  "difference": "Reef reranks although the attribute is not in include_attributes.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["vector", "ANN", [1, 0]],
+     "limit": 2,
+     "rerank_by": {"model": "local/lexical-v1", "attribute": "text", "query": "name"}
+    },
+    "documented": {"status": 400},
+    "observed": {"status": 200, "body": [["rows.0.id", "equals", 2]]}
+   }
+  ]
+ },
+ {
+  "id": "Q133",
+  "also_shows": ["Q134"],
+  "area": "queries",
+  "title": "performance.cache_hit_ratio",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "partial",
+  "difference": "A repeated query still reports a hit ratio of 0 and the temperature cold unless the namespace is pinned.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["vector", "ANN", [1, 0]], "limit": 2},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["vector", "ANN", [1, 0]], "limit": 2},
+    "documented": {
+     "status": 200,
+     "body": [
+      ["performance.cache_hit_ratio", "at_least", 0.01],
+      ["performance.cache_temperature", "matches", "^(warm|hot)$"]
+     ]
+    },
+    "observed": {
+     "status": 200,
+     "body": [
+      ["performance.cache_hit_ratio", "equals", 0.0],
+      ["performance.cache_temperature", "equals", "cold"]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "Q137",
+  "also_shows": ["A108"],
+  "area": "queries",
+  "title": "performance.exhaustive_search_count",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "partial",
+  "difference": "exhaustive_search_count counts the documents searched exactly, not the documents without an index.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {"status": 200, "body": [["index.status", "equals", "up-to-date"]]},
+    "wait": true
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["vector", "ANN", [1, 0]], "limit": 2},
+    "documented": {"status": 200, "body": [["performance.exhaustive_search_count", "equals", 0]]},
+    "observed": {"status": 200, "body": [["performance.exhaustive_search_count", "equals", 2]]}
+   }
+  ]
+ },
+ {
+  "id": "Q140",
+  "also_shows": ["D71"],
+  "area": "queries",
+  "title": "performance.embedding_tokens (only with native embedding)",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "partial",
+  "difference": "A text whose vector Reef still remembers counts as 0 tokens.",
+  "environment": {"REEF_EMBED_MODELS": "{\"baai/bge-m3\": {}}"},
+  "model_endpoint": {},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"text": {"type": "string", "embed": "baai/bge-m3"}},
+     "upsert_rows": [{"id": 1, "text": "blue whale"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["text", "ANN", ["Embed", "repeated query"]], "limit": 1},
+    "expect": {"status": 200, "body": [["performance.embedding_tokens", "equals", 2]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["text", "ANN", ["Embed", "repeated query"]], "limit": 1},
+    "documented": {"status": 200, "body": [["performance.embedding_tokens", "equals", 2]]},
+    "observed": {"status": 200, "body": [["performance.embedding_tokens", "equals", 0]]}
+   }
+  ]
+ },
+ {
+  "id": "Q182",
+  "area": "queries",
+  "title": "Multi-queries return 400",
+  "url": "https://turbopuffer.com/docs/explain-query",
+  "classification": "partial",
+  "difference": "Reef explains a multi-query, one line for each subquery.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "body": {"queries": [{"rank_by": ["id", "asc"], "limit": 1}, {"rank_by": ["id", "desc"], "limit": 1}]},
+    "documented": {"status": 400},
+    "observed": {"status": 200, "body": [["plan_text", "absent", false]]}
+   }
+  ]
+ },
+ {
+  "id": "Q184",
+  "area": "queries",
+  "title": "Plan is a text tree of operators marked with a bullet, with properties and children",
+  "url": "https://turbopuffer.com/docs/explain-query",
+  "classification": "partial",
+  "difference": "The plan is one line that names the read path, without a tree, properties or limits.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "body": {"rank_by": ["vector", "ANN", [1, 0]], "filters": ["id", "Gt", 0], "limit": 1},
+    "documented": {"status": 200, "body": [["plan_text", "matches", "\\n"]]},
+    "observed": {"status": 200, "body": [["plan_text", "matches", "^[^\\n]+$"]]}
+   }
+  ]
+ },
+ {
+  "id": "Q185",
+  "area": "queries",
+  "title": "Plan shows prefilters and postfilters",
+  "url": "https://turbopuffer.com/docs/explain-query",
+  "classification": "partial",
+  "difference": "The plan only says Filter and does not tell prefilters from postfilters.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "body": {"rank_by": ["vector", "ANN", [1, 0]], "filters": ["id", "Gt", 0], "limit": 1},
+    "documented": {"status": 200, "body": [["plan_text", "matches", "(?i)prefilter|postfilter"]]},
+    "observed": {"status": 200, "body": [["plan_text", "contains", "Filter"]]}
+   }
+  ]
+ },
+ {
+  "id": "Q188",
+  "area": "queries",
+  "title": "Sharded namespaces are not supported",
+  "url": "https://turbopuffer.com/docs/explain-query",
+  "classification": "partial",
+  "difference": "Reef explains queries of a sharded namespace.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "sharding": {"num_shards": 2},
+     "upsert_rows": [{"id": 1, "vector": [1, 0]}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "body": {"rank_by": ["id", "asc"], "limit": 1},
+    "documented": {"status": 400},
+    "observed": {"status": 200, "body": [["plan_text", "absent", false]]}
+   }
+  ]
+ }
+]

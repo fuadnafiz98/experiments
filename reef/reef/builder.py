@@ -22,22 +22,27 @@ from contextlib import closing
 from itertools import chain, count
 from typing import NamedTuple
 
-from . import attributes, bodies, ivf, ordered, text_index
+from . import attributes, bodies, grams, ivf, ordered, sparse_index, text_index
 from .config import index_settings
 from .index_meta import (
     BUILDING,
     BUILDING_SET,
+    DOUBLED_FORMAT,
     FILTERS,
     FORMAT,
+    GRAMS,
     LEAVING,
     SERVING,
     TEXT,
+    UPGRADABLE,
     UPGRADABLE_FORMAT,
     FieldSet,
     columns,
     effective,
     enabled,
     field_sets,
+    posted_in,
+    read_meta,
     signature,
     track_size,
     valid,
@@ -54,6 +59,7 @@ FIRST_WORK_MS, MIN_WORK_MS, MAX_WORK_MS = 15, 5, 40
 GROUP_ROWS = 20
 GROUP_BYTES = 256 * 1024
 CLEAR_ROWS = 500
+SPARSE_READING = 5
 DDL = f"""
 CREATE TABLE IF NOT EXISTS index_builds(
     name TEXT PRIMARY KEY REFERENCES namespaces ON DELETE CASCADE,
@@ -82,6 +88,8 @@ PRIMARY_KEYS = {
     "postings": "field,term,key",
     "text_lengths": "field,key",
     "text_totals": "field",
+    "grams": "field,gram,key",
+    "gram_texts": "field,key",
     "vectors": "col,key",
     "ivf": "col,gen,cluster,key",
     "centroids": "col,gen",
@@ -90,6 +98,7 @@ PRIMARY_KEYS = {
     "vector_change_floor": "col",
 }
 SET_TABLES = {FILTERS: ("attrs", "ordered"), TEXT: ("postings", "text_lengths", "text_totals")}
+SET_TABLES[GRAMS] = ("grams", "gram_texts")
 
 
 class Build(NamedTuple):
@@ -131,6 +140,8 @@ def _start(db, name, kind, described):
             (name, BUILDING, described),
         )
         forget_sets(db, name)
+    else:
+        restart_filter_sets(db, name)
     db.execute(
         """INSERT OR REPLACE INTO index_builds(name,kind,target)
         SELECT name,?,identity FROM index_meta WHERE name=?""",
@@ -148,6 +159,7 @@ def _indexes_anew(write):
             (attributes.fields(schema), attributes.fields(write.schema)),
             (ordered.fields(schema), ordered.fields(write.schema)),
             (text_index.fields(schema), text_index.fields(write.schema)),
+            (grams.fields(schema), grams.fields(write.schema)),
         )
         for name in old
     )
@@ -205,6 +217,30 @@ def _clear(db, name, tables, until, stored=None):
     return found
 
 
+def clear_doubled(db, name, schema, until=math.inf):
+    """Delete the postings of attributes that the ordered index has; return whether none is left.
+
+    `schema` is the one clients asked for, as sets that are being built have such postings too.
+    """
+    for field in sorted(attributes.fields(schema).keys() - attributes.posted(schema).keys()):
+        if _clear(db, name, ("attrs",), until, field) and time.monotonic() >= until:
+            return False
+    return True
+
+
+def _finish_doubled(db, info, until):
+    """Bring an index of DOUBLED_FORMAT to FORMAT; return None while there are postings to delete."""
+    name = info["name"]
+    if not clear_doubled(db, name, info["wanted_schema"], until):
+        return None
+    db.execute("UPDATE index_meta SET version=? WHERE name=?", (FORMAT, name))
+    forget(db, name)
+    db.index_work.add(name)
+    if unfinished_sets(db, name):
+        db.build_work.add(name)
+    return True
+
+
 def _groups(stored, openings=()):
     """(documents, key of the last one, their bytes) for groups of (key, stored body) rows; see _walk."""
     group, size = [], 0
@@ -227,9 +263,10 @@ def _insert(db, info, kind, rows):
         attributes.delete_keys(db, source, (name,), [str(row["id"]) for row in rows])
         ordered.insert(db, name, ordered.fields(schema), rows)
         return
-    attributes.insert(db, name, attributes.fields(schema), rows)
+    attributes.insert(db, name, attributes.posted(schema), rows)
     ordered.insert(db, name, ordered.fields(schema), rows)
     text_index.insert(db, name, text_index.fields(schema), rows)
+    grams.insert(db, name, grams.fields(schema), rows)
     ivf.insert(db, name, columns(schema, info["metric"]), rows)
 
 
@@ -275,7 +312,10 @@ def _advance(db, info, build, until):
 
 
 def _finish(db, info, kind):
-    """Make a complete index the one that queries use; return whether it has every document."""
+    """Make a complete index the one that queries use; return whether it has every document.
+
+    An upgraded one has DOUBLED_FORMAT, whose further upgrade only deletes postings.
+    """
     name = info["name"]
     build = read(db, name)
     stored = db.execute("SELECT count(*) FROM docs WHERE name=?", (name,)).fetchone()[0]
@@ -283,10 +323,13 @@ def _finish(db, info, kind):
         logger.error("index build of %s has %d of %d documents", name, build.docs, stored)
         _start(db, name, kind, signature(info["schema"], info["metric"]))
         return False
-    db.execute("UPDATE index_meta SET version=?,docs=?,changes=0 WHERE name=?", (FORMAT, stored, name))
+    version = DOUBLED_FORMAT if kind == UPGRADE else FORMAT
+    db.execute("UPDATE index_meta SET version=?,docs=?,changes=0 WHERE name=?", (version, stored, name))
     track_size(db, name, (build.docs, build.bytes))
     forget(db, name)
     db.index_work.add(name)
+    if unfinished_sets(db, name):
+        db.build_work.add(name)
     return True
 
 
@@ -297,7 +340,9 @@ def _step(store, db, name, until, first, anew):
         return False
     if valid(db, info) and not anew:
         return True
-    upgradable = valid(db, info, UPGRADABLE_FORMAT) and not anew
+    upgradable = valid(db, info, *UPGRADABLE) and not anew
+    if upgradable and read_meta(db, name).version == DOUBLED_FORMAT:
+        return _finish_doubled(db, info, until)
     kind = UPGRADE if upgradable else REBUILD
     build = read(db, name)
     if build is None and not first:
@@ -309,12 +354,14 @@ def _step(store, db, name, until, first, anew):
             info = store.info(db, name)
         _start(db, name, kind, signature(info["schema"], info["metric"]))
         build = read(db, name)
-    tables = PRIMARY_KEYS if kind == REBUILD else ("ordered",)
+    tables = PRIMARY_KEYS if kind == REBUILD else ()
+    if upgradable and read_meta(db, name).version == UPGRADABLE_FORMAT:
+        tables = ("ordered",)
     if build.cursor is None and _clear(db, name, tables, until):
         return None
     if not _advance(db, info, build, until):
         return None
-    return _finish(db, info, kind)
+    return _finish(db, info, kind) and (True if kind == REBUILD else None)
 
 
 def run(store, name, stop=None, anew=False):
@@ -360,6 +407,27 @@ def forget_sets(db, name):
     db.execute("DELETE FROM field_sets WHERE name=?", (name,))
 
 
+def request_grams(db):
+    """Record the trigrams that indexes of older formats lack as sets to build after their upgrade."""
+    marks = ",".join("?" for _ in UPGRADABLE)
+    older = (
+        f"SELECT name,schema_json FROM index_meta JOIN namespaces USING(name) WHERE version IN ({marks})"
+    )
+    for name, schema in db.execute(older, UPGRADABLE).fetchall():
+        recorded = {one.field for one in field_sets(db, name) if one.kind == GRAMS}
+        for field in grams.fields(json.loads(schema)).keys() - recorded:
+            _record(db, name, GRAMS, field, field, BUILDING_SET)
+
+
+def restart_filter_sets(db, name):
+    """Let unfinished FieldSets of filters begin again, as an older release did not add all entries."""
+    forget_void_sets(db, name)
+    db.execute(
+        "UPDATE field_sets SET cursor=NULL WHERE name=? AND kind=? AND state=?",
+        (name, FILTERS, BUILDING_SET),
+    )
+
+
 def forget_void_sets(db, name):
     """Delete the records left behind by an older release that replaced the index."""
     db.execute(
@@ -389,6 +457,7 @@ def _indexing(schema):
         FILTERS: {
             field: (posted.get(field), sorted_kinds.get(field)) for field in posted | sorted_kinds
         },
+        GRAMS: grams.fields(schema),
     }
 
 
@@ -463,6 +532,8 @@ def _change_text(db, name, field, sets, before, config):
 
 def unfinished_sets(db, name):
     """Whether run_sets has work to do."""
+    if sparse_index.unfinished(db, name):
+        return True
     return any(one.state != SERVING for one in field_sets(db, name))
 
 
@@ -481,6 +552,8 @@ def follow_sets(db, name, sets, write):
         keys = [str(key) for key in (*write.deleted, *changed)]
         if one.kind == TEXT:
             text_index.remove(db, name, one.stored, keys)
+        elif one.kind == GRAMS:
+            grams.remove(db, name, one.stored, keys)
         else:
             for table in SET_TABLES[FILTERS]:
                 source = f"{table} INDEXED BY {table}_keys WHERE name=? AND field=?"
@@ -494,9 +567,13 @@ def _insert_sets(db, name, schema, sets, rows):
     stored = {one.field: one.stored for one in texts}
     text_index.insert(db, name, {one.field: one.config for one in texts}, rows, stored)
     filtered = {one.field for one in sets if one.kind == FILTERS}
-    for structure in (attributes, ordered):
-        found = {field: kind for field, kind in structure.fields(schema).items() if field in filtered}
+    posted = posted_in(read_meta(db, name).version)
+    for structure, own in ((attributes, posted), (ordered, ordered.fields)):
+        found = {field: kind for field, kind in own(schema).items() if field in filtered}
         structure.insert(db, name, found, rows)
+    trigrams = {one.field for one in sets if one.kind == GRAMS}
+    found = {field: kind for field, kind in grams.fields(schema).items() if field in trigrams}
+    grams.insert(db, name, found, rows)
 
 
 def _clear_leaving(db, name, sets, until):
@@ -590,6 +667,56 @@ def run_sets(store, name, stop=None, make_way=None):
         info = store.info(db, name, optional=True)
         if not info or not enabled() or not valid(db, info):
             return False
+        if step_sparse(store, db, name, until):
+            return None
         return _step_sets(store, db, name, until) or None
 
     return _run_steps(store, stop, step, make_way)
+
+
+def step_sparse(store, db, name, until):
+    """One step of the build of the sparse vector index; return whether there was work to do.
+
+    The entries of all its documents are added at once, as they are spread over the same pages.
+    """
+    from .source import unread_vectors
+
+    if not sparse_index.unfinished(db, name):
+        return False
+    building = sparse_index.begin(db, name)
+    cursor = min((one.cursor for one in building), key=lambda key: (key is not None, key or ""))
+    group = [one for one in building if one.cursor == cursor]
+    if cursor is None:
+        for one in group:
+            while sparse_index.clear(db, one.id):
+                if time.monotonic() >= until:
+                    return True
+
+    rows, now = [], time.monotonic()
+    vectors = tuple(unread_vectors({}, store.info(db, name)["schema"]).values())
+    reading = until if until == math.inf else now + (until - now) / SPARSE_READING
+    walked = _walk(db, name, cursor, reading, rows.extend, vectors)
+    for one in group:
+        sparse_index.replace(db, one.id, one.field, [str(row["id"]) for row in rows], rows)
+    sparse_index.advance(db, group, walked.cursor, walked.finished)
+    return True
+
+
+def follow_sparse(store, db, name, write=None, source=None):
+    """Bring the sparse vector index up to date after a write, or after a copy of `source`.
+
+    What is missing is built here if the namespace is small, else after the commit.
+    """
+    if write is None:
+        sparse_index.clone(db, source, name)
+    else:
+        sparse_index.update(db, name, write)
+    if not enabled() or not sparse_index.unfinished(db, name):
+        return
+    if not valid(db, store.info(db, name)):
+        return
+    if small(db, name):
+        while step_sparse(store, db, name, math.inf):
+            pass
+    else:
+        db.build_work.add(name)

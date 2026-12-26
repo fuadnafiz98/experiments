@@ -1,0 +1,179 @@
+[
+ {
+  "id": "Q197",
+  "also_shows": ["S52", "F110"],
+  "area": "queries",
+  "title": "Inverted index of filterable attributes",
+  "url": "https://turbopuffer.com/docs/performance",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": {"$rows": [6000, {"id": "$n", "a": "$n", "b": 1}]}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["a", "Eq", 4321]},
+    "expect": {
+     "status": 200,
+     "body": [["rows.*.id", "equals", [4321]], ["performance.exhaustive_search_count", "at_most", 10]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["a", "In", [5, 4321]]},
+    "expect": {
+     "status": 200,
+     "body": [["rows.*.id", "equals", [5, 4321]], ["performance.exhaustive_search_count", "at_most", 10]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"n": ["Count"]}, "filters": ["a", "Eq", 77]},
+    "expect": {
+     "status": 200,
+     "body": [["aggregations.n", "equals", 1], ["performance.exhaustive_search_count", "at_most", 10]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "body": {"aggregate_by": {"n": ["Count"]}, "filters": ["a", "Eq", 77]},
+    "expect": {"status": 200, "body": [["plan_text", "matches", "^(candidates|count-index)"]]}
+   }
+  ]
+ },
+ {
+  "id": "Q149",
+  "area": "queries",
+  "title": "Lookups: filters with order by id",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": {"$rows": [3000, {"id": "$n", "cat": 1}]}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [{"id": 2000, "cat": 7}, {"id": 10, "cat": 7}, {"id": 2999, "cat": 7}, {"id": 500, "cat": 7}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"filters": ["cat", "Eq", 7], "rank_by": ["id", "asc"], "limit": 3},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [10, 500, 2000]]]}
+   }
+  ]
+ },
+ {
+  "id": "Q186",
+  "also_shows": ["K49"],
+  "area": "queries",
+  "title": "SDK explain_query",
+  "url": "https://turbopuffer.com/docs/explain-query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {
+      "t": {"type": "string", "full_text_search": true},
+      "title": {"type": "string", "full_text_search": true},
+      "s": {"type": "{}f16", "sparse_knn": {"distance_metric": "dot_product"}}
+     },
+     "upsert_rows": [
+      {
+       "id": 1,
+       "vector": [1, 0],
+       "t": "the quick brown fox",
+       "title": "fox",
+       "a": 1,
+       "c": "y",
+       "s": {"d0": 0.1, "d1": 1}
+      },
+      {
+       "id": 2,
+       "vector": [2, 0],
+       "t": "quick jumping fox",
+       "title": "jumping",
+       "a": 2,
+       "c": "z",
+       "s": {"d0": 0.2, "d1": 1}
+      },
+      {
+       "id": 3,
+       "vector": [3, 0],
+       "t": "slow turtle",
+       "title": "turtle",
+       "a": 0,
+       "c": "x",
+       "s": {"d0": 0.3, "d1": 1}
+      },
+      {
+       "id": 4,
+       "vector": [4, 0],
+       "t": "lazy dog",
+       "title": "dog",
+       "a": 1,
+       "c": "y",
+       "s": {"d0": 0.4, "d1": 1}
+      },
+      {
+       "id": 5,
+       "vector": [5, 0],
+       "t": "a fox in a long sentence about many other things",
+       "title": "other",
+       "a": 2,
+       "c": "z",
+       "s": {"d0": 0.5, "d1": 1}
+      },
+      {
+       "id": 6,
+       "vector": [6, 0],
+       "t": "bird",
+       "title": "bird",
+       "a": 0,
+       "c": "x",
+       "s": {"d0": 0.6, "d1": 1}
+      }
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.explain_query",
+    "arguments": {"order_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 200, "body": [["plan_text", "matches", ".+"]]}
+   },
+   {
+    "sdk": "namespace.explain_query",
+    "arguments": {"rank_by": ["vector", "ANN", [1, 0]], "limit": 10, "filters": ["a", "Eq", 1]},
+    "expect": {"status": 200, "body": [["plan_text", "matches", "vector"]]}
+   },
+   {
+    "sdk": "namespace.explain_query",
+    "arguments": {"rank_by": ["t", "BM25", "fox"], "limit": 10},
+    "expect": {"status": 200, "body": [["plan_text", "matches", "bm25"]]}
+   },
+   {
+    "sdk": "namespace.explain_query",
+    "arguments": {"aggregate_by": {"n": ["Count"]}},
+    "expect": {"status": 200, "body": [["plan_text", "matches", "Aggregate"]]}
+   }
+  ]
+ }
+]

@@ -13,9 +13,9 @@ from threading import Event
 
 import numpy as np
 import pytest
-from conftest import verified, write
+from conftest import add_doubled_postings, verified, write
 
-from reef import attributes, builder, index, ivf
+from reef import attributes, builder, index, index_meta, ivf
 from reef.filters import UnknownOperator, compile_filter
 from reef.layout import Codec, read_layout
 from reef.models import search
@@ -731,12 +731,12 @@ def test_attribute_schema_changes_and_rollback_preserve_postings(tmp_path, monke
             raise RuntimeError("abort")
     with store.transaction() as db:
         assert db.execute("SELECT identity FROM index_meta WHERE name='docs'").fetchone()[0] == identity
-        assert db.execute("SELECT count(*) FROM attrs WHERE field='label'").fetchone()[0] == 9
-        assert db.execute("SELECT value FROM attrs WHERE field='tag'").fetchone()[0] == '"coral"'
+        assert db.execute("SELECT count(*) FROM ordered WHERE field='label'").fetchone()[0] == 9
+        assert db.execute("SELECT value FROM ordered WHERE field='tag'").fetchone()[0] == "coral"
     assert verified(store, "docs") == []
     write(store, "docs", {"schema": {"label": {"filterable": False}, "tag": {"drop": True}}})
     with store.transaction() as db:
-        assert [row[0] for row in db.execute("SELECT DISTINCT field FROM attrs")] == ["id"]
+        assert [row[0] for row in db.execute("SELECT DISTINCT field FROM ordered")] == ["id"]
     assert verified(store, "docs") == []
 
 
@@ -1082,7 +1082,7 @@ def test_bm25_postings_lifecycle_is_transactional_and_excludes_encrypted_data(tm
             db.execute("SELECT tf FROM postings WHERE name='docs' AND term='Coral'").fetchone()[0] == 1
         )
     with store.transaction(write=True) as db:
-        db.execute("UPDATE index_meta SET version=? WHERE name='docs'", (index.FORMAT - 1,))
+        db.execute("UPDATE index_meta SET version=? WHERE name='docs'", (index.FORMAT - 2,))
         db.execute("DELETE FROM postings WHERE name='docs'")
     query = {"rank_by": ["text", "BM25", "Coral"], "top_k": 2}
     with store.transaction() as db:
@@ -1238,6 +1238,7 @@ def built_store(tmp_path, version, count=120):
     with store.transaction(write=True) as db:
         db.execute("UPDATE index_meta SET version=?", (version,))
         if version == index.UPGRADABLE_FORMAT:
+            add_doubled_postings(store, db, "ns")
             db.execute("DELETE FROM ordered")
             db.execute("DELETE FROM namespace_sizes")
     return store
@@ -1293,7 +1294,8 @@ def test_a_build_in_steps_equals_a_rebuild_whatever_is_written_meanwhile(
         with store.transaction() as db:
             info = store.info(db, "ns")
             served.append(index.indexed(db, info))
-            assert not index.current(db, info)
+            doubled = index_meta.read_meta(db, "ns").version == index_meta.DOUBLED_FORMAT
+            assert index.current(db, info) == doubled
         body = {"rank_by": ["n", "asc"], "limit": 20, "filters": ["tag", "Eq", "a"]}
         indexed, exhaustive = both(store, "ns", body)
         assert json.loads(indexed)["rows"] == json.loads(exhaustive)["rows"]

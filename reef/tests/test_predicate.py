@@ -101,7 +101,7 @@ def test_generated_filters_select_what_the_engine_accepts(harness, profile):
     assert outcomes["residual"], outcomes
 
 
-LIMIT = attributes.MAX_POSTING_BYTES - 2
+LIMIT = attributes.MAX_POSTING_BYTES
 TEXT = {"type": "string", "full_text_search": {"tokenizer": "whitespace", "case_sensitive": True}}
 SCHEMA = {
     "id": "string",
@@ -209,7 +209,7 @@ RESIDUAL = [
     (["And", [["n", "Eq", 5], ["s", "Eq", "x" * (LIMIT + 1)], ["tags", "Eq", ["p"]]]], 2),
     (["And", [["n", "Eq", 5], ["s", "Eq", None], ["s", "In", ["w", None]]]], 2),
     (["And", [["n", "Eq", 5], ["Not", ["text", "ContainsTokenSequence", "red coral"]]]], 1),
-    (["And", [["n", "Eq", 5], ["f", "Eq", 0.0], ["at", "Eq", None], ["n", "Lt", None]]], 3),
+    (["And", [["n", "Eq", 5], ["f", "Eq", 0.0], ["at", "Eq", None], ["n", "Lt", None]]], 1),
     (["And", [["n", "Eq", 5], ["nope", "Eq", 1]]], 1),
 ]
 REFUSED = [

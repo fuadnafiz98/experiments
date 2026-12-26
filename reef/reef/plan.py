@@ -20,6 +20,7 @@ PATHS = (
     "bm25-filtered",
     "vector-exact",
     "vector-probe",
+    "sparse-index",
     "scan",
 )
 SCAN = "scan"
@@ -36,7 +37,9 @@ def _switch(text, *paths):
     return Switch(text, frozenset(paths) or None)
 
 
+_FILTERED = tuple(path for path in PATHS if path != SCAN)
 SWITCHES = {
+    "array-ranges": _switch("compares the elements of arrays in the ordered index", *_FILTERED),
     "bm25-filter": _switch("ranks one text query under a filter from its postings", "bm25-filtered"),
     "bm25-filter-composite": _switch(
         "ranks several text queries together from their postings", "bm25-stream", "bm25-filtered"
@@ -55,7 +58,16 @@ SWITCHES = {
     ),
     "count-predicate": _switch("counts the matches of a filter with one statement", "count-index"),
     "filter-memo": _switch("evaluates a filter that several queries of a request share once"),
+    "float-equality": _switch("looks floats and datetimes up in the ordered index", *_FILTERED),
     "fuzzy-prefilter": _switch("rules strings out before the edit distance is computed"),
+    "fuzzy-grams": _switch(
+        "finds the strings that a Fuzzy can match by their trigrams",
+        *("candidates", "count-index", "group-index", "bm25-filtered"),
+    ),
+    "glob-prefix": _switch(
+        "reads only values that begin like a glob pattern",
+        *("candidates", "count-index", "group-index", "bm25-filtered"),
+    ),
     "group-predicate": _switch(
         "counts groups and distinct values in the index", "group-index", "count-index"
     ),
@@ -65,6 +77,10 @@ SWITCHES = {
         "finds the few matches of words and negations in the index", "candidates"
     ),
     "normalise": _switch("plans And and Or without superfluous levels"),
+    "pattern-grams": _switch(
+        "finds the strings that a Regex, Glob or IGlob can match by their trigrams",
+        *("candidates", "count-index", "group-index", "bm25-filtered"),
+    ),
     "per-deepen": _switch(
         "answers limit.per from longer and longer pages",
         *("ordered-walk", "bm25-stream", "bm25-filtered", "vector-exact"),
@@ -73,8 +89,10 @@ SWITCHES = {
     "rank-clause-candidates": _switch(
         "finds the matches of word conditions in a score formula in the index", SCAN, "candidates"
     ),
+    "sparse-index": _switch("ranks one sparse vector query from its postings", "sparse-index"),
     "stem-cache": _switch("remembers the stems of words"),
     "term-budget": _switch("counts only postings that exist towards the limit", "bm25-filtered"),
+    "text-ranges": _switch("compares strings and UUIDs in the ordered index", *_FILTERED),
     "vector-cache": _switch("keeps scanned vector columns in memory", "vector-exact", "candidates"),
     "vector-membership": _switch(
         "tests the filter of a vector search in the index", "vector-exact", "vector-probe"
@@ -143,14 +161,16 @@ def _ranking(rank, schema):
     """(why a ranking needs every document whatever the filter or None, the reason if nothing else is)."""
     if isinstance(rank, list) and len(rank) == 3 and rank[1] in ("ANN", "kNN"):
         return None, "the vector planner declined"
+    if isinstance(rank, list) and len(rank) == 3 and rank[1] == "SparseKNN":
+        return None, "the sparse vector index is not built yet, or declined"
     if (pairs := _sort(rank)) is not None:
         sorts = pairs[:-1] if pairs[1:] and pairs[-1] == ["id", "asc"] else pairs
-        two = len(sorts) == 2 and all(field in ordered.fields(schema) for field, _ in sorts)
+        two = len(sorts) == 2 and all(field in ordered.sorted_fields(schema) for field, _ in sorts)
         if len(sorts) > 1 and not two:
             return "sorting by more than one attribute", None
         field = pairs[0][0]
         by_key = field == "id" and type_of(schema.get("id")) in ("string", "uuid")
-        if not by_key and field not in ordered.fields(schema):
+        if not by_key and field not in ordered.sorted_fields(schema):
             return "sorting by an attribute that is not in the ordered index", None
         return None, "reading in order does not pay off for this page and filter"
     try:
@@ -169,10 +189,11 @@ def unanswered(expr, schema):
             return op
         found = (unanswered(child, schema) for child in value)
         return next((operator for operator in found if operator), None)
+    kinds = ordered.fields(schema) | {"id": type_of(schema.get("id"))}
+    if ordered.span(expr, kinds.get):
+        return None
     field, op, value = expr[:3]
     kind = attributes.fields(schema).get(field)
-    if op in ("Lt", "Lte", "Gt", "Gte"):
-        return None if field in ordered.fields(schema) and value is not None else op
     if kind is None or op not in ("Eq", "In", "Contains", "ContainsAny"):
         return op
     array = kind.startswith("[]")
@@ -181,6 +202,8 @@ def unanswered(expr, schema):
         return op
     if not attributes.may_be_unposted(kind.removeprefix("[]")):
         return None
+    if field not in attributes.posted(schema):
+        return None if all(ordered.fits(item) for item in values if isinstance(item, str)) else op
     return None if all(attributes.postable(attributes._value(item)) for item in values) else op
 
 
@@ -196,6 +219,11 @@ def describe(body, records, documents, budget):
             notes.append(
                 "reads those that can match, or, unless the index can test the filter, every one, "
                 f"if the page is not settled by the nearest {budget}"
+            )
+        elif record.path == "sparse-index" and part.get("filters") is not None:
+            notes.append(
+                "tests the best in turn if the index cannot test the filter, and every one "
+                f"if the first {budget} hold no full page"
             )
         elif record.path != "candidates" and isinstance(part.get("limit"), dict):
             if "per" in part["limit"]:

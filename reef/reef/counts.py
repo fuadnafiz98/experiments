@@ -5,10 +5,8 @@ refuses a request above them. MAX_COLUMNS stays below the 64 tables that SQLite 
 filter can be one.
 """
 
-import json
-from typing import NamedTuple
-
 from . import attributes, bulk, ordered
+from .attributes import Postings
 from .config import index_settings
 from .deadline import check
 from .walk import by_value, selective
@@ -27,43 +25,22 @@ def matching(source, predicate):
     return found
 
 
-class _Column(NamedTuple):
-    """An attribute whose values the index holds, one entry for each value of a document."""
-
-    field: str
-    table: str
-    kind: str
-    array: bool
-
-    @property
-    def partial(self):
-        """Whether a document without an entry can have a value nevertheless."""
-        return self.table == "attrs" and attributes.may_be_unposted(self.kind)
-
-    def decode(self, entries):
-        """The attribute values that a list of index entries stands for."""
-        if self.table == "attrs":
-            return list(map(json.loads, entries))
-        convert = {"datetime": ordered._stored_datetime, "uint": int}.get(self.kind)
-        return list(map(convert, entries)) if convert else entries
-
-
 def _column(source, schema, field, array=False):
-    """The _Column of an attribute, or None if the index does not hold all of its values."""
+    """The Postings of an attribute, or None if the index does not hold all of its values."""
     if not isinstance(field, str):
         return None
-    if field in ordered.fields(schema):
+    if field in ordered.sorted_fields(schema):
         kind = source.ranges.kind(field)
-        return _Column(field, "ordered", kind, False) if kind and not array else None
+        return Postings(field, "ordered", kind, False) if kind and not array else None
     kind = attributes.fields(schema).get(field, "")
     if not kind or kind.startswith("[]") != array:
         return None
-    column = _Column(field, "attrs", kind.removeprefix("[]"), array)
-    return None if array and column.partial else column
+    column = attributes.postings(source, field, kind)
+    return None if column is None or array and column.partial else column
 
 
 def _requested(source, part, schema):
-    """(_Columns of the groups, {label: _Column} of the distinct counts), or None.
+    """(Postings of the groups, {label: Postings} of the distinct counts), or None.
 
     The part has passed validation. None stands for an aggregate or group that is not counted here.
     Groups of floats are left to the engine, as SQLite reports either of 0.0 and -0.0 for their
@@ -98,11 +75,12 @@ class _Statements:
     def entries(self, results, column, joins=(), suffix="", names=("a", "b")):
         """Columns `names` of `results` over the entries of `column` as v0, joined with others.
 
-        `joins` are (SQL join, alias, _Column) triples. The + before the key keeps the entries in
+        `joins` are (SQL join, alias, Postings) triples. The + before the key keeps the entries in
         the order of their values, in which they are counted.
         """
         name = self.source.name
-        tested, where, operands = "", "v0.name=? AND v0.field=?", [name, column.field]
+        tested, operands = "", [name, column.field]
+        where = f"v0.name=? AND v0.field=?{column.whole('v0')}"
         rows, params = self.members or (None, [])
         if self.few:
             table, before = f"({rows}) AS matching CROSS JOIN ", [*params]
@@ -115,6 +93,7 @@ class _Statements:
             tested += (
                 f" {join} {other.table} AS {alias} INDEXED BY {other.table}_keys"
                 f" ON {alias}.name=? AND {alias}.key=v0.key AND {alias}.field=?"
+                f"{other.whole(alias)}"
             )
             before += [name, other.field]
         sql = f"SELECT {results} FROM {table}{column.table} AS v0{tested} WHERE {where}{suffix}"
@@ -132,7 +111,8 @@ class _Statements:
         for column in columns:
             tests.append(
                 f"NOT EXISTS (SELECT 1 FROM {column.table} AS entry INDEXED BY {column.table}_keys"
-                f" WHERE entry.name=? AND entry.key={key} AND entry.field=?)"
+                f" WHERE entry.name=? AND entry.key={key} AND entry.field=?"
+                f"{column.whole('entry')})"
             )
             params = [*params, name, column.field]
         found = bulk.keys(self.source.db, f"{table} AND ({' OR '.join(tests)})", params, limit=cap + 1)
@@ -172,14 +152,15 @@ def _count_distinct(statements, part, _, distinct, cap):
     return None if keys is None else ({(): counts}, keys)
 
 
-def add_unposted(counts, part, schema, rows):
+def add_unposted(source, counts, part, schema, rows):
     """Add the values without a posting to the distinct counts of a part without groups."""
     for label, (_, *operands) in part["aggregate_by"].items():
         for field in operands:
-            if field in ordered.fields(schema):
+            if field in ordered.sorted_fields(schema):
                 continue
+            column = _column(source, schema, field)
             values = {value for row in rows if (value := row.get(field)) is not None}
-            counts[label] += sum(not attributes.postable(attributes._value(value)) for value in values)
+            counts[label] += sum(column.encode(value) is None for value in values)
 
 
 def _count_groups(statements, part, groups, distinct, cap):
@@ -233,7 +214,7 @@ def values(source, field, kind):
     if kind == "float":
         yield from source.ranges.values(field)
         return
-    column = _Column(field, "ordered", kind, False)
+    column = Postings(field, "ordered", kind, False)
     entries, names = "ordered WHERE name=? AND field=?", ("value", "key")
     for found, keys in bulk.pages(source.db, entries, (source.name, field), names, order=names):
         yield from zip(keys, column.decode(found), strict=True)

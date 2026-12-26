@@ -63,7 +63,7 @@ READ_SCHEMA = {
 READ_VALUES = (None, *itertools.product((None, 0, 1), ("x", "x y", "y x")))
 N_EQ, N_LT = ["n", "Eq", 1], ["n", "Lt", 1]
 PHRASE, HAS_Y = ["text", "ContainsTokenSequence", "x y"], ["text", "ContainsAllTokens", "y"]
-GLOB = ["text", "Glob", "x*"]
+GLOB = ["text", "Glob", "x*y"]
 READ_FILTERS = (
     N_EQ,
     N_LT,

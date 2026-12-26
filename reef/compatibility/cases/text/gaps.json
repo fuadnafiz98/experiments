@@ -1,0 +1,210 @@
+[
+ {
+  "id": "T77",
+  "area": "text search",
+  "title": "fragment_by word",
+  "url": "https://turbopuffer.com/docs/fts#highlighting",
+  "classification": "partial",
+  "difference": "Word fragments are cut by another rule than the tokenizer's, so a token with an underscore, dot or emoji has no highlight.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": true}},
+     "upsert_rows": [{"id": 1, "t": "raise max_tokens first"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["t", "BM25", "max_tokens"],
+     "limit": 1,
+     "compute_attributes": {"h": ["Highlight", "t", {"fragment_by": "word"}]}
+    },
+    "expect": {"body": [["rows.*.id", "equals", [1]]]},
+    "documented": {"status": 200, "body": [["rows.0.h.0.text", "contains", "max_tokens"]]},
+    "observed": {"status": 200, "body": [["rows.0.h", "equals", []]]}
+   }
+  ]
+ },
+ {
+  "id": "T91",
+  "area": "text search",
+  "title": "word_v2 classifies codepoints by Unicode 16.0",
+  "url": "https://turbopuffer.com/docs/fts#tokenizers",
+  "classification": "partial",
+  "difference": "Characters added in Unicode 17 become tokens instead of being discarded.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"tokenizer": "word_v2"}}},
+     "upsert_rows": [{"id": 1, "t": "𑶰𑶱"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "𑶰𑶱"], "limit": 10},
+    "documented": {"status": 200, "body": [["rows.*.id", "equals", []]]},
+    "observed": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   }
+  ]
+ },
+ {
+  "id": "T93",
+  "area": "text search",
+  "title": "word_v1 classifies codepoints by Unicode 10.0",
+  "url": "https://turbopuffer.com/docs/fts#tokenizers",
+  "classification": "partial",
+  "difference": "Characters added after Unicode 10 become tokens instead of being discarded.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"tokenizer": "word_v1"}}},
+     "upsert_rows": [{"id": 1, "t": "𑠀𑠁"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "𑠀𑠁"], "limit": 10},
+    "documented": {"status": 200, "body": [["rows.*.id", "equals", []]]},
+    "observed": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   }
+  ]
+ },
+ {
+  "id": "T98",
+  "area": "text search",
+  "title": "Tokenizer smartcn (Chinese, dictionary)",
+  "url": "https://turbopuffer.com/docs/fts#tokenizers",
+  "classification": "partial",
+  "difference": "Reef cuts Chinese text with another dictionary that keeps longer words, so a search for a common word can miss a document.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"tokenizer": "smartcn"}}},
+     "upsert_rows": [{"id": 1, "t": "南京市长江大桥"}, {"id": 2, "t": "中华人民共和国"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "人民"], "limit": 10},
+    "documented": {"status": 200, "body": [["rows.*.id", "equals", [2]]]},
+    "observed": {"status": 200, "body": [["rows.*.id", "equals", []]]}
+   }
+  ]
+ },
+ {
+  "id": "T99",
+  "also_shows": ["K59"],
+  "area": "text search",
+  "title": "Tokenizer kuromoji (Japanese, dictionary)",
+  "url": "https://turbopuffer.com/docs/fts#tokenizers",
+  "classification": "partial",
+  "difference": "Japanese compound words are not split, so their parts are not found.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"tokenizer": "kuromoji"}}},
+     "upsert_rows": [{"id": 1, "t": "関西国際空港"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "空港"], "limit": 10},
+    "documented": {"status": 200, "body": [["rows.*.id", "equals", [1]]]},
+    "observed": {"status": 200, "body": [["rows.*.id", "equals", []]]}
+   }
+  ]
+ },
+ {
+  "id": "T135",
+  "area": "text search",
+  "title": "Stopword lists of the 12 languages other than English",
+  "url": "https://turbopuffer.com/docs/fts#supported-languages",
+  "classification": "partial",
+  "difference": "Outside English Reef also removes many ordinary words that the vendor's analyzer keeps.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"language": "german", "remove_stopwords": true}}},
+     "upsert_rows": [{"id": 1, "t": "drei Beispiele"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "drei"], "limit": 10},
+    "documented": {"status": 200, "body": [["rows.*.id", "equals", [1]]]},
+    "observed": {"status": 200, "body": [["rows.*.id", "equals", []]]}
+   }
+  ]
+ },
+ {
+  "id": "T137",
+  "area": "text search",
+  "title": "ascii_folding",
+  "url": "https://turbopuffer.com/docs/fts#supported-languages",
+  "classification": "partial",
+  "difference": "Rare Latin letters with an ASCII form, such as ƀ, are not folded.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"ascii_folding": true}}},
+     "upsert_rows": [{"id": 1, "t": "ƀar"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "bar"], "limit": 10},
+    "documented": {"status": 200, "body": [["rows.*.id", "equals", [1]]]},
+    "observed": {"status": 200, "body": [["rows.*.id", "equals", []]]}
+   }
+  ]
+ },
+ {
+  "id": "K56",
+  "area": "SDK",
+  "title": "full_text_search: case_sensitive true with stemming or remove_stopwords",
+  "url": "https://turbopuffer.com/docs/schema#param-full_text_search",
+  "classification": "partial",
+  "difference": "Stemming and stopword removal are refused together with case_sensitive; the vendor's published analyzer has the same rule, but no page names it.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": {"case_sensitive": true, "stemming": true}}},
+     "upsert_rows": [{"id": 1, "t": "Running"}]
+    },
+    "documented": {"status": 200},
+    "observed": {"status": 400, "body": [["error", "contains", "case-insensitive"]]}
+   }
+  ]
+ }
+]

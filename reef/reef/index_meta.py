@@ -1,8 +1,9 @@
 """Index format, signature and trust: whether a namespace's derived structures may be used.
 
-Every format but FORMAT and UPGRADABLE_FORMAT is rebuilt. Format 5 is unused, because
-UPGRADABLE_FORMAT has to be the one just below FORMAT. In format 4, values longer than
-attributes.MAX_POSTING_BYTES have no postings; format 6 adds the ordered index and namespace_sizes.
+Every format but FORMAT and those in UPGRADABLE is rebuilt. Formats 5 and 7 are unused. In format 4,
+values longer than attributes.MAX_POSTING_BYTES have no postings; format 6 adds the ordered index of
+numbers and datetimes and namespace_sizes; format 8 adds texts and arrays to the ordered index.
+Format 9 keeps in `attrs` only what the ordered index lacks (see attributes.posted).
 
 The size triggers fire for every build that writes the database, so a row is exact for as long as it
 exists, and its `rev` never goes back meanwhile. TABLES omits namespace_sizes, which describes the
@@ -15,11 +16,14 @@ import re
 import sqlite3
 from typing import NamedTuple
 
-from . import attributes, bodies, text_index
+from . import attributes, bodies, grams, text_index
 from .schema import type_of
 
-FORMAT = 6
+FORMAT = 9
 UPGRADABLE_FORMAT = 4
+NUMERIC_FORMAT = 6
+DOUBLED_FORMAT = 8
+UPGRADABLE = (UPGRADABLE_FORMAT, NUMERIC_FORMAT, DOUBLED_FORMAT)
 BUILDING = -1
 DDL = """
 CREATE TABLE IF NOT EXISTS index_meta(
@@ -36,7 +40,7 @@ CREATE TABLE IF NOT EXISTS field_sets(
     PRIMARY KEY(name, kind, stored)
 ) WITHOUT ROWID;
 """
-TEXT, FILTERS = "text", "filters"
+TEXT, FILTERS, GRAMS = "text", "filters", "grams"
 SERVING, BUILDING_SET, LEAVING = "serving", "building", "leaving"
 TRIGGERS = """
 CREATE TRIGGER IF NOT EXISTS index_insert AFTER INSERT ON docs BEGIN
@@ -138,6 +142,8 @@ def signature(schema, metric):
     }
     if stored := text_index.stored_names(schema):
         described["stored"] = stored
+    if trigrams := grams.fields(schema):
+        described["grams"] = trigrams
     if unbuilt := sorted(name for name, spec in schema.items() if _unbuilt(spec)):
         described["unbuilt"] = unbuilt
     return json.dumps(described, sort_keys=True, separators=(",", ":"))
@@ -183,11 +189,21 @@ def effective(schema, sets):
                 marks[text_index.STORED] = one.stored
         elif one.kind == FILTERS:
             marks[attributes.UNBUILT] = True
+        elif one.kind == GRAMS:
+            marks[grams.UNBUILT] = True
         elif one.field not in serving:
             marks[text_index.UNBUILT] = True
         spec = found[one.field]
         found[one.field] = {**(spec if isinstance(spec, dict) else {"type": spec}), **marks}
     return found
+
+
+def posted_in(version):
+    """The function that tells which attributes of a schema have postings in `attrs` in a format.
+
+    Before DOUBLED_FORMAT the ordered index was not complete, so queries read all of them there.
+    """
+    return attributes.posted if version in (FORMAT, DOUBLED_FORMAT) else attributes.fields
 
 
 def read_meta(db, name):
@@ -249,15 +265,12 @@ def state_stamp(db, name):
     return row and tuple(row)
 
 
-def valid(db, info, version=FORMAT):
-    """Whether the namespace's index is complete and current in format `version`.
-
-    Queries may only trust the current format.
-    """
+def valid(db, info, *versions):
+    """Whether the namespace's index is complete and current in FORMAT, or in one of `versions`."""
     meta = read_meta(db, info["name"])
     return (
         meta is not None
-        and meta.version == version
+        and meta.version in (versions or (FORMAT,))
         and meta.signature == signature(info["schema"], info["metric"])
         and meta.changes == 0
     )

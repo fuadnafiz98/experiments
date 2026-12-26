@@ -1,0 +1,385 @@
+[
+ {
+  "id": "S35",
+  "area": "schema and namespaces",
+  "title": "bytes: maximum 8 MiB per value",
+  "url": "https://turbopuffer.com/docs/schema",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"b": {"type": "bytes", "filterable": false}},
+     "upsert_rows": [{"id": 1, "b": {"$repeat": ["AAAA", 2796202]}}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 2, "b": {"$repeat": ["AAAA", 2796203]}}]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "size limit"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   }
+  ]
+ },
+ {
+  "id": "S57",
+  "area": "schema and namespaces",
+  "title": "filterable defaults to false with fuzzy",
+  "url": "https://turbopuffer.com/docs/schema",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "fuzzy": true}},
+     "upsert_rows": [{"id": 1, "t": "turbopuffer"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {"status": 200, "body": [["schema.t.filterable", "equals", false]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["t", "Eq", "turbopuffer"]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "t"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/both",
+    "body": {
+     "schema": {"t": {"type": "string", "fuzzy": true, "filterable": true}},
+     "upsert_rows": [{"id": 1, "t": "turbopuffer"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/both/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["t", "Eq", "turbopuffer"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   }
+  ]
+ },
+ {
+  "id": "S73",
+  "area": "schema and namespaces",
+  "title": "full_text_search: null (metadata page example)",
+  "url": "https://turbopuffer.com/docs/schema",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"n": {"type": "uint", "filterable": true, "full_text_search": null}},
+     "upsert_rows": [{"id": 1, "n": 3}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {
+     "status": 200,
+     "body": [["schema.n.type", "equals", "uint"], ["schema.n.filterable", "equals", true]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["n", "Eq", 3]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   }
+  ]
+ },
+ {
+  "id": "S106",
+  "area": "schema and namespaces",
+  "title": "A non-filterable attribute can be returned",
+  "url": "https://turbopuffer.com/docs/schema",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"n": {"type": "string", "filterable": false}},
+     "upsert_rows": [{"id": 1, "n": "abc"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": ["n"]},
+    "expect": {"status": 200, "body": [["rows", "equals", [{"id": 1, "n": "abc"}]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["n", "Eq", "abc"]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   }
+  ]
+ },
+ {
+  "id": "S113",
+  "also_shows": ["K3"],
+  "area": "schema and namespaces",
+  "title": "SDK encodes vectors as base64",
+  "url": "https://turbopuffer.com/docs/schema",
+  "classification": "done",
+  "steps": [
+   {
+    "sdk": "namespace.write",
+    "arguments": {
+     "upsert_rows": [{"id": 1, "vector": {"$array": [1, 0]}, "h": [1, 0]}],
+     "distance_metric": "cosine_distance",
+     "schema": {"h": {"type": "[2]f16", "ann": true}}
+    },
+    "expect": {"status": 200, "requests": [["0.body.upsert_rows.0.vector", "equals", "AACAPwAAAAA="]]}
+   },
+   {
+    "sdk": "namespace.write",
+    "arguments": {
+     "upsert_columns": {"id": [2, 3], "vector": {"$array": [[0, 1], [1, 1]]}, "h": [[0, 1], [1, 1]]}
+    },
+    "expect": {"status": 200, "body": [["rows_upserted", "equals", 2]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": ["vector", "h"]},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.*.id", "equals", [1, 2, 3]],
+      ["rows.*.vector", "equals", [[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]]],
+      ["rows.*.h", "equals", [[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]]]
+     ]
+    }
+   },
+   {
+    "sdk": "namespace.write",
+    "arguments": {"patch_rows": [{"id": 1, "a": 1}], "deletes": [2]},
+    "expect": {"status": 200, "body": [["rows_patched", "equals", 1], ["rows_deleted", "equals", 1]]}
+   },
+   {
+    "sdk": "namespace.write",
+    "arguments": {"patch_columns": {"id": [3], "a": [3]}},
+    "expect": {"status": 200, "body": [["rows_patched", "equals", 1]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": ["a"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 3]], ["rows.*.a", "equals", [1, 3]]]}
+   },
+   {
+    "sdk": "namespace.write",
+    "arguments": {"patch_rows": [{"id": 1, "vector": [1, 1]}]},
+    "expect": {"status": 400, "body": [["raised", "equals", "BadRequestError"]]}
+   }
+  ]
+ },
+ {
+  "id": "S119",
+  "area": "schema and namespaces",
+  "title": "Multiple vector columns with own dimensions and type (page example)",
+  "url": "https://turbopuffer.com/docs/schema",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {
+      "title_embedding": {"type": "[3]f32", "ann": true},
+      "image_embedding": {"type": "[2]f16", "ann": true}
+     },
+     "upsert_rows": [
+      {
+       "id": 1,
+       "title_embedding": [0.1, 0.2, 0.3],
+       "image_embedding": [0.4, 0.5],
+       "title": "hello world"
+      },
+      {
+       "id": 2,
+       "title_embedding": [0.4, 0.5, 0.6],
+       "image_embedding": [0.7, 0.8],
+       "title": "goodbye world"
+      }
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["title_embedding", "ANN", [0.1, 0.2, 0.3]], "limit": 1},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]], ["rows.0.$dist", "close", 0]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["image_embedding", "ANN", [0.7, 0.8]], "limit": 1},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2]]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {
+     "status": 200,
+     "body": [
+      ["schema.title_embedding.type", "equals", "[3]f32"],
+      ["schema.image_embedding.type", "equals", "[2]f16"]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "S124",
+  "also_shows": ["D54"],
+  "area": "schema and namespaces",
+  "title": "Returned schema can be sent to a new namespace (export and re-upsert)",
+  "url": "https://turbopuffer.com/docs/schema",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"t": {"type": "string", "full_text_search": true}, "g": {"type": "string", "glob": true}},
+     "upsert_rows": [{"id": 1, "vector": [1, 0], "t": "red fox", "g": "a.pdf", "n": 1}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "save": {"text": "schema.t.type", "vector": "schema.vector.type", "glob": "schema.g.glob"},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/new",
+    "body": {
+     "schema": {
+      "t": {
+       "type": "${text}",
+       "filterable": false,
+       "full_text_search": {
+        "tokenizer": "word_v4",
+        "case_sensitive": false,
+        "language": "english",
+        "stemming": false,
+        "remove_stopwords": false,
+        "ascii_folding": false,
+        "max_token_length": 39,
+        "k1": 1.2,
+        "b": 0.75,
+        "k3": 8.0
+       }
+      },
+      "id": {"type": "uint"},
+      "vector": {"type": "${vector}", "ann": {"distance_metric": "cosine_distance"}},
+      "g": {"type": "string", "glob": true},
+      "n": {"type": "string", "full_text_search": true}
+     },
+     "upsert_rows": [{"id": 1, "vector": [1, 0], "t": "red fox", "g": "a.pdf", "n": "1"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/new/query",
+    "body": {"rank_by": ["t", "BM25", "fox"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/new/query",
+    "body": {"rank_by": ["n", "BM25", "1"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/new/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["g", "Glob", "*.pdf"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/new/metadata",
+    "expect": {
+     "status": 200,
+     "body": [
+      ["schema.vector", "equals", {"type": "[2]f32", "ann": {"distance_metric": "cosine_distance"}}],
+      ["schema.n.type", "equals", "string"]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "S136",
+  "also_shows": ["D53"],
+  "area": "schema and namespaces",
+  "title": "Other index settings cannot be changed",
+  "url": "https://turbopuffer.com/docs/schema",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"s": "{}f16"},
+     "upsert_rows": [{"id": 1, "vector": [1, 0], "s": {"a": 1}}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"s": {"type": "{}f16", "sparse_knn": {"distance_metric": "dot_product"}}},
+     "upsert_rows": [{"id": 2, "vector": [1, 0]}]
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "sparse_knn"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"vector": {"type": "[2]f32", "ann": {"distance_metric": "euclidean_squared"}}},
+     "upsert_rows": [{"id": 2, "vector": [1, 0]}]
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   }
+  ]
+ }
+]

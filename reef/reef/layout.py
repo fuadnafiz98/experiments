@@ -56,6 +56,13 @@ class Layout(NamedTuple):
         """Whether documents are sealed with a customer-managed key."""
         return self.key_name is not None
 
+    @property
+    def encryption(self):
+        """The `encryption` object that a write sets this layout with."""
+        if self.encrypted:
+            return {"mode": "customer-managed", "key_name": self.key_name}
+        return {"mode": "default"}
+
 
 def read_layout(db, name, default=Layout()):
     """The namespace's stored Layout, or `default` when it uses the default layout."""

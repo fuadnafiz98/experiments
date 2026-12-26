@@ -20,13 +20,13 @@ from typing import NamedTuple
 
 import numpy as np
 
-from . import config
+from . import config, sparse_index
 from .aggregate_expr import INTEGER_RANGES, NUMERIC, compile_expression
 from .deadline import checked, guard, query_deadline
 from .filters import candidate_safe, compile_filter
 from .highlight import highlight
 from .ranking import _bm25_query, rank
-from .schema import embedding_aliases, is_vector_type, type_of
+from .schema import embedding_aliases, is_vector_type, type_of, untyped_attributes
 from .source import IndexedSource, ListSource, mentioned
 
 MAX_LIMIT = 10_000
@@ -351,7 +351,7 @@ def _project_attributes(body, schema):
     if isinstance(include, bool):
         return lambda attribute: include
     names = set(_attribute_list(include, "include_attributes", allow_empty=True))
-    _known_attributes(names, schema)
+    _known_attributes(names - untyped_attributes(schema), schema)
     return lambda attribute: attribute in names
 
 
@@ -485,7 +485,7 @@ MAX_LISTED_ATTRIBUTES = 50
 
 def _check_filter_attributes(expr, schema):
     """Reject a filter on an attribute that the namespace does not have."""
-    known = schema.keys() | {"id"}
+    known = schema.keys() | untyped_attributes(schema) | {"id"}
     accepted = known | embedding_aliases(schema).keys()
     unknown = next((name for name in _filter_attributes(expr) if name not in accepted), None)
     if unknown is not None:
@@ -515,7 +515,7 @@ def _note_unknown_attributes(expr, schema):
     """Add the attributes of a validated filter that the schema lacks to `unknown_attributes`."""
     noted = unknown_attributes.get()
     if noted is not None:
-        known = schema.keys() | {"id"}
+        known = schema.keys() | untyped_attributes(schema) | {"id"}
         noted.update(dict.fromkeys(name for name in _filter_attributes(expr) if name not in known))
 
 
@@ -537,8 +537,19 @@ def _is_bm25(rank_by):
     return len(rank_by) in (3, 4) and rank_by[1] == "BM25" and rank_by[0] not in FORMULAS
 
 
+def _is_sparse(rank_by):
+    """Whether a ranking is one SparseKNN leaf."""
+    return (
+        isinstance(rank_by, list)
+        and len(rank_by) == 3
+        and isinstance(rank_by[0], str)
+        and rank_by[1] == "SparseKNN"
+        and rank_by[0] not in FORMULAS
+    )
+
+
 def _check_ranking(rank_by, schema, metric):
-    """Raise the error that a sort, a vector search or one BM25 leaf gives whatever the documents.
+    """Raise the error that a sort, a vector search or one leaf gives whatever the documents.
 
     A score formula is left to the ranking, because an error that a document causes in one clause
     comes before the error of the next clause.
@@ -546,6 +557,8 @@ def _check_ranking(rank_by, schema, metric):
     if not isinstance(rank_by, list) or not rank_by or not isinstance(rank_by[0], str):
         rank([], rank_by, schema, metric)
     elif rank_by[1:] in (["asc"], ["desc"]) or rank_by[1:2] in (["ANN"], ["kNN"]):
+        rank([], rank_by, schema, metric)
+    elif _is_sparse(rank_by):
         rank([], rank_by, schema, metric)
     elif _is_bm25(rank_by):
         field, _, query, *options = rank_by
@@ -614,7 +627,11 @@ def _single(source, prepared, schema, encoding):
     if plan is not None and plan.spec is not None and isinstance(source, IndexedSource):
         if (counted := _index_counts(source, body, schema, plan, encoding)) is not None:
             return counted
-    rows, corpus = source.select(_nonzero_limit(body) if ranked else body, schema, metric)
+    rows = None
+    if ranked and plan is not None and isinstance(source, IndexedSource) and _is_sparse(body["rank_by"]):
+        rows = corpus = sparse_index.select(source, body, schema, plan)
+    if rows is None:
+        rows, corpus = source.select(_nonzero_limit(body) if ranked else body, schema, metric)
     if predicate is None:
         candidates = rows
     elif isinstance(source, IndexedSource):
@@ -636,7 +653,11 @@ def _single(source, prepared, schema, encoding):
     rows = [row for row, _ in page]
     if isinstance(source, IndexedSource):
         named = mentioned(body) if "compute_attributes" in body else ()
-        rows = source.complete(rows, lambda name: name in named or select(name))
+        if any(map(select, untyped_attributes(schema))):
+            found = source.lookup([row["id"] for row in rows])
+            rows = [found[row["id"]] for row in rows]
+        else:
+            rows = source.complete(rows, lambda name: name in named or select(name))
     computed = _computed_attributes(body, rows, schema, metric, corpus)
     for row, (_, score) in zip(rows, page, strict=True):
         result = {"id": row["id"]}

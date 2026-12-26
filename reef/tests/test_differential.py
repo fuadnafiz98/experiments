@@ -62,9 +62,10 @@ def test_every_threshold_is_shrunk():
     assert all(isinstance(getattr(index_settings, name), Real) for name in differential.SHRUNK_SETTINGS)
 
 
-def keys_of_any_namespace(planner, field, value):
+def keys_of_any_namespace(planner, found, value):
     """Plant a fault: a posting lookup that ignores the namespace name."""
-    rows = planner.db.execute("SELECT key FROM attrs WHERE field=? AND value=?", (field, value))
+    entries = f"SELECT key FROM {found.table} WHERE field=? AND value=?"
+    rows = planner.db.execute(entries, (found.field, value))
     keys = {row[0] for row in rows}
     return keys if len(keys) <= planner.cap else None
 

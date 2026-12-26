@@ -598,28 +598,38 @@ def eval : Leaf → Doc → Bool
   | .nLt1, d => d.n.getD 0 < 1
   | .phrase, d => d.text == [0, 1]
   | .hasY, d => d.text.contains 1
-  | .glob, d => d.text.head? == some 0
+  | .glob, d => d.text.head? == some 0 && d.text.getLast? == some 1
+
+/-- What ordered.glob_spans finds for the pattern x*y. -/
+def begins (d : Doc) : Bool := d.text.head? == some 0
 
 def postings : Leaf → Cover Doc
   | .nEq1 | .nLt1 => .exact
+  | .glob => .wider begins
   | _ => .unknown
 
 def compiled : Leaf → Cover Doc
   | .phrase => .wider words
-  | .glob => .unknown
+  | .glob => .wider begins
   | _ => .exact
 
 theorem postings_sound : Sound eval postings := by
-  intro l test h
+  intro l test h d hit
   cases l <;> simp [postings] at h
+  subst h
+  simp only [eval, Bool.and_eq_true] at hit
+  exact hit.1
 
 theorem compiled_sound : Sound eval compiled := by
   intro l test h d hit
   cases l <;> simp [compiled] at h
-  subst h
-  have e : d.text = [0, 1] := by simpa [eval] using hit
-  rw [words, e]
-  rfl
+  · subst h
+    have e : d.text = [0, 1] := by simpa [eval] using hit
+    rw [words, e]
+    rfl
+  · subst h
+    simp only [eval, Bool.and_eq_true] at hit
+    exact hit.1
 
 def a := Filter.leaf Leaf.nEq1
 def b := Filter.leaf Leaf.nLt1

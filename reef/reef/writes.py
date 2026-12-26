@@ -15,6 +15,7 @@ from .schema import (
     type_of,
     validate_row,
     value_size,
+    without_misplaced_arrays,
 )
 
 FILTER_LIMITS = {"delete_by_filter": 5_000_000, "patch_by_filter": 50_000}
@@ -120,7 +121,8 @@ def apply(rows, body, schema, metric, *, embedded=None, selection=None):
     one raise Stale. With a Selection the filters are evaluated again, but only on the rows it
     names: a row that no longer matches is skipped, and one that began to match is left for the next
     request. A later row can establish the implicit vector column for the entire batch, but null and
-    empty arrays establish no type.
+    empty arrays establish no type. An empty array stays in its row without a type, unless this
+    request gives the attribute a type other than an array.
     """
     for name in BOOLEAN_FIELDS:
         if name in body and not isinstance(body[name], bool):
@@ -151,7 +153,8 @@ def apply(rows, body, schema, metric, *, embedded=None, selection=None):
         return row_id
 
     def get(row_id):
-        return overlay[row_id] if row_id in overlay else rows.get(row_id)
+        row = overlay[row_id] if row_id in overlay else rows.get(row_id)
+        return row and without_misplaced_arrays(row, working_schema)
 
     def stage(row_id, row, action, patch=None):
         overlay[row_id] = row
@@ -300,8 +303,8 @@ def apply(rows, body, schema, metric, *, embedded=None, selection=None):
         }
 
     final_upserts = [
-        {name: value for name, value in row.items() if name in working_schema}
-        for row in overlay.values()
+        {name: value for name, value in row.items() if name in working_schema or value == []}
+        for row in (row and without_misplaced_arrays(row, working_schema) for row in overlay.values())
         if row is not None
     ]
     physical_deletes = [row_id for row_id, row in overlay.items() if row is None]

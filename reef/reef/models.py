@@ -1,7 +1,8 @@
 """Offline lexical models, plus explicitly configured HTTP model servers (see provider.py).
 
 An entry of REEF_EMBED_MODELS under a name of HOSTED_DIMS that states no size takes its sizes from
-there, the default last.
+there, the default last. A text longer than the context length of its model is cut at its end: at
+`max_input_bytes` of the entry, or else at four bytes to a token of CONTEXT_TOKENS.
 """
 
 import hashlib
@@ -60,6 +61,38 @@ HOSTED_DIMS = {
     "voyage/voyage-code-4": (256, 512, 2048, 1024),
     "zeroentropy/zembed-1": (40, 80, 160, 320, 640, 2560, 1280),
 }
+
+# https://turbopuffer.com/docs/embedding#models
+CONTEXT_TOKENS = {
+    "baai/bge-m3": 8192,
+    "cohere/embed-v4.0": 128000,
+    "google/embeddinggemma-2": 8192,
+    "google/gemini-embedding-001": 2048,
+    "google/gemini-embedding-2": 8192,
+    "google/text-embedding-005": 2048,
+    "nvidia/nemotron-3-embed-1b": 32768,
+    "nvidia/nemotron-3-embed-8b": 32768,
+    "nvidia/nemotron-3.5-embed-1b": 32768,
+    "nvidia/nemotron-3.5-embed-8b": 32768,
+    "openai/text-embedding-3-large": 8191,
+    "openai/text-embedding-3-small": 8191,
+    "openai/text-embedding-ada-002": 8191,
+    "qwen/qwen3-embedding-0p6b": 32768,
+    "qwen/qwen3-embedding-4b": 32768,
+    "qwen/qwen3-embedding-8b": 32768,
+    "voyage/voyage-3-large": 32768,
+    "voyage/voyage-3.5": 32768,
+    "voyage/voyage-3.5-lite": 32768,
+    "voyage/voyage-4": 32000,
+    "voyage/voyage-4-large": 32000,
+    "voyage/voyage-4-lite": 32000,
+    "voyage/voyage-4-nano": 32000,
+    "voyage/voyage-code-3": 32000,
+    "voyage/voyage-code-4": 32000,
+    "zeroentropy/zembed-1": 32768,
+}
+DEFAULT_CONTEXT_TOKENS = 32768
+BYTES_PER_TOKEN = 4
 
 
 @cache
@@ -155,7 +188,12 @@ def _positive_integer(value, name):
 
 
 def _estimated_tokens(text):
-    return (len(text.encode()) + 3) // 4
+    return (len(text.encode()) + BYTES_PER_TOKEN - 1) // BYTES_PER_TOKEN
+
+
+def _cut(text, size):
+    """The longest beginning of a text that has at most `size` bytes and ends with a whole character."""
+    return text.encode()[:size].decode(errors="ignore")
 
 
 def _embedding_batches(texts, max_inputs, max_tokens):
@@ -180,7 +218,8 @@ def _remote_embeddings(texts, model, dims, dtype, document):
     prefix_tokens = template.get("tokens", 0)
     if not isinstance(prefix, str) or type(prefix_tokens) is not int or prefix_tokens < 0:
         raise ValueError("Invalid embedding prompt template")
-    input_bytes = _positive_integer(config.get("max_input_bytes", 131072), "max_input_bytes")
+    context_bytes = BYTES_PER_TOKEN * CONTEXT_TOKENS.get(model, DEFAULT_CONTEXT_TOKENS)
+    input_bytes = _positive_integer(config.get("max_input_bytes", context_bytes), "max_input_bytes")
     if len(prefix.encode()) >= input_bytes:
         raise ValueError("Embedding prompt prefix must be smaller than max_input_bytes")
     max_inputs = min(
@@ -191,7 +230,7 @@ def _remote_embeddings(texts, model, dims, dtype, document):
     concurrency = _positive_integer(
         int(os.getenv("REEF_EMBED_CONCURRENCY", "10")), "embedding concurrency"
     )
-    inputs = [(prefix + text).encode()[:input_bytes].decode(errors="ignore") for text in texts]
+    inputs = [_cut(prefix + text, input_bytes) for text in texts]
     upstream = config.get("alias", model)
     remembered = cache_bytes()
 

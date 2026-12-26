@@ -1,0 +1,31 @@
+[
+ {
+  "id": "F13",
+  "area": "filters",
+  "title": "Nest conditions \"as deep as you need\"",
+  "url": "https://turbopuffer.com/docs/filtering#example",
+  "classification": "partial",
+  "difference": "And, Or and Not nest at most 64 levels deep; the page states no limit.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "a": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": "{\"rank_by\": [\"id\", \"asc\"], \"limit\": 10, \"filters\": [\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"a\", \"Eq\", 1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}",
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": "{\"rank_by\": [\"id\", \"asc\"], \"limit\": 10, \"filters\": [\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"And\", [[\"a\", \"Eq\", 1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}",
+    "documented": {"status": 200, "body": [["rows.*.id", "equals", [1]]]},
+    "observed": {"status": 400, "body": [["error", "contains", "nested"]]}
+   }
+  ]
+ }
+]

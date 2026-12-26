@@ -56,6 +56,18 @@ python -m benchmarks.write_perf chat.db write.json --workdir /tmp/write --repeat
 
 The first recorded run, with every command, is in [`docs/reports/r10/baseline`](../docs/reports/r10/baseline/README.md).
 
+## Recall above the exact threshold and the concurrency limit
+
+```sh
+export OPENBLAS_NUM_THREADS=1
+python -m benchmarks.vector_recall build recall.db                    # 200,000 x 128, 1 min, 1.1 GB
+python -m benchmarks.vector_recall measure recall.db recall.json      # also --limit 100, --operator kNN
+python -m benchmarks.concurrency_limit seed limits.db                 # 2 x 50,000 documents, 2 min, 1.5 GB
+python -m benchmarks.concurrency_limit sweep limits.db limits.json    # 6 min
+```
+
+`vector_recall` searches in its own process and compares with a brute-force ranking. `concurrency_limit` starts one server per limit and load. The numbers are in [PERF.md](../PERF.md).
+
 ## Corpus
 
 `generate.py` is deterministic for a given `--seed`, `--docs`, `--dims` and `--corpus`. With `--corpus clustered` (the default and the corpus of every result before the r2 files) vectors are float32 draws from a mixture of about sqrt(N) well separated Gaussian clusters; every true neighbour lies in the query's cluster, so IVF recall is close to 1.0 by construction. With `--corpus gaussian` every vector is an independent standard-normal draw, which is the hard case for IVF. Text and attribute columns are identical for both. Each document has `text` (30-60 words from a Zipf-distributed 20k-word synthetic vocabulary, full-text indexed), `cat` (int, 20 uniform values), `tenant` (string, about N/100 values, so about 100 docs each), `score` (uniform float) and `ts` (datetime). Query vectors are half perturbed corpus points and half fresh draws from the same distribution; BM25 queries are 2-3 Zipf-sampled words.

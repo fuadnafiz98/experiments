@@ -73,6 +73,7 @@ def served(tmp_path, monkeypatch, small):
     monkeypatch.setenv("REEF_ANN_EXACT_BELOW", "0")
     monkeypatch.setenv("REEF_RECALL_SAMPLE", "1")
     monkeypatch.setenv("REEF_METRICS_NAMESPACES", "1")
+    monkeypatch.setattr(ann, "OVERSAMPLE", 1)
     monkeypatch.setattr(settings, "min_probes", 1)
     monkeypatch.setattr(settings, "probe_fraction", 0.0)
     one = Served(tmp_path)

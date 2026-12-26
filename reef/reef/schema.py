@@ -3,6 +3,7 @@
 import base64
 import binascii
 import math
+import os
 import re
 import struct
 from copy import deepcopy
@@ -49,6 +50,8 @@ _LANGUAGES = _LANGUAGES_WITHOUT_STOPWORDS | {
     "spanish",
     "swedish",
 }
+MAX_ATTRIBUTES = 1024
+TOO_MANY_ATTRIBUTES = f"A namespace can have at most {MAX_ATTRIBUTES} attributes"
 _ATTRIBUTE_LIMIT = 8 * 1024 * 1024
 _FILTERABLE_STRING_LIMIT = 4096
 _DOCUMENT_LIMIT = 64 * 1024 * 1024
@@ -138,6 +141,19 @@ def _full_text(settings, kind):
         raise ValueError(f"Stopword removal is unavailable for {language}")
 
 
+class QuerySchema(dict):
+    """A schema with the names of the attributes without a type that documents hold as empty arrays."""
+
+    def __init__(self, schema, untyped):
+        super().__init__(schema)
+        self.untyped = frozenset(untyped)
+
+
+def untyped_attributes(schema):
+    """Names of the attributes that exist without a type, as far as the schema knows of them."""
+    return getattr(schema, "untyped", frozenset())
+
+
 def _embedding_config(name, value, schema, prior_entry, previous):
     if isinstance(value, str):
         value = {"model": value}
@@ -161,7 +177,7 @@ def _embedding_config(name, value, schema, prior_entry, previous):
         raise ValueError("Embedding requires a separate target vector attribute")
     target_kind = type_of(schema.get(attribute))
     target = _DENSE.fullmatch(target_kind) if target_kind is not None else None
-    if target_kind is None and ("attribute" in value or prior is not None):
+    if target_kind is None and prior is not None:
         raise ValueError(f"Embedding target {attribute} must be an existing vector attribute")
     if target_kind is not None and (not target or target["multi"]):
         raise ValueError(f"Embedding target {attribute} must be a dense vector attribute")
@@ -174,10 +190,6 @@ def _embedding_config(name, value, schema, prior_entry, previous):
         dims = int(target["dims"]) if target else model_dims(model)
     if "dtype" not in value:
         dtype = target["dtype"] if target else model_dtype(model)
-    if type(dims) is not int or not 1 <= dims <= 10752:
-        raise ValueError("Invalid embedding dimensions")
-    if not isinstance(dtype, str) or dtype not in _VECTOR_WIDTHS:
-        raise ValueError("Invalid embedding dtype")
     validate_model_shape(model, dims, dtype)
     if target and target_kind != f"[{dims}]{dtype}":
         raise ValueError(f"Embedding target {attribute} must have type [{dims}]{dtype}")
@@ -232,6 +244,12 @@ def _canonical_ann(ann, metric):
     if isinstance(ann, dict):
         return {"distance_metric": metric, **ann}
     return ann
+
+
+def _same_column(one, other, metric):
+    """Whether two vector columns have the same settings, however the default metric is written."""
+    ann = [_canonical_ann(entry.get("ann"), metric) for entry in (one, other)]
+    return ann[0] == ann[1] and {**one, "ann": None} == {**other, "ann": None}
 
 
 def merge_schema(schema, updates, metric):
@@ -372,14 +390,14 @@ def merge_schema(schema, updates, metric):
         result.setdefault(name, {"type": kind, "ann": True, "filterable": False})
     for alias, target in list(_default_embeddings(result)):
         if alias not in schema and alias in result:
-            if result[alias] != result[target]:
+            if not _same_column(result[alias], result[target], metric):
                 raise ValueError(f"{alias} must match embedding target {target}")
             del result[alias]
     for name in set(result) - set(schema):
         if name.startswith("$embed_") and name not in targets:
             raise ValueError(f"Invalid reserved attribute name: {name}")
-    if len(result) > 1024:
-        raise ValueError("A namespace can have at most 1024 attributes")
+    if len(result) > MAX_ATTRIBUTES:
+        raise ValueError(TOO_MANY_ATTRIBUTES)
     if sum(is_vector_type(type_of(entry)) for entry in result.values()) > 8:
         raise ValueError("A namespace can have at most 8 vector attributes")
     return result
@@ -576,8 +594,29 @@ def validate_filterable_strings(row, fields):
             raise ValueError(f"Invalid value for {name}: String exceeds attribute size limit")
 
 
+def holds_arrays(entry):
+    """Whether values of an attribute with this schema entry are arrays of any length."""
+    return type_of(entry).startswith("[]")
+
+
+def without_misplaced_arrays(row, schema):
+    """The row with null for each empty array whose attribute has got a type other than an array.
+
+    An empty array is accepted for an attribute without a type and does not give it one.
+    """
+    misplaced = [
+        name
+        for name, value in row.items()
+        if value == [] and name in schema and not holds_arrays(schema[name])
+    ]
+    return {**row, **dict.fromkeys(misplaced)} if misplaced else row
+
+
 def validate_row(row, schema, metric):
-    """Validate a whole row and commit inferred types only after success."""
+    """Validate a whole row and commit inferred types only after success.
+
+    An empty array of an attribute without a type is kept as it is.
+    """
     if not isinstance(row, dict) or "id" not in row:
         raise ValueError("Row must be an object containing id")
     if len(row) > 1024:
@@ -605,7 +644,7 @@ def validate_row(row, schema, metric):
         if name == "id":
             continue
         if value is None or name not in candidate:
-            normalized[name] = None if value == [] else value
+            normalized[name] = value
         else:
             try:
                 value = _normalize_value(value, candidate[name])
@@ -658,7 +697,8 @@ def public_schema(schema, metric, *, metadata=False):
         if config := _text_options(spec.pop("full_text_search", None)):
             spec["full_text_search"] = config
         if not metadata:
-            spec.pop("sparse_knn", None)
+            if os.getenv("REEF_LEGACY_SCHEMA") == "1":
+                spec.pop("sparse_knn", None)
             spec.setdefault("filterable", None)
             spec.setdefault("full_text_search", None)
         if "ann" in spec:

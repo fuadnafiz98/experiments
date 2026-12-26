@@ -545,12 +545,13 @@ def metadataEntry (metric : Option Metric) (n : String) (e : Entry) : Settings :
   search := Search.shown e.search
   sparse := e.sparse }
 
-/-- `public_schema` otherwise: the answer of the schema endpoint, which leaves out `sparse_knn`. -/
+/-- `public_schema` otherwise: the answer of the schema endpoint. -/
 def publicEntry (n : String) (e : Entry) : Settings := {
   kind := some e.kind, ann := e.ann
   filterable := if n = "id" then none else e.filterable
   regex := e.regex, glob := e.glob, fuzzy := e.fuzzy
-  search := Search.shown e.search }
+  search := Search.shown e.search
+  sparse := e.sparse }
 
 def metadata (metric : Option Metric) (s : Schema) : List (String × Settings) :=
   s.map (fun p => (p.1, metadataEntry metric p.1 p.2))
@@ -1992,10 +1993,9 @@ theorem metadata_entry_roundtrip {metric : Option Metric} {n : String} {e : Entr
   · rw [same]
     simp only [imported, metadataEntry, s.2.1, a.2]
 
-/-- Importing what the schema endpoint answers gives an attribute with the same answer. The answer
-leaves out `sparse_knn`, so this holds for attributes without it. -/
+/-- Importing what the schema endpoint answers gives an attribute with the same answer. -/
 theorem published_entry_roundtrip {metric : Option Metric} {n : String} {e : Entry}
-    (valid : e.valid metric n = true) (dense : e.sparse = false) :
+    (valid : e.valid metric n = true) :
     ∃ e', mergeEntry metric n none (publicEntry n e) = some e' ∧
       publicEntry n e' = publicEntry n e := by
   have parts := valid
@@ -2005,7 +2005,7 @@ theorem published_entry_roundtrip {metric : Option Metric} {n : String} {e : Ent
   have a := parts.1.1.1.2
   have d := ann_default a
   obtain ⟨good, same⟩ := overlay_import (u := publicEntry n e) valid rfl rfl rfl
-    rfl s.1 dense.symm (by simp only [publicEntry]; rw [d]; exact a)
+    rfl s.1 rfl (by simp only [publicEntry]; rw [d]; exact a)
   refine ⟨overlay n none (publicEntry n e) e.kind, ?_, ?_⟩
   · exact (if_pos good : (if (overlay n none (publicEntry n e) e.kind).valid metric n = true
       then some (overlay n none (publicEntry n e) e.kind) else none) = _)
@@ -2102,7 +2102,7 @@ theorem entry_resent {metric : Option Metric} {n : String} {e : Entry} {u : Sett
     (ann : u.ann = e.ann ∨ u.ann = e.ann.map (Ann.shown metric))
     (filterable : u.filterable = if n = "id" then none else e.filterable)
     (regex : u.regex = e.regex) (glob : u.glob = e.glob) (fuzzy : u.fuzzy = e.fuzzy)
-    (search : u.search = Search.shown e.search) (sparse : u.sparse = e.sparse ∨ u.sparse = false) :
+    (search : u.search = Search.shown e.search) (sparse : u.sparse = e.sparse) :
     mergeEntry metric n (some e) u = some e := by
   have parts := valid
   unfold Entry.valid at parts
@@ -2132,7 +2132,7 @@ theorem entry_resent {metric : Option Metric} {n : String} {e : Entry} {u : Sett
         simp only [g, Option.isSome, Bool.false_or, Bool.and_eq_true, beq_iff_eq,
           Bool.not_eq_true'] at this
         simp [this.1, this.2]
-    · rcases sparse with h | h <;> rw [h] <;> simp [Option.map, Option.getD]
+    · rw [sparse]; simp [Option.map, Option.getD]
   have searchable : (u.search.orElse fun _ => e.search).all (Search.valid e.kind) = true := by
     rw [search]
     cases shown : Search.shown e.search with
@@ -2176,18 +2176,18 @@ theorem metadata_sent_back_changes_nothing {env : Reading} {qs : List Request} {
   have sound := history_sound env qs ns reached
   have := merge_resent (wire := metadataEntry ns.metric) (metric := ns.metric) (s := ns.schema)
     (fun n e known => ⟨sound.named n e known, entry_resent (sound.valid n e known)
-      (sound.metric n e known) rfl (Or.inr rfl) rfl rfl rfl rfl rfl (Or.inl rfl)⟩)
+      (sound.metric n e known) rfl (Or.inr rfl) rfl rfl rfl rfl rfl rfl⟩)
     ns.schema (fun n e mem => (mem_find sound.distinct n e).mp mem)
   simpa [asUpdates, metadata, Function.comp] using this
 
-/-- Nor does the answer of the schema endpoint, also if there are attributes with `sparse_knn`. -/
+/-- Nor does the answer of the schema endpoint. -/
 theorem published_sent_back_changes_nothing {env : Reading} {qs : List Request} {ns : Namespace}
     (reached : history env none qs = some ns) :
     merge ns.metric ns.schema (asUpdates (published ns.schema)) = some ns.schema := by
   have sound := history_sound env qs ns reached
   have := merge_resent (wire := publicEntry) (metric := ns.metric) (s := ns.schema)
     (fun n e known => ⟨sound.named n e known, entry_resent (sound.valid n e known)
-      (sound.metric n e known) rfl (Or.inl rfl) rfl rfl rfl rfl rfl (Or.inr rfl)⟩)
+      (sound.metric n e known) rfl (Or.inl rfl) rfl rfl rfl rfl rfl rfl⟩)
     ns.schema (fun n e mem => (mem_find sound.distinct n e).mp mem)
   simpa [asUpdates, published, Function.comp] using this
 
@@ -2205,18 +2205,16 @@ theorem metadata_roundtrip {env : Reading} {qs : List Request} {ns : Namespace}
         (sound.metric n e known)⟩) [] (fun _ _ _ => rfl)
   simpa [asUpdates, metadata, Function.comp] using this
 
-/-- The same for the answer of the schema endpoint, for schemas without `sparse_knn`. -/
+/-- The same for the answer of the schema endpoint. -/
 theorem published_roundtrip {env : Reading} {qs : List Request} {ns : Namespace}
-    (reached : history env none qs = some ns)
-    (dense : ∀ n e, find ns.schema n = some e → e.sparse = false) :
+    (reached : history env none qs = some ns) :
     ∃ t, merge ns.metric [] (asUpdates (published ns.schema)) = some t ∧
       published t = published ns.schema := by
   have sound := history_sound env qs ns reached
   have := merge_imports (wire := publicEntry) (metric := ns.metric) sound.distinct
     (fun n e mem => by
       have known := (mem_find sound.distinct n e).mp mem
-      exact ⟨sound.named n e known, published_entry_roundtrip (sound.valid n e known)
-        (dense n e known)⟩) [] (fun _ _ _ => rfl)
+      exact ⟨sound.named n e known, published_entry_roundtrip (sound.valid n e known)⟩) [] (fun _ _ _ => rfl)
   simpa [asUpdates, published, Function.comp] using this
 
 def noStrings : Reading := ⟨fun _ => false, fun _ => false, fun _ => false, fun _ => none⟩

@@ -265,8 +265,8 @@ def test_formulas_take_their_statistics_from_the_postings(docs, monkeypatch, sca
 
 def test_other_rankings_that_read_every_document_do_too(text_docs, monkeypatch, scans, corpora):
     bodies = [
-        {"rank_by": LEAF, "limit": 9, "filters": ["text", "Glob", "*sand"]},
-        {"rank_by": LEAF, "limit": 9, "filters": ["Or", [["n", "Gt", 1], ["text", "Glob", "*sand"]]]},
+        {"rank_by": LEAF, "limit": 9, "filters": ["text", "Glob", "*nd"]},
+        {"rank_by": LEAF, "limit": 9, "filters": ["Or", [["n", "Gt", 1], ["text", "Glob", "*nd"]]]},
         {"rank_by": LEAF, "limit": {"total": 9, "per": {"attributes": ["kind"], "limit": 2}}},
     ]
     expected = [scanned(text_docs, monkeypatch, body) for body in bodies]

@@ -114,13 +114,40 @@ def _require_finite(scores):
     return scores
 
 
+class CompensatedSums:
+    """Sums of float64 numbers in many slots, bit-identical to the builtin ``sum`` in each slot.
+
+    The rounding error of each addition is carried like ``sum`` of Python 3.12 and later does it, so
+    the numbers of a slot must be added in the same order. An infinite or NaN partial sum stays
+    non-finite, so checking the totals is enough to find one.
+    """
+
+    def __init__(self, slots):
+        self._sums = np.zeros(slots)
+        self._lost = np.zeros(slots)
+
+    def add(self, slots, added):
+        """Add one number to each of the distinct ``slots``."""
+        sums = self._sums[slots]
+        with np.errstate(over="ignore", invalid="ignore"):
+            totals = sums + added
+            self._lost[slots] += np.where(
+                np.abs(sums) >= np.abs(added), (sums - totals) + added, (added - totals) + sums
+            )
+        self._sums[slots] = totals
+
+    def totals(self, used):
+        """The sums of the first ``used`` slots."""
+        with np.errstate(over="ignore", invalid="ignore"):
+            return self._sums[:used] + self._lost[:used]
+
+
 class BM25Union:
     """Scores of an exact-term BM25 leaf over many documents, bit-identical to ``_bm25``.
 
     Each document has a slot. ``add`` must be called for each document's terms in the order of
     ``terms``, the order in which ``_bm25`` sums them; a term the document lacks is left out.
-    ``add`` carries the rounding error of each addition like the builtin ``sum`` of Python 3.12 and
-    later, which ``_bm25`` uses, so the results agree bit for bit.
+    The sums are CompensatedSums, so the results agree bit for bit.
     """
 
     def __init__(self, corpus, expr, schema, slots):
@@ -133,29 +160,18 @@ class BM25Union:
         self._mean_length = stats.total / corpus.population or 1.0
         self._weights = _bm25_weights(query_terms, stats.frequencies, corpus.population, k3)
         self.terms = list(query_terms)
-        self._sums = np.zeros(slots)
-        self._lost = np.zeros(slots)
+        self._sums = CompensatedSums(slots)
 
     def add(self, term, slots, frequencies, lengths):
         """Add one term's contribution to distinct ``slots``, from float64 arrays aligned with them."""
         added = _bm25_contributions(
             self._weights[term], frequencies, lengths, self._mean_length, self._k1, self._b
         )
-        sums = self._sums[slots]
-        with np.errstate(over="ignore", invalid="ignore"):
-            totals = sums + added
-            self._lost[slots] += np.where(
-                np.abs(sums) >= np.abs(added), (sums - totals) + added, (added - totals) + sums
-            )
-        self._sums[slots] = totals
+        self._sums.add(slots, added)
 
     def scores(self, used):
-        """Scores of the first ``used`` slots; non-finite ones raise ValueError like ``rank``.
-
-        An infinite or NaN partial sum stays non-finite, so checking the end result is enough.
-        """
-        with np.errstate(over="ignore", invalid="ignore"):
-            return _require_finite(self._sums[:used] + self._lost[:used])
+        """Scores of the first ``used`` slots; non-finite ones raise ValueError like ``rank``."""
+        return _require_finite(self._sums.totals(used))
 
 
 def bm25_term_scores(frequencies, lengths, corpus, expr, schema):

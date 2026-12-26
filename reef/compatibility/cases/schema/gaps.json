@@ -1,0 +1,438 @@
+[
+ {
+  "id": "S37",
+  "area": "schema and namespaces",
+  "title": "bytes: sent and received as base64, stored and billed at decoded size",
+  "url": "https://turbopuffer.com/docs/schema",
+  "classification": "partial",
+  "difference": "approx_logical_bytes counts the base64 text, a third more than the decoded bytes.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"schema": {"a": "bytes"}, "upsert_rows": [{"id": 1, "a": {"$repeat": ["AAAA", 1000]}}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "documented": {"status": 200, "body": [["approx_logical_bytes", "at_most", 3100]]},
+    "observed": {"status": 200, "body": [["approx_logical_bytes", "at_least", 4000]]}
+   }
+  ]
+ },
+ {
+  "id": "S46",
+  "area": "schema and namespaces",
+  "title": "ann is required for vector types",
+  "url": "https://turbopuffer.com/docs/schema",
+  "classification": "partial",
+  "difference": "A vector type without the ann setting is accepted as ann: true.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"vector": {"type": "[2]f32"}},
+     "upsert_rows": [{"id": 1, "vector": [1, 0]}]
+    },
+    "documented": {"status": 400},
+    "observed": {"status": 200}
+   }
+  ]
+ },
+ {
+  "id": "S50",
+  "area": "schema and namespaces",
+  "title": "ann: false on [][N]f32: kNN works, ANN does not",
+  "url": "https://turbopuffer.com/docs/schema",
+  "classification": "partial",
+  "difference": "ANN is answered although ann is false.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"tokens": {"type": "[][2]f32", "ann": false}},
+     "upsert_rows": [{"id": 1, "tokens": [[1, 0], [0, 1]]}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["tokens", "kNN", [[1, 0]]], "filters": ["id", "Gt", 0], "limit": 1},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["tokens", "ANN", [[1, 0]]], "limit": 1},
+    "documented": {"status": 400},
+    "observed": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   }
+  ]
+ },
+ {
+  "id": "S105",
+  "area": "schema and namespaces",
+  "title": "A non-filterable attribute cannot be sorted by",
+  "url": "https://turbopuffer.com/docs/schema",
+  "classification": "partial",
+  "difference": "Reef sorts by an attribute that is not filterable.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"a": {"type": "string", "filterable": false}},
+     "upsert_rows": [{"id": 1, "a": "y"}, {"id": 2, "a": "x"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["a", "asc"], "limit": 2},
+    "documented": {"status": 400},
+    "observed": {"status": 200, "body": [["rows.*.id", "equals", [2, 1]]]}
+   }
+  ]
+ },
+ {
+  "id": "S114",
+  "area": "schema and namespaces",
+  "title": "Vector arrays do not accept base64",
+  "url": "https://turbopuffer.com/docs/schema",
+  "classification": "partial",
+  "difference": "Base64 is accepted for each vector of a vector array.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {
+      "tokens": {"type": "[][2]f32", "ann": {"late_interaction": true, "distance_metric": "cosine_distance"}}
+     },
+     "upsert_rows": [{"id": 1, "tokens": ["AACAPwAAAAA="]}]
+    },
+    "documented": {"status": 400},
+    "observed": {"status": 200}
+   }
+  ]
+ },
+ {
+  "id": "S137",
+  "area": "schema and namespaces",
+  "title": "Attributes cannot be deleted in place",
+  "url": "https://turbopuffer.com/docs/schema",
+  "classification": "partial",
+  "difference": "An attribute can be dropped in place with the SDK's drop setting.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "a": 1, "b": 2}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"schema": {"a": {"drop": true}}},
+    "documented": {"status": 400},
+    "observed": {"status": 200}
+   }
+  ]
+ },
+ {
+  "id": "S139",
+  "area": "schema and namespaces",
+  "title": "Type change error text",
+  "url": "https://turbopuffer.com/docs/schema",
+  "classification": "partial",
+  "difference": "The status is the same, the wording differs.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "num": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"schema": {"num": "string"}},
+    "documented": {
+     "status": 400,
+     "body": [
+      [
+       "error",
+       "contains",
+       "invalid schema update for attribute 'num': cannot change attribute type from int to string"
+      ]
+     ]
+    },
+    "observed": {"status": 400, "body": [["error", "contains", "num"]]}
+   }
+  ]
+ },
+ {
+  "id": "S168",
+  "also_shows": ["S169"],
+  "area": "schema and namespaces",
+  "title": "pinning.status.ready_replicas",
+  "url": "https://turbopuffer.com/docs/metadata",
+  "classification": "partial",
+  "difference": "The replica numbers count read slots opened since the last write, so a freshly written pinned namespace shows 0.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "PATCH",
+    "path": "/v1/namespaces/ns/metadata",
+    "body": {"pinning": {"replicas": 2}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["vector", "ANN", [1, 0]], "limit": 1},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"deletes": [2]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "documented": {
+     "status": 200,
+     "body": [["pinning.status.ready_replicas", "equals", 2], ["pinning.status.replicas", "equals", 2]]
+    },
+    "observed": {
+     "status": 200,
+     "body": [["pinning.replicas", "equals", 2], ["pinning.status.ready_replicas", "equals", 0]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "S171",
+  "also_shows": ["K26"],
+  "area": "schema and namespaces",
+  "title": "pinning.status.updated_at (SDK model only)",
+  "url": "https://turbopuffer.com/docs/metadata",
+  "classification": "missing",
+  "difference": "The pinning status has no updated_at.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "PATCH",
+    "path": "/v1/namespaces/ns/metadata",
+    "body": {"pinning": {"replicas": 1}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "documented": {"status": 200, "body": [["pinning.status.updated_at", "absent", false]]},
+    "observed": {
+     "status": 200,
+     "body": [["pinning.status", "absent", false], ["pinning.status.updated_at", "absent", true]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "S193",
+  "area": "schema and namespaces",
+  "title": "Response is the updated metadata",
+  "url": "https://turbopuffer.com/docs/update-metadata",
+  "classification": "partial",
+  "difference": "A key that may write but not read gets back only the settings it sent.",
+  "roles": {"reader": ["read"], "writer": ["write"], "lister": ["list"], "editor": ["read", "write"]},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "PATCH",
+    "path": "/v1/namespaces/ns/metadata",
+    "role": "writer",
+    "body": {"read_only": false},
+    "documented": {"status": 200, "body": [["schema", "absent", false], ["created_at", "absent", false]]},
+    "observed": {"status": 200, "body": [["schema", "absent", true]]}
+   }
+  ]
+ },
+ {
+  "id": "S194",
+  "also_shows": ["K28"],
+  "area": "schema and namespaces",
+  "title": "Response encryption in v1 form, default {sse:true}",
+  "url": "https://turbopuffer.com/docs/update-metadata",
+  "classification": "partial",
+  "difference": "The answer reports sse false, because Reef does not encrypt by default.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "PATCH",
+    "path": "/v1/namespaces/ns/metadata",
+    "body": {"read_only": false},
+    "documented": {"status": 200, "body": [["encryption", "equals", {"sse": true}]]},
+    "observed": {"status": 200, "body": [["encryption", "equals", {"sse": false}]]}
+   }
+  ]
+ },
+ {
+  "id": "S208",
+  "area": "schema and namespaces",
+  "title": "next_cursor only present when more remain",
+  "url": "https://turbopuffer.com/docs/namespaces",
+  "classification": "partial",
+  "difference": "next_cursor is null instead of absent on the last page.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces",
+    "documented": {
+     "status": 200,
+     "body": [["namespaces", "equals", [{"id": "ns"}]], ["next_cursor", "absent", true]]
+    },
+    "observed": {
+     "status": 200,
+     "body": [["namespaces", "equals", [{"id": "ns"}]], ["next_cursor", "equals", null]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "S217",
+  "also_shows": ["S218", "V93", "A57", "K22"],
+  "area": "schema and namespaces",
+  "title": "404 for a namespace that does not exist",
+  "url": "https://turbopuffer.com/docs/delete-namespace",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "DELETE",
+    "path": "/v2/namespaces/never-written",
+    "expect": {
+     "status": 404,
+     "body": [
+      ["status", "equals", "error"],
+      ["error", "contains", "namespace 'never-written' was not found"]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "S87",
+  "area": "schema and namespaces",
+  "title": "sparse_knn indexing gives fast SparseKNN queries",
+  "url": "https://turbopuffer.com/docs/schema",
+  "classification": "partial",
+  "difference": "A SparseKNN ranking uses the index. A formula that contains one reads every document.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"s": {"type": "{}f16", "sparse_knn": {"distance_metric": "dot_product"}}},
+     "upsert_rows": {"$rows": [3000, {"id": "$n", "s": {"a": 1}}]}
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {"id": 20, "s": {"a": 1, "b": 2}},
+      {"id": 2500, "s": {"a": 1, "b": 3}},
+      {"id": 2600, "s": {"a": 1, "b": 1}}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["s", "SparseKNN", {"b": 1}], "limit": 3},
+    "expect": {
+     "status": 200,
+     "headers": [["x-reef-plan", "equals", "sparse-index"]],
+     "body": [["rows.*.id", "equals", [2500, 20, 2600]], ["rows.0.$dist", "equals", 3.0]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["Product", 2, ["s", "SparseKNN", {"b": 1}]], "limit": 3},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2500, 20, 2600]]]},
+    "documented": {"headers": [["x-reef-plan", "differs", "scan"]]},
+    "observed": {"headers": [["x-reef-plan", "equals", "scan"]]}
+   }
+  ]
+ }
+]

@@ -46,7 +46,7 @@ from .deadline import (
     until_client_leaves,
     watch,
 )
-from .filters import UnknownOperator
+from .filters import MAX_FILTER_NESTING, UnknownOperator
 from .layout import Codec, KeyUnavailable, read_layout
 from .maintenance import RUNNING, Startup, reclaim, reclaim_pages, storage_stats
 from .models import (
@@ -120,6 +120,9 @@ def body_limits(route):
     )
 
 
+MAX_JSON_NESTING = 2 * MAX_FILTER_NESTING + 16
+
+
 def parse_body(data, encoding, limit, max_containers=None):
     """Decode the JSON of a request body of at most `limit` bytes, decompressed if needed.
 
@@ -146,7 +149,7 @@ def parse_body(data, encoding, limit, max_containers=None):
     stack = [(body, 0)]
     while stack:
         item, depth = stack.pop()
-        if depth > 96:
+        if depth > MAX_JSON_NESTING:
             raise ValueError("JSON request too deeply nested")
         if isinstance(item, (dict, list)):
             values = item.values() if isinstance(item, dict) else item
@@ -680,7 +683,9 @@ def create_app(path=None, key=None):
     def delete(request: Request, tasks: BackgroundTasks, name: str):
         check_name(name)
         with store.transaction(write=True) as db:
-            db.execute("DELETE FROM namespaces WHERE name=?", (name,))
+            deleted = db.execute("DELETE FROM namespaces WHERE name=?", (name,)).rowcount
+            if not deleted:
+                raise Missing(f"namespace '{name}' was not found")
             operations.forget(db, name)
         cache.release(name)
         tasks.add_task(reclaim, store.path)

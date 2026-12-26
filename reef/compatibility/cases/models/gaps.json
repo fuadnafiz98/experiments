@@ -1,0 +1,276 @@
+[
+ {
+  "id": "D19",
+  "area": "models and copies",
+  "title": "copy_from_namespace.source_region",
+  "url": "https://turbopuffer.com/docs/backups",
+  "classification": "partial",
+  "difference": "source_region is refused unless it is the name set in REEF_REGION.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/copy",
+    "body": {"copy_from_namespace": {"source_namespace": "ns", "source_region": "aws-us-east-1"}},
+    "documented": {"status": 200},
+    "observed": {"status": 400, "body": [["error", "contains", "region"]]}
+   }
+  ]
+ },
+ {
+  "id": "D123",
+  "also_shows": ["D58"],
+  "area": "models and copies",
+  "title": "Data type i8 for embeddings (12 listed models)",
+  "url": "https://turbopuffer.com/docs/embedding",
+  "classification": "missing",
+  "difference": "i8 embeddings are refused.",
+  "environment": {"REEF_EMBED_MODELS": "{\"voyage/voyage-4\": {}, \"baai/bge-m3\": {}}"},
+  "model_endpoint": {},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"text": {"type": "string", "embed": {"model": "voyage/voyage-4", "dims": 256, "dtype": "i8"}}},
+     "upsert_rows": [{"id": 1, "text": "a"}]
+    },
+    "documented": {"status": 200},
+    "observed": {"status": 400, "body": [["error", "contains", "f16 or f32"]]}
+   }
+  ]
+ },
+ {
+  "id": "D70",
+  "area": "models and copies",
+  "title": "performance.embedding_tokens in write responses",
+  "url": "https://turbopuffer.com/docs/embedding",
+  "classification": "partial",
+  "difference": "A text whose vector Reef still remembers counts as 0 tokens.",
+  "environment": {"REEF_EMBED_MODELS": "{\"voyage/voyage-4\": {}, \"baai/bge-m3\": {}}"},
+  "model_endpoint": {},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"text": {"type": "string", "embed": "baai/bge-m3"}},
+     "upsert_rows": [{"id": 1, "text": "repeated document"}]
+    },
+    "expect": {"status": 200, "body": [["performance.embedding_tokens", "equals", 2]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 2, "text": "repeated document"}]},
+    "documented": {"status": 200, "body": [["performance.embedding_tokens", "equals", 2]]},
+    "observed": {"status": 200, "body": [["performance.embedding_tokens", "equals", 0]]}
+   }
+  ]
+ },
+ {
+  "id": "D76",
+  "also_shows": ["D77", "D78"],
+  "area": "models and copies",
+  "title": "patch_rows on an embedded attribute -> 400",
+  "url": "https://turbopuffer.com/docs/embedding",
+  "classification": "partial",
+  "difference": "The status is the same, the wording differs.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"text": {"type": "string", "embed": "local/hash-v1"}},
+     "upsert_rows": [{"id": 1, "text": "blue whale"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"patch_rows": [{"id": 1, "text": "x"}]},
+    "documented": {
+     "status": 400,
+     "body": [["error", "contains", "patching embedded attributes is currently unsupported"]]
+    },
+    "observed": {"status": 400, "body": [["error", "contains", "cannot patch embedding source"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"patch_columns": {"id": [1], "text": ["x"]}},
+    "documented": {
+     "status": 400,
+     "body": [["error", "contains", "patching embedded attributes is currently unsupported"]]
+    },
+    "observed": {"status": 400, "body": [["error", "contains", "cannot patch embedding source"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"patch_by_filter": {"filters": ["id", "Eq", 1], "patch": {"text": "x"}}},
+    "documented": {
+     "status": 400,
+     "body": [["error", "contains", "patching embedded attributes is currently unsupported"]]
+    },
+    "observed": {"status": 400, "body": [["error", "contains", "cannot patch embedding source"]]}
+   }
+  ]
+ },
+ {
+  "id": "D89",
+  "area": "models and copies",
+  "title": "HTTP 429 when the model provider limits the rate",
+  "url": "https://turbopuffer.com/docs/embedding",
+  "classification": "partial",
+  "difference": "The status is the same, the wording differs.",
+  "environment": {"REEF_EMBED_MODELS": "{\"voyage/voyage-4\": {}, \"baai/bge-m3\": {}}", "REEF_MODEL_RETRIES": "0"},
+  "model_endpoint": {"status": 429, "headers": {"Retry-After": "7"}},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"text": {"type": "string", "embed": "baai/bge-m3"}},
+     "upsert_rows": [{"id": 1, "text": "a refused text"}]
+    },
+    "documented": {
+     "status": 429,
+     "body": [["error", "contains", "We've been rate limited by our model provider"]]
+    },
+    "observed": {"status": 429, "body": [["error", "absent", false]]}
+   }
+  ]
+ },
+ {
+  "id": "D59",
+  "area": "models and copies",
+  "title": "embed.attribute naming a new vector attribute",
+  "url": "https://turbopuffer.com/docs/embedding",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {
+      "text": {"type": "string", "embed": {"model": "local/hash-v1", "attribute": "vector", "dims": 64}}
+     },
+     "upsert_rows": [{"id": 1, "text": "walrus narwhal"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {
+     "status": 200,
+     "body": [
+      ["schema.vector.type", "equals", "[64]f32"],
+      ["schema.text.embed.attribute", "equals", "vector"]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {"id": 2, "text": "zebra horse", "vector": {"$repeat": [[0.5], 64]}},
+      {"id": 3, "text": "octopus"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["text", "ANN", ["Embed", "walrus narwhal"]],
+     "limit": 1,
+     "include_attributes": ["vector"]
+    },
+    "expect": {
+     "status": 200,
+     "body": [["rows.0.id", "equals", 1], ["rows.0.$dist", "close", 0], ["rows.0.vector", "length", 64]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "D125",
+  "area": "models and copies",
+  "title": "Input longer than the context length is truncated, not rejected",
+  "url": "https://turbopuffer.com/docs/embedding",
+  "classification": "partial",
+  "difference": "Reef counts 4 bytes per token. In the second text every character is a token of its own, so more than the 8,191 tokens of the model are sent.",
+  "environment": {"REEF_EMBED_MODELS": "{\"openai/text-embedding-3-small\": {}, \"baai/bge-m3\": {}}"},
+  "model_endpoint": {},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {
+      "text": {"type": "string", "filterable": false, "embed": {"model": "baai/bge-m3", "dtype": "f32"}}
+     },
+     "upsert_rows": [{"id": 1, "text": {"$repeat": ["whale ", 20000]}}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": ["embed_text"]},
+    "expect": {"status": 200, "body": [["rows.0.embed_text.0", "at_most", 32768]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": ["embed_text"]},
+    "expect": {"status": 200, "body": [["rows.0.embed_text.0", "at_least", 8192]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/numbers",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {
+      "text": {
+       "type": "string",
+       "filterable": false,
+       "embed": {"model": "openai/text-embedding-3-small", "dtype": "f32"}
+      }
+     },
+     "upsert_rows": [{"id": 1, "text": {"$repeat": ["1,", 60000]}}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/numbers/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": ["embed_text"]},
+    "documented": {"status": 200, "body": [["rows.0.embed_text.0", "at_most", 8191]]},
+    "observed": {"status": 200, "body": [["rows.0.embed_text.0", "equals", 32764.0]]}
+   }
+  ]
+ }
+]

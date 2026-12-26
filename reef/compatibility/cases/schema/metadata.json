@@ -1,0 +1,363 @@
+[
+ {
+  "id": "S160",
+  "also_shows": ["S161"],
+  "area": "schema and namespaces",
+  "title": "GCP KMS key names",
+  "url": "https://turbopuffer.com/docs/metadata",
+  "classification": "done",
+  "encryption_key_names": [
+   "projects/my-project/locations/us-central1/keyRings/my-ring/cryptoKeys/my-key",
+   "arn:aws:kms:us-east-1:123456789012:key/abcd1234-ab12-cd34-ef56-abcdef123456"
+  ],
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/n0",
+    "body": {
+     "encryption": {
+      "mode": "customer-managed",
+      "key_name": "projects/my-project/locations/us-central1/keyRings/my-ring/cryptoKeys/my-key"
+     },
+     "upsert_rows": [{"id": 1}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/n0/metadata",
+    "expect": {
+     "status": 200,
+     "body": [
+      [
+       "encryption",
+       "equals",
+       {
+        "mode": "customer-managed",
+        "key_name": "projects/my-project/locations/us-central1/keyRings/my-ring/cryptoKeys/my-key"
+       }
+      ]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/n1",
+    "body": {
+     "encryption": {
+      "mode": "customer-managed",
+      "key_name": "arn:aws:kms:us-east-1:123456789012:key/abcd1234-ab12-cd34-ef56-abcdef123456"
+     },
+     "upsert_rows": [{"id": 1}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/n1/metadata",
+    "expect": {
+     "status": 200,
+     "body": [
+      [
+       "encryption",
+       "equals",
+       {
+        "mode": "customer-managed",
+        "key_name": "arn:aws:kms:us-east-1:123456789012:key/abcd1234-ab12-cd34-ef56-abcdef123456"
+       }
+      ]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"encryption": {"mode": "customer-managed", "key_name": "unlisted"}, "upsert_rows": [{"id": 1}]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "key"]]}
+   }
+  ]
+ },
+ {
+  "id": "S175",
+  "area": "schema and namespaces",
+  "title": "Old field names in the page example (approx_size_bytes, approx_num_rows, encryption.sse)",
+  "url": "https://turbopuffer.com/docs/metadata",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "t": "abc"}, {"id": 2, "t": "abc"}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces/ns/metadata",
+    "expect": {
+     "status": 200,
+     "body": [
+      ["approx_num_rows", "equals", 2],
+      ["approx_size_bytes", "at_least", 1],
+      ["encryption", "equals", {"sse": false}],
+      ["approx_row_count", "absent", true]
+     ]
+    }
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {
+     "status": 200,
+     "body": [
+      ["approx_row_count", "equals", 2],
+      ["approx_logical_bytes", "at_least", 1],
+      ["approx_num_rows", "absent", true]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "S195",
+  "area": "schema and namespaces",
+  "title": "Response encryption in v1 form, CMEK {cmek:{key_name}}",
+  "url": "https://turbopuffer.com/docs/update-metadata",
+  "classification": "done",
+  "encryption_key_names": ["key-1"],
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"encryption": {"mode": "customer-managed", "key_name": "key-1"}, "upsert_rows": [{"id": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "PATCH",
+    "path": "/v1/namespaces/ns/metadata",
+    "body": {"read_only": false},
+    "expect": {"status": 200, "body": [["encryption", "equals", {"cmek": {"key_name": "key-1"}}]]}
+   }
+  ]
+ },
+ {
+  "id": "S204",
+  "also_shows": ["S207", "S209", "K1"],
+  "area": "schema and namespaces",
+  "title": "page_size, default 100",
+  "url": "https://turbopuffer.com/docs/namespaces",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/products-${n}",
+    "body": {"upsert_rows": [{"id": 1}]},
+    "expect": {"status": 200},
+    "repeat": 101
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces",
+    "save": {"next": "next_cursor"},
+    "expect": {
+     "status": 200,
+     "body": [["namespaces", "length", 100], ["next_cursor", "matches", "^[A-Za-z0-9_=-]+$"]]
+    }
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces?cursor=${next}",
+    "expect": {"status": 200, "body": [["namespaces", "length", 1]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces?page_size=1",
+    "expect": {
+     "status": 200,
+     "body": [["namespaces.*.id", "equals", ["products-1"]], ["next_cursor", "equals", "cHJvZHVjdHMtMQ=="]]
+    }
+   },
+   {
+    "sdk": "client.namespaces",
+    "arguments": {"prefix": "products-10", "page_size": 1},
+    "expect": {
+     "status": 200,
+     "body": [["*.id", "equals", ["products-10", "products-100", "products-101"]]],
+     "requests": [["", "length", 3]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "S241",
+  "also_shows": ["S242", "S251", "S197", "K27"],
+  "area": "schema and namespaces",
+  "title": "Queries keep working while pinning takes effect",
+  "url": "https://turbopuffer.com/docs/pinning",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [{"id": 1, "vector": [1, 0]}, {"id": 2, "vector": [0, 1]}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.update_metadata",
+    "arguments": {"pinning": {"replicas": 2}},
+    "expect": {"status": 200, "body": [["pinning.replicas", "equals", 2]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["vector", "ANN", [1, 0]], "limit": 1},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 3, "vector": [1, 1]}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2, 3]]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {
+     "status": 200,
+     "body": [
+      ["approx_row_count", "equals", 3],
+      ["pinning.replicas", "equals", 2],
+      ["pinning.status.ready_replicas", "at_most", 2]
+     ]
+    }
+   },
+   {
+    "sdk": "namespace.update_metadata",
+    "arguments": {"pinning": null},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2, 3]]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {"status": 200, "body": [["pinning", "absent", true]]}
+   },
+   {
+    "sdk": "namespace.update_metadata",
+    "arguments": {"read_only": true},
+    "expect": {"status": 200, "body": [["read_only", "equals", true]]}
+   },
+   {
+    "sdk": "namespace.write",
+    "arguments": {"deletes": [1]},
+    "expect": {
+     "status": 400,
+     "body": [["raised", "equals", "BadRequestError"], ["error", "contains", "read-only"]]
+    }
+   },
+   {
+    "sdk": "namespace.update_schema",
+    "arguments": {"schema": {"x": "int"}},
+    "expect": {"status": 400, "body": [["raised", "equals", "BadRequestError"]]}
+   },
+   {
+    "sdk": "namespace.update_metadata",
+    "arguments": {"read_only": false},
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.write",
+    "arguments": {"deletes": [1]},
+    "expect": {"status": 200, "body": [["rows_deleted", "equals", 1]]}
+   }
+  ]
+ },
+ {
+  "id": "S237",
+  "also_shows": ["A88"],
+  "area": "schema and namespaces",
+  "title": "Up to 256 pinned namespaces (linked limits page)",
+  "url": "https://turbopuffer.com/docs/pinning",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/p${n}",
+    "body": {"upsert_rows": [{"id": 1}]},
+    "expect": {"status": 200},
+    "repeat": 257
+   },
+   {
+    "method": "PATCH",
+    "path": "/v1/namespaces/p${n}/metadata",
+    "body": {"pinning": {"replicas": 1}},
+    "expect": {"status": 200, "body": [["pinning.replicas", "equals", 1]]},
+    "repeat": 256
+   },
+   {
+    "method": "PATCH",
+    "path": "/v1/namespaces/p257/metadata",
+    "body": {"pinning": {"replicas": 1}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "256"]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/p257/metadata",
+    "expect": {"status": 200, "body": [["pinning", "absent", true]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/p256/metadata",
+    "expect": {"status": 200, "body": [["pinning.replicas", "equals", 1]]}
+   }
+  ]
+ },
+ {
+  "id": "S248",
+  "area": "schema and namespaces",
+  "title": "Monitor pinning.status.utilization",
+  "url": "https://turbopuffer.com/docs/pinning",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "PATCH",
+    "path": "/v1/namespaces/ns/metadata",
+    "body": {"pinning": {"replicas": 1}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {
+     "status": 200,
+     "body": [["pinning.status.utilization", "at_least", 0], ["pinning.status.utilization", "at_most", 1]]
+    }
+   }
+  ]
+ }
+]

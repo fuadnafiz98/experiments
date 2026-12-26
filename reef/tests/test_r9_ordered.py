@@ -5,7 +5,7 @@ import random
 import sqlite3
 
 import pytest
-from conftest import verified, write
+from conftest import add_doubled_postings, verified, write
 
 from reef import attributes, index, index_meta, ordered
 from reef import source as source_module
@@ -176,7 +176,7 @@ def test_spans_match_exactly_what_the_filter_matches(store):
                         if wanted:
                             assert reader.keys(found, len(wanted)) == wanted
                             assert reader.keys(found, len(wanted) - 1) is None
-        for expr in (["n", "Eq", 1], ["hidden", "Lt", 1], ["cat", "Lt", "b"], ["tags", "Lt", ["r"]]):
+        for expr in (["n", "Eq", 1], ["hidden", "Lt", 1], ["cat", "Eq", "b"], ["tags", "Lt", ["r"]]):
             assert reader.single(expr) is None
         for expr in (["Or", [["n", "Lt", 1]]], ["And", []], ["And", [["n", "Lt", 1], ["u", "Gt", 1]]]):
             assert reader.single(expr) is None
@@ -375,7 +375,7 @@ def test_index_follows_schema_changes(store):
     write(store, "ns", {"patch_rows": [{"id": ids[5], "added": 1.5, "hidden": None}]})
     with store.transaction() as db:
         fields = {row[0] for row in db.execute("SELECT DISTINCT field FROM ordered")}
-    assert fields == {"id", "f", "at", "full", "hidden", "added"}
+    assert fields == {"id", "f", "at", "full", "hidden", "added", "cat", "long", "tags"}
     assert verified(store, "ns") == []
     rng = random.Random(2)
     compare(store, [part(rng) for _ in range(100)], scans=False)
@@ -406,6 +406,8 @@ def test_an_aborted_write_leaves_index_and_sizes(store):
 def as_format_4(store):
     """Turn a database into what a release without the ordered index, format 4, wrote."""
     with store.transaction(write=True) as db:
+        for (name,) in db.execute("SELECT name FROM namespaces").fetchall():
+            add_doubled_postings(store, db, name)
         for name in ("size_insert", "size_delete"):
             db.execute(f"DROP TRIGGER {name}")
         for name in ("ordered", "namespace_sizes"):
@@ -500,8 +502,7 @@ def test_values_of_another_type_are_left_to_the_documents(store, taken):
     odd_part += [{"rank_by": [name, "asc"], "limit": 90} for name in ("n", "f", "at")]
     odd_part += [{"aggregate_by": {"m": ["Max", name]}} for name in ("f", "at")]
     compare(store, odd_part)
-    assert taken == ["_aggregate_rows"]
-    taken.clear()
+    assert taken == []
     compare(store, [COUNT | {"filters": ["full", "Lt", 7]}, {"rank_by": ["u", "asc"], "limit": 90}])
     assert taken == ["count_matches", "_first_ordered"]
 

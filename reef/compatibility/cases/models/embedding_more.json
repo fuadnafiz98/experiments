@@ -1,0 +1,36 @@
+[
+ {
+  "id": "D85",
+  "area": "models and copies",
+  "title": "Multimodal source stored as base64 string",
+  "url": "https://turbopuffer.com/docs/embedding",
+  "classification": "done",
+  "environment": {"REEF_EMBED_MODELS": "{\"baai/bge-m3\": {}}", "REEF_EMBED_CACHE_BYTES": "0"},
+  "model_endpoint": {},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {"image": {"type": "string", "embed": "baai/bge-m3"}},
+     "upsert_rows": [{"id": 1, "image": "iVBORw0KGgo="}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "model_requests": true,
+    "expect": {"body": [["0.input", "equals", ["iVBORw0KGgo="]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": ["image", "embed_image"]},
+    "expect": {
+     "status": 200,
+     "body": [["rows.0.image", "equals", "iVBORw0KGgo="], ["rows.0.embed_image.0", "equals", 12.0]]
+    }
+   }
+  ]
+ }
+]

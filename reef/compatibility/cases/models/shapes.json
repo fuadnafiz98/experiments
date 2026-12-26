@@ -1,0 +1,406 @@
+[
+ {
+  "id": "S95",
+  "also_shows": ["S97", "S98", "S99", "D57"],
+  "area": "schema and namespaces",
+  "title": "embed.attribute required when enabling on an existing attribute",
+  "url": "https://turbopuffer.com/docs/schema",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {"t": "string", "e": {"type": "[64]f16", "ann": true}},
+     "upsert_rows": [{"id": 1, "t": "whale", "e": {"$repeat": [[1], 64]}}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"schema": {"t": {"type": "string", "embed": "local/hash-v1"}}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "attribute"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "embed": {"model": "local/hash-v1", "attribute": "e", "dims": 128}}}
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "[128]"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {
+      "t": {"type": "string", "embed": {"model": "local/hash-v1", "attribute": "e", "dtype": "f32"}}
+     }
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"schema": {"t": {"type": "string", "embed": {"model": "local/hash-v1", "attribute": "e"}}}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 2, "t": "bear"}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "ANN", ["Embed", "bear"]], "limit": 1},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2]]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {"status": 200, "body": [["schema.e.type", "equals", "[64]f16"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/new",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"a": {"type": "string", "embed": {"model": "local/hash-v1", "dims": 128, "dtype": "f16"}}},
+     "upsert_rows": [{"id": 1, "a": "x"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/new/metadata",
+    "expect": {"status": 200, "body": [["schema.embed_a.type", "equals", "[128]f16"]]}
+   }
+  ]
+ },
+ {
+  "id": "D124",
+  "also_shows": ["D56", "D121", "D122", "D136"],
+  "area": "models and copies",
+  "title": "Default output dimension per model",
+  "url": "https://turbopuffer.com/docs/embedding",
+  "classification": "done",
+  "environment": {
+   "REEF_EMBED_MODELS": "{\"openai/text-embedding-3-small\": {}, \"voyage/voyage-4\": {}, \"baai/bge-m3\": {}, \"google/embeddinggemma-2\": {}, \"openai/text-embedding-ada-002\": {}}"
+  },
+  "model_endpoint": {},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/openai",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"t": {"type": "string", "embed": "openai/text-embedding-3-small"}},
+     "upsert_rows": [{"id": 1, "t": "default openai"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/openai/metadata",
+    "expect": {"status": 200, "body": [["schema.embed_t.type", "equals", "[1536]f16"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/openai-small",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {
+      "t": {
+       "type": "string",
+       "embed": {"model": "openai/text-embedding-3-small", "dims": 256, "dtype": "f32"}
+      }
+     },
+     "upsert_rows": [{"id": 1, "t": "chosen openai"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/openai-small/metadata",
+    "expect": {"status": 200, "body": [["schema.embed_t.type", "equals", "[256]f32"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/openai-small/query",
+    "body": {"rank_by": ["t", "ANN", ["Embed", "question openai"]], "limit": 1},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/voyage",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"t": {"type": "string", "embed": "voyage/voyage-4"}},
+     "upsert_rows": [{"id": 1, "t": "default voyage"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/voyage/metadata",
+    "expect": {"status": 200, "body": [["schema.embed_t.type", "equals", "[1024]f16"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/voyage-small",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"t": {"type": "string", "embed": {"model": "voyage/voyage-4", "dims": 512, "dtype": "f32"}}},
+     "upsert_rows": [{"id": 1, "t": "chosen voyage"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/voyage-small/metadata",
+    "expect": {"status": 200, "body": [["schema.embed_t.type", "equals", "[512]f32"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/voyage-small/query",
+    "body": {"rank_by": ["t", "ANN", ["Embed", "question voyage"]], "limit": 1},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/baai",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"t": {"type": "string", "embed": "baai/bge-m3"}},
+     "upsert_rows": [{"id": 1, "t": "default baai"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/baai/metadata",
+    "expect": {"status": 200, "body": [["schema.embed_t.type", "equals", "[1024]f16"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/baai-small",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"t": {"type": "string", "embed": {"model": "baai/bge-m3", "dims": 1024, "dtype": "f32"}}},
+     "upsert_rows": [{"id": 1, "t": "chosen baai"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/baai-small/metadata",
+    "expect": {"status": 200, "body": [["schema.embed_t.type", "equals", "[1024]f32"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/baai-small/query",
+    "body": {"rank_by": ["t", "ANN", ["Embed", "question baai"]], "limit": 1},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/google",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"t": {"type": "string", "embed": "google/embeddinggemma-2"}},
+     "upsert_rows": [{"id": 1, "t": "default google"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/google/metadata",
+    "expect": {"status": 200, "body": [["schema.embed_t.type", "equals", "[768]f16"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/google-small",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {
+      "t": {"type": "string", "embed": {"model": "google/embeddinggemma-2", "dims": 128, "dtype": "f32"}}
+     },
+     "upsert_rows": [{"id": 1, "t": "chosen google"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/google-small/metadata",
+    "expect": {"status": 200, "body": [["schema.embed_t.type", "equals", "[128]f32"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/google-small/query",
+    "body": {"rank_by": ["t", "ANN", ["Embed", "question google"]], "limit": 1},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {
+      "t": {"type": "string", "embed": {"model": "openai/text-embedding-ada-002", "attribute": "vector"}},
+      "vector": {"type": "[1024]f16", "ann": true}
+     },
+     "upsert_rows": [{"id": 1, "vector": {"$repeat": [[1], 1024]}, "t": "x"}]
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "1024"]]}
+   }
+  ]
+ },
+ {
+  "id": "D83",
+  "area": "models and copies",
+  "title": "Changing embed to another model affects only later writes",
+  "url": "https://turbopuffer.com/docs/embedding",
+  "classification": "done",
+  "environment": {
+   "REEF_EMBED_MODELS": "{\"baai/bge-m3\": {}, \"voyage/voyage-4\": {}}",
+   "REEF_EMBED_CACHE_BYTES": "0"
+  },
+  "model_endpoint": {},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {"t": {"type": "string", "embed": "baai/bge-m3"}},
+     "upsert_rows": [{"id": 1, "t": "first text"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"schema": {"t": {"type": "string", "embed": null}}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "embed": {"model": "voyage/voyage-4", "attribute": "embed_t"}}}
+    },
+    "expect": {"status": 200, "body": [["rows_affected", "equals", 0]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": ["embed_t"]},
+    "expect": {"status": 200, "body": [["rows.0.embed_t.0", "equals", 10.0]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 2, "t": "second"}]},
+    "expect": {"status": 200}
+   },
+   {
+    "model_requests": true,
+    "expect": {
+     "body": [
+      ["*.model", "equals", ["baai/bge-m3", "voyage/voyage-4"]],
+      ["*.input", "equals", [["first text"], ["second"]]]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "D126",
+  "area": "models and copies",
+  "title": "Long source text and the filterable limit",
+  "url": "https://turbopuffer.com/docs/embedding",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"t": {"type": "string", "embed": "local/hash-v1"}},
+     "upsert_rows": [{"id": 1, "t": {"$repeat": ["word ", 900]}}]
+    },
+    "expect": {"status": 400}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"t": {"type": "string", "filterable": false, "embed": "local/hash-v1"}},
+     "upsert_rows": [{"id": 1, "t": {"$repeat": ["word ", 900]}}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "ANN", ["Embed", "word"]], "limit": 1},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   }
+  ]
+ },
+ {
+  "id": "D182",
+  "also_shows": ["D86"],
+  "area": "models and copies",
+  "title": "Store chunks as rows and search them by embedding",
+  "url": "https://turbopuffer.com/docs/chunking",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"t": {"type": "string", "embed": "local/hash-v1"}},
+     "upsert_rows": [
+      {"id": "doc-1#0", "doc": 1, "chunk": 0, "t": "whales sing songs"},
+      {"id": "doc-1#1", "doc": 1, "chunk": 1, "t": "penguins walk far"},
+      {"id": "doc-2#0", "doc": 2, "chunk": 0, "t": "cars drive fast"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["t", "ANN", ["Embed", "penguins walk"]],
+     "limit": 1,
+     "include_attributes": ["doc", "chunk"]
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.0.id", "equals", "doc-1#1"],
+      ["rows.0.doc", "equals", 1],
+      ["rows.0.chunk", "equals", 1]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["t", "ANN", ["Embed", "whales songs"]],
+     "limit": {"total": 5, "per": {"attributes": ["doc"], "limit": 1}}
+    },
+    "expect": {"status": 200, "body": [["rows.0.id", "equals", "doc-1#0"], ["rows", "length", 2]]}
+   }
+  ]
+ }
+]

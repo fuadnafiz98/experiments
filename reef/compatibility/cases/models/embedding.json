@@ -1,0 +1,433 @@
+[
+ {
+  "id": "D65",
+  "also_shows": ["D61", "D62", "D63", "D64", "D66", "D68", "D69", "D72", "D73", "V9", "S94"],
+  "area": "models and copies",
+  "title": "rank_by [attr,\"ANN\",[\"Embed\",text]]",
+  "url": "https://turbopuffer.com/docs/embedding",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"text": {"type": "string", "embed": "local/hash-v1"}},
+     "upsert_rows": [{"id": 1, "text": "A cat sleeping"}, {"id": 2, "text": "dog"}]
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["performance.embedding_tokens", "at_least", 1],
+      ["performance.embedding_ms", "absent", false]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["text", "ANN", ["Embed", "sleeping cat"]], "limit": 10},
+    "expect": {
+     "status": 200,
+     "body": [["rows.0.id", "equals", 1], ["performance.embedding_ms", "absent", false]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["text", "kNN", ["Embed", "dog"]], "limit": 1, "filters": ["id", "Gt", 0]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2]]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {"status": 200, "body": [["schema.embed_text.type", "equals", "[512]f32"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_columns": {"id": [3], "text": ["whale"]}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["text", "ANN", ["Embed", "whale"]],
+     "limit": 10,
+     "include_attributes": ["text", "embed_text"]
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.0.id", "equals", 3],
+      ["rows.0.text", "equals", "whale"],
+      ["rows.0.embed_text", "length", 512]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "D81",
+  "also_shows": ["D82", "W32", "D132", "D134", "D133"],
+  "area": "models and copies",
+  "title": "Null source without vector fails, with vector succeeds",
+  "url": "https://turbopuffer.com/docs/embedding",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"text": {"type": "string", "embed": "local/hash-v1"}},
+     "upsert_rows": [{"id": 1, "text": "blue whale"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 2, "text": null}]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "text"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 2, "text": ""}]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "text"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {"id": 2, "text": null, "embed_text": {"$repeat": [[0.5], 512]}},
+      {"id": 3, "embed_text": {"$repeat": [[0.5], 512]}}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 4, "text": "x", "embed_text": [1, 2]}]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "dimensions"]]}
+   }
+  ]
+ },
+ {
+  "id": "D74",
+  "also_shows": ["W43", "W44", "D75"],
+  "area": "models and copies",
+  "title": "Conditional upsert still embeds a skipped row",
+  "url": "https://turbopuffer.com/docs/embedding",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"text": {"type": "string", "embed": "local/hash-v1"}},
+     "upsert_rows": [{"id": 1, "text": "blue whale"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "text": "new words here"}], "upsert_condition": ["id", "Eq", null]},
+    "expect": {
+     "status": 200,
+     "body": [["rows_upserted", "equals", 0], ["performance.embedding_tokens", "equals", 3]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [{"id": 1, "text": "new", "embed_text": {"$repeat": [[0.5], 512]}}],
+     "upsert_condition": ["id", "Eq", null]
+    },
+    "expect": {
+     "status": 200,
+     "body": [["rows_upserted", "equals", 0], ["performance.embedding_tokens", "absent", true]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "D79",
+  "area": "models and copies",
+  "title": "Other non-vector attributes can be patched",
+  "url": "https://turbopuffer.com/docs/embedding",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"text": {"type": "string", "embed": "local/hash-v1"}},
+     "upsert_rows": [{"id": 1, "text": "blue whale"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"patch_rows": [{"id": 1, "category": "z"}]},
+    "expect": {"status": 200, "body": [["rows_patched", "equals", 1]]}
+   }
+  ]
+ },
+ {
+  "id": "D137",
+  "also_shows": ["D138", "D139", "D140", "S132", "S133"],
+  "area": "models and copies",
+  "title": "Disable with embed: null",
+  "url": "https://turbopuffer.com/docs/embedding",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"text": {"type": "string", "embed": "local/hash-v1"}},
+     "upsert_rows": [{"id": 1, "text": "blue whale"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"schema": {"text": {"type": "string", "embed": {"model": "local/hash-v1", "dims": 64}}}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"schema": {"text": {"type": "string", "embed": null}}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 2, "text": "x"}]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "embed_text"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["text", "ANN", ["Embed", "whale"]], "limit": 10},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["embed_text", "ANN", ["Embed", "blue whale", {"model": "local/hash-v1"}]],
+     "limit": 10
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]], ["rows.0.$dist", "close", 0]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {"status": 200, "body": [["schema.embed_text.type", "equals", "[512]f32"]]}
+   }
+  ]
+ },
+ {
+  "id": "D60",
+  "also_shows": ["D84", "D131", "D135", "S93", "S131"],
+  "area": "models and copies",
+  "title": "embed.attribute naming an existing vector attribute",
+  "url": "https://turbopuffer.com/docs/embedding",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"vector": {"type": "[64]f16", "ann": true}},
+     "upsert_rows": [{"id": 1, "text": "whale", "vector": {"$repeat": [[0.5], 64]}}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"text": {"type": "string", "embed": {"model": "local/hash-v1", "attribute": "vector"}}}
+    },
+    "expect": {"status": 200, "body": [["rows_affected", "equals", 0]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 2, "text": "bear"}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["text", "ANN", ["Embed", "bear"]], "limit": 1},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2]]]}
+   }
+  ]
+ },
+ {
+  "id": "S91",
+  "also_shows": ["S92", "S96"],
+  "area": "schema and namespaces",
+  "title": "embed only on string attributes",
+  "url": "https://turbopuffer.com/docs/schema",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"n": {"type": "int", "embed": "local/hash-v1"}},
+     "upsert_rows": [{"id": 1}]
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "string"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"t": {"type": "string", "embed": {"dims": 64}}},
+     "upsert_rows": [{"id": 1}]
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "model"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"t": {"type": "string", "embed": {"model": "local/hash-v1", "dims": 77777}}},
+     "upsert_rows": [{"id": 1, "t": "x"}]
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   }
+  ]
+ },
+ {
+  "id": "A91",
+  "area": "service",
+  "title": "Max embedded attributes per namespace 4",
+  "url": "https://turbopuffer.com/docs/limits",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {
+      "t0": {"type": "string", "embed": {"model": "local/hash-v1", "dims": 8}},
+      "t1": {"type": "string", "embed": {"model": "local/hash-v1", "dims": 8}},
+      "t2": {"type": "string", "embed": {"model": "local/hash-v1", "dims": 8}},
+      "t3": {"type": "string", "embed": {"model": "local/hash-v1", "dims": 8}}
+     },
+     "upsert_rows": [{"id": 1, "t0": "x", "t1": "x", "t2": "x", "t3": "x"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/x",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {
+      "t0": {"type": "string", "embed": {"model": "local/hash-v1", "dims": 8}},
+      "t1": {"type": "string", "embed": {"model": "local/hash-v1", "dims": 8}},
+      "t2": {"type": "string", "embed": {"model": "local/hash-v1", "dims": 8}},
+      "t3": {"type": "string", "embed": {"model": "local/hash-v1", "dims": 8}},
+      "t4": {"type": "string", "embed": {"model": "local/hash-v1", "dims": 8}}
+     },
+     "upsert_rows": [{"id": 1, "t0": "x", "t1": "x", "t2": "x", "t3": "x", "t4": "x"}]
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "4 embedded"]]}
+   }
+  ]
+ },
+ {
+  "id": "A102",
+  "area": "service",
+  "title": "Max upsert batch of embedded attributes 256 rows",
+  "url": "https://turbopuffer.com/docs/limits",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"t": {"type": "string", "embed": {"model": "local/hash-v1", "dims": 8}}},
+     "upsert_rows": {"$rows": [256, {"id": "$n", "t": "x"}]}
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": {"$rows": [257, {"id": "$n", "t": "x"}]}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "256"]]}
+   }
+  ]
+ },
+ {
+  "id": "D91",
+  "also_shows": ["D92"],
+  "area": "models and copies",
+  "title": "Retry-After header on 429",
+  "url": "https://turbopuffer.com/docs/embedding",
+  "classification": "done",
+  "environment": {"REEF_EMBED_MODELS": "{\"voyage/voyage-4\": {}, \"baai/bge-m3\": {}}", "REEF_MODEL_RETRIES": "0"},
+  "model_endpoint": {"status": 429, "headers": {"Retry-After": "7"}},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"text": {"type": "string", "embed": "baai/bge-m3"}},
+     "upsert_rows": [{"id": 1, "text": "a refused text"}]
+    },
+    "expect": {"status": 429, "headers": [["retry-after", "equals", "7"]]}
+   },
+   {"method": "GET", "path": "/v2/namespaces/ns/metadata", "expect": {"status": 404}}
+  ]
+ },
+ {
+  "id": "A76",
+  "area": "service",
+  "title": "502 embedding or reranking provider error",
+  "url": "https://turbopuffer.com/docs/errors",
+  "classification": "done",
+  "environment": {"REEF_EMBED_MODELS": "{\"voyage/voyage-4\": {}, \"baai/bge-m3\": {}}", "REEF_MODEL_RETRIES": "0"},
+  "model_endpoint": {"status": 500},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {"text": {"type": "string", "embed": "baai/bge-m3"}},
+     "upsert_rows": [{"id": 1, "text": "a refused text"}]
+    },
+    "expect": {"status": 502, "body": [["status", "equals", "error"], ["error", "contains", "provider"]]}
+   }
+  ]
+ }
+]

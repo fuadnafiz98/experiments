@@ -52,12 +52,15 @@ def planned(answer):
 def undecided(body, expected, taken):
     """Whether two plans agree up to a part whose first rows held no full page.
 
-    For a filtered vector search, and for groups that the index does not hold, only the documents
+    For a filtered search by dense or sparse vectors, and for groups that the index does not hold, only the documents
     tell that. The query then reads what a query without that path reads.
     """
     parts = body.get("queries", [body])
     changed = next(i for i, paths in enumerate(zip(expected, taken, strict=True)) if len({*paths}) > 1)
-    nearest = expected[changed].startswith("vector") and taken[changed] in ("candidates", plan.SCAN)
+    nearest = expected[changed].startswith(("vector", "sparse")) and taken[changed] in (
+        "candidates",
+        plan.SCAN,
+    )
     limit = parts[changed].get("limit")
     if isinstance(limit, dict) and "per" in limit and taken[changed] == plan.SCAN:
         return True
@@ -101,10 +104,11 @@ SCHEMA = {
     "m": "int",
     "u": "uint",
     "vector": {"type": "[2]f32", "ann": True},
+    "sparse": {"type": "{}f16", "sparse_knn": {"distance_metric": "dot_product"}},
 }
 ROWS = [
     {"id": i, "text": f"red coral {i}", "cat": "ab"[i % 2], "tags": ["t"], "n": i, "m": -i, "u": i}
-    | {"vector": [i, 1]}
+    | {"vector": [i, 1], "sparse": {"a": i, "b": 1}}
     for i in range(40)
 ]
 DOCS = {"schema": SCHEMA, "distance_metric": "cosine_distance", "upsert_rows": ROWS}
@@ -115,7 +119,9 @@ NEWEST = {"rank_by": ["n", "desc"], "limit": 3}
 COUNT = {"aggregate_by": {"n": ["Count"]}}
 NEAR = {"rank_by": ["vector", "ANN", [1, 0]], "limit": 3}
 GLOB = {"filters": ["text", "Glob", "red*"]}
+ANYWHERE = {"filters": ["text", "Glob", "*red*"]}
 FIRST = {"filters": ["cat", "Eq", "a"]}
+SPARSE = {"rank_by": ["sparse", "SparseKNN", {"a": 1, "b": 0.5}], "limit": 3}
 NEGATED = BM25 | {"filters": ["Not", FIRST["filters"]]}
 ANSWERED = [
     (NEWEST, "ordered-walk"),
@@ -130,6 +136,7 @@ ANSWERED = [
     (BM25 | FIRST, "bm25-filtered"),
     (NEGATED, "bm25-filtered"),
     (BM25 | {"filters": ["And", [["n", "Gt", 1], GLOB["filters"]]]}, "bm25-filtered"),
+    (BM25 | GLOB, "bm25-filtered"),
     (PREFIX, "bm25-stream"),
     (LONG | {"filters": ["Not", FIRST["filters"]]}, "bm25-filtered"),
     (NEAR, "vector-exact"),
@@ -145,6 +152,10 @@ ANSWERED = [
     (NEWEST | {"limit": {"total": 3, "per": {"attributes": ["cat"], "limit": 1}}}, "ordered-walk"),
     (BM25 | {"limit": {"total": 3, "per": {"attributes": ["cat"], "limit": 1}}}, "bm25-stream"),
     (NEAR | {"limit": {"total": 3, "per": {"attributes": ["cat"], "limit": 1}}}, "vector-exact"),
+    (SPARSE, "sparse-index"),
+    (SPARSE | FIRST, "sparse-index"),
+    (SPARSE | ANYWHERE, "sparse-index"),
+    (SPARSE | {"limit": {"total": 3, "per": {"attributes": ["cat"], "limit": 1}}}, "sparse-index"),
     ({"queries": [NEWEST, COUNT, BM25]}, "ordered-walk,count-index,bm25-stream"),
 ]
 CONDITION = "the filter has a condition the index cannot answer: "
@@ -163,9 +174,9 @@ SCANNED = [
     ({"rank_by": [["n", "asc"], ["m", "asc"]], "limit": 3} | GLOB, CONDITION + "Glob"),
     (NEWEST | {"rank_by": ["cat", "asc"]},)
     + ("sorting by an attribute that is not in the ordered index",),
-    (BM25 | GLOB, CONDITION + "Glob"),
-    (PREFIX | GLOB, CONDITION + "Glob"),
-    (LONG | GLOB, CONDITION + "Glob"),
+    (BM25 | ANYWHERE, CONDITION + "Glob"),
+    (PREFIX | ANYWHERE, CONDITION + "Glob"),
+    (LONG | ANYWHERE, CONDITION + "Glob"),
     (BM25 | {"limit": {"total": 3, "per": {"attributes": ["vector"], "limit": 1}}}, "limit.per"),
     (BM25 | {"rank_by": ["Sum", [BM25["rank_by"], ["Attribute", "u"]]]}, "ranking formula"),
     (BM25 | {"compute_attributes": {"s": ["text", "BM25", "red"]}},)

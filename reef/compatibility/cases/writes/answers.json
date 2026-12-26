@@ -1,0 +1,755 @@
+[
+ {
+  "id": "W20",
+  "area": "writes",
+  "title": "upsert_columns: vector columns required if the namespace has vector indexes",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [{"id": 1, "vector": [1, 0]}, {"id": 2, "vector": [0, 1]}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_columns": {"id": [3], "vector": [null]}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "vector"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_columns": {"id": [3], "a": [1]}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "vector"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_columns": {"id": [3], "vector": [[1, 1]]}},
+    "expect": {"status": 200, "body": [["rows_upserted", "equals", 1]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2, 3]]]}
+   }
+  ]
+ },
+ {
+  "id": "W99",
+  "area": "writes",
+  "title": "create_namespace=false has no effect if the namespace exists",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1}], "create_namespace": false},
+    "expect": {"status": 404, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"create_namespace": false, "upsert_rows": [{"id": 2}]},
+    "expect": {"status": 200, "body": [["rows_upserted", "equals", 1]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]]]}
+   }
+  ]
+ },
+ {
+  "id": "W127",
+  "also_shows": ["W128", "W129", "W130", "W131"],
+  "area": "writes",
+  "title": "Response rows_affected",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {"id": 1, "a": 1},
+      {"id": 2, "a": 2},
+      {"id": 3, "a": 3},
+      {"id": 4, "a": 4},
+      {"id": 5, "a": 5},
+      {"id": 6, "a": 6},
+      {"id": 7, "a": 7},
+      {"id": 8, "a": 8}
+     ]
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows_upserted", "equals", 8],
+      ["rows_affected", "equals", 8],
+      ["rows_patched", "absent", true],
+      ["rows_deleted", "absent", true],
+      ["rows_remaining", "absent", true]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_columns": {"id": [9, 10], "a": [9, 10]},
+     "patch_rows": [{"id": 1, "a": 0}, {"id": 2, "a": 0}, {"id": 3, "a": 0}],
+     "deletes": [4, 5, 6]
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows_affected", "equals", 8],
+      ["rows_upserted", "equals", 2],
+      ["rows_patched", "equals", 3],
+      ["rows_deleted", "equals", 3]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "patch_by_filter": {"filters": ["a", "Eq", 0], "patch": {"a": 1}},
+     "patch_by_filter_allow_partial": true
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows_patched", "equals", 3],
+      ["rows_affected", "equals", 3],
+      ["rows_remaining", "equals", false],
+      ["rows_upserted", "absent", true],
+      ["rows_deleted", "absent", true]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"delete_by_filter": ["a", "Eq", 1]},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows_deleted", "equals", 3],
+      ["rows_patched", "absent", true],
+      ["rows_remaining", "absent", true]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"patch_rows": [{"id": 7, "a": 5}, {"id": 8, "a": 5}], "patch_condition": ["a", "Eq", 7]},
+    "expect": {"status": 200, "body": [["rows_patched", "equals", 1]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"deletes": [7, 8], "delete_condition": ["a", "Eq", 8]},
+    "expect": {"status": 200, "body": [["rows_deleted", "equals", 1]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [7, 9, 10]]]}
+   }
+  ]
+ },
+ {
+  "id": "W134",
+  "also_shows": ["W135", "W136"],
+  "area": "writes",
+  "title": "Response upserted_ids, only if at least one",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "a": 1}, {"id": 2, "a": 2}, {"id": 3, "a": 3}]},
+    "expect": {"status": 200, "body": [["upserted_ids", "absent", true]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [{"id": 5}],
+     "patch_rows": [{"id": 3, "a": 0}, {"id": 77, "a": 0}],
+     "deletes": [2],
+     "return_affected_ids": true
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["upserted_ids", "equals", [5]],
+      ["patched_ids", "equals", [3]],
+      ["deleted_ids", "equals", [2]]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"patch_rows": [{"id": 99, "a": 1}], "deletes": [98], "return_affected_ids": true},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["status", "equals", "OK"],
+      ["upserted_ids", "absent", true],
+      ["patched_ids", "absent", true],
+      ["deleted_ids", "absent", true]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "W139",
+  "also_shows": ["W181", "W182", "W184"],
+  "area": "writes",
+  "title": "billing.query.billable_logical_bytes_returned",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "a": 1, "b": 1}, {"id": 2, "a": 2, "b": 2}]},
+    "expect": {
+     "status": 200,
+     "body": [["billing.billable_logical_bytes_written", "equals", 48], ["billing.query", "absent", true]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"patch_rows": [{"id": 1, "a": 9}]},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["billing.billable_logical_bytes_written", "at_least", 1],
+      ["billing.billable_logical_bytes_written", "at_most", 16],
+      ["billing.query.billable_logical_bytes_queried", "at_least", 24]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "a": 1}], "upsert_condition": ["a", "Gt", 100]},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows_upserted", "equals", 0],
+      ["billing.billable_logical_bytes_written", "equals", 0],
+      ["billing.query.billable_logical_bytes_queried", "at_least", 1],
+      ["billing.query.billable_logical_bytes_returned", "at_least", 1]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"delete_by_filter": ["a", "Eq", 2]},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows_deleted", "equals", 1],
+      ["billing.billable_logical_bytes_written", "at_least", 8],
+      ["billing.query.billable_logical_bytes_queried", "at_least", 1],
+      ["billing.query.billable_logical_bytes_returned", "at_least", 1]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "W179",
+  "also_shows": ["W207"],
+  "area": "writes",
+  "title": "Billing: attributes that are not filterable cost half",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/full",
+    "body": {"upsert_rows": [{"id": 1, "t": {"$repeat": ["x", 1000]}}]},
+    "expect": {"status": 200, "body": [["billing.billable_logical_bytes_written", "equals", 1008]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "filterable": false}},
+     "upsert_rows": [{"id": 1, "t": {"$repeat": ["x", 1000]}}]
+    },
+    "expect": {"status": 200, "body": [["billing.billable_logical_bytes_written", "equals", 508]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["t", "Eq", "x"]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": ["t"]},
+    "expect": {"status": 200, "body": [["rows.0.t", "length", 1000]]}
+   }
+  ]
+ },
+ {
+  "id": "W140",
+  "also_shows": ["W143"],
+  "area": "writes",
+  "title": "performance.server_total_ms",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1}]},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["performance.server_total_ms", "at_least", 0],
+      ["status", "equals", "OK"],
+      ["message", "matches", ".+"]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"deletes": [1]},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["performance.server_total_ms", "at_least", 0],
+      ["status", "equals", "OK"],
+      ["message", "matches", ".+"]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "W144",
+  "area": "writes",
+  "title": "Any combination of upsert_rows, patch_rows, patch_by_filter, deletes, delete_by_filter",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {"id": 1, "g": "keep", "a": 0},
+      {"id": 2, "g": "patch", "a": 0},
+      {"id": 3, "g": "patch", "a": 0},
+      {"id": 4, "g": "drop", "a": 0},
+      {"id": 5, "g": "none", "a": 0},
+      {"id": 6, "g": "row", "a": 0}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [{"id": 7, "g": "new", "a": 1}],
+     "patch_rows": [{"id": 6, "a": 6}],
+     "patch_by_filter": {"filters": ["g", "Eq", "patch"], "patch": {"a": 2}},
+     "deletes": [5],
+     "delete_by_filter": ["g", "Eq", "drop"],
+     "return_affected_ids": true
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows_upserted", "equals", 1],
+      ["rows_patched", "equals", 3],
+      ["rows_deleted", "equals", 2],
+      ["rows_affected", "equals", 6],
+      ["upserted_ids", "equals", [7]]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": ["a"]},
+    "expect": {
+     "status": 200,
+     "body": [["rows.*.id", "equals", [1, 2, 3, 6, 7]], ["rows.*.a", "equals", [0, 2, 2, 6, 1]]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "W145",
+  "area": "writes",
+  "title": "Combination of upsert_columns, patch_columns, deletes, delete_by_filter",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {"id": 1, "g": "x", "a": 0},
+      {"id": 2, "g": "x", "a": 0},
+      {"id": 3, "g": "drop", "a": 0},
+      {"id": 4, "g": "x", "a": 0}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_columns": {"id": [5, 6], "g": ["n", "n"], "a": [5, 6]},
+     "patch_columns": {"id": [1], "a": [9]},
+     "deletes": [2],
+     "delete_by_filter": ["g", "Eq", "drop"],
+     "return_affected_ids": true
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["upserted_ids", "equals", [5, 6]],
+      ["patched_ids", "equals", [1]],
+      ["rows_deleted", "equals", 2],
+      ["rows_affected", "equals", 5]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": ["a"]},
+    "expect": {
+     "status": 200,
+     "body": [["rows.*.id", "equals", [1, 4, 5, 6]], ["rows.*.a", "equals", [9, 0, 5, 6]]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "W146",
+  "also_shows": ["W147"],
+  "area": "writes",
+  "title": "Same ID twice in a row-based request -> HTTP 400",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "a": 1}, {"id": 2, "a": 2}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1}, {"id": 1}]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "duplicate"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"patch_rows": [{"id": 1, "a": 3}, {"id": 1, "a": 4}]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "duplicate"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1}], "deletes": [1]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "duplicate"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_columns": {"id": [1, 1]}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "duplicate"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"patch_columns": {"id": [2, 2], "a": [1, 1]}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "duplicate"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_columns": {"id": [2]}, "deletes": [2]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "duplicate"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": ["a"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]], ["rows.*.a", "equals", [1, 2]]]}
+   }
+  ]
+ },
+ {
+  "id": "W154",
+  "area": "writes",
+  "title": "Conditional write: missing document skipped for patches and deletes",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "a": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"patch_rows": [{"id": 9, "a": 2}], "patch_condition": ["a", "Eq", null]},
+    "expect": {"status": 200, "body": [["rows_patched", "equals", 0]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"deletes": [9], "delete_condition": ["a", "Eq", null]},
+    "expect": {"status": 200, "body": [["rows_deleted", "equals", 0]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 9, "a": 2}], "upsert_condition": ["a", "Eq", 7]},
+    "expect": {"status": 200, "body": [["rows_upserted", "equals", 1]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 9]]]}
+   }
+  ]
+ },
+ {
+  "id": "W192",
+  "also_shows": ["V3", "A133"],
+  "area": "writes",
+  "title": "Ingestion synchronous, visible to queries at once",
+  "url": "https://turbopuffer.com/docs/ingestion",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {"t": {"type": "string", "full_text_search": true}},
+     "upsert_rows": [{"id": 1, "vector": [1, 0]}, {"id": 2, "vector": [0, 1]}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 3, "vector": [3, 3], "t": "word3"}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["vector", "ANN", [3, 3]], "limit": 1},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [3]], ["rows.0.$dist", "equals", 0.0]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "word3"], "limit": 5},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [3]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 4, "vector": [4, 4], "t": "word4"}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["vector", "ANN", [4, 4]], "limit": 1},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [4]], ["rows.0.$dist", "equals", 0.0]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "word4"], "limit": 5},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [4]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 5, "vector": [5, 5], "t": "word5"}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["vector", "ANN", [5, 5]], "limit": 1},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [5]], ["rows.0.$dist", "equals", 0.0]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "word5"], "limit": 5},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [5]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"deletes": [5]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "word5"], "limit": 5},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", []]]}
+   }
+  ]
+ },
+ {
+  "id": "W205",
+  "also_shows": ["S110", "W208"],
+  "area": "writes",
+  "title": "Vectors as base64 instead of number arrays",
+  "url": "https://turbopuffer.com/docs/ingestion",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "schema": {
+      "vector": {"type": "[2]f32", "ann": true},
+      "h": {"type": "[2]f16", "ann": true},
+      "i": {"type": "[2]i8", "ann": true}
+     },
+     "upsert_rows": [
+      {"id": 1, "vector": "AACAPwAAAAA=", "h": [1, 0], "i": [1, 0]},
+      {"id": 2, "vector": [0, 1], "h": "AAAAAAAAgD8=", "i": [0, 1]}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": ["vector", "h", "i"]},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.*.vector", "equals", [[1.0, 0.0], [0.0, 1.0]]],
+      ["rows.*.h", "equals", [[1.0, 0.0], [0.0, 1.0]]],
+      ["rows.*.i", "close", [[1, 0], [0, 1]]]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["vector", "ANN", [0, 1]], "limit": 1},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2]], ["rows.0.$dist", "close", 0]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["h", "ANN", [0, 1]], "limit": 1},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2]], ["rows.0.$dist", "close", 0]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["i", "ANN", [0, 1]], "limit": 1},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2]], ["rows.0.$dist", "close", 0]]}
+   }
+  ]
+ },
+ {
+  "id": "W209",
+  "area": "writes",
+  "title": "UUIDs as document IDs",
+  "url": "https://turbopuffer.com/docs/ingestion",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"id": "uuid"},
+     "upsert_rows": [
+      {"id": "769c134d-07b8-4225-954a-b6cc5ffc320c"},
+      {"id": "95cdf8be-98a9-4061-8eeb-2702b6bbcb9e"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {"status": 200, "body": [["schema.id.type", "equals", "uuid"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {
+     "status": 200,
+     "body": [
+      [
+       "rows.*.id",
+       "equals",
+       ["769c134d-07b8-4225-954a-b6cc5ffc320c", "95cdf8be-98a9-4061-8eeb-2702b6bbcb9e"]
+      ]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": "not a uuid"}]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   }
+  ]
+ }
+]
