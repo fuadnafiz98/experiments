@@ -1,0 +1,309 @@
+[
+ {
+  "id": "Q92",
+  "also_shows": ["Q127", "Q152", "A315"],
+  "area": "queries",
+  "title": "queries (multi-query)",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "queries": [{"rank_by": ["vector", "ANN", [0, 1]], "limit": 1}, {"aggregate_by": {"n": ["Count"]}}]
+    },
+    "expect": {
+     "status": 200,
+     "body": [["results.0.rows.*.id", "equals", [2]], ["results.1.aggregations.n", "equals", 2]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "Q93",
+  "also_shows": ["A111", "A70"],
+  "area": "queries",
+  "title": "Up to 16 subqueries",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"queries": {"$repeat": [[{"rank_by": ["id", "asc"], "limit": 1}], 16]}},
+    "expect": {"status": 200, "body": [["results", "length", 16]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"queries": {"$repeat": [[{"rank_by": ["id", "asc"], "limit": 1}], 17]}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   }
+  ]
+ },
+ {
+  "id": "Q94",
+  "also_shows": ["A68"],
+  "area": "queries",
+  "title": "Each subquery counts against the concurrency limit",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "queries": {
+      "$repeat": [[{"rank_by": ["vector", "kNN", [1, 0]], "limit": 1, "filters": ["id", "Gt", 0]}], 8]
+     }
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "queries": {
+      "$repeat": [[{"rank_by": ["vector", "kNN", [1, 0]], "limit": 1, "filters": ["id", "Gt", 0]}], 9]
+     }
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "counts twice"]]}
+   }
+  ]
+ },
+ {
+  "id": "Q96",
+  "also_shows": ["Q97", "Q153"],
+  "area": "queries",
+  "title": "vector_encoding and consistency only on the root object",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"queries": [{"rank_by": ["id", "asc"], "limit": 1, "consistency": {"level": "strong"}}]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"queries": [{"rank_by": ["id", "asc"], "limit": 1}], "consistency": {"level": "eventual"}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"queries": [{"rank_by": ["id", "asc"], "limit": 1}], "filters": ["id", "Eq", 1]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   }
+  ]
+ },
+ {
+  "id": "Q106",
+  "also_shows": ["Q107", "Q108", "T146", "T147", "T148", "T150", "A266", "D171", "A271", "Q111"],
+  "area": "queries",
+  "title": "rerank_by [\"RRF\"]",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "queries": [
+      {"rank_by": ["vector", "ANN", [1, 0]], "limit": 2},
+      {"rank_by": ["vector", "ANN", [0, 1]], "limit": 1}
+     ],
+     "rerank_by": ["RRF"]
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["results", "length", 1],
+      ["results.0.rows.*.id", "equals", [2, 1]],
+      ["results.0.rows.*.$dist", "close", [0.03252247488101534, 0.01639344262295082]]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "queries": [
+      {"rank_by": ["vector", "ANN", [1, 0]], "limit": 2},
+      {"rank_by": ["vector", "ANN", [0, 1]], "limit": 1}
+     ],
+     "limit": 1,
+     "rerank_by": ["RRF", {"rank_constant": 10, "weights": [2, 1]}]
+    },
+    "expect": {"status": 200, "body": [["results.0.rows.*.$dist", "close", [0.25757575757575757]]]}
+   }
+  ]
+ },
+ {
+  "id": "Q109",
+  "also_shows": ["T149", "T151", "T152", "T153", "Q110"],
+  "area": "queries",
+  "title": "RRF requires at least two subqueries",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"queries": [{"rank_by": ["vector", "ANN", [1, 0]], "limit": 2}], "rerank_by": ["RRF"]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "two"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "queries": [
+      {"rank_by": ["vector", "ANN", [1, 0]], "limit": 2},
+      {"rank_by": ["vector", "ANN", [0, 1]], "limit": 1}
+     ],
+     "rerank_by": ["RRF", {"weights": [1]}]
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "weight"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "queries": [
+      {"rank_by": ["vector", "ANN", [1, 0]], "limit": 2},
+      {"rank_by": ["vector", "ANN", [0, 1]], "limit": 1}
+     ],
+     "rerank_by": ["RRF", {"rank_constant": 0}]
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "rank_constant"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "queries": [{"rank_by": ["vector", "ANN", [1, 0]], "limit": 2}, {"aggregate_by": {"n": ["Count"]}}],
+     "rerank_by": ["RRF"]
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   }
+  ]
+ },
+ {
+  "id": "Q178",
+  "also_shows": ["Q180", "Q181", "Q183"],
+  "area": "queries",
+  "title": "POST /v2/namespaces/:namespace/explain_query",
+  "url": "https://turbopuffer.com/docs/explain-query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "body": {"order_by": ["id", "asc"], "top_k": 10},
+    "expect": {
+     "status": 200,
+     "body": [["plan_text", "absent", false], ["rows", "absent", true], ["billing", "absent", true]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/none/explain_query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 404}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "body": {"rank_by": ["id", "asc"]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "limit"]]}
+   }
+  ]
+ }
+]

@@ -31,7 +31,7 @@ TLA2TOOLS=tla2tools.jar OPENBLAS_NUM_THREADS=1 python -m scripts.refine_durabili
 | `up`, `crashes`, `faults` | Whether the server runs, and how many crashes and errors have happened. |
 | `history` | For the invariants only: the requests whose effect was committed, in that order. |
 
-The requests are `put` (rows in one batch), `clear` (delete rows by ID), `drop` (delete the namespace and forget its operations), `bad` (a batch with an invalid row), `copy` and `recall` (both asynchronous). `Crash` is possible in every state. `Fault` is an error of the storage, or any other exception, at any transaction. `StoreRow` stores one row at a time, so a crash or an error can fall between two rows. `Expire` is the clean-up of old results.
+The requests are `put` (rows in one batch), `clear` (delete rows by ID), `drop` (delete the namespace and forget its operations; refused like `clear` and `recall` when the namespace does not exist), `bad` (a batch with an invalid row), `copy` and `recall` (both asynchronous). `Crash` is possible in every state. `Fault` is an error of the storage, or any other exception, at any transaction. `StoreRow` stores one row at a time, so a crash or an error can fall between two rows. `Expire` is the clean-up of old results.
 
 A response that is sent but never arrives is not a separate action. It is a behaviour of the model in which the client ignores what it knows, and it only weakens what has to hold.
 
@@ -62,7 +62,7 @@ Two names, two keys, one retry; two workers on a shared machine with four cores.
 
 | Configuration | Requests | Crashes | Errors | Distinct states | Time |
 | --- | --- | --- | --- | --- | --- |
-| `Durability.cfg` | put, drop, copy, recall | 2 | 1 | 1,391,477 | 1 min 22 s |
+| `Durability.cfg` | put, drop, copy, recall | 2 | 1 | 1,021,029 | 1 min 37 s |
 | `DurabilityRivals.cfg` | put, two copies to one name, a bad batch | 2 | 1 | 1,931,786 | 1 min 10 s |
 | `DurabilityEmptied.cfg` | put, clear, recall, copy over the emptied name, put | 1 | 0 | 1,825,924 | 1 min 28 s |
 | `DurabilityLive.cfg` | put, copy, recall; with both liveness properties | 2 | 1 | 229,638 | 1 min 41 s |

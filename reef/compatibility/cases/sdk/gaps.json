@@ -1,0 +1,81 @@
+[
+ {
+  "id": "K31",
+  "area": "SDK",
+  "title": "sparse_knn in the answers of schema() and update_schema()",
+  "url": "https://turbopuffer.com/docs/schema#param-sparse_knn",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"s": {"type": "{}f16", "sparse_knn": {"distance_metric": "dot_product"}}},
+     "upsert_rows": [{"id": 1, "s": {"a": 0.5}}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces/ns/schema",
+    "expect": {"status": 200, "body": [["s.sparse_knn.distance_metric", "equals", "dot_product"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v1/namespaces/ns/schema",
+    "body": {"other": "int"},
+    "expect": {"status": 200, "body": [["s.sparse_knn.distance_metric", "equals", "dot_product"]]}
+   }
+  ]
+ },
+ {
+  "id": "K32",
+  "area": "SDK",
+  "title": "ann.distance_metric in the answer of schema()",
+  "url": "https://turbopuffer.com/docs/schema#param-ann",
+  "classification": "partial",
+  "difference": "The answer of schema() shows ann true and no metric; the metadata shows it.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "text": "reset my password"},
+      {"id": 2, "vector": [0, 1], "text": "change my name"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces/ns/schema",
+    "documented": {"status": 200, "body": [["vector.ann.distance_metric", "equals", "cosine_distance"]]},
+    "observed": {"status": 200, "body": [["vector.ann", "equals", true]]}
+   }
+  ]
+ },
+ {
+  "id": "K54",
+  "area": "SDK",
+  "title": "ann {distance_metric, late_interaction: false} on a dense vector",
+  "url": "https://turbopuffer.com/docs/schema#param-ann",
+  "classification": "partial",
+  "difference": "The default late_interaction: false is refused for a dense vector when it is written out.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {
+      "vector": {"type": "[2]f32", "ann": {"distance_metric": "cosine_distance", "late_interaction": false}}
+     },
+     "upsert_rows": [{"id": 1, "vector": [1, 0]}]
+    },
+    "documented": {"status": 200},
+    "observed": {"status": 400, "body": [["error", "contains", "ann"]]}
+   }
+  ]
+ }
+]

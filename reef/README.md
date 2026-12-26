@@ -158,6 +158,7 @@ With Docker Compose, a variable reaches the server only if `compose.yaml` lists 
 | `REEF_MAX_PENDING_RECALLS` | `4` | Queued asynchronous recalls per namespace before HTTP 429 | per request |
 | `REEF_REQUIRE_KNN_FILTERS` | unset | `1` rejects kNN queries without filters, as the reference does | |
 | `REEF_LEGACY_I8` | unset | `1` returns i8 vectors as raw signed bytes in base64 (old convention) | |
+| `REEF_LEGACY_SCHEMA` | unset | `1` leaves `sparse_knn` out of the schema answer, as older recordings of the hosted service do | |
 | `REEF_EMBED_URL` | unset | OpenAI-compatible embedding endpoint | |
 | `REEF_EMBED_MODEL` | unset | Model name served at `REEF_EMBED_URL` | |
 | `REEF_EMBED_DIMS` | `512` | Output dimensions of `REEF_EMBED_MODEL` | per request |
@@ -504,7 +505,7 @@ Use the [write](https://turbopuffer.com/docs/write), [query](https://turbopuffer
 | `GET /v1/namespaces/{name}/hint_cache_warm` | Answers at once, then loads scanned vector columns and index pages into memory in the background |
 | `POST /v1/namespaces/{name}/_debug/recall` (and `GET` with `num`, `top_k` for SDK 0.1.x) | Samples nearest neighbors and optionally returns ground truth. Compares search results with all vectors, read from the vector index if there is one, otherwise from every document. Supports asynchronous polling. |
 | `POST /v2/namespaces/{name}/explain_query` | Names the path that answers each part of the query, and why if it reads every document (see [Query plans](#query-plans)) |
-| `DELETE /v2/namespaces/{name}` | Removes the named namespace. Existing branches retain their documents. |
+| `DELETE /v2/namespaces/{name}` | Removes the named namespace. Existing branches retain their documents. A namespace that does not exist gives 404 and changes nothing; a pending copy into that name goes on. |
 | `DELETE /v1/namespaces/{name}/index` | Admin only. Drops derived indexes for a writable namespace. Documents remain searchable by scan until startup backfill or a manual rebuild. |
 | Legacy v1 | Column and row writes, query, metadata, HEAD, paginated export and deletion |
 
@@ -588,7 +589,7 @@ The default query API permits unfiltered exact kNN. Set `REEF_REQUIRE_KNN_FILTER
 
 Reef stores a lookup table for filterable string, signed and unsigned integer, UUID and boolean attributes, including array elements. Equality, membership and containment can narrow the rows read for a query. An AND can use a selective subset of its predicates. An OR needs coverage of every alternative. The query engine checks the original filter again and scores all retained candidates. For example, an ANN search within a small tenant can rank every matching vector exactly.
 
-A filter that leaves at most 1,024 documents, and at most a quarter of the namespace, is answered by reading those documents. A broader filter is tested on the index: text rankings, vector rankings, sorts, counts and groups then read only the documents of the page, or none. This holds for equality, lists, ranges and word filters, joined by `And`, `Or` and `Not`. `Glob`, `Regex`, `Fuzzy` and phrases have to be checked on the documents themselves; joined by `And` with a condition that the index can test, only the documents that pass that condition are read. Whatever the index cannot answer is answered by reading every document, with the same result. `explain_query` names the reason. [See the measured comparison](benchmarks/results/s3-10k-384.md) of the first version. Index format changes require a startup backfill. Take an online backup before the first restart.
+A filter that leaves at most 1,024 documents, and at most a quarter of the namespace, is answered by reading those documents. A broader filter is tested on the index: text rankings, vector rankings, sorts, counts and groups then read only the documents of the page, or none. This holds for equality, lists, ranges and word filters, joined by `And`, `Or` and `Not`. The exceptions are ranges on strings and UUIDs, equality on floats, and `AnyLt`, `AnyLte`, `AnyGt` and `AnyGte`: a request that returns rows then reads every document. `Glob`, `Regex`, `Fuzzy` and phrases have to be checked on the documents themselves; joined by `And` with a condition that the index can test, only the documents that pass that condition are read. Whatever the index cannot answer is answered by reading every document, with the same result. `explain_query` names the reason. [See the measured comparison](benchmarks/results/s3-10k-384.md) of the first version. Index format changes require a startup backfill. Take an online backup before the first restart.
 
 ### Full-text index
 
@@ -726,7 +727,7 @@ response = ns.query(
 print(response.rows)
 ```
 
-The example requires the local SDK environment above. The generated column defaults to `embed_text`. To supply a vector directly, include it under that name in an upsert. Replace the whole row to change embedded text. Up to 256 automatic embeddings per attribute are allowed per write by default.
+The example requires the local SDK environment above. The generated column defaults to `embed_text`. `"embed": {"model": ..., "attribute": "vector"}` names another one, which the write that creates the namespace also creates. To supply a vector directly, include it under that name in an upsert. Replace the whole row to change embedded text. Up to 256 automatic embeddings per attribute are allowed per write by default.
 
 For a separate model service, set the following environment variables before starting Reef. Only use trusted endpoints. Requests for the configured model send text to that endpoint, including when a later write condition skips the document. Automatic write embeddings run before Reef takes the SQLite write lock. A concurrent change to the embedding schema can trigger another provider call. Failures that may pass are repeated (`REEF_MODEL_RETRIES`); one that lasts aborts the batch, with HTTP 429 when the provider limited the rate, 504 when it did not answer in time and 502 otherwise. Texts that were embedded before the failure are not sent again when the write is repeated while Reef still remembers their vectors.
 
@@ -735,7 +736,7 @@ For a separate model service, set the following environment variables before sta
 | OpenAI-compatible embedding endpoint | `REEF_EMBED_URL` (full endpoint), `REEF_EMBED_MODEL`, `REEF_EMBED_DIMS` | `REEF_EMBED_TOKEN` |
 | Cohere-style reranking endpoint | `REEF_RERANK_URL` (full endpoint), `REEF_RERANK_MODEL` | `REEF_RERANK_TOKEN` |
 
-With `REEF_EMBED_URL` set, `REEF_EMBED_MODELS` can register named models as a JSON object at the same endpoint. The settings below register `my-embedding-model` with two output sizes and an upstream model name. Use `dtypes` and `default_dtype` to configure the storage precision. Registered models default to `f16`. A model registered under a name that turbopuffer documents, such as `voyage/voyage-4`, takes the documented dimensions unless the entry states its own; use `alias` for the name that your endpoint knows. The single-model environment variables above use `f32`.
+With `REEF_EMBED_URL` set, `REEF_EMBED_MODELS` can register named models as a JSON object at the same endpoint. The settings below register `my-embedding-model` with two output sizes and an upstream model name. Use `dtypes` and `default_dtype` to configure the storage precision. Registered models default to `f16`. A model registered under a name that turbopuffer documents, such as `voyage/voyage-4`, takes the documented dimensions unless the entry states its own; use `alias` for the name that your endpoint knows. A longer text than the model reads is cut at its end. The limit is `max_input_bytes`. Its default is the documented context length of the model at 4 bytes per token, or 131,072 bytes for other names. Set it lower if your texts have more tokens per byte, or the endpoint may refuse them. The single-model environment variables above use `f32`.
 
 ```json
 {
@@ -787,7 +788,7 @@ Reef is an independent implementation based on the public API. [Blowfish](https:
 
 The [API overview](https://turbopuffer.com/docs/api-overview), [schema](https://turbopuffer.com/docs/schema), [backups](https://turbopuffer.com/docs/backups) and [recall](https://turbopuffer.com/docs/recall) inform the wire format, independent copies and asynchronous jobs. The [CMU talk](https://turbopuffer.com/blog/video-andy-pavlo-cmu), [Notion talk](https://turbopuffer.com/blog/video-data-council-notion), [native filtering post](https://turbopuffer.com/blog/native-filtering) and [continuous recall post](https://turbopuffer.com/blog/continuous-recall) describe production architecture. Reef uses SQLite snapshots, on-demand recall measurements and [continuous sampling](#recall-monitoring) of searches that probe clusters. It has no object-store indexing. Local CJK dictionaries approximate the hosted analyzers.
 
-See the [compatibility matrix](COMPATIBILITY.md) for verified, partial and missing API behavior.
+See the [compatibility matrix](COMPATIBILITY.md) for verified, partial and missing API behavior. The [compatibility suite](compatibility/README.md) replays recorded requests for documented features and known gaps: `python -m compatibility.runner`.
 
 Base64 vector output defaults to little-endian float32. The external Blowfish comparison sets `REEF_LEGACY_I8=1` for its older signed-byte output convention. The unit suite tests default float32 output.
 

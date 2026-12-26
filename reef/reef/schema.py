@@ -3,6 +3,7 @@
 import base64
 import binascii
 import math
+import os
 import re
 import struct
 from copy import deepcopy
@@ -576,8 +577,29 @@ def validate_filterable_strings(row, fields):
             raise ValueError(f"Invalid value for {name}: String exceeds attribute size limit")
 
 
+def holds_arrays(entry):
+    """Whether values of an attribute with this schema entry are arrays of any length."""
+    return type_of(entry).startswith("[]")
+
+
+def without_misplaced_arrays(row, schema):
+    """The row with null for each empty array whose attribute has got a type other than an array.
+
+    An empty array is accepted for an attribute without a type and does not give it one.
+    """
+    misplaced = [
+        name
+        for name, value in row.items()
+        if value == [] and name in schema and not holds_arrays(schema[name])
+    ]
+    return {**row, **dict.fromkeys(misplaced)} if misplaced else row
+
+
 def validate_row(row, schema, metric):
-    """Validate a whole row and commit inferred types only after success."""
+    """Validate a whole row and commit inferred types only after success.
+
+    An empty array of an attribute without a type is kept as it is.
+    """
     if not isinstance(row, dict) or "id" not in row:
         raise ValueError("Row must be an object containing id")
     if len(row) > 1024:
@@ -605,7 +627,7 @@ def validate_row(row, schema, metric):
         if name == "id":
             continue
         if value is None or name not in candidate:
-            normalized[name] = None if value == [] else value
+            normalized[name] = value
         else:
             try:
                 value = _normalize_value(value, candidate[name])
@@ -658,7 +680,8 @@ def public_schema(schema, metric, *, metadata=False):
         if config := _text_options(spec.pop("full_text_search", None)):
             spec["full_text_search"] = config
         if not metadata:
-            spec.pop("sparse_knn", None)
+            if os.getenv("REEF_LEGACY_SCHEMA") == "1":
+                spec.pop("sparse_knn", None)
             spec.setdefault("filterable", None)
             spec.setdefault("full_text_search", None)
         if "ann" in spec:

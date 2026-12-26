@@ -57,14 +57,14 @@ Order of the documents:
 | --- | --- |
 | `accepted_orders_agree` | If two orders of a batch are both accepted, they lead to the same schema. |
 | `uniform_batch_any_order` | If all values of each attribute without a type infer the same type, or are null, then every order is accepted or none is. |
-| `order_decides_mixed_numbers`, `order_decides_empty_lists` | Without that condition the order does decide: `0.5` then `1` is accepted, `1` then `0.5` is not; `[]` then `1` is accepted, `1` then `[]` is not. |
+| `order_decides_mixed_numbers`, `order_decides_empty_lists` | Without that condition the order does decide: `0.5` then `1` is accepted, `1` then `0.5` is not; `[]` then `1` is accepted, `1` then `[]` is not. In the first case the stored `[]` becomes null, since the attribute is a number; `tests/test_r1a_empty_arrays.py` covers that. |
 
 The wire forms:
 
 | Theorem | Meaning |
 | --- | --- |
 | `metadata_roundtrip` | The metadata form of any reached schema can be sent back as the schema of a new namespace, and gives the same metadata again. |
-| `published_roundtrip` | The same for the answer of the schema endpoint, for schemas without `sparse_knn`, which that answer leaves out. |
+| `published_roundtrip` | The same for the answer of the schema endpoint. |
 | `metadata_sent_back_changes_nothing`, `published_sent_back_changes_nothing` | Sending either form back to the same namespace leaves every stored setting as it is. |
 | `searchable_id_roundtrips` | An example: the settings of an ID with `glob` come back unchanged in both forms. |
 | `empty_ann_means_on`, `empty_ann_is_never_stored` | `ann: {}` in a request has the same outcome as `ann: true`, and no history leads to a stored `ann: {}`. |
@@ -74,6 +74,7 @@ The wire forms:
 1. **The schema of a searchable ID could not be sent back (fixed).** Both wire forms leave out that the ID is filterable, and the default for an attribute with `glob`, `regex`, `fuzzy` or full-text search is false. Creating a namespace from the answer failed with "id must be filterable". The default for the ID is now true; an explicit `filterable: false` is still refused. Sending the answer back to the same namespace was accepted, but replaced a stored `full_text_search: true` by the object with all options, which built the text index again for any attribute. Settings that stand for the same options now leave the stored form.
 2. **`ann: {}` was half on (fixed).** It was accepted and indexed like `ann: true`, but documents could lack the vector, and the metadata showed `{}` without the metric. All fields of the object are optional, so an empty one now means `ann: true` and is stored as that. A `{}` that an older version stored is shown as true, and the next write replaces it. The model starts from an empty store and has no such state; `tests/test_schema_sent_back.py` covers it.
 3. **An array attribute dropped and used for a single value in one request (fixed).** It failed with status 500, and other new types left entries of the old type in the index. Fixed histories of the comparison and `tests/test_text_rebuild.py` cover it.
+4. **The answer of the schema endpoint left out `sparse_knn` (fixed).** A namespace created from the answer lost the setting without an error, so `published_roundtrip` held only for schemas without it. The answer shows the setting now, and the theorem has no exception.
 
 ## What the comparison does
 

@@ -73,6 +73,7 @@ def main():
     env = {k: v for k, v in os.environ.items() if not k.startswith(("TURBOPUFFER_", "COMPAT_", "REEF_"))}
     env.update(
         REEF_LEGACY_I8="1",
+        REEF_LEGACY_SCHEMA="1",
         REEF_API_KEY=key,
         NO_PROXY="127.0.0.1",
         no_proxy="127.0.0.1",

@@ -30,6 +30,7 @@ from .layout import Codec, KeyUnavailable, create_layout, load_keys, read_layout
 from .models import Stale, auto_embed, embed_sources
 from .schema import (
     _FILTERABLE_STRING_LIMIT,
+    holds_arrays,
     is_vector_type,
     merge_schema,
     type_of,
@@ -104,6 +105,10 @@ CREATE TABLE IF NOT EXISTS pending(
     token TEXT PRIMARY KEY REFERENCES operations ON DELETE CASCADE, body BLOB NOT NULL,
     lifetimes BLOB
 );
+CREATE TABLE IF NOT EXISTS untyped_arrays(
+    name TEXT REFERENCES namespaces ON DELETE CASCADE, field TEXT NOT NULL,
+    PRIMARY KEY(name, field)
+) WITHOUT ROWID;
 """
 
 WRITE_FIELDS = set(
@@ -397,7 +402,11 @@ Prepared = namedtuple("Prepared", "signature stats size")
 
 
 class Plan(NamedTuple):
-    """Everything one write stores and answers, computed before the first row is changed."""
+    """Everything one write stores and answers, computed before the first row is changed.
+
+    `untyped` names the attributes without a type of which documents may hold empty arrays. None
+    leaves the stored names as they are.
+    """
 
     before: tuple | None
     schema: dict
@@ -407,6 +416,7 @@ class Plan(NamedTuple):
     response: dict
     data_changed: bool
     patched: frozenset | None = None
+    untyped: frozenset | None = None
 
 
 class Snapshot(NamedTuple):
@@ -904,6 +914,9 @@ class Store:
             ),
         )
         destination = create_layout(db, name, body, self.keys, defaults)
+        db.execute(
+            "INSERT INTO untyped_arrays SELECT ?,field FROM untyped_arrays WHERE name=?", (name, source)
+        )
         if pin is not None:
             db.execute("INSERT INTO pins(name,workers) VALUES(?,?)", (name, pin[0]))
         if branching:
@@ -1001,7 +1014,7 @@ class Store:
             info is None
             and body.get("create_namespace") is False
             or info
-            and (info["read_only"] or body.keys() & {"sharding", "encryption"})
+            and (info["read_only"] or self._changes_layout(db, name, body))
         ):
             return None
         self.window(db, name, body)
@@ -1070,7 +1083,7 @@ class Store:
             info = self._check_request(db, name, body)
             self.window(db, name, body)
             merged = self.merged_schema(info, body)
-            if merged.old.keys() - merged.schema.keys():
+            if self._discarded(db, name, merged, body):
                 return None
             codec = Codec(read_layout(db, name), self.keys)
             with closing(FilterRows(db, name, codec, body, merged.schema)) as rows:
@@ -1080,8 +1093,29 @@ class Store:
         return Snapshot(stamp, plan, selection)
 
     @staticmethod
+    def _untyped_arrays(db, name):
+        """The attributes without a type of which stored documents may hold empty arrays."""
+        return {row[0] for row in db.execute("SELECT field FROM untyped_arrays WHERE name=?", (name,))}
+
+    def _discarded(self, db, name, merged, body):
+        """The attributes whose stored values the schema of a request takes away.
+
+        They are those that it drops, and those with nothing but empty arrays that it gives a type
+        other than an array.
+        """
+        dropped = merged.old.keys() - merged.schema.keys()
+        if not isinstance(settings := body.get("schema"), dict) or not settings:
+            return dropped
+        named = self._untyped_arrays(db, name) & settings.keys()
+        return dropped | {
+            field
+            for field in named
+            if field not in merged.schema or not holds_arrays(merged.schema[field])
+        }
+
+    @staticmethod
     def _without_dropped(rows, dropped):
-        """Strip attributes removed from the schema from stored rows; return {id: row} of the rows changed."""
+        """Strip discarded attributes from stored rows; return {id: row} of the rows changed."""
         changed = {}
         for key, row in rows.items():
             if row.keys() & dropped:
@@ -1166,9 +1200,23 @@ class Store:
         info = self.info(db, name, optional=create is not False)
         if info and info["read_only"]:
             raise ValueError("💔 Writes not permitted. This namespace is read-only.")
-        if info and not body.keys() & COPY_FIELDS and body.keys() & {"sharding", "encryption"}:
+        if info and not body.keys() & COPY_FIELDS and self._changes_layout(db, name, body):
             raise ValueError("Set layout on creation or copy into a new namespace")
         return info
+
+    @staticmethod
+    def _changes_layout(db, name, body):
+        """Whether a write to an existing namespace sets a layout other than the sharding it has."""
+        if "encryption" in body:
+            return True
+        if "sharding" not in body:
+            return False
+        options = body["sharding"]
+        return (
+            not isinstance(options, dict)
+            or options != {"num_shards": read_layout(db, name).shards}
+            or type(options["num_shards"]) is not int
+        )
 
     def write(self, db, name, body, *, prepared=None, snapshot=None, fitting=None):
         """Apply one write request inside the caller's write transaction; return the write response.
@@ -1201,7 +1249,7 @@ class Store:
 
     def _rows(self, db, name, info, merged, body, snapshot):
         """The stored rows as a write under the lock reads them; {} when it needs none."""
-        dropped = merged.old.keys() - merged.schema.keys()
+        dropped = info and self._discarded(db, name, merged, body)
         needs_rows = dropped or any(
             k.startswith(("patch_", "delete")) or k == "upsert_condition" for k in body
         )
@@ -1220,7 +1268,7 @@ class Store:
         old, previous, metric, schema = merged
         if prepared and prepared.signature not in (None, embed_signature(schema)):
             raise Stale
-        dropped = old.keys() - schema.keys()
+        dropped = self._discarded(db, name, merged, body)
         changed = self._without_dropped(rows, dropped) if dropped and info else {}
         embedded = prepared.stats if prepared else None
         upserts, deletes, response, schema, selected = apply(
@@ -1241,19 +1289,37 @@ class Store:
             raise ValueError("Vector writes require distance_metric")
         if not fits and (tightened := self._tightened(old, schema)):
             self._check_strings(db, name, tightened, {row["id"] for row in upserts} | set(deletes))
+        untyped = self._untyped_arrays(db, name) - dropped if info else set()
+        retyped = {field for field in untyped if field in schema and not holds_arrays(schema[field])}
+        if retyped:
+            stored = Rows(db, name, Codec(read_layout(db, name), self.keys))
+            changed.update(self._without_dropped(stored, dropped | retyped))
         changed.update((row["id"], row) for row in upserts)
+        untyped = untyped.union(*(row.keys() - schema.keys() for row in upserts)) - schema.keys()
         for key in deletes:
             changed.pop(key, None)
         before = (old, previous) if info else None
         data_changed = bool(upserts or deletes)
-        patched = None if dropped else patched_attributes(body, schema)
-        plan = Plan(before, schema, metric, changed, deletes, response, data_changed, patched)
+        patched = None if dropped or retyped else patched_attributes(body, schema)
+        plan = Plan(
+            before,
+            schema,
+            metric,
+            changed,
+            deletes,
+            response,
+            data_changed,
+            patched,
+            frozenset(untyped),
+        )
         return plan, selected
 
     def _persist(self, db, name, body, plan):
         """Store a plan: the namespace record, the documents and their index."""
         if plan.data_changed or plan.before != (plan.schema, plan.metric):
             self._save_namespace(db, name, plan.schema, plan.metric, plan.data_changed)
+        if plan.untyped is not None:
+            self._save_untyped_arrays(db, name, plan.untyped)
         layout = read_layout(db, name) if plan.before else create_layout(db, name, body, self.keys)
         codec = Codec(layout, self.keys)
         keys = [str(key) for key in (*plan.changed, *plan.deletes)]
@@ -1277,6 +1343,15 @@ class Store:
         if plan.patched is not None and self.body_format == bodies.BINARY_FORMAT and not encrypted:
             keys = [str(key) for key in plan.changed]
             bodies.refer(db, name, bodies.stored_references(db, name, keys))
+
+    def _save_untyped_arrays(self, db, name, fields):
+        """Store which attributes without a type may have empty arrays."""
+        stored = self._untyped_arrays(db, name)
+        for sql, changes in (
+            ("DELETE FROM untyped_arrays WHERE name=? AND field=?", stored - fields),
+            ("INSERT INTO untyped_arrays VALUES(?,?)", fields - stored),
+        ):
+            db.executemany(sql, [(name, field) for field in changes])
 
     def _kept_binary(self, db, name, plan):
         """The keys of patched documents that have to stay in format 2 whatever the setting says.
