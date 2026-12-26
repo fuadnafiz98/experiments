@@ -1,0 +1,1165 @@
+[
+ {
+  "id": "Q36",
+  "also_shows": ["Q37", "Q38", "Q39"],
+  "area": "queries",
+  "title": "include_attributes as list",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {
+      "t": {"type": "string", "full_text_search": true},
+      "title": {"type": "string", "full_text_search": true},
+      "s": {"type": "{}f16", "sparse_knn": {"distance_metric": "dot_product"}}
+     },
+     "upsert_rows": [
+      {
+       "id": 1,
+       "vector": [1, 0],
+       "t": "the quick brown fox",
+       "title": "fox",
+       "a": 1,
+       "c": "y",
+       "s": {"d0": 0.1, "d1": 1}
+      },
+      {
+       "id": 2,
+       "vector": [2, 0],
+       "t": "quick jumping fox",
+       "title": "jumping",
+       "a": 2,
+       "c": "z",
+       "s": {"d0": 0.2, "d1": 1}
+      },
+      {
+       "id": 3,
+       "vector": [3, 0],
+       "t": "slow turtle",
+       "title": "turtle",
+       "a": 0,
+       "c": "x",
+       "s": {"d0": 0.3, "d1": 1}
+      },
+      {
+       "id": 4,
+       "vector": [4, 0],
+       "t": "lazy dog",
+       "title": "dog",
+       "a": 1,
+       "c": "y",
+       "s": {"d0": 0.4, "d1": 1}
+      },
+      {
+       "id": 5,
+       "vector": [5, 0],
+       "t": "a fox in a long sentence about many other things",
+       "title": "other",
+       "a": 2,
+       "c": "z",
+       "s": {"d0": 0.5, "d1": 1}
+      },
+      {
+       "id": 6,
+       "vector": [6, 0],
+       "t": "bird",
+       "title": "bird",
+       "a": 0,
+       "c": "x",
+       "s": {"d0": 0.6, "d1": 1}
+      }
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["vector", "ANN", [1, 0]], "limit": 1, "include_attributes": ["c", "a"]},
+    "expect": {"status": 200, "body": [["rows", "equals", [{"id": 1, "c": "y", "a": 1, "$dist": 0.0}]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 1, "include_attributes": true},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.0.vector", "equals", [1.0, 0.0]],
+      ["rows.0.t", "equals", "the quick brown fox"],
+      ["rows.0.c", "equals", "y"],
+      ["rows.0.s", "absent", false]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["vector", "ANN", [1, 0]], "limit": 1},
+    "expect": {"status": 200, "body": [["rows", "equals", [{"id": 1, "$dist": 0.0}]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 1, "include_attributes": []},
+    "expect": {"status": 200, "body": [["rows", "equals", [{"id": 1}]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 1, "include_attributes": ["missing_a"]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "missing_a"]]}
+   }
+  ]
+ },
+ {
+  "id": "Q40",
+  "also_shows": ["Q41", "Q42"],
+  "area": "queries",
+  "title": "exclude_attributes",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {
+      "t": {"type": "string", "full_text_search": true},
+      "title": {"type": "string", "full_text_search": true},
+      "s": {"type": "{}f16", "sparse_knn": {"distance_metric": "dot_product"}}
+     },
+     "upsert_rows": [
+      {
+       "id": 1,
+       "vector": [1, 0],
+       "t": "the quick brown fox",
+       "title": "fox",
+       "a": 1,
+       "c": "y",
+       "s": {"d0": 0.1, "d1": 1}
+      },
+      {
+       "id": 2,
+       "vector": [2, 0],
+       "t": "quick jumping fox",
+       "title": "jumping",
+       "a": 2,
+       "c": "z",
+       "s": {"d0": 0.2, "d1": 1}
+      },
+      {
+       "id": 3,
+       "vector": [3, 0],
+       "t": "slow turtle",
+       "title": "turtle",
+       "a": 0,
+       "c": "x",
+       "s": {"d0": 0.3, "d1": 1}
+      },
+      {
+       "id": 4,
+       "vector": [4, 0],
+       "t": "lazy dog",
+       "title": "dog",
+       "a": 1,
+       "c": "y",
+       "s": {"d0": 0.4, "d1": 1}
+      },
+      {
+       "id": 5,
+       "vector": [5, 0],
+       "t": "a fox in a long sentence about many other things",
+       "title": "other",
+       "a": 2,
+       "c": "z",
+       "s": {"d0": 0.5, "d1": 1}
+      },
+      {
+       "id": 6,
+       "vector": [6, 0],
+       "t": "bird",
+       "title": "bird",
+       "a": 0,
+       "c": "x",
+       "s": {"d0": 0.6, "d1": 1}
+      }
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 1, "exclude_attributes": ["vector", "s", "t"]},
+    "expect": {"status": 200, "body": [["rows", "equals", [{"id": 1, "title": "fox", "a": 1, "c": "y"}]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 1, "exclude_attributes": ["vector", "s", "t", "unknown"]},
+    "expect": {"status": 200, "body": [["rows", "equals", [{"id": 1, "title": "fox", "a": 1, "c": "y"}]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 1, "exclude_attributes": ["t"], "include_attributes": ["a"]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "exclusive"]]}
+   }
+  ]
+ },
+ {
+  "id": "Q43",
+  "also_shows": ["Q46", "Q47", "Q49", "Q50", "Q51", "Q126"],
+  "area": "queries",
+  "title": "compute_attributes",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {"t": {"type": "string", "full_text_search": true}},
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 2, 2.4], "t": "Hello there. The pufferfish swims."},
+      {"id": 2, "vector": [1, 2, 4], "t": "A whale."}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "save": {"score": "rows.0.b"},
+    "body": {
+     "rank_by": ["t", "BM25", "pufferfish"],
+     "limit": 1,
+     "compute_attributes": {
+      "v": ["vector", "VectorDist", [1, 2, 3]],
+      "b": ["t", "BM25", "pufferfish"],
+      "h": ["Highlight", "t"]
+     }
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.*.id", "equals", [1]],
+      ["rows.0.v", "close", 0.36],
+      ["rows.0.b", "at_least", 0.01],
+      ["rows.0.h.*.text", "equals", ["The pufferfish swims."]]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "pufferfish"], "limit": 1},
+    "expect": {"status": 200, "body": [["rows.0.$dist", "at_least", 0.01]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "compute_attributes": {
+      "h": [
+       "Highlight",
+       "t",
+       {"fragment_by": "word", "rank_fragments_by": ["$fragment", "BM25", "pufferfish whale"]}
+      ]
+     }
+    },
+    "expect": {
+     "status": 200,
+     "body": [["rows.0.h.*.text", "equals", ["pufferfish"]], ["rows.1.h.*.text", "equals", ["whale"]]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "compute_attributes": {"h": ["Highlight", "t", {"rank_fragments_by": ["$fragment", "BM25", "pufferfish"]}]}
+    },
+    "expect": {
+     "status": 200,
+     "body": [["rows.0.h.*.text", "equals", ["The pufferfish swims."]], ["rows.1.h", "equals", []]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "Q44",
+  "area": "queries",
+  "title": "Computed attributes do not affect matching or ranking",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {
+      "t": {"type": "string", "full_text_search": true},
+      "title": {"type": "string", "full_text_search": true},
+      "s": {"type": "{}f16", "sparse_knn": {"distance_metric": "dot_product"}}
+     },
+     "upsert_rows": [
+      {
+       "id": 1,
+       "vector": [1, 0],
+       "t": "the quick brown fox",
+       "title": "fox",
+       "a": 1,
+       "c": "y",
+       "s": {"d0": 0.1, "d1": 1}
+      },
+      {
+       "id": 2,
+       "vector": [2, 0],
+       "t": "quick jumping fox",
+       "title": "jumping",
+       "a": 2,
+       "c": "z",
+       "s": {"d0": 0.2, "d1": 1}
+      },
+      {
+       "id": 3,
+       "vector": [3, 0],
+       "t": "slow turtle",
+       "title": "turtle",
+       "a": 0,
+       "c": "x",
+       "s": {"d0": 0.3, "d1": 1}
+      },
+      {
+       "id": 4,
+       "vector": [4, 0],
+       "t": "lazy dog",
+       "title": "dog",
+       "a": 1,
+       "c": "y",
+       "s": {"d0": 0.4, "d1": 1}
+      },
+      {
+       "id": 5,
+       "vector": [5, 0],
+       "t": "a fox in a long sentence about many other things",
+       "title": "other",
+       "a": 2,
+       "c": "z",
+       "s": {"d0": 0.5, "d1": 1}
+      },
+      {
+       "id": 6,
+       "vector": [6, 0],
+       "t": "bird",
+       "title": "bird",
+       "a": 0,
+       "c": "x",
+       "s": {"d0": 0.6, "d1": 1}
+      }
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "compute_attributes": {"b": ["t", "BM25", "fox"]}},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.*.id", "equals", [1, 2, 3, 4, 5, 6]],
+      ["rows.0.b", "at_least", 0.01],
+      ["rows.2.b", "equals", 0.0],
+      ["rows.3.b", "equals", 0.0]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "Q45",
+  "area": "queries",
+  "title": "Up to 256 computed attributes",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": true}},
+     "upsert_rows": [{"id": 1, "t": "x", "n": 3}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "compute_attributes": {
+      "c0": ["t", "BM25", "x"],
+      "c1": ["t", "BM25", "x"],
+      "c2": ["t", "BM25", "x"],
+      "c3": ["t", "BM25", "x"],
+      "c4": ["t", "BM25", "x"],
+      "c5": ["t", "BM25", "x"],
+      "c6": ["t", "BM25", "x"],
+      "c7": ["t", "BM25", "x"],
+      "c8": ["t", "BM25", "x"],
+      "c9": ["t", "BM25", "x"],
+      "c10": ["t", "BM25", "x"],
+      "c11": ["t", "BM25", "x"],
+      "c12": ["t", "BM25", "x"],
+      "c13": ["t", "BM25", "x"],
+      "c14": ["t", "BM25", "x"],
+      "c15": ["t", "BM25", "x"],
+      "c16": ["t", "BM25", "x"],
+      "c17": ["t", "BM25", "x"],
+      "c18": ["t", "BM25", "x"],
+      "c19": ["t", "BM25", "x"],
+      "c20": ["t", "BM25", "x"],
+      "c21": ["t", "BM25", "x"],
+      "c22": ["t", "BM25", "x"],
+      "c23": ["t", "BM25", "x"],
+      "c24": ["t", "BM25", "x"],
+      "c25": ["t", "BM25", "x"],
+      "c26": ["t", "BM25", "x"],
+      "c27": ["t", "BM25", "x"],
+      "c28": ["t", "BM25", "x"],
+      "c29": ["t", "BM25", "x"],
+      "c30": ["t", "BM25", "x"],
+      "c31": ["t", "BM25", "x"],
+      "c32": ["t", "BM25", "x"],
+      "c33": ["t", "BM25", "x"],
+      "c34": ["t", "BM25", "x"],
+      "c35": ["t", "BM25", "x"],
+      "c36": ["t", "BM25", "x"],
+      "c37": ["t", "BM25", "x"],
+      "c38": ["t", "BM25", "x"],
+      "c39": ["t", "BM25", "x"],
+      "c40": ["t", "BM25", "x"],
+      "c41": ["t", "BM25", "x"],
+      "c42": ["t", "BM25", "x"],
+      "c43": ["t", "BM25", "x"],
+      "c44": ["t", "BM25", "x"],
+      "c45": ["t", "BM25", "x"],
+      "c46": ["t", "BM25", "x"],
+      "c47": ["t", "BM25", "x"],
+      "c48": ["t", "BM25", "x"],
+      "c49": ["t", "BM25", "x"],
+      "c50": ["t", "BM25", "x"],
+      "c51": ["t", "BM25", "x"],
+      "c52": ["t", "BM25", "x"],
+      "c53": ["t", "BM25", "x"],
+      "c54": ["t", "BM25", "x"],
+      "c55": ["t", "BM25", "x"],
+      "c56": ["t", "BM25", "x"],
+      "c57": ["t", "BM25", "x"],
+      "c58": ["t", "BM25", "x"],
+      "c59": ["t", "BM25", "x"],
+      "c60": ["t", "BM25", "x"],
+      "c61": ["t", "BM25", "x"],
+      "c62": ["t", "BM25", "x"],
+      "c63": ["t", "BM25", "x"],
+      "c64": ["t", "BM25", "x"],
+      "c65": ["t", "BM25", "x"],
+      "c66": ["t", "BM25", "x"],
+      "c67": ["t", "BM25", "x"],
+      "c68": ["t", "BM25", "x"],
+      "c69": ["t", "BM25", "x"],
+      "c70": ["t", "BM25", "x"],
+      "c71": ["t", "BM25", "x"],
+      "c72": ["t", "BM25", "x"],
+      "c73": ["t", "BM25", "x"],
+      "c74": ["t", "BM25", "x"],
+      "c75": ["t", "BM25", "x"],
+      "c76": ["t", "BM25", "x"],
+      "c77": ["t", "BM25", "x"],
+      "c78": ["t", "BM25", "x"],
+      "c79": ["t", "BM25", "x"],
+      "c80": ["t", "BM25", "x"],
+      "c81": ["t", "BM25", "x"],
+      "c82": ["t", "BM25", "x"],
+      "c83": ["t", "BM25", "x"],
+      "c84": ["t", "BM25", "x"],
+      "c85": ["t", "BM25", "x"],
+      "c86": ["t", "BM25", "x"],
+      "c87": ["t", "BM25", "x"],
+      "c88": ["t", "BM25", "x"],
+      "c89": ["t", "BM25", "x"],
+      "c90": ["t", "BM25", "x"],
+      "c91": ["t", "BM25", "x"],
+      "c92": ["t", "BM25", "x"],
+      "c93": ["t", "BM25", "x"],
+      "c94": ["t", "BM25", "x"],
+      "c95": ["t", "BM25", "x"],
+      "c96": ["t", "BM25", "x"],
+      "c97": ["t", "BM25", "x"],
+      "c98": ["t", "BM25", "x"],
+      "c99": ["t", "BM25", "x"],
+      "c100": ["t", "BM25", "x"],
+      "c101": ["t", "BM25", "x"],
+      "c102": ["t", "BM25", "x"],
+      "c103": ["t", "BM25", "x"],
+      "c104": ["t", "BM25", "x"],
+      "c105": ["t", "BM25", "x"],
+      "c106": ["t", "BM25", "x"],
+      "c107": ["t", "BM25", "x"],
+      "c108": ["t", "BM25", "x"],
+      "c109": ["t", "BM25", "x"],
+      "c110": ["t", "BM25", "x"],
+      "c111": ["t", "BM25", "x"],
+      "c112": ["t", "BM25", "x"],
+      "c113": ["t", "BM25", "x"],
+      "c114": ["t", "BM25", "x"],
+      "c115": ["t", "BM25", "x"],
+      "c116": ["t", "BM25", "x"],
+      "c117": ["t", "BM25", "x"],
+      "c118": ["t", "BM25", "x"],
+      "c119": ["t", "BM25", "x"],
+      "c120": ["t", "BM25", "x"],
+      "c121": ["t", "BM25", "x"],
+      "c122": ["t", "BM25", "x"],
+      "c123": ["t", "BM25", "x"],
+      "c124": ["t", "BM25", "x"],
+      "c125": ["t", "BM25", "x"],
+      "c126": ["t", "BM25", "x"],
+      "c127": ["t", "BM25", "x"],
+      "c128": ["t", "BM25", "x"],
+      "c129": ["t", "BM25", "x"],
+      "c130": ["t", "BM25", "x"],
+      "c131": ["t", "BM25", "x"],
+      "c132": ["t", "BM25", "x"],
+      "c133": ["t", "BM25", "x"],
+      "c134": ["t", "BM25", "x"],
+      "c135": ["t", "BM25", "x"],
+      "c136": ["t", "BM25", "x"],
+      "c137": ["t", "BM25", "x"],
+      "c138": ["t", "BM25", "x"],
+      "c139": ["t", "BM25", "x"],
+      "c140": ["t", "BM25", "x"],
+      "c141": ["t", "BM25", "x"],
+      "c142": ["t", "BM25", "x"],
+      "c143": ["t", "BM25", "x"],
+      "c144": ["t", "BM25", "x"],
+      "c145": ["t", "BM25", "x"],
+      "c146": ["t", "BM25", "x"],
+      "c147": ["t", "BM25", "x"],
+      "c148": ["t", "BM25", "x"],
+      "c149": ["t", "BM25", "x"],
+      "c150": ["t", "BM25", "x"],
+      "c151": ["t", "BM25", "x"],
+      "c152": ["t", "BM25", "x"],
+      "c153": ["t", "BM25", "x"],
+      "c154": ["t", "BM25", "x"],
+      "c155": ["t", "BM25", "x"],
+      "c156": ["t", "BM25", "x"],
+      "c157": ["t", "BM25", "x"],
+      "c158": ["t", "BM25", "x"],
+      "c159": ["t", "BM25", "x"],
+      "c160": ["t", "BM25", "x"],
+      "c161": ["t", "BM25", "x"],
+      "c162": ["t", "BM25", "x"],
+      "c163": ["t", "BM25", "x"],
+      "c164": ["t", "BM25", "x"],
+      "c165": ["t", "BM25", "x"],
+      "c166": ["t", "BM25", "x"],
+      "c167": ["t", "BM25", "x"],
+      "c168": ["t", "BM25", "x"],
+      "c169": ["t", "BM25", "x"],
+      "c170": ["t", "BM25", "x"],
+      "c171": ["t", "BM25", "x"],
+      "c172": ["t", "BM25", "x"],
+      "c173": ["t", "BM25", "x"],
+      "c174": ["t", "BM25", "x"],
+      "c175": ["t", "BM25", "x"],
+      "c176": ["t", "BM25", "x"],
+      "c177": ["t", "BM25", "x"],
+      "c178": ["t", "BM25", "x"],
+      "c179": ["t", "BM25", "x"],
+      "c180": ["t", "BM25", "x"],
+      "c181": ["t", "BM25", "x"],
+      "c182": ["t", "BM25", "x"],
+      "c183": ["t", "BM25", "x"],
+      "c184": ["t", "BM25", "x"],
+      "c185": ["t", "BM25", "x"],
+      "c186": ["t", "BM25", "x"],
+      "c187": ["t", "BM25", "x"],
+      "c188": ["t", "BM25", "x"],
+      "c189": ["t", "BM25", "x"],
+      "c190": ["t", "BM25", "x"],
+      "c191": ["t", "BM25", "x"],
+      "c192": ["t", "BM25", "x"],
+      "c193": ["t", "BM25", "x"],
+      "c194": ["t", "BM25", "x"],
+      "c195": ["t", "BM25", "x"],
+      "c196": ["t", "BM25", "x"],
+      "c197": ["t", "BM25", "x"],
+      "c198": ["t", "BM25", "x"],
+      "c199": ["t", "BM25", "x"],
+      "c200": ["t", "BM25", "x"],
+      "c201": ["t", "BM25", "x"],
+      "c202": ["t", "BM25", "x"],
+      "c203": ["t", "BM25", "x"],
+      "c204": ["t", "BM25", "x"],
+      "c205": ["t", "BM25", "x"],
+      "c206": ["t", "BM25", "x"],
+      "c207": ["t", "BM25", "x"],
+      "c208": ["t", "BM25", "x"],
+      "c209": ["t", "BM25", "x"],
+      "c210": ["t", "BM25", "x"],
+      "c211": ["t", "BM25", "x"],
+      "c212": ["t", "BM25", "x"],
+      "c213": ["t", "BM25", "x"],
+      "c214": ["t", "BM25", "x"],
+      "c215": ["t", "BM25", "x"],
+      "c216": ["t", "BM25", "x"],
+      "c217": ["t", "BM25", "x"],
+      "c218": ["t", "BM25", "x"],
+      "c219": ["t", "BM25", "x"],
+      "c220": ["t", "BM25", "x"],
+      "c221": ["t", "BM25", "x"],
+      "c222": ["t", "BM25", "x"],
+      "c223": ["t", "BM25", "x"],
+      "c224": ["t", "BM25", "x"],
+      "c225": ["t", "BM25", "x"],
+      "c226": ["t", "BM25", "x"],
+      "c227": ["t", "BM25", "x"],
+      "c228": ["t", "BM25", "x"],
+      "c229": ["t", "BM25", "x"],
+      "c230": ["t", "BM25", "x"],
+      "c231": ["t", "BM25", "x"],
+      "c232": ["t", "BM25", "x"],
+      "c233": ["t", "BM25", "x"],
+      "c234": ["t", "BM25", "x"],
+      "c235": ["t", "BM25", "x"],
+      "c236": ["t", "BM25", "x"],
+      "c237": ["t", "BM25", "x"],
+      "c238": ["t", "BM25", "x"],
+      "c239": ["t", "BM25", "x"],
+      "c240": ["t", "BM25", "x"],
+      "c241": ["t", "BM25", "x"],
+      "c242": ["t", "BM25", "x"],
+      "c243": ["t", "BM25", "x"],
+      "c244": ["t", "BM25", "x"],
+      "c245": ["t", "BM25", "x"],
+      "c246": ["t", "BM25", "x"],
+      "c247": ["t", "BM25", "x"],
+      "c248": ["t", "BM25", "x"],
+      "c249": ["t", "BM25", "x"],
+      "c250": ["t", "BM25", "x"],
+      "c251": ["t", "BM25", "x"],
+      "c252": ["t", "BM25", "x"],
+      "c253": ["t", "BM25", "x"],
+      "c254": ["t", "BM25", "x"],
+      "c255": ["t", "BM25", "x"]
+     }
+    },
+    "expect": {"status": 200, "body": [["rows.0.c255", "at_least", 0.01]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "compute_attributes": {
+      "c0": ["t", "BM25", "x"],
+      "c1": ["t", "BM25", "x"],
+      "c2": ["t", "BM25", "x"],
+      "c3": ["t", "BM25", "x"],
+      "c4": ["t", "BM25", "x"],
+      "c5": ["t", "BM25", "x"],
+      "c6": ["t", "BM25", "x"],
+      "c7": ["t", "BM25", "x"],
+      "c8": ["t", "BM25", "x"],
+      "c9": ["t", "BM25", "x"],
+      "c10": ["t", "BM25", "x"],
+      "c11": ["t", "BM25", "x"],
+      "c12": ["t", "BM25", "x"],
+      "c13": ["t", "BM25", "x"],
+      "c14": ["t", "BM25", "x"],
+      "c15": ["t", "BM25", "x"],
+      "c16": ["t", "BM25", "x"],
+      "c17": ["t", "BM25", "x"],
+      "c18": ["t", "BM25", "x"],
+      "c19": ["t", "BM25", "x"],
+      "c20": ["t", "BM25", "x"],
+      "c21": ["t", "BM25", "x"],
+      "c22": ["t", "BM25", "x"],
+      "c23": ["t", "BM25", "x"],
+      "c24": ["t", "BM25", "x"],
+      "c25": ["t", "BM25", "x"],
+      "c26": ["t", "BM25", "x"],
+      "c27": ["t", "BM25", "x"],
+      "c28": ["t", "BM25", "x"],
+      "c29": ["t", "BM25", "x"],
+      "c30": ["t", "BM25", "x"],
+      "c31": ["t", "BM25", "x"],
+      "c32": ["t", "BM25", "x"],
+      "c33": ["t", "BM25", "x"],
+      "c34": ["t", "BM25", "x"],
+      "c35": ["t", "BM25", "x"],
+      "c36": ["t", "BM25", "x"],
+      "c37": ["t", "BM25", "x"],
+      "c38": ["t", "BM25", "x"],
+      "c39": ["t", "BM25", "x"],
+      "c40": ["t", "BM25", "x"],
+      "c41": ["t", "BM25", "x"],
+      "c42": ["t", "BM25", "x"],
+      "c43": ["t", "BM25", "x"],
+      "c44": ["t", "BM25", "x"],
+      "c45": ["t", "BM25", "x"],
+      "c46": ["t", "BM25", "x"],
+      "c47": ["t", "BM25", "x"],
+      "c48": ["t", "BM25", "x"],
+      "c49": ["t", "BM25", "x"],
+      "c50": ["t", "BM25", "x"],
+      "c51": ["t", "BM25", "x"],
+      "c52": ["t", "BM25", "x"],
+      "c53": ["t", "BM25", "x"],
+      "c54": ["t", "BM25", "x"],
+      "c55": ["t", "BM25", "x"],
+      "c56": ["t", "BM25", "x"],
+      "c57": ["t", "BM25", "x"],
+      "c58": ["t", "BM25", "x"],
+      "c59": ["t", "BM25", "x"],
+      "c60": ["t", "BM25", "x"],
+      "c61": ["t", "BM25", "x"],
+      "c62": ["t", "BM25", "x"],
+      "c63": ["t", "BM25", "x"],
+      "c64": ["t", "BM25", "x"],
+      "c65": ["t", "BM25", "x"],
+      "c66": ["t", "BM25", "x"],
+      "c67": ["t", "BM25", "x"],
+      "c68": ["t", "BM25", "x"],
+      "c69": ["t", "BM25", "x"],
+      "c70": ["t", "BM25", "x"],
+      "c71": ["t", "BM25", "x"],
+      "c72": ["t", "BM25", "x"],
+      "c73": ["t", "BM25", "x"],
+      "c74": ["t", "BM25", "x"],
+      "c75": ["t", "BM25", "x"],
+      "c76": ["t", "BM25", "x"],
+      "c77": ["t", "BM25", "x"],
+      "c78": ["t", "BM25", "x"],
+      "c79": ["t", "BM25", "x"],
+      "c80": ["t", "BM25", "x"],
+      "c81": ["t", "BM25", "x"],
+      "c82": ["t", "BM25", "x"],
+      "c83": ["t", "BM25", "x"],
+      "c84": ["t", "BM25", "x"],
+      "c85": ["t", "BM25", "x"],
+      "c86": ["t", "BM25", "x"],
+      "c87": ["t", "BM25", "x"],
+      "c88": ["t", "BM25", "x"],
+      "c89": ["t", "BM25", "x"],
+      "c90": ["t", "BM25", "x"],
+      "c91": ["t", "BM25", "x"],
+      "c92": ["t", "BM25", "x"],
+      "c93": ["t", "BM25", "x"],
+      "c94": ["t", "BM25", "x"],
+      "c95": ["t", "BM25", "x"],
+      "c96": ["t", "BM25", "x"],
+      "c97": ["t", "BM25", "x"],
+      "c98": ["t", "BM25", "x"],
+      "c99": ["t", "BM25", "x"],
+      "c100": ["t", "BM25", "x"],
+      "c101": ["t", "BM25", "x"],
+      "c102": ["t", "BM25", "x"],
+      "c103": ["t", "BM25", "x"],
+      "c104": ["t", "BM25", "x"],
+      "c105": ["t", "BM25", "x"],
+      "c106": ["t", "BM25", "x"],
+      "c107": ["t", "BM25", "x"],
+      "c108": ["t", "BM25", "x"],
+      "c109": ["t", "BM25", "x"],
+      "c110": ["t", "BM25", "x"],
+      "c111": ["t", "BM25", "x"],
+      "c112": ["t", "BM25", "x"],
+      "c113": ["t", "BM25", "x"],
+      "c114": ["t", "BM25", "x"],
+      "c115": ["t", "BM25", "x"],
+      "c116": ["t", "BM25", "x"],
+      "c117": ["t", "BM25", "x"],
+      "c118": ["t", "BM25", "x"],
+      "c119": ["t", "BM25", "x"],
+      "c120": ["t", "BM25", "x"],
+      "c121": ["t", "BM25", "x"],
+      "c122": ["t", "BM25", "x"],
+      "c123": ["t", "BM25", "x"],
+      "c124": ["t", "BM25", "x"],
+      "c125": ["t", "BM25", "x"],
+      "c126": ["t", "BM25", "x"],
+      "c127": ["t", "BM25", "x"],
+      "c128": ["t", "BM25", "x"],
+      "c129": ["t", "BM25", "x"],
+      "c130": ["t", "BM25", "x"],
+      "c131": ["t", "BM25", "x"],
+      "c132": ["t", "BM25", "x"],
+      "c133": ["t", "BM25", "x"],
+      "c134": ["t", "BM25", "x"],
+      "c135": ["t", "BM25", "x"],
+      "c136": ["t", "BM25", "x"],
+      "c137": ["t", "BM25", "x"],
+      "c138": ["t", "BM25", "x"],
+      "c139": ["t", "BM25", "x"],
+      "c140": ["t", "BM25", "x"],
+      "c141": ["t", "BM25", "x"],
+      "c142": ["t", "BM25", "x"],
+      "c143": ["t", "BM25", "x"],
+      "c144": ["t", "BM25", "x"],
+      "c145": ["t", "BM25", "x"],
+      "c146": ["t", "BM25", "x"],
+      "c147": ["t", "BM25", "x"],
+      "c148": ["t", "BM25", "x"],
+      "c149": ["t", "BM25", "x"],
+      "c150": ["t", "BM25", "x"],
+      "c151": ["t", "BM25", "x"],
+      "c152": ["t", "BM25", "x"],
+      "c153": ["t", "BM25", "x"],
+      "c154": ["t", "BM25", "x"],
+      "c155": ["t", "BM25", "x"],
+      "c156": ["t", "BM25", "x"],
+      "c157": ["t", "BM25", "x"],
+      "c158": ["t", "BM25", "x"],
+      "c159": ["t", "BM25", "x"],
+      "c160": ["t", "BM25", "x"],
+      "c161": ["t", "BM25", "x"],
+      "c162": ["t", "BM25", "x"],
+      "c163": ["t", "BM25", "x"],
+      "c164": ["t", "BM25", "x"],
+      "c165": ["t", "BM25", "x"],
+      "c166": ["t", "BM25", "x"],
+      "c167": ["t", "BM25", "x"],
+      "c168": ["t", "BM25", "x"],
+      "c169": ["t", "BM25", "x"],
+      "c170": ["t", "BM25", "x"],
+      "c171": ["t", "BM25", "x"],
+      "c172": ["t", "BM25", "x"],
+      "c173": ["t", "BM25", "x"],
+      "c174": ["t", "BM25", "x"],
+      "c175": ["t", "BM25", "x"],
+      "c176": ["t", "BM25", "x"],
+      "c177": ["t", "BM25", "x"],
+      "c178": ["t", "BM25", "x"],
+      "c179": ["t", "BM25", "x"],
+      "c180": ["t", "BM25", "x"],
+      "c181": ["t", "BM25", "x"],
+      "c182": ["t", "BM25", "x"],
+      "c183": ["t", "BM25", "x"],
+      "c184": ["t", "BM25", "x"],
+      "c185": ["t", "BM25", "x"],
+      "c186": ["t", "BM25", "x"],
+      "c187": ["t", "BM25", "x"],
+      "c188": ["t", "BM25", "x"],
+      "c189": ["t", "BM25", "x"],
+      "c190": ["t", "BM25", "x"],
+      "c191": ["t", "BM25", "x"],
+      "c192": ["t", "BM25", "x"],
+      "c193": ["t", "BM25", "x"],
+      "c194": ["t", "BM25", "x"],
+      "c195": ["t", "BM25", "x"],
+      "c196": ["t", "BM25", "x"],
+      "c197": ["t", "BM25", "x"],
+      "c198": ["t", "BM25", "x"],
+      "c199": ["t", "BM25", "x"],
+      "c200": ["t", "BM25", "x"],
+      "c201": ["t", "BM25", "x"],
+      "c202": ["t", "BM25", "x"],
+      "c203": ["t", "BM25", "x"],
+      "c204": ["t", "BM25", "x"],
+      "c205": ["t", "BM25", "x"],
+      "c206": ["t", "BM25", "x"],
+      "c207": ["t", "BM25", "x"],
+      "c208": ["t", "BM25", "x"],
+      "c209": ["t", "BM25", "x"],
+      "c210": ["t", "BM25", "x"],
+      "c211": ["t", "BM25", "x"],
+      "c212": ["t", "BM25", "x"],
+      "c213": ["t", "BM25", "x"],
+      "c214": ["t", "BM25", "x"],
+      "c215": ["t", "BM25", "x"],
+      "c216": ["t", "BM25", "x"],
+      "c217": ["t", "BM25", "x"],
+      "c218": ["t", "BM25", "x"],
+      "c219": ["t", "BM25", "x"],
+      "c220": ["t", "BM25", "x"],
+      "c221": ["t", "BM25", "x"],
+      "c222": ["t", "BM25", "x"],
+      "c223": ["t", "BM25", "x"],
+      "c224": ["t", "BM25", "x"],
+      "c225": ["t", "BM25", "x"],
+      "c226": ["t", "BM25", "x"],
+      "c227": ["t", "BM25", "x"],
+      "c228": ["t", "BM25", "x"],
+      "c229": ["t", "BM25", "x"],
+      "c230": ["t", "BM25", "x"],
+      "c231": ["t", "BM25", "x"],
+      "c232": ["t", "BM25", "x"],
+      "c233": ["t", "BM25", "x"],
+      "c234": ["t", "BM25", "x"],
+      "c235": ["t", "BM25", "x"],
+      "c236": ["t", "BM25", "x"],
+      "c237": ["t", "BM25", "x"],
+      "c238": ["t", "BM25", "x"],
+      "c239": ["t", "BM25", "x"],
+      "c240": ["t", "BM25", "x"],
+      "c241": ["t", "BM25", "x"],
+      "c242": ["t", "BM25", "x"],
+      "c243": ["t", "BM25", "x"],
+      "c244": ["t", "BM25", "x"],
+      "c245": ["t", "BM25", "x"],
+      "c246": ["t", "BM25", "x"],
+      "c247": ["t", "BM25", "x"],
+      "c248": ["t", "BM25", "x"],
+      "c249": ["t", "BM25", "x"],
+      "c250": ["t", "BM25", "x"],
+      "c251": ["t", "BM25", "x"],
+      "c252": ["t", "BM25", "x"],
+      "c253": ["t", "BM25", "x"],
+      "c254": ["t", "BM25", "x"],
+      "c255": ["t", "BM25", "x"],
+      "c256": ["t", "BM25", "x"]
+     }
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "256"]]}
+   }
+  ]
+ },
+ {
+  "id": "Q48",
+  "area": "queries",
+  "title": "compute other FTS operators",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {
+      "t": {"type": "string", "full_text_search": true, "fuzzy": true},
+      "s": {"type": "{}f16", "sparse_knn": {"distance_metric": "dot_product"}}
+     },
+     "upsert_rows": [{"id": 1, "t": "foxtrot", "n": 3, "s": {"a": 0.5}}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "compute_attributes": {
+      "b": ["t", "BM25", "foxtrot"],
+      "sum": ["Sum", [["n", "Eq", 3], ["n", "Eq", 4], ["n", "Gt", 1]]],
+      "max": ["Max", [["Product", 7, ["n", "Eq", 3]], ["n", "Eq", 3]]],
+      "product": ["Product", 2.5, ["n", "Eq", 3]],
+      "fuzzy": ["t", "Fuzzy", "foxtrat", {"max_edit_distance": [{"min_query_chars": 6, "distance": 1}]}],
+      "saturate": ["Saturate", ["Attribute", "n"], {"midpoint": 3}],
+      "filter": ["n", "Eq", 4],
+      "sparse": ["s", "SparseKNN", {"a": 2}]
+     }
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.0.sum", "close", 2],
+      ["rows.0.max", "close", 7],
+      ["rows.0.product", "close", 2.5],
+      ["rows.0.fuzzy", "close", 1],
+      ["rows.0.saturate", "close", 0.5],
+      ["rows.0.filter", "close", 0],
+      ["rows.0.sparse", "close", 1]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "Q54",
+  "also_shows": ["Q57", "T74", "K45"],
+  "area": "queries",
+  "title": "Highlight rank_fragments_by with $fragment",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": true, "fuzzy": true}},
+     "upsert_rows": [{"id": 1, "t": "Pufferfish swim near a dolphin. A whale rests. Pufferfish again."}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "compute_attributes": {
+      "h": [
+       "Highlight",
+       "t",
+       {
+        "include_offsets": "utf-8",
+        "rank_fragments_by": [
+         "Sum",
+         [
+          ["$fragment", "BM25", "pufferfish"],
+          [
+           "$fragment",
+           "Fuzzy",
+           "dolphin",
+           {"max_edit_distance": [{"min_query_chars": 6, "distance": 1}]}
+          ]
+         ]
+        ]
+       }
+      ]
+     }
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.0.h.0.text", "matches", "^Pufferfish swim near a dolphin"],
+      ["rows.0.h.0.match_ranges", "equals", [[0, 10], [23, 30]]],
+      ["rows.0.h.0.fragment_range", "equals", [0, 31]],
+      ["rows.0.h.1.text", "matches", "^Pufferfish again"],
+      ["rows.0.h.1.match_ranges", "equals", [[47, 57]]],
+      ["rows.0.h", "length", 2]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "Q55",
+  "also_shows": ["T72", "T73"],
+  "area": "queries",
+  "title": "rank_fragments_by defaults to the query's rank_by",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {
+      "t": {"type": "string", "full_text_search": true},
+      "u": {"type": "string", "full_text_search": true}
+     },
+     "upsert_rows": [
+      {
+       "id": 1,
+       "t": "A red fox. A blue bird. A red red fox and more.",
+       "u": "nothing. a fox",
+       "vector": [1, 0]
+      }
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "blue"], "limit": 1, "compute_attributes": {"h": ["Highlight", "t"]}},
+    "expect": {"status": 200, "body": [["rows.0.h.*.text", "equals", ["A blue bird."]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["Sum", [["t", "BM25", "bird"], ["u", "BM25", "fox"]]],
+     "limit": 1,
+     "compute_attributes": {"h": ["Highlight", "t"], "g": ["Highlight", "u"]}
+    },
+    "expect": {
+     "status": 200,
+     "body": [["rows.0.h.*.text", "equals", ["A blue bird."]], ["rows.0.g.*.text", "equals", ["a fox"]]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "compute_attributes": {"h": ["Highlight", "t"]}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "text"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["vector", "ANN", [1, 0]],
+     "limit": 10,
+     "compute_attributes": {"h": ["Highlight", "t", {"rank_fragments_by": ["$fragment", "BM25", "blue"]}]}
+    },
+    "expect": {"status": 200, "body": [["rows.0.h.*.text", "equals", ["A blue bird."]]]}
+   }
+  ]
+ },
+ {
+  "id": "Q117",
+  "also_shows": ["Q118"],
+  "area": "queries",
+  "title": "SDK helper decode_vector reads the base64 vectors",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"distance_metric": "euclidean_squared", "upsert_rows": [{"id": 1, "vector": [0.1, 0.1]}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "save": {"text": "rows.0.vector"},
+    "body": {
+     "rank_by": ["vector", "ANN", [0, 0]],
+     "limit": 10,
+     "vector_encoding": "base64",
+     "include_attributes": ["vector"]
+    },
+    "expect": {"status": 200, "body": [["rows.0.vector", "equals", "zczMPc3MzD0="]]}
+   },
+   {
+    "sdk": "vector.decode_vector",
+    "arguments": {"value": "${text}"},
+    "expect": {"status": 200, "body": [["", "close", [0.1, 0.1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "queries": [{"rank_by": ["id", "asc"], "limit": 1}, {"aggregate_by": {"n": ["Count"]}}],
+     "vector_encoding": "base64"
+    },
+    "expect": {
+     "status": 200,
+     "body": [["results.0.rows", "equals", [{"id": 1}]], ["results.1.aggregations.n", "equals", 1]]
+    }
+   }
+  ]
+ }
+]

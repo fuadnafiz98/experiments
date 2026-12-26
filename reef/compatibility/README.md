@@ -26,40 +26,52 @@ The runner gives each case its own Reef in the same process, on an empty tempora
 | `environment` | Extra server variables |
 | `roles` | Key roles by key name. A step picks one with `role`; without it the admin key is used |
 | `encryption_key_names` | Names for which the runner makes random encryption keys |
-| `model_endpoint` | Starts a local stand-in for an embedding service, with an optional fixed status and headers |
+| `model_endpoint` | Starts a local stand-in for an embedding and reranking service, with an optional fixed status, headers and delay in `seconds` |
 | `steps` | The requests, in order |
 
-A step has `method`, `path`, `headers` and `body`. A body that is a string is sent as it is. `{"$repeat": [part, count]}` repeats a text or list. `{"$rows": [count, row]}` makes numbered rows, with `"$n"` for the number. `save` keeps a value of the answer for later use as `${name}`. `wait` repeats the request until `expect` holds.
+A step has `method`, `path`, `headers` and `body`. A body that is a string is sent as it is. `{"$repeat": [part, count]}` repeats a text or list. `{"$rows": [count, row]}` makes numbered rows, with `"$n"` for the number. `{"$fields": [prefix, count, value]}` makes an object with numbered names. `save` keeps a value of the answer for later use as `${name}`. `wait` repeats the request until `expect` holds. `repeat` sends it so many times, with `${n}` for the number in its path.
+
+Two other kinds of step send no request of their own:
+
+* `sdk` calls a method of the official Python SDK, such as `namespace.query` or `client.namespaces`, with `arguments`. `namespace` is its name (default `ns`), `client` holds client options and `async` uses `AsyncTurbopuffer`. The answer is the result; an error gives its status, body and the exception as `raised`. `{"$array": list}` is a NumPy array and `{"$datetime": text}` a datetime.
+* `model_requests` answers with the requests that the model endpoint has received.
 
 What the answer must be:
 
 * `expect` must always hold.
 * `documented` is what the page says and `observed` is what Reef does today. Only gaps have them.
 
-Each holds a `status` and checks on `headers` and `body`, written as `[path, check, value]`. A path is dotted, and `*` collects a field from every element. The checks are the names in `CHECKS` of `runner.py`.
+Each holds a `status` and checks on `headers`, `body` and, for an SDK step, the `requests` that the SDK sent, written as `[path, check, value]`. A path is dotted, and `*` collects a field from every element. The checks are the names in `CHECKS` of `runner.py`.
 
 A case counts as done when `expect` and `documented` hold. Otherwise `observed` must hold, so that a gap cannot change unnoticed either.
 
 ## Skipped rows
 
-These rows are marked partial or missing in the API map and have no case.
+These rows of the API map have no case. Every other row that can apply to Reef has one.
 
 | Rows | Reason |
 | --- | --- |
-| Q3, Q4, Q193, Q201, Q204, Q206, Q209, Q212, Q213, W89, W204, V42, V78, V95, D3, A96, A97, A98, A109, A110 | Speed or throughput; the answers are the same |
-| Q218, Q222, Q223, F67, F68, F72, F77, F88, F98, F101, F104, F105, F108, V26, S49, S61, S65, S66, S68, S87, A171 | A missing index; the answers are right, only slower |
+| K65, K66, K67, K68, K69, K70, K71, K72, K73, K74, K75, K76, K77, K78, K79, K80 | The TypeScript SDK needs Node; the runner calls the Python SDK, whose cases K1 to K64 send the same requests |
+| W63, W64, W132, A105, A106 | Needs more than 5,000,000 documents; the smaller limit of `patch_by_filter` has a case |
+| W10, A132, A78, A79, A150 | Needs a restart, a crash, or storage or keys that fail; see `tests/test_durability.py`, `tests/test_crash.py` and `tests/test_operability.py` |
+| W169, W170, S189, A29, A32, A33, A35 | Seen only while an operation runs; the runner gets its answer after the work of a request has ended. See `tests/test_warm_hint.py` |
+| W174, A34 | Needs an hour to pass |
+| Q192 | A property of the network connection; the runner calls the server in its own process |
+| D27 | Applies only to a copy between regions |
+| Q3, Q4, Q193, Q201, Q204, Q206, Q209, Q212, Q213, W89, W204, V42, V78, V95, D3, A96, A97, A98, A109, A110, Q200, Q203, Q215 | Speed or throughput; the answers are the same |
+| Q222, Q223, F68, F72, F77, F88, F98, F108, V26, S49, S61, S65, S68, S87, A171 | A missing index; the answers are right, only slower |
 | V5, A114 | Recall above 100,000 vectors, too large for a replay |
 | W106, Q18, Q19, Q20, Q98, Q99, Q217, T156, T157, V8, S90, K41, D55, D94, D95, D96, D97, D98, D99, D100, D101, D102, D103, D104, D105, D106, D107, D108, D109, D110, D111, D112, D113, D114, D115, D116, D117, D118, D119, D127, D142, D155, D156, D157, D158, D159, D160, D161, D162, A243, A245, A251, A258 | Needs a real embedding or reranking model |
 | W113, W114, K11, D26, A165, A172, A173 | Needs a cloud key service |
 | W76, V99, D21, A291 | Needs a second server or organization |
 | W109, S184, S238, S245, S246, K29, A82, A83, A85, A113, A254, A278 | Capacity and hardware of the hosted service |
-| W6, A101, W122, W123, W194, W200, A50, A64, A129 | Needs hundreds of megabytes of data, or an indexing backlog that Reef does not have |
-| Q95, A69, A71, A72, A73, A74, A112 | Needs many requests at the same moment, so the answer depends on timing |
+| W6, A101, W122, W123, W194, W200, A50, A64, A129, W196, Q207 | Needs hundreds of megabytes of data, or an indexing backlog that Reef does not have |
+| Q95, A69, A71, A72, A73, A74, A112, Q150, V76, S249, A67, A136, A138, A139, A147, A148, A149 | Needs many requests at the same moment, so the answer depends on timing |
 | S140, S141, S226, Q187, W183 | Depends on the moment at which an index, a cache or a bill is ready, which a request cannot fix |
 | A19 | Compressed request bodies, which a readable case cannot hold |
 | A75 | No request is known that causes an unexpected error |
 | Q163, Q164, Q165, Q166, Q167, A2, A38, A230, A259, A360, A353 | Part of the dashboard, the connector or a separate download, without a documented request |
-| D5, A163, A183, A184, A192, A52, A195, A270 | Storage, encryption at rest or network settings, not visible in an answer |
+| D5, A163, A183, A184, A192, A52, A195, A270, V71 | Storage, placement in shards, encryption at rest or network settings, not visible in an answer |
 | A199, A200, A201, A207, A208, A211, A212, A213, A214, A215, A218, A282 | Audit logs, without a documented request |
 | T51, A232, A233, A234, A236 | Not released, or without published syntax |
 | S196 | Rests on an inference; the page describes this form only for another route |

@@ -32,12 +32,14 @@ from .index_meta import (
     LEAVING,
     SERVING,
     TEXT,
+    UPGRADABLE,
     UPGRADABLE_FORMAT,
     FieldSet,
     columns,
     effective,
     enabled,
     field_sets,
+    read_meta,
     signature,
     track_size,
     valid,
@@ -131,6 +133,8 @@ def _start(db, name, kind, described):
             (name, BUILDING, described),
         )
         forget_sets(db, name)
+    else:
+        restart_filter_sets(db, name)
     db.execute(
         """INSERT OR REPLACE INTO index_builds(name,kind,target)
         SELECT name,?,identity FROM index_meta WHERE name=?""",
@@ -287,6 +291,8 @@ def _finish(db, info, kind):
     track_size(db, name, (build.docs, build.bytes))
     forget(db, name)
     db.index_work.add(name)
+    if unfinished_sets(db, name):
+        db.build_work.add(name)
     return True
 
 
@@ -297,7 +303,7 @@ def _step(store, db, name, until, first, anew):
         return False
     if valid(db, info) and not anew:
         return True
-    upgradable = valid(db, info, UPGRADABLE_FORMAT) and not anew
+    upgradable = valid(db, info, *UPGRADABLE) and not anew
     kind = UPGRADE if upgradable else REBUILD
     build = read(db, name)
     if build is None and not first:
@@ -309,7 +315,9 @@ def _step(store, db, name, until, first, anew):
             info = store.info(db, name)
         _start(db, name, kind, signature(info["schema"], info["metric"]))
         build = read(db, name)
-    tables = PRIMARY_KEYS if kind == REBUILD else ("ordered",)
+    tables = PRIMARY_KEYS if kind == REBUILD else ()
+    if upgradable and read_meta(db, name).version == UPGRADABLE_FORMAT:
+        tables = ("ordered",)
     if build.cursor is None and _clear(db, name, tables, until):
         return None
     if not _advance(db, info, build, until):
@@ -358,6 +366,15 @@ def _run_steps(store, stop, step, make_way=None):
 def forget_sets(db, name):
     """Delete the records of the FieldSets, whose rows the caller deletes."""
     db.execute("DELETE FROM field_sets WHERE name=?", (name,))
+
+
+def restart_filter_sets(db, name):
+    """Let unfinished FieldSets of filters begin again, as an older release did not add all entries."""
+    forget_void_sets(db, name)
+    db.execute(
+        "UPDATE field_sets SET cursor=NULL WHERE name=? AND kind=? AND state=?",
+        (name, FILTERS, BUILDING_SET),
+    )
 
 
 def forget_void_sets(db, name):

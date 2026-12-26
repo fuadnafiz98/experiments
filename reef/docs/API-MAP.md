@@ -1,23 +1,23 @@
 # API map: Reef against the turbopuffer documentation
 
-This file compares Reef with the public turbopuffer documentation, item by item. It was measured on 2026-12-26 on commit `6aaa0bc`; the rows closed by [round 1](COMPAT-ROUNDS.md) are updated. It covers 37 documentation pages and the public types of the official Python SDK 3.5.0 and TypeScript SDK 2.16.0. Two engineers worked on each area, one after the other, mostly with live HTTP requests or SDK calls to a fresh Reef. The second one checked every gap again, and many of the rows that are done. The hosted service was never called. So "done" means that Reef does what the page says, not that both services were compared. No real embedding or reranking model was called either; stand-ins were used. Timings come from a shared machine with 4 cores and are only rough.
+This file compares Reef with the public turbopuffer documentation, item by item. It was measured on 2026-12-26 on commit `6aaa0bc`; the rows closed by [rounds 1 and 2](COMPAT-ROUNDS.md) are updated. It covers 37 documentation pages and the public types of the official Python SDK 3.5.0 and TypeScript SDK 2.16.0. Two engineers worked on each area, one after the other, mostly with live HTTP requests or SDK calls to a fresh Reef. The second one checked every gap again, and many of the rows that are done. The hosted service was never called. So "done" means that Reef does what the page says, not that both services were compared. No real embedding or reranking model was called either; stand-ins were used. Timings come from a shared machine with 4 cores and are only rough.
 
 ## Counts
 
 | Area | Rows | Done | Partial | Missing | Not applicable |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | [Writes and ingestion](#w-rows) | 211 | 175 | 20 | 2 | 14 |
-| [Queries, aggregations, explain, performance](#q-rows) | 259 | 211 | 30 | 5 | 13 |
-| [Filters](#f-rows) | 112 | 99 | 6 | 7 | 0 |
+| [Queries, aggregations, explain, performance](#q-rows) | 259 | 212 | 29 | 5 | 13 |
+| [Filters](#f-rows) | 112 | 105 | 4 | 3 | 0 |
 | [Full-text and hybrid search](#t-rows) | 160 | 147 | 9 | 1 | 3 |
 | [Vector search, recall, sharding, testing](#v-rows) | 101 | 74 | 13 | 1 | 13 |
-| [Schema, metadata, namespaces, pinning](#s-rows) | 256 | 207 | 26 | 2 | 21 |
+| [Schema, metadata, namespaces, pinning](#s-rows) | 256 | 208 | 25 | 2 | 21 |
 | [Embedding, reranking, export, branching, backups](#d-rows) | 185 | 110 | 51 | 1 | 23 |
-| [Service: API basics, errors, limits, security, roadmap](#a-rows) | 366 | 240 | 44 | 30 | 52 |
-| [Official SDKs (Python 3.5.0, TypeScript 2.16.0)](#k-rows) | 80 | 66 | 10 | 0 | 4 |
-| **Total** | **1730** | **1329** | **209** | **49** | **143** |
+| [Service: API basics, errors, limits, security, roadmap](#a-rows) | 366 | 241 | 43 | 30 | 52 |
+| [Official SDKs (Python 3.5.0, TypeScript 2.16.0)](#k-rows) | 80 | 67 | 9 | 0 | 4 |
+| **Total** | **1730** | **1339** | **203** | **45** | **143** |
 
-Without the rows that cannot apply, 1329 of 1587 rows are done (84 %).
+Without the rows that cannot apply, 1339 of 1587 rows are done (84 %).
 
 How to read the status:
 
@@ -156,7 +156,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | W114 | encryption mode customer-managed, AWS key ARN example | [write](https://turbopuffer.com/docs/write) | partial | Same: local keyring, no KMS |
 | W115 | encryption mode default | [write](https://turbopuffer.com/docs/write) | done | Added row (encryption guide and SDK): {mode:'default'} on a new namespace -> 200; on a copy it removes the customer key |
 | W116 | encryption.encryption_context (SDK type for AWS, not on the page) | [write](https://turbopuffer.com/docs/write) | missing | Refused; it has a meaning only with a real AWS KMS and must be enabled by turbopuffer |
-| W117 | encryption set on an existing namespace: later writes are encrypted, earlier data unaffected | [write](https://turbopuffer.com/docs/write) | missing | Refused; only the first write or a copy can set it. Sending the same encryption object with every write is refused too. The documentation contradicts itself: the encryption guide says the key 'cannot be changed after the first upsert' and names a copy as the way from default to CMEK. |
+| W117 | encryption set on an existing namespace: later writes are encrypted, earlier data unaffected | [write](https://turbopuffer.com/docs/write) | missing | Refused; only the first write or a copy can set it. The same setting may be sent again. The documentation contradicts itself: the encryption guide says the key 'cannot be changed after the first upsert' and names a copy as the way from default to CMEK. |
 | W118 | encryption: key version rotation, revoked versions lose data | [write](https://turbopuffer.com/docs/write) | not applicable | KMS key versions do not exist in the local keyring |
 | W119 | encryption: re-encrypt by copying with another key | [write](https://turbopuffer.com/docs/write) | done | copy_from_namespace with the other key_name -> 200, metadata shows the new key |
 | W120 | disable_backpressure accepted for upserts and delete-by-id | [write](https://turbopuffer.com/docs/write) | done | upsert_rows, upsert_columns and deletes -> 200 |
@@ -459,7 +459,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | Q199 | 50% discount for unfilterable attributes | [performance](https://turbopuffer.com/docs/performance) | not applicable | Pricing |
 | Q200 | Use small namespaces | [performance](https://turbopuffer.com/docs/performance) | done | Advice; it applies to Reef too: ANN on 6 documents 2 ms, on 130,000 about 64 ms |
 | Q201 | Shard large namespaces | [performance](https://turbopuffer.com/docs/performance) | partial | The setting is accepted and reported; there is one SQLite database and one process either way |
-| Q202 | Prewarm namespaces | [performance](https://turbopuffer.com/docs/performance) | done | hint_cache_warm -> 202 {status:ACCEPTED,message:'cache warm hint accepted'}. The effect was not measured |
+| Q202 | Prewarm namespaces | [performance](https://turbopuffer.com/docs/performance) | done | 202 {status:ACCEPTED}; afterwards the vector column is in memory before any query (reef_vector_cache_bytes grows from 0) |
 | Q203 | Fewer dimensions are faster | [performance](https://turbopuffer.com/docs/performance) | done | 40,000 f32 vectors, ANN p50: 512 dims 66 ms, 128 dims 25 ms |
 | Q204 | f16 vectors faster than f32 | [performance](https://turbopuffer.com/docs/performance) | partial | The type works, but searches were slightly slower than f32, not faster |
 | Q205 | i8 vectors passed as JSON integers (-128 to 127) | [performance](https://turbopuffer.com/docs/performance) | done | \[-128,127\] stored and returned, 200 -> 400; 40,000 x 512 p50 50 ms, faster than f32 |
@@ -475,8 +475,8 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | Q215 | Avoid large attributes with frequent patches | [performance](https://turbopuffer.com/docs/performance) | done | Advice, and the same cost exists in Reef: patching one int in 100 documents took 0.97 s with a 1 MB attribute, 12 ms without. A separate namespace and an id lookup work |
 | Q216 | Keep first-stage ranking simple | [performance](https://turbopuffer.com/docs/performance) | done | Advice; a simple first stage with limit and a second stage by rerank_by or RRF works |
 | Q217 | Second-stage native reranking | [performance](https://turbopuffer.com/docs/performance) | partial | Needs a configured reranking endpoint |
-| Q218 | Prefix Glob uses a range scan of the filterable index | [performance](https://turbopuffer.com/docs/performance) | partial | The answer is right, but there is no range scan: ordered and BM25 queries read every document, and a count tests every value |
-| Q219 | IGlob | [performance](https://turbopuffer.com/docs/performance) | done | 'TURBO12\*' -> 11111, the same as the lower-case Glob; 0.9 s on 130k docs |
+| Q218 | Prefix Glob uses a range scan of the filterable index | [performance](https://turbopuffer.com/docs/performance) | done | turbo\* reads the range of the prefix in the attribute index |
+| Q219 | IGlob | [performance](https://turbopuffer.com/docs/performance) | done | 'TURBO12\*' -> 11111, the same as the lower-case Glob. The attribute index is read once per case variant of the prefix |
 | Q220 | last_as_prefix with ContainsAllTokens | [performance](https://turbopuffer.com/docs/performance) | done | 'quick fo' -> ids 1,5; 130k docs 34 to 63 ms from the index |
 | Q221 | last_as_prefix with BM25 | [performance](https://turbopuffer.com/docs/performance) | done | 'puffer' {last_as_prefix:true} -> id 4, \$dist 1.0 |
 | Q222 | glob: true in the schema for substring patterns | [performance](https://turbopuffer.com/docs/performance) | partial | Accepted and correct, but no index narrows the candidates, whatever the pattern length |
@@ -536,7 +536,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | F10 | Filter used alone in rank_by returns only matching documents | [filtering#when-to-use-it](https://turbopuffer.com/docs/filtering#when-to-use-it) | done | rank_by \[text,ContainsAnyToken,bear\] -> only row 2, \$dist 1.0 |
 | F11 | Example: basic And | [filtering#example](https://turbopuffer.com/docs/filtering#example) | done | And\[attr_name Eq 42, page_id In \[page1,page2\]\] -> 200 \[1\] |
 | F12 | Example: Or nested in And | [filtering#example](https://turbopuffer.com/docs/filtering#example) | done | And\[page_id In.., Or\[public Eq 1, permission_id In \[3iQK2VC4,wzw8zpnQ\]\]\] -> 200 \[1,2\] |
-| F13 | Nest conditions "as deep as you need" | [filtering#example](https://turbopuffer.com/docs/filtering#example) | partial | Reef caps And/Or nesting at 47 levels and Not at 63; the page states no cap |
+| F13 | Nest conditions "as deep as you need" | [filtering#example](https://turbopuffer.com/docs/filtering#example) | partial | And, Or and Not nest 64 levels deep in every place that takes a filter. The page states no cap |
 | F14 | Complete query example (ANN, limit 10, And/In/Eq/NotGlob/Or/Glob) | [filtering#example](https://turbopuffer.com/docs/filtering#example) | done | Rechecked with raw HTTP and SDK 3.5.0: rows 1 (\$dist 2.2e-16) and 3 (0.1056). /vendor/x.js, id 4 and key1=two are excluded |
 | F15 | exclude_attributes in the example | [filtering#example](https://turbopuffer.com/docs/filtering#example) | done | Rows hold id, key1, public and \$dist, without vector or filename |
 | F16 | limit in the example | [filtering#example](https://turbopuffer.com/docs/filtering#example) | done | Limit 1 -> one row; limit 10 -> both matches |
@@ -586,16 +586,16 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | F60 | globset syntax: ? and \* | [filtering#param-Glob](https://turbopuffer.com/docs/filtering#param-Glob) | done | ? -> all one-character values including é; \* also crosses / and newlines |
 | F61 | globset syntax: \*\*/ prefix, /\*\* suffix, /\*\*/ and bare \*\* | [filtering#param-Glob](https://turbopuffer.com/docs/filtering#param-Glob) | done | \*\*/foo -> foo, bar/foo; foo/\*\* -> foo/bar, foo/a/b (not foo); a/\*\*/b -> a/b, a/x/y/b; \*\* -> everything |
 | F62 | globset syntax: {a,b} alternation | [filtering#param-Glob](https://turbopuffer.com/docs/filtering#param-Glob) | done | {a,ab} -> a, ab; rechecked {foo,} -> foo and the empty string |
-| F63 | globset syntax: nested {...} | [filtering#param-Glob](https://turbopuffer.com/docs/filtering#param-Glob) | missing | Refused with a clear error |
+| F63 | globset syntax: nested {...} | [filtering#param-Glob](https://turbopuffer.com/docs/filtering#param-Glob) | done | {a{c,d},bd} matches ac and bd. Compared with globset 0.4.22 on 300,000 random patterns |
 | F64 | globset syntax: \[ab\], \[!ab\] and ranges | [filtering#param-Glob](https://turbopuffer.com/docs/filtering#param-Glob) | done | \[!ab\] -> 7, G, g, space, é; \[a-g\] -> g |
-| F65 | globset syntax: POSIX classes such as \[\[:digit:\]\], \[\[:alpha:\]\] | [filtering#param-Glob](https://turbopuffer.com/docs/filtering#param-Glob) | missing | Silently wrong: read as a plain character set followed by a literal \]. The answer has no rows or wrong rows, with no error |
+| F65 | globset syntax: POSIX classes such as \[\[:digit:\]\], \[\[:alpha:\]\] | [filtering#param-Glob](https://turbopuffer.com/docs/filtering#param-Glob) | done | \[\[:digit:\]\] matches 7 and not d\]. The 12 classes hold ASCII characters only, as in globset |
 | F66 | globset syntax: escapes \[\*\] and backslash | [filtering#param-Glob](https://turbopuffer.com/docs/filtering#param-Glob) | done | x\[\*\]y and x\\\*y -> x\*y; x\\\\y -> x\\y; f\\oo -> foo; \\{a\\} -> {a} |
-| F67 | Start-anchored Glob narrows to a range scan on the filterable index | [filtering#param-Glob](https://turbopuffer.com/docs/filtering#param-Glob) | missing | Correct rows, but no range scan. Queries that return rows read every document unless And joins an indexable condition; counts test the indexed values instead |
+| F67 | Start-anchored Glob narrows to a range scan on the filterable index | [filtering#param-Glob](https://turbopuffer.com/docs/filtering#param-Glob) | done | turbo\* on 40 documents: ids 1-5 with the plan candidates. A prefix of IGlob is narrowed too |
 | F68 | glob schema option builds a trigram index for leading wildcards | [filtering#param-Glob](https://turbopuffer.com/docs/filtering#param-Glob) | missing | The option is stored and builds nothing. It does allow Glob on an attribute with filterable:false |
 | F69 | NotGlob | [filtering#param-NotGlob](https://turbopuffer.com/docs/filtering#param-NotGlob) | done | Exact complement of Glob turbo\* on string and \[\]string; includes docs without the attribute |
 | F70 | NotGlob requires glob or filterable | [filtering#param-NotGlob](https://turbopuffer.com/docs/filtering#param-NotGlob) | done | Filterable:false without glob -> 400 'nf requires glob'; works with only glob (filterable false) and with only filterable |
 | F71 | IGlob | [filtering#param-IGlob](https://turbopuffer.com/docs/filtering#param-IGlob) | done | Turbo\* -> turbopuffer, turbo-cli, Turbo, TurboPuffer; É matches é; \[\]string too; SDK works |
-| F72 | IGlob uses the trigram index with glob on, otherwise a full scan | [filtering#param-IGlob](https://turbopuffer.com/docs/filtering#param-IGlob) | partial | Always the full scan, also with glob: true |
+| F72 | IGlob uses the trigram index with glob on, otherwise a full scan | [filtering#param-IGlob](https://turbopuffer.com/docs/filtering#param-IGlob) | partial | With a literal prefix the attribute index is read, once per case variant. Otherwise every document is read, also with glob: true |
 | F73 | NotIGlob | [filtering#param-NotIGlob](https://turbopuffer.com/docs/filtering#param-NotIGlob) | done | \[name,NotIGlob,turbo\*\] -> \[5,6\]; nulls included; \[\]string and SDK work |
 | F74 | Regex on string attributes | [filtering#param-Regex](https://turbopuffer.com/docs/filtering#param-Regex) | done | The page names no engine. Reef uses RE2: \\w and \\d are ASCII only ('ñfish' does not match \\w+fish), (?x) -> 400, and the class intersection \[a-z&&\[^s\]\] is accepted but ... |
 | F75 | Regex requires the regex schema attribute | [filtering#param-Regex](https://turbopuffer.com/docs/filtering#param-Regex) | done | -> 400 'text requires regex' |
@@ -624,11 +624,11 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | F98 | ContainsTokenSequence narrows with the full-text index, then post-filters | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | partial | Correct rows; narrowed only when a word is rare. ContainsAllTokens on the same common words took 7 ms |
 | F99 | End-anchored suffix (\*.pdf) with Glob, IGlob or Regex | [filtering#choose-a-string-filter](https://turbopuffer.com/docs/filtering#choose-a-string-filter) | done | The index path is covered in the trigram rows |
 | F100 | Unanchored substring (\*term\*) with Glob, IGlob or Regex | [filtering#choose-a-string-filter](https://turbopuffer.com/docs/filtering#choose-a-string-filter) | done | The table lists 'glob or regex' for this group; Reef wants glob for Glob and regex for Regex, which is how the operator sections read |
-| F101 | Case-insensitive prefix: lowercase on write, then Glob | [filtering#choose-a-string-filter](https://turbopuffer.com/docs/filtering#choose-a-string-filter) | partial | The recommended pattern gives no speed gain, because prefix Glob does not use the attribute index |
+| F101 | Case-insensitive prefix: lowercase on write, then Glob | [filtering#choose-a-string-filter](https://turbopuffer.com/docs/filtering#choose-a-string-filter) | done | name_lower Glob turbo\* reads the attribute index |
 | F102 | Type-ahead search across words (ContainsAllTokens with last_as_prefix), table row | [filtering#choose-a-string-filter](https://turbopuffer.com/docs/filtering#choose-a-string-filter) | done | 30,000 docs, 'lazy w432' last_as_prefix -> 9 rows, 6 ms, not a scan |
 | F103 | Typo-tolerant substring (Fuzzy with fuzzy on), table row | [filtering#choose-a-string-filter](https://turbopuffer.com/docs/filtering#choose-a-string-filter) | done | The index path is covered in the Fuzzy trigram row |
-| F104 | Most filters use an inverted attribute index | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | partial | Correct rows, but string and uuid ranges, float equality and the Any\* comparisons read every document. Counts use the index except for Any\* |
-| F105 | String range filters (Lt/Lte/Gt/Gte) evaluated on the attribute index | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | missing | Rows are right but every document is read. So rewriting turbo\* as a string range does not help, and prefix Glob needs this part first |
+| F104 | Most filters use an inverted attribute index | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | done | Eq, In, Contains, float equality, string and uuid ranges and the Any\* comparisons are answered from the index, with the plans candidates or ordered-walk |
+| F105 | String range filters (Lt/Lte/Gt/Gte) evaluated on the attribute index | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | done | Lt, Lte, Gt and Gte on a string use the index: plan ordered-walk or candidates instead of scan |
 | F106 | Native vector filtering keeps recall high | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | done | Recall comes from exact ranking, not from filtering inside probed clusters; the cost on much larger namespaces was not measured |
 | F107 | Partial post-filtering can reduce recall on vector queries (stated trade-off) | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | done | Glob, IGlob, Regex, Fuzzy and ContainsTokenSequence with ANN: recall 1.000 at 30,000 docs |
 | F108 | Unanchored patterns need 3 consecutive literals for the trigram index, shorter ones scan | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | partial | No trigram index, so longer literals are not faster |
@@ -969,7 +969,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | S49 | late_interaction builds an index for multi-vector ANN | [schema](https://turbopuffer.com/docs/schema) | partial | No index: every document is read and scored, time grows with the namespace |
 | S50 | ann: false on \[\]\[N\]f32: kNN works, ANN does not | [schema](https://turbopuffer.com/docs/schema) | partial | ANN is answered instead of refused |
 | S51 | filterable setting | [schema](https://turbopuffer.com/docs/schema) | done | Filterable:false -> Eq filter gives 400 'n is not filterable'; true -> filter works |
-| S52 | filterable attributes use an inverted index | [schema](https://turbopuffer.com/docs/schema) | done | 60000 rows: Eq reads 1 document in 3 ms, In 2, plan 'candidates'; int range 'ordered-walk' 10 ms. Range comparisons on strings still scan (280 to 480 ms) |
+| S52 | filterable attributes use an inverted index | [schema](https://turbopuffer.com/docs/schema) | done | 60000 rows: Eq reads 1 document in 3 ms, In 2, plan 'candidates'; int range 'ordered-walk' 10 ms. String ranges use the index too |
 | S53 | filterable defaults to true for a new attribute | [schema](https://turbopuffer.com/docs/schema) | done | B:'int' -> filterable true |
 | S54 | filterable defaults to false with full_text_search | [schema](https://turbopuffer.com/docs/schema) | done | Schema shows filterable false; Eq -> 400 |
 | S55 | filterable defaults to false with regex | [schema](https://turbopuffer.com/docs/schema) | done | Schema shows filterable false, Eq -> 400 |
@@ -982,8 +982,8 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | S62 | regex default false | [schema](https://turbopuffer.com/docs/schema) | done | Attribute without regex refuses the Regex filter |
 | S63 | glob setting: Glob with leading wildcard | [schema](https://turbopuffer.com/docs/schema) | done | Glob '\*rd59999 \*' -> right id |
 | S64 | glob setting: IGlob | [schema](https://turbopuffer.com/docs/schema) | done | IGlob 'WORD59999\*' -> right id |
-| S65 | glob builds a trigram index that speeds up these filters | [schema](https://turbopuffer.com/docs/schema) | partial | No index: every document is read, the setting makes nothing faster |
-| S66 | Prefix Glob uses the filterable index without the glob setting | [schema](https://turbopuffer.com/docs/schema) | partial | Accepted, but the filter index is not used for a prefix |
+| S65 | glob builds a trigram index that speeds up these filters | [schema](https://turbopuffer.com/docs/schema) | partial | No trigram index: a pattern without a literal prefix reads every document, the setting makes nothing faster |
+| S66 | Prefix Glob uses the filterable index without the glob setting | [schema](https://turbopuffer.com/docs/schema) | done | turbo\* reads the attribute index without the glob setting, \*rbo\* reads every document |
 | S67 | fuzzy setting and Fuzzy filter | [schema](https://turbopuffer.com/docs/schema) | done | Fuzzy 'word59999' with distance 1 -> right ids; without the setting 400 'p requires fuzzy' |
 | S68 | fuzzy builds a trigram index | [schema](https://turbopuffer.com/docs/schema) | partial | No index: every document is read |
 | S69 | full_text_search: true (boolean form) and BM25 | [schema](https://turbopuffer.com/docs/schema) | done | BM25 answers with \$dist, plan 'bm25-stream' |
@@ -1263,7 +1263,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | D80 | Full upsert without vector re-embeds from the new text | [embedding](https://turbopuffer.com/docs/embedding) | done | First mapper: provider got the new text. Not repeated by me; upserts without a vector always went to the provider or its cache |
 | D81 | Null source without vector fails, with vector succeeds | [embedding](https://turbopuffer.com/docs/embedding) | done | Text null -> 400 'Provide nonempty text or supply a vector'; with embed_text -> 200 |
 | D82 | Empty source without vector fails, with vector succeeds | [embedding](https://turbopuffer.com/docs/embedding) | done | Text "" -> 400; with embed_text -> 200 |
-| D83 | Changing embed to another model affects only later writes | [embedding](https://turbopuffer.com/docs/embedding) | done | Embed {model:qwen3-embedding-8b} over nemotron -> 400 'Cannot change an existing embedding configuration'. |
+| D83 | Changing embed to another model affects only later writes | [embedding](https://turbopuffer.com/docs/embedding) | done | embed: null, then another model on the same target: earlier vectors stay, later writes use the new model. A direct change gives 400 'Cannot change an existing embedding configuration', as the schema page describes |
 | D84 | Setting embed does not re-embed existing documents | [embedding](https://turbopuffer.com/docs/embedding) | done | Enabling embed on existing text plus vector -> 200, rows_affected 0, 0 provider calls |
 | D85 | Multimodal source stored as base64 string | [embedding](https://turbopuffer.com/docs/embedding) | done | The string goes to the endpoint as plain text; the page marks multimodal as work in progress, 'coming soon' |
 | D86 | Contextual models that chunk are not supported | [embedding](https://turbopuffer.com/docs/embedding) | done | Same limitation |
@@ -1350,7 +1350,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | D167 | Multi-query with rerank_by on the outer request | [reranking](https://turbopuffer.com/docs/reranking) | done | Page's hybrid example -> 200, one combined list in results\[0\].rows; rerank_by inside a subquery -> 400 |
 | D168 | Merged candidates deduplicated by ID, each scored once | [reranking](https://turbopuffer.com/docs/reranking) | done | Two overlapping subqueries -> provider got 4 distinct documents |
 | D169 | Outer limit returns the best rows after reranking | [reranking](https://turbopuffer.com/docs/reranking) | done | Limit 2 -> 2 rows from 4 scored documents; without limit all 6; limit {total:1} -> 1 |
-| D170 | Text attribute required in every subquery | [reranking](https://turbopuffer.com/docs/reranking) | done | One subquery without it -> 400 'Reranking requires projecting the scoring attribute in every query' |
+| D170 | Text attribute required in every subquery | [reranking](https://turbopuffer.com/docs/reranking) | done | include_attributes without the attribute in one subquery -> 400 'Reranking requires projecting the scoring attribute in every query'. A subquery that omits include_attributes is accepted |
 | D171 | RRF as the alternative rerank_by | [reranking](https://turbopuffer.com/docs/reranking) | done | \["RRF"\] limit 2 -> \$dist 0.0328, 0.0323; with weights \[2,1\] and rank_constant 10 -> 0.273, 0.25 (= 2/11+1/11) |
 | D172 | Other attributes can be returned beside the reranked one | [reranking](https://turbopuffer.com/docs/reranking) | done | include_attributes \[text,n,e\] -> all returned |
 | D173 | Cannot rerank on a computed attribute | [reranking](https://turbopuffer.com/docs/reranking) | done | Attribute bm (computed) -> 400 'Reranking requires a stored string field' |
@@ -1540,7 +1540,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | A165 | key_name is a GCP resource id or AWS ARN | [encryption](https://turbopuffer.com/docs/encryption) | partial | The name is accepted if the local key file has it; no cloud KMS call |
 | A166 | encryption {mode: default} | [encryption](https://turbopuffer.com/docs/encryption) | done | First write 200, metadata {"mode":"default"} |
 | A167 | Later writes use the stored key without sending it | [encryption](https://turbopuffer.com/docs/encryption) | done | Second write without encryption: 200, key unchanged |
-| A168 | Sending the same encryption again on later writes | [encryption](https://turbopuffer.com/docs/encryption) | partial | The page says only that sending it once is enough; a client that sends it on every write fails |
+| A168 | Sending the same encryption again on later writes | [encryption](https://turbopuffer.com/docs/encryption) | done | The same setting is accepted with every later write; the key is checked first, so a missing or wrong key gives 503 |
 | A169 | Key cannot be changed after the first upsert | [encryption](https://turbopuffer.com/docs/encryption) | done | Other key_name: 400 |
 | A170 | Queries need no key name | [encryption](https://turbopuffer.com/docs/encryption) | done | Query of the encrypted ns returned the document |
 | A171 | Customer-managed keys do not affect performance | [encryption](https://turbopuffer.com/docs/encryption) | partial | Every query of an encrypted namespace reads all documents |
@@ -1757,7 +1757,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | K9 | copy source_api_key of another organization (write, copy_from, start_copy_from) | Python SDK: types/copy_from_namespace_params.py source_api_key | not applicable | Only keys known to this server work. |
 | K10 | write: branch_from_namespace (string or {source_namespace}) | Python SDK: types/branch_from_namespace_params.py | done | 200 'namespace branch successful'; a missing source gives 404, an existing destination 400; the branch inherits read_only, as documented. |
 | K11 | write: encryption {mode: default} and {mode: customer-managed, key_name} on a new namespace | Python SDK: types/encryption_param.py CustomerManaged, Default | partial | key_name names an entry of the local keyring; no KMS is called. |
-| K12 | write: encryption on an existing namespace | Python SDK: types/namespace_write_params.py encryption, [write#param-encryption](https://turbopuffer.com/docs/write#param-encryption) | partial | The field is refused even when it changes nothing, so a loader that sends it with every batch fails from the second batch. |
+| K12 | write: encryption on an existing namespace | Python SDK: types/namespace_write_params.py encryption, [write#param-encryption](https://turbopuffer.com/docs/write#param-encryption) | done | The unchanged field is accepted with every write. A different one gives 400, as the encryption guide says that the key cannot be changed |
 | K13 | encryption.encryption_context | Python SDK: types/encryption_param.py CustomerManaged.encryption_context | not applicable | Refused. The field only has meaning with AWS KMS. |
 | K14 | write: sharding {num_shards} on the first write or with a copy | Python SDK: types/sharding_config_param.py | done | 8 and 256 shards accepted; 257 gives 400 'num_shards must be between 1 and 256', which equals the documented upper limit (hosted default is 8). |
 | K15 | write: the same sharding repeated on a later write | Python SDK: types/namespace_write_params.py sharding | done | The same value -> 200, another one -> 400, as the sharding guide says |
@@ -1777,7 +1777,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | K29 | pinning.replicas | Python SDK: types/pinning_config_param.py replicas | partial | Replicas are local read workers, at most 8, not separate machines. |
 | K30 | namespace.schema() | Python SDK: resources/namespaces.py schema | done | Types and options returned and parsed. It adds full_text_search null, and filterable null on id and vector. The distance metric is left out |
 | K31 | sparse_knn in the answers of schema() and update_schema() | Python SDK: types/attribute_schema_config.py sparse_knn | done | Both answers contain it, and a copied schema keeps it. The recording of the hosted service in the SDK comparison (Blowfish fixture m7_schema) leaves it out of schema(), so that comparison runs with REEF_LEGACY_SCHEMA=1, which leaves it out |
-| K32 | ann.distance_metric in the answer of schema() | Python SDK: types/attribute_schema_config.py AnnAnnConfig.distance_metric | partial | The metric cannot be read from schema(). The SDK type allows both forms and the docs point to metadata(), so the hosted form of this v1 route is unconfirmed. |
+| K32 | ann.distance_metric in the answer of schema() | Python SDK: types/attribute_schema_config.py AnnAnnConfig.distance_metric | partial | The metric can be read from schema() only if it was written out when the namespace was created; otherwise ann is true. The SDK type allows both forms and the docs point to metadata(), so the hosted form of this v1 route is unconfirmed. |
 | K33 | namespace.update_schema(schema) | Python SDK: resources/namespaces.py update_schema | done | {drop: true} removed attribute f, embed null removed the embedding, full_text_search was added to 60,000 existing rows. |
 | K34 | namespace.hint_cache_warm() | Python SDK: resources/namespaces.py hint_cache_warm | done | HTTP 202 with {status: ACCEPTED, message: 'cache warm hint accepted'}, exactly as documented; a missing namespace gives 404. |
 | K35 | namespace.query() | Python SDK: resources/namespaces.py query | done | Rows, aggregations and aggregation_groups have the documented shape; every documented billing and performance field is present, last_included_write_at included. |
@@ -1831,11 +1831,11 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 
 ## What is missing or partial, by value
 
-All 258 partial and missing rows are here, grouped by cause. The value is the highest one that a reviewer gave to a row of the group. The row numbers point to the tables above.
+All 248 partial and missing rows are here, grouped by cause. The value is the highest one that a reviewer gave to a row of the group. The row numbers point to the tables above.
 
 ### High value
 
-* **No index for Regex, Glob, IGlob and Fuzzy** (missing and partial). The answers are right apart from two glob syntax cases, listed under low value. But queries that return rows read every document, also for a simple prefix. On 60,000 documents this took 330 to 1,010 ms, against 3 ms for `Eq`. (S61, S65 to S66, S68, F67 to F68, F72, F77, F88, F101, F108, Q218, Q222 to Q223)
+* **No index for Regex, Glob, IGlob and Fuzzy** (missing and partial). The answers are right. But queries that return rows read every document, except for a pattern of `Glob` or `IGlob` that begins with literal text. On 60,000 documents this took 330 to 1,010 ms, against 3 ms for `Eq`. (S61, S65, S68, F68, F72, F77, F88, F108, Q222 to Q223)
 * **No hosted embedding models** (partial). The documented model names work only after the operator sets up an endpoint. The built-in `local/hash-v1` only compares words. All external models share one address and token. (D55, D94 to D119, S90, V8, T157, Q18 to Q20, Q193, W106, A243, A251, A258, K41)
 * **No hosted reranking models** (partial). Without an endpoint there is only `local/lexical-v1`, which counts shared words. With one, a server can use only one external reranker at a time. (D142, D155 to D161, T156, Q98 to Q99, Q217, A245)
 * **No query and document prompts by default** (partial). Reef sends the text unchanged unless the operator sets templates. Models that treat queries and documents differently can lose quality without a warning. (D127)
@@ -1843,10 +1843,9 @@ All 258 partial and missing rows are here, grouped by cause. The value is the hi
 
 ### Medium value
 
-* **`encryption` cannot be sent on a later write** (missing and partial). Reef answers 400 even when the value is unchanged. The pages contradict each other about changing it. (W117, K12, A168)
+* **`encryption` cannot be changed on a later write** (missing). Reef accepts the unchanged setting and answers 400 to another one. The pages contradict each other about changing it. (W117)
 * **Default storage is not encrypted** (missing and partial). The documentation promises AES-256 by default. Reef encrypts only namespaces with a customer-managed key. (A163, A184)
 * **Encrypted namespaces have no index** (partial). Every query reads all documents. On 20,000 documents a filter took 90 ms instead of 3 ms. (A171)
-* **Some comparisons do not use the index** (missing and partial). When rows are returned, ranges on strings and UUIDs, `Eq` on floats and the `Any...` comparisons read every document. (F104 to F105)
 * **Slow phrase filter for common words** (partial). `ContainsTokenSequence` uses the index only when one of the words is rare. (F98)
 * **No index for sparse vectors** (partial). SparseKNN reads every document. 20,000 documents took about 370 ms. (S87)
 * **No index for late interaction** (partial). ANN on `[][N]f32` is an exact scan, so the time grows with the namespace. (S49, V26)
@@ -1874,7 +1873,7 @@ All 258 partial and missing rows are here, grouped by cause. The value is the hi
 * **Rare Latin letters are not folded** (partial). `ascii_folding` handles the usual European letters, but not 241 rarer ones. (T137)
 * **Empty word highlights** (partial). `fragment_by: word` finds nothing for tokens such as `max_tokens` or `3.14`. (T77)
 * **No proximity filter** (missing). Tokens within a distance cannot be searched. This is a private or opt-in beta at turbopuffer. (T51, A236)
-* **Two glob forms and deep nesting** (missing and partial). Nested `{...}` is refused. Classes such as `[[:digit:]]` give wrong rows without an error. `And` and `Or` stop at 47 levels. (F63, F65, F13)
+* **Deeply nested filters** (partial). `And`, `Or` and `Not` stop at 64 levels. (F13)
 * **`$ref_new` inside a list is refused** (partial). The hosted behaviour is not known. (W42)
 * **Copies between servers or organizations** (partial). `source_api_key` accepts only keys of the same server. The export command can move data instead. (W76, V99, D21, A291)
 * **No cloud key service** (missing and partial). Key names point to a local key file. There are no key versions, and a removed key is noticed only after a restart. (W113 to W114, D26, A165, A172 to A173, K11)
@@ -1900,7 +1899,7 @@ All 258 partial and missing rows are here, grouped by cause. The value is the hi
 * **`next_cursor` is null at the end** (partial). The documentation leaves it out. The SDKs stop correctly. (S208)
 * **Other wording of messages** (partial). Status codes are the same. The documentation tells clients not to read the text. (S139, S226, D76 to D78, D89)
 * **Sorting by an attribute that is not filterable** (partial). Reef sorts. The documentation says that it is not possible. (S105)
-* **Metric missing in `schema()`** (partial). `ann` reads `true`. The metadata shows the metric. (K32)
+* **Metric missing in `schema()`** (partial). `ann` reads `true`, unless the metric was written out in the schema that created the namespace. The metadata shows the metric. (K32)
 * **Two schema settings are refused** (partial). These are `late_interaction: false` on a dense vector, and stemming or stopword removal with `case_sensitive: true`. (K54, K56)
 * **f16 is not faster than f32** (partial). It was slightly slower in the test. i8 was faster. (Q204)
 * **Branches use some space at once** (partial). About 200 bytes per row. The documents themselves are shared. (D5)
@@ -1922,7 +1921,7 @@ All 258 partial and missing rows are here, grouped by cause. The value is the hi
 
 ## Where COMPATIBILITY.md disagrees
 
-[COMPATIBILITY.md](../COMPATIBILITY.md) counted 253 of 266 rows as "verified". There, "verified" means that a test covers the feature. It does not mean that every documented detail holds. The points below have since been corrected there, and 22 rows are now "partial". The list stays as the record of what was wrong. Line numbers are those of the commit above. Round 1 has since fixed five of the gaps themselves: `Eq` on an array, `sparse_knn` in the schema answers, the same `sharding` sent again, a new target for `embed`, and the 404 for deleting a missing namespace.
+[COMPATIBILITY.md](../COMPATIBILITY.md) counted 253 of 266 rows as "verified". There, "verified" means that a test covers the feature. It does not mean that every documented detail holds. The points below have since been corrected there, and 22 rows are now "partial". The list stays as the record of what was wrong. Line numbers are those of the commit above. Round 1 has since fixed five of the gaps themselves: `Eq` on an array, `sparse_knn` in the schema answers, the same `sharding` sent again, a new target for `embed`, and the 404 for deleting a missing namespace. Round 2 fixed three more: nested `{...}` and classes in `Glob`, the same `encryption` sent again, and comparisons that did not use the index.
 
 **Statements that are no longer true**
 
@@ -1957,4 +1956,4 @@ Most of them stand in the list "Historical findings". That list marks some point
 * **Concurrency (line 129).** It names 16 queries per namespace. The server limit of 8 takes effect first.
 * **Rows that do not exist there.** Audit logs, the IP allow list, the MCP server and the default encryption promise have no row. The `/v1/vectors` routes are listed as not probed. They do not exist in Reef.
 
-The [README](../README.md) had one wrong statement, also corrected. It said that the index tests equality, lists, ranges and word filters. For rows, this does not hold for string and UUID ranges, for equality on floats and for the `Any...` comparisons.
+The [README](../README.md) had one wrong statement, also corrected. It said that the index tests equality, lists, ranges and word filters. For rows, this did not hold for string and UUID ranges, for equality on floats and for the `Any...` comparisons. Since round 2 it does.

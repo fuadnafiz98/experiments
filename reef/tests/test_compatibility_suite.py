@@ -30,16 +30,17 @@ def test_every_row_has_one_case_that_agrees_with_the_api_map():
     assert disagreeing == []
 
 
-def test_every_open_row_has_a_case_or_a_reason():
-    open_rows = {
-        row for row, status in record.map_statuses().items() if status in ("partial", "missing")
+def test_every_applicable_row_has_a_case_or_a_reason():
+    applicable = {
+        row for row, status in record.map_statuses().items() if status in record.CLASSIFICATIONS
     }
     skipped = record.skipped_rows()
     assert len(skipped) == len(set(skipped))
     assert {case["id"] for case in CASES} >= PENDING
     shown = {row for case in CASES for row in record.rows_of(case)}
-    assert open_rows - shown - set(skipped) == set()
-    assert set(skipped) - open_rows == set()
+    assert applicable - shown - set(skipped) == set()
+    assert set(skipped) - applicable == set()
+    assert set(skipped) & shown == set()
 
 
 def test_a_gap_says_what_differs():
@@ -104,9 +105,39 @@ def test_checks(check, found, wanted, holds):
     assert runner.CHECKS[check](found, wanted) is holds
 
 
+def test_steps_repeat_and_call_the_sdk_and_read_what_a_model_received():
+    model = {"REEF_EMBED_MODELS": '{"some/model": {"dims": [4], "default_dims": 4}}'}
+    text = {"type": "string", "embed": {"model": "some/model"}}
+    row = {"id": 1, "text": "a red fox"}
+    write = {"upsert_rows": [row], "schema": {"text": text}, "distance_metric": "cosine_distance"}
+    listed = [["namespaces.*.id", "equals", ["many-1", "many-2"]]]
+    steps = [
+        {
+            "method": "POST",
+            "path": "/v2/namespaces/many-${n}",
+            "repeat": 2,
+            "body": write,
+            "expect": ANSWERED,
+        },
+        {"method": "GET", "path": "/v1/namespaces", "expect": {"status": 200, "body": listed}},
+        {
+            "sdk": "namespace.query",
+            "namespace": "many-2",
+            "arguments": {"rank_by": ["id", "asc"], "limit": 1, "include_attributes": ["text"]},
+            "expect": {"body": [["rows.0.text", "equals", "a red fox"]]},
+        },
+        {"model_requests": True, "expect": {"body": [["0.input", "equals", ["a red fox"]]]}},
+    ]
+    recorded = {**case("done", *steps), "environment": model, "model_endpoint": {}}
+    assert runner.run_case(recorded).problems == []
+    steps[-1]["expect"]["body"] = [["0.input", "equals", ["another text"]]]
+    assert runner.run_case(recorded).result == "changed"
+
+
 def test_short_forms_and_paths():
     body = {"rows": {"$rows": [2, {"id": "$n", "text": {"$repeat": ["ab", 2]}}]}}
     rows = runner.expanded(body)
     assert rows == {"rows": [{"id": 1, "text": "abab"}, {"id": 2, "text": "abab"}]}
+    assert runner.expanded({"$fields": ["a", 2, "x"]}) == {"a1": "x", "a2": "x"}
     assert runner.look_up(rows, "rows.*.id") == [1, 2]
     assert runner.look_up(rows, "rows.2.id") is runner.ABSENT

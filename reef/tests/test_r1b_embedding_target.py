@@ -122,5 +122,5 @@ def test_an_existing_namespace_gets_no_new_vector_attribute(client):
     assert client.post(URL, json={"upsert_rows": [{"id": 1, "text": "kelp"}]}).is_success
     before = schema_of(client)
     answer = create(client, {"attribute": "vector"})
-    assert answer.status_code == 400 and "existing vector attribute" in answer.json()["error"]
+    assert answer.status_code == 400 and "configured at namespace creation" in answer.json()["error"]
     assert schema_of(client) == before

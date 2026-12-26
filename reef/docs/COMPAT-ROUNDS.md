@@ -28,12 +28,15 @@ This file is the durable record of the work that follows [API-MAP.md](API-MAP.md
 | 1 | C suite and documents | Compatibility suite: manifest, runner, report | done |
 | 1 | C | Replayable cases for the partial and missing rows of the map | done; rows without a case have a reason in `compatibility/README.md` |
 | 1 | C | Correct COMPATIBILITY.md, README and the three reclassified rows | done |
-| 1 | gate | One full test pass on the combined tree | done, except the SDK comparison: 120 of 121, see `sparse_knn` above |
-| 2 | A | The same `encryption` sent again is accepted after validation | open |
-| 2 | A | Glob syntax and character classes | open |
-| 2 | B | String, UUID and float attribute indexes | open |
-| 2 | B | Prefix Glob and IGlob on the index | open |
-| 2 | C | Cases for the rows marked done; property checks | open |
+| 1 | gate | One full test pass on the combined tree | done; the SDK comparison passes 121 of 121 with `REEF_LEGACY_SCHEMA=1`, see `sparse_knn` above |
+| 2 | A | The same `encryption` sent again is accepted after validation | done; another setting stays a 400, and a missing or wrong key gives 503 |
+| 2 | A | Glob syntax and character classes | done, compared with globset 0.4.22; `And`, `Or` and `Not` nest 64 levels, so row F13 stays partial |
+| 2 | A | Attributes that hold only empty arrays are known to queries; the target of `embed.attribute` is checked under the write lock | done |
+| 2 | B | String, UUID and float attribute indexes, and the `Any...` comparisons on arrays | done; index format 8, upgraded in the background. In one measurement writing took about 47 % longer and the file grew by a third |
+| 2 | B | Prefix Glob and IGlob on the index | done; open: a vector search does not use the prefix (row Q35), and other patterns read every document (row F72) |
+| 2 | C | Cases for the rows marked done; property checks | done: 483 cases; every applicable row has a case or a reason. Open: the schema route shows `ann` as `true` or with its metric, depending on how the namespace was created (row K32, one skipped test) |
+| 2 | gate | The schema that the metadata shows for an embedded attribute can be sent back | done |
+| 2 | gate | One full test pass on the combined tree | GATE |
 | 3 | A | Sparse vector index | open |
 | 3 | B | Regex and fuzzy candidate index | open |
 | 3 | C | Recall above 100,000 vectors; concurrency at 8, 12, 16, 24 | open |

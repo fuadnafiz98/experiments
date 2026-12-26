@@ -393,7 +393,7 @@
  },
  {
   "id": "S221",
-  "also_shows": ["S225", "Q202", "A145", "A323"],
+  "also_shows": ["S225", "Q202", "A145", "A323", "S223", "S224"],
   "area": "schema and namespaces",
   "title": "GET /v1/namespaces/:namespace/hint_cache_warm",
   "url": "https://turbopuffer.com/docs/warm-cache",
@@ -404,12 +404,14 @@
     "path": "/v2/namespaces/ns",
     "body": {
      "distance_metric": "cosine_distance",
-     "upsert_rows": [
-      {"id": 1, "vector": [1, 0], "text": "reset my password"},
-      {"id": 2, "vector": [0, 1], "text": "change my name"}
-     ]
+     "upsert_rows": {"$rows": [100, {"id": "$n", "vector": ["$n", 1]}]}
     },
     "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/metrics",
+    "expect": {"status": 200, "body": [["", "matches", "\nreef_vector_cache_bytes 0\n"]]}
    },
    {
     "method": "GET",
@@ -419,7 +421,23 @@
      "body": [["status", "equals", "ACCEPTED"], ["message", "equals", "cache warm hint accepted"]]
     }
    },
-   {"method": "GET", "path": "/v1/namespaces/none/hint_cache_warm", "expect": {"status": 404}}
+   {
+    "method": "GET",
+    "path": "/metrics",
+    "wait": true,
+    "expect": {"status": 200, "body": [["", "matches", "\nreef_vector_cache_bytes [1-9]"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["vector", "ANN", [1, 1]], "limit": 1},
+    "expect": {"status": 200, "body": [["rows", "length", 1]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v1/namespaces/none/hint_cache_warm",
+    "expect": {"status": 404}
+   }
   ]
  }
 ]

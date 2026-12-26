@@ -360,45 +360,6 @@ def embed_sources(schema):
     return [(name, field["embed"]) for name, field in schema.items() if field.get("embed")]
 
 
-def _undeclared_targets(schema):
-    """{attribute: embedding} of the target attributes that a requested schema names but does not declare."""
-    if not isinstance(schema, dict):
-        return {}
-    targets = {}
-    for name, entry in schema.items():
-        config = entry.get("embed") if isinstance(entry, dict) else None
-        target = config.get("attribute") if isinstance(config, dict) else None
-        if (
-            isinstance(target, str)
-            and target not in schema
-            and target not in ("id", name)
-            and isinstance(config.get("model"), str)
-        ):
-            targets.setdefault(target, config)
-    return targets
-
-
-def declare_embedding_targets(store, name, body):
-    """The write request with a type for each vector attribute that an embedding is to create.
-
-    Only a new namespace can get vector attributes, so a request to an existing one is left as it is.
-    """
-    targets = _undeclared_targets(body.get("schema"))
-    if not targets:
-        return body
-    with store.transaction() as db:
-        if store.info(db, name, optional=True) is not None:
-            return body
-    declared = {}
-    for target, config in targets.items():
-        model = config["model"]
-        dims = config["dims"] if "dims" in config else model_dims(model)
-        dtype = config["dtype"] if "dtype" in config else model_dtype(model)
-        validate_model_shape(model, dims, dtype)
-        declared[target] = f"[{dims}]{dtype}"
-    return body | {"schema": body["schema"] | declared}
-
-
 def auto_embed(docs, schema, stats, *, prepared=False):
     sources = embed_sources(schema)
     if not sources:

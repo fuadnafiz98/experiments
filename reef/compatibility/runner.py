@@ -22,7 +22,7 @@ from fastapi.testclient import TestClient
 
 from reef.api import create_app
 
-from . import model_endpoint
+from . import model_endpoint, sdk
 from .record import load_manifest
 
 ADMIN_KEY = "compatibility-admin"
@@ -87,7 +87,7 @@ def failures(answer, expectation):
         problems.append(
             f"status {answer['status']}, not {expectation['status']}: {answer['body']!r:.300}"
         )
-    for part in ("headers", "body"):
+    for part in ("headers", "body", "requests"):
         for path, check, wanted in expectation.get(part, []):
             found = look_up(answer[part], path)
             if not CHECKS[check](found, wanted):
@@ -100,7 +100,8 @@ def expanded(value, number=None):
     """Write out the short forms of a recorded body.
 
     {"$repeat": [text or list, count]} repeats, {"$rows": [count, row]} gives rows numbered from 1,
-    in which "$n" stands for the number.
+    in which "$n" stands for the number. {"$fields": [prefix, count, value]} gives an object with numbered
+    names.
     """
     if isinstance(value, dict):
         if value.keys() == {"$repeat"}:
@@ -109,6 +110,9 @@ def expanded(value, number=None):
         if value.keys() == {"$rows"}:
             count, row = value["$rows"]
             return [expanded(row, each) for each in range(1, count + 1)]
+        if value.keys() == {"$fields"}:
+            prefix, count, item = value["$fields"]
+            return {f"{prefix}{each}": expanded(item, number) for each in range(1, count + 1)}
         return {name: expanded(item, number) for name, item in value.items()}
     if isinstance(value, list):
         return [expanded(item, number) for item in value]
@@ -120,9 +124,17 @@ def filled_in(text, saved):
     return re.sub(r"\$\{(\w+)\}", lambda match: str(saved[match[1]]), text)
 
 
-def send(client, step, saved):
-    """Send the request of one step; return its status, headers and decoded body."""
+def send(client, step, saved, received):
+    """Send the request of one step; return its status, headers and decoded body.
+
+    A step with `sdk` calls the official SDK, and one with `model_requests` returns what the model
+    endpoint has received.
+    """
+    if "model_requests" in step:
+        return {"status": 200, "headers": {}, "body": received}
     key = step.get("role", ADMIN_KEY)
+    if "sdk" in step:
+        return sdk.call(client, key, expanded(step), saved)
     headers = {"Authorization": f"Bearer {key}", **step.get("headers", {})}
     if "body" in step:
         headers = {"Content-Type": "application/json", **headers}
@@ -140,13 +152,13 @@ def send(client, step, saved):
     return {"status": response.status_code, "headers": dict(response.headers), "body": body}
 
 
-def answer_of(client, step, saved):
+def answer_of(client, step, saved, received):
     """The answer to a step; a step marked `wait` is repeated until `expect` holds or time is up."""
     give_up = time.monotonic() + WAIT_SECONDS
-    answer = send(client, step, saved)
+    answer = send(client, step, saved, received)
     while step.get("wait") and failures(answer, step["expect"]) and time.monotonic() < give_up:
         time.sleep(0.02)
-        answer = send(client, step, saved)
+        answer = send(client, step, saved, received)
     return answer
 
 
@@ -154,7 +166,7 @@ def environment(case, folder, model_address):
     """The REEF_ variables of a case, with files for its key roles and encryption key names."""
     variables = dict(case.get("environment", {}))
     if model_address:
-        variables["REEF_EMBED_URL"] = model_address
+        variables["REEF_EMBED_URL"] = variables["REEF_RERANK_URL"] = model_address
     if "roles" in case:
         grants = [
             {"key": name, "prefix": "", "permissions": given} for name, given in case["roles"].items()
@@ -168,12 +180,17 @@ def environment(case, folder, model_address):
     return variables
 
 
-def replay(client, steps):
-    """Send every step; return the failures of `expect`, `documented` and `observed`."""
+def replay(client, steps, received):
+    """Send every step; return the failures of `expect`, `documented` and `observed`.
+
+    A step with `repeat` is sent so many times, with "${n}" for the number in its path.
+    """
     problems = {"expect": [], "documented": [], "observed": []}
     saved = {}
-    for number, step in enumerate(steps, 1):
-        answer = answer_of(client, step, saved)
+    sent = ((n, step, each) for n, step in enumerate(steps, 1) for each in range(step.get("repeat", 1)))
+    for number, step, each in sent:
+        saved["n"] = each + 1
+        answer = answer_of(client, step, saved, received)
         for kind, found in problems.items():
             found += [f"step {number}: {text}" for text in failures(answer, step.get(kind, {}))]
         saved |= {name: look_up(answer["body"], path) for name, path in step.get("save", {}).items()}
@@ -188,15 +205,17 @@ def run_case(case):
     """
     inherited = {name: value for name, value in os.environ.items() if not name.startswith("REEF_")}
     endpoint = (
-        model_endpoint.running(**case["model_endpoint"]) if "model_endpoint" in case else nullcontext()
+        model_endpoint.running(**case["model_endpoint"])
+        if "model_endpoint" in case
+        else nullcontext((None, []))
     )
-    with tempfile.TemporaryDirectory() as folder, endpoint as model_address:
+    with tempfile.TemporaryDirectory() as folder, endpoint as (model_address, received):
         folder = Path(folder)
         variables = inherited | environment(case, folder, model_address)
         with mock.patch.dict(os.environ, variables, clear=True):
             app = create_app(folder / "reef.sqlite3", ADMIN_KEY)
             with TestClient(app, raise_server_exceptions=False) as client:
-                problems = replay(client, case["steps"])
+                problems = replay(client, case["steps"], received)
     if problems["expect"]:
         return Outcome(case, "changed", problems["expect"])
     if not problems["documented"]:

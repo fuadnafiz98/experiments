@@ -1,0 +1,1013 @@
+[
+ {
+  "id": "S125",
+  "also_shows": ["K30", "K33", "K52"],
+  "area": "schema and namespaces",
+  "title": "SDK ns.schema() and ns.update_schema()",
+  "url": "https://turbopuffer.com/docs/schema",
+  "classification": "done",
+  "steps": [
+   {
+    "sdk": "namespace.write",
+    "arguments": {
+     "upsert_rows": [{"id": 1, "t": "a fox", "n": 1, "x": "a.pdf"}],
+     "schema": {"t": {"type": "string", "full_text_search": true}, "n": "int", "x": "string"}
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.schema",
+    "expect": {
+     "status": 200,
+     "body": [
+      ["id.type", "equals", "uint"],
+      ["n.type", "equals", "int"],
+      ["t.full_text_search.tokenizer", "equals", "word_v4"]
+     ]
+    }
+   },
+   {
+    "sdk": "namespace.update_schema",
+    "arguments": {"schema": {"x": {"type": "string", "glob": true, "regex": true}}},
+    "expect": {"status": 200, "body": [["x.glob", "equals", true], ["x.regex", "absent", false]]}
+   },
+   {
+    "sdk": "namespace.schema",
+    "expect": {"status": 200, "body": [["x.glob", "equals", true]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "wait": true,
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["x", "Glob", "*.pdf"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "sdk": "namespace.update_schema",
+    "arguments": {"schema": {"n": {"type": "int", "filterable": false}, "x": {"type": "string", "fuzzy": true}}},
+    "expect": {"status": 200, "body": [["n.filterable", "equals", false]]}
+   },
+   {
+    "sdk": "namespace.write",
+    "namespace": "new",
+    "arguments": {
+     "upsert_rows": [{"id": 1, "s": {"a": 0.5}, "e": "some words"}],
+     "distance_metric": "cosine_distance",
+     "schema": {
+      "s": {"type": "{}f16", "sparse_knn": {"distance_metric": "dot_product"}},
+      "e": {"type": "string", "embed": {"model": "local/hash-v1", "dims": 64}}
+     }
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.update_schema",
+    "namespace": "new",
+    "arguments": {"schema": {"e": {"type": "string", "embed": null}}},
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.schema",
+    "namespace": "new",
+    "expect": {"status": 200, "body": [["e.embed", "absent", true], ["embed_e.type", "equals", "[64]f32"]]}
+   }
+  ]
+ },
+ {
+  "id": "S176",
+  "also_shows": ["K25"],
+  "area": "schema and namespaces",
+  "title": "SDK ns.metadata()",
+  "url": "https://turbopuffer.com/docs/metadata",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "t": "x"}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/b",
+    "body": {"branch_from_namespace": "ns"},
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.metadata",
+    "expect": {
+     "status": 200,
+     "body": [
+      ["schema.t.type", "equals", "string"],
+      ["index.status", "equals", "up-to-date"],
+      ["encryption", "equals", {"mode": "default"}],
+      ["created_at", "matches", "^20"],
+      ["updated_at", "matches", "^20"],
+      ["approx_row_count", "equals", 1],
+      ["approx_logical_bytes", "at_least", 1]
+     ]
+    }
+   },
+   {
+    "sdk": "namespace.metadata",
+    "namespace": "b",
+    "expect": {"status": 200, "body": [["branching.parent", "equals", "ns"]]}
+   }
+  ]
+ },
+ {
+  "id": "S219",
+  "also_shows": ["K21", "K23"],
+  "area": "schema and namespaces",
+  "title": "SDK ns.delete_all()",
+  "url": "https://turbopuffer.com/docs/delete-namespace",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.exists",
+    "expect": {"status": 200, "body": [["", "equals", true]]}
+   },
+   {
+    "sdk": "namespace.delete_all",
+    "expect": {"status": 200, "body": [["status", "equals", "OK"]]}
+   },
+   {
+    "sdk": "namespace.exists",
+    "expect": {"status": 200, "body": [["", "equals", false]]}
+   },
+   {
+    "sdk": "namespace.delete_all",
+    "expect": {"status": 404, "body": [["raised", "equals", "NotFoundError"]]}
+   }
+  ]
+ },
+ {
+  "id": "S227",
+  "also_shows": ["K34"],
+  "area": "schema and namespaces",
+  "title": "SDK ns.hint_cache_warm()",
+  "url": "https://turbopuffer.com/docs/warm-cache",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.hint_cache_warm",
+    "expect": {
+     "status": 200,
+     "body": [["status", "equals", "ACCEPTED"], ["message", "equals", "cache warm hint accepted"]],
+     "requests": [["0.status", "equals", 202], ["0.path", "equals", "/v1/namespaces/ns/hint_cache_warm"]]
+    }
+   },
+   {
+    "sdk": "namespace.hint_cache_warm",
+    "namespace": "none",
+    "expect": {"status": 404, "body": [["raised", "equals", "NotFoundError"]]}
+   }
+  ]
+ },
+ {
+  "id": "K2",
+  "also_shows": ["K6"],
+  "area": "SDK",
+  "title": "namespace.write()",
+  "url": "https://github.com/turbopuffer/turbopuffer-python",
+  "classification": "done",
+  "steps": [
+   {
+    "sdk": "namespace.write",
+    "arguments": {
+     "upsert_rows": [{"id": 1, "a": 1}, {"id": 2, "a": 2}],
+     "return_affected_ids": true,
+     "create_namespace": true,
+     "schema": {"id": "uint"},
+     "distance_metric": "cosine_distance",
+     "disable_backpressure": true
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["status", "equals", "OK"],
+      ["message", "matches", ".+"],
+      ["rows_affected", "equals", 2],
+      ["rows_upserted", "equals", 2],
+      ["upserted_ids", "equals", [1, 2]],
+      ["patched_ids", "absent", true],
+      ["billing.billable_logical_bytes_written", "at_least", 1],
+      ["performance.server_total_ms", "at_least", 0]
+     ]
+    }
+   },
+   {
+    "sdk": "namespace.write",
+    "arguments": {"patch_rows": [{"id": 1, "a": 5}], "patch_condition": ["a", "Eq", 1]},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows_patched", "equals", 1],
+      ["billing.query.billable_logical_bytes_queried", "at_least", 1]
+     ]
+    }
+   },
+   {
+    "sdk": "namespace.write",
+    "namespace": "l2",
+    "arguments": {"upsert_rows": [{"id": 1, "vector": [1, 0]}], "distance_metric": "euclidean_squared"},
+    "expect": {"status": 200, "body": [["rows_upserted", "equals", 1]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "namespace": "l2",
+    "arguments": {"rank_by": ["vector", "ANN", [1, 2]], "limit": 1},
+    "expect": {"status": 200, "body": [["rows.0.$dist", "close", 4]]}
+   },
+   {
+    "sdk": "namespace.write",
+    "namespace": "none",
+    "arguments": {"upsert_rows": [{"id": 1}], "create_namespace": false},
+    "expect": {"status": 404, "body": [["raised", "equals", "NotFoundError"]]}
+   },
+   {
+    "sdk": "namespace.write",
+    "namespace": "none",
+    "arguments": {"create_namespace": true},
+    "expect": {"status": 400, "body": [["raised", "equals", "BadRequestError"]]}
+   }
+  ]
+ },
+ {
+  "id": "K4",
+  "area": "SDK",
+  "title": "write: upsert_condition, patch_condition, delete_condition, $ref_new",
+  "url": "https://github.com/turbopuffer/turbopuffer-python",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "k": 5}]},
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.write",
+    "arguments": {
+     "upsert_rows": [{"id": 1, "k": 4}],
+     "upsert_condition": ["k", "Lt", {"$ref_new": "k"}],
+     "return_affected_ids": true
+    },
+    "expect": {"status": 200, "body": [["rows_upserted", "equals", 0], ["upserted_ids", "absent", true]]}
+   },
+   {
+    "sdk": "namespace.write",
+    "arguments": {"upsert_rows": [{"id": 1, "k": 6}], "upsert_condition": ["k", "Lt", {"$ref_new": "k"}]},
+    "expect": {"status": 200, "body": [["rows_upserted", "equals", 1]]}
+   },
+   {
+    "sdk": "namespace.write",
+    "arguments": {"patch_rows": [{"id": 1, "k": 7}], "patch_condition": ["k", "Eq", 6]},
+    "expect": {"status": 200, "body": [["rows_patched", "equals", 1]]}
+   },
+   {
+    "sdk": "namespace.write",
+    "arguments": {"deletes": [1], "delete_condition": ["k", "Eq", 6]},
+    "expect": {"status": 200, "body": [["rows_deleted", "equals", 0]]}
+   },
+   {
+    "sdk": "namespace.write",
+    "arguments": {"deletes": [1], "delete_condition": ["k", "Eq", 7]},
+    "expect": {"status": 200, "body": [["rows_deleted", "equals", 1]]}
+   }
+  ]
+ },
+ {
+  "id": "K5",
+  "area": "SDK",
+  "title": "write: delete_by_filter, patch_by_filter, and *_allow_partial",
+  "url": "https://github.com/turbopuffer/turbopuffer-python",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": {"$rows": [50001, {"id": "$n", "a": 1}]}},
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.write",
+    "arguments": {"patch_by_filter": {"filters": ["a", "Eq", 1], "patch": {"a": 2}}},
+    "expect": {"status": 400, "body": [["raised", "equals", "BadRequestError"]]}
+   },
+   {
+    "sdk": "namespace.write",
+    "arguments": {
+     "patch_by_filter": {"filters": ["a", "Eq", 1], "patch": {"a": 2}},
+     "patch_by_filter_allow_partial": true
+    },
+    "expect": {"status": 200, "body": [["rows_patched", "equals", 50000], ["rows_remaining", "equals", true]]}
+   },
+   {
+    "sdk": "namespace.write",
+    "arguments": {"delete_by_filter": ["a", "Eq", 1], "delete_by_filter_allow_partial": true},
+    "expect": {"status": 200, "body": [["rows_deleted", "equals", 1], ["rows_remaining", "equals", false]]}
+   }
+  ]
+ },
+ {
+  "id": "K7",
+  "area": "SDK",
+  "title": "write: copy_from_namespace (string or {source_namespace})",
+  "url": "https://github.com/turbopuffer/turbopuffer-python",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1}, {"id": 2}]},
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.write",
+    "namespace": "c1",
+    "arguments": {"copy_from_namespace": "ns"},
+    "expect": {"status": 200, "body": [["rows_affected", "equals", 2], ["message", "contains", "cloned"]]}
+   },
+   {
+    "sdk": "namespace.write",
+    "namespace": "c2",
+    "arguments": {"copy_from_namespace": {"source_namespace": "ns"}},
+    "expect": {"status": 200, "body": [["rows_affected", "equals", 2], ["message", "contains", "cloned"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/c2/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]]]}
+   }
+  ]
+ },
+ {
+  "id": "K35",
+  "also_shows": ["K36", "K37", "K39", "K46"],
+  "area": "SDK",
+  "title": "namespace.query()",
+  "url": "https://github.com/turbopuffer/turbopuffer-python",
+  "classification": "done",
+  "steps": [
+   {
+    "sdk": "namespace.write",
+    "arguments": {
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "c": "y", "t": "fox end", "s": {"a": 0.1}, "n": 1, "m": [[1, 0]]},
+      {
+       "id": 2,
+       "vector": [2, 0],
+       "c": "x",
+       "t": "fox fox end",
+       "s": {"a": 0.2},
+       "n": 2,
+       "m": [[2, 0]]
+      },
+      {
+       "id": 3,
+       "vector": [3, 0],
+       "c": "y",
+       "t": "fox fox fox end",
+       "s": {"a": 0.3},
+       "n": 3,
+       "m": [[3, 0]]
+      },
+      {
+       "id": 4,
+       "vector": [4, 0],
+       "c": "x",
+       "t": "fox fox fox fox end",
+       "s": {"a": 0.4},
+       "n": 4,
+       "m": [[4, 0]]
+      }
+     ],
+     "distance_metric": "euclidean_squared",
+     "schema": {
+      "t": {"type": "string", "full_text_search": true},
+      "n": "uint",
+      "s": {"type": "{}f16", "sparse_knn": {"distance_metric": "dot_product"}},
+      "m": {
+       "type": "[][2]f32",
+       "ann": {"distance_metric": "euclidean_squared", "late_interaction": true}
+      }
+     }
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {
+     "rank_by": ["vector", "ANN", [1, 0]],
+     "limit": 2,
+     "include_attributes": ["n"],
+     "compute_attributes": {"b": ["t", "BM25", "fox"], "d": ["vector", "VectorDist", [0, 0]], "a": ["Attribute", "n"]}
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.*.id", "equals", [1, 2]],
+      ["rows.*.$dist", "close", [0, 1]],
+      ["rows.*.n", "equals", [1, 2]],
+      ["rows.*.d", "close", [1, 4]],
+      ["rows.*.a", "close", [1, 2]],
+      ["rows.0.b", "at_least", 0.01],
+      ["billing.billable_logical_bytes_queried", "at_least", 1],
+      ["performance.query_execution_ms", "at_least", 0],
+      ["performance.last_included_write_at", "matches", "^20"]
+     ]
+    }
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"aggregate_by": {"n": ["Count"]}, "group_by": ["c"], "limit": 10},
+    "expect": {
+     "status": 200,
+     "body": [["aggregation_groups", "equals", [{"c": "x", "n": 2}, {"c": "y", "n": 2}]]]
+    }
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"aggregate_by": {"n": ["Count"]}},
+    "expect": {"status": 200, "body": [["aggregations", "equals", {"n": 4}]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {
+     "order_by": ["n", "desc"],
+     "top_k": 2,
+     "offset": 1,
+     "filters": ["n", "Gt", 1],
+     "exclude_attributes": ["vector", "s", "m", "t"]
+    },
+    "expect": {
+     "status": 200,
+     "body": [["rows", "equals", [{"id": 3, "c": "y", "n": 3}, {"id": 2, "c": "x", "n": 2}]]]
+    }
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {
+     "rank_by": ["vector", "ANN", [1, 0]],
+     "limit": {"total": 5, "per": {"attributes": ["c"], "limit": 1}}
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["vector", "ANN", [5, 0]], "limit": 1, "distance_metric": "cosine_distance"},
+    "expect": {"status": 200, "body": [["rows.0.$dist", "close", 0]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {
+     "rank_by": ["vector", "ANN", [1, 0]],
+     "limit": 1,
+     "include_attributes": ["vector"],
+     "vector_encoding": "base64"
+    },
+    "expect": {"status": 200, "body": [["rows.0.vector", "equals", "AACAPwAAAAA="]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["id", "asc"], "limit": 1, "consistency": {"level": "strong"}},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {
+     "rank_by": ["id", "asc"],
+     "limit": 1,
+     "consistency": {"level": "eventual", "max_staleness_seconds": 9}
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {
+     "rank_by": ["id", "asc"],
+     "limit": 1,
+     "consistency": {"level": "eventual", "max_staleness_seconds": 0}
+    },
+    "expect": {"status": 400, "body": [["raised", "equals", "BadRequestError"]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {
+     "rank_by": ["id", "asc"],
+     "limit": 1,
+     "consistency": {"level": "eventual", "max_staleness_seconds": 3601}
+    },
+    "expect": {"status": 400, "body": [["raised", "equals", "BadRequestError"]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["vector", "kNN", {"$array": [4, 0]}], "filters": ["id", "Lt", 4], "limit": 1},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [3]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["m", "ANN", [[2, 0], [3, 0]]], "limit": 1},
+    "expect": {"status": 200, "body": [["rows.0.$dist", "close", 1]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["m", "kNN", [[1, 1]]], "filters": ["id", "Eq", 1], "limit": 1},
+    "expect": {"status": 200, "body": [["rows.0.$dist", "close", 1]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["s", "SparseKNN", {"a": 1}], "limit": 1},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [4]]]}
+   }
+  ]
+ },
+ {
+  "id": "K43",
+  "area": "SDK",
+  "title": "All filter operators, FuzzyParams, last_as_prefix",
+  "url": "https://github.com/turbopuffer/turbopuffer-python",
+  "classification": "done",
+  "steps": [
+   {
+    "sdk": "namespace.write",
+    "arguments": {
+     "upsert_rows": [
+      {"id": 1, "s": "Report.pdf", "n": 1, "a": [1, 2], "t": "the lazy walrus", "z": null},
+      {"id": 2, "s": "notes.txt", "n": 5, "a": [9], "t": "a lazy bear", "z": 1}
+     ],
+     "schema": {
+      "s": {"type": "string", "glob": true, "regex": true, "fuzzy": true, "filterable": true},
+      "t": {"type": "string", "full_text_search": true}
+     }
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["n", "Eq", 1]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["n", "NotEq", 1]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["z", "Eq", null]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["z", "NotEq", null]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["n", "In", [5, 6]]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["n", "NotIn", [5, 6]]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["n", "Lt", 5]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["n", "Lte", 5]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["n", "Gt", 1]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["n", "Gte", 1]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["a", "Contains", 2]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["a", "NotContains", 2]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["a", "ContainsAny", [2, 9]]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["a", "NotContainsAny", [2]]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["a", "AnyGte", 9]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["a", "AnyLt", 2]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["a", "AnyGt", 9]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", []]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["a", "AnyLte", 9]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["s", "Glob", "*.pdf"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["s", "NotGlob", "*.pdf"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["s", "IGlob", "report*"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["s", "NotIGlob", "report*"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["s", "Regex", ".*[.]txt"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "filters": [
+      "s",
+      "Fuzzy",
+      "repart.pdf",
+      {"max_edit_distance": [{"min_query_chars": 6, "distance": 1}], "case_sensitive": false}
+     ]
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "filters": ["t", "ContainsAllTokens", "lazy wal", {"last_as_prefix": true}]
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["t", "ContainsAnyToken", "bear walrus"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["t", "ContainsTokenSequence", "lazy bear"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2]]]}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "filters": ["Not", ["Or", [["n", "Eq", 1], ["And", [["n", "Eq", 5], ["z", "Eq", 2]]]]]]
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2]]]}
+   }
+  ]
+ },
+ {
+  "id": "K50",
+  "area": "SDK",
+  "title": "namespace.recall(num, top_k, filters, rank_by, include_ground_truth)",
+  "url": "https://github.com/turbopuffer/turbopuffer-python",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "g": 1},
+      {"id": 2, "vector": [2, 0], "g": 0},
+      {"id": 3, "vector": [3, 0], "g": 1},
+      {"id": 4, "vector": [4, 0], "g": 0},
+      {"id": 5, "vector": [5, 0], "g": 1},
+      {"id": 6, "vector": [6, 0], "g": 0},
+      {"id": 7, "vector": [7, 0], "g": 1},
+      {"id": 8, "vector": [8, 0], "g": 0}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.recall",
+    "arguments": {"num": 3, "top_k": 2, "filters": ["g", "Eq", 1], "include_ground_truth": true},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["avg_recall", "equals", 1.0],
+      ["avg_ann_count", "equals", 2.0],
+      ["ground_truth", "length", 3],
+      ["ground_truth.0.nearest_neighbors", "length", 2],
+      ["ground_truth.0.query_vector", "length", 2],
+      ["ground_truth.0.nearest_neighbors.0.$dist", "at_least", 0]
+     ]
+    }
+   },
+   {
+    "sdk": "namespace.recall",
+    "arguments": {"num": 1, "rank_by": ["vector", "ANN", [1, 0]]},
+    "expect": {"status": 200, "body": [["avg_recall", "equals", 1.0]]}
+   },
+   {
+    "sdk": "namespace.recall",
+    "arguments": {"num": 2, "rank_by": ["vector", "ANN", [1, 0]]},
+    "expect": {"status": 400, "body": [["raised", "equals", "BadRequestError"]]}
+   }
+  ]
+ },
+ {
+  "id": "K51",
+  "also_shows": ["K53"],
+  "area": "SDK",
+  "title": "Attribute types: scalars, arrays, [N]f32, [N]f16, [N]i8, {}f16, [][N]f32",
+  "url": "https://github.com/turbopuffer/turbopuffer-python",
+  "classification": "done",
+  "steps": [
+   {
+    "sdk": "namespace.write",
+    "arguments": {
+     "upsert_rows": [
+      {
+       "id": 1,
+       "u": 18446744073709551615,
+       "f": 1.5,
+       "b": true,
+       "g": "ee1f7c89-a3aa-43c1-8941-c987ee03e7bc",
+       "d": {"$datetime": "2024-01-02T03:04:05-04:00"},
+       "ai": [-1, 2],
+       "af": [0.5],
+       "ab": [true, false],
+       "ag": ["ee1f7c89-a3aa-43c1-8941-c987ee03e7bc"],
+       "ad": ["2024-01-01T00:00:00Z"],
+       "v": [1, 0],
+       "h": [1, 0],
+       "i8": [1, 0],
+       "s": {"x": 0.5},
+       "m": [[1, 0], [0, 1]]
+      }
+     ],
+     "schema": {
+      "u": "uint",
+      "f": "float",
+      "b": "bool",
+      "g": "uuid",
+      "d": "datetime",
+      "ai": "[]int",
+      "af": "[]float",
+      "ab": "[]bool",
+      "ag": "[]uuid",
+      "ad": "[]datetime",
+      "v": {"type": "[2]f32", "ann": true},
+      "h": {"type": "[2]f16", "ann": true},
+      "i8": {"type": "[2]i8", "ann": true},
+      "s": "{}f16",
+      "m": {
+       "type": "[][2]f32",
+       "ann": {"distance_metric": "euclidean_squared", "late_interaction": true}
+      }
+     },
+     "distance_metric": "euclidean_squared"
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": true},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.0.u", "equals", 18446744073709551615],
+      ["rows.0.f", "equals", 1.5],
+      ["rows.0.b", "equals", true],
+      ["rows.0.g", "equals", "ee1f7c89-a3aa-43c1-8941-c987ee03e7bc"],
+      ["rows.0.d", "matches", "^2024-01-02T07:04:05"],
+      ["rows.0.ai", "equals", [-1, 2]],
+      ["rows.0.ab", "equals", [true, false]],
+      ["rows.0.ag", "equals", ["ee1f7c89-a3aa-43c1-8941-c987ee03e7bc"]],
+      ["rows.0.ad.0", "matches", "^2024-01-01T00:00:00"],
+      ["rows.0.h", "close", [1, 0]],
+      ["rows.0.i8", "close", [1, 0]],
+      ["rows.0.s", "equals", {"x": 0.5}],
+      ["rows.0.m", "equals", [[1.0, 0.0], [0.0, 1.0]]]
+     ]
+    }
+   },
+   {
+    "sdk": "namespace.metadata",
+    "expect": {
+     "status": 200,
+     "body": [
+      ["schema.u.type", "equals", "uint"],
+      ["schema.f.type", "equals", "float"],
+      ["schema.b.type", "equals", "bool"],
+      ["schema.g.type", "equals", "uuid"],
+      ["schema.d.type", "equals", "datetime"],
+      ["schema.ai.type", "equals", "[]int"],
+      ["schema.af.type", "equals", "[]float"],
+      ["schema.ab.type", "equals", "[]bool"],
+      ["schema.ag.type", "equals", "[]uuid"],
+      ["schema.ad.type", "equals", "[]datetime"],
+      ["schema.v.type", "equals", "[2]f32"],
+      ["schema.h.type", "equals", "[2]f16"],
+      ["schema.i8.type", "equals", "[2]i8"],
+      ["schema.s.type", "equals", "{}f16"],
+      ["schema.m.type", "equals", "[][2]f32"]
+     ]
+    }
+   },
+   {
+    "sdk": "namespace.write",
+    "namespace": "x",
+    "arguments": {
+     "upsert_rows": [{"id": 1, "vector": [1, 0]}],
+     "schema": {"vector": {"type": "[2]f32", "ann": false}},
+     "distance_metric": "euclidean_squared"
+    },
+    "expect": {"status": 400, "body": [["raised", "equals", "BadRequestError"]]}
+   }
+  ]
+ },
+ {
+  "id": "K55",
+  "area": "SDK",
+  "title": "full_text_search: boolean and the 9 typed config fields",
+  "url": "https://turbopuffer.com/docs/schema#param-full_text_search",
+  "classification": "done",
+  "steps": [
+   {
+    "sdk": "namespace.write",
+    "arguments": {
+     "upsert_rows": [{"id": 1, "t": "x"}],
+     "schema": {"t": {"type": "string", "full_text_search": true}}
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.schema",
+    "expect": {
+     "status": 200,
+     "body": [
+      [
+       "t.full_text_search",
+       "equals",
+       {
+        "tokenizer": "word_v4",
+        "case_sensitive": false,
+        "language": "english",
+        "stemming": false,
+        "remove_stopwords": false,
+        "ascii_folding": false,
+        "max_token_length": 39,
+        "k1": 1.2,
+        "b": 0.75,
+        "k3": 8.0
+       }
+      ]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "K57",
+  "area": "SDK",
+  "title": "language: all 18 values",
+  "url": "https://github.com/turbopuffer/turbopuffer-python",
+  "classification": "done",
+  "steps": [
+   {
+    "sdk": "namespace.write",
+    "arguments": {
+     "upsert_rows": [
+      {
+       "id": 1,
+       "arabic": "x",
+       "danish": "x",
+       "dutch": "x",
+       "english": "x",
+       "finnish": "x",
+       "french": "x",
+       "german": "x",
+       "greek": "x",
+       "hungarian": "x",
+       "italian": "x",
+       "norwegian": "x",
+       "portuguese": "x",
+       "romanian": "x",
+       "russian": "x",
+       "spanish": "x",
+       "swedish": "x",
+       "tamil": "x",
+       "turkish": "x"
+      }
+     ],
+     "schema": {
+      "arabic": {"type": "string", "full_text_search": {"language": "arabic", "stemming": true}},
+      "danish": {"type": "string", "full_text_search": {"language": "danish", "stemming": true}},
+      "dutch": {"type": "string", "full_text_search": {"language": "dutch", "stemming": true}},
+      "english": {"type": "string", "full_text_search": {"language": "english", "stemming": true}},
+      "finnish": {"type": "string", "full_text_search": {"language": "finnish", "stemming": true}},
+      "french": {"type": "string", "full_text_search": {"language": "french", "stemming": true}},
+      "german": {"type": "string", "full_text_search": {"language": "german", "stemming": true}},
+      "greek": {"type": "string", "full_text_search": {"language": "greek", "stemming": true}},
+      "hungarian": {"type": "string", "full_text_search": {"language": "hungarian", "stemming": true}},
+      "italian": {"type": "string", "full_text_search": {"language": "italian", "stemming": true}},
+      "norwegian": {"type": "string", "full_text_search": {"language": "norwegian", "stemming": true}},
+      "portuguese": {"type": "string", "full_text_search": {"language": "portuguese", "stemming": true}},
+      "romanian": {"type": "string", "full_text_search": {"language": "romanian", "stemming": true}},
+      "russian": {"type": "string", "full_text_search": {"language": "russian", "stemming": true}},
+      "spanish": {"type": "string", "full_text_search": {"language": "spanish", "stemming": true}},
+      "swedish": {"type": "string", "full_text_search": {"language": "swedish", "stemming": true}},
+      "tamil": {"type": "string", "full_text_search": {"language": "tamil", "stemming": true}},
+      "turkish": {"type": "string", "full_text_search": {"language": "turkish", "stemming": true}}
+     }
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.schema",
+    "expect": {
+     "status": 200,
+     "body": [
+      ["arabic.full_text_search.language", "equals", "arabic"],
+      ["danish.full_text_search.language", "equals", "danish"],
+      ["dutch.full_text_search.language", "equals", "dutch"],
+      ["english.full_text_search.language", "equals", "english"],
+      ["finnish.full_text_search.language", "equals", "finnish"],
+      ["french.full_text_search.language", "equals", "french"],
+      ["german.full_text_search.language", "equals", "german"],
+      ["greek.full_text_search.language", "equals", "greek"],
+      ["hungarian.full_text_search.language", "equals", "hungarian"],
+      ["italian.full_text_search.language", "equals", "italian"],
+      ["norwegian.full_text_search.language", "equals", "norwegian"],
+      ["portuguese.full_text_search.language", "equals", "portuguese"],
+      ["romanian.full_text_search.language", "equals", "romanian"],
+      ["russian.full_text_search.language", "equals", "russian"],
+      ["spanish.full_text_search.language", "equals", "spanish"],
+      ["swedish.full_text_search.language", "equals", "swedish"],
+      ["tamil.full_text_search.language", "equals", "tamil"],
+      ["turkish.full_text_search.language", "equals", "turkish"]
+     ]
+    }
+   },
+   {
+    "sdk": "namespace.update_schema",
+    "arguments": {"schema": {"x": {"type": "string", "full_text_search": {"language": "klingon"}}}},
+    "expect": {"status": 400, "body": [["raised", "equals", "BadRequestError"]]}
+   }
+  ]
+ }
+]

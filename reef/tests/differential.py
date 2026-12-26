@@ -880,6 +880,7 @@ DIFFERS_WHEN_ENABLED = {
 
 CHANGES_PLAN = {"computed-page", "normalise", "in-stream", "term-budget", "wide-vector"}
 CHANGES_PLAN |= {"walk-predicate", "walk-two-keys", "count-predicate", "group-predicate"}
+CHANGES_PLAN |= {"text-ranges", "float-equality", "array-ranges", "glob-prefix"}
 CHANGES_PLAN |= {
     "matching-predicate",
     "bm25-filter",

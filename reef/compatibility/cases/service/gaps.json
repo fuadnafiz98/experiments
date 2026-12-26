@@ -315,31 +315,6 @@
   ]
  },
  {
-  "id": "A168",
-  "also_shows": ["K12"],
-  "area": "service",
-  "title": "Sending the same encryption again on later writes",
-  "url": "https://turbopuffer.com/docs/encryption",
-  "classification": "partial",
-  "difference": "Sending the unchanged encryption setting again is refused.",
-  "encryption_key_names": ["key-1"],
-  "steps": [
-   {
-    "method": "POST",
-    "path": "/v2/namespaces/ns",
-    "body": {"upsert_rows": [{"id": 1}], "encryption": {"mode": "customer-managed", "key_name": "key-1"}},
-    "expect": {"status": 200}
-   },
-   {
-    "method": "POST",
-    "path": "/v2/namespaces/ns",
-    "body": {"upsert_rows": [{"id": 2}], "encryption": {"mode": "customer-managed", "key_name": "key-1"}},
-    "documented": {"status": 200},
-    "observed": {"status": 400, "body": [["error", "contains", "new namespace"]]}
-   }
-  ]
- },
- {
   "id": "A337",
   "area": "service",
   "title": "/v1/vectors routes (deprecated Dec 2024)",

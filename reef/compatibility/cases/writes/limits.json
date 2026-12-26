@@ -1,0 +1,186 @@
+[
+ {
+  "id": "W120",
+  "also_shows": ["W198", "W201"],
+  "area": "writes",
+  "title": "disable_backpressure accepted for upserts and delete-by-id",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "a": 1}], "disable_backpressure": true},
+    "expect": {"status": 200, "body": [["status", "equals", "OK"], ["rows_affected", "equals", 1]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_columns": {"id": [2], "a": [2]}, "disable_backpressure": true},
+    "expect": {"status": 200, "body": [["status", "equals", "OK"], ["rows_affected", "equals", 1]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"deletes": [1], "disable_backpressure": true},
+    "expect": {"status": 200, "body": [["status", "equals", "OK"], ["rows_affected", "equals", 1]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"disable_backpressure": false, "upsert_rows": [{"id": 3}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2, 3]]]}
+   }
+  ]
+ },
+ {
+  "id": "W121",
+  "also_shows": ["W203"],
+  "area": "writes",
+  "title": "disable_backpressure refused for patches, filter writes and conditional writes",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "a": 1}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"patch_rows": [{"id": 1, "a": 2}], "disable_backpressure": true},
+    "expect": {
+     "status": 400,
+     "body": [["status", "equals", "error"], ["error", "contains", "disable_backpressure"]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"patch_columns": {"id": [1], "a": [2]}, "disable_backpressure": true},
+    "expect": {
+     "status": 400,
+     "body": [["status", "equals", "error"], ["error", "contains", "disable_backpressure"]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "patch_by_filter": {"filters": ["a", "Eq", 1], "patch": {"a": 2}},
+     "disable_backpressure": true
+    },
+    "expect": {
+     "status": 400,
+     "body": [["status", "equals", "error"], ["error", "contains", "disable_backpressure"]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"delete_by_filter": ["a", "Eq", 1], "disable_backpressure": true},
+    "expect": {
+     "status": 400,
+     "body": [["status", "equals", "error"], ["error", "contains", "disable_backpressure"]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1}], "upsert_condition": ["a", "Eq", 1], "disable_backpressure": true},
+    "expect": {
+     "status": 400,
+     "body": [["status", "equals", "error"], ["error", "contains", "disable_backpressure"]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "patch_rows": [{"id": 1, "a": 2}],
+     "patch_condition": ["a", "Eq", 1],
+     "disable_backpressure": true
+    },
+    "expect": {
+     "status": 400,
+     "body": [["status", "equals", "error"], ["error", "contains", "disable_backpressure"]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"deletes": [1], "delete_condition": ["a", "Eq", 1], "disable_backpressure": true},
+    "expect": {
+     "status": 400,
+     "body": [["status", "equals", "error"], ["error", "contains", "disable_backpressure"]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": ["a"]},
+    "expect": {"status": 200, "body": [["rows.*.a", "equals", [1]]]}
+   }
+  ]
+ },
+ {
+  "id": "W61",
+  "also_shows": ["W62", "W133", "A103", "A104"],
+  "area": "writes",
+  "title": "patch_by_filter_allow_partial=true",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": {"$rows": [50010, {"id": "$n", "a": 1}]}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"patch_by_filter": {"filters": ["a", "Eq", 1], "patch": {"a": 2}}},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "50000"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"n": ["Count"]}, "filters": ["a", "Eq", 2]},
+    "expect": {"status": 200, "body": [["aggregations.n", "equals", 0]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "patch_by_filter": {"filters": ["a", "Eq", 1], "patch": {"a": 2}},
+     "patch_by_filter_allow_partial": true
+    },
+    "expect": {"status": 200, "body": [["rows_patched", "equals", 50000], ["rows_remaining", "equals", true]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "patch_by_filter": {"filters": ["a", "Eq", 1], "patch": {"a": 2}},
+     "patch_by_filter_allow_partial": true
+    },
+    "expect": {"status": 200, "body": [["rows_patched", "equals", 10], ["rows_remaining", "equals", false]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"aggregate_by": {"n": ["Count"]}, "filters": ["a", "Eq", 2]},
+    "expect": {"status": 200, "body": [["aggregations.n", "equals", 50010]]}
+   }
+  ]
+ }
+]

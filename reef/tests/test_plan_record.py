@@ -115,6 +115,7 @@ NEWEST = {"rank_by": ["n", "desc"], "limit": 3}
 COUNT = {"aggregate_by": {"n": ["Count"]}}
 NEAR = {"rank_by": ["vector", "ANN", [1, 0]], "limit": 3}
 GLOB = {"filters": ["text", "Glob", "red*"]}
+ANYWHERE = {"filters": ["text", "Glob", "*red*"]}
 FIRST = {"filters": ["cat", "Eq", "a"]}
 NEGATED = BM25 | {"filters": ["Not", FIRST["filters"]]}
 ANSWERED = [
@@ -130,6 +131,7 @@ ANSWERED = [
     (BM25 | FIRST, "bm25-filtered"),
     (NEGATED, "bm25-filtered"),
     (BM25 | {"filters": ["And", [["n", "Gt", 1], GLOB["filters"]]]}, "bm25-filtered"),
+    (BM25 | GLOB, "bm25-filtered"),
     (PREFIX, "bm25-stream"),
     (LONG | {"filters": ["Not", FIRST["filters"]]}, "bm25-filtered"),
     (NEAR, "vector-exact"),
@@ -163,9 +165,9 @@ SCANNED = [
     ({"rank_by": [["n", "asc"], ["m", "asc"]], "limit": 3} | GLOB, CONDITION + "Glob"),
     (NEWEST | {"rank_by": ["cat", "asc"]},)
     + ("sorting by an attribute that is not in the ordered index",),
-    (BM25 | GLOB, CONDITION + "Glob"),
-    (PREFIX | GLOB, CONDITION + "Glob"),
-    (LONG | GLOB, CONDITION + "Glob"),
+    (BM25 | ANYWHERE, CONDITION + "Glob"),
+    (PREFIX | ANYWHERE, CONDITION + "Glob"),
+    (LONG | ANYWHERE, CONDITION + "Glob"),
     (BM25 | {"limit": {"total": 3, "per": {"attributes": ["vector"], "limit": 1}}}, "limit.per"),
     (BM25 | {"rank_by": ["Sum", [BM25["rank_by"], ["Attribute", "u"]]]}, "ranking formula"),
     (BM25 | {"compute_attributes": {"s": ["text", "BM25", "red"]}},)

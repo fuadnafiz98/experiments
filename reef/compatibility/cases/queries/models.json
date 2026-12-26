@@ -1,0 +1,602 @@
+[
+ {
+  "id": "Q21",
+  "also_shows": ["D67"],
+  "area": "queries",
+  "title": "Embed model required for a vector attribute",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "environment": {
+   "REEF_RERANK_MODEL": "test/reranker",
+   "REEF_EMBED_MODELS": "{\"baai/bge-m3\": {}}",
+   "REEF_EMBED_CACHE_BYTES": "0"
+  },
+  "model_endpoint": {},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "upsert_rows": [{"id": 1, "vector": {"$repeat": [[1], 1024]}}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["vector", "ANN", ["Embed", "x"]], "limit": 1},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "model"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["vector", "ANN", ["Embed", "x", {"model": "baai/bge-m3"}]],
+     "limit": 1,
+     "compute_attributes": {"d": ["vector", "VectorDist", ["Embed", "x", {"model": "baai/bge-m3"}]]}
+    },
+    "expect": {
+     "status": 200,
+     "body": [["rows.*.id", "equals", [1]], ["rows.0.$dist", "close", 1022], ["rows.0.d", "close", 1022]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "Q22",
+  "also_shows": ["Q141", "K40"],
+  "area": "queries",
+  "title": "Embed model optional for a source attribute with embed",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "environment": {
+   "REEF_RERANK_MODEL": "test/reranker",
+   "REEF_EMBED_MODELS": "{\"baai/bge-m3\": {}}",
+   "REEF_EMBED_CACHE_BYTES": "0"
+  },
+  "model_endpoint": {},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {"t": {"type": "string", "embed": "baai/bge-m3"}},
+     "upsert_rows": [{"id": 1, "t": "four"}, {"id": 2, "t": "eleven char"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "ANN", ["Embed", "five5"]], "limit": 1},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.*.id", "equals", [1]],
+      ["rows.0.$dist", "close", 2],
+      ["performance.embedding_ms", "at_least", 0]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "ANN", ["Embed", "five5", {"model": "baai/bge-m3"}]], "limit": 1},
+    "expect": {
+     "status": 200,
+     "body": [["rows.*.id", "equals", [1]], ["performance.embedding_ms", "at_least", 0]]
+    }
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["t", "kNN", ["Embed", "ten chars."]], "filters": ["id", "Gt", 0], "limit": 1},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10},
+    "expect": {"status": 200, "body": [["performance.embedding_ms", "absent", true]]}
+   }
+  ]
+ },
+ {
+  "id": "Q103",
+  "also_shows": ["T155", "K47"],
+  "area": "queries",
+  "title": "Model reranking of a multi-query, one deduplicated list",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "environment": {
+   "REEF_RERANK_MODEL": "test/reranker",
+   "REEF_EMBED_MODELS": "{\"baai/bge-m3\": {}}",
+   "REEF_EMBED_CACHE_BYTES": "0"
+  },
+  "model_endpoint": {},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {"t": {"type": "string", "full_text_search": true}},
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "t": "whale", "n": 1},
+      {"id": 2, "vector": [0, 1], "t": "blue whale song", "n": 2},
+      {"id": 3, "vector": [1, 1], "t": "blue sky", "n": 3}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "queries": [
+      {"rank_by": ["vector", "ANN", [1, 0]], "limit": 10, "include_attributes": ["t"]},
+      {"rank_by": ["t", "BM25", "whale"], "limit": 10, "include_attributes": ["t"]}
+     ],
+     "limit": 3,
+     "rerank_by": {"model": "test/reranker", "attribute": "t", "query": "blue whale song"}
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["results", "length", 1],
+      ["results.0.rows.*.id", "equals", [2, 1, 3]],
+      ["results.0.rows.*.$dist", "close", [1, 0.3333333333333333, 0.3333333333333333]],
+      ["performance.reranking_tokens", "equals", 3],
+      ["performance.reranking_ms", "at_least", 0]
+     ]
+    }
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {
+     "rank_by": ["t", "BM25", "whale"],
+     "limit": 2,
+     "include_attributes": ["t"],
+     "rerank_by": {"model": "test/reranker", "attribute": "t", "query": "blue whale song"}
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2, 1]], ["rows.0.$dist", "close", 1]]}
+   }
+  ]
+ },
+ {
+  "id": "D148",
+  "also_shows": ["D150", "D152", "D163", "D178", "D172", "D166"],
+  "area": "models and copies",
+  "title": "$dist is the reranking score, replacing the first-stage score",
+  "url": "https://turbopuffer.com/docs/reranking",
+  "classification": "done",
+  "environment": {
+   "REEF_RERANK_MODEL": "test/reranker",
+   "REEF_EMBED_MODELS": "{\"baai/bge-m3\": {}}",
+   "REEF_EMBED_CACHE_BYTES": "0"
+  },
+  "model_endpoint": {},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {"t": {"type": "string", "full_text_search": true}},
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "t": "whale", "n": 1},
+      {"id": 2, "vector": [0, 1], "t": "blue whale song", "n": 2},
+      {"id": 3, "vector": [1, 1], "t": "blue sky", "n": 3}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["t", "BM25", "whale"],
+     "limit": 10,
+     "include_attributes": ["t", "n"],
+     "compute_attributes": {"b": ["t", "BM25", "whale"]},
+     "rerank_by": {"model": "test/reranker", "attribute": "t", "query": "blue song"}
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.0.id", "equals", 2],
+      ["rows.*.$dist", "close", [1, 0]],
+      ["rows.0.b", "at_least", 0.01],
+      ["rows.*.n", "equals", [2, 1]]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/other",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {"t": {"type": "string", "full_text_search": true}},
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "t": "whale", "n": 1},
+      {"id": 2, "vector": [0, 1], "t": "blue whale song", "n": 2},
+      {"id": 3, "vector": [1, 1], "t": "blue sky", "n": 3}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/other/query",
+    "body": {
+     "rank_by": ["t", "BM25", "song"],
+     "limit": 10,
+     "include_attributes": ["t"],
+     "rerank_by": {"model": "test/reranker", "attribute": "t", "query": "blue song"}
+    },
+    "expect": {"status": 200, "body": [["rows.0.$dist", "close", 1]]}
+   },
+   {
+    "model_requests": true,
+    "expect": {
+     "body": [
+      [
+       "0",
+       "equals",
+       {"model": "test/reranker", "query": "blue song", "documents": ["whale", "blue whale song"]}
+      ]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "D153",
+  "also_shows": ["D154", "D164", "Q216"],
+  "area": "models and copies",
+  "title": "Works over vector search",
+  "url": "https://turbopuffer.com/docs/reranking",
+  "classification": "done",
+  "environment": {
+   "REEF_RERANK_MODEL": "test/reranker",
+   "REEF_EMBED_MODELS": "{\"baai/bge-m3\": {}}",
+   "REEF_EMBED_CACHE_BYTES": "0"
+  },
+  "model_endpoint": {},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {"t": {"type": "string", "full_text_search": true}},
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "t": "whale", "n": 1},
+      {"id": 2, "vector": [0, 1], "t": "blue whale song", "n": 2},
+      {"id": 3, "vector": [1, 1], "t": "blue sky", "n": 3}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["vector", "ANN", [1, 0]],
+     "limit": 10,
+     "include_attributes": ["t"],
+     "compute_attributes": {"d": ["vector", "VectorDist", [1, 0]]},
+     "rerank_by": {"model": "test/reranker", "attribute": "t", "query": "blue sky"}
+    },
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.*.id", "equals", [3, 2, 1]],
+      ["rows.*.$dist", "close", [1, 0.5, 0]],
+      ["rows.*.d", "close", [1, 2, 0]]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["n", "desc"],
+     "limit": 2,
+     "include_attributes": ["t"],
+     "rerank_by": {"model": "test/reranker", "attribute": "t", "query": "song"}
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2, 3]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "order_by": ["n", "desc"],
+     "limit": 2,
+     "include_attributes": ["t"],
+     "rerank_by": {"model": "test/reranker", "attribute": "t", "query": "song"}
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2, 3]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["Sum", [["t", "BM25", "whale"], ["n", "Eq", 3]]],
+     "limit": 3,
+     "include_attributes": ["t"],
+     "rerank_by": {"model": "test/reranker", "attribute": "t", "query": "sky"}
+    },
+    "expect": {"status": 200, "body": [["rows.0.id", "equals", 3]]}
+   }
+  ]
+ },
+ {
+  "id": "Q105",
+  "also_shows": ["D173"],
+  "area": "queries",
+  "title": "Computed attribute as reranking input is refused",
+  "url": "https://turbopuffer.com/docs/query",
+  "classification": "done",
+  "environment": {
+   "REEF_RERANK_MODEL": "test/reranker",
+   "REEF_EMBED_MODELS": "{\"baai/bge-m3\": {}}",
+   "REEF_EMBED_CACHE_BYTES": "0"
+  },
+  "model_endpoint": {},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {"t": {"type": "string", "full_text_search": true}},
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "t": "whale", "n": 1},
+      {"id": 2, "vector": [0, 1], "t": "blue whale song", "n": 2},
+      {"id": 3, "vector": [1, 1], "t": "blue sky", "n": 3}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["t", "BM25", "whale"],
+     "limit": 10,
+     "compute_attributes": {"h": ["Highlight", "t"]},
+     "rerank_by": {"model": "test/reranker", "attribute": "h", "query": "whale"}
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["t", "BM25", "whale"],
+     "limit": 10,
+     "compute_attributes": {"b": ["t", "BM25", "whale"]},
+     "rerank_by": {"model": "test/reranker", "attribute": "b", "query": "whale"}
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["t", "BM25", "whale"],
+     "limit": 10,
+     "include_attributes": ["t"],
+     "compute_attributes": {"h": ["Highlight", "t"]},
+     "rerank_by": {"model": "test/reranker", "attribute": "t", "query": "blue"}
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2, 1]]]}
+   }
+  ]
+ },
+ {
+  "id": "D165",
+  "also_shows": ["D170"],
+  "area": "models and copies",
+  "title": "Same-named computed attribute needs one definition in all subqueries",
+  "url": "https://turbopuffer.com/docs/reranking",
+  "classification": "done",
+  "environment": {
+   "REEF_RERANK_MODEL": "test/reranker",
+   "REEF_EMBED_MODELS": "{\"baai/bge-m3\": {}}",
+   "REEF_EMBED_CACHE_BYTES": "0"
+  },
+  "model_endpoint": {},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {"t": {"type": "string", "full_text_search": true}},
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "t": "whale", "n": 1},
+      {"id": 2, "vector": [0, 1], "t": "blue whale song", "n": 2},
+      {"id": 3, "vector": [1, 1], "t": "blue sky", "n": 3}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "queries": [
+      {
+       "rank_by": ["vector", "ANN", [1, 0]],
+       "limit": 10,
+       "include_attributes": ["t"],
+       "compute_attributes": {"b": ["t", "BM25", "blue"]}
+      },
+      {
+       "rank_by": ["t", "BM25", "whale"],
+       "limit": 10,
+       "include_attributes": ["t"],
+       "compute_attributes": {"b": ["t", "BM25", "blue"]}
+      }
+     ],
+     "limit": 3,
+     "rerank_by": {"model": "test/reranker", "attribute": "t", "query": "blue"}
+    },
+    "expect": {"status": 200, "body": [["results.0.rows", "length", 3]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "queries": [
+      {
+       "rank_by": ["vector", "ANN", [1, 0]],
+       "limit": 10,
+       "include_attributes": ["t"],
+       "compute_attributes": {"b": ["t", "BM25", "blue"]}
+      },
+      {
+       "rank_by": ["t", "BM25", "whale"],
+       "limit": 10,
+       "include_attributes": ["t"],
+       "compute_attributes": {"b": ["t", "BM25", "whale"]}
+      }
+     ],
+     "limit": 3,
+     "rerank_by": {"model": "test/reranker", "attribute": "t", "query": "blue"}
+    },
+    "expect": {
+     "status": 400,
+     "body": [["status", "equals", "error"], ["error", "contains", "same definition"]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "queries": [
+      {"rank_by": ["vector", "ANN", [1, 0]], "limit": 10, "include_attributes": ["t"]},
+      {"rank_by": ["t", "BM25", "whale"], "limit": 10, "include_attributes": ["n"]}
+     ],
+     "limit": 3,
+     "rerank_by": {"model": "test/reranker", "attribute": "t", "query": "blue"}
+    },
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "every query"]]}
+   }
+  ]
+ },
+ {
+  "id": "D175",
+  "area": "models and copies",
+  "title": "Missing or null attribute: not sent, score zero",
+  "url": "https://turbopuffer.com/docs/reranking",
+  "classification": "done",
+  "environment": {
+   "REEF_RERANK_MODEL": "test/reranker",
+   "REEF_EMBED_MODELS": "{\"baai/bge-m3\": {}}",
+   "REEF_EMBED_CACHE_BYTES": "0"
+  },
+  "model_endpoint": {},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": true}},
+     "upsert_rows": [{"id": 1, "n": 3}, {"id": 2, "t": null, "n": 2}, {"id": 3, "t": "blue", "n": 1}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["n", "desc"],
+     "limit": 3,
+     "include_attributes": ["t"],
+     "rerank_by": {"model": "test/reranker", "attribute": "t", "query": "blue"}
+    },
+    "expect": {"status": 200, "body": [["rows.0.id", "equals", 3], ["rows.*.$dist", "close", [1, 0, 0]]]}
+   },
+   {
+    "model_requests": true,
+    "expect": {"body": [["0.documents", "equals", ["blue"]]]}
+   }
+  ]
+ },
+ {
+  "id": "D177",
+  "area": "models and copies",
+  "title": "Rate-limited requests fail in full with HTTP 429",
+  "url": "https://turbopuffer.com/docs/reranking",
+  "classification": "done",
+  "environment": {"REEF_RERANK_MODEL": "test/reranker", "REEF_MODEL_RETRIES": "0"},
+  "model_endpoint": {"status": 429, "headers": {"Retry-After": "7"}},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {"t": {"type": "string", "full_text_search": true}},
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "t": "whale", "n": 1},
+      {"id": 2, "vector": [0, 1], "t": "blue whale song", "n": 2},
+      {"id": 3, "vector": [1, 1], "t": "blue sky", "n": 3}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["t", "BM25", "whale"],
+     "limit": 10,
+     "include_attributes": ["t"],
+     "rerank_by": {"model": "test/reranker", "attribute": "t", "query": "blue"}
+    },
+    "expect": {
+     "status": 429,
+     "headers": [["retry-after", "equals", "7"]],
+     "body": [["status", "equals", "error"], ["rows", "absent", true]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "A80",
+  "area": "service",
+  "title": "504 provider timed out, with Retry-After",
+  "url": "https://turbopuffer.com/docs/errors",
+  "classification": "done",
+  "environment": {
+   "REEF_RERANK_MODEL": "test/reranker",
+   "REEF_EMBED_MODELS": "{\"baai/bge-m3\": {}}",
+   "REEF_EMBED_CACHE_BYTES": "0",
+   "REEF_EMBED_TIMEOUT_SECONDS": "1",
+   "REEF_MODEL_RETRIES": "0"
+  },
+  "model_endpoint": {"seconds": 1.5},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {"t": {"type": "string", "embed": "baai/bge-m3"}},
+     "upsert_rows": [{"id": 1, "t": "a slow text"}]
+    },
+    "expect": {
+     "status": 504,
+     "headers": [["retry-after", "matches", "^[0-9]+$"]],
+     "body": [["status", "equals", "error"], ["error", "contains", "time"]]
+    }
+   }
+  ]
+ }
+]

@@ -229,7 +229,7 @@ def normalised(expr):
 class _Planner:
     """Finds the keys a filter can match: a superset, or with `exact` precisely the matches.
 
-    `ranges` is an ordered.Reader that also answers range comparisons, or None to leave them open.
+    `ranges` is an ordered.Reader that also answers what has a Span, or None to leave that open.
     """
 
     def __init__(self, source, indexed, cap, ranges=None, exact=False):
@@ -281,6 +281,8 @@ class _Planner:
             return None
         if self.ranges and (span := self.ranges.single(expr)):
             return self.ranges.keys(span, self.cap)
+        if self.ranges and not self.exact and (spans := self.ranges.glob_spans(expr)) is not None:
+            return self.combine((self.ranges.keys(span, self.cap) for span in spans), union=True)
         field, op, expected = expr[:3]
         kind = self.indexed.get(field)
         if kind is None or op not in ("Eq", "In", "Contains", "ContainsAny"):
@@ -336,7 +338,7 @@ def _keys(source, expr, schema, cap, ranges):
 def matching_keys(source, expr, schema, ranges):
     """The keys of precisely the documents a valid filter matches, or None when the index cannot tell.
 
-    Every leaf has to be a range, or an Eq, In, Contains or ContainsAny whose operands have
+    Every leaf has to have a Span, or to be an Eq, In, Contains or ContainsAny whose operands have
     postings. A filter that a document can make fail is refused: an intersection stops at an empty
     part, which would hide the failure that the scan reports.
     """

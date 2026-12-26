@@ -1,0 +1,12 @@
+# Round 2, gate
+- started; read the reports and logs
+- applied Needs (README switches, format 8), fixed r2c-1 (schema.py _same_column, test unskipped and extended); r2c-2 left (map row K32, hosted form unknown)
+- docs edited (README, VERIFICATION, COMPAT-ROUNDS with placeholder GATE, API-MAP, HANDOFF); final checks start, logs in /tmp/claude-0/s/917863154995/scratchpad/*.log
+- shoal typecheck 0; check_refinement 0
+- compat 121/121, 7/7, 7/7, 4/4 exit 0; runner 483, 0 not as recorded, exit 0
+- differential seed 9137 x600: 58 passed, exit 0
+- NOTE: gate ran 'git add -N .' + 'git reset -q' by mistake (index touched, restored)
+- suite half1: 1926 passed exit 0; modes: 12 passed exit 0; grep for secrets/paths: none
+- suite half2: 2126 passed 1 failed 2 skipped: test_write_path a_patch_touches_only... investigating
+- read_perf 207 passed, exit 0
+- test_write_path expectation: patching a string attribute now writes 2 ordered statements (index format 8); bool case added for 0; file 68 passed with no_comments
