@@ -5,7 +5,7 @@ import random
 from uuid import UUID
 
 import pytest
-from conftest import settle, verified, write
+from conftest import add_doubled_postings, settle, verified, write
 
 from reef import attributes, builder, index, ordered
 from reef import source as source_module
@@ -460,6 +460,7 @@ def test_long_lists_of_floats_are_left_to_the_scan(store):
 def as_format_6(store):
     """Turn an index into what a release wrote whose ordered index had numbers and datetimes only."""
     with store.transaction(write=True) as db:
+        add_doubled_postings(store, db, "ns")
         kept = ordered.sorted_fields(store.info(db, "ns")["schema"])
         marks = ",".join("?" for _ in kept)
         removed = db.execute(f"DELETE FROM ordered WHERE field NOT IN ({marks})", (*kept,)).rowcount

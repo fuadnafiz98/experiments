@@ -4,6 +4,11 @@ By default, columns of up to REEF_ANN_EXACT_BELOW vectors are scanned exactly, b
 have low recall on data without clusters. Probing costs more per vector than the scan, so a probe
 set above EXACT_PROBE_FRACTION of the column is scanned too.
 
+Recall falls when few of the probed vectors pass the filter for the size of the page. Unless
+REEF_ANN_PROBES fixes the number of clusters, a search therefore probes on until about OVERSAMPLE
+times the page passes. A filter that the index can test and that matches no more documents than the
+first probes hold is answered exactly from its matches.
+
 A query with a component above MAX_QUERY_COMPONENT scans, since its float64 distances could
 overflow. Above STABLE_DIMS dimensions NumPy rounds a matrix of one row differently from one of
 several, so a query for one row plans for two.
@@ -40,6 +45,8 @@ SCAN_BATCH_ROWS = 1024
 EXACT_BELOW_VARIABLE = "REEF_ANN_EXACT_BELOW"
 DEFAULT_EXACT_BELOW = 100_000
 EXACT_PROBE_FRACTION = 0.25
+OVERSAMPLE = 20
+MIN_GROWTH = 1.25
 JOINED = """SELECT ivf.key, vec FROM ivf JOIN vectors USING(name, col, key)
 WHERE ivf.name=? AND ivf.col=? AND ivf.gen=?"""
 
@@ -233,13 +240,14 @@ class Candidates:
     def _join(parts):
         return [key for keys, _ in parts for key in keys], np.concatenate([d for _, d in parts])
 
-    def expand(self):
-        """Probe twice as many clusters per generation; None once every cluster was probed."""
+    def expand(self, growth=2):
+        """Probe `growth` times as many clusters per generation; None once every cluster was probed."""
         parts = []
         for plan in self.plans:
             if plan.count < len(plan.order):
-                parts.append(self._clusters(plan.gen, plan.order[plan.count : 2 * plan.count]))
-                plan.count = min(len(plan.order), 2 * plan.count)
+                count = min(len(plan.order), max(plan.count + 1, math.ceil(growth * plan.count)))
+                parts.append(self._clusters(plan.gen, plan.order[plan.count : count]))
+                plan.count = count
         return self._join(parts) if parts else None
 
 
@@ -324,14 +332,83 @@ def select(source, part, schema, metric, cached=True):
     an exact scan does not leave the column in memory for later queries.
     """
     planned, test = prepare(part, schema, metric)
-    needed = planned.needed
+    selected = None
+    if test is not None and "vector-membership" not in settings.disabled:
+        selected = source._exact_predicate(part["filters"], schema)
     exact = planned.exact or exact_planned(source.db, source.name, planned.column)
+    wanted = None
+    if not exact and probe_override() is None:
+        if (keys := _few_members(source, planned, selected)) is not None:
+            return _nearest_members(source, schema, planned, keys)
+        wanted = OVERSAMPLE * planned.needed
+        if wanted > _most_probed(source, planned):
+            exact, wanted = True, None
+    try:
+        return _search(source, part, schema, planned, test, selected, exact, wanted, cached)
+    except _ScanInstead:
+        return _search(source, part, schema, planned, test, selected, True, None, cached)
+
+
+class _ScanInstead(Exception):
+    """The exact scan is less work than probing as many clusters as the search needs."""
+
+
+def _most_probed(source, planned):
+    """The number of vectors above which the exact scan of a column is less work than probing."""
+    return EXACT_PROBE_FRACTION * stored_count(source.db, source.name, planned.column)
+
+
+def _few_members(source, planned, selected):
+    """The sorted keys that a Predicate selects, or None if the first probes may hold fewer vectors."""
+    if selected is None or selected.estimate > settings.filter_budget:
+        return None
+    k = newest_clusters(source.db, source.name, planned.column)
+    if selected.estimate * k > probes(k) * stored_count(source.db, source.name, planned.column):
+        return None
+    rows, params = selected.members()
+    return sorted(set(bulk.keys(source.db, f"({rows}) AS matching WHERE 1", params)))
+
+
+def _nearest_members(source, schema, planned, members):
+    """Rows for the page of a search of which `members` are the only keys that pass the filter."""
+    view = vector_cache.view(source, planned.column) if planned.dims <= STABLE_DIMS else None
+    keys, parts = [], []
+    for group in batched(members, SCAN_BATCH_ROWS):
+        check()
+        found = _stored_vectors(source.db, source.name, planned.column, planned.dims, group, view)
+        if not found:
+            continue
+        source.vectors += len(found)
+        matrix = np.array([*found.values()], dtype=np.float64)
+        distances = dense_distances(matrix, planned.query, planned.metric)
+        if not np.isfinite(distances).all():
+            raise Fallback
+        keys, kept = nearest([*keys, *found], np.concatenate([*parts, distances]), planned.needed)
+        parts = [kept]
+    source.bill_stored(members)
+    if not keys:
+        return []
+    page = _page_keys(planned, keys, parts[0], identity_type(schema))
+    if "vector-stubs" in settings.disabled:
+        return list(source.fetch(page).values())
+    vectors = _stored_vectors(source.db, source.name, planned.column, planned.dims, page, view)
+    return _with_vectors(source, schema, planned, page, vectors)
+
+
+def _search(source, part, schema, planned, test, selected, exact, wanted, cached):
+    """What select() returns, from the exact scan or from probed clusters.
+
+    With `wanted`, it probes until about that many vectors pass the filter, or raises _ScanInstead.
+    """
+    needed = planned.needed
     keep = needed if test is None else None
     candidates = Candidates(source, planned, exact, keep, cached)
     try:
         keys, distances = candidates.first
         if test is None:
-            while len(keys) < needed and (more := candidates.expand()):
+            while (len(keys) < needed or candidates.loaded < (wanted or 0)) and (
+                more := candidates.expand(_growth(wanted, candidates.loaded))
+            ):
                 keys, distances = keys + more[0], np.concatenate([distances, more[1]])
             keys, distances = nearest(keys, distances, needed)
             if "vector-stubs" in settings.disabled:
@@ -344,11 +421,12 @@ def select(source, part, schema, metric, cached=True):
             return [Stub({"id": identity(key), planned.column: vectors[key].tolist()}) for key in page]
         if "vector-membership" in settings.disabled:
             tester = _Documents(source, test)
-        elif (selected := source._exact_predicate(part["filters"], schema)) is not None:
+        elif selected is not None:
             tester = _Members(source, selected)
         else:
             tester = _Documents(source, test, _every_vector(schema))
-        keys, distances = _walk(candidates, keys, distances, needed, tester)
+        most = _most_probed(source, planned)
+        keys, distances = _walk(candidates, keys, distances, needed, tester, wanted, most)
         if "vector-stubs" in settings.disabled:
             return list(source.fetch(keys).values())
         page = _page_keys(planned, keys, np.array(distances), identity_type(schema))
@@ -356,6 +434,11 @@ def select(source, part, schema, metric, cached=True):
         return _with_vectors(source, schema, planned, page, candidates.vectors(page))
     finally:
         source.vectors += candidates.loaded
+
+
+def _growth(wanted, passing):
+    """How many times as many clusters to probe, so that `wanted` vectors pass instead of `passing`."""
+    return max(MIN_GROWTH, wanted / passing) if wanted and passing else 2
 
 
 def _offer_sample(source, part, planned, page, exact):
@@ -495,11 +578,16 @@ class _Members:
             self.source.bill_stored(self.tested)
 
 
-def _walk(candidates, keys, distances, needed, tester):
+def _walk(candidates, keys, distances, needed, tester, wanted=None, most=0):
     """(keys, distances) of rows that pass the filter, tested in distance order until the closest
-    `needed` of them are settled."""
+    `needed` of them are settled.
+
+    With `wanted`, clusters are probed until about that many of their rows pass, judged by the share
+    of the tested rows that do. If that takes more than `most` rows, _ScanInstead is raised.
+    """
     passing, passing_distances = [], []
     chunk = max(FETCH_CHUNK_PER_NEEDED * needed, MIN_FETCH_CHUNK)
+    tested = 0
     while True:
         check()
         order = np.argsort(distances, kind="stable")
@@ -509,17 +597,24 @@ def _walk(candidates, keys, distances, needed, tester):
             if len(passing) >= needed:
                 bound = np.partition(passing_distances, needed - 1)[needed - 1]
                 if distances[order[position]] > _margin(bound):
-                    tester.finish()
-                    return passing, passing_distances
+                    break
             batch = [(keys[i], distances[i]) for i in order[position : position + chunk]]
             position += len(batch)
+            tested += len(batch)
             chunk *= 2
             found = tester.passing([key for key, _ in batch])
             for key, distance in batch:
                 if key in found:
                     passing.append(key)
                     passing_distances.append(distance)
-        if len(passing) >= needed or (more := candidates.expand()) is None:
-            tester.finish()
-            return passing, passing_distances
+        estimate = candidates.loaded * len(passing) / max(1, tested)
+        if len(passing) >= needed and estimate >= (wanted or 0):
+            break
+        growth = _growth(wanted, estimate)
+        if wanted and growth * candidates.loaded > most:
+            raise _ScanInstead
+        if (more := candidates.expand(growth)) is None:
+            break
         keys, distances = more
+    tester.finish()
+    return passing, passing_distances

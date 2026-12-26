@@ -669,16 +669,11 @@ class Kind:
         if self.text:
             return self._words(db, stored, keys)
         found = {}
-        wanted = {n: json.dumps(value) for n, value in self.values.items()}
-        posted, sorted_ = Counter(), Counter()
-        for key, value in db.execute("SELECT key,value FROM attrs WHERE field=?", (stored,)):
-            posted[int(key), value] += 1
+        doubled = db.execute("SELECT count(*) FROM attrs WHERE field=?", (stored,)).fetchone()[0]
         for key, value in db.execute("SELECT key,value FROM ordered WHERE field=?", (stored,)):
-            sorted_[int(key), json.dumps(value)] += 1
-        for key, value in posted.keys() | sorted_.keys():
-            number = next((n for n, one in wanted.items() if one == value), None)
-            right = number and posted[key, value] == sorted_[key, value] == 1 and key not in found
-            found[key] = 10 + number if right else WRONG
+            number = next((n for n, one in self.values.items() if one == value), None)
+            right = number and not doubled and int(key) not in found
+            found[int(key)] = 10 + number if right else WRONG
         return found
 
     def _words(self, db, stored, keys):

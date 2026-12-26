@@ -110,7 +110,7 @@ Run every `python -m reef...` command below in the `reef` directory with the vir
 | CPU | Python-heavy query loops mostly use one core | Measure throughput under a representative read/write mix. A second core leaves room for storage, native calls and health probes. The database lock requires a single serving process. |
 | Ingest | About 1,000 documents/s inside the request (batches of 1,000) | Training and vector maintenance run on a background thread after the response. They share the processor with requests. |
 
-ANN is exact for vector columns of at most `REEF_ANN_EXACT_BELOW` vectors (default 100,000): the query compares every vector, which took 101 ms at 100,000 x 384 once the column was in the vector cache (median, cosine, P32's engineer, shared machine). The first search after a start, or after the cache dropped the column, reads the column from the database and is slower. Above that, ANN probes the nearest IVF clusters, which is faster but approximate: recall depends on how clustered the data is (1.00 recall@10 on the clustered benchmark corpus, 0.31 on independent Gaussian vectors at 100k with the former probing default). If a probe set would load more than a quarter of the column, the exact scan is used because it is cheaper. `REEF_ANN_PROBES` forces probing with a fixed cluster count (or `all`), and `kNN` is always exact. A filtered search that probes stays approximate however many candidates its filter rejects, if the index can test the filter exactly; for other filters it reads every document after 20,000 candidates and is then exact. Measure with the SDK's `recall()` on your own data. A server also samples its own searches; see [Recall monitoring](#recall-monitoring).
+ANN is exact for vector columns of at most `REEF_ANN_EXACT_BELOW` vectors (default 100,000): the query compares every vector, which took 101 ms at 100,000 x 384 once the column was in the vector cache (median, cosine, P32's engineer, shared machine). The first search after a start, or after the cache dropped the column, reads the column from the database and is slower. Above that, ANN probes the nearest IVF clusters, which is faster but approximate: recall depends on how clustered the data is (1.00 recall@10 on the clustered benchmark corpus, 0.31 on independent Gaussian vectors at 100k with the former probing default). If a probe set would load more than a quarter of the column, the exact scan is used because it is cheaper. `REEF_ANN_PROBES` forces probing with a fixed cluster count (or `all`), and `kNN` is always exact. With a filter, or for a long page, it goes on probing until about 20 times the page passes the filter, and compares every vector if that would take more than a quarter of the column. A filter that the index can test, and that leaves no more documents than the first probes hold (at most 20,000), is answered exactly from its matches. For a filter that the index cannot test it reads every document after 20,000 candidates and is then exact. On 200,000 vectors in topics, recall was at least 0.98 in seven of eight kinds of search, and 0.93 for a filter that keeps only topics far from the query ([measurements](PERF.md#compatibility-round-3-recall-above-the-exact-threshold)). Measure with the SDK's `recall()` on your own data. A server also samples its own searches; see [Recall monitoring](#recall-monitoring).
 
 ### Settings
 
@@ -134,7 +134,7 @@ With Docker Compose, a variable reaches the server only if `compose.yaml` lists 
 | `REEF_RECALL_SAMPLE` | `0.001` | Share (0 to 1) of the vector searches that probe clusters and are checked again against the exact answer; `0` turns [recall monitoring](#recall-monitoring) off | startup |
 | `REEF_RECALL_FLOOR` | `0.9` | Recall (0 to 1) below which a warning names the column in the log | startup |
 | `REEF_INDEX_DRAIN_PAUSE_MS` | `20` | Longest pause between index migration chunks so other writers get the lock; `0` disables | startup |
-| `REEF_ATTRIBUTE_POSTING_MAX_BYTES` | `256` | Longest encoded filterable value that gets a filter posting; changing it rebuilds indexes at startup | startup |
+| `REEF_ATTRIBUTE_POSTING_MAX_BYTES` | `256` | Longest filterable string, in bytes of UTF-8, that the index finds by equality; changing it rebuilds indexes at startup | startup |
 | `REEF_BODY_FORMAT` | `1` | Form in which documents are stored when they are written: `1` is JSON text, `2` keeps vectors in binary and takes far less space. Both are always read. Earlier releases cannot read `2`: see [Smaller documents](#smaller-documents) first | startup |
 | `REEF_WAL_CHECKPOINT_BYTES` | `67108864` | WAL size that triggers a truncating checkpoint after a write; `0` disables | startup |
 | `REEF_RECLAIM_PAGES` | `2048` | Most free pages returned to the file system per incremental vacuum step, after a delete that leaves many (steps are sized to hold the write lock about 25 ms; databases created by this version or after `python -m reef.maintenance vacuum`) | startup |
@@ -190,9 +190,9 @@ The image also sets `OPENBLAS_NUM_THREADS=1`; keep it when running directly, bec
 
 1. Take a backup (below) and keep it off the host, together with any `REEF_KEYS_FILE` keyring. Record the answers of a few of your own queries and compare them after the upgrade. If some are slow, start the old release with `REEF_QUERY_TIMEOUT_SECONDS=300` for this.
 2. Stop the server, install the new version and start it again. Only one process may open the database (see below), so never run old and new side by side on one file.
-3. The index format is 8. On upgrade, pending operations recover in the background. Indexes of formats 4 and 6 stay in use while strings, UUIDs and array elements (and, from format 4, numbers and datetimes) are added to the attribute index in value order; older ones are rebuilt. Queries can fall back to scans. Allow space for the database and WAL. The work is done in steps that hold the write lock for about 40 ms each, so writes go on. Wait for `x-reef-startup: done`, which `curl -si http://127.0.0.1:8787/healthz` shows, and check the server logs for errors before verifying indexes. Release `08db7a8` writes format 6. Adding the new entries to 100,000 documents (103 MB) took 22 s on a busy machine, and the file grew to 138 MB.
+3. The index format is 9. On upgrade, pending operations recover in the background. Indexes of formats 4, 6 and 8 stay in use meanwhile; older ones are rebuilt. Formats 4 and 6 first get strings, UUIDs and array elements (and, from format 4, numbers and datetimes) in the attribute index in value order. Then, as from format 8, the second copy of these values is deleted. After that the trigrams of attributes with `regex`, `glob` or `fuzzy`, and the index of sparse vectors, are built from the documents; until then such queries scan and the metadata reports `updating`, also after `x-reef-startup: done`. Queries can fall back to scans. Allow space for the database and WAL. The work is done in steps that hold the write lock for about 40 ms each, so writes go on. Wait for `x-reef-startup: done`, which `curl -si http://127.0.0.1:8787/healthz` shows, and check the server logs for errors before verifying indexes. Release `08db7a8` writes format 6. Adding the entries of format 8 to 100,000 documents (103 MB) took 22 s on a busy machine, and the file grew to 138 MB; the space that format 9 then gives back is reused. The trigrams of 30,000 documents took about 2 s, and the sparse vectors of 100,000 documents (51 dimensions each) about 60 s.
 4. Afterwards run `python -m reef.index check --db "$REEF_DB"`. It opens the file read-only and can run beside the server.
-5. To roll back, stop the server and restore the pre-upgrade backup into a fresh directory. This is the supported way back. Never start an earlier release on a database that may have documents of body format 2. It does not refuse the file: many queries fail, and writes go through ([Smaller documents](#smaller-documents)). [Convert them](#smaller-documents) first, or restore the backup. Release `08db7a8` can open, write and read files of this version whose documents all have body format 1. In a rehearsal with 238,000 documents (2.8 GB) it answered 40 of 40 recorded queries the same, before and after a version with index format 6 had written to the file, and did not rebuild an index. It does not trust format 8, so after this version it rebuilds the indexes at its start. On small test databases it was seen to rebuild indexes at its start. Only its deletes were tried on the large file, not its upserts and patches.
+5. To roll back, stop the server and restore the pre-upgrade backup into a fresh directory. This is the supported way back. Never start an earlier release on a database that may have documents of body format 2. It does not refuse the file: many queries fail, and writes go through ([Smaller documents](#smaller-documents)). [Convert them](#smaller-documents) first, or restore the backup. Release `08db7a8` can open, write and read files of this version whose documents all have body format 1. In a rehearsal with 238,000 documents (2.8 GB) it answered 40 of 40 recorded queries the same, before and after a version with index format 6 had written to the file, and did not rebuild an index. It does not trust format 8 or 9, so after this version it rebuilds the indexes at its start. It leaves the tables of the trigrams and sparse vectors alone, and what it writes meanwhile makes the sparse index untrusted, so a later upgrade builds that again. On small test databases it was seen to rebuild indexes at its start. Only its deletes were tried on the large file, not its upserts and patches.
 
 **Check your keys before you upgrade.** A key with the permission `write` may now delete the namespaces in its scope, patch their metadata and send a warm hint. Up to release `08db7a8` the first two needed `admin`. If a client must not be able to delete, give its key only `read`; there is no permission for writing without deleting. See [scoped access](#api-compatibility-and-scoped-access).
 
@@ -353,7 +353,7 @@ Compose allows the server to drain requests, stop background work and attempt a 
 
 This concerns only vector columns that are searched by probing clusters: those above `REEF_ANN_EXACT_BELOW`, or all with `REEF_ANN_PROBES` set. One of 1,000 such searches (`REEF_RECALL_SAMPLE`) is compared with the exact answer on a background thread, while no query waits. The client's answer is not touched.
 
-The server keeps the last 200 results of each column. If their mean is below `REEF_RECALL_FLOOR`, once there are 20, the log has a warning at most every ten minutes. Nothing changes by itself. To find more, set `REEF_ANN_PROBES` to more clusters than the default (8% of them, at least 32), or raise `REEF_ANN_EXACT_BELOW` above the size of the column, so that all vectors are compared. Both hold for the whole server.
+The server keeps the last 200 results of each column. If their mean is below `REEF_RECALL_FLOOR`, once there are 20, the log has a warning at most every ten minutes. Nothing changes by itself. A search begins with 8% of the clusters, at least 32, and probes more for long pages and under filters. To find more, set `REEF_ANN_PROBES` to a larger number of clusters, which then holds for every search, or raise `REEF_ANN_EXACT_BELOW` above the size of the column, so that all vectors are compared. Both hold for the whole server.
 
 A check takes as long as several searches. On a machine that searched without a pause, 1% samples raised the p99 from 293 to 427 ms, and 0.1%, the default, from 274 to 285 ms (P73's engineer, 100,000 vectors of 384 dimensions, shared machine).
 
@@ -365,29 +365,32 @@ These are the names, from `SWITCHES` in `reef/plan.py`:
 
 | Name | What it does | Used by query parts answered by |
 | --- | --- | --- |
-| `array-ranges` | compares the elements of arrays in the ordered index | `candidates`, `ordered-walk`, `count-index`, `group-index`, `bm25-stream`, `bm25-filtered`, `vector-exact`, `vector-probe` |
+| `array-ranges` | compares the elements of arrays in the ordered index | `candidates`, `ordered-walk`, `count-index`, `group-index`, `bm25-stream`, `bm25-filtered`, `vector-exact`, `vector-probe`, `sparse-index` |
 | `bm25-filter` | ranks one text query under a filter from its postings | `bm25-filtered` |
 | `bm25-filter-composite` | ranks several text queries together from their postings | `bm25-stream`, `bm25-filtered` |
 | `bm25-formula-stats` | takes the word statistics of a score formula from the index | `candidates`, `scan` |
 | `bm25-prefix` | ranks a text query whose last word is a prefix from its postings | `bm25-stream`, `bm25-filtered` |
 | `bulk` | reads index entries as arrays instead of row by row | any path |
-| `computed-page` | computes highlights and vector distances for the page only | `candidates`, `ordered-walk`, `count-index`, `group-index`, `bm25-stream`, `bm25-filtered`, `vector-exact`, `vector-probe` |
+| `computed-page` | computes highlights and vector distances for the page only | `candidates`, `ordered-walk`, `count-index`, `group-index`, `bm25-stream`, `bm25-filtered`, `vector-exact`, `vector-probe`, `sparse-index` |
 | `count-predicate` | counts the matches of a filter with one statement | `count-index` |
 | `filter-memo` | evaluates a filter that several queries of a request share once | any path |
-| `float-equality` | looks floats and datetimes up in the ordered index | `candidates`, `ordered-walk`, `count-index`, `group-index`, `bm25-stream`, `bm25-filtered`, `vector-exact`, `vector-probe` |
+| `float-equality` | looks floats and datetimes up in the ordered index | `candidates`, `ordered-walk`, `count-index`, `group-index`, `bm25-stream`, `bm25-filtered`, `vector-exact`, `vector-probe`, `sparse-index` |
 | `fuzzy-prefilter` | rules strings out before the edit distance is computed | any path |
+| `fuzzy-grams` | finds the strings that a Fuzzy can match by their trigrams | `candidates`, `count-index`, `group-index`, `bm25-filtered` |
 | `glob-prefix` | reads only values that begin like a glob pattern | `candidates`, `count-index`, `group-index`, `bm25-filtered` |
 | `group-predicate` | counts groups and distinct values in the index | `count-index`, `group-index` |
 | `in-set` | looks values up in the list of an In as a set | any path |
 | `in-stream` | reads the matches of an In as one stream for a text ranking | `bm25-filtered` |
 | `matching-predicate` | finds the few matches of words and negations in the index | `candidates` |
 | `normalise` | plans And and Or without superfluous levels | any path |
+| `pattern-grams` | finds the strings that a Regex, Glob or IGlob can match by their trigrams | `candidates`, `count-index`, `group-index`, `bm25-filtered` |
 | `per-deepen` | answers limit.per from longer and longer pages | `ordered-walk`, `bm25-stream`, `bm25-filtered`, `vector-exact` |
 | `pinned-index` | reads pinned namespaces through their index | any path |
 | `rank-clause-candidates` | finds the matches of word conditions in a score formula in the index | `candidates`, `scan` |
+| `sparse-index` | ranks one sparse vector query from its postings | `sparse-index` |
 | `stem-cache` | remembers the stems of words | any path |
 | `term-budget` | counts only postings that exist towards the limit | `bm25-filtered` |
-| `text-ranges` | compares strings and UUIDs in the ordered index | `candidates`, `ordered-walk`, `count-index`, `group-index`, `bm25-stream`, `bm25-filtered`, `vector-exact`, `vector-probe` |
+| `text-ranges` | compares strings and UUIDs in the ordered index | `candidates`, `ordered-walk`, `count-index`, `group-index`, `bm25-stream`, `bm25-filtered`, `vector-exact`, `vector-probe`, `sparse-index` |
 | `vector-cache` | keeps scanned vector columns in memory | `candidates`, `vector-exact` |
 | `vector-membership` | tests the filter of a vector search in the index | `vector-exact`, `vector-probe` |
 | `vector-stubs` | reads documents of a vector search for the page only | `candidates`, `vector-exact`, `vector-probe` |
@@ -556,7 +559,8 @@ A `/v2` query response names in the header `x-reef-plan` how each part of the qu
 | `ordered-walk` | A sort by attributes follows the index and reads the documents of the page |
 | `count-index`, `group-index` | Aggregates in total or per group, from the index |
 | `bm25-stream`, `bm25-filtered` | Words ranked from the text index, without or with a filter |
-| `vector-exact`, `vector-probe` | All vectors compared, or those of the nearest clusters |
+| `vector-exact`, `vector-probe` | All vectors compared, or those of the nearest clusters. `vector-probe` is also shown when such a search ended by comparing all vectors, or all that match its filter |
+| `sparse-index` | One `SparseKNN` ranking from the index of sparse vectors |
 | `scan` | Every document is read |
 
 `explain_query` takes the same body, reads no document and returns one line per part, such as `scan (60000 documents; reads every one: the filter has a condition the index cannot answer: Glob) -> Filter -> Exact ranking -> Project`. It is admitted and limited in time like a query. The message of a query that ran out of time ends with the reason too, if it read every document.
@@ -593,7 +597,20 @@ The default query API permits unfiltered exact kNN. Set `REEF_REQUIRE_KNN_FILTER
 
 Reef stores a lookup table for filterable string, signed and unsigned integer, UUID and boolean attributes, including array elements. Equality, membership and containment can narrow the rows read for a query. An AND can use a selective subset of its predicates. An OR needs coverage of every alternative. The query engine checks the original filter again and scores all retained candidates. For example, an ANN search within a small tenant can rank every matching vector exactly.
 
-A filter that leaves at most 1,024 documents, and at most a quarter of the namespace, is answered by reading those documents. A broader filter is tested on the index: text rankings, vector rankings, sorts, counts and groups then read only the documents of the page, or none. This holds for equality, lists, ranges and word filters on every filterable type, joined by `And`, `Or` and `Not`. `Glob` and `IGlob` read only the values that begin with the literal start of the pattern, such as `turbo` in `turbo*`; a vector search does not use that range yet and can read many documents if few match. A pattern without one, `Regex`, `Fuzzy` and phrases have to be checked on the documents themselves; joined by `And` with a condition that the index can test, only the documents that pass that condition are read. Whatever the index cannot answer is answered by reading every document, with the same result. `explain_query` names the reason. [See the measured comparison](benchmarks/results/s3-10k-384.md) of the first version. Index format changes require a startup backfill. Take an online backup before the first restart.
+A filter that leaves at most 1,024 documents, and at most a quarter of the namespace, is answered by reading those documents. A broader filter is tested on the index: text rankings, vector rankings, sorts, counts and groups then read only the documents of the page, or none. This holds for equality, lists, ranges and word filters on every filterable type, joined by `And`, `Or` and `Not`. `Glob` and `IGlob` read only the values that begin with the literal start of the pattern, such as `turbo` in `turbo*`. Other patterns, `Regex` and `Fuzzy` use [trigrams](#patterns-and-fuzzy-matching) if the attribute has them. A vector search uses neither yet and can read many documents if few match. What is left, and phrases, has to be checked on the documents themselves; joined by `And` with a condition that the index can test, only the documents that pass that condition are read. Whatever the index cannot answer is answered by reading every document, with the same result. `explain_query` names the reason. [See the measured comparison](benchmarks/results/s3-10k-384.md) of the first version. Index format changes require a startup backfill. Take an online backup before the first restart.
+
+### Patterns and fuzzy matching
+
+The schema options `regex`, `glob` and `fuzzy` of a string attribute each build an index of trigrams, which are three neighbouring characters without regard to case. They share one, and any of them serves `Regex`, `Glob`, `IGlob` and `Fuzzy`. An attribute without these options has none and costs nothing more. For example `{"schema": {"name": {"type": "string", "glob": true}}}`.
+
+* A `Regex` or glob needs a run of three literal characters that every match contains, as in `*rbo*` or `(reef|kelp)-0012`. `Fuzzy` always has one, because its shortest query is long enough.
+* Patterns without such a run, and those whose trigrams could be in more than half of the documents, are tested on every document.
+* On 100,000 documents a rare `Regex` took 9 ms instead of 1,122, a `Glob` with 959 matches 24 ms instead of 1,026, and one that matched 20% of the documents 444 ms instead of 1,198. `Fuzzy` with distance 1 took 9 ms instead of 844; with distance 2 and a common piece it gained nothing.
+* One short attribute with the option made writing 35 to 50% slower and added 27 MB per 100,000 documents.
+
+### Sparse vectors
+
+Attributes with `sparse_knn` have an index of their own. A `rank_by` that is one `SparseKNN` uses it, also with filters, an offset or `limit.per`, and returns exactly what reading every document returns. On 100,000 documents with 51 dimensions each, a query took 26 to 34 ms instead of 2,674, but writing them took 29 to 31 s instead of 14.5 and the file grew from 168 to 228 MB. A formula that contains a `SparseKNN`, such as `Sum` or `Product`, still reads every document. Encrypted namespaces have no such index, and neither has an attribute that holds a weight outside half precision.
 
 ### Full-text index
 
@@ -603,7 +620,7 @@ Changing the full-text options of an attribute answers at once. New postings are
 
 BM25 with common words, a prefix, highlights, a limit per group or a broad filter is answered from the postings too. Ranking formulas that mix text with attributes, such as `Decay` or a boost by a filter, still read every document. See [How fast is it](#how-fast-is-it). Encrypted namespaces keep document contents out of the index tables. The current text index stores no token positions, so phrase matching still uses the analyzer.
 
-See the [10k query and ingestion measurements](benchmarks/results/s4-10k-384.md) for the read and write tradeoff. Index format 3 added text tables, format 4 dropped postings for long filterable values format 6 added the attribute index in value order for numbers and datetimes, and format 8 (current) added strings, UUIDs and array elements to it. In one measurement with 100,000 documents, format 8 made writing about 47 % slower than format 6 and the file a third larger. Indexes older than format 4 rebuild from document payloads in the background. Queries can use scans while backfill runs. Follow the [upgrade procedure](#upgrades).
+See the [10k query and ingestion measurements](benchmarks/results/s4-10k-384.md) for the read and write tradeoff. Index format 3 added text tables, format 4 dropped postings for long filterable values, format 6 added the attribute index in value order for numbers and datetimes, format 8 added strings, UUIDs and array elements to it, and format 9 (current) stores these values only there. Writing 100,000 documents took 14.6 to 15.4 s with format 6, 24.3 to 24.8 s with format 8 and 13.4 s with format 9, and the file had 103, 138 and 97 MB. Indexes older than format 4 rebuild from document payloads in the background. Queries can use scans while backfill runs. Follow the [upgrade procedure](#upgrades).
 
 ### Index operation
 
@@ -612,7 +629,7 @@ Unencrypted namespaces, pinned or not, can use the persistent vector index. ANN 
 Use `python -m reef.index check --db PATH` on an existing database. To regenerate derived data after taking a backup, use `python -m reef.index rebuild --db PATH --namespace NAME`. Use the same key configuration as the service. Document bodies are authoritative. Training runs on a background thread after the commit. `check` opens the file read-only and never migrates it. `rebuild` works in short write transactions beside other writers. Queries on the namespace scan until it is done. If it is stopped, the next start of the server completes the index.
 
 * `REEF_INDEX_DRAIN_PAUSE_MS` (default 20, 0 disables) is the longest pause between index migration chunks so other writers can take the write lock.
-* `REEF_ATTRIBUTE_POSTING_MAX_BYTES` (default 256) is the longest JSON-encoded filterable value that gets a filter posting. Range filters with a longer operand and globs with a longer literal prefix scan too. Filters on longer values scan, so declare large text `filterable: false`. Changing it rebuilds indexes at startup.
+* `REEF_ATTRIBUTE_POSTING_MAX_BYTES` (default 256) is the longest filterable string, in bytes of UTF-8, that the index finds by equality. Range filters with a longer operand and globs with a longer literal prefix scan too. Filters on longer values scan, so declare large text `filterable: false`. Changing it rebuilds indexes at startup.
 * `REEF_WAL_CHECKPOINT_BYTES` (default 67108864, 0 disables) is the write-ahead log size at which a write triggers a truncating checkpoint, holding off other writers for at most 0.1 s.
 
 ### Operational limits
@@ -655,7 +672,7 @@ BM25 returns exactly the documents that contain at least one word of the query, 
 
 ### Largest groups
 
-Groups come in the order of the group value. For the largest ones, ask for all groups and sort them by their count in the client: one response holds up to 10,000 groups. If there are more, repeat the request with a filter for group values above the last one, such as `["channel", "Gt", <last channel>]`. *Answered from the index, except by float attributes and by arrays of strings, and with most filters: among the exceptions are `Glob`, `Regex`, `Fuzzy`, phrases, and `Eq` on a float or datetime (a pair of `Gte` and `Lte` is answered from the index).*
+Groups come in the order of the group value. For the largest ones, ask for all groups and sort them by their count in the client: one response holds up to 10,000 groups. If there are more, repeat the request with a filter for group values above the last one, such as `["channel", "Gt", <last channel>]`. *Answered from the index, except by float attributes and by arrays of strings, and with most filters: among the exceptions are phrases, `Glob`, `Regex` and `Fuzzy` where neither a literal start nor [trigrams](#patterns-and-fuzzy-matching) help, and `Eq` on a float or datetime (a pair of `Gte` and `Lte` is answered from the index).*
 
 ```json
 {"aggregate_by": {"n": ["Count"]}, "group_by": ["channel"]}

@@ -1,5 +1,8 @@
 """Persistent attribute postings and conservative filter candidate selection.
 
+The table `attrs` has the postings of the attributes that the ordered index (ordered.py) lacks:
+booleans, and string and UUID IDs. For all others, an entry of the ordered index is the posting.
+
 A write changes WRITE_BATCH rows per statement, because after every statement the thread may lose
 the interpreter lock to a query. No request can set a key that begins with $, such as UNBUILT.
 
@@ -9,6 +12,7 @@ operand costs more than testing a document in a scan, hence FREE_OPERANDS and SC
 
 import json
 from itertools import batched, chain
+from typing import NamedTuple
 
 from . import bulk
 from .config import env_int, index_settings
@@ -38,6 +42,7 @@ FREE_OPERANDS = 1000
 OPERAND_FRACTION = 2
 SCANNED_OPERANDS = 1000
 MAX_STREAM_OPERANDS = 1000
+PATTERNS = {"Glob", "IGlob", "Regex", "Fuzzy"}
 
 
 def _marks(values):
@@ -107,6 +112,14 @@ def fields(schema):
     }
 
 
+def posted(schema):
+    """Those of fields() that have their postings in `attrs`, as the ordered index lacks them."""
+    from . import ordered
+
+    elsewhere = ordered.fields(schema)
+    return {name: kind for name, kind in fields(schema).items() if name not in elsewhere}
+
+
 def filterable(spec):
     """Whether the settings of an attribute allow filters on it and its entries for them are built."""
     return not isinstance(spec, dict) or spec.get("filterable") is not False and UNBUILT not in spec
@@ -130,8 +143,72 @@ def may_be_unposted(kind):
     return kind == "string" or MAX_POSTING_BYTES < LONGEST_FIXED_VALUE
 
 
+class Postings(NamedTuple):
+    """Where the values of an attribute are found: in `attrs` as JSON text, or in the ordered index.
+
+    `kind` is the type of a value, or of an element of an `array`.
+    """
+
+    field: str
+    table: str
+    kind: str
+    array: bool
+
+    @property
+    def partial(self):
+        """Whether a document can have a value of which there is no whole entry."""
+        from . import ordered
+
+        return self.kind not in ordered.SORTED and may_be_unposted(self.kind)
+
+    def encode(self, value):
+        """An operand as it is stored, or None if it is too long to be posted.
+
+        A null, which no array holds, is encoded as something that no usable entry has.
+        """
+        from . import ordered
+
+        value = None if value is None else _scalar(value, self.kind, False)
+        if self.table == "attrs":
+            encoded = _value(value)
+            return encoded if postable(encoded) else None
+        if value is None:
+            return ordered.UNSORTABLE
+        texts = isinstance(value, str) and self.kind != "datetime"
+        return None if texts and not ordered.fits(value) else ordered.sortable(value, self.kind)
+
+    def decode(self, entries):
+        """The attribute values that a list of entries stands for."""
+        from . import ordered
+
+        if self.table == "attrs":
+            return list(map(json.loads, entries))
+        convert = {"datetime": ordered._stored_datetime, "uint": int, "bool": bool}.get(self.kind)
+        return list(map(convert, entries)) if convert else entries
+
+    def whole(self, alias=None):
+        """SQL that adds to a WHERE clause that an entry is not the cut beginning of a long text."""
+        if self.table == "attrs" or not self.partial:
+            return ""
+        column = f"{alias}.value" if alias else "value"
+        return f" AND length(CAST({column} AS BLOB))<={MAX_POSTING_BYTES}"
+
+
+def postings(source, field, kind):
+    """The Postings of an attribute with an entry in fields(), or None if only documents can tell.
+
+    An index of an older format has all of them in `attrs`.
+    """
+    table = "attrs"
+    if source.ranges is not None and source.ranges.holds(field):
+        if source.ranges.entry_kind(field) is None:
+            return None
+        table = "ordered"
+    return Postings(field, table, kind.removeprefix("[]"), kind.startswith("[]"))
+
+
 def entries(row, indexed):
-    """The (field, encoded value, key) postings of one row."""
+    """The (field, encoded value, key) postings in `attrs` of one row."""
     key = str(row["id"])
     for field in row.keys() & indexed.keys():
         value = row[field]
@@ -233,6 +310,7 @@ class _Planner:
     """
 
     def __init__(self, source, indexed, cap, ranges=None, exact=False):
+        self.source = source
         self.db = source.db
         self.name = source.name
         self.indexed = indexed
@@ -257,9 +335,10 @@ class _Planner:
                     break
         return result
 
-    def lookup(self, field, value):
-        source = "attrs WHERE name=? AND field=? AND value=?"
-        keys = bulk.keys(self.db, source, (self.name, field, value), limit=self.cap + 1)
+    def lookup(self, found, value):
+        """The keys of one encoded value of a Postings, or None if there are more than the cap."""
+        source = f"{found.table} WHERE name=? AND field=? AND value=?"
+        keys = bulk.keys(self.db, source, (self.name, found.field, value), limit=self.cap + 1)
         return set(keys) if len(keys) <= self.cap else None
 
     def conjunction(self, children):
@@ -271,6 +350,16 @@ class _Planner:
         )
         return self.combine(groups, union=False)
 
+    def pattern(self, expr):
+        """Keys among which are all that can match a pattern, from its first characters or trigrams."""
+        from . import grams
+
+        if (spans := self.ranges.glob_spans(expr)) is not None:
+            keys = self.combine((self.ranges.keys(span, self.cap) for span in spans), union=True)
+            if keys is not None:
+                return keys
+        return grams.keys(self.source, expr, self.source.info["schema"], self.cap)
+
     def keys(self, expr):
         if len(expr) == 2:
             op, children = expr
@@ -281,14 +370,13 @@ class _Planner:
             return None
         if self.ranges and (span := self.ranges.single(expr)):
             return self.ranges.keys(span, self.cap)
-        if self.ranges and not self.exact and (spans := self.ranges.glob_spans(expr)) is not None:
-            return self.combine((self.ranges.keys(span, self.cap) for span in spans), union=True)
+        if self.ranges and not self.exact and expr[1] in PATTERNS:
+            return self.pattern(expr)
         field, op, expected = expr[:3]
         kind = self.indexed.get(field)
         if kind is None or op not in ("Eq", "In", "Contains", "ContainsAny"):
             return None
         array = kind.startswith("[]")
-        kind = kind.removeprefix("[]")
         if op == "Eq" and array:
             if not expected or self.exact:
                 return None
@@ -299,14 +387,13 @@ class _Planner:
             return None
         if len(values) > self.most_operands and len(set(values)) > self.most_operands:
             return None
-        encoded = {
-            _value(_scalar(value, kind, False) if value is not None else None)
-            for value in checked(values)
-        }
-        if len(encoded) > self.cap or not all(postable(value) for value in encoded):
+        if (found := postings(self.source, field, kind)) is None:
+            return None
+        encoded = {found.encode(value) for value in checked(values)}
+        if len(encoded) > self.cap or None in encoded:
             return None
         return self.combine(
-            (self.lookup(field, value) for value in encoded), union=op != "Eq" or not array
+            (self.lookup(found, value) for value in encoded), union=op != "Eq" or not array
         )
 
 
@@ -369,41 +456,47 @@ def scalar_equality_keys(source, expr, schema):
         return None
     if None in operands:
         return None
-    encoded = {_value(_scalar(operand, kind, False)) for operand in operands}
-    if not all(map(postable, encoded)):
+    if (found := postings(source, field, kind)) is None:
+        return None
+    encoded = {found.encode(operand) for operand in operands}
+    if None in encoded:
         return None
     if op == "Eq":
         rows = source.db.execute(
-            "SELECT key FROM attrs WHERE name=? AND field=? AND value=? ORDER BY key",
+            f"SELECT key FROM {found.table} WHERE name=? AND field=? AND value=? ORDER BY key",
             (source.name, field, *encoded),
         )
         return (row[0] for row in checked(rows))
-    matching = f"attrs WHERE name=? AND field=? AND value IN ({','.join('?' for _ in encoded)})"
+    among = ",".join("?" for _ in encoded)
+    matching = f"{found.table} WHERE name=? AND field=? AND value IN ({among})"
     return iter(bulk.keys(source.db, matching, (source.name, field, *encoded)))
 
 
-def value_counts(source, field):
-    """{value: number of postings} of a scalar field, whose documents have one posting or none."""
+def value_counts(source, found):
+    """{value: number of postings} of the Postings of a scalar, of which a document has one or none."""
     rows = source.db.execute(
-        "SELECT value,count(*) FROM attrs WHERE name=? AND field=? GROUP BY value", (source.name, field)
+        f"SELECT value,count(*) FROM {found.table} WHERE name=? AND field=?{found.whole()} GROUP BY value",
+        (source.name, found.field),
     )
-    return {json.loads(value): count for value, count in checked(rows)}
+    encoded, counts = [], []
+    for value, count in checked(rows):
+        encoded.append(value)
+        counts.append(count)
+    return dict(zip(found.decode(encoded), counts, strict=True))
 
 
-def unposted_keys(source, field):
-    """Keys of the documents without a posting for `field`."""
-    unposted = """docs WHERE name=? AND NOT EXISTS (SELECT 1 FROM attrs
-        WHERE attrs.name=docs.name AND attrs.key=docs.key AND field=?)"""
-    return bulk.keys(source.db, unposted, (source.name, field))
+def unposted_keys(source, found):
+    """Keys of the documents without an entry of a Postings."""
+    unposted = f"""docs WHERE name=? AND NOT EXISTS (SELECT 1 FROM {found.table} AS entry
+        WHERE entry.name=docs.name AND entry.key=docs.key AND entry.field=?{found.whole("entry")})"""
+    return bulk.keys(source.db, unposted, (source.name, found.field))
 
 
-def values(source, field):
-    """(key, value) of every posting of a scalar field."""
-    postings = "attrs WHERE name=? AND field=?"
+def values(source, found):
+    """(key, value) of every entry of the Postings of a scalar."""
+    entries = f"{found.table} WHERE name=? AND field=?{found.whole()}"
     names = order = "value", "key"
-    encoded = value = None
-    for texts, keys in bulk.pages(source.db, postings, (source.name, field), names, order=order):
-        for text, key in zip(texts, keys, strict=True):
-            if text != encoded:
-                encoded, value = text, json.loads(text)
-            yield key, value
+    for encoded, keys in bulk.pages(source.db, entries, (source.name, found.field), names, order=order):
+        distinct = list(dict.fromkeys(encoded))
+        decoded = dict(zip(distinct, found.decode(distinct), strict=True))
+        yield from zip(keys, map(decoded.__getitem__, encoded), strict=True)

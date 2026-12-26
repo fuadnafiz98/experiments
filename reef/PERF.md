@@ -298,3 +298,113 @@ Equivalence, as checked before the commit: about 38,000 randomized queries again
 `REEF_INDEX=0`. The run found one defect, a filter that fails on some documents answered from the index, which was
 fixed and has a test. The remaining differences are confined to a namespace whose values were written past the API with
 the wrong type: there a range can skip the malformed document that the scan rejects.
+
+## Compatibility round 3: recall above the exact threshold
+
+Base: commit `96bc13b`. 200,000 vectors of 128 dimensions in 447 overlapping topics of unequal size (fixed seed,
+[`benchmarks/vector_recall.py`](benchmarks/vector_recall.py)), default settings, cosine, 738 clusters. One search at a
+time in the process, without HTTP. Limit 10: median of three rounds of 200 queries; other limits: of two rounds of 60.
+Base and candidate ran in turn on a 4-core machine that other work shared, so latency differences below about 15% mean
+nothing. Source: [`r3c-recall-200k.json`](benchmarks/results/r3c-recall-200k.json).
+
+| Search | Recall, base | Recall, candidate | p50 / p99 ms, base | p50 / p99 ms, candidate |
+| --- | ---: | ---: | ---: | ---: |
+| Limit 10, no filter | 1.000 | 1.000 | 104 / 147 | 108 / 161 |
+| Limit 10, filter keeps 10% | 0.9995 | 0.9995 | 112 / 153 | 118 / 166 |
+| Limit 10, filter keeps 1% | 0.971 | 1.000 | 126 / 180 | 33 / 40 |
+| Limit 10, filter keeps about 10%, all in other topics than the query | 0.884 | 0.930 | 129 / 215 | 134 / 314 |
+| Limit 100, no filter | 1.000 | 1.000 | 112 / 137 | 115 / 146 |
+| Limit 100, filter keeps 10% | 0.977 | 0.984 | 136 / 171 | 184 / 263 |
+| Limit 1,000, no filter | 0.977 | 0.984 | 139 / 182 | 171 / 223 |
+| Limit 1,000, filter keeps 10% | 0.770 | 1.000 | 261 / 327 | 425 / 488 |
+
+The base already reached 0.95 for the first three rows on this data. What changed:
+
+* A filter that the index can test, and that matches no more documents than the first probes hold (8% of the column, at
+  most 20,000), is answered exactly from its matches.
+* Other searches probe on until about 20 times the page passes the filter, judged by the share of the tested rows that
+  pass. Recall was about 0.97 wherever that ratio was 18.
+* If that takes more than a quarter of the column, the exact scan answers. It keeps the column in memory if
+  `REEF_VECTOR_CACHE_BYTES` allows. For this column that is about 122 MB by the cache's own estimate; the peak grew by
+  115 MB in the fourth row. A column too large for the cache is read from the database, which is slower.
+* `REEF_ANN_PROBES` still fixes what is probed; none of this applies then.
+
+A filter that is related to the vector and points away from the query stays the weakest case. On vectors without any
+clusters the first probes are the same, so an unfiltered page of 10 has the recall it had (0.59 at 120,000 Gaussian
+vectors in an earlier check). `kNN` without a filter took 63 ms here once the column was in memory, against 84 ms for
+probing in the same quiet minute (40 and 200 queries): for a column that fits the cache, a higher `REEF_ANN_EXACT_BELOW`
+gives exact answers and may well be faster.
+
+## Compatibility round 3: queries executing at once
+
+One Uvicorn process, two namespaces of 50,000 documents each (384 dimensions), closed-loop clients sending 40% vector,
+30% BM25 and 30% filtered sort queries. Median of three rounds of 8 seconds with a new server each; the load came from the
+same 4 cores. Refusals are 429 answers as a share of all answers; a refused client tried again after 0.1 s, sooner than
+`retry-after-ms` asks, which inflates the share at 32 clients. Script:
+[`benchmarks/concurrency_limit.py`](benchmarks/concurrency_limit.py), source:
+[`r3c-concurrency-50k.json`](benchmarks/results/r3c-concurrency-50k.json).
+
+| Clients | `REEF_MAX_CONCURRENT_QUERIES` | Answers per second | p50 ms | p99 ms | Vector p50 ms | Refused | Peak memory MB |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 8 | 29.2 | 92 | 370 | 230 | 0% | 271 |
+| 4 | 12 | 30.0 | 88 | 377 | 226 | 0% | 268 |
+| 4 | 16 | 33.8 | 77 | 313 | 205 | 0% | 270 |
+| 4 | 24 | 33.7 | 70 | 311 | 207 | 0% | 266 |
+| 16 | 8 | 25.7 | 518 | 1,459 | 821 | 4.0% | 346 |
+| 16 | 12 | 23.0 | 487 | 1,551 | 1,206 | 0.5% | 350 |
+| 16 | 16 | 22.7 | 388 | 1,678 | 1,411 | 0% | 352 |
+| 16 | 24 | 23.0 | 374 | 1,655 | 1,425 | 0% | 352 |
+| 32 | 8 | 18.3 | 714 | 1,669 | 1,070 | 76.8% | 400 |
+| 32 | 12 | 18.6 | 862 | 2,168 | 1,584 | 61.4% | 415 |
+| 32 | 16 | 19.7 | 997 | 2,566 | 1,918 | 26.1% | 422 |
+| 32 | 24 | 21.4 | 1,007 | 3,061 | 2,447 | 1.0% | 426 |
+
+No limit is reached with 4 clients, so the spread of those rows (15%) is noise. The process used 1.5 to 1.8 cores
+throughout: the interpreter, not the limit, bounds the throughput. A higher limit turns refusals into waiting: at 16
+clients, 16 instead of 8 avoids the 4% of refusals and makes the median vector query 72% slower. The numbers do not
+clearly favour another value, so the default stays 8. Set 16 for clients that cannot retry a 429.
+
+## Compatibility round 3: write cost, patterns and sparse vectors
+
+100,000 documents, one process, base and candidate in turn on a 4-core machine that other work shared.
+
+Round 2 had stored every string, UUID and array element twice. Now each value is stored once, in the attribute index in
+value order. A schema made up mostly of strings was not timed.
+
+| Index format | Writing, two runs | File |
+| --- | ---: | ---: |
+| 6, before round 2 | 15.4 / 14.6 s | 103.3 MB |
+| 8, round 2 | 24.8 / 24.3 s | 137.9 MB |
+| 9, now | 13.4 / 13.4 s | 96.5 MB |
+| 9, one short string attribute with `glob`, `regex` or `fuzzy` | 18.2 / 20.2 s | 123.3 MB |
+
+Median query times with the trigram index switched off and on:
+
+| Condition | Rows, off / on ms | Count, off / on ms |
+| --- | ---: | ---: |
+| Regex, rare text | 1,122 / 9 | 609 / 9 |
+| Regex `(reef\|kelp)-0012` | 1,042 / 22 | 482 / 29 |
+| Glob `*-01234*` | 1,120 / 9 | 628 / 9 |
+| IGlob `*RBO-0123*` | 1,067 / 22 | 590 / 23 |
+| Glob, 959 matches | 1,026 / 24 | 567 / 25 |
+| Glob, 20% of the documents match | 1,198 / 444 | 604 / 309 |
+| Fuzzy, distance 1 | 844 / 9 | 334 / 11 |
+
+A pattern without three literal characters in a row, and a Fuzzy with distance 2 of which one piece is common, scan either
+way.
+
+Sparse vectors: 51 dimensions per document, 30,000 different ones. The candidate has two runs.
+
+| | Base | Candidate |
+| --- | ---: | ---: |
+| `SparseKNN`, no filter, median | 2,674 ms | 26 / 34 ms |
+| With a range filter | 2,707 ms | 42 / 64 ms |
+| With a `Not` filter | 3,209 ms | 95 / 156 ms |
+| With the filter Glob `*1` | 2,772 ms | 28 / 34 ms |
+| With an `Eq` filter that keeps 10% | 262 ms | 34 / 43 ms |
+| Writing in batches of 1,000 | 14.5 s | 29.0 / 31.1 s |
+| 500 writes of one document | 1.7 s | 2.6 s |
+| File | 168 MB | 228 MB |
+
+The background build for 100,000 documents that existed already took about 60 s and held the write lock for at most 60 ms at
+a time.

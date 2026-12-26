@@ -21,7 +21,7 @@ from pathlib import Path
 from threading import Event, Lock
 from typing import NamedTuple
 
-from . import attributes, bodies, builder, index, index_meta, metrics
+from . import attributes, bodies, builder, index, index_meta, metrics, sparse_index
 from .admission import QueryGate, QueryLimit, slots
 from .bodies import encode
 from .config import env_int
@@ -623,6 +623,7 @@ class Store:
                     )
                 index_meta.add_column(db, "pending", "lifetimes", "BLOB")
                 index_meta.install_revision(db)
+                sparse_index.install(db)
                 db.execute("INSERT OR IGNORE INTO namespace_lifetimes SELECT name,1 FROM namespaces")
 
     @contextmanager
@@ -942,6 +943,7 @@ class Store:
                 (name, source, source),
             )
             index.clone(self, db, source, name)
+            builder.follow_sparse(self, db, name, source=source)
             return {
                 "status": "OK",
                 "message": "namespace branch successful",
@@ -960,6 +962,7 @@ class Store:
             keys.append(key)
             size += logical_size(row, info["wanted_schema"], discounted=True)
         index.clone(self, db, source, name)
+        builder.follow_sparse(self, db, name, source=source)
         if codec.cipher is None:
             bodies.refer(db, name, bodies.stored_references(db, name, keys))
         return {
@@ -1362,6 +1365,7 @@ class Store:
             plan.patched,
         )
         index.update(self, db, name, write)
+        builder.follow_sparse(self, db, name, write)
         if plan.patched is not None and self.body_format == bodies.BINARY_FORMAT and not encrypted:
             keys = [str(key) for key in plan.changed]
             bodies.refer(db, name, bodies.stored_references(db, name, keys))

@@ -1,23 +1,23 @@
 # API map: Reef against the turbopuffer documentation
 
-This file compares Reef with the public turbopuffer documentation, item by item. It was measured on 2026-12-26 on commit `6aaa0bc`; the rows closed by [rounds 1 and 2](COMPAT-ROUNDS.md) are updated. It covers 37 documentation pages and the public types of the official Python SDK 3.5.0 and TypeScript SDK 2.16.0. Two engineers worked on each area, one after the other, mostly with live HTTP requests or SDK calls to a fresh Reef. The second one checked every gap again, and many of the rows that are done. The hosted service was never called. So "done" means that Reef does what the page says, not that both services were compared. No real embedding or reranking model was called either; stand-ins were used. Timings come from a shared machine with 4 cores and are only rough.
+This file compares Reef with the public turbopuffer documentation, item by item. It was measured on 2026-12-26 on commit `6aaa0bc`; the rows closed by [rounds 1 to 3](COMPAT-ROUNDS.md) are updated. It covers 37 documentation pages and the public types of the official Python SDK 3.5.0 and TypeScript SDK 2.16.0. Two engineers worked on each area, one after the other, mostly with live HTTP requests or SDK calls to a fresh Reef. The second one checked every gap again, and many of the rows that are done. The hosted service was never called. So "done" means that Reef does what the page says, not that both services were compared. No real embedding or reranking model was called either; stand-ins were used. Timings come from a shared machine with 4 cores and are only rough.
 
 ## Counts
 
 | Area | Rows | Done | Partial | Missing | Not applicable |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | [Writes and ingestion](#w-rows) | 211 | 175 | 20 | 2 | 14 |
-| [Queries, aggregations, explain, performance](#q-rows) | 259 | 212 | 29 | 5 | 13 |
-| [Filters](#f-rows) | 112 | 105 | 4 | 3 | 0 |
+| [Queries, aggregations, explain, performance](#q-rows) | 259 | 214 | 27 | 5 | 13 |
+| [Filters](#f-rows) | 112 | 110 | 2 | 0 | 0 |
 | [Full-text and hybrid search](#t-rows) | 160 | 147 | 9 | 1 | 3 |
 | [Vector search, recall, sharding, testing](#v-rows) | 101 | 74 | 13 | 1 | 13 |
-| [Schema, metadata, namespaces, pinning](#s-rows) | 256 | 208 | 25 | 2 | 21 |
+| [Schema, metadata, namespaces, pinning](#s-rows) | 256 | 211 | 22 | 2 | 21 |
 | [Embedding, reranking, export, branching, backups](#d-rows) | 185 | 110 | 51 | 1 | 23 |
 | [Service: API basics, errors, limits, security, roadmap](#a-rows) | 366 | 241 | 43 | 30 | 52 |
 | [Official SDKs (Python 3.5.0, TypeScript 2.16.0)](#k-rows) | 80 | 67 | 9 | 0 | 4 |
-| **Total** | **1730** | **1339** | **203** | **45** | **143** |
+| **Total** | **1730** | **1349** | **196** | **42** | **143** |
 
-Without the rows that cannot apply, 1339 of 1587 rows are done (84 %).
+Without the rows that cannot apply, 1349 of 1587 rows are done (85 %).
 
 How to read the status:
 
@@ -292,7 +292,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | Q32 | offset refused for aggregation without group_by | [query](https://turbopuffer.com/docs/query) | done | aggregate_by Count, offset 1 -> 400 'Aggregation offset requires group_by' |
 | Q33 | limit + offset must be less than 10,000 | [query](https://turbopuffer.com/docs/query) | done | 5000+4999 -> 200; 5000+5000 -> 400; also for groups (2+9999 -> 400) |
 | Q34 | filters | [query](https://turbopuffer.com/docs/query) | done | An unknown attribute in a filter gives 200, no rows and the header x-reef-warnings |
-| Q35 | Filters combined with a vector index (native filtering) | [query](https://turbopuffer.com/docs/query) | done | Good for filters the index can test. A rare Glob match with ANN reads every document |
+| Q35 | Filters combined with a vector index (native filtering) | [query](https://turbopuffer.com/docs/query) | done | Good for filters the index can test. A rare Glob, Regex or Fuzzy match with ANN tests the documents in order of distance, up to all of them, also with a trigram index |
 | Q36 | include_attributes as list | [query](https://turbopuffer.com/docs/query) | done | List -> rows with id, those attributes and \$dist |
 | Q37 | include_attributes: true | [query](https://turbopuffer.com/docs/query) | done | True -> all attributes including the vector |
 | Q38 | include_attributes default is id only | [query](https://turbopuffer.com/docs/query) | done | Omitted -> {id,\$dist}; \[\] -> {id} |
@@ -479,8 +479,8 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | Q219 | IGlob | [performance](https://turbopuffer.com/docs/performance) | done | 'TURBO12\*' -> 11111, the same as the lower-case Glob. The attribute index is read once per case variant of the prefix |
 | Q220 | last_as_prefix with ContainsAllTokens | [performance](https://turbopuffer.com/docs/performance) | done | 'quick fo' -> ids 1,5; 130k docs 34 to 63 ms from the index |
 | Q221 | last_as_prefix with BM25 | [performance](https://turbopuffer.com/docs/performance) | done | 'puffer' {last_as_prefix:true} -> id 4, \$dist 1.0 |
-| Q222 | glob: true in the schema for substring patterns | [performance](https://turbopuffer.com/docs/performance) | partial | Accepted and correct, but no index narrows the candidates, whatever the pattern length |
-| Q223 | regex: true in the schema | [performance](https://turbopuffer.com/docs/performance) | partial | Accepted and correct, but no index narrows the candidates |
+| Q222 | glob: true in the schema for substring patterns | [performance](https://turbopuffer.com/docs/performance) | done | Trigram index: \*rbo\* among 3,000 documents answered from candidates. Patterns whose trigrams could be in more than half of the documents scan |
+| Q223 | regex: true in the schema | [performance](https://turbopuffer.com/docs/performance) | done | Trigram index: a pattern with three literal characters in a row is answered from candidates |
 | Q224 | Separate ANN and BM25 namespaces for indexing speed | [performance](https://turbopuffer.com/docs/performance) | done | Advice; both indexes in one namespace work: 130k docs with vectors and text loaded and indexed in 37 s |
 | Q225 | Example: Sum and Count with filter (curl and SDK) | [aggregations](https://turbopuffer.com/docs/aggregations) | done | Rechecked through the SDK: id Gte 2 -> {my_cool_sum:20,c:5} |
 | Q226 | Up to 8 aggregations per query | [aggregations](https://turbopuffer.com/docs/aggregations) | done | 9 -> 400 |
@@ -591,16 +591,16 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | F65 | globset syntax: POSIX classes such as \[\[:digit:\]\], \[\[:alpha:\]\] | [filtering#param-Glob](https://turbopuffer.com/docs/filtering#param-Glob) | done | \[\[:digit:\]\] matches 7 and not d\]. The 12 classes hold ASCII characters only, as in globset |
 | F66 | globset syntax: escapes \[\*\] and backslash | [filtering#param-Glob](https://turbopuffer.com/docs/filtering#param-Glob) | done | x\[\*\]y and x\\\*y -> x\*y; x\\\\y -> x\\y; f\\oo -> foo; \\{a\\} -> {a} |
 | F67 | Start-anchored Glob narrows to a range scan on the filterable index | [filtering#param-Glob](https://turbopuffer.com/docs/filtering#param-Glob) | done | turbo\* on 40 documents: ids 1-5 with the plan candidates. A prefix of IGlob is narrowed too |
-| F68 | glob schema option builds a trigram index for leading wildcards | [filtering#param-Glob](https://turbopuffer.com/docs/filtering#param-Glob) | missing | The option is stored and builds nothing. It does allow Glob on an attribute with filterable:false |
+| F68 | glob schema option builds a trigram index for leading wildcards | [filtering#param-Glob](https://turbopuffer.com/docs/filtering#param-Glob) | done | \*rbo\* on an attribute with filterable:false and glob:true is answered from candidates. 9 ms instead of 1,120 on 100,000 documents |
 | F69 | NotGlob | [filtering#param-NotGlob](https://turbopuffer.com/docs/filtering#param-NotGlob) | done | Exact complement of Glob turbo\* on string and \[\]string; includes docs without the attribute |
 | F70 | NotGlob requires glob or filterable | [filtering#param-NotGlob](https://turbopuffer.com/docs/filtering#param-NotGlob) | done | Filterable:false without glob -> 400 'nf requires glob'; works with only glob (filterable false) and with only filterable |
 | F71 | IGlob | [filtering#param-IGlob](https://turbopuffer.com/docs/filtering#param-IGlob) | done | Turbo\* -> turbopuffer, turbo-cli, Turbo, TurboPuffer; É matches é; \[\]string too; SDK works |
-| F72 | IGlob uses the trigram index with glob on, otherwise a full scan | [filtering#param-IGlob](https://turbopuffer.com/docs/filtering#param-IGlob) | partial | With a literal prefix the attribute index is read, once per case variant. Otherwise every document is read, also with glob: true |
+| F72 | IGlob uses the trigram index with glob on, otherwise a full scan | [filtering#param-IGlob](https://turbopuffer.com/docs/filtering#param-IGlob) | done | With glob on, from the trigram index, for rows and counts. Without it, a literal prefix is read from the attribute index, once per case variant, and other patterns scan |
 | F73 | NotIGlob | [filtering#param-NotIGlob](https://turbopuffer.com/docs/filtering#param-NotIGlob) | done | \[name,NotIGlob,turbo\*\] -> \[5,6\]; nulls included; \[\]string and SDK work |
 | F74 | Regex on string attributes | [filtering#param-Regex](https://turbopuffer.com/docs/filtering#param-Regex) | done | The page names no engine. Reef uses RE2: \\w and \\d are ASCII only ('ñfish' does not match \\w+fish), (?x) -> 400, and the class intersection \[a-z&&\[^s\]\] is accepted but ... |
 | F75 | Regex requires the regex schema attribute | [filtering#param-Regex](https://turbopuffer.com/docs/filtering#param-Regex) | done | -> 400 'text requires regex' |
 | F76 | Regex: look-around and backreferences unsupported | [filtering#param-Regex](https://turbopuffer.com/docs/filtering#param-Regex) | done | (?=a)b and (a)\\1 -> 400 'Invalid regular expression' |
-| F77 | Regex narrows candidates with a trigram index | [filtering#param-Regex](https://turbopuffer.com/docs/filtering#param-Regex) | missing | Every document is tested, for counts too |
+| F77 | Regex narrows candidates with a trigram index | [filtering#param-Regex](https://turbopuffer.com/docs/filtering#param-Regex) | done | From the trigram index, for rows and counts: 9 ms instead of 1,122 on 100,000 documents |
 | F78 | Regex patterns without literals (\[a-z\]+) work by exhaustive evaluation | [filtering#param-Regex](https://turbopuffer.com/docs/filtering#param-Regex) | done | 30,000 docs, \[a-z\]+ -> rows, count 30000, explain 'scan' |
 | F79 | Fuzzy on string (page example) | [filtering#param-Fuzzy](https://turbopuffer.com/docs/filtering#param-Fuzzy) | done | "turbopufer" with the page's options -> doc 'Turbopuffer Inc'; SDK too |
 | F80 | Fuzzy on \[\]string | [filtering#param-Fuzzy](https://turbopuffer.com/docs/filtering#param-Fuzzy) | done | -> \[1\] |
@@ -611,7 +611,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | F85 | Fuzzy min_query_chars at least 3\*(distance+1) | [filtering#param-Fuzzy](https://turbopuffer.com/docs/filtering#param-Fuzzy) | done | (2,0), (5,1), (8,2) -> 400 naming the rule; (3,0), (6,1), (9,2) accepted |
 | F86 | Fuzzy query shorter than the first threshold matches nothing | [filtering#param-Fuzzy](https://turbopuffer.com/docs/filtering#param-Fuzzy) | done | 'tu' with first threshold 3 -> 200 \[\] |
 | F87 | Fuzzy case_sensitive, default true, case change costs 1 edit | [filtering#param-Fuzzy](https://turbopuffer.com/docs/filtering#param-Fuzzy) | done | Default: 'turbopufer' -> \[\], case_sensitive:false -> \[1\]; 'Mbcdef' at distance 1 -> Mbcdef and mbcdef, at distance 0 -> Mbcdef only |
-| F88 | Fuzzy uses a trigram index | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | missing | Every document is tested, for counts too |
+| F88 | Fuzzy uses a trigram index | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | done | From the trigram index, for rows and counts. With distance 2 and a piece that is common to more than half of the documents it still scans |
 | F89 | ContainsAllTokens | [filtering#param-ContainsAllTokens](https://turbopuffer.com/docs/filtering#param-ContainsAllTokens) | done | 'lazy walrus' -> 'the walrus is lazy' and 'lazy walrus', not 'lazy bear' |
 | F90 | ContainsAllTokens requires full_text_search | [filtering#param-ContainsAllTokens](https://turbopuffer.com/docs/filtering#param-ContainsAllTokens) | done | -> 400 'c requires full_text_search' |
 | F91 | ContainsAllTokens with last_as_prefix | [filtering#param-ContainsAllTokens](https://turbopuffer.com/docs/filtering#param-ContainsAllTokens) | done | Rechecked, raw and SDK: 'lazy wal' -> walrus and walnut docs \[1,4,5\]; without the option -> \[\] |
@@ -629,9 +629,9 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | F103 | Typo-tolerant substring (Fuzzy with fuzzy on), table row | [filtering#choose-a-string-filter](https://turbopuffer.com/docs/filtering#choose-a-string-filter) | done | The index path is covered in the Fuzzy trigram row |
 | F104 | Most filters use an inverted attribute index | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | done | Eq, In, Contains, float equality, string and uuid ranges and the Any\* comparisons are answered from the index, with the plans candidates or ordered-walk |
 | F105 | String range filters (Lt/Lte/Gt/Gte) evaluated on the attribute index | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | done | Lt, Lte, Gt and Gte on a string use the index: plan ordered-walk or candidates instead of scan |
-| F106 | Native vector filtering keeps recall high | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | done | Recall comes from exact ranking, not from filtering inside probed clusters; the cost on much larger namespaces was not measured |
+| F106 | Native vector filtering keeps recall high | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | done | Above 100,000 vectors a filter with few matches is ranked exactly, and others probe until about 20 times the page passes. 200,000 vectors in topics: recall@10 1.000 with 1 % and 0.9995 with 10 % of the documents; 0.93 when the filter keeps only topics far from the query |
 | F107 | Partial post-filtering can reduce recall on vector queries (stated trade-off) | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | done | Glob, IGlob, Regex, Fuzzy and ContainsTokenSequence with ANN: recall 1.000 at 30,000 docs |
-| F108 | Unanchored patterns need 3 consecutive literals for the trigram index, shorter ones scan | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | partial | No trigram index, so longer literals are not faster |
+| F108 | Unanchored patterns need 3 consecutive literals for the trigram index, shorter ones scan | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | done | \*rbo\* uses the trigram index, \*rb\* scans. The three characters may also stand inside alternatives such as (reef\|kelp) |
 | F109 | Glob/IGlob without glob:true and without a literal prefix fall back to a full scan | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | done | \[name,IGlob,\*.pdf\], \[name,Glob,\*uff\*\] on a filterable attribute without glob -> 200, explain 'scan' |
 | F110 | Every filterable attribute has a filter index | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | done | Which operators use it for row queries is covered in the inverted-index row |
 | F111 | filterable: false skips the filter index | [filtering#how-it-works](https://turbopuffer.com/docs/filtering#how-it-works) | done | Schema a {filterable:false} -> \[a,Eq,x\] gives 400 'a is not filterable'; the schema returns filterable:false |
@@ -814,7 +814,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | V2 | Vector search combined with filters (And, Lt, Eq from the example) | [vector](https://turbopuffer.com/docs/vector) | done | The page's filter -> only rows 5 and 7, with description and price |
 | V3 | Writes appear in search results immediately (strongly consistent) | [vector](https://turbopuffer.com/docs/vector) | done | First mapper: upsert, next query returns it at \$dist 0. Recheck: 150 strong reads during 28 full rewrites of 400 rows: 0 stale |
 | V4 | Incremental ANN index (SPFresh) | [vector](https://turbopuffer.com/docs/vector) | done | Reef uses its own IVF index and scans exactly up to 100,000 vectors per column. |
-| V5 | Index automatically tuned for 90-100% recall | [vector](https://turbopuffer.com/docs/vector) | partial | Above 100k vectors the 0.9 floor is not held on data without any structure. The two structured data sets reached 1.0. Reef warns but does not adjust itself; the operator raises REEF_ANN_PROBES or REEF_ANN_EXACT_BELOW for the whole server. |
+| V5 | Index automatically tuned for 90-100% recall | [vector](https://turbopuffer.com/docs/vector) | partial | Above 100k vectors the 0.9 floor is not held on data without any structure. On 200,000 vectors in overlapping topics recall was 0.93 to 1.0. Searches with a filter and long pages probe further by themselves; an unfiltered short page does not. The operator raises REEF_ANN_PROBES or REEF_ANN_EXACT_BELOW for the whole server. |
 | V6 | Automatic recall monitoring of production queries | [vector](https://turbopuffer.com/docs/vector) | done | Read by the operator in /metrics and the log, default sample 0.1%; no automatic correction |
 | V7 | Recall endpoint available for self-testing | [vector](https://turbopuffer.com/docs/vector) | done | POST /v1/namespaces/rc/_debug/recall {num:5,top_k:10} -> 200 with the three averages |
 | V8 | Native embeddings: text turned into vectors on write | [vector](https://turbopuffer.com/docs/vector) | partial | The operator must supply an OpenAI-compatible endpoint and register each model name. Only local/hash-v1, a hash demo, is built in. |
@@ -978,14 +978,14 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | S58 | filterable defaults to false with sparse_knn | [schema](https://turbopuffer.com/docs/schema) | done | Sp.a shows filterable false |
 | S59 | Omitting filterable on an existing attribute keeps its setting | [schema](https://turbopuffer.com/docs/schema) | done | full_text_search:true added to a filterable attribute: filterable stays true, Eq still works |
 | S60 | regex setting and Regex filter | [schema](https://turbopuffer.com/docs/schema) | done | Regex '^word59999.\*' -> right id; without the setting 400 'p requires regex' |
-| S61 | regex builds a trigram index | [schema](https://turbopuffer.com/docs/schema) | partial | No index: alone it reads every document, so time grows with the namespace |
+| S61 | regex builds a trigram index | [schema](https://turbopuffer.com/docs/schema) | done | Shared with glob and fuzzy. Built in the background for documents that exist already |
 | S62 | regex default false | [schema](https://turbopuffer.com/docs/schema) | done | Attribute without regex refuses the Regex filter |
 | S63 | glob setting: Glob with leading wildcard | [schema](https://turbopuffer.com/docs/schema) | done | Glob '\*rd59999 \*' -> right id |
 | S64 | glob setting: IGlob | [schema](https://turbopuffer.com/docs/schema) | done | IGlob 'WORD59999\*' -> right id |
-| S65 | glob builds a trigram index that speeds up these filters | [schema](https://turbopuffer.com/docs/schema) | partial | No trigram index: a pattern without a literal prefix reads every document, the setting makes nothing faster |
+| S65 | glob builds a trigram index that speeds up these filters | [schema](https://turbopuffer.com/docs/schema) | done | Shared with regex and fuzzy; serves Glob and IGlob |
 | S66 | Prefix Glob uses the filterable index without the glob setting | [schema](https://turbopuffer.com/docs/schema) | done | turbo\* reads the attribute index without the glob setting, \*rbo\* reads every document |
 | S67 | fuzzy setting and Fuzzy filter | [schema](https://turbopuffer.com/docs/schema) | done | Fuzzy 'word59999' with distance 1 -> right ids; without the setting 400 'p requires fuzzy' |
-| S68 | fuzzy builds a trigram index | [schema](https://turbopuffer.com/docs/schema) | partial | No index: every document is read |
+| S68 | fuzzy builds a trigram index | [schema](https://turbopuffer.com/docs/schema) | done | Shared with regex and glob. A string that can match within distance d has one of d+1 pieces of the query unchanged |
 | S69 | full_text_search: true (boolean form) and BM25 | [schema](https://turbopuffer.com/docs/schema) | done | BM25 answers with \$dist, plan 'bm25-stream' |
 | S70 | full_text_search requires string | [schema](https://turbopuffer.com/docs/schema) | done | On int -> 400 'Full-text search requires string or \[\]string' |
 | S71 | full_text_search on \[\]string | [schema](https://turbopuffer.com/docs/schema) | done | \['red fox','blue'\]: BM25 'fox' -> id 1 |
@@ -1004,7 +1004,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | S84 | full_text_search.b (default 0.75, 0 to 1) | [schema](https://turbopuffer.com/docs/schema) | done | 0 and 1 -> 200; 1.1 -> 400; default 0.75 |
 | S85 | full_text_search.k3 (default 8.0, > 0) | [schema](https://turbopuffer.com/docs/schema) | done | 3.5 -> 200; 0 -> 400; default 8.0 |
 | S86 | sparse_knn object enables SparseKNN | [schema](https://turbopuffer.com/docs/schema) | done | SparseKNN {dim1:1.0} -> id 2 (0.5), id 1 (0.19995); without sparse_knn -> 400 'a must have sparse_knn enabled'. Speed: see the next row |
-| S87 | sparse_knn indexing gives fast SparseKNN queries | [schema](https://turbopuffer.com/docs/schema) | partial | No sparse index: every document is read |
+| S87 | sparse_knn indexing gives fast SparseKNN queries | [schema](https://turbopuffer.com/docs/schema) | partial | A plain SparseKNN ranking uses an index: 26 to 34 ms instead of 2,674 on 100,000 documents. A formula that contains one (Sum, Max, Product, Saturate, Decay) reads every document |
 | S88 | sparse_knn only on {}f16 | [schema](https://turbopuffer.com/docs/schema) | done | On string -> 400 |
 | S89 | sparse_knn.distance_metric required, only dot_product | [schema](https://turbopuffer.com/docs/schema) | done | cosine_distance -> 400; {} -> 400 |
 | S90 | embed as a model name | [schema](https://turbopuffer.com/docs/schema) | partial | On a stock server only Reef's local hash model exists; hosted models need an operator endpoint (REEF_EMBED_\*) |
@@ -1059,7 +1059,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | S139 | Type change error text | [schema](https://turbopuffer.com/docs/schema) | partial | Other wording |
 | S140 | HTTP 409 while a new index is built | [schema](https://turbopuffer.com/docs/schema) | partial | Reef scans and never returns 409; code that handles 409 needs no change |
 | S141 | 409 message text | [schema](https://turbopuffer.com/docs/schema) | missing | The message does not exist because Reef answers instead |
-| S142 | index status shows when the new index is ready | [schema](https://turbopuffer.com/docs/schema) | done | After an FTS change: updating with 60000 unindexed_rows, up-to-date after 10.9 s. Regex/glob/fuzzy/sparse report up-to-date although no index exists |
+| S142 | index status shows when the new index is ready | [schema](https://turbopuffer.com/docs/schema) | done | After an FTS change: updating with 60000 unindexed_rows, up-to-date after 10.9 s. The trigrams of regex, glob and fuzzy and the index of sparse vectors are reported the same way |
 | S143 | FTS option change rebuilds in the background, queries keep the old settings | [schema](https://turbopuffer.com/docs/schema) | done | Now shown: stemming:true on 60000 rows; 'fox' finds nothing (old setting) with 200 for the whole time, and finds rows at the moment the status becomes up-to-date |
 | S144 | Pricing: 50% rate without billed indexes | [schema](https://turbopuffer.com/docs/schema) | not applicable | Billing; response bytes follow it for filterable:false: 508 against 1008 for 1000 characters |
 | S145 | Pricing: rate multiplied by the number of indexes | [schema](https://turbopuffer.com/docs/schema) | not applicable | Billing; Reef's number differs: full_text_search only -> 508 (page: 100%), with filterable -> 1008 (page: 200%) |
@@ -1831,11 +1831,10 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 
 ## What is missing or partial, by value
 
-All 248 partial and missing rows are here, grouped by cause. The value is the highest one that a reviewer gave to a row of the group. The row numbers point to the tables above.
+All 238 partial and missing rows are here, grouped by cause. The value is the highest one that a reviewer gave to a row of the group. The row numbers point to the tables above.
 
 ### High value
 
-* **No index for Regex, Glob, IGlob and Fuzzy** (missing and partial). The answers are right. But queries that return rows read every document, except for a pattern of `Glob` or `IGlob` that begins with literal text. On 60,000 documents this took 330 to 1,010 ms, against 3 ms for `Eq`. (S61, S65, S68, F68, F72, F77, F88, F108, Q222 to Q223)
 * **No hosted embedding models** (partial). The documented model names work only after the operator sets up an endpoint. The built-in `local/hash-v1` only compares words. All external models share one address and token. (D55, D94 to D119, S90, V8, T157, Q18 to Q20, Q193, W106, A243, A251, A258, K41)
 * **No hosted reranking models** (partial). Without an endpoint there is only `local/lexical-v1`, which counts shared words. With one, a server can use only one external reranker at a time. (D142, D155 to D161, T156, Q98 to Q99, Q217, A245)
 * **No query and document prompts by default** (partial). Reef sends the text unchanged unless the operator sets templates. Models that treat queries and documents differently can lose quality without a warning. (D127)
@@ -1847,9 +1846,9 @@ All 248 partial and missing rows are here, grouped by cause. The value is the hi
 * **Default storage is not encrypted** (missing and partial). The documentation promises AES-256 by default. Reef encrypts only namespaces with a customer-managed key. (A163, A184)
 * **Encrypted namespaces have no index** (partial). Every query reads all documents. On 20,000 documents a filter took 90 ms instead of 3 ms. (A171)
 * **Slow phrase filter for common words** (partial). `ContainsTokenSequence` uses the index only when one of the words is rare. (F98)
-* **No index for sparse vectors** (partial). SparseKNN reads every document. 20,000 documents took about 370 ms. (S87)
+* **Formulas around sparse vectors read every document** (partial). A plain SparseKNN ranking uses an index. (S87)
 * **No index for late interaction** (partial). ANN on `[][N]f32` is an exact scan, so the time grows with the namespace. (S49, V26)
-* **Vector recall can fall below 90 %** (partial). This happened above 100,000 vectors on random data without structure (0.59 and 0.77). Structured test data reached 1.0. Real embeddings were not tested. (V5, A114)
+* **Vector recall can fall below 90 %** (partial). This happened above 100,000 vectors on random data without structure (0.59 and 0.77). Structured test data reached 0.93 to 1.0. Real embeddings were not tested. (V5, A114)
 * **Branches are not made in constant time** (partial). The time grows with the number of documents: 8 s for 400,000. Other writes can wait meanwhile. (W89, Q206, V95, D3)
 * **A write-only key can do less** (partial, kept on purpose). Conditional writes, filter writes, returned IDs, copies and branches also need the read role, because their results would disclose document contents. (A6, W5, W159)
 * **Too many stopwords outside English** (partial). In 12 languages Reef removes ordinary words that the vendor keeps. A search for such a word finds nothing. (T135)
@@ -1921,7 +1920,7 @@ All 248 partial and missing rows are here, grouped by cause. The value is the hi
 
 ## Where COMPATIBILITY.md disagrees
 
-[COMPATIBILITY.md](../COMPATIBILITY.md) counted 253 of 266 rows as "verified". There, "verified" means that a test covers the feature. It does not mean that every documented detail holds. The points below have since been corrected there, and 22 rows are now "partial". The list stays as the record of what was wrong. Line numbers are those of the commit above. Round 1 has since fixed five of the gaps themselves: `Eq` on an array, `sparse_knn` in the schema answers, the same `sharding` sent again, a new target for `embed`, and the 404 for deleting a missing namespace. Round 2 fixed three more: nested `{...}` and classes in `Glob`, the same `encryption` sent again, and comparisons that did not use the index.
+[COMPATIBILITY.md](../COMPATIBILITY.md) counted 253 of 266 rows as "verified". There, "verified" means that a test covers the feature. It does not mean that every documented detail holds. The points below have since been corrected there, and 22 rows are now "partial". The list stays as the record of what was wrong. Line numbers are those of the commit above. Round 1 has since fixed five of the gaps themselves: `Eq` on an array, `sparse_knn` in the schema answers, the same `sharding` sent again, a new target for `embed`, and the 404 for deleting a missing namespace. Round 2 fixed three more: nested `{...}` and classes in `Glob`, the same `encryption` sent again, and comparisons that did not use the index. Round 3 added the indexes behind `regex`, `glob`, `Fuzzy` and a plain `SparseKNN`; late interaction still has none.
 
 **Statements that are no longer true**
 

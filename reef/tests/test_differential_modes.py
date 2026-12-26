@@ -21,6 +21,7 @@ CHOSEN = {name.strip() for name in os.getenv("REEF_DIFF_MODES", "").split(",")} 
 CHOSEN = set(MODES) if CHOSEN == {"all"} else CHOSEN
 assert CHOSEN <= {*MODES}, f"REEF_DIFF_MODES knows {', '.join(MODES)}"
 FEW, WORLDS = 3, 2
+BINARY_DOCUMENTS, MOST_WORLDS = 100, 30
 
 
 @pytest.fixture
@@ -48,6 +49,7 @@ def binary_documents(harness):
 @pytest.mark.parametrize("profile", PROFILES)
 @pytest.mark.parametrize("mode", [mode for mode in MODES if mode != "interleaved"])
 def test_paths_agree(make_harness, mode, profile):
+    """Check every family of requests, for format 2 on more worlds if the first ones are small."""
     harness = make_harness(mode)
     for family in FAMILIES:
         if mode in CHOSEN:
@@ -63,7 +65,14 @@ def test_paths_agree(make_harness, mode, profile):
         if mode in CHOSEN and QUERIES >= 300 and profile == "shrunk":
             assert harness.single.keys() == plan.SWITCHES.keys() - ELSEWHERE
     if mode == "format2":
-        assert binary_documents(harness) > 100 and binary_documents(harness.format1) == 0
+        world = (QUERIES - 1) // differential.REQUESTS_PER_WORLD + 1 if mode in CHOSEN else WORLDS
+        while binary_documents(harness) <= BINARY_DOCUMENTS and world < MOST_WORLDS:
+            for family in FAMILIES:
+                first = world * differential.REQUESTS_PER_WORLD
+                harness.run(harness.differential(profile, family, FEW, first))
+            world += 1
+        assert binary_documents(harness) > BINARY_DOCUMENTS
+        assert binary_documents(harness.format1) == 0
 
 
 ELSEWHERE = {

@@ -182,17 +182,17 @@ def both(store, name, body):
     return outcomes
 
 
-def text_of_encoded_length(length, seed):
-    """Return a string with a multi-byte character whose JSON encoding is `length` UTF-8 bytes."""
+def text_of_length(length, seed):
+    """Return a string of `length` UTF-8 bytes with a multi-byte character."""
     body = "é" + str(seed) + "-"
-    return body + "x" * (length - 2 - len(body.encode()))
+    return body + "x" * (length - len(body.encode()))
 
 
 def test_long_strings_get_no_postings_and_filters_on_them_still_match_the_scan(tmp_path):
     store = Store(tmp_path / "reef.sqlite")
     limit = attributes.MAX_POSTING_BYTES
     lengths = [limit - 2, limit - 1, limit, limit + 1, limit + 2, 4000]
-    values = {length: text_of_encoded_length(length, length) for length in lengths}
+    values = {length: text_of_length(length, length) for length in lengths}
     rows = []
     for i in range(60):
         length = lengths[i % len(lengths)]
@@ -208,8 +208,8 @@ def test_long_strings_get_no_postings_and_filters_on_them_still_match_the_scan(t
     schema = {"body": {"type": "string", "full_text_search": True}}
     write(store, "docs", {"schema": schema, "upsert_rows": rows})
     with store.transaction() as db:
-        longest = db.execute("SELECT max(length(CAST(value AS BLOB))) FROM attrs").fetchone()[0]
-    assert longest <= limit
+        longest = db.execute("SELECT max(length(CAST(value AS BLOB))) FROM ordered").fetchone()[0]
+    assert longest == limit + 1
     assert verified(store, "docs") == []
 
     over, under = values[limit + 1], values[limit]

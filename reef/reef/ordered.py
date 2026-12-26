@@ -1,7 +1,6 @@
-"""Ordered index of attribute values: ranges, float equality, glob prefixes and order-by without a scan.
+"""Ordered index of attribute values: equality, ranges, glob prefixes and order-by without a scan.
 
-The attribute postings (attributes.py) hold JSON text, which does not sort like the values. This
-table holds the attributes in a form that SQLite compares exactly like the query engine does. A
+This table holds the attributes in a form that SQLite compares exactly like the query engine does. A
 document without a value, or with null, has no entry, and one with an array has an entry for each
 distinct element. `value` has no declared type, so that SQLite stores and compares integers, floats
 and text as given. String and UUID IDs have no entries, as the keys of `docs` are in their order.
@@ -26,8 +25,8 @@ from .deadline import checked
 from .filters import _case_variants, _datetime
 from .schema import _scalar, type_of
 
-_SORTED = {"int": int, "uint": int, "float": float, "datetime": str}
-_KINDS = _SORTED | {"string": str, "uuid": str}
+SORTED = {"int": int, "uint": int, "float": float, "datetime": str}
+_KINDS = SORTED | {"string": str, "uuid": str}
 _ELEMENTS = _KINDS | {"bool": bool}
 _TEXTS = {"string", "uuid"}
 TABLES = {"ordered": "field,value,key"}
@@ -63,7 +62,7 @@ def fields(schema):
 
 def sorted_fields(schema):
     """Those attributes of fields() whose entries hold every value exactly: numbers and datetimes."""
-    return {name: kind for name, kind in fields(schema).items() if kind in _SORTED}
+    return {name: kind for name, kind in fields(schema).items() if kind in SORTED}
 
 
 def is_key(field, kind):
@@ -320,6 +319,10 @@ class Reader:
             self._usable[field] = None if unsortable and unsortable.fetchone() else kind
         return self._usable[field]
 
+    def holds(self, field):
+        """Whether `field` is an attribute whose values have entries here."""
+        return field in self._fields
+
     def order(self, rank_by):
         """The Order that `rank_by` describes, or None if it is another kind of ranking or not indexed.
 
@@ -466,14 +469,20 @@ class Reader:
         return page + absent(needed - len(page)) if order.descending else page
 
 
+def _place(entry):
+    """What sorts the entries of a write; values of different types do not compare in Python."""
+    field, value, key = entry
+    return field, type(value).__name__, value, key
+
+
 def insert(db, name, indexed, rows):
-    """Add the entries of `rows` for the `indexed` fields."""
+    """Add the entries of `rows` for the `indexed` fields.
+
+    They are inserted in about the order of the table, which takes SQLite less time.
+    """
     if indexed:
-        insert_rows(
-            db,
-            "ordered(name,field,value,key)",
-            ((name, *entry) for row in rows for entry in entries(row, indexed)),
-        )
+        found = sorted((entry for row in rows for entry in entries(row, indexed)), key=_place)
+        insert_rows(db, "ordered(name,field,value,key)", ((name, *entry) for entry in found))
 
 
 def update(db, name, old, indexed, deleted, changed, patched=None):

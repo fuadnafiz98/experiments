@@ -3,6 +3,7 @@
 Every format but FORMAT and those in UPGRADABLE is rebuilt. Formats 5 and 7 are unused. In format 4,
 values longer than attributes.MAX_POSTING_BYTES have no postings; format 6 adds the ordered index of
 numbers and datetimes and namespace_sizes; format 8 adds texts and arrays to the ordered index.
+Format 9 keeps in `attrs` only what the ordered index lacks (see attributes.posted).
 
 The size triggers fire for every build that writes the database, so a row is exact for as long as it
 exists, and its `rev` never goes back meanwhile. TABLES omits namespace_sizes, which describes the
@@ -15,13 +16,14 @@ import re
 import sqlite3
 from typing import NamedTuple
 
-from . import attributes, bodies, text_index
+from . import attributes, bodies, grams, text_index
 from .schema import type_of
 
-FORMAT = 8
+FORMAT = 9
 UPGRADABLE_FORMAT = 4
 NUMERIC_FORMAT = 6
-UPGRADABLE = (UPGRADABLE_FORMAT, NUMERIC_FORMAT)
+DOUBLED_FORMAT = 8
+UPGRADABLE = (UPGRADABLE_FORMAT, NUMERIC_FORMAT, DOUBLED_FORMAT)
 BUILDING = -1
 DDL = """
 CREATE TABLE IF NOT EXISTS index_meta(
@@ -38,7 +40,7 @@ CREATE TABLE IF NOT EXISTS field_sets(
     PRIMARY KEY(name, kind, stored)
 ) WITHOUT ROWID;
 """
-TEXT, FILTERS = "text", "filters"
+TEXT, FILTERS, GRAMS = "text", "filters", "grams"
 SERVING, BUILDING_SET, LEAVING = "serving", "building", "leaving"
 TRIGGERS = """
 CREATE TRIGGER IF NOT EXISTS index_insert AFTER INSERT ON docs BEGIN
@@ -140,6 +142,8 @@ def signature(schema, metric):
     }
     if stored := text_index.stored_names(schema):
         described["stored"] = stored
+    if trigrams := grams.fields(schema):
+        described["grams"] = trigrams
     if unbuilt := sorted(name for name, spec in schema.items() if _unbuilt(spec)):
         described["unbuilt"] = unbuilt
     return json.dumps(described, sort_keys=True, separators=(",", ":"))
@@ -185,6 +189,8 @@ def effective(schema, sets):
                 marks[text_index.STORED] = one.stored
         elif one.kind == FILTERS:
             marks[attributes.UNBUILT] = True
+        elif one.kind == GRAMS:
+            marks[grams.UNBUILT] = True
         elif one.field not in serving:
             marks[text_index.UNBUILT] = True
         spec = found[one.field]

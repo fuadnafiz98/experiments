@@ -59,7 +59,7 @@ These rows of the API map have no case. Every other row that can apply to Reef h
 | Q192 | A property of the network connection; the runner calls the server in its own process |
 | D27 | Applies only to a copy between regions |
 | Q3, Q4, Q193, Q201, Q204, Q206, Q209, Q212, Q213, W89, W204, V42, V78, V95, D3, A96, A97, A98, A109, A110, Q200, Q203, Q215 | Speed or throughput; the answers are the same |
-| Q222, Q223, F68, F72, F77, F88, F98, F108, V26, S49, S61, S65, S68, S87, A171 | A missing index; the answers are right, only slower |
+| F98, V26, S49, A171 | A missing index; the answers are right, only slower |
 | V5, A114 | Recall above 100,000 vectors, too large for a replay |
 | W106, Q18, Q19, Q20, Q98, Q99, Q217, T156, T157, V8, S90, K41, D55, D94, D95, D96, D97, D98, D99, D100, D101, D102, D103, D104, D105, D106, D107, D108, D109, D110, D111, D112, D113, D114, D115, D116, D117, D118, D119, D127, D142, D155, D156, D157, D158, D159, D160, D161, D162, A243, A245, A251, A258 | Needs a real embedding or reranking model |
 | W113, W114, K11, D26, A165, A172, A173 | Needs a cloud key service |

@@ -101,7 +101,7 @@ def test_generated_filters_select_what_the_engine_accepts(harness, profile):
     assert outcomes["residual"], outcomes
 
 
-LIMIT = attributes.MAX_POSTING_BYTES - 2
+LIMIT = attributes.MAX_POSTING_BYTES
 TEXT = {"type": "string", "full_text_search": {"tokenizer": "whitespace", "case_sensitive": True}}
 SCHEMA = {
     "id": "string",

@@ -37,8 +37,11 @@ This file is the durable record of the work that follows [API-MAP.md](API-MAP.md
 | 2 | C | Cases for the rows marked done; property checks | done: 483 cases; every applicable row has a case or a reason. Open: the schema route shows `ann` as `true` or with its metric, depending on how the namespace was created (row K32, one skipped test) |
 | 2 | gate | The schema that the metadata shows for an embedded attribute can be sent back | done |
 | 2 | gate | One full test pass on the combined tree | done: 4,053 tests pass and 2 are skipped, 52 of 52 model checks, SDK comparison 121 of 121, 207 locked answers unchanged. One test failed in the first pass because it expected no ordered entry for a patched string; it was corrected and run again |
-| 3 | A | Sparse vector index | open |
-| 3 | B | Regex and fuzzy candidate index | open |
-| 3 | C | Recall above 100,000 vectors; concurrency at 8, 12, 16, 24 | open |
+| 3 | A | Sparse vector index | done for a ranking that is one `SparseKNN`, exact. Open: formulas around it read every document (row S87 stays partial). Writing documents with many sparse dimensions takes about twice as long |
+| 3 | B | Write cost of round 2 | done: 13.4 s for 100,000 documents, against 24.5 s after round 2 and 15 s before it; index format 9, upgraded in the background. Open: under writes before every single step, the first phase of an upgrade from format 4 can go on without end; it could before |
+| 3 | B | Regex, Glob, IGlob and Fuzzy on trigrams | done for attributes with `regex`, `glob` or `fuzzy`. Open: a vector search with such a filter does not use them (row Q35) |
+| 3 | C | Recall above 100,000 vectors | done: the three required cases reach 0.9995 to 1.0 on 200,000 vectors in topics. Open: 0.93 under a filter that keeps only topics far from the query, and vectors without any structure (row V5 stays partial). `x-reef-plan` says `vector-probe` also when such a search ended in the exact scan |
+| 3 | C | Concurrency at 8, 12, 16, 24 | done: the default stays 8, as a higher limit gave no clear gain in throughput |
+| 3 | gate | One full test pass on the combined tree | done: 4,210 tests pass and 2 are skipped, 52 of 52 model checks, SDK comparison 121 of 121, 207 locked answers unchanged, 489 compatibility cases. Two of the tests failed in the first pass because their documents had no value that is still stored in `attrs`; they were corrected and run again |
 
 Separate projects, not in these rounds: language analysers, model providers and prompts, branching speed, an MCP server.

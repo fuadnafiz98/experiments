@@ -37,6 +37,7 @@ from reef import (
     config,
     counts,
     deadline,
+    grams,
     index,
     ivf,
     ordered,
@@ -115,6 +116,9 @@ SHRUNK_CONSTANTS = {
     (predicate, "MAX_DEPTH"): (1, 16),
     (walk, "SELECTIVE"): (0, 2, 8),
     (counts, "MAX_GROUPS"): (3, 10_000),
+    (grams, "MAX_GRAMS"): (1, 24),
+    (grams, "KEPT"): (1, 2, 4),
+    (grams, "COMMON"): (1, 2, 20),
     (counts, "MAX_MEMBERSHIPS"): (20, 10_000_000),
 }
 
@@ -437,10 +441,25 @@ def _interval(rng, world, name):
     return ["And", [[name, op, _operand(rng, world, name)] for op in ops]]
 
 
+REGEXES = [
+    "^a",
+    "re+f",
+    "[",
+    "10|9",
+    "x$",
+    "pple",
+    "(?i)KELP",
+    "ap(ple|fel)",
+    "ap(ple|.)",
+    "a\\x00b",
+    "or.l",
+]
+
+
 def _pattern_leaf(rng):
     roll = rng.randrange(4)
     if roll == 0:
-        return [rng.choice(["s", "title"]), "Regex", rng.choice(["^a", "re+f", "[", "10|9", "x$"])]
+        return [rng.choice(["s", "title"]), "Regex", rng.choice(REGEXES)]
     if roll == 1:
         steps = [{"min_query_chars": 3, "distance": 0}, {"min_query_chars": 6, "distance": 1}]
         options = {"max_edit_distance": steps, "case_sensitive": _chance(rng, 0.5)}
@@ -881,6 +900,7 @@ DIFFERS_WHEN_ENABLED = {
 CHANGES_PLAN = {"computed-page", "normalise", "in-stream", "term-budget", "wide-vector"}
 CHANGES_PLAN |= {"walk-predicate", "walk-two-keys", "count-predicate", "group-predicate"}
 CHANGES_PLAN |= {"text-ranges", "float-equality", "array-ranges", "glob-prefix"}
+CHANGES_PLAN |= {"pattern-grams", "fuzzy-grams"}
 CHANGES_PLAN |= {
     "matching-predicate",
     "bm25-filter",
@@ -889,6 +909,7 @@ CHANGES_PLAN |= {
     "vector-membership",
     "per-deepen",
     "pinned-index",
+    "sparse-index",
 }
 
 

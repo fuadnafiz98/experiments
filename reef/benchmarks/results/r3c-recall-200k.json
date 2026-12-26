@@ -1,0 +1,150 @@
+{
+ "docs": 200000,
+ "dims": 128,
+ "seed": 0,
+ "rounds": "median of 3 rounds of 200 queries for limit 10, of 2 rounds of 60 for the others, before and after in turn",
+ "before": {
+  "limit_10": {
+   "unfiltered": {
+    "recall": 1.0,
+    "queries_below_0.9": 0.0,
+    "p50_ms": 103.5,
+    "p99_ms": 146.6,
+    "vectors_compared": 18053,
+    "memory_growth_mb": 3.5
+   },
+   "bucket_10_percent": {
+    "recall": 0.9995,
+    "queries_below_0.9": 0.0,
+    "p50_ms": 111.8,
+    "p99_ms": 152.9,
+    "vectors_compared": 18053,
+    "memory_growth_mb": 0.1
+   },
+   "bucket_1_percent": {
+    "recall": 0.971,
+    "queries_below_0.9": 0.065,
+    "p50_ms": 125.9,
+    "p99_ms": 180.3,
+    "vectors_compared": 18053,
+    "memory_growth_mb": 1.5
+   },
+   "far_10_percent": {
+    "recall": 0.884,
+    "queries_below_0.9": 0.295,
+    "p50_ms": 128.9,
+    "p99_ms": 214.5,
+    "vectors_compared": 18344,
+    "memory_growth_mb": 6.4
+   }
+  },
+  "limit_100": {
+   "unfiltered": {
+    "recall": 1.0,
+    "queries_below_0.9": 0.0,
+    "p50_ms": 111.6,
+    "p99_ms": 137.1,
+    "vectors_compared": 18037.0,
+    "memory_growth_mb": 2.9
+   },
+   "bucket_10_percent": {
+    "recall": 0.977,
+    "queries_below_0.9": 0.017,
+    "p50_ms": 135.75,
+    "p99_ms": 170.8,
+    "vectors_compared": 18037.0,
+    "memory_growth_mb": 2.05
+   }
+  },
+  "limit_1000": {
+   "unfiltered": {
+    "recall": 0.9768,
+    "queries_below_0.9": 0.05,
+    "p50_ms": 139.45,
+    "p99_ms": 181.95,
+    "vectors_compared": 18037.0,
+    "memory_growth_mb": 3.7
+   },
+   "bucket_10_percent": {
+    "recall": 0.7697,
+    "queries_below_0.9": 0.867,
+    "p50_ms": 261.45,
+    "p99_ms": 326.95,
+    "vectors_compared": 18037.0,
+    "memory_growth_mb": 3.1
+   }
+  }
+ },
+ "after": {
+  "limit_10": {
+   "unfiltered": {
+    "recall": 1.0,
+    "queries_below_0.9": 0.0,
+    "p50_ms": 108.2,
+    "p99_ms": 160.6,
+    "vectors_compared": 18053,
+    "memory_growth_mb": 3.5
+   },
+   "bucket_10_percent": {
+    "recall": 0.9995,
+    "queries_below_0.9": 0.0,
+    "p50_ms": 117.5,
+    "p99_ms": 165.7,
+    "vectors_compared": 18053,
+    "memory_growth_mb": 0.6
+   },
+   "bucket_1_percent": {
+    "recall": 1.0,
+    "queries_below_0.9": 0.0,
+    "p50_ms": 33.3,
+    "p99_ms": 39.5,
+    "vectors_compared": 2049,
+    "memory_growth_mb": 4.0
+   },
+   "far_10_percent": {
+    "recall": 0.9295,
+    "queries_below_0.9": 0.19,
+    "p50_ms": 133.5,
+    "p99_ms": 313.7,
+    "vectors_compared": 28684,
+    "memory_growth_mb": 115.0
+   }
+  },
+  "limit_100": {
+   "unfiltered": {
+    "recall": 1.0,
+    "queries_below_0.9": 0.0,
+    "p50_ms": 114.9,
+    "p99_ms": 146.15,
+    "vectors_compared": 18037.0,
+    "memory_growth_mb": 2.65
+   },
+   "bucket_10_percent": {
+    "recall": 0.9843,
+    "queries_below_0.9": 0.0,
+    "p50_ms": 183.6,
+    "p99_ms": 263.05,
+    "vectors_compared": 22182.0,
+    "memory_growth_mb": 3.3
+   }
+  },
+  "limit_1000": {
+   "unfiltered": {
+    "recall": 0.9836,
+    "queries_below_0.9": 0.017,
+    "p50_ms": 171.1,
+    "p99_ms": 223.1,
+    "vectors_compared": 21753.0,
+    "memory_growth_mb": 2.1
+   },
+   "bucket_10_percent": {
+    "recall": 1.0,
+    "queries_below_0.9": 0.0,
+    "p50_ms": 424.65,
+    "p99_ms": 488.35,
+    "vectors_compared": 218037.0,
+    "memory_growth_mb": 2.8
+   }
+  }
+ }
+}

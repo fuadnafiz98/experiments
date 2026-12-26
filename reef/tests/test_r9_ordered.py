@@ -5,7 +5,7 @@ import random
 import sqlite3
 
 import pytest
-from conftest import verified, write
+from conftest import add_doubled_postings, verified, write
 
 from reef import attributes, index, index_meta, ordered
 from reef import source as source_module
@@ -406,6 +406,8 @@ def test_an_aborted_write_leaves_index_and_sizes(store):
 def as_format_4(store):
     """Turn a database into what a release without the ordered index, format 4, wrote."""
     with store.transaction(write=True) as db:
+        for (name,) in db.execute("SELECT name FROM namespaces").fetchall():
+            add_doubled_postings(store, db, name)
         for name in ("size_insert", "size_delete"):
             db.execute(f"DROP TRIGGER {name}")
         for name in ("ordered", "namespace_sizes"):
@@ -500,8 +502,7 @@ def test_values_of_another_type_are_left_to_the_documents(store, taken):
     odd_part += [{"rank_by": [name, "asc"], "limit": 90} for name in ("n", "f", "at")]
     odd_part += [{"aggregate_by": {"m": ["Max", name]}} for name in ("f", "at")]
     compare(store, odd_part)
-    assert taken == ["_aggregate_rows"]
-    taken.clear()
+    assert taken == []
     compare(store, [COUNT | {"filters": ["full", "Lt", 7]}, {"rank_by": ["u", "asc"], "limit": 90}])
     assert taken == ["count_matches", "_first_ordered"]
 

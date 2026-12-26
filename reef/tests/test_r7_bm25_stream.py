@@ -219,11 +219,13 @@ PLAIN = {
     "text": {"type": "string", "full_text_search": True},
     "kind": {"type": "string", "filterable": False},
     "n": {"type": "int", "filterable": False},
+    "flag": {"type": "bool", "filterable": False},
 }
 CHANGED = {
     "text": {"type": "string", "full_text_search": {"ascii_folding": True}},
     "kind": {"type": "string", "filterable": True},
     "n": {"type": "int", "filterable": True},
+    "flag": {"type": "bool", "filterable": True},
 }
 
 
@@ -241,7 +243,7 @@ def _interrupt(patch, module):
 
 def _twenty_documents(path, schema):
     store = Store(path)
-    rows = [{"id": key, "text": "coral", "kind": "a", "n": key} for key in range(20)]
+    rows = [{"id": key, "text": "coral", "kind": "a", "n": key, "flag": True} for key in range(20)]
     write(store, "docs", {"schema": schema, "upsert_rows": rows})
     return store
 

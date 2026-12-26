@@ -17,13 +17,13 @@ DOCS = 200
 
 
 def seed(path, names=("ns",), docs=DOCS):
-    """Write `docs` tagged documents into each namespace, then mark every index as an older format."""
+    """Write `docs` tagged documents into each namespace, and give their indexes a format that is rebuilt."""
     store = Store(path)
     rows = [{"id": i, "tag": f"t{i % 10}", "v": [float(i), 1.0]} for i in range(docs)]
     for name in names:
         store.submit(name, {"upsert_rows": rows, "distance_metric": "euclidean_squared"})
     with sqlite3.connect(path) as db:
-        db.execute("UPDATE index_meta SET version=version-1")
+        db.execute("UPDATE index_meta SET version=7")
     return store
 
 

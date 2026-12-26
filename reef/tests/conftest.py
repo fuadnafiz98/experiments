@@ -8,7 +8,7 @@ import copy
 import pytest
 from fastapi.testclient import TestClient
 
-from reef import index
+from reef import attributes, index
 from reef.api import create_app
 
 API_KEY = "k"
@@ -40,6 +40,14 @@ def verified(store, name):
     """Return the index inconsistencies of a namespace, an empty list when the index is consistent."""
     with store.transaction() as db:
         return index.verify(store, db, name)
+
+
+def add_doubled_postings(store, db, name):
+    """Add the postings that releases before index format 9 kept of attributes in the ordered index."""
+    schema = store.info(db, name)["schema"]
+    own = attributes.posted(schema)
+    doubled = {field: kind for field, kind in attributes.fields(schema).items() if field not in own}
+    attributes.insert(db, name, doubled, list(store.documents(db, name)))
 
 
 def settle(client, timeout=30):

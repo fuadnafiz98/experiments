@@ -726,7 +726,7 @@ def test_a_batch_takes_one_statement_per_table(tmp_path):
     write(store, "ns", {**MAIL, "upsert_rows": rows(0)})
     counts = index_statements(store, {"upsert_rows": rows(1000)})
     assert counts["payloads"] == counts["vectors"] == counts["ivf"] == 1
-    assert counts["postings"] == counts["ordered"] == 2 and counts["attrs"] == 3
+    assert counts["postings"] == counts["ordered"] == counts["attrs"] == 2
 
 
 def test_a_patch_touches_only_the_index_of_its_attributes(tmp_path):
@@ -736,13 +736,13 @@ def test_a_patch_touches_only_the_index_of_its_attributes(tmp_path):
     write(store, "ns", {**MAIL, "schema": plain, "upsert_rows": rows})
     everything = {"filters": ["rank", "Gte", 0], "patch": {"channel": "c1"}}
     counts = index_statements(store, {"patch_by_filter": everything})
-    assert counts == {"payloads": 1, "attrs": 2, "ordered": 2, "postings": 0, "vectors": 0, "ivf": 0}
+    assert counts == {"payloads": 1, "attrs": 0, "ordered": 2, "postings": 0, "vectors": 0, "ivf": 0}
     counts = index_statements(store, {"patch_rows": [{"id": "r1", "flag": True}]})
     assert counts["attrs"] and counts["ordered"] == 0
     counts = index_statements(store, {"patch_rows": [{"id": "r1", "flag": False}]})
     assert counts["attrs"] == 2 and counts["ordered"] == 0
     counts = index_statements(store, {"patch_rows": [{"id": "r1", "rank": 5}]})
-    assert counts["ordered"] == counts["attrs"] == 2 and counts["postings"] == 0
+    assert counts["ordered"] == 2 and counts["attrs"] == counts["postings"] == 0
     assert index_statements(store, {"patch_rows": [{"id": "r1"}]})["attrs"] == 0
     counts = index_statements(store, {"upsert_rows": rows[2:5]})
     assert counts["postings"] == 2 and counts["vectors"] == counts["ivf"] == 0
@@ -782,16 +782,16 @@ def test_batches_around_the_statement_size(tmp_path, rows):
     assert verified(store, "ns") == []
     with store.transaction() as db:
         assert db.execute("SELECT count(*),count(DISTINCT pid) FROM docs").fetchone()[:] == (rows, rows)
-        assert [row[0] for row in db.execute("SELECT DISTINCT value FROM attrs WHERE field='tag'")] == [
-            '"new"'
-        ]
+        assert [
+            row[0] for row in db.execute("SELECT DISTINCT value FROM ordered WHERE field='tag'")
+        ] == ["new"]
     assert write(store, "ns", {"deletes": list(range(rows + 5))})["rows_deleted"] == rows
     with store.transaction() as db:
-        for table in ("docs", "payloads", "attrs", "vectors", "ivf"):
+        for table in ("docs", "payloads", "attrs", "ordered", "vectors", "ivf"):
             assert db.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0
 
 
-@pytest.mark.parametrize("table", ["payloads", "docs", "attrs", "postings", "ivf"])
+@pytest.mark.parametrize("table", ["payloads", "docs", "attrs", "ordered", "postings", "ivf"])
 def test_a_batch_that_fails_in_its_last_row_stores_nothing(tmp_path, table):
     store = Store(tmp_path / "failing.db")
     row = {"vector": [1.0, 2.0], "title": "mast", "channel": "c1"}

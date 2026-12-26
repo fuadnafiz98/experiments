@@ -39,6 +39,7 @@
     "cases/queries/indexes.json",
     "cases/queries/aggregations_more.json",
     "cases/filters/lookups.json",
+    "cases/filters/trigrams.json",
     "cases/text/examples.json",
     "cases/text/tokens.json",
     "cases/text/parameters.json",

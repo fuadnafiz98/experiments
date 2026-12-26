@@ -385,5 +385,54 @@
     }
    }
   ]
+ },
+ {
+  "id": "S87",
+  "area": "schema and namespaces",
+  "title": "sparse_knn indexing gives fast SparseKNN queries",
+  "url": "https://turbopuffer.com/docs/schema",
+  "classification": "partial",
+  "difference": "A SparseKNN ranking uses the index. A formula that contains one reads every document.",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"s": {"type": "{}f16", "sparse_knn": {"distance_metric": "dot_product"}}},
+     "upsert_rows": {"$rows": [3000, {"id": "$n", "s": {"a": 1}}]}
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {"id": 20, "s": {"a": 1, "b": 2}},
+      {"id": 2500, "s": {"a": 1, "b": 3}},
+      {"id": 2600, "s": {"a": 1, "b": 1}}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["s", "SparseKNN", {"b": 1}], "limit": 3},
+    "expect": {
+     "status": 200,
+     "headers": [["x-reef-plan", "equals", "sparse-index"]],
+     "body": [["rows.*.id", "equals", [2500, 20, 2600]], ["rows.0.$dist", "equals", 3.0]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["Product", 2, ["s", "SparseKNN", {"b": 1}]], "limit": 3},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2500, 20, 2600]]]},
+    "documented": {"headers": [["x-reef-plan", "differs", "scan"]]},
+    "observed": {"headers": [["x-reef-plan", "equals", "scan"]]}
+   }
+  ]
  }
 ]

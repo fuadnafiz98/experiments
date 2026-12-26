@@ -20,7 +20,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from . import config
+from . import config, sparse_index
 from .aggregate_expr import INTEGER_RANGES, NUMERIC, compile_expression
 from .deadline import checked, guard, query_deadline
 from .filters import candidate_safe, compile_filter
@@ -537,8 +537,19 @@ def _is_bm25(rank_by):
     return len(rank_by) in (3, 4) and rank_by[1] == "BM25" and rank_by[0] not in FORMULAS
 
 
+def _is_sparse(rank_by):
+    """Whether a ranking is one SparseKNN leaf."""
+    return (
+        isinstance(rank_by, list)
+        and len(rank_by) == 3
+        and isinstance(rank_by[0], str)
+        and rank_by[1] == "SparseKNN"
+        and rank_by[0] not in FORMULAS
+    )
+
+
 def _check_ranking(rank_by, schema, metric):
-    """Raise the error that a sort, a vector search or one BM25 leaf gives whatever the documents.
+    """Raise the error that a sort, a vector search or one leaf gives whatever the documents.
 
     A score formula is left to the ranking, because an error that a document causes in one clause
     comes before the error of the next clause.
@@ -546,6 +557,8 @@ def _check_ranking(rank_by, schema, metric):
     if not isinstance(rank_by, list) or not rank_by or not isinstance(rank_by[0], str):
         rank([], rank_by, schema, metric)
     elif rank_by[1:] in (["asc"], ["desc"]) or rank_by[1:2] in (["ANN"], ["kNN"]):
+        rank([], rank_by, schema, metric)
+    elif _is_sparse(rank_by):
         rank([], rank_by, schema, metric)
     elif _is_bm25(rank_by):
         field, _, query, *options = rank_by
@@ -614,7 +627,11 @@ def _single(source, prepared, schema, encoding):
     if plan is not None and plan.spec is not None and isinstance(source, IndexedSource):
         if (counted := _index_counts(source, body, schema, plan, encoding)) is not None:
             return counted
-    rows, corpus = source.select(_nonzero_limit(body) if ranked else body, schema, metric)
+    rows = None
+    if ranked and plan is not None and isinstance(source, IndexedSource) and _is_sparse(body["rank_by"]):
+        rows = corpus = sparse_index.select(source, body, schema, plan)
+    if rows is None:
+        rows, corpus = source.select(_nonzero_limit(body) if ranked else body, schema, metric)
     if predicate is None:
         candidates = rows
     elif isinstance(source, IndexedSource):
