@@ -1,0 +1,33 @@
+{
+  "name": "mcpfs-playground",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "setup": "bash scripts/setup.sh",
+    "mount": "python3 -I catalog/mount.py .mount/mcp",
+    "dev": "next dev --hostname 0.0.0.0",
+    "build": "next build",
+    "start": "next start --hostname 0.0.0.0",
+    "bench": "tsx scripts/bench.ts",
+    "context": "tsx scripts/context.ts",
+    "test": "tsx --test tests/*.test.ts",
+    "typecheck": "next typegen && tsc --noEmit"
+  },
+  "dependencies": {
+    "@workspace/ui": "file:../wag-coding-workspace/packages/ui",
+    "js-tiktoken": "^1.0.21",
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "tailwindcss": "^4",
+    "tsx": "^4",
+    "typescript": "^7.0.2"
+  }
+}
