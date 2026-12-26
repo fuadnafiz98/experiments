@@ -41,6 +41,7 @@ from .index_meta import (
     effective,
     enabled,
     field_sets,
+    posted_in,
     read_meta,
     signature,
     track_size,
@@ -566,7 +567,8 @@ def _insert_sets(db, name, schema, sets, rows):
     stored = {one.field: one.stored for one in texts}
     text_index.insert(db, name, {one.field: one.config for one in texts}, rows, stored)
     filtered = {one.field for one in sets if one.kind == FILTERS}
-    for structure, own in ((attributes, attributes.posted), (ordered, ordered.fields)):
+    posted = posted_in(read_meta(db, name).version)
+    for structure, own in ((attributes, posted), (ordered, ordered.fields)):
         found = {field: kind for field, kind in own(schema).items() if field in filtered}
         structure.insert(db, name, found, rows)
     trigrams = {one.field for one in sets if one.kind == GRAMS}

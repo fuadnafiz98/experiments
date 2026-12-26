@@ -10,8 +10,10 @@ not need any trigram, and the engine applies the condition to the documents.
 delete. The elements of an array are joined by U+0000, and no trigram has this character.
 
 Of the trigrams that a text must have, the KEPT rarest are looked up. A condition for which more than
-one document in COMMON would have to be looked at is left to the scan. MAX_NEEDS and MAX_CHOICES bound
-the statement, as SQLite limits its size and the depth of its parentheses.
+one document in COMMON would have to be looked at is left to the scan. So are the conditions of a
+request beyond a budget (see Counts): counting and looking up must not cost more than the scan that
+may follow. MAX_NEEDS and MAX_CHOICES bound the statement, as SQLite limits its size and the depth of
+its parentheses.
 """
 
 import re
@@ -47,6 +49,11 @@ COMMON = 2
 MAX_NESTING = 100
 MAX_NEEDS = 200
 MAX_CHOICES = 8
+READS_PER_DOCUMENT = 32
+MIN_READS = 100_000
+READS_PER_COUNT = 32
+READS_PER_TEST = 4
+SURROGATES = range(0xD800, 0xE000)
 
 
 def fields(schema):
@@ -135,7 +142,9 @@ class _Unknown(Exception):
     """The syntax of a pattern is not one that _Pattern reads."""
 
 
-_REPEATED = re.compile(r"(?:([*?])|(\+)|\{(\d+)(?:,\d*)?\})\??")
+_NUMBER = "(?:0|[1-9][0-9]{0,3})"
+_REPEATED = re.compile(rf"(?:([*?])|(\+)|\{{({_NUMBER})(?:,{_NUMBER}?)?\}})\??")
+_BRACES = re.compile(r"\{\d")
 _GROUP = re.compile(r"\((?:\?(?:P?<\w+>|[a-zA-Z]*(?:-[a-zA-Z]+)?([:)])))?")
 _NAMED_CLASS = re.compile(r"\[:\^?\w+:\]")
 _HEXADECIMAL = re.compile(r"\\x(?:\{([0-9A-Fa-f]+)\}|([0-9A-Fa-f]{2}))")
@@ -180,6 +189,7 @@ class _Sequence:
 class _Pattern:
     """Reads an expression that RE2 accepted, see https://github.com/google/re2/wiki/Syntax.
 
+    Braces with a number that are no plain repetition, such as {02}, are unknown.
     Flags do not matter: case is folded, and the others concern what is not literal.
     """
 
@@ -218,7 +228,7 @@ class _Pattern:
         """The _Sequence up to the next | or closing parenthesis."""
         found = _Sequence()
         while (char := self.peek()) not in ("", "|", ")"):
-            if _REPEATED.match(self.text, self.at):
+            if _REPEATED.match(self.text, self.at) or _BRACES.match(self.text, self.at):
                 raise _Unknown
             if char == "(":
                 self.group(found, depth)
@@ -267,7 +277,10 @@ class _Pattern:
             self.other(found)
             return
         if code := self.match(_HEXADECIMAL):
-            found.add(chr(int(code[1] or code[2], 16)), self.least())
+            number = int(code[1] or code[2], 16)
+            if number in SURROGATES:
+                raise _Unknown
+            found.add(chr(number), self.least())
             return
         char = self.text[self.at + 1 : self.at + 2]
         self.at += 2
@@ -354,22 +367,52 @@ def need(expr, schema):
     return None if found == EVERYTHING else found
 
 
-class _Compiler:
-    """Translates the Need of one attribute into SQL."""
+class _TooCostly(Exception):
+    """The trigrams of a request cost as much as a scan."""
 
-    def __init__(self, db, name, field, most):
-        self.db, self.most, self.entry = db, most, (name, field)
-        self.counts = {}
 
-    def count(self, gram):
+class Counts:
+    """How many documents of a namespace have each trigram, as far as one request asked for them.
+
+    `left` is how many entries the request may still read. A document read by a scan takes the time
+    of more than READS_PER_DOCUMENT entries, a statement that of READS_PER_COUNT, and testing a
+    document for the other trigrams of a condition that of READS_PER_TEST.
+    """
+
+    def __init__(self, db, name, documents):
+        self.db, self.name, self.most = db, name, documents // COMMON
+        self.left = max(MIN_READS, READS_PER_DOCUMENT * documents)
+        self.known = {}
+
+    def spend(self, reads):
+        """Take entries from the budget; raises _TooCostly if it does not have them."""
+        self.left -= reads
+        if self.left < 0:
+            raise _TooCostly
+
+    def of(self, field, gram):
         """How many documents have a trigram, at most one more than `most`."""
-        if gram not in self.counts:
+        if (field, gram) not in self.known:
             check()
+            self.spend(READS_PER_COUNT)
             sql = (
                 "SELECT count(*) FROM (SELECT 1 FROM grams WHERE name=? AND field=? AND gram=? LIMIT ?)"
             )
-            self.counts[gram] = self.db.execute(sql, (*self.entry, gram, self.most + 1)).fetchone()[0]
-        return self.counts[gram]
+            found = self.db.execute(sql, (self.name, field, gram, self.most + 1)).fetchone()[0]
+            self.known[field, gram] = found
+            self.spend(found)
+        return self.known[field, gram]
+
+
+class _Compiler:
+    """Translates the Need of one attribute into SQL."""
+
+    def __init__(self, counts, field):
+        self.counts, self.entry = counts, (counts.name, field)
+
+    def count(self, gram):
+        """How many documents have a trigram; see Counts.of."""
+        return self.counts.of(self.entry[1], gram)
 
     def estimate(self, found):
         """At least how many documents have to be looked at to select those of a Need."""
@@ -418,13 +461,17 @@ def compiled(source, expr, schema, key):
     """(condition on `key`, statement for the keys, parameters of either) for a valid condition.
 
     They select a superset of the documents that match. None if the condition needs no trigram, or
-    if too many documents have those that it needs.
+    if too many documents have those that it needs, or finding that out costs too much.
     """
     if (found := need(expr, schema)) is None:
         return None
-    most = source.count // COMMON
-    compiler = _Compiler(source.db, source.name, expr[0], most)
-    if compiler.estimate(found) > most:
+    counts = source.gram_counts
+    compiler = _Compiler(counts, expr[0])
+    try:
+        if (estimate := compiler.estimate(found)) > counts.most:
+            return None
+        counts.spend(READS_PER_TEST * estimate)
+    except _TooCostly:
         return None
     parts = compiler.parts(found)
     text, params = compiler.test(parts, key)

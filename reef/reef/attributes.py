@@ -6,7 +6,8 @@ booleans, and string and UUID IDs. For all others, an entry of the ordered index
 A write changes WRITE_BATCH rows per statement, because after every statement the thread may lose
 the interpreter lock to a query. No request can set a key that begins with $, such as UNBUILT.
 
-Reading a key costs far less than scanning its document, hence MATCHING_KEY_BUDGET. Looking up an
+Reading a key costs far less than scanning its document, hence MATCHING_KEY_BUDGET. The patterns of a
+filter together read at most PATTERN_READS keys for each document of the namespace. Looking up an
 operand costs more than testing a document in a scan, hence FREE_OPERANDS and SCANNED_OPERANDS.
 """
 
@@ -38,6 +39,7 @@ MAX_POSTING_BYTES = env_int("REEF_ATTRIBUTE_POSTING_MAX_BYTES", 256, minimum=1)
 LONGEST_FIXED_VALUE = 38
 CANDIDATE_FRACTION = 4
 MATCHING_KEY_BUDGET = 500_000
+PATTERN_READS = 4
 FREE_OPERANDS = 1000
 OPERAND_FRACTION = 2
 SCANNED_OPERANDS = 1000
@@ -318,6 +320,7 @@ class _Planner:
         self.most_operands = min(cap, max(FREE_OPERANDS, source.count // OPERAND_FRACTION))
         self.ranges = ranges
         self.exact = exact
+        self.readable = PATTERN_READS * source.count
 
     def combine(self, groups, union):
         result = set() if union else None
@@ -350,12 +353,19 @@ class _Planner:
         )
         return self.combine(groups, union=False)
 
+    def beginning(self, span):
+        """The keys of a Span of texts that begin alike, or None if they are too many to read."""
+        cap = min(self.cap, self.readable)
+        keys = self.ranges.keys(span, cap) if cap >= 0 else None
+        self.readable -= cap + 1 if keys is None else len(keys)
+        return keys
+
     def pattern(self, expr):
         """Keys among which are all that can match a pattern, from its first characters or trigrams."""
         from . import grams
 
         if (spans := self.ranges.glob_spans(expr)) is not None:
-            keys = self.combine((self.ranges.keys(span, self.cap) for span in spans), union=True)
+            keys = self.combine(map(self.beginning, spans), union=True)
             if keys is not None:
                 return keys
         return grams.keys(self.source, expr, self.source.info["schema"], self.cap)

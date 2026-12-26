@@ -3,12 +3,13 @@
 import math
 import operator
 import re
+from bisect import bisect_left, bisect_right
 from datetime import UTC, datetime
 from functools import lru_cache
 
 from . import deadline
 from .config import index_settings
-from .schema import _scalar, is_vector_type, parse_datetime, type_of
+from .schema import _scalar, is_vector_type, parse_datetime, type_of, untyped_attributes
 from .text import tokenize, tokenize_query
 
 _COMPARISONS = {"Lt": operator.lt, "Lte": operator.le, "Gt": operator.gt, "Gte": operator.ge}
@@ -29,12 +30,17 @@ def matches(row, expr, schema=None, new=None):
 
 
 def candidate_safe(expr, schema):
-    """Whether a validated query filter can skip rows without hiding a comparison error."""
+    """Whether a validated query filter can skip rows without hiding a comparison error.
+
+    An empty array of an attribute without a type compares with null and with arrays only.
+    """
     if len(expr) == 2:
         if expr[0] == "Not":
             return candidate_safe(expr[1], schema)
         return all(candidate_safe(child, schema) for child in expr[1])
     name, op, value = expr[:3]
+    if op in _COMPARISONS and name in untyped_attributes(schema):
+        return value is None or isinstance(value, (list, tuple))
     kind = type_of(schema.get(name)) or ""
     return not (
         op in _COMPARISONS
@@ -54,6 +60,7 @@ def compile_filter(expr, schema=None, *, allow_ref_new=True):
 
 def _compile_filter(expr, schema, *, allow_ref_new, _depth=0):
     """Compile one filter node inside ``_depth`` logical operators."""
+    deadline.check()
     if expr is None and _depth == 0:
         return lambda row, new=None: True
     if _depth > MAX_FILTER_NESTING:
@@ -314,21 +321,30 @@ def _case_variants():
     return {char: frozenset(group) for group in groups.values() for char in group}
 
 
+@lru_cache(maxsize=1)
+def _cased():
+    """The characters of _case_variants() in order."""
+    return sorted(_case_variants())
+
+
 def _class_variants(ranges):
     """The ranges to add to the ranges of a glob character class so that it ignores case."""
-    variants = _case_variants()
-    added = set()
-    for low, high in ranges:
-        if ord(high) - ord(low) < len(variants):
-            inside = map(chr, range(ord(low), ord(high) + 1))
+    joined = []
+    for low, high in sorted(ranges):
+        if joined and low <= joined[-1][1]:
+            joined[-1] = joined[-1][0], max(joined[-1][1], high)
         else:
-            inside = (char for char in variants if low <= char <= high)
-        for char in inside:
-            added.update(other for other in variants.get(char, ()) if not low <= other <= high)
+            joined.append((low, high))
+    variants, cased = _case_variants(), _cased()
+    added = set()
+    for low, high in joined:
+        for char in cased[bisect_left(cased, low) : bisect_right(cased, high)]:
+            added.update(other for other in variants[char] if not low <= other <= high)
     return [(char, char) for char in sorted(added)]
 
 
 MAX_GLOB_NESTING = 100
+_DIRECTORIES = re.compile(r"(?:\*\*/)+")
 _NAMED_CLASS = re.compile(r"\[:([a-z]{0,8}):\]")
 _NAMED_CLASS_RANGES = {
     "alnum": ("09", "AZ", "az"),
@@ -385,9 +401,14 @@ def _glob_class(pattern, start, case_insensitive):
 
 @lru_cache(maxsize=256)
 def _glob_regex(pattern, *, case_insensitive=False):
-    """Translate glob syntax to an RE2 expression with bounded compilation."""
+    """Translate glob syntax to an RE2 expression with bounded compilation.
+
+    As in globset, "**/" alone matches every text, while before something else it ends in "/".
+    """
     if len(pattern) > 1024:
         raise ValueError("Glob pattern exceeds complexity limit")
+    if _DIRECTORIES.fullmatch(pattern):
+        return _regex("(?s).*")
 
     def literal(char):
         """The regular expression of one plain character.
@@ -410,6 +431,7 @@ def _glob_regex(pattern, *, case_insensitive=False):
                 raise ValueError("Unterminated glob escape")
             result.append(literal(pattern[i]))
         elif char == "[":
+            deadline.check()
             expression, i = _glob_class(pattern, i, case_insensitive)
             result.append(expression)
         elif char == "{":

@@ -10,14 +10,27 @@ from collections import Counter
 from functools import cached_property
 from itertools import batched
 
-from . import ann, attributes, bodies, bulk, counts, index, ordered, plan, predicate, text_index, walk
+from . import (
+    ann,
+    attributes,
+    bodies,
+    bulk,
+    counts,
+    grams,
+    index,
+    ordered,
+    plan,
+    predicate,
+    text_index,
+    walk,
+)
 from .bodies import without_members
 from .config import env_int, index_settings
 from .deadline import QueryTimeout, check, checked, scanning
 from .filters import compile_filter
 from .index_meta import NUMERIC_FORMAT, measured_totals, read_meta
 from .layout import Codec, read_layout
-from .schema import _DENSE, is_vector_type, type_of
+from .schema import _DENSE, is_vector_type, type_of, untyped_attributes
 
 PROJECTIONS = {"include_attributes", "exclude_attributes"}
 
@@ -604,6 +617,11 @@ class IndexedSource:
         complete = read_meta(self.db, self.name).version != NUMERIC_FORMAT
         return ordered.Reader(self.db, self.name, self.info["schema"], self.count, complete)
 
+    @cached_property
+    def gram_counts(self):
+        """The grams.Counts that all conditions of a request share."""
+        return grams.Counts(self.db, self.name, self.count)
+
     def account_scan(self):
         """Bill the whole namespace, as a scan does, for a query answered without one."""
         if not self.accounted:
@@ -819,13 +837,16 @@ class IndexedSource:
         """Rows for an aggregation holding only the attributes it reads, or None to read documents.
 
         An aggregation reaches an attribute only through its name in the request, so if the index
-        holds every value of the named ones, the engine computes the same from these rows. They are
-        in the key order of a scan. This visits the attributes of every document, but not its text.
+        holds every value of the named ones, the engine computes the same from these rows. It has no
+        empty arrays of attributes without a type. The rows are in the key order of a scan. This
+        visits the attributes of every document, but not its text.
         """
         if not self.covered or "aggregate_by" not in part:
             return None
-        posted = attributes.fields(schema)
-        names = mentioned(part) & schema.keys() - {"id"}
+        posted, named = attributes.fields(schema), mentioned(part)
+        if named & untyped_attributes(schema):
+            return None
+        names = named & schema.keys() - {"id"}
         kinds = [self.ranges.kind(name) or posted.get(name, "[]") for name in names]
         if any(kind.startswith("[]") for kind in kinds):
             return None

@@ -604,7 +604,7 @@ A filter that leaves at most 1,024 documents, and at most a quarter of the names
 The schema options `regex`, `glob` and `fuzzy` of a string attribute each build an index of trigrams, which are three neighbouring characters without regard to case. They share one, and any of them serves `Regex`, `Glob`, `IGlob` and `Fuzzy`. An attribute without these options has none and costs nothing more. For example `{"schema": {"name": {"type": "string", "glob": true}}}`.
 
 * A `Regex` or glob needs a run of three literal characters that every match contains, as in `*rbo*` or `(reef|kelp)-0012`. `Fuzzy` always has one, because its shortest query is long enough.
-* Patterns without such a run, and those whose trigrams could be in more than half of the documents, are tested on every document.
+* Patterns without such a run, and those whose trigrams could be in more than half of the documents, are tested on every document. So are the patterns of a request for which finding this out, or looking them up, would take about as long as reading the documents, for example dozens of long alternations of common text.
 * On 100,000 documents a rare `Regex` took 9 ms instead of 1,122, a `Glob` with 959 matches 24 ms instead of 1,026, and one that matched 20% of the documents 444 ms instead of 1,198. `Fuzzy` with distance 1 took 9 ms instead of 844; with distance 2 and a common piece it gained nothing.
 * One short attribute with the option made writing 35 to 50% slower and added 27 MB per 100,000 documents.
 

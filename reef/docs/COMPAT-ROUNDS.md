@@ -44,4 +44,12 @@ This file is the durable record of the work that follows [API-MAP.md](API-MAP.md
 | 3 | C | Concurrency at 8, 12, 16, 24 | done: the default stays 8, as a higher limit gave no clear gain in throughput |
 | 3 | gate | One full test pass on the combined tree | done: 4,210 tests pass and 2 are skipped, 52 of 52 model checks, SDK comparison 121 of 121, 207 locked answers unchanged, 489 compatibility cases. Two of the tests failed in the first pass because their documents had no value that is still stored in `attrs`; they were corrected and run again |
 
+| 3 | review | Findings of three independent reviews of rounds 1 to 3 | done: eleven findings, all but the memory use listed below corrected. Tests: `test_schema_change_during_upgrade.py`, `test_empty_arrays_without_type.py`, `test_pattern_planning.py` |
+
+## Still open
+
+* **Memory of compiled patterns.** Reef keeps the last 256 compiled `Regex` and glob expressions, whatever their size. One like `(?i)\pL{300}0` takes about 3 MB, so 256 of them take up to 788 MB. The query timeout now also stops the translation of patterns, but only between two of them; one can take up to about 0.3 s.
+* **Counts with many wide ranges.** `Count` under an `Or` of 250 comparisons `["n","Gte",i]` reads the entries of each. On 60,000 documents it took 4.2 s, against 0.2 s with `REEF_INDEX=0`. The answer is right.
+* **Names of deleted empty arrays.** An attribute with nothing but empty arrays keeps its name when its documents are deleted, as one with a type does, and counts towards the 1,024 until it is dropped. A namespace that a build of round 1, 2 or 3 let grow beyond that limit stays slow until the names are dropped.
+
 Separate projects, not in these rounds: language analysers, model providers and prompts, branching speed, an MCP server.

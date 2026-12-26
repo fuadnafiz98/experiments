@@ -50,6 +50,8 @@ _LANGUAGES = _LANGUAGES_WITHOUT_STOPWORDS | {
     "spanish",
     "swedish",
 }
+MAX_ATTRIBUTES = 1024
+TOO_MANY_ATTRIBUTES = f"A namespace can have at most {MAX_ATTRIBUTES} attributes"
 _ATTRIBUTE_LIMIT = 8 * 1024 * 1024
 _FILTERABLE_STRING_LIMIT = 4096
 _DOCUMENT_LIMIT = 64 * 1024 * 1024
@@ -394,8 +396,8 @@ def merge_schema(schema, updates, metric):
     for name in set(result) - set(schema):
         if name.startswith("$embed_") and name not in targets:
             raise ValueError(f"Invalid reserved attribute name: {name}")
-    if len(result) > 1024:
-        raise ValueError("A namespace can have at most 1024 attributes")
+    if len(result) > MAX_ATTRIBUTES:
+        raise ValueError(TOO_MANY_ATTRIBUTES)
     if sum(is_vector_type(type_of(entry)) for entry in result.values()) > 8:
         raise ValueError("A namespace can have at most 8 vector attributes")
     return result

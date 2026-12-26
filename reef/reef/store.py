@@ -30,6 +30,8 @@ from .layout import Codec, KeyUnavailable, create_layout, load_keys, read_layout
 from .models import Stale, auto_embed, embed_sources
 from .schema import (
     _FILTERABLE_STRING_LIMIT,
+    MAX_ATTRIBUTES,
+    TOO_MANY_ATTRIBUTES,
     QuerySchema,
     holds_arrays,
     is_vector_type,
@@ -1314,13 +1316,17 @@ class Store:
             raise ValueError("Vector writes require distance_metric")
         if not fits and (tightened := self._tightened(old, schema)):
             self._check_strings(db, name, tightened, {row["id"] for row in upserts} | set(deletes))
-        untyped = self._untyped_arrays(db, name) - dropped if info else set()
+        held = self._untyped_arrays(db, name) if info else set()
+        untyped = held - dropped
         retyped = {field for field in untyped if field in schema and not holds_arrays(schema[field])}
         if retyped:
             stored = Rows(db, name, Codec(read_layout(db, name), self.keys))
             changed.update(self._without_dropped(stored, dropped | retyped))
         changed.update((row["id"], row) for row in upserts)
         untyped = untyped.union(*(row.keys() - schema.keys() for row in upserts)) - schema.keys()
+        added = (schema.keys() | untyped) - old.keys() - held
+        if added and len(schema) + len(untyped) > MAX_ATTRIBUTES:
+            raise ValueError(TOO_MANY_ATTRIBUTES)
         for key in deletes:
             changed.pop(key, None)
         before = (old, previous) if info else None

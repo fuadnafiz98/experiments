@@ -584,7 +584,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | F58 | Glob on string | [filtering#param-Glob](https://turbopuffer.com/docs/filtering#param-Glob) | done | Turbo\* -> turbopuffer, turbo-cli, not Turbo (the page's example) |
 | F59 | Glob on \[\]string | [filtering#param-Glob](https://turbopuffer.com/docs/filtering#param-Glob) | done | Every glob probe gave the same rows on a \[\]string copy of the values |
 | F60 | globset syntax: ? and \* | [filtering#param-Glob](https://turbopuffer.com/docs/filtering#param-Glob) | done | ? -> all one-character values including é; \* also crosses / and newlines |
-| F61 | globset syntax: \*\*/ prefix, /\*\* suffix, /\*\*/ and bare \*\* | [filtering#param-Glob](https://turbopuffer.com/docs/filtering#param-Glob) | done | \*\*/foo -> foo, bar/foo; foo/\*\* -> foo/bar, foo/a/b (not foo); a/\*\*/b -> a/b, a/x/y/b; \*\* -> everything |
+| F61 | globset syntax: \*\*/ prefix, /\*\* suffix, /\*\*/ and bare \*\* | [filtering#param-Glob](https://turbopuffer.com/docs/filtering#param-Glob) | done | \*\*/foo -> foo, bar/foo; foo/\*\* -> foo/bar, foo/a/b (not foo); a/\*\*/b -> a/b, a/x/y/b; \*\* and \*\*/ alone -> everything |
 | F62 | globset syntax: {a,b} alternation | [filtering#param-Glob](https://turbopuffer.com/docs/filtering#param-Glob) | done | {a,ab} -> a, ab; rechecked {foo,} -> foo and the empty string |
 | F63 | globset syntax: nested {...} | [filtering#param-Glob](https://turbopuffer.com/docs/filtering#param-Glob) | done | {a{c,d},bd} matches ac and bd. Compared with globset 0.4.22 on 300,000 random patterns |
 | F64 | globset syntax: \[ab\], \[!ab\] and ranges | [filtering#param-Glob](https://turbopuffer.com/docs/filtering#param-Glob) | done | \[!ab\] -> 7, G, g, space, é; \[a-g\] -> g |
@@ -1495,7 +1495,7 @@ Many rows can be replayed: the [compatibility suite](../compatibility/README.md)
 | A120 | Max id size 64 bytes | [limits](https://turbopuffer.com/docs/limits) | done | 64: 200; 65: 400; 33 two-byte letters: 400 |
 | A121 | Max attribute name length 128 bytes | [limits](https://turbopuffer.com/docs/limits) | done | 128: 200; 129: 400; 65 two-byte letters: 400 |
 | A122 | Attribute names cannot start with \$ | [limits](https://turbopuffer.com/docs/limits) | done | \$x: 400 "Invalid attribute name: '\$x'" |
-| A123 | Max attribute names per namespace 1,024 | [limits](https://turbopuffer.com/docs/limits) | done | Id counts as one of them |
+| A123 | Max attribute names per namespace 1,024 | [limits](https://turbopuffer.com/docs/limits) | done | Id counts as one of them, and so does an attribute with nothing but empty arrays |
 | A124 | Max namespace name length 128 bytes | [limits](https://turbopuffer.com/docs/limits) | done | 128: 200; 129: 400 'Invalid namespace name' |
 | A125 | Namespace name must match \[A-Za-z0-9-_.\]{1,128} | [limits](https://turbopuffer.com/docs/limits) | done | A-_.9 and '...': 200; a\$b and 'a b': 400 |
 | A126 | Max full-text query length 8,192 | [limits](https://turbopuffer.com/docs/limits) | done | 8192: 200; 8193: 400 'Full-text query exceeds 8192 characters' |

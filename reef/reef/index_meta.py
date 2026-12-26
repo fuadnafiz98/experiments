@@ -198,6 +198,14 @@ def effective(schema, sets):
     return found
 
 
+def posted_in(version):
+    """The function that tells which attributes of a schema have postings in `attrs` in a format.
+
+    Before DOUBLED_FORMAT the ordered index was not complete, so queries read all of them there.
+    """
+    return attributes.posted if version in (FORMAT, DOUBLED_FORMAT) else attributes.fields
+
+
 def read_meta(db, name):
     """The namespace's IndexMeta, or None when it has no index."""
     row = db.execute(

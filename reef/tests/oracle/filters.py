@@ -171,8 +171,10 @@ def _variants(char):
 def glob(pattern, text, *, fold=False):
     """Backtracking glob: * any run, ? one char, [..]/[!..] classes with ranges, {a,b}, \\ escapes.
 
-    With fold, a character also matches its _variants.
+    With fold, a character also matches its _variants. A pattern of nothing but **/ matches all texts.
     """
+    if pattern and pattern == "**/" * (len(pattern) // 3):
+        return True
     return any(
         _glob(option, text, _variants if fold else lambda c: {c}) for option in _alternatives(pattern)
     )
