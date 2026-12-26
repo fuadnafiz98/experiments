@@ -48,6 +48,7 @@ from .index_meta import (
     enabled,
     field_sets,
     measured_totals,
+    posted_in,
     read_meta,
     signature,
     track_size,
@@ -241,18 +242,11 @@ def _retyped(write):
     return {field for field in old.keys() & new.keys() if type_of(old[field]) != type_of(new[field])}
 
 
-def posted_in(version):
-    """The function that tells which attributes of a schema have postings in `attrs` in a format.
-
-    Before DOUBLED_FORMAT the ordered index was not complete, so queries read all of them there.
-    """
-    return attributes.posted if version in (FORMAT, DOUBLED_FORMAT) else attributes.fields
-
-
 def _maintain(store, db, name, write, sets, posted):
     """Update the entries of a write's documents; return whether the vectors need maintenance.
 
-    `posted` is what posted_in returns for the index.
+    `posted` is what posted_in returns for the index. An attribute that leaves the schema may have
+    postings of an older format besides.
     The FieldSets are those before the write. What it changes about the indexing of an attribute that
     documents already had is left to builder.change_sets.
     """
@@ -260,8 +254,10 @@ def _maintain(store, db, name, write, sets, posted):
     before = effective(write.before[0], sets) if write.before else {}
     after = {field: before.get(field, spec) for field, spec in write.schema.items()}
     rows = write.deleted, changed, write.patched
-    for structure, own in ((attributes, posted), (ordered, ordered.fields)):
-        structure.update(db, name, own(before), own(after), *rows)
+    dropped = {field: spec for field, spec in before.items() if field not in write.schema}
+    held = posted(before) | attributes.fields(dropped)
+    attributes.update(db, name, held, posted(after), *rows)
+    ordered.update(db, name, ordered.fields(before), ordered.fields(after), *rows)
     stored = text_index.stored_names(before)
     text_index.update(db, name, text_index.fields(before), text_index.fields(after), *rows, stored)
     grams.update(db, name, grams.fields(before), grams.fields(after), *rows)

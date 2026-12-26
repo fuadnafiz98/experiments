@@ -192,6 +192,12 @@
    {
     "method": "POST",
     "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 2, "one_more": []}]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "1024"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
     "body": {"upsert_rows": [{"id": 2, "a1023": 5}]},
     "expect": {"status": 200}
    },
