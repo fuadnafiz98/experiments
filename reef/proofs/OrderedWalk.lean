@@ -874,11 +874,13 @@ def Op.missing : Op → Bool
   | .lt | .lte => true
   | .gt | .gte => false
 
+/-- A filter. `ranged` tells an equality that is read as a Span, one of floats or datetimes, from one
+    that the postings answer. -/
 inductive Expr where
   | always
   | never
   | compare (f : Field) (op : Op) (operand : Key)
-  | equal (f : Field) (operand : Option Key)
+  | among (f : Field) (ranged : Bool) (operands : List (Option Key))
   | not (e : Expr)
   | and (l r : Expr)
   | or (l r : Expr)
@@ -890,25 +892,36 @@ def Expr.accepts (d : Doc) : Expr → Bool
     match d.value f with
     | none => op.missing
     | some v => op.holds v operand
-  | .equal f operand => decide (d.value f = operand)
+  | .among f _ operands => decide (d.value f ∈ operands)
   | .not e => !e.accepts d
   | .and l r => l.accepts d && r.accepts d
   | .or l r => l.accepts d || r.accepts d
 
+/-- One condition of an ordered.Span: a comparison, or IN with the operands that are not null. -/
+inductive Condition where
+  | compare (op : Op) (operand : Key)
+  | among (operands : List (Option Key))
+
+def Condition.holds (v : Key) : Condition → Bool
+  | .compare op operand => op.holds v operand
+  | .among operands => decide (some v ∈ operands)
+
 /-- ordered.Span: the documents whose value satisfies all of `conditions`. -/
 structure Span where
-  conditions : List (Op × Key)
+  conditions : List Condition
   missing : Bool
 
 def Span.holds (s : Span) : Option Key → Bool
   | none => s.missing
-  | some v => s.conditions.all (fun c => c.1.holds v c.2)
+  | some v => s.conditions.all (fun c => c.holds v)
 
 def Span.both (s t : Span) : Span := ⟨s.conditions ++ t.conditions, s.missing && t.missing⟩
 
 /-- Reader.spans for one attribute: the comparisons in a conjunction, as one Span. -/
 def Expr.span (f : Field) : Expr → Span
-  | .compare g op operand => if g = f then ⟨[(op, operand)], op.missing⟩ else ⟨[], true⟩
+  | .compare g op operand => if g = f then ⟨[.compare op operand], op.missing⟩ else ⟨[], true⟩
+  | .among g ranged operands =>
+    if g = f ∧ ranged = true then ⟨[.among operands], decide (none ∈ operands)⟩ else ⟨[], true⟩
   | .and l r => (l.span f).both (r.span f)
   | _ => ⟨[], true⟩
 
@@ -932,7 +945,16 @@ theorem span_superset (f : Field) (e : Expr) (d : Doc) (h : e.accepts d = true) 
     · rename_i same
       subst same
       simp only [Expr.accepts] at h
-      cases v : d.value g <;> simp_all [Span.holds]
+      cases v : d.value g <;> simp_all [Span.holds, Condition.holds]
+    · cases d.value f <;> simp [Span.holds]
+  | among g ranged operands =>
+    unfold Expr.span
+    split
+    · rename_i same
+      obtain ⟨same, _⟩ := same
+      subst same
+      simp only [Expr.accepts] at h
+      cases v : d.value g <;> simp_all [Span.holds, Condition.holds]
     · cases d.value f <;> simp [Span.holds]
   | and l r il ir =>
     simp only [Expr.accepts, Bool.and_eq_true] at h
@@ -940,10 +962,11 @@ theorem span_superset (f : Field) (e : Expr) (d : Doc) (h : e.accepts d = true) 
     rfl
   | _ => cases d.value f <;> simp [Expr.span, Span.holds]
 
-/-- Whether a filter only compares the one attribute, so that Reader.single answers it alone. -/
+/-- Whether a filter only compares the one attribute, or looks it up in the ordered index, so that Reader.single answers it alone. -/
 def Expr.only (f : Field) : Expr → Bool
   | .always => true
   | .compare g _ _ => decide (g = f)
+  | .among g ranged _ => decide (g = f) && ranged
   | .and l r => l.only f && r.only f
   | _ => false
 
@@ -956,7 +979,13 @@ theorem span_exact (f : Field) (e : Expr) (only : e.only f = true) (d : Doc) :
   | compare g op operand =>
     have same : g = f := by simpa [Expr.only] using only
     subst same
-    cases v : d.value g <;> simp [Expr.span, Span.holds, Expr.accepts, v]
+    cases v : d.value g <;> simp [Expr.span, Span.holds, Condition.holds, Expr.accepts, v]
+  | among g ranged operands =>
+    have same : g = f ∧ ranged = true := by simpa [Expr.only] using only
+    obtain ⟨same, yes⟩ := same
+    subst same
+    subst yes
+    cases v : d.value g <;> simp [Expr.span, Span.holds, Condition.holds, Expr.accepts, v]
   | and l r il ir =>
     simp only [Expr.only, Bool.and_eq_true] at only
     rw [Expr.span, both_holds, il only.1, ir only.2, Expr.accepts]
@@ -1246,6 +1275,55 @@ theorem decimal_order (m n p q : Nat) (hm : m < 10 ^ (p + 1)) (hn : n < 10 ^ (q 
       have := Nat.pow_le_pow_right (n := 10) (by decide) (show q + 1 ≤ p by omega)
       omega
 
+/-- ordered._cut: the first characters that take more than `limit` bytes, or the whole text. -/
+def cut (size : Int → Nat) (limit : Nat) : Key → Key
+  | [] => []
+  | c :: rest => c :: if limit < size c then [] else cut size (limit - size c) rest
+
+def bytes (size : Int → Nat) : Key → Nat
+  | [] => 0
+  | c :: rest => size c + bytes size rest
+
+/-- **A cut text compares like the whole one** with every operand of at most `limit` bytes. -/
+theorem cut_compares (size : Int → Nat) (limit : Nat) (text operand : Key)
+    (fits : bytes size operand ≤ limit) :
+    keyLe (cut size limit text) operand = keyLe text operand ∧
+    keyLe operand (cut size limit text) = keyLe operand text := by
+  induction text generalizing limit operand with
+  | nil => exact ⟨rfl, rfl⟩
+  | cons c rest ih =>
+    cases operand with
+    | nil => exact ⟨rfl, rfl⟩
+    | cons d ds =>
+      simp only [bytes] at fits
+      simp only [cut, keyLe]
+      by_cases same : c = d
+      · subst same
+        have short : ¬ limit < size c := by omega
+        simp only [short, if_true, if_false]
+        exact ih (limit - size c) ds (by omega)
+      · have other : ¬ d = c := fun e => same e.symm
+        simp [same, other]
+
+theorem keyLe_prefix (first rest : Key) : keyLe first (first ++ rest) = true := by
+  induction first with
+  | nil => simp [keyLe]
+  | cons c cs ih => simp [keyLe, ih]
+
+/-- **Texts with a common beginning lie in one range** of the ordered index: from `first ++ [c]` on and
+    below `first ++ [next]`, whatever character above `c` ordered.after puts in its place. -/
+theorem prefix_range (first rest : Key) (c next : Int) (above : c < next) :
+    keyLe (first ++ [c]) (first ++ c :: rest) = true ∧
+    keyLe (first ++ [next]) (first ++ c :: rest) = false := by
+  constructor
+  · simpa using keyLe_prefix (first ++ [c]) rest
+  · induction first with
+    | nil =>
+      have other : ¬ next = c := by omega
+      have below : ¬ next < c := by omega
+      simp [keyLe, other, below]
+    | cons d ds ih => simpa [keyLe] using ih
+
 /-- ordered.span: the operand of a comparison with a datetime, brought into 64 bits. -/
 def clamp (n : Int) : Int := max (-(2 ^ 63)) (min n (2 ^ 63 - 1))
 
@@ -1297,7 +1375,7 @@ partial def expression : Reads Expr := do
   | 0 => pure .always
   | 1 => pure .never
   | 2 => pure (.compare (← field) (← operator) (← many number))
-  | 3 => pure (.equal (← field) (← nullable))
+  | 3 => pure (.among (← field) (← flag) (← many nullable))
   | 4 => pure (.not (← expression))
   | 5 => pure (.and (← expression) (← expression))
   | 6 => pure (.or (← expression) (← expression))
@@ -1352,6 +1430,10 @@ def answer (docs : List Doc) : Reads (List Doc × String) := do
       | .integer m => s!"integer {m}"
       | .text s => "text " ++ String.join (s.map toString))
   | 5 => pure (docs, toString (clamp (← number)))
+  | 6 =>
+    let limit := (← number).toNat
+    let width := fun c : Int => if c < 0x80 then 1 else if c < 0x800 then 2 else if c < 0x10000 then 3 else 4
+    pure (docs, " ".intercalate ((cut width limit (← many number)).map toString))
   | _ => throw "unknown line"
 
 def main : IO Unit := do

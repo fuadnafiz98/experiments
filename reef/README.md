@@ -190,9 +190,9 @@ The image also sets `OPENBLAS_NUM_THREADS=1`; keep it when running directly, bec
 
 1. Take a backup (below) and keep it off the host, together with any `REEF_KEYS_FILE` keyring. Record the answers of a few of your own queries and compare them after the upgrade. If some are slow, start the old release with `REEF_QUERY_TIMEOUT_SECONDS=300` for this.
 2. Stop the server, install the new version and start it again. Only one process may open the database (see below), so never run old and new side by side on one file.
-3. The index format is 6. On upgrade, pending operations recover in the background. An index of format 4 stays in use and gets the attribute index in value order added; older ones are rebuilt. Queries can fall back to scans. Allow space for the database and WAL. The work is done in steps that hold the write lock for about 40 ms each, so writes go on. Wait for `x-reef-startup: done`, which `curl -si http://127.0.0.1:8787/healthz` shows, and check the server logs for errors before verifying indexes. Release `08db7a8` already writes format 6, so its indexes are kept: a database of 2.8 GB was ready 0.8 s after the start.
+3. The index format is 8. On upgrade, pending operations recover in the background. Indexes of formats 4 and 6 stay in use while strings, UUIDs and array elements (and, from format 4, numbers and datetimes) are added to the attribute index in value order; older ones are rebuilt. Queries can fall back to scans. Allow space for the database and WAL. The work is done in steps that hold the write lock for about 40 ms each, so writes go on. Wait for `x-reef-startup: done`, which `curl -si http://127.0.0.1:8787/healthz` shows, and check the server logs for errors before verifying indexes. Release `08db7a8` writes format 6. Adding the new entries to 100,000 documents (103 MB) took 22 s on a busy machine, and the file grew to 138 MB.
 4. Afterwards run `python -m reef.index check --db "$REEF_DB"`. It opens the file read-only and can run beside the server.
-5. To roll back, stop the server and restore the pre-upgrade backup into a fresh directory. This is the supported way back. Never start an earlier release on a database that may have documents of body format 2. It does not refuse the file: many queries fail, and writes go through ([Smaller documents](#smaller-documents)). [Convert them](#smaller-documents) first, or restore the backup. Release `08db7a8` can open, write and read files of this version whose documents all have body format 1. In a rehearsal with 238,000 documents (2.8 GB) it answered 40 of 40 recorded queries the same, before and after this version had written to the file, and did not rebuild an index. On small test databases it was seen to rebuild indexes at its start. Only its deletes were tried on the large file, not its upserts and patches.
+5. To roll back, stop the server and restore the pre-upgrade backup into a fresh directory. This is the supported way back. Never start an earlier release on a database that may have documents of body format 2. It does not refuse the file: many queries fail, and writes go through ([Smaller documents](#smaller-documents)). [Convert them](#smaller-documents) first, or restore the backup. Release `08db7a8` can open, write and read files of this version whose documents all have body format 1. In a rehearsal with 238,000 documents (2.8 GB) it answered 40 of 40 recorded queries the same, before and after a version with index format 6 had written to the file, and did not rebuild an index. It does not trust format 8, so after this version it rebuilds the indexes at its start. On small test databases it was seen to rebuild indexes at its start. Only its deletes were tried on the large file, not its upserts and patches.
 
 **Check your keys before you upgrade.** A key with the permission `write` may now delete the namespaces in its scope, patch their metadata and send a warm hint. Up to release `08db7a8` the first two needed `admin`. If a client must not be able to delete, give its key only `read`; there is no permission for writing without deleting. See [scoped access](#api-compatibility-and-scoped-access).
 
@@ -365,6 +365,7 @@ These are the names, from `SWITCHES` in `reef/plan.py`:
 
 | Name | What it does | Used by query parts answered by |
 | --- | --- | --- |
+| `array-ranges` | compares the elements of arrays in the ordered index | `candidates`, `ordered-walk`, `count-index`, `group-index`, `bm25-stream`, `bm25-filtered`, `vector-exact`, `vector-probe` |
 | `bm25-filter` | ranks one text query under a filter from its postings | `bm25-filtered` |
 | `bm25-filter-composite` | ranks several text queries together from their postings | `bm25-stream`, `bm25-filtered` |
 | `bm25-formula-stats` | takes the word statistics of a score formula from the index | `candidates`, `scan` |
@@ -373,7 +374,9 @@ These are the names, from `SWITCHES` in `reef/plan.py`:
 | `computed-page` | computes highlights and vector distances for the page only | `candidates`, `ordered-walk`, `count-index`, `group-index`, `bm25-stream`, `bm25-filtered`, `vector-exact`, `vector-probe` |
 | `count-predicate` | counts the matches of a filter with one statement | `count-index` |
 | `filter-memo` | evaluates a filter that several queries of a request share once | any path |
+| `float-equality` | looks floats and datetimes up in the ordered index | `candidates`, `ordered-walk`, `count-index`, `group-index`, `bm25-stream`, `bm25-filtered`, `vector-exact`, `vector-probe` |
 | `fuzzy-prefilter` | rules strings out before the edit distance is computed | any path |
+| `glob-prefix` | reads only values that begin like a glob pattern | `candidates`, `count-index`, `group-index`, `bm25-filtered` |
 | `group-predicate` | counts groups and distinct values in the index | `count-index`, `group-index` |
 | `in-set` | looks values up in the list of an In as a set | any path |
 | `in-stream` | reads the matches of an In as one stream for a text ranking | `bm25-filtered` |
@@ -384,6 +387,7 @@ These are the names, from `SWITCHES` in `reef/plan.py`:
 | `rank-clause-candidates` | finds the matches of word conditions in a score formula in the index | `candidates`, `scan` |
 | `stem-cache` | remembers the stems of words | any path |
 | `term-budget` | counts only postings that exist towards the limit | `bm25-filtered` |
+| `text-ranges` | compares strings and UUIDs in the ordered index | `candidates`, `ordered-walk`, `count-index`, `group-index`, `bm25-stream`, `bm25-filtered`, `vector-exact`, `vector-probe` |
 | `vector-cache` | keeps scanned vector columns in memory | `candidates`, `vector-exact` |
 | `vector-membership` | tests the filter of a vector search in the index | `vector-exact`, `vector-probe` |
 | `vector-stubs` | reads documents of a vector search for the page only | `candidates`, `vector-exact`, `vector-probe` |
@@ -589,7 +593,7 @@ The default query API permits unfiltered exact kNN. Set `REEF_REQUIRE_KNN_FILTER
 
 Reef stores a lookup table for filterable string, signed and unsigned integer, UUID and boolean attributes, including array elements. Equality, membership and containment can narrow the rows read for a query. An AND can use a selective subset of its predicates. An OR needs coverage of every alternative. The query engine checks the original filter again and scores all retained candidates. For example, an ANN search within a small tenant can rank every matching vector exactly.
 
-A filter that leaves at most 1,024 documents, and at most a quarter of the namespace, is answered by reading those documents. A broader filter is tested on the index: text rankings, vector rankings, sorts, counts and groups then read only the documents of the page, or none. This holds for equality, lists, ranges and word filters, joined by `And`, `Or` and `Not`. The exceptions are ranges on strings and UUIDs, equality on floats, and `AnyLt`, `AnyLte`, `AnyGt` and `AnyGte`: a request that returns rows then reads every document. `Glob`, `Regex`, `Fuzzy` and phrases have to be checked on the documents themselves; joined by `And` with a condition that the index can test, only the documents that pass that condition are read. Whatever the index cannot answer is answered by reading every document, with the same result. `explain_query` names the reason. [See the measured comparison](benchmarks/results/s3-10k-384.md) of the first version. Index format changes require a startup backfill. Take an online backup before the first restart.
+A filter that leaves at most 1,024 documents, and at most a quarter of the namespace, is answered by reading those documents. A broader filter is tested on the index: text rankings, vector rankings, sorts, counts and groups then read only the documents of the page, or none. This holds for equality, lists, ranges and word filters on every filterable type, joined by `And`, `Or` and `Not`. `Glob` and `IGlob` read only the values that begin with the literal start of the pattern, such as `turbo` in `turbo*`; a vector search does not use that range yet and can read many documents if few match. A pattern without one, `Regex`, `Fuzzy` and phrases have to be checked on the documents themselves; joined by `And` with a condition that the index can test, only the documents that pass that condition are read. Whatever the index cannot answer is answered by reading every document, with the same result. `explain_query` names the reason. [See the measured comparison](benchmarks/results/s3-10k-384.md) of the first version. Index format changes require a startup backfill. Take an online backup before the first restart.
 
 ### Full-text index
 
@@ -599,7 +603,7 @@ Changing the full-text options of an attribute answers at once. New postings are
 
 BM25 with common words, a prefix, highlights, a limit per group or a broad filter is answered from the postings too. Ranking formulas that mix text with attributes, such as `Decay` or a boost by a filter, still read every document. See [How fast is it](#how-fast-is-it). Encrypted namespaces keep document contents out of the index tables. The current text index stores no token positions, so phrase matching still uses the analyzer.
 
-See the [10k query and ingestion measurements](benchmarks/results/s4-10k-384.md) for the read and write tradeoff. Index format 3 added text tables, format 4 dropped postings for long filterable values and format 6 (current) added the attribute index in value order. Indexes older than format 4 rebuild from document payloads in the background. Queries can use scans while backfill runs. Follow the [upgrade procedure](#upgrades).
+See the [10k query and ingestion measurements](benchmarks/results/s4-10k-384.md) for the read and write tradeoff. Index format 3 added text tables, format 4 dropped postings for long filterable values format 6 added the attribute index in value order for numbers and datetimes, and format 8 (current) added strings, UUIDs and array elements to it. In one measurement with 100,000 documents, format 8 made writing about 47 % slower than format 6 and the file a third larger. Indexes older than format 4 rebuild from document payloads in the background. Queries can use scans while backfill runs. Follow the [upgrade procedure](#upgrades).
 
 ### Index operation
 
@@ -608,7 +612,7 @@ Unencrypted namespaces, pinned or not, can use the persistent vector index. ANN 
 Use `python -m reef.index check --db PATH` on an existing database. To regenerate derived data after taking a backup, use `python -m reef.index rebuild --db PATH --namespace NAME`. Use the same key configuration as the service. Document bodies are authoritative. Training runs on a background thread after the commit. `check` opens the file read-only and never migrates it. `rebuild` works in short write transactions beside other writers. Queries on the namespace scan until it is done. If it is stopped, the next start of the server completes the index.
 
 * `REEF_INDEX_DRAIN_PAUSE_MS` (default 20, 0 disables) is the longest pause between index migration chunks so other writers can take the write lock.
-* `REEF_ATTRIBUTE_POSTING_MAX_BYTES` (default 256) is the longest JSON-encoded filterable value that gets a filter posting. Filters on longer values scan, so declare large text `filterable: false`. Changing it rebuilds indexes at startup.
+* `REEF_ATTRIBUTE_POSTING_MAX_BYTES` (default 256) is the longest JSON-encoded filterable value that gets a filter posting. Range filters with a longer operand and globs with a longer literal prefix scan too. Filters on longer values scan, so declare large text `filterable: false`. Changing it rebuilds indexes at startup.
 * `REEF_WAL_CHECKPOINT_BYTES` (default 67108864, 0 disables) is the write-ahead log size at which a write triggers a truncating checkpoint, holding off other writers for at most 0.1 s.
 
 ### Operational limits
@@ -774,7 +778,7 @@ Set `REEF_KEYS_FILE` to a file outside the repository containing a JSON mapping 
 docker compose -f compose.yaml -f compose.keys.yaml up --build --wait
 ```
 
-On the first write, include `"encryption":{"mode":"customer-managed","key_name":"catalog-v1"}` using an existing key name. AES-256-GCM protects document bodies, including vectors. IDs, namespace names, schema, sizes and operational metadata remain visible. Keys are read at startup. Copy into a fresh namespace with a new key name to rotate. Keep the old key for branches and backups. An explicit copy with `"encryption":{"mode":"default"}` writes plaintext. No cloud KMS calls occur.
+On the first write, include `"encryption":{"mode":"customer-managed","key_name":"catalog-v1"}` using an existing key name. Later writes may send the same setting again; another one gets 400. AES-256-GCM protects document bodies, including vectors. IDs, namespace names, schema, sizes and operational metadata remain visible. Keys are read at startup. Copy into a fresh namespace with a new key name to rotate. Keep the old key for branches and backups. An explicit copy with `"encryption":{"mode":"default"}` writes plaintext. No cloud KMS calls occur.
 
 ## Verification and references
 

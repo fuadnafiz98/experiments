@@ -139,6 +139,19 @@ def _full_text(settings, kind):
         raise ValueError(f"Stopword removal is unavailable for {language}")
 
 
+class QuerySchema(dict):
+    """A schema with the names of the attributes without a type that documents hold as empty arrays."""
+
+    def __init__(self, schema, untyped):
+        super().__init__(schema)
+        self.untyped = frozenset(untyped)
+
+
+def untyped_attributes(schema):
+    """Names of the attributes that exist without a type, as far as the schema knows of them."""
+    return getattr(schema, "untyped", frozenset())
+
+
 def _embedding_config(name, value, schema, prior_entry, previous):
     if isinstance(value, str):
         value = {"model": value}
@@ -162,7 +175,7 @@ def _embedding_config(name, value, schema, prior_entry, previous):
         raise ValueError("Embedding requires a separate target vector attribute")
     target_kind = type_of(schema.get(attribute))
     target = _DENSE.fullmatch(target_kind) if target_kind is not None else None
-    if target_kind is None and ("attribute" in value or prior is not None):
+    if target_kind is None and prior is not None:
         raise ValueError(f"Embedding target {attribute} must be an existing vector attribute")
     if target_kind is not None and (not target or target["multi"]):
         raise ValueError(f"Embedding target {attribute} must be a dense vector attribute")
@@ -175,10 +188,6 @@ def _embedding_config(name, value, schema, prior_entry, previous):
         dims = int(target["dims"]) if target else model_dims(model)
     if "dtype" not in value:
         dtype = target["dtype"] if target else model_dtype(model)
-    if type(dims) is not int or not 1 <= dims <= 10752:
-        raise ValueError("Invalid embedding dimensions")
-    if not isinstance(dtype, str) or dtype not in _VECTOR_WIDTHS:
-        raise ValueError("Invalid embedding dtype")
     validate_model_shape(model, dims, dtype)
     if target and target_kind != f"[{dims}]{dtype}":
         raise ValueError(f"Embedding target {attribute} must have type [{dims}]{dtype}")
@@ -233,6 +242,12 @@ def _canonical_ann(ann, metric):
     if isinstance(ann, dict):
         return {"distance_metric": metric, **ann}
     return ann
+
+
+def _same_column(one, other, metric):
+    """Whether two vector columns have the same settings, however the default metric is written."""
+    ann = [_canonical_ann(entry.get("ann"), metric) for entry in (one, other)]
+    return ann[0] == ann[1] and {**one, "ann": None} == {**other, "ann": None}
 
 
 def merge_schema(schema, updates, metric):
@@ -373,7 +388,7 @@ def merge_schema(schema, updates, metric):
         result.setdefault(name, {"type": kind, "ann": True, "filterable": False})
     for alias, target in list(_default_embeddings(result)):
         if alias not in schema and alias in result:
-            if result[alias] != result[target]:
+            if not _same_column(result[alias], result[target], metric):
                 raise ValueError(f"{alias} must match embedding target {target}")
             del result[alias]
     for name in set(result) - set(schema):

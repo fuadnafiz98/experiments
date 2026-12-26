@@ -18,7 +18,7 @@ from . import attributes, bulk, ordered, text_index
 from .config import index_settings
 from .deadline import check
 from .filters import candidate_safe, compile_filter
-from .schema import _scalar
+from .schema import _scalar, type_of
 from .text import tokenize_query
 
 MAX_NODES = 300
@@ -29,6 +29,7 @@ _NEGATIONS = {"NotEq", "NotIn", "NotContains", "NotContainsAny"}
 _LISTS = {"In", "ContainsAny"}
 _WORDS = {"ContainsAllTokens", "ContainsAnyToken"}
 _KEY = "{key}"
+_after = ordered.after
 
 
 class Predicate(NamedTuple):
@@ -179,19 +180,6 @@ def _lookup(table, name, where, params, *, tested=None, repeats=False):
     return _Condition(f"EXISTS({test})", (name, *params), rows)
 
 
-def _after(prefix):
-    """The least string above every string that starts with `prefix`, or None if there is none.
-
-    SQLite compares UTF-8 bytes, which is code point order. The surrogates between U+D7FF and U+E000
-    are not characters and cannot be bound.
-    """
-    kept = prefix.rstrip("\U0010ffff")
-    if not kept:
-        return None
-    last = ord(kept[-1]) + 1
-    return kept[:-1] + chr(0xE000 if last == 0xD800 else last)
-
-
 class _Compiler:
     """Translates the conditions of one filter that compile_filter accepted."""
 
@@ -200,6 +188,7 @@ class _Compiler:
         self.ranges = source.ranges
         self.posted = attributes.fields(schema)
         self.texts = text_index.fields(schema)
+        self.id_kind = type_of(schema.get("id"))
         self.nodes = 0
 
     def _count(self, depth=0):
@@ -210,11 +199,16 @@ class _Compiler:
     def conjunction(self, expr):
         """(conditions, residual) whose conjunction is the filter; residual filters are not indexed.
 
-        A phrase needs all of its words, so it contributes those and stays in the residual.
+        A phrase needs all of its words, and a glob pattern its first characters, so they contribute
+        those and stay in the residual.
         """
         spans, others = self.ranges.spans(expr[1] if len(expr) == 2 and expr[0] == "And" else [expr])
         conditions, residual = [self._range(span) for span in spans], []
         for child in others:
+            if (prefixes := self.ranges.glob_spans(child)) is not None:
+                conditions.append(self._union([self._range(one) for one in prefixes]))
+                residual.append(child)
+                continue
             phrase = len(child) == 3 and child[1] == "ContainsTokenSequence"
             if phrase:
                 residual.append(child)
@@ -252,6 +246,13 @@ class _Compiler:
         text = " OR ".join(condition.text for condition in conditions or [_Condition("0")])
         return _Condition(f"({text})", tuple(value for item in conditions for value in item.params))
 
+    def _union(self, lookups):
+        """The condition that one of several lookups finds the key, itself a lookup."""
+        if len(lookups) == 1:
+            return lookups[0]
+        entries = " UNION ALL ".join(one.rows for one in lookups)
+        return self._any(lookups)._replace(rows=f"SELECT DISTINCT key FROM ({entries})")
+
     def _leaf(self, field, op, value, options=None):
         if op in _NEGATIONS:
             return self._negated(self._leaf(field, op[3:], value))
@@ -259,11 +260,11 @@ class _Compiler:
             return _Condition("0")
         if op in _WORDS:
             return self._words(field, op, value, options)
+        if (span := self.ranges.single([field, op, value])) is not None:
+            return self._range(span)
         if op in ("Eq", "Contains", *_LISTS):
             return self._equality(field, op, value)
-        if (span := self.ranges.single([field, op, value])) is None:
-            raise _NotIndexed
-        return self._range(span)
+        raise _NotIndexed
 
     def _equality(self, field, op, value):
         """The condition of an Eq, In, Contains or ContainsAny, from postings of the distinct values.
@@ -311,11 +312,21 @@ class _Compiler:
         A missing value sorts below every value, as in the engine.
         """
         self._count()
-        where = "leaf.field=?" + "".join(
-            f" AND leaf.value{operator}?" for operator, _ in span.conditions
+        if ordered.is_key(span.field, self.id_kind):
+            where, operands = ordered._sql(span.conditions, "leaf.key")
+            entries = f"SELECT leaf.key AS key FROM docs AS leaf WHERE leaf.name=?{where}"
+            test = f"EXISTS({entries} AND leaf.key={_KEY})"
+            return _Condition(test, (self.name, *operands), entries)
+        where, operands = ordered._sql(span.conditions, "leaf.value")
+        tested, _ = ordered._sql(span.conditions, "leaf.value", tested=True)
+        found = _lookup(
+            "ordered",
+            self.name,
+            f"leaf.field=?{where}",
+            (span.field, *operands),
+            tested=f"leaf.field=?{tested}",
+            repeats=span.array,
         )
-        operands = [operand for _, operand in span.conditions]
-        found = _lookup("ordered", self.name, where, (span.field, *operands))
         if not span.missing:
             return found
         valued = _lookup("ordered", self.name, "leaf.field=?", (span.field,))

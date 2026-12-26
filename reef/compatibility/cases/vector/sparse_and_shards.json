@@ -1,0 +1,273 @@
+[
+ {
+  "id": "V10",
+  "area": "vector search",
+  "title": "upsert_rows with vector and mixed attributes",
+  "url": "https://turbopuffer.com/docs/vector",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0], "a": 1},
+      {"id": 2, "vector": [0, 1], "b": "x"},
+      {"id": 3, "vector": [1, 1], "c": [true]}
+     ]
+    },
+    "expect": {"status": 200, "body": [["rows_upserted", "equals", 3]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": ["vector", "a", "b", "c"]},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.0.a", "equals", 1],
+      ["rows.1.b", "equals", "x"],
+      ["rows.2.c", "equals", [true]],
+      ["rows.2.vector", "equals", [1.0, 1.0]]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "V16",
+  "also_shows": ["S28", "V19", "S58"],
+  "area": "vector search",
+  "title": "SparseKNN through the official SDK",
+  "url": "https://turbopuffer.com/docs/vector",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"s": {"type": "{}f16", "sparse_knn": {"distance_metric": "dot_product"}}},
+     "upsert_rows": [{"id": 1, "s": {"dim0": 0.1, "dim1": 0.2}}, {"id": 2, "s": {"dim0": 0.5, "dim1": 0.2}}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"rank_by": ["s", "SparseKNN", {"dim0": 1}], "limit": 10},
+    "expect": {
+     "status": 200,
+     "body": [["rows.*.id", "equals", [2, 1]], ["rows.*.$dist", "close", [0.5, 0.1]]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": ["s"]},
+    "expect": {"status": 200, "body": [["rows.0.s.dim0", "close", 0.1], ["rows.0.s.dim1", "close", 0.2]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["Saturate", ["s", "SparseKNN", {"dim0": 1}], {"midpoint": 0.1}], "limit": 10},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.*.id", "equals", [2, 1]],
+      ["rows.0.$dist", "close", 0.8333],
+      ["rows.1.$dist", "close", 0.5]
+     ]
+    }
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {
+     "status": 200,
+     "body": [["schema.s.type", "equals", "{}f16"], ["schema.s.filterable", "equals", false]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "V28",
+  "area": "vector search",
+  "title": "Any number of token vectors per document",
+  "url": "https://turbopuffer.com/docs/vector",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {
+      "m": {
+       "type": "[][2]f32",
+       "ann": {"distance_metric": "euclidean_squared", "late_interaction": true}
+      }
+     },
+     "upsert_rows": [{"id": 1, "m": {"$repeat": [[[1, 0]], 5000]}}, {"id": 2, "m": []}, {"id": 3, "m": [[0, 5]]}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["m", "ANN", [[1, 0]]], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.0.id", "equals", 1], ["rows.0.$dist", "close", 0]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 1, "include_attributes": ["m"]},
+    "expect": {"status": 200, "body": [["rows.0.m", "length", 5000]]}
+   }
+  ]
+ },
+ {
+  "id": "V85",
+  "area": "vector search",
+  "title": "Pinning a sharded namespace",
+  "url": "https://turbopuffer.com/docs/sharding",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "sharding": {"num_shards": 4},
+     "upsert_rows": [
+      {"id": 1, "vector": [1, 0]},
+      {"id": 2, "vector": [2, 0]},
+      {"id": 3, "vector": [3, 0]},
+      {"id": 4, "vector": [4, 0]},
+      {"id": 5, "vector": [5, 0]},
+      {"id": 6, "vector": [6, 0]},
+      {"id": 7, "vector": [7, 0]},
+      {"id": 8, "vector": [8, 0]}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "PATCH",
+    "path": "/v1/namespaces/ns/metadata",
+    "body": {"pinning": {"replicas": 1}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["vector", "ANN", [1, 0]], "limit": 2},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "wait": true,
+    "expect": {
+     "status": 200,
+     "body": [
+      ["pinning.replicas", "equals", 1],
+      ["pinning.status.ready_replicas", "equals", 1],
+      ["sharding.num_shards", "equals", 4]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "V91",
+  "also_shows": ["V100"],
+  "area": "vector search",
+  "title": "Create a random-named namespace per test on first write",
+  "url": "https://turbopuffer.com/docs/testing",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/test-5f2c1a",
+    "body": {
+     "distance_metric": "cosine_distance",
+     "upsert_rows": [{"id": 1, "vector": [1, 1]}, {"id": 2, "vector": [2, 2]}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/test-5f2c1a/query",
+    "body": {"rank_by": ["vector", "ANN", [1.1, 1.1]], "limit": 10},
+    "expect": {"status": 200, "body": [["rows.0.id", "equals", 1], ["rows.*.$dist", "close", [0, 0]]]}
+   },
+   {
+    "method": "DELETE",
+    "path": "/v2/namespaces/test-5f2c1a",
+    "expect": {"status": 200, "body": [["status", "equals", "OK"]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/test-5f2c1a/metadata",
+    "expect": {"status": 404}
+   }
+  ]
+ },
+ {
+  "id": "V101",
+  "area": "vector search",
+  "title": "TypeScript example: distance_metric euclidean_squared",
+  "url": "https://turbopuffer.com/docs/testing",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "upsert_rows": [{"id": 1, "vector": [1, 1]}, {"id": 2, "vector": [2, 2]}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["vector", "ANN", [1.1, 1.1]], "limit": 10},
+    "expect": {
+     "status": 200,
+     "body": [["rows.*.id", "equals", [1, 2]], ["rows.*.$dist", "close", [0.02, 1.62]]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "A94",
+  "also_shows": ["A93"],
+  "area": "service",
+  "title": "Max dimensions per sparse vector 4,096",
+  "url": "https://turbopuffer.com/docs/limits",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"s": {"type": "{}f16", "sparse_knn": {"distance_metric": "dot_product"}}},
+     "upsert_rows": [{"id": 1, "s": {"$fields": ["d", 4096, 1]}}, {"id": 2, "s": {"$fields": ["e", 4096, 1]}}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["s", "SparseKNN", {"e4000": 2}], "limit": 5},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2]], ["rows.*.$dist", "close", [2]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 3, "s": {"$fields": ["d", 4097, 1]}}]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"], ["error", "contains", "4096"]]}
+   }
+  ]
+ }
+]

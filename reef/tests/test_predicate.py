@@ -209,7 +209,7 @@ RESIDUAL = [
     (["And", [["n", "Eq", 5], ["s", "Eq", "x" * (LIMIT + 1)], ["tags", "Eq", ["p"]]]], 2),
     (["And", [["n", "Eq", 5], ["s", "Eq", None], ["s", "In", ["w", None]]]], 2),
     (["And", [["n", "Eq", 5], ["Not", ["text", "ContainsTokenSequence", "red coral"]]]], 1),
-    (["And", [["n", "Eq", 5], ["f", "Eq", 0.0], ["at", "Eq", None], ["n", "Lt", None]]], 3),
+    (["And", [["n", "Eq", 5], ["f", "Eq", 0.0], ["at", "Eq", None], ["n", "Lt", None]]], 1),
     (["And", [["n", "Eq", 5], ["nope", "Eq", 1]]], 1),
 ]
 REFUSED = [

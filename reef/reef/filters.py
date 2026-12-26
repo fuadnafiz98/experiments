@@ -15,6 +15,7 @@ _COMPARISONS = {"Lt": operator.lt, "Lte": operator.le, "Gt": operator.gt, "Gte":
 _NEGATIONS = {"NotEq", "NotIn", "NotContains", "NotContainsAny", "NotGlob", "NotIGlob"}
 _TEXT = {"ContainsAllTokens", "ContainsAnyToken", "ContainsTokenSequence"}
 _ARRAY_VALUES = {"In", "ContainsAny"}
+MAX_FILTER_NESTING = 64
 _ELEMENT_OPERATORS = {"Contains", "ContainsAny", *("Any" + op for op in _COMPARISONS)}
 
 
@@ -52,10 +53,12 @@ def compile_filter(expr, schema=None, *, allow_ref_new=True):
 
 
 def _compile_filter(expr, schema, *, allow_ref_new, _depth=0):
-    """Compile one filter node; ``_depth`` bounds nesting."""
+    """Compile one filter node inside ``_depth`` logical operators."""
     if expr is None and _depth == 0:
         return lambda row, new=None: True
-    if _depth >= 64 or not isinstance(expr, (list, tuple)) or not expr:
+    if _depth > MAX_FILTER_NESTING:
+        raise ValueError(f"Filter is nested more than {MAX_FILTER_NESTING} levels deep")
+    if not isinstance(expr, (list, tuple)) or not expr:
         raise ValueError("Invalid filter expression")
     name = expr[0]
     if not isinstance(name, str) or not name:
@@ -311,24 +314,73 @@ def _case_variants():
     return {char: frozenset(group) for group in groups.values() for char in group}
 
 
-def _class_variants(contents):
-    """The characters to add to a glob character class so that it ignores case."""
+def _class_variants(ranges):
+    """The ranges to add to the ranges of a glob character class so that it ignores case."""
     variants = _case_variants()
     added = set()
-    i = 0
-    while i < len(contents):
-        low = high = contents[i]
-        if contents[i + 1 : i + 2] == "-" and i + 2 < len(contents):
-            high = contents[i + 2]
-            i += 2
-        i += 1
+    for low, high in ranges:
         if ord(high) - ord(low) < len(variants):
             inside = map(chr, range(ord(low), ord(high) + 1))
         else:
             inside = (char for char in variants if low <= char <= high)
         for char in inside:
             added.update(other for other in variants.get(char, ()) if not low <= other <= high)
-    return "".join(sorted(added))
+    return [(char, char) for char in sorted(added)]
+
+
+MAX_GLOB_NESTING = 100
+_NAMED_CLASS = re.compile(r"\[:([a-z]{0,8}):\]")
+_NAMED_CLASS_RANGES = {
+    "alnum": ("09", "AZ", "az"),
+    "alpha": ("AZ", "az"),
+    "blank": ("\t\t", "  "),
+    "cntrl": ("\x00\x1f", "\x7f\x7f"),
+    "digit": ("09",),
+    "graph": ("!~",),
+    "lower": ("az",),
+    "print": (" ~",),
+    "punct": ("!/", ":@", "[`", "{~"),
+    "space": ("\t\r", "  "),
+    "upper": ("AZ",),
+    "xdigit": ("09", "AF", "af"),
+}
+
+
+def _glob_class(pattern, start, case_insensitive):
+    """(RE2 character class, position of its last character) of the glob class that opens at `start`.
+
+    Named classes such as [:digit:] hold ASCII characters only, also when case is ignored. The syntax
+    is that of https://docs.rs/globset/latest/globset/#syntax, where an unknown name stands for "[".
+    """
+    i = start + 1
+    negated = pattern[i : i + 1] in ("!", "^")
+    first = i = i + negated
+    ranges, named = [], []
+    last = ranges
+    while i < len(pattern) and (pattern[i] != "]" or i == first):
+        if name := _NAMED_CLASS.match(pattern, i):
+            last = named
+            last += _NAMED_CLASS_RANGES.get(name[1], ("[[",))
+            i = name.end()
+        elif pattern[i] == "-" and i != first and pattern[i + 1 : i + 2] not in ("", "]"):
+            low, _ = last.pop()
+            last = ranges
+            last.append((low, pattern[i + 1]))
+            if pattern[i + 1] < low:
+                raise ValueError("Invalid glob character range")
+            i += 2
+        else:
+            last = ranges
+            last.append((pattern[i], pattern[i]))
+            i += 1
+    if i >= len(pattern):
+        raise ValueError("Unterminated glob character class")
+    if case_insensitive:
+        ranges += _class_variants(ranges)
+        if {"AZ", "az"} & {*named}:
+            named += _NAMED_CLASS_RANGES["alpha"]
+    contents = "".join(f"{re.escape(low)}-{re.escape(high)}" for low, high in ranges + named)
+    return f"[{'^' if negated else ''}{contents}]", i
 
 
 @lru_cache(maxsize=256)
@@ -346,42 +398,33 @@ def _glob_regex(pattern, *, case_insensitive=False):
         return f"[{''.join(sorted(same))}]" if same else re.escape(char)
 
     result = ["(?s)"]
-    group = False
+    nesting = 0
+    begins = True
     i = 0
     while i < len(pattern):
         char = pattern[i]
+        opens = char == "{" or (char == "," and nesting > 0)
         if char == "\\":
             i += 1
             if i == len(pattern):
                 raise ValueError("Unterminated glob escape")
             result.append(literal(pattern[i]))
         elif char == "[":
-            start = i + 1
-            negated = start < len(pattern) and pattern[start] in "!^"
-            start += negated
-            end = pattern.find("]", start + 1)
-            if end < 0:
-                raise ValueError("Unterminated glob character class")
-            contents = pattern[start:end].replace("\\", "\\\\").replace("[", "\\[").replace("]", "\\]")
-            if contents[0] in "^-":
-                contents = "\\" + contents
-            if case_insensitive:
-                contents = _class_variants(pattern[start:end]) + contents
-            result.append("[" + ("^" if negated else "") + contents + "]")
-            i = end
+            expression, i = _glob_class(pattern, i, case_insensitive)
+            result.append(expression)
         elif char == "{":
-            if group:
-                raise ValueError("Nested glob alternation")
-            group = True
+            nesting += 1
+            if nesting > MAX_GLOB_NESTING:
+                raise ValueError(f"Glob alternation is nested more than {MAX_GLOB_NESTING} levels deep")
             result.append("(?:")
         elif char == "}":
-            if not group:
+            if not nesting:
                 raise ValueError("Unexpected glob alternation close")
-            group = False
+            nesting -= 1
             result.append(")")
-        elif char == "," and group:
+        elif opens:
             result.append("|")
-        elif char == "*" and pattern[i : i + 3] == "**/" and (i == 0 or pattern[i - 1] == "/"):
+        elif char == "*" and pattern[i : i + 3] == "**/" and (begins or pattern[i - 1] == "/"):
             result.append("(?:.*/)?")
             i += 2
         elif char == "*":
@@ -390,8 +433,9 @@ def _glob_regex(pattern, *, case_insensitive=False):
             result.append(".")
         else:
             result.append(literal(char))
+        begins = opens
         i += 1
-    if group:
+    if nesting:
         raise ValueError("Unterminated glob alternation")
     return _regex("".join(result))
 

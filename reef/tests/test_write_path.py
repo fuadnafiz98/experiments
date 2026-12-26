@@ -736,7 +736,11 @@ def test_a_patch_touches_only_the_index_of_its_attributes(tmp_path):
     write(store, "ns", {**MAIL, "schema": plain, "upsert_rows": rows})
     everything = {"filters": ["rank", "Gte", 0], "patch": {"channel": "c1"}}
     counts = index_statements(store, {"patch_by_filter": everything})
-    assert counts == {"payloads": 1, "attrs": 2, "ordered": 0, "postings": 0, "vectors": 0, "ivf": 0}
+    assert counts == {"payloads": 1, "attrs": 2, "ordered": 2, "postings": 0, "vectors": 0, "ivf": 0}
+    counts = index_statements(store, {"patch_rows": [{"id": "r1", "flag": True}]})
+    assert counts["attrs"] and counts["ordered"] == 0
+    counts = index_statements(store, {"patch_rows": [{"id": "r1", "flag": False}]})
+    assert counts["attrs"] == 2 and counts["ordered"] == 0
     counts = index_statements(store, {"patch_rows": [{"id": "r1", "rank": 5}]})
     assert counts["ordered"] == counts["attrs"] == 2 and counts["postings"] == 0
     assert index_statements(store, {"patch_rows": [{"id": "r1"}]})["attrs"] == 0

@@ -176,7 +176,7 @@ def test_spans_match_exactly_what_the_filter_matches(store):
                         if wanted:
                             assert reader.keys(found, len(wanted)) == wanted
                             assert reader.keys(found, len(wanted) - 1) is None
-        for expr in (["n", "Eq", 1], ["hidden", "Lt", 1], ["cat", "Lt", "b"], ["tags", "Lt", ["r"]]):
+        for expr in (["n", "Eq", 1], ["hidden", "Lt", 1], ["cat", "Eq", "b"], ["tags", "Lt", ["r"]]):
             assert reader.single(expr) is None
         for expr in (["Or", [["n", "Lt", 1]]], ["And", []], ["And", [["n", "Lt", 1], ["u", "Gt", 1]]]):
             assert reader.single(expr) is None
@@ -375,7 +375,7 @@ def test_index_follows_schema_changes(store):
     write(store, "ns", {"patch_rows": [{"id": ids[5], "added": 1.5, "hidden": None}]})
     with store.transaction() as db:
         fields = {row[0] for row in db.execute("SELECT DISTINCT field FROM ordered")}
-    assert fields == {"id", "f", "at", "full", "hidden", "added"}
+    assert fields == {"id", "f", "at", "full", "hidden", "added", "cat", "long", "tags"}
     assert verified(store, "ns") == []
     rng = random.Random(2)
     compare(store, [part(rng) for _ in range(100)], scans=False)

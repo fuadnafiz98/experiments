@@ -1,0 +1,146 @@
+[
+ {
+  "id": "W31",
+  "also_shows": ["D80", "W141", "W142"],
+  "area": "writes",
+  "title": "Re-embedding: upsert_rows without the target vector generates a new vector",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "environment": {"REEF_EMBED_MODELS": "{\"baai/bge-m3\": {}}", "REEF_EMBED_CACHE_BYTES": "0"},
+  "model_endpoint": {},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {"text": {"type": "string", "embed": "baai/bge-m3"}},
+     "upsert_rows": [{"id": 1, "text": "one two"}, {"id": 2, "text": "four"}]
+    },
+    "expect": {
+     "status": 200,
+     "body": [["performance.embedding_tokens", "equals", 3], ["performance.embedding_ms", "at_least", 0]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": ["embed_text"]},
+    "expect": {
+     "status": 200,
+     "body": [["rows.0.embed_text.0", "equals", 7.0], ["rows.1.embed_text.0", "equals", 4.0]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "text": "much longer"}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 1, "include_attributes": ["embed_text"]},
+    "expect": {"status": 200, "body": [["rows.0.embed_text.0", "equals", 11.0]]}
+   },
+   {
+    "model_requests": true,
+    "expect": {
+     "body": [
+      ["0.input", "equals", ["one two", "four"]],
+      ["1.input", "equals", ["much longer"]],
+      ["", "length", 2]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"deletes": [2]},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["performance.embedding_tokens", "absent", true],
+      ["performance.embedding_ms", "absent", true]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "W33",
+  "also_shows": ["D130"],
+  "area": "writes",
+  "title": "upsert_columns: null target vector regenerates only those rows",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "environment": {"REEF_EMBED_MODELS": "{\"baai/bge-m3\": {}}", "REEF_EMBED_CACHE_BYTES": "0"},
+  "model_endpoint": {},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_columns": {"id": [1, 2], "text": ["ours", "theirs"], "embed_text": [{"$repeat": [[9], 1024]}, null]},
+     "distance_metric": "euclidean_squared",
+     "schema": {"text": {"type": "string", "embed": "baai/bge-m3"}}
+    },
+    "expect": {"status": 200, "body": [["rows_upserted", "equals", 2]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "include_attributes": ["embed_text"]},
+    "expect": {
+     "status": 200,
+     "body": [
+      ["rows.0.embed_text.5", "equals", 9.0],
+      ["rows.1.embed_text.0", "equals", 6.0],
+      ["rows.1.embed_text.5", "equals", 0.0]
+     ]
+    }
+   },
+   {
+    "model_requests": true,
+    "expect": {"body": [["", "length", 1], ["0.input", "equals", ["theirs"]]]}
+   }
+  ]
+ },
+ {
+  "id": "W185",
+  "area": "writes",
+  "title": "Billing: embedding tokens billed even when the row is skipped",
+  "url": "https://turbopuffer.com/docs/write",
+  "classification": "done",
+  "environment": {"REEF_EMBED_MODELS": "{\"baai/bge-m3\": {}}", "REEF_EMBED_CACHE_BYTES": "0"},
+  "model_endpoint": {},
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {"text": {"type": "string", "embed": "baai/bge-m3"}},
+     "upsert_rows": [{"id": 1, "text": "first"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_condition": ["id", "Eq", null],
+     "upsert_rows": [{"id": 1, "text": "another long text"}]
+    },
+    "expect": {
+     "status": 200,
+     "body": [["rows_upserted", "equals", 0], ["performance.embedding_tokens", "equals", 3]]
+    }
+   },
+   {
+    "model_requests": true,
+    "expect": {"body": [["1.input", "equals", ["another long text"]]]}
+   }
+  ]
+ }
+]

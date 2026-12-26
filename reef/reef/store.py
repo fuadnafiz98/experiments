@@ -30,6 +30,7 @@ from .layout import Codec, KeyUnavailable, create_layout, load_keys, read_layout
 from .models import Stale, auto_embed, embed_sources
 from .schema import (
     _FILTERABLE_STRING_LIMIT,
+    QuerySchema,
     holds_arrays,
     is_vector_type,
     merge_schema,
@@ -759,7 +760,8 @@ class Store:
         """The namespace record with its parsed schema; None (if optional) or Missing when absent.
 
         `schema` is what queries follow. It differs from `wanted_schema`, the one clients asked for,
-        while index entries for a change are being built; see index_meta.effective.
+        while index entries for a change are being built; see index_meta.effective. It is a QuerySchema
+        if there are attributes without a type.
         """
         check_name(name)
         record = db.execute("SELECT * FROM namespaces WHERE name=?", (name,)).fetchone()
@@ -771,6 +773,8 @@ class Store:
         info["schema"] = info["wanted_schema"] = json.loads(info.pop("schema_json"))
         if index_meta.enabled() and (sets := index_meta.field_sets(db, name)):
             info["schema"] = index_meta.effective(info["wanted_schema"], sets)
+        if untyped := Store._untyped_arrays(db, name):
+            info["schema"] = QuerySchema(info["schema"], untyped)
         return info
 
     def scan(self, db, name, partition=None):
@@ -1094,8 +1098,17 @@ class Store:
 
     @staticmethod
     def _untyped_arrays(db, name):
-        """The attributes without a type of which stored documents may hold empty arrays."""
-        return {row[0] for row in db.execute("SELECT field FROM untyped_arrays WHERE name=?", (name,))}
+        """The attributes without a type of which stored documents may hold empty arrays.
+
+        An older file that is open only for reading may lack the table, and then the names too.
+        """
+        try:
+            rows = db.execute("SELECT field FROM untyped_arrays WHERE name=?", (name,)).fetchall()
+        except sqlite3.OperationalError as exc:
+            if "no such table" not in str(exc):
+                raise
+            return set()
+        return {field for (field,) in rows}
 
     def _discarded(self, db, name, merged, body):
         """The attributes whose stored values the schema of a request takes away.
@@ -1204,19 +1217,28 @@ class Store:
             raise ValueError("Set layout on creation or copy into a new namespace")
         return info
 
-    @staticmethod
-    def _changes_layout(db, name, body):
-        """Whether a write to an existing namespace sets a layout other than the sharding it has."""
-        if "encryption" in body:
-            return True
-        if "sharding" not in body:
+    def _changes_layout(self, db, name, body):
+        """Whether a write to an existing namespace sets a layout other than the one it has.
+
+        For the customer-managed key that it has, the key at hand is checked against the namespace;
+        raises KeyUnavailable if it is missing or wrong.
+        """
+        if not body.keys() & {"sharding", "encryption"}:
             return False
-        options = body["sharding"]
-        return (
-            not isinstance(options, dict)
-            or options != {"num_shards": read_layout(db, name).shards}
-            or type(options["num_shards"]) is not int
-        )
+        layout = read_layout(db, name)
+        if "sharding" in body:
+            options = body["sharding"]
+            if (
+                not isinstance(options, dict)
+                or options != {"num_shards": layout.shards}
+                or type(options["num_shards"]) is not int
+            ):
+                return True
+        if "encryption" in body:
+            if body["encryption"] != layout.encryption:
+                return True
+            Codec(layout, self.keys)
+        return False
 
     def write(self, db, name, body, *, prepared=None, snapshot=None, fitting=None):
         """Apply one write request inside the caller's write transaction; return the write response.

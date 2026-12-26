@@ -1,8 +1,8 @@
 """Index format, signature and trust: whether a namespace's derived structures may be used.
 
-Every format but FORMAT and UPGRADABLE_FORMAT is rebuilt. Format 5 is unused, because
-UPGRADABLE_FORMAT has to be the one just below FORMAT. In format 4, values longer than
-attributes.MAX_POSTING_BYTES have no postings; format 6 adds the ordered index and namespace_sizes.
+Every format but FORMAT and those in UPGRADABLE is rebuilt. Formats 5 and 7 are unused. In format 4,
+values longer than attributes.MAX_POSTING_BYTES have no postings; format 6 adds the ordered index of
+numbers and datetimes and namespace_sizes; format 8 adds texts and arrays to the ordered index.
 
 The size triggers fire for every build that writes the database, so a row is exact for as long as it
 exists, and its `rev` never goes back meanwhile. TABLES omits namespace_sizes, which describes the
@@ -18,8 +18,10 @@ from typing import NamedTuple
 from . import attributes, bodies, text_index
 from .schema import type_of
 
-FORMAT = 6
+FORMAT = 8
 UPGRADABLE_FORMAT = 4
+NUMERIC_FORMAT = 6
+UPGRADABLE = (UPGRADABLE_FORMAT, NUMERIC_FORMAT)
 BUILDING = -1
 DDL = """
 CREATE TABLE IF NOT EXISTS index_meta(
@@ -249,15 +251,12 @@ def state_stamp(db, name):
     return row and tuple(row)
 
 
-def valid(db, info, version=FORMAT):
-    """Whether the namespace's index is complete and current in format `version`.
-
-    Queries may only trust the current format.
-    """
+def valid(db, info, *versions):
+    """Whether the namespace's index is complete and current in FORMAT, or in one of `versions`."""
     meta = read_meta(db, info["name"])
     return (
         meta is not None
-        and meta.version == version
+        and meta.version in (versions or (FORMAT,))
         and meta.signature == signature(info["schema"], info["metric"])
         and meta.changes == 0
     )

@@ -1,0 +1,1124 @@
+[
+ {
+  "id": "F6",
+  "also_shows": ["F7", "F16"],
+  "area": "filters",
+  "title": "Filters with ordering by an attribute",
+  "url": "https://turbopuffer.com/docs/filtering",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {"id": 1, "name": "a", "g": 2, "text": "the walrus is lazy"},
+      {"id": 2, "name": "b", "g": 1, "text": "polar bear"},
+      {"id": 3, "name": "c", "g": 2, "text": "x"},
+      {"id": 4, "name": "d", "g": 2, "text": "y"},
+      {"id": 5, "name": "e", "g": 2, "text": "z"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["name", "desc"], "filters": ["g", "Eq", 2], "limit": 3},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [5, 4, 3]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "filters": ["id", "Eq", 1],
+     "rank_by": ["id", "asc"],
+     "include_attributes": ["text"],
+     "limit": 1
+    },
+    "expect": {"status": 200, "body": [["rows", "equals", [{"id": 1, "text": "the walrus is lazy"}]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 1, "filters": ["g", "Eq", 2]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["g", "Eq", 2]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 3, 4, 5]]]}
+   }
+  ]
+ },
+ {
+  "id": "F18",
+  "area": "filters",
+  "title": "SDK raises APIError on an error",
+  "url": "https://turbopuffer.com/docs/filtering#example",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "key1": "one"}]},
+    "expect": {"status": 200}
+   },
+   {
+    "sdk": "namespace.query",
+    "arguments": {"filters": ["key1", "Eq", 5], "rank_by": ["id", "asc"], "limit": 1},
+    "expect": {
+     "status": 400,
+     "body": [
+      ["raised", "equals", "BadRequestError"],
+      ["status", "equals", "error"],
+      ["error", "contains", "key1"]
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "id": "F59",
+  "also_shows": ["F99", "F100"],
+  "area": "filters",
+  "title": "Glob on []string",
+  "url": "https://turbopuffer.com/docs/filtering#param-Glob",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {
+      "one": {"type": "string", "glob": true, "regex": true},
+      "many": {"type": "[]string", "glob": true}
+     },
+     "upsert_rows": [
+      {"id": 1, "one": "report.pdf", "many": ["report.pdf"]},
+      {"id": 2, "one": "puffer.PDF", "many": ["puffer.PDF"]},
+      {"id": 3, "one": "notes.txt", "many": ["notes.txt"]},
+      {"id": 4, "one": "puffin", "many": ["puffin"]}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["one", "Glob", "*.pdf"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["one", "IGlob", "*.pdf"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["one", "Glob", "*uff*"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2, 4]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["one", "Glob", "puff*"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2, 4]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["one", "Glob", "n?tes.[tx]xt"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [3]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["many", "Glob", "*.pdf"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["many", "IGlob", "*.pdf"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["many", "Glob", "*uff*"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2, 4]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["many", "Glob", "puff*"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2, 4]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["many", "Glob", "n?tes.[tx]xt"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [3]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["one", "Regex", ".*[.]pdf"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["one", "Regex", ".*uff.*"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2, 4]]]}
+   }
+  ]
+ },
+ {
+  "id": "F109",
+  "area": "filters",
+  "title": "Glob/IGlob without glob:true and without a literal prefix fall back to a full scan",
+  "url": "https://turbopuffer.com/docs/filtering#how-it-works",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {"id": 1, "name": "report.pdf"},
+      {"id": 2, "name": "puffer.PDF"},
+      {"id": 3, "name": "notes.txt"},
+      {"id": 4, "name": "puffin"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["name", "IGlob", "*.pdf"]},
+    "expect": {
+     "status": 200,
+     "body": [["rows.*.id", "equals", [1, 2]], ["performance.exhaustive_search_count", "equals", 4]]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["name", "Glob", "*uff*"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2, 4]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["name", "Glob", "*uff*"]},
+    "expect": {"status": 200, "body": [["plan_text", "matches", "^scan"]]}
+   }
+  ]
+ },
+ {
+  "id": "F102",
+  "also_shows": ["F97"],
+  "area": "filters",
+  "title": "Type-ahead search across words (ContainsAllTokens with last_as_prefix), table row",
+  "url": "https://turbopuffer.com/docs/filtering#choose-a-string-filter",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": {"$rows": [3000, {"id": "$n", "t": "lazy bear"}]}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["t", "ContainsAllTokens", "lazy"]},
+    "expect": {"status": 400, "body": [["status", "equals", "error"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": true}},
+     "upsert_rows": [{"id": 3001, "t": "a lazy walrus"}, {"id": 3002, "t": "walnut, lazy"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "wait": true,
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "filters": ["t", "ContainsAllTokens", "lazy wal", {"last_as_prefix": true}]
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [3001, 3002]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "filters": ["t", "ContainsAnyToken", "walr", {"last_as_prefix": true}]
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [3001]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "wait": true,
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "filters": ["t", "ContainsAllTokens", "lazy wal", {"last_as_prefix": true}]
+    },
+    "expect": {"status": 200, "body": [["plan_text", "matches", "^ordered-walk"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "body": {
+     "aggregate_by": {"n": ["Count"]},
+     "filters": ["t", "ContainsAnyToken", "walr", {"last_as_prefix": true}]
+    },
+    "expect": {"status": 200, "body": [["plan_text", "matches", "^count-index"]]}
+   }
+  ]
+ },
+ {
+  "id": "F103",
+  "also_shows": ["A242"],
+  "area": "filters",
+  "title": "Typo-tolerant substring (Fuzzy with fuzzy on), table row",
+  "url": "https://turbopuffer.com/docs/filtering#choose-a-string-filter",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": true, "fuzzy": true}},
+     "upsert_rows": [{"id": 1, "t": "use turbopuffer now"}, {"id": 2, "t": "other things"}]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 10,
+     "filters": ["t", "Fuzzy", "turbopufer", {"max_edit_distance": [{"min_query_chars": 6, "distance": 1}]}]
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 1,
+     "compute_attributes": {
+      "h": [
+       "Highlight",
+       "t",
+       {
+        "fragment_by": "word",
+        "include_offsets": "utf-8",
+        "rank_fragments_by": [
+         "$fragment",
+         "Fuzzy",
+         "turbopufer",
+         {"max_edit_distance": [{"min_query_chars": 6, "distance": 1}]}
+        ]
+       }
+      ]
+     }
+    },
+    "expect": {
+     "status": 200,
+     "body": [["rows.0.h.0.text", "equals", "turbopuffer"], ["rows.0.h.0.match_ranges", "length", 1]]
+    }
+   }
+  ]
+ },
+ {
+  "id": "F106",
+  "also_shows": ["F107"],
+  "area": "filters",
+  "title": "Native vector filtering keeps recall high",
+  "url": "https://turbopuffer.com/docs/filtering#how-it-works",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "distance_metric": "euclidean_squared",
+     "schema": {"t": {"type": "string", "glob": true}},
+     "upsert_rows": {"$rows": [3000, {"id": "$n", "vector": ["$n", 0], "g": 1, "t": "common"}]}
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {"id": 2900, "vector": [2900, 0], "g": 7, "t": "rare word"},
+      {"id": 1500, "vector": [1500, 0], "g": 7, "t": "rare word"},
+      {"id": 2950, "vector": [2950, 0], "g": 7, "t": "rare word"}
+     ]
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["vector", "ANN", [0, 0]], "limit": 10, "filters": ["g", "Eq", 7]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1500, 2900, 2950]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["vector", "ANN", [3000, 0]], "limit": 2, "filters": ["t", "Glob", "*rare*"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2950, 2900]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v1/namespaces/ns/_debug/recall",
+    "body": {"num": 5, "top_k": 3, "filters": ["g", "Eq", 7]},
+    "expect": {"status": 200, "body": [["avg_recall", "equals", 1.0]]}
+   }
+  ]
+ },
+ {
+  "id": "F63",
+  "area": "filters",
+  "title": "globset syntax: nested {...}",
+  "url": "https://turbopuffer.com/docs/filtering#param-Glob",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "a": "ac"}, {"id": 2, "a": "bd"}, {"id": 3, "a": "x"}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["a", "Glob", "{a{c,d},bd}"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]]]}
+   }
+  ]
+ },
+ {
+  "id": "F65",
+  "area": "filters",
+  "title": "globset syntax: POSIX classes such as [[:digit:]], [[:alpha:]]",
+  "url": "https://turbopuffer.com/docs/filtering#param-Glob",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"upsert_rows": [{"id": 1, "a": "7"}, {"id": 2, "a": "b"}, {"id": 3, "a": "d]"}]},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 10, "filters": ["a", "Glob", "[[:digit:]]"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   }
+  ]
+ },
+ {
+  "id": "F67",
+  "also_shows": ["Q218", "S66"],
+  "area": "filters",
+  "title": "Start-anchored Glob narrows to a range scan on the filterable index",
+  "url": "https://turbopuffer.com/docs/filtering#param-Glob",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {"id": 1, "name": "turbo01"},
+      {"id": 2, "name": "turbo02"},
+      {"id": 3, "name": "turbo03"},
+      {"id": 4, "name": "turbo04"},
+      {"id": 5, "name": "turbo05"},
+      {"id": 6, "name": "other06"},
+      {"id": 7, "name": "other07"},
+      {"id": 8, "name": "other08"},
+      {"id": 9, "name": "other09"},
+      {"id": 10, "name": "other10"},
+      {"id": 11, "name": "other11"},
+      {"id": 12, "name": "other12"},
+      {"id": 13, "name": "other13"},
+      {"id": 14, "name": "other14"},
+      {"id": 15, "name": "other15"},
+      {"id": 16, "name": "other16"},
+      {"id": 17, "name": "other17"},
+      {"id": 18, "name": "other18"},
+      {"id": 19, "name": "other19"},
+      {"id": 20, "name": "other20"},
+      {"id": 21, "name": "other21"},
+      {"id": 22, "name": "other22"},
+      {"id": 23, "name": "other23"},
+      {"id": 24, "name": "other24"},
+      {"id": 25, "name": "other25"},
+      {"id": 26, "name": "other26"},
+      {"id": 27, "name": "other27"},
+      {"id": 28, "name": "other28"},
+      {"id": 29, "name": "other29"},
+      {"id": 30, "name": "other30"},
+      {"id": 31, "name": "other31"},
+      {"id": 32, "name": "other32"},
+      {"id": 33, "name": "other33"},
+      {"id": 34, "name": "other34"},
+      {"id": 35, "name": "other35"},
+      {"id": 36, "name": "other36"},
+      {"id": 37, "name": "other37"},
+      {"id": 38, "name": "other38"},
+      {"id": 39, "name": "other39"},
+      {"id": 40, "name": "other40"}
+     ],
+     "schema": {"name": {"type": "string", "filterable": true}}
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 100, "filters": ["name", "Glob", "turbo*"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2, 3, 4, 5]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "body": {"rank_by": ["id", "asc"], "limit": 100, "filters": ["name", "Glob", "turbo*"]},
+    "expect": {"status": 200, "body": [["plan_text", "matches", "^(candidates|ordered-walk) "]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "body": {"rank_by": ["id", "asc"], "limit": 100, "filters": ["name", "Glob", "*rbo*"]},
+    "expect": {"status": 200, "body": [["plan_text", "matches", "^scan "]]}
+   }
+  ]
+ },
+ {
+  "id": "F101",
+  "area": "filters",
+  "title": "Case-insensitive prefix: lowercase on write, then Glob",
+  "url": "https://turbopuffer.com/docs/filtering#choose-a-string-filter",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {"id": 1, "name": "Turbo01", "name_lower": "turbo01"},
+      {"id": 2, "name": "TURBO02", "name_lower": "turbo02"},
+      {"id": 3, "name": "Turbo03", "name_lower": "turbo03"},
+      {"id": 4, "name": "TURBO04", "name_lower": "turbo04"},
+      {"id": 5, "name": "Turbo05", "name_lower": "turbo05"},
+      {"id": 6, "name": "Other06", "name_lower": "other06"},
+      {"id": 7, "name": "Other07", "name_lower": "other07"},
+      {"id": 8, "name": "Other08", "name_lower": "other08"},
+      {"id": 9, "name": "Other09", "name_lower": "other09"},
+      {"id": 10, "name": "Other10", "name_lower": "other10"},
+      {"id": 11, "name": "Other11", "name_lower": "other11"},
+      {"id": 12, "name": "Other12", "name_lower": "other12"},
+      {"id": 13, "name": "Other13", "name_lower": "other13"},
+      {"id": 14, "name": "Other14", "name_lower": "other14"},
+      {"id": 15, "name": "Other15", "name_lower": "other15"},
+      {"id": 16, "name": "Other16", "name_lower": "other16"},
+      {"id": 17, "name": "Other17", "name_lower": "other17"},
+      {"id": 18, "name": "Other18", "name_lower": "other18"},
+      {"id": 19, "name": "Other19", "name_lower": "other19"},
+      {"id": 20, "name": "Other20", "name_lower": "other20"},
+      {"id": 21, "name": "Other21", "name_lower": "other21"},
+      {"id": 22, "name": "Other22", "name_lower": "other22"},
+      {"id": 23, "name": "Other23", "name_lower": "other23"},
+      {"id": 24, "name": "Other24", "name_lower": "other24"},
+      {"id": 25, "name": "Other25", "name_lower": "other25"},
+      {"id": 26, "name": "Other26", "name_lower": "other26"},
+      {"id": 27, "name": "Other27", "name_lower": "other27"},
+      {"id": 28, "name": "Other28", "name_lower": "other28"},
+      {"id": 29, "name": "Other29", "name_lower": "other29"},
+      {"id": 30, "name": "Other30", "name_lower": "other30"},
+      {"id": 31, "name": "Other31", "name_lower": "other31"},
+      {"id": 32, "name": "Other32", "name_lower": "other32"},
+      {"id": 33, "name": "Other33", "name_lower": "other33"},
+      {"id": 34, "name": "Other34", "name_lower": "other34"},
+      {"id": 35, "name": "Other35", "name_lower": "other35"},
+      {"id": 36, "name": "Other36", "name_lower": "other36"},
+      {"id": 37, "name": "Other37", "name_lower": "other37"},
+      {"id": 38, "name": "Other38", "name_lower": "other38"},
+      {"id": 39, "name": "Other39", "name_lower": "other39"},
+      {"id": 40, "name": "Other40", "name_lower": "other40"}
+     ],
+     "schema": {"name": {"type": "string", "filterable": true}}
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 100, "filters": ["name_lower", "Glob", "turbo*"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2, 3, 4, 5]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "body": {"rank_by": ["id", "asc"], "limit": 100, "filters": ["name_lower", "Glob", "turbo*"]},
+    "expect": {"status": 200, "body": [["plan_text", "matches", "^(candidates|ordered-walk) "]]}
+   }
+  ]
+ },
+ {
+  "id": "F104",
+  "area": "filters",
+  "title": "Most filters use an inverted attribute index",
+  "url": "https://turbopuffer.com/docs/filtering#how-it-works",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {
+       "id": 1,
+       "name": "turbo01",
+       "score": 0.25,
+       "owner": "00000000-0000-0000-0000-000000000001",
+       "days": [1, 101]
+      },
+      {
+       "id": 2,
+       "name": "turbo02",
+       "score": 0.5,
+       "owner": "00000000-0000-0000-0000-000000000002",
+       "days": [2, 102]
+      },
+      {
+       "id": 3,
+       "name": "turbo03",
+       "score": 0.75,
+       "owner": "00000000-0000-0000-0000-000000000003",
+       "days": [3, 103]
+      },
+      {
+       "id": 4,
+       "name": "turbo04",
+       "score": 1.0,
+       "owner": "00000000-0000-0000-0000-000000000004",
+       "days": [4, 104]
+      },
+      {
+       "id": 5,
+       "name": "turbo05",
+       "score": 1.25,
+       "owner": "00000000-0000-0000-0000-000000000005",
+       "days": [5, 105]
+      },
+      {
+       "id": 6,
+       "name": "other06",
+       "score": 1.5,
+       "owner": "00000000-0000-0000-0000-000000000006",
+       "days": [6, 106]
+      },
+      {
+       "id": 7,
+       "name": "other07",
+       "score": 1.75,
+       "owner": "00000000-0000-0000-0000-000000000007",
+       "days": [7, 107]
+      },
+      {
+       "id": 8,
+       "name": "other08",
+       "score": 2.0,
+       "owner": "00000000-0000-0000-0000-000000000008",
+       "days": [8, 108]
+      },
+      {
+       "id": 9,
+       "name": "other09",
+       "score": 2.25,
+       "owner": "00000000-0000-0000-0000-000000000009",
+       "days": [9, 109]
+      },
+      {
+       "id": 10,
+       "name": "other10",
+       "score": 2.5,
+       "owner": "00000000-0000-0000-0000-00000000000a",
+       "days": [10, 110]
+      },
+      {
+       "id": 11,
+       "name": "other11",
+       "score": 2.75,
+       "owner": "00000000-0000-0000-0000-00000000000b",
+       "days": [11, 111]
+      },
+      {
+       "id": 12,
+       "name": "other12",
+       "score": 3.0,
+       "owner": "00000000-0000-0000-0000-00000000000c",
+       "days": [12, 112]
+      },
+      {
+       "id": 13,
+       "name": "other13",
+       "score": 3.25,
+       "owner": "00000000-0000-0000-0000-00000000000d",
+       "days": [13, 113]
+      },
+      {
+       "id": 14,
+       "name": "other14",
+       "score": 3.5,
+       "owner": "00000000-0000-0000-0000-00000000000e",
+       "days": [14, 114]
+      },
+      {
+       "id": 15,
+       "name": "other15",
+       "score": 3.75,
+       "owner": "00000000-0000-0000-0000-00000000000f",
+       "days": [15, 115]
+      },
+      {
+       "id": 16,
+       "name": "other16",
+       "score": 4.0,
+       "owner": "00000000-0000-0000-0000-000000000010",
+       "days": [16, 116]
+      },
+      {
+       "id": 17,
+       "name": "other17",
+       "score": 4.25,
+       "owner": "00000000-0000-0000-0000-000000000011",
+       "days": [17, 117]
+      },
+      {
+       "id": 18,
+       "name": "other18",
+       "score": 4.5,
+       "owner": "00000000-0000-0000-0000-000000000012",
+       "days": [18, 118]
+      },
+      {
+       "id": 19,
+       "name": "other19",
+       "score": 4.75,
+       "owner": "00000000-0000-0000-0000-000000000013",
+       "days": [19, 119]
+      },
+      {
+       "id": 20,
+       "name": "other20",
+       "score": 5.0,
+       "owner": "00000000-0000-0000-0000-000000000014",
+       "days": [20, 120]
+      },
+      {
+       "id": 21,
+       "name": "other21",
+       "score": 5.25,
+       "owner": "00000000-0000-0000-0000-000000000015",
+       "days": [21, 121]
+      },
+      {
+       "id": 22,
+       "name": "other22",
+       "score": 5.5,
+       "owner": "00000000-0000-0000-0000-000000000016",
+       "days": [22, 122]
+      },
+      {
+       "id": 23,
+       "name": "other23",
+       "score": 5.75,
+       "owner": "00000000-0000-0000-0000-000000000017",
+       "days": [23, 123]
+      },
+      {
+       "id": 24,
+       "name": "other24",
+       "score": 6.0,
+       "owner": "00000000-0000-0000-0000-000000000018",
+       "days": [24, 124]
+      },
+      {
+       "id": 25,
+       "name": "other25",
+       "score": 6.25,
+       "owner": "00000000-0000-0000-0000-000000000019",
+       "days": [25, 125]
+      },
+      {
+       "id": 26,
+       "name": "other26",
+       "score": 6.5,
+       "owner": "00000000-0000-0000-0000-00000000001a",
+       "days": [26, 126]
+      },
+      {
+       "id": 27,
+       "name": "other27",
+       "score": 6.75,
+       "owner": "00000000-0000-0000-0000-00000000001b",
+       "days": [27, 127]
+      },
+      {
+       "id": 28,
+       "name": "other28",
+       "score": 7.0,
+       "owner": "00000000-0000-0000-0000-00000000001c",
+       "days": [28, 128]
+      },
+      {
+       "id": 29,
+       "name": "other29",
+       "score": 7.25,
+       "owner": "00000000-0000-0000-0000-00000000001d",
+       "days": [29, 129]
+      },
+      {
+       "id": 30,
+       "name": "other30",
+       "score": 7.5,
+       "owner": "00000000-0000-0000-0000-00000000001e",
+       "days": [30, 130]
+      },
+      {
+       "id": 31,
+       "name": "other31",
+       "score": 7.75,
+       "owner": "00000000-0000-0000-0000-00000000001f",
+       "days": [31, 131]
+      },
+      {
+       "id": 32,
+       "name": "other32",
+       "score": 8.0,
+       "owner": "00000000-0000-0000-0000-000000000020",
+       "days": [32, 132]
+      },
+      {
+       "id": 33,
+       "name": "other33",
+       "score": 8.25,
+       "owner": "00000000-0000-0000-0000-000000000021",
+       "days": [33, 133]
+      },
+      {
+       "id": 34,
+       "name": "other34",
+       "score": 8.5,
+       "owner": "00000000-0000-0000-0000-000000000022",
+       "days": [34, 134]
+      },
+      {
+       "id": 35,
+       "name": "other35",
+       "score": 8.75,
+       "owner": "00000000-0000-0000-0000-000000000023",
+       "days": [35, 135]
+      },
+      {
+       "id": 36,
+       "name": "other36",
+       "score": 9.0,
+       "owner": "00000000-0000-0000-0000-000000000024",
+       "days": [36, 136]
+      },
+      {
+       "id": 37,
+       "name": "other37",
+       "score": 9.25,
+       "owner": "00000000-0000-0000-0000-000000000025",
+       "days": [37, 137]
+      },
+      {
+       "id": 38,
+       "name": "other38",
+       "score": 9.5,
+       "owner": "00000000-0000-0000-0000-000000000026",
+       "days": [38, 138]
+      },
+      {
+       "id": 39,
+       "name": "other39",
+       "score": 9.75,
+       "owner": "00000000-0000-0000-0000-000000000027",
+       "days": [39, 139]
+      },
+      {
+       "id": 40,
+       "name": "other40",
+       "score": 10.0,
+       "owner": "00000000-0000-0000-0000-000000000028",
+       "days": [40, 140]
+      }
+     ],
+     "schema": {"owner": "uuid"}
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 100, "filters": ["name", "Eq", "turbo01"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "body": {"rank_by": ["id", "asc"], "limit": 100, "filters": ["name", "Eq", "turbo01"]},
+    "expect": {"status": 200, "body": [["plan_text", "matches", "^(candidates|ordered-walk) "]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 100, "filters": ["name", "In", ["turbo01", "turbo02"]]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "body": {"rank_by": ["id", "asc"], "limit": 100, "filters": ["name", "In", ["turbo01", "turbo02"]]},
+    "expect": {"status": 200, "body": [["plan_text", "matches", "^(candidates|ordered-walk) "]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 100, "filters": ["score", "Eq", 0.5]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "body": {"rank_by": ["id", "asc"], "limit": 100, "filters": ["score", "Eq", 0.5]},
+    "expect": {"status": 200, "body": [["plan_text", "matches", "^(candidates|ordered-walk) "]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 100, "filters": ["score", "Lte", 0.5]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "body": {"rank_by": ["id", "asc"], "limit": 100, "filters": ["score", "Lte", 0.5]},
+    "expect": {"status": 200, "body": [["plan_text", "matches", "^(candidates|ordered-walk) "]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 100,
+     "filters": ["owner", "Lt", "00000000-0000-0000-0000-000000000003"]
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 100,
+     "filters": ["owner", "Lt", "00000000-0000-0000-0000-000000000003"]
+    },
+    "expect": {"status": 200, "body": [["plan_text", "matches", "^(candidates|ordered-walk) "]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 100, "filters": ["days", "Contains", 3]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [3]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "body": {"rank_by": ["id", "asc"], "limit": 100, "filters": ["days", "Contains", 3]},
+    "expect": {"status": 200, "body": [["plan_text", "matches", "^(candidates|ordered-walk) "]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 100, "filters": ["days", "AnyLt", 3]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "body": {"rank_by": ["id", "asc"], "limit": 100, "filters": ["days", "AnyLt", 3]},
+    "expect": {"status": 200, "body": [["plan_text", "matches", "^(candidates|ordered-walk) "]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 100, "filters": ["days", "AnyGte", 139]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [39, 40]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "body": {"rank_by": ["id", "asc"], "limit": 100, "filters": ["days", "AnyGte", 139]},
+    "expect": {"status": 200, "body": [["plan_text", "matches", "^(candidates|ordered-walk) "]]}
+   }
+  ]
+ },
+ {
+  "id": "F105",
+  "area": "filters",
+  "title": "String range filters (Lt/Lte/Gt/Gte) evaluated on the attribute index",
+  "url": "https://turbopuffer.com/docs/filtering#how-it-works",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "upsert_rows": [
+      {"id": 1, "name": "turbo01"},
+      {"id": 2, "name": "turbo02"},
+      {"id": 3, "name": "turbo03"},
+      {"id": 4, "name": "turbo04"},
+      {"id": 5, "name": "turbo05"},
+      {"id": 6, "name": "other06"},
+      {"id": 7, "name": "other07"},
+      {"id": 8, "name": "other08"},
+      {"id": 9, "name": "other09"},
+      {"id": 10, "name": "other10"},
+      {"id": 11, "name": "other11"},
+      {"id": 12, "name": "other12"},
+      {"id": 13, "name": "other13"},
+      {"id": 14, "name": "other14"},
+      {"id": 15, "name": "other15"},
+      {"id": 16, "name": "other16"},
+      {"id": 17, "name": "other17"},
+      {"id": 18, "name": "other18"},
+      {"id": 19, "name": "other19"},
+      {"id": 20, "name": "other20"},
+      {"id": 21, "name": "other21"},
+      {"id": 22, "name": "other22"},
+      {"id": 23, "name": "other23"},
+      {"id": 24, "name": "other24"},
+      {"id": 25, "name": "other25"},
+      {"id": 26, "name": "other26"},
+      {"id": 27, "name": "other27"},
+      {"id": 28, "name": "other28"},
+      {"id": 29, "name": "other29"},
+      {"id": 30, "name": "other30"},
+      {"id": 31, "name": "other31"},
+      {"id": 32, "name": "other32"},
+      {"id": 33, "name": "other33"},
+      {"id": 34, "name": "other34"},
+      {"id": 35, "name": "other35"},
+      {"id": 36, "name": "other36"},
+      {"id": 37, "name": "other37"},
+      {"id": 38, "name": "other38"},
+      {"id": 39, "name": "other39"},
+      {"id": 40, "name": "other40"}
+     ],
+     "schema": {"name": {"type": "string", "filterable": true}}
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 100, "filters": ["name", "Gte", "turbo04"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [4, 5]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "body": {"rank_by": ["id", "asc"], "limit": 100, "filters": ["name", "Gte", "turbo04"]},
+    "expect": {"status": 200, "body": [["plan_text", "matches", "^(candidates|ordered-walk) "]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 100, "filters": ["name", "Gt", "turbo04"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [5]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "body": {"rank_by": ["id", "asc"], "limit": 100, "filters": ["name", "Gt", "turbo04"]},
+    "expect": {"status": 200, "body": [["plan_text", "matches", "^(candidates|ordered-walk) "]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 100, "filters": ["name", "Lt", "other08"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [6, 7]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "body": {"rank_by": ["id", "asc"], "limit": 100, "filters": ["name", "Lt", "other08"]},
+    "expect": {"status": 200, "body": [["plan_text", "matches", "^(candidates|ordered-walk) "]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 100, "filters": ["name", "Lte", "other08"]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [6, 7, 8]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "body": {"rank_by": ["id", "asc"], "limit": 100, "filters": ["name", "Lte", "other08"]},
+    "expect": {"status": 200, "body": [["plan_text", "matches", "^(candidates|ordered-walk) "]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 100,
+     "filters": ["And", [["name", "Gte", "turbo"], ["name", "Lt", "turbp"]]]
+    },
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1, 2, 3, 4, 5]]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/explain_query",
+    "body": {
+     "rank_by": ["id", "asc"],
+     "limit": 100,
+     "filters": ["And", [["name", "Gte", "turbo"], ["name", "Lt", "turbp"]]]
+    },
+    "expect": {"status": 200, "body": [["plan_text", "matches", "^(candidates|ordered-walk) "]]}
+   }
+  ]
+ }
+]

@@ -52,7 +52,7 @@ def _column(source, schema, field, array=False):
     """The _Column of an attribute, or None if the index does not hold all of its values."""
     if not isinstance(field, str):
         return None
-    if field in ordered.fields(schema):
+    if field in ordered.sorted_fields(schema):
         kind = source.ranges.kind(field)
         return _Column(field, "ordered", kind, False) if kind and not array else None
     kind = attributes.fields(schema).get(field, "")
@@ -176,7 +176,7 @@ def add_unposted(counts, part, schema, rows):
     """Add the values without a posting to the distinct counts of a part without groups."""
     for label, (_, *operands) in part["aggregate_by"].items():
         for field in operands:
-            if field in ordered.fields(schema):
+            if field in ordered.sorted_fields(schema):
                 continue
             values = {value for row in rows if (value := row.get(field)) is not None}
             counts[label] += sum(not attributes.postable(attributes._value(value)) for value in values)

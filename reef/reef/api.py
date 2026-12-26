@@ -46,7 +46,7 @@ from .deadline import (
     until_client_leaves,
     watch,
 )
-from .filters import UnknownOperator
+from .filters import MAX_FILTER_NESTING, UnknownOperator
 from .layout import Codec, KeyUnavailable, read_layout
 from .maintenance import RUNNING, Startup, reclaim, reclaim_pages, storage_stats
 from .models import (
@@ -57,7 +57,6 @@ from .models import (
     _resolve,
     _with_vectors,
     calls_provider,
-    declare_embedding_targets,
     resolve,
     unresolved,
 )
@@ -121,6 +120,9 @@ def body_limits(route):
     )
 
 
+MAX_JSON_NESTING = 2 * MAX_FILTER_NESTING + 16
+
+
 def parse_body(data, encoding, limit, max_containers=None):
     """Decode the JSON of a request body of at most `limit` bytes, decompressed if needed.
 
@@ -147,7 +149,7 @@ def parse_body(data, encoding, limit, max_containers=None):
     stack = [(body, 0)]
     while stack:
         item, depth = stack.pop()
-        if depth > 96:
+        if depth > MAX_JSON_NESTING:
             raise ValueError("JSON request too deeply nested")
         if isinstance(item, (dict, list)):
             values = item.values() if isinstance(item, dict) else item
@@ -646,7 +648,7 @@ def create_app(path=None, key=None):
             response.headers["Preference-Applied"] = "respond-async"
             return response
         start = time.monotonic()
-        result = store.submit(name, declare_embedding_targets(store, name, body))
+        result = store.submit(name, body)
         result.setdefault("performance", {})["server_total_ms"] = elapsed(start)
         return result
 

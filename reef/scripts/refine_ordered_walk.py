@@ -28,7 +28,8 @@ PROOF = Path(__file__).resolve().parent.parent / "proofs" / "OrderedWalk.lean"
 QUERIES_PER_NAMESPACE = 20
 FIELDS = {"a": 0, "b": 1, "id": 2}
 OPERATORS = {"Lt": 0, "Lte": 1, "Gt": 2, "Gte": 3}
-KINDS = ("int", "uint", "float", "datetime")
+KINDS = ("int", "uint", "float", "datetime", "string")
+RANGED = ("float", "datetime")
 ID_KINDS = ("uint", "string", "uuid")
 SIGNED = 2**63
 FIRST_DAY, EPOCH, LAST_DAY = datetime(1, 1, 1), datetime(1970, 1, 1), datetime(9999, 12, 31)
@@ -43,6 +44,7 @@ NUMBERS = {
         (LAST_DAY - EPOCH) // MILLISECOND,
     ),
 }
+TEXTS = ("", "a", "A", "ab", "ab ", 'ab"', "b", "\u00e9", "\uffff", "\U0001f600", "x" * 256, "x" * 300)
 CHARACTERS = ("a", "b", "A", "0", "9", " ", "\u00e9", "\ue000", "\uffff", "\U0001f600")
 BRANCHES = {
     "entries of the whole namespace",
@@ -73,7 +75,13 @@ class Namespace:
         self.kinds = {field: rng.choice(KINDS) for field in ("a", "b")}
         self.pools = {field: self.pool(kind) for field, kind in self.kinds.items()}
         self.scale = max(
-            (Fraction(value).denominator for pool in self.pools.values() for value in pool), default=1
+            (
+                Fraction(value).denominator
+                for pool in self.pools.values()
+                for value in pool
+                if not isinstance(value, str)
+            ),
+            default=1,
         )
         self.kinds["id"] = rng.choice(ID_KINDS)
         size = rng.choice((0, 1, 2, 5, 12, 25, 40, 40, 90))
@@ -84,6 +92,8 @@ class Namespace:
 
     def pool(self, kind):
         """Return the few values of one attribute, so that many documents tie."""
+        if kind == "string":
+            return self.rng.sample(TEXTS, self.rng.randint(1, 6))
         near = [self.rng.randrange(5) for _ in range(3)]
         if kind == "float":
             near = [value / 4 for value in near]
@@ -175,21 +185,22 @@ class Namespace:
         field = rng.choice(("a", "a", "b", "b", "id"))
         value = rng.choice(self.pools[field])
         spelled = wire(self.kinds[field], value, rng)
-        if shape < 0.85 and field != "id":
+        if shape < 0.85 and (field != "id" or self.kinds["id"] != "uint"):
             if self.kinds[field] == "datetime" and rng.random() < 0.3:
                 value = spelled = rng.choice((value, -(2**63) - 1, 2**63))
             operator = rng.choice(tuple(OPERATORS))
             operand = self.key(field, value)
             return [field, operator, spelled], [2, FIELDS[field], OPERATORS[operator], *operand]
+        ranged = int(self.kinds[field] in RANGED)
         if shape < 0.92:
             options = rng.sample(self.pools[field], min(3, len(self.pools[field])))
-            model = [1]
+            model = [3, FIELDS[field], ranged, len(options)]
             for one in options:
-                model = [6, 3, FIELDS[field], *self.nullable(field, one), *model]
+                model += self.nullable(field, one)
             return [field, "In", [wire(self.kinds[field], one, rng) for one in options]], model
         if field != "id" and rng.random() < 0.4:
             value = spelled = None
-        equal = [3, FIELDS[field], *self.nullable(field, value)]
+        equal = [3, FIELDS[field], ranged, 1, *self.nullable(field, value)]
         return rng.choice((([field, "Eq", spelled], equal), ([field, "NotEq", spelled], [4, *equal])))
 
     def sorts(self):
@@ -283,7 +294,7 @@ class Comparison:
             line.append(int(allowed is not None))
             for keys in (sorted(allowed or ()), entries, absent):
                 line += [len(keys), *places(keys)]
-            count = "*" if counted is None or order.field == "id" else counted
+            count = "*" if counted is None else counted
             self.add(line, f"true {count};{shown(page)}", f"first_keys of {about}")
         self.walks.clear()
 
@@ -355,7 +366,7 @@ def observe(store, db, space, comparison, count):
 
 
 def add_encodings(comparison, rng):
-    """Add lines for ordered.sortable of uints and the clamped operand of ordered.span."""
+    """Add lines for ordered.sortable of uints and texts and the clamped operand of ordered.span."""
     values = [*NUMBERS["uint"], *(rng.getrandbits(rng.randint(1, 64)) for _ in range(500))]
     for value in values:
         stored = ordered.sortable(value, "uint")
@@ -365,6 +376,11 @@ def add_encodings(comparison, rng):
         value = rng.choice((-1, 1)) * rng.getrandbits(rng.randint(1, 70))
         found = ordered.span(["d", "Lt", value], lambda field: "datetime")
         comparison.add([5, value], str(found.conditions[0][1]), f"span operand {value}")
+    for _ in range(200):
+        text = "x" * rng.randrange(240, 260) + "".join(rng.choices(CHARACTERS, k=rng.randrange(12)))
+        stored = " ".join(str(ord(char)) for char in ordered.sortable(text, "string"))
+        limit = attributes.MAX_POSTING_BYTES
+        comparison.add([6, limit, len(text), *map(ord, text)], stored, f"sortable({text!r})")
 
 
 def evaluate(lines):

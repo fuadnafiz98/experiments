@@ -100,7 +100,7 @@ Every file of the package `reef/`:
 | `source.py` | Row sources: `ListSource` (decoded documents) and `IndexedSource`, which picks the read path |
 | `plan.py` | Names the path of each part of a query, and the reason for a scan |
 | `attributes.py` | Postings of filterable values; selects candidates for selective filters |
-| `ordered.py` | Numbers and dates in value order: ranges and sorts |
+| `ordered.py` | Values and array elements in value order: ranges, float equality, glob prefixes; sorts by numbers and dates |
 | `predicate.py` | A filter as SQL over the index: a test of one key, or all matching keys |
 | `walk.py` | The first page of an attribute sort under a filter |
 | `counts.py` | Counts, and counts per group, from the index alone |
@@ -110,7 +110,7 @@ Every file of the package `reef/`:
 | `vector_cache.py` | Whole vector columns in memory between queries |
 | `bulk.py` | Many keys from SQLite as one value instead of row by row |
 | `index.py` | Life of an index: install, trust, update, rebuild, clone, drop, verify |
-| `index_meta.py` | Index format (6), signature and whether an index may be used |
+| `index_meta.py` | Index format (8), signature and whether an index may be used |
 | `builder.py` | Index builds and text option changes in short write transactions |
 | `index_cli.py` | `python -m reef.index check` and `rebuild` |
 | `worker.py` | One background thread for index upkeep, builds, free space and samples |

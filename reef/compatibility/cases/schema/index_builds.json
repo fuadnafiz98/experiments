@@ -1,0 +1,103 @@
+[
+ {
+  "id": "S142",
+  "also_shows": ["S143", "S162", "S163", "S164", "S165", "W125", "W126", "W193", "W82", "K24"],
+  "area": "schema and namespaces",
+  "title": "index status shows when the new index is ready",
+  "url": "https://turbopuffer.com/docs/schema",
+  "classification": "done",
+  "steps": [
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {
+     "schema": {"t": {"type": "string", "full_text_search": true}},
+     "upsert_rows": {"$rows": [20000, {"id": "$n", "t": "running foxes and other words here"}]}
+    },
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {"status": 200, "body": [["index", "equals", {"status": "up-to-date"}]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "running"], "limit": 1},
+    "expect": {"status": 200, "body": [["rows", "length", 1]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "run"], "limit": 1},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", []]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns",
+    "body": {"schema": {"t": {"type": "string", "full_text_search": {"stemming": true}}}},
+    "expect": {"status": 200}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "expect": {
+     "status": 200,
+     "body": [
+      ["index.status", "equals", "updating"],
+      ["index.unindexed_rows", "at_least", 1],
+      ["index.unindexed_bytes", "at_least", 1],
+      ["approx_row_count", "equals", 20000]
+     ]
+    }
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "running"], "limit": 1},
+    "expect": {"status": 200, "body": [["rows", "length", 1]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["id", "asc"], "limit": 3, "filters": ["id", "Gt", 19997]},
+    "expect": {"status": 200, "body": [["rows.*.id", "equals", [19998, 19999, 20000]]]}
+   },
+   {
+    "sdk": "namespace.metadata",
+    "expect": {"status": 200, "body": [["index.status", "matches", "^(updating|up-to-date)$"]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/copy",
+    "body": {"copy_from_namespace": "ns"},
+    "expect": {"status": 200, "body": [["rows_affected", "equals", 20000]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/ns/metadata",
+    "wait": true,
+    "expect": {"status": 200, "body": [["index", "equals", {"status": "up-to-date"}]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/ns/query",
+    "body": {"rank_by": ["t", "BM25", "run"], "limit": 1},
+    "expect": {"status": 200, "body": [["rows", "length", 1]]}
+   },
+   {
+    "method": "GET",
+    "path": "/v2/namespaces/copy/metadata",
+    "wait": true,
+    "expect": {"status": 200, "body": [["index", "equals", {"status": "up-to-date"}]]}
+   },
+   {
+    "method": "POST",
+    "path": "/v2/namespaces/copy/query",
+    "body": {"rank_by": ["t", "BM25", "run"], "limit": 1},
+    "expect": {"status": 200, "body": [["rows", "length", 1]]}
+   }
+  ]
+ }
+]

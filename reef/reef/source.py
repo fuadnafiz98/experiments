@@ -15,7 +15,7 @@ from .bodies import without_members
 from .config import env_int, index_settings
 from .deadline import QueryTimeout, check, checked, scanning
 from .filters import compile_filter
-from .index_meta import measured_totals
+from .index_meta import FORMAT, measured_totals, read_meta
 from .layout import Codec, read_layout
 from .schema import _DENSE, is_vector_type, type_of
 
@@ -599,7 +599,8 @@ class IndexedSource:
         """The ordered index of this namespace, or None while it is not in the current format."""
         if not self.current:
             return None
-        return ordered.Reader(self.db, self.name, self.info["schema"], self.count)
+        complete = read_meta(self.db, self.name).version == FORMAT
+        return ordered.Reader(self.db, self.name, self.info["schema"], self.count, complete)
 
     def account_scan(self):
         """Bill the whole namespace, as a scan does, for a query answered without one."""
