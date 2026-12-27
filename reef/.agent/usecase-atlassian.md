@@ -1,0 +1,15 @@
+# atlassian use case (port 8953)
+- story read; script benchmarks/use_cases/atlassian.py works at scale 0.02 (all phases)
+- at 0.02 every phase works; CMEK searches all plan=scan (known A171)
+- lock waits are ~10 min each: keep few locked sections
+- full run: load,warm -> f_load.json; then restart+cold, restart+hinted, updates,encryption, concurrent, noisy, features,offboard
+- ops probes (small second instance): grant prefix tenant-1 also opens tenant-10 (no exact-name grant); new/revoked API key and new/removed CMEK key need a restart (A2, W114); other key on later write 400 (W117); copy with other source_region 400 (D19); 1000 scoped keys no latency cost
+- 18:59 full load running in slices; chain.sh does cold/hinted/concurrent/noisy,updates/encryption,features; then offboard + backup + rotation by hand
+- full: load 782 docs/s big, 1403 small; big (120k) p50: semantic_acl 90 bm25_acl 491 hybrid 543 facets 472; recall 1.0; cold small 10.2 vs hinted 6.8 vs warm 6.4; hint did not help 120k ns (210 vs 207)
+- disk of the machine down to 0.6 GB, delete DB asap
+- 19:39-19:43 my server inherited the flock fd and blocked the lock; someone stopped it; now flock -o and server started outside
+- orphaned offboard deleted BIG early at 20:16: DELETE took 61.9 s (120k chunks). concurrent: qps falls 56->22 from 1 to 32 clients. Need to reload BIG for noisy/updates/probe
+- CMEK 8000 docs hybrid 986 ms vs 45 plain (scan); deletes ~0.3-0.5 ms/chunk; chain3 running (reload, noisy, probe+updates, concurrent2, offboard with writer)
+- noisy: 4 clients on BIG semantic_acl -> 4 s per query each (90 ms alone), 16 -> small tenants starve w/ 429. facets with Or-ACL 572 ms vs count 26. permission change of a space 708 rows 2.5 s. next: diag of vector-probe collapse w/ ANN_EXACT_BELOW=200000, then offboard
+- diag: vector-probe path 14/s (1 client) -> 3.5/s (4 clients); exact path (REEF_ANN_EXACT_BELOW=200000) flat 11/s. offboard: DELETE of 120k chunks 54.1 s, other tenants' writes 3x503 and one 9.1 s. small-tenant hybrid 96/s->22/s from 1 to 32 clients. left: backup, cleanup
+- backup online 418 MB 4.9 s, export 1.6 s / load 10.5 s; DB deleted, server stopped; DONE

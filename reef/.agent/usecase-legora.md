@@ -1,0 +1,9 @@
+- story: 2B+ chunks, 10M+ ns (1 per matter, + firm-wide ns), BYOC Azure, CMEK per ns, RAM-only cache, vector+BM25+metadata filters hybrid; 100ms p90 hot, 800ms p90 / ~2s p99 cold, 10ms p50, 99.5% hot, 98% recall@10, strong consistency; next: cross-matter agentic (filter matters by metadata then per-ns hybrid), public corpus pinned >=10B, multimodal embeddings. DiskANN before 20s p99
+- design: 400 matters (odd firms CMEK), firm-wide ns, catalog ns, largest matter 10k + CMEK twin by copy, pinned public 10k; 256d. Disk only 1.7GB free -> small
+- smoke ok (scale .05): encrypted ns scan ~12ms per 500 docs; full run at --scale 0.5 on disk due to 1GB free, then bigger encrypted twin on /dev/shm
+- 19:38 root disk 0.5GB free: moved DB to /dev/shm/legora (RAM; no fsync cost -> write figures favourable), scale 1.0, fewer lock acquisitions
+- 19:56 load, cold done; ops.py in scratch does revoke/keys/grants/20k CMEK/backup/probe afterwards
+- 20:17 timing.lock held by superhuman server pid 1467 (inherited fd); reported to main, not touched; doing untimed checks
+- 20:45 mixed done; upkeep left, then ops.py
+- 20:55 full run done, full.json in scratch: CMEK 10k hybrid 2.6s vs 59ms; 8 agents on CMEK matter p50 24.7s, RSS peak 1258MB; phrase p95 1.6s; recall 1.0; 429s at 16 agents. now ops.py
+- done; server stopped, db deleted; results in scratch full.json, ops.log

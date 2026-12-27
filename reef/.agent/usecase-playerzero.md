@@ -1,0 +1,8 @@
+- story read; design: ns per branch, 1x40k + 8x2k repos, 256 dims, ~200 branches. script written, smoke test next
+- smoke ok (format1: 11KB per branched doc, format2 6.4KB; branch ~0.22 ms/doc; main run with REEF_BODY_FORMAT=2 in main1.out
+- lock starvation: main1 waits since 19:55; doing functional probes on port 8978 (probe.db)
+- probes (small, 12k docs): branch 0.33 ms/doc and other writes wait for all of it, reads go on (p95 10 ms); async copy survives kill -9; backup online 337 MB 4.9 s; metadata approx_logical_bytes 6238/doc vs 1460 billed (vectors counted as JSON text) = new lack; scoped key cannot branch foreign repo (403)
+- main1 restarted 20:18, waits for lock
+- main1 finished 20:38, kept in scratch keep_main1.json; copy_from of 30k docs blocked a write elsewhere >15 s => 503; branch 8.5-10.8 s; next: restart+cold, load_test, features, namespaces
+- one.out: delete of a 30k branch holds the write lock 14.7 s; branch adds 198 MB vs 250 copy; 3 branches at once -> 503
+- all runs done, databases deleted

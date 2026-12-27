@@ -1,0 +1,14 @@
+# fal: story read (300M assets, 225K ns, 17ms p50, recall 99.5%, 1K+ id lists); writing benchmarks/use_cases/fal.py
+- script works at scale 0.05 (serve.sh in scratch). 33 KB/doc in body format 1 -> full run with REEF_BODY_FORMAT=2. In-list plans: candidates / bm25-filtered, ok.
+- probing: patch of an undeclared `vector_v2` list column is stored as float array (55 MB for 396 docs, slow), schema add 400.
+- limits: In list of 100,000 uuids 0.48 s ok, 120,000 -> 400 "Request exceeds 4194304 bytes"; a hybrid repeats the list per subquery so about 53,000 per request.
+- small-scale throughput collapses: 1 client 33/s, 4: 20/s, 8: 16/s, 32: 12/s + 429s. Test REEF_MAX_CONCURRENT_QUERIES=1..2 later.
+- tpuf docs: vectors cannot be patched/added later; so re-embed = export + new namespace (works).
+- next: full run scale 1, REEF_BODY_FORMAT=2, db full.sqlite3; then cold after restart
+- 20:17 lock queue is ~9 waiters x 90 s; script now holds the lock in bundles of ~60 s; full run started in background (full.err)
+- 20:20 stage2.sh waits for full run, then cold+inclusion, cap1 mix, probing inclusion, ops (access keys, backup). Outputs *.err/ops.out in scratch
+- full scale 1 (40k assets, 400 accounts, body format 2, 15.8 KB/asset): load 523/s; saved->found p50 23 ms, 0 wrong; hybrid warm p50 12.2 p95 28 (largest 20k account 111); In list ids 100/1000/2000/5000/10000: 20/101/136/189/312 ms, recall 1.0, 0 outside; mix 49/s at 1 client, 17/s at 4, 19 at 8, 10/s at 32+writer, 450 of 599 429s without retries; RSS 332 -> 695 MB after mix
+- org search 5/20/50 accounts 53/169/451 ms; re-embed 1648 assets export .11 + write 1.9 s; 3000 idle ns 86/s, 37 KB each (2 assets); startup with 3340 ns 8.1 s; cold: largest first 1110 ms then 124; accounts first p50 12.2, second 7.8, after hint 8.8; stage2 goes on with cap1, probe, ops
+- cap REEF_MAX_CONCURRENT_QUERIES=1: 4 clients 41/s (17), 8: 52/s (19), 32+writer 26/s (10). Probing forced: far lists of 5000/10000 recall 0.96/0.94 (worst .7). ops: scoped key 403 elsewhere, prefix 00001 opens 000019 (A192), backup 6.8 s for 740 MB, queries 48->51 ms beside. ANN alone In 1000/5000/10000: 65/120/196 ms, BM25 28/30/56.
+- remaining: py-spy on the list query, delete dbs, stop server
+- done; dbs deleted, server stopped

@@ -1,0 +1,16 @@
+# kepler use case (port 8960)
+- story: 100M+ docs, shared SEC ns 100M+, org/user ns of few dozen docs, hybrid RRF -> ext rerank 20 -> verifier neighbours; 85ms p90, 940 p99, 1.2s max; plans BYOC, CMEK, pinning
+- script benchmarks/use_cases/kepler.py written; scratch start.sh run.sh; smoke next
+- 0.05 smoke ok; full run scale 0.85 (102k public) started, out full.json/full.err; probe.py on port 18960
+- probes done: fin tokens OK (10-K, $4,812.7); hosted rerank/embed names 400; stub rerank OK; key prefix org-001 opens org-0010; one key = one prefix ('API keys must be distinct'), so public+private needs 2 keys; ARN key 400; format1 15KB/chunk vs format2 6.7
+- 20:25 load slice 1 done; chain.sh continues (cold,warm,traffic -> rest.json; accuracy,upkeep -> last.json)
+- load done: 149,409 chunks 546 ns 1181/s, batch500 p50 887, private ns write p50 505 (4 uploaders), db 1068MB
+- cold: shared first 1684 ms (hinted 881), warm hybrid 446 p50 no filter / 36 company filter / 289 form+years; vector alone 59, bm25 80; org 13; org with key 81 (scan); pin no effect. details rest.err
+- diag.py: why hybrid 446 > 59+80 (title+text Sum? 50 candidates? attributes?)
+- traffic done (rest.json): 1 analyst question p50 1.2 s, 9 searches/s; 4 -> 9.0 s, 35x429; 8 -> 11.7 s, 148x429, 9 errors after SDK retries
+- FINDING new: BM25 Sum over title+text reads every doc (exhaustive_search_count 102000 vs 98): 522 ms vs 109 (text) + 42 (title); hybrid 535 vs 185; plan header still says bm25-stream
+- next: last.json (accuracy, upkeep), cap2 trial, backup under load, delete db
+- accuracy: recall@10 0.945 shared, 1.0 company, 0.81 form+years (6% of docs), probe path at 102k; rec endpoint says 1.0; next trial.py (exact truth check, REEF_ANN_EXACT_BELOW, cap 2)
+- trial: default recall 0.961 / 0.827 (form+years), exact scan 0.993 ceiling (data altered by traffic+upkeep), exact 80 ms vs probe 69; upkeep: amend by filter 1.7 s, patch by filter 1.4 s, delete by ids 59 ms; cap trials queued
+- trial.out done: cap2 4 analysts 3.0 s vs 9.0 default (10.2/s vs 4.9/s); 1 analyst same; text-only 1 analyst 0.79 s. next last probes (backup beside queries, Sum cause), final smoke, delete
+- finished; db and server removed. Sum/Product/Max BM25 reads all docs (103920 vs 20); boost by filter in Sum scans 1360 ms; backup 12 s for 1.08 GB, no stall
