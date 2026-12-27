@@ -944,28 +944,36 @@
   ]
  },
  {
-  "id": "T119",
-  "area": "text search",
-  "title": "Language dutch (stemming)",
-  "url": "https://turbopuffer.com/docs/fts#supported-languages",
-  "classification": "done",
-  "steps": [
-   {
-    "method": "POST",
-    "path": "/v2/namespaces/ns",
-    "body": {
-     "schema": {"t": {"type": "string", "full_text_search": {"language": "dutch", "stemming": true}}},
-     "upsert_rows": [{"id": 1, "t": "katten"}]
-    },
-    "expect": {"status": 200}
-   },
-   {
-    "method": "POST",
-    "path": "/v2/namespaces/ns/query",
-    "body": {"rank_by": ["t", "BM25", "kat"], "limit": 10},
-    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
-   }
-  ]
+   "id": "T119",
+   "area": "text search",
+   "title": "Language dutch (stemming)",
+   "url": "https://turbopuffer.com/docs/fts#supported-languages",
+   "classification": "partial",
+   "difference": "Reef's Dutch stemmer is a newer algorithm than the vendor's, so some word forms no longer find each other.",
+   "steps": [
+     {
+       "method": "POST",
+       "path": "/v2/namespaces/ns",
+       "body": {
+         "schema": {"t": {"type": "string", "full_text_search": {"language": "dutch", "stemming": true}}},
+         "upsert_rows": [{"id": 1, "t": "katten"}, {"id": 2, "t": "de verhelderde uitleg"}]
+       },
+       "expect": {"status": 200}
+     },
+     {
+       "method": "POST",
+       "path": "/v2/namespaces/ns/query",
+       "body": {"rank_by": ["t", "BM25", "kat"], "limit": 10},
+       "expect": {"status": 200, "body": [["rows.*.id", "equals", [1]]]}
+     },
+     {
+       "method": "POST",
+       "path": "/v2/namespaces/ns/query",
+       "body": {"rank_by": ["t", "BM25", "verhelderd"], "limit": 10},
+       "documented": {"status": 200, "body": [["rows.*.id", "equals", [2]]]},
+       "observed": {"status": 200, "body": [["rows.*.id", "equals", []]]}
+     }
+   ]
  },
  {
   "id": "T122",

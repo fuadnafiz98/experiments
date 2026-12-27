@@ -434,5 +434,26 @@
     "observed": {"headers": [["x-reef-plan", "equals", "scan"]]}
    }
   ]
- }
+ },
+  {
+    "id": "S257",
+    "area": "schema and namespaces",
+    "title": "ann left out on [][N]f32: late interaction is opt-in",
+    "url": "https://turbopuffer.com/docs/schema",
+    "classification": "partial",
+    "difference": "The documented default late_interaction false is refused when it is written out; without ann Reef switches late interaction on.",
+    "steps": [
+      {
+        "method": "POST",
+        "path": "/v2/namespaces/ns",
+        "body": {
+          "distance_metric": "cosine_distance",
+          "schema": {"m": {"type": "[][2]f32", "ann": {"late_interaction": false}}},
+          "upsert_rows": [{"id": 1, "m": [[1, 0]]}]
+        },
+        "documented": {"status": 200},
+        "observed": {"status": 400, "body": [["error", "contains", "late_interaction"]]}
+      }
+    ]
+  }
 ]

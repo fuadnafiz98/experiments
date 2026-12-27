@@ -83,30 +83,30 @@
   ]
  },
  {
-  "id": "T98",
-  "area": "text search",
-  "title": "Tokenizer smartcn (Chinese, dictionary)",
-  "url": "https://turbopuffer.com/docs/fts#tokenizers",
-  "classification": "partial",
-  "difference": "Reef cuts Chinese text with another dictionary that keeps longer words, so a search for a common word can miss a document.",
-  "steps": [
-   {
-    "method": "POST",
-    "path": "/v2/namespaces/ns",
-    "body": {
-     "schema": {"t": {"type": "string", "full_text_search": {"tokenizer": "smartcn"}}},
-     "upsert_rows": [{"id": 1, "t": "南京市长江大桥"}, {"id": 2, "t": "中华人民共和国"}]
-    },
-    "expect": {"status": 200}
-   },
-   {
-    "method": "POST",
-    "path": "/v2/namespaces/ns/query",
-    "body": {"rank_by": ["t", "BM25", "人民"], "limit": 10},
-    "documented": {"status": 200, "body": [["rows.*.id", "equals", [2]]]},
-    "observed": {"status": 200, "body": [["rows.*.id", "equals", []]]}
-   }
-  ]
+   "id": "T98",
+   "area": "text search",
+   "title": "Tokenizer smartcn (Chinese, dictionary)",
+   "url": "https://turbopuffer.com/docs/fts#tokenizers",
+   "classification": "partial",
+   "difference": "Reef cuts Chinese text with another dictionary that keeps longer words, so a search for a common word can miss a document.",
+   "steps": [
+     {
+       "method": "POST",
+       "path": "/v2/namespaces/ns",
+       "body": {
+         "schema": {"t": {"type": "string", "full_text_search": {"tokenizer": "smartcn"}}},
+         "upsert_rows": [{"id": 1, "t": "南京市长江大桥"}, {"id": 2, "t": "中华人民共和国"}]
+       },
+       "expect": {"status": 200}
+     },
+     {
+       "method": "POST",
+       "path": "/v2/namespaces/ns/query",
+       "body": {"rank_by": ["t", "BM25", "长江"], "limit": 10},
+       "documented": {"status": 200, "body": [["rows.*.id", "equals", [1]]]},
+       "observed": {"status": 200, "body": [["rows.*.id", "equals", []]]}
+     }
+   ]
  },
  {
   "id": "T99",
