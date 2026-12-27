@@ -351,54 +351,53 @@
   ]
  },
  {
-  "id": "F106",
-  "also_shows": ["F107"],
-  "area": "filters",
-  "title": "Native vector filtering keeps recall high",
-  "url": "https://turbopuffer.com/docs/filtering#how-it-works",
-  "classification": "done",
-  "steps": [
-   {
-    "method": "POST",
-    "path": "/v2/namespaces/ns",
-    "body": {
-     "distance_metric": "euclidean_squared",
-     "schema": {"t": {"type": "string", "glob": true}},
-     "upsert_rows": {"$rows": [3000, {"id": "$n", "vector": ["$n", 0], "g": 1, "t": "common"}]}
-    },
-    "expect": {"status": 200}
-   },
-   {
-    "method": "POST",
-    "path": "/v2/namespaces/ns",
-    "body": {
-     "upsert_rows": [
-      {"id": 2900, "vector": [2900, 0], "g": 7, "t": "rare word"},
-      {"id": 1500, "vector": [1500, 0], "g": 7, "t": "rare word"},
-      {"id": 2950, "vector": [2950, 0], "g": 7, "t": "rare word"}
-     ]
-    },
-    "expect": {"status": 200}
-   },
-   {
-    "method": "POST",
-    "path": "/v2/namespaces/ns/query",
-    "body": {"rank_by": ["vector", "ANN", [0, 0]], "limit": 10, "filters": ["g", "Eq", 7]},
-    "expect": {"status": 200, "body": [["rows.*.id", "equals", [1500, 2900, 2950]]]}
-   },
-   {
-    "method": "POST",
-    "path": "/v2/namespaces/ns/query",
-    "body": {"rank_by": ["vector", "ANN", [3000, 0]], "limit": 2, "filters": ["t", "Glob", "*rare*"]},
-    "expect": {"status": 200, "body": [["rows.*.id", "equals", [2950, 2900]]]}
-   },
-   {
-    "method": "POST",
-    "path": "/v1/namespaces/ns/_debug/recall",
-    "body": {"num": 5, "top_k": 3, "filters": ["g", "Eq", 7]},
-    "expect": {"status": 200, "body": [["avg_recall", "equals", 1.0]]}
-   }
-  ]
+   "id": "F107",
+   "area": "filters",
+   "title": "Partial post-filtering can reduce recall on vector queries (stated trade-off)",
+   "url": "https://turbopuffer.com/docs/filtering#how-it-works",
+   "classification": "done",
+   "steps": [
+     {
+       "method": "POST",
+       "path": "/v2/namespaces/ns",
+       "body": {
+         "distance_metric": "euclidean_squared",
+         "schema": {"t": {"type": "string", "glob": true}},
+         "upsert_rows": {"$rows": [3000, {"id": "$n", "vector": ["$n", 0], "g": 1, "t": "common"}]}
+       },
+       "expect": {"status": 200}
+     },
+     {
+       "method": "POST",
+       "path": "/v2/namespaces/ns",
+       "body": {
+         "upsert_rows": [
+           {"id": 2900, "vector": [2900, 0], "g": 7, "t": "rare word"},
+           {"id": 1500, "vector": [1500, 0], "g": 7, "t": "rare word"},
+           {"id": 2950, "vector": [2950, 0], "g": 7, "t": "rare word"}
+         ]
+       },
+       "expect": {"status": 200}
+     },
+     {
+       "method": "POST",
+       "path": "/v2/namespaces/ns/query",
+       "body": {"rank_by": ["vector", "ANN", [0, 0]], "limit": 10, "filters": ["g", "Eq", 7]},
+       "expect": {"status": 200, "body": [["rows.*.id", "equals", [1500, 2900, 2950]]]}
+     },
+     {
+       "method": "POST",
+       "path": "/v2/namespaces/ns/query",
+       "body": {"rank_by": ["vector", "ANN", [3000, 0]], "limit": 2, "filters": ["t", "Glob", "*rare*"]},
+       "expect": {"status": 200, "body": [["rows.*.id", "equals", [2950, 2900]]]}
+     },
+     {
+       "method": "POST",
+       "path": "/v1/namespaces/ns/_debug/recall",
+       "body": {"num": 5, "top_k": 3, "filters": ["g", "Eq", 7]},
+       "expect": {"status": 200, "body": [["avg_recall", "equals", 1.0]]}
+     }
+   ]
  },
  {
   "id": "F63",

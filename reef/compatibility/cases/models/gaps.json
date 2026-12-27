@@ -272,5 +272,46 @@
     "observed": {"status": 200, "body": [["rows.0.embed_text.0", "equals", 32764.0]]}
    }
   ]
- }
+ },
+  {
+    "id": "D191",
+    "area": "models and copies",
+    "title": "Same-named computed attributes with different definitions in a multi-query are refused also without model reranking",
+    "url": "https://turbopuffer.com/docs/reranking",
+    "classification": "partial",
+    "difference": "Reef refuses them only with a reranking model; with RRF one column then mixes both definitions. Only the reranking page states the rule.",
+    "steps": [
+      {
+        "method": "POST",
+        "path": "/v2/namespaces/ns",
+        "body": {
+          "schema": {"t": {"type": "string", "full_text_search": true}},
+          "upsert_rows": [{"id": 1, "t": "password reset"}, {"id": 2, "t": "refund policy"}]
+        },
+        "expect": {"status": 200}
+      },
+      {
+        "method": "POST",
+        "path": "/v2/namespaces/ns/query",
+        "body": {
+          "queries": [
+            {
+              "rank_by": ["t", "BM25", "password"],
+              "limit": 5,
+              "compute_attributes": {"b": ["t", "BM25", "password"]}
+            },
+            {
+              "rank_by": ["t", "BM25", "policy"],
+              "limit": 5,
+              "compute_attributes": {"b": ["t", "BM25", "policy"]}
+            }
+          ],
+          "rerank_by": ["RRF"],
+          "limit": 5
+        },
+        "documented": {"status": 400},
+        "observed": {"status": 200}
+      }
+    ]
+  }
 ]
