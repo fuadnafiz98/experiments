@@ -273,6 +273,18 @@ Hand-overs in this round. Lane C merges the README text, new default values in `
 - Namespace list by prefix (L26): replace the `substr` test by a lower and an upper bound on the name. Finished when the first page for the last prefix at 300,001 namespaces takes the same 3 ms as for the first (20.5 ms today). Oracle: the list tests, with prefixes that end in the highest byte.
 - README notes: the `{region}` form of the address for adapters that always send a region (L28, K63); that a list of numbers in an undeclared attribute becomes `[]float` and how to declare a second vector column in a new namespace (W6); what the recall endpoint measures (W4); the disk figures of body format 2 from this document (L6).
 
+#### Added from the independent audit (branch reef-doc-audit-b0f1ad8, files in [audit/](audit/README.md))
+
+The audit rechecked the 1,730 rows from the documentation alone. Its causes match the list above; these points are new or sharper and belong to U1:
+
+| Lane | Addition | Finish test |
+| --- | --- | --- |
+| A | Recall on vectors without clusters: 100,001 normalized Gaussian vectors of 64 dimensions gave recall@10 of 0.56 unfiltered and 0.53 with a 10 % filter. U1-A2 and U1-A3 must hold recall@10 of at least 0.90 on this corpus, filtered at 1, 10, 50 and 100 %, as well as on the clustered corpora. If probing cannot reach it at a size, Reef ranks exactly. | A test with that corpus at a smaller size that still probes, and the measurement at 100,001 |
+| B | A schema `drop` removes the stored values and answers `rows_affected: 0` (S137). The removal is what was asked; the count is wrong. Report the number of documents that lost a value. Also W160 (async copy with `sharding` or `encryption` settings) and K74 (`updateMetadata` with `read_only: false` and `pinning: null`): read [audit/differences.tsv](audit/differences.tsv) and bring Reef to the documented answer. | One test per row |
+| C | Error forms that the audit moved from done to partial: A45, A51, A54, A55, A56, A58, A76, A42, A43 (rows of [audit/differences.tsv](audit/differences.tsv)). Part of U1-C2. | One test per row |
+
+Rows the audit marks "documentation conflict" (W6, S100, W117, W152, S175, S226, K38, S137's place in the guide) stay as they are.
+
 #### U1 gate
 
 - One run of `scripts/verify.sh` on the combined tree.
