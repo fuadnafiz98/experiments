@@ -1,0 +1,167 @@
+order	effort	cause	id	item	status	evidence	case
+1	large	ANN candidate selection, tuning and sampled recall	V5	Index automatically tuned for 90-100% recall	partial	stress.jsonl ANN	
+2	large	ANN candidate selection, tuning and sampled recall	A114	Vector search recall@10 90-100%	partial	stress.jsonl ANN	
+3	large	ANN candidate selection, tuning and sampled recall	V6	Automatic recall monitoring of production queries	partial	http-V.jsonl + sdk-V.jsonl + method-V.jsonl + concepts:202, vector:14	V4
+4	large	ANN candidate selection, tuning and sampled recall	F106	Native vector filtering keeps recall high	partial	http-F.jsonl + sdk-F.jsonl + method-F.jsonl + filtering:570-574, concepts:202-203	F106
+5	large	Token boundaries, Unicode versions, stopwords, folding and highlights	T77	fragment_by word	partial	http-T.jsonl + sdk-T.jsonl + method-T.jsonl	T77
+6	large	Token boundaries, Unicode versions, stopwords, folding and highlights	T91	word_v2 classifies codepoints by Unicode 16.0	partial	http-T.jsonl + sdk-T.jsonl + method-T.jsonl	T91
+7	large	Token boundaries, Unicode versions, stopwords, folding and highlights	T93	word_v1 classifies codepoints by Unicode 10.0	partial	http-T.jsonl + sdk-T.jsonl + method-T.jsonl	T93
+8	large	Token boundaries, Unicode versions, stopwords, folding and highlights	T98	Tokenizer smartcn (Chinese, dictionary)	partial	http-T.jsonl + sdk-T.jsonl + method-T.jsonl	T98
+9	large	Token boundaries, Unicode versions, stopwords, folding and highlights	T99	Tokenizer kuromoji (Japanese, dictionary)	partial	http-T.jsonl + sdk-T.jsonl + method-T.jsonl	T99
+10	large	Token boundaries, Unicode versions, stopwords, folding and highlights	T135	Stopword lists of the 12 languages other than English	partial	http-T.jsonl + sdk-T.jsonl + method-T.jsonl	T135
+11	large	Token boundaries, Unicode versions, stopwords, folding and highlights	T137	ascii_folding	partial	http-T.jsonl + sdk-T.jsonl + method-T.jsonl	T137
+12	large	Token boundaries, Unicode versions, stopwords, folding and highlights	K59	tokenizer: smartcn, kuromoji, nori	partial	http-T.jsonl + sdk-T.jsonl + method-T.jsonl	T99
+13	large	Default encryption, local rotation and key lifecycle	A163	Data at rest encrypted with AES-256 by default	missing	stress.jsonl cleartext marker	
+14	large	Default encryption, local rotation and key lifecycle	A184	Encryption at rest with AES-256	partial	stress.jsonl cleartext marker + storage.jsonl	
+15	large	Default encryption, local rotation and key lifecycle	A172	Key revocation blocks access	partial	storage.jsonl removed while running	
+16	large	Default encryption, local rotation and key lifecycle	A173	Key rotation: new writes use the latest key version	missing	storage.jsonl write after local replacement	
+17	large	Default encryption, local rotation and key lifecycle	W113	encryption mode customer-managed, GCP key name example	partial	storage.jsonl create and copy	
+18	large	Default encryption, local rotation and key lifecycle	W114	encryption mode customer-managed, AWS key ARN example	partial	storage.jsonl create and copy	
+19	large	Default encryption, local rotation and key lifecycle	W116	encryption.encryption_context (SDK type for AWS, not on the page)	missing	http-W.jsonl + sdk-W.jsonl + method-W.jsonl	W116
+20	large	Default encryption, local rotation and key lifecycle	D26	encryption parameter on a copy (customer-managed key)	partial	storage.jsonl create and copy	
+21	large	Default encryption, local rotation and key lifecycle	A165	key_name is a GCP resource id or AWS ARN	partial	storage.jsonl create and copy	
+22	large	Default encryption, local rotation and key lifecycle	K11	write: encryption {mode: default} and {mode: customer-managed, key_name} on a new namespace	partial	storage.jsonl create and copy	
+23	small at proxy	Transport encryption at deployment boundary	A183	Encryption in transit with TLS 1.2+	missing	wire.ndjson seed	
+24	medium	Backpressure, admission and queue times	Q95	Concurrent query limit of the namespace (16, linked limits page)	partial	stress.jsonl admission + challenge.jsonl pinned=false	
+25	medium	Backpressure, admission and queue times	A112	Max concurrent queries per unpinned namespace 16	partial	stress.jsonl admission + challenge.jsonl pinned=false	
+26	medium	Backpressure, admission and queue times	A67	429 too many concurrent queries	partial	challenge.jsonl pinned	
+27	medium	Backpressure, admission and queue times	A69	Full node queues a query up to 800 ms, then 429	partial	stress.jsonl admission	
+28	medium	Backpressure, admission and queue times	A71	Pin the namespace to lift the query limit	partial	challenge.jsonl pinned	
+29	medium	Retry signals, provider failures and deadlines	A42	Retry-After header on retryable errors	partial	http-A.jsonl + sdk-A.jsonl + method-A.jsonl + errors:277	A42
+30	medium	Retry signals, provider failures and deadlines	A43	SDK retries 408/409/429/5xx	partial	http-A.jsonl + sdk-A.jsonl + method-A.jsonl + errors:33-35	A43
+31	medium	Retry signals, provider failures and deadlines	A60	408 Request Timeout	partial	http-A.jsonl + sdk-A.jsonl + method-A.jsonl	A60
+32	medium	Retry signals, provider failures and deadlines	A76	502 embedding or reranking provider error	partial	http-A.jsonl + sdk-A.jsonl + method-A.jsonl + errors:274	A76
+33	medium	Retry signals, provider failures and deadlines	A77	502 provider error includes Retry-After	partial	http-A.jsonl + sdk-A.jsonl + method-A.jsonl	A77
+34	medium	Retry signals, provider failures and deadlines	D89	HTTP 429 when the model provider limits the rate	partial	http-D.jsonl + sdk-D.jsonl + method-D.jsonl	D89
+35	medium	Recall endpoint selection, embedding syntax and limits	V38	Recall samples random vectors from the namespace	partial	http-V.jsonl + sdk-V.jsonl + method-V.jsonl	V38
+36	medium	Recall endpoint selection, embedding syntax and limits	V43	Recall num (integer)	partial	http-V.jsonl + sdk-V.jsonl + method-V.jsonl	V43
+37	medium	Recall endpoint selection, embedding syntax and limits	V46	Recall top_k (integer)	partial	http-V.jsonl + sdk-V.jsonl + method-V.jsonl	V46
+38	medium	Recall endpoint selection, embedding syntax and limits	V52	"Recall rank_by with the text form \[""Embed"",text\]"	missing	http-V.jsonl + sdk-V.jsonl + method-V.jsonl	V52
+39	medium	Recall endpoint selection, embedding syntax and limits	V53	Recall rank_by with a non-vector ranking (SparseKNN, BM25)	partial	http-V.jsonl + sdk-V.jsonl + method-V.jsonl	V53
+40	large	Embedding precision, preprocessing and context handling	D58	embed.dtype, the choice among a model's data types	partial	http-D.jsonl + sdk-D.jsonl + method-D.jsonl + model-options.tsv	D123
+41	large	Embedding precision, preprocessing and context handling	D123	Data type i8 for embeddings (12 listed models)	missing	http-D.jsonl + sdk-D.jsonl + method-D.jsonl	D123
+42	large	Embedding precision, preprocessing and context handling	D125	Input longer than the context length is truncated, not rejected	partial	http-D.jsonl + sdk-D.jsonl + method-D.jsonl	D125
+43	large	Embedding precision, preprocessing and context handling	D127	Query and document prompts added per model	partial	providers.jsonl upstream	
+44	large	Operator-supplied providers and one external reranker per process	W106	schema: native embedding (embed)	partial	model-options.tsv + providers.jsonl	
+45	large	Operator-supplied providers and one external reranker per process	Q18	Native embedding: Embed on a source attribute with ANN	partial	model-options.tsv + providers.jsonl	
+46	large	Operator-supplied providers and one external reranker per process	Q19	Embed with kNN	partial	examples.jsonl kNN model, query model and hybrid	
+47	large	Operator-supplied providers and one external reranker per process	Q20	Embed params: model on a vector attribute	partial	examples.jsonl kNN model, query model and hybrid	
+48	large	Operator-supplied providers and one external reranker per process	Q98	rerank_by model reranking, single query	partial	model-options.tsv + providers.jsonl	
+49	large	Operator-supplied providers and one external reranker per process	Q99	rerank_by.model	partial	model-options.tsv + providers.jsonl	
+50	large	Operator-supplied providers and one external reranker per process	Q217	Second-stage native reranking	partial	model-options.tsv + providers.jsonl	
+51	large	Operator-supplied providers and one external reranker per process	T156	Managed rerank model zeroentropy/zerank-2	partial	model-options.tsv + providers.jsonl	
+52	large	Operator-supplied providers and one external reranker per process	T157	Native embeddings for the vector side	partial	examples.jsonl kNN model, query model and hybrid	
+53	large	Operator-supplied providers and one external reranker per process	V8	Native embeddings: text turned into vectors on write	partial	model-options.tsv + providers.jsonl	
+54	large	Operator-supplied providers and one external reranker per process	S90	embed as a model name	partial	model-options.tsv + providers.jsonl	
+55	large	Operator-supplied providers and one external reranker per process	D55	"schema embed: ""\<model>"" (string form)"	partial	model-options.tsv + providers.jsonl	
+56	large	Operator-supplied providers and one external reranker per process	D142	rerank_by object on a single query	partial	model-options.tsv + providers.jsonl	
+57	large	Operator-supplied providers and one external reranker per process	D155	Model chosen per query, several models side by side	partial	examples.jsonl concurrent model names	
+58	large	Operator-supplied providers and one external reranker per process	A243	google/embeddinggemma-2 (Nov 2026)	partial	model-options.tsv + providers.jsonl	
+59	large	Operator-supplied providers and one external reranker per process	A245	Native reranking (Oct 2026)	partial	model-options.tsv + providers.jsonl	
+60	large	Operator-supplied providers and one external reranker per process	A251	nvidia/nemotron-3.5-embed models (Oct 2026)	partial	model-options.tsv + providers.jsonl	
+61	large	Operator-supplied providers and one external reranker per process	A258	Native embedding (Aug 2026; beta Jul 2026)	partial	model-options.tsv + providers.jsonl	
+62	large	Operator-supplied providers and one external reranker per process	K41	Hosted model names for embed, Embed and rerank_by	partial	model-options.tsv + providers.jsonl	
+63	large	Operator-supplied providers and one external reranker per process	D94	Model baai/bge-m3 (1024)	partial	model-options.tsv + providers.jsonl	
+64	large	Operator-supplied providers and one external reranker per process	D95	Model google/embeddinggemma-2 (128, 256, 512, 768 default)	partial	model-options.tsv + providers.jsonl	
+65	large	Operator-supplied providers and one external reranker per process	D96	Model nvidia/nemotron-3-embed-1b (512, 1024, 2048 default)	partial	model-options.tsv + providers.jsonl	
+66	large	Operator-supplied providers and one external reranker per process	D97	Model nvidia/nemotron-3-embed-8b (512, 1024, 2048, 4096 default)	partial	model-options.tsv + providers.jsonl	
+67	large	Operator-supplied providers and one external reranker per process	D98	Model nvidia/nemotron-3.5-embed-1b (512, 1024, 2048 default)	partial	model-options.tsv + providers.jsonl	
+68	large	Operator-supplied providers and one external reranker per process	D99	Model nvidia/nemotron-3.5-embed-8b (512, 1024, 2048, 4096 default)	partial	model-options.tsv + providers.jsonl	
+69	large	Operator-supplied providers and one external reranker per process	D100	Model qwen/qwen3-embedding-0p6b (256, 384, 512, 768, 1024 default)	partial	model-options.tsv + providers.jsonl	
+70	large	Operator-supplied providers and one external reranker per process	D101	Model qwen/qwen3-embedding-4b (512, 1024 default, 1536, 2048, 2560)	partial	model-options.tsv + providers.jsonl	
+71	large	Operator-supplied providers and one external reranker per process	D102	Model qwen/qwen3-embedding-8b (512, 1024 default, 1536, 2048, 3072, 4096)	partial	model-options.tsv + providers.jsonl	
+72	large	Operator-supplied providers and one external reranker per process	D103	Model voyage/voyage-4-nano (256, 512, 1024 default, 2048)	partial	model-options.tsv + providers.jsonl	
+73	large	Operator-supplied providers and one external reranker per process	D104	Model zeroentropy/zembed-1 (40 to 2560, 1280 default)	partial	model-options.tsv + providers.jsonl	
+74	large	Operator-supplied providers and one external reranker per process	D105	Model cohere/embed-v4.0 (256, 512, 1024, 1536 default)	partial	model-options.tsv + providers.jsonl	
+75	large	Operator-supplied providers and one external reranker per process	D106	Model google/gemini-embedding-2 (768, 1536 default, 3072)	partial	model-options.tsv + providers.jsonl	
+76	large	Operator-supplied providers and one external reranker per process	D107	Model openai/text-embedding-3-large (256 to 3072 default)	partial	model-options.tsv + providers.jsonl	
+77	large	Operator-supplied providers and one external reranker per process	D108	Model openai/text-embedding-3-small (256, 512, 768, 1024, 1536 default)	partial	model-options.tsv + providers.jsonl	
+78	large	Operator-supplied providers and one external reranker per process	D109	Model openai/text-embedding-ada-002 (1536)	partial	model-options.tsv + providers.jsonl	
+79	large	Operator-supplied providers and one external reranker per process	D110	Model voyage/voyage-4 (256, 512, 1024 default, 2048)	partial	model-options.tsv + providers.jsonl	
+80	large	Operator-supplied providers and one external reranker per process	D111	Model voyage/voyage-4-large (256, 512, 1024 default, 2048)	partial	model-options.tsv + providers.jsonl	
+81	large	Operator-supplied providers and one external reranker per process	D112	Model voyage/voyage-4-lite (256, 512, 1024 default, 2048)	partial	model-options.tsv + providers.jsonl	
+82	large	Operator-supplied providers and one external reranker per process	D113	Model voyage/voyage-code-3 (256, 512, 1024 default, 2048)	partial	model-options.tsv + providers.jsonl	
+83	large	Operator-supplied providers and one external reranker per process	D114	Model voyage/voyage-code-4 (256, 512, 1024 default, 2048)	partial	model-options.tsv + providers.jsonl	
+84	large	Operator-supplied providers and one external reranker per process	D115	Deprecated model google/gemini-embedding-001 (768, 1536 default, 3072)	partial	model-options.tsv + providers.jsonl	
+85	large	Operator-supplied providers and one external reranker per process	D116	Deprecated model google/text-embedding-005 (256, 512, 768 default)	partial	model-options.tsv + providers.jsonl	
+86	large	Operator-supplied providers and one external reranker per process	D117	Deprecated model voyage/voyage-3-large (256, 512, 1024 default, 2048)	partial	model-options.tsv + providers.jsonl	
+87	large	Operator-supplied providers and one external reranker per process	D118	Deprecated model voyage/voyage-3.5 (256, 512, 1024 default, 2048)	partial	model-options.tsv + providers.jsonl	
+88	large	Operator-supplied providers and one external reranker per process	D119	Deprecated model voyage/voyage-3.5-lite (256, 512, 1024 default, 2048)	partial	model-options.tsv + providers.jsonl	
+89	large	Operator-supplied providers and one external reranker per process	D156	Model cohere/rerank-v3.5 (4,096 tokens)	partial	model-options.tsv + providers.jsonl	
+90	large	Operator-supplied providers and one external reranker per process	D157	Model typesafe/jev-1.13.0 (32,000 tokens)	partial	model-options.tsv + providers.jsonl	
+91	large	Operator-supplied providers and one external reranker per process	D158	Model typesafe/jev-1.16.0 (32,000 tokens)	partial	model-options.tsv + providers.jsonl	
+92	large	Operator-supplied providers and one external reranker per process	D159	Model voyage/rerank-3 (32,000 tokens)	partial	model-options.tsv + providers.jsonl	
+93	large	Operator-supplied providers and one external reranker per process	D160	Model voyage/rerank-3-lite (32,000 tokens)	partial	model-options.tsv + providers.jsonl	
+94	large	Operator-supplied providers and one external reranker per process	D161	Model zeroentropy/zerank-2 (32,768 tokens)	partial	model-options.tsv + providers.jsonl	
+95	large	Sparse, token-sequence, late interaction and encrypted query plans	S49	late_interaction builds an index for multi-vector ANN	partial	examples.jsonl late	
+96	large	Sparse, token-sequence, late interaction and encrypted query plans	V26	Late interaction index picks candidates, which are then rescored exactly	partial	examples.jsonl late	
+97	large	Sparse, token-sequence, late interaction and encrypted query plans	S87	sparse_knn indexing gives fast SparseKNN queries	partial	http-S.jsonl + sdk-S.jsonl + method-S.jsonl	S87
+98	large	Sparse, token-sequence, late interaction and encrypted query plans	A171	Customer-managed keys do not affect performance	partial	storage.jsonl timing	
+99	large	Sparse, token-sequence, late interaction and encrypted query plans	F98	ContainsTokenSequence narrows with the full-text index, then post-filters	partial	limits.jsonl ContainsTokenSequence	
+100	large	Branch scaling and sharded namespace behavior	D3	Constant-time creation regardless of size	partial	stress.jsonl branch + challenge.jsonl branch_ms	
+101	large	Branch scaling and sharded namespace behavior	D5	Copy-on-write: storage shared with source	partial	examples.jsonl footprint	
+102	large	Branch scaling and sharded namespace behavior	W89	branch is instant regardless of size	partial	stress.jsonl branch + challenge.jsonl branch_ms	
+103	large	Branch scaling and sharded namespace behavior	Q206	Branching	partial	stress.jsonl branch + challenge.jsonl branch_ms	
+104	large	Branch scaling and sharded namespace behavior	V88	Limitation: branching not supported on sharded namespaces	partial	http-V.jsonl + sdk-V.jsonl + method-V.jsonl	V88
+105	large	Branch scaling and sharded namespace behavior	V95	Branch creation is constant-time regardless of size (p50 440 ms)	partial	stress.jsonl branch + challenge.jsonl branch_ms	
+106	medium	Schema and expression validation, unsupported combinations	W42	\$ref_new in place of a literal inside a list	partial	http-W.jsonl + sdk-W.jsonl + method-W.jsonl	W42
+107	medium	Schema and expression validation, unsupported combinations	Q9	kNN requires filters	partial	http-Q.jsonl + sdk-Q.jsonl + method-Q.jsonl	Q9
+108	medium	Schema and expression validation, unsupported combinations	Q101	rerank attribute must be in include_attributes	partial	http-Q.jsonl + sdk-Q.jsonl + method-Q.jsonl	Q101
+109	medium	Schema and expression validation, unsupported combinations	F13	"Nest conditions ""as deep as you need"""	partial	http-F.jsonl + sdk-F.jsonl + method-F.jsonl	F13
+110	medium	Schema and expression validation, unsupported combinations	S46	ann is required for vector types	partial	http-S.jsonl + sdk-S.jsonl + method-S.jsonl	S46
+111	medium	Schema and expression validation, unsupported combinations	S50	ann: false on \[\]\[N\]f32: kNN works, ANN does not	partial	http-S.jsonl + sdk-S.jsonl + method-S.jsonl	S50
+112	medium	Schema and expression validation, unsupported combinations	S105	A non-filterable attribute cannot be sorted by	partial	http-S.jsonl + sdk-S.jsonl + method-S.jsonl	S105
+113	medium	Schema and expression validation, unsupported combinations	S114	Vector arrays do not accept base64	partial	http-S.jsonl + sdk-S.jsonl + method-S.jsonl	S114
+114	medium	Schema and expression validation, unsupported combinations	D146	Attribute must be listed in include_attributes	partial	http-Q.jsonl + sdk-Q.jsonl + method-Q.jsonl	Q101
+115	medium	Schema and expression validation, unsupported combinations	K54	ann {distance_metric, late_interaction: false} on a dense vector	partial	http-K.jsonl + sdk-K.jsonl + method-K.jsonl	K54
+116	medium	Schema and expression validation, unsupported combinations	K56	full_text_search: case_sensitive true with stemming or remove_stopwords	partial	http-K.jsonl + sdk-K.jsonl + method-K.jsonl	K56
+117	small	Async copy field checks and completion payload	W160	async: body contains only copy_from_namespace	partial	http-W.jsonl + sdk-W.jsonl + method-W.jsonl + write:3642	W158
+118	small	Async copy field checks and completion payload	W172	Operation result.success with the fields of a write response	partial	http-W.jsonl + sdk-W.jsonl + method-W.jsonl	W172
+119	medium	Metadata, pagination and SDK schema fidelity	S171	pinning.status.updated_at (SDK model only)	missing	http-S.jsonl + sdk-S.jsonl + method-S.jsonl	S171
+120	medium	Metadata, pagination and SDK schema fidelity	S193	Response is the updated metadata	partial	http-S.jsonl + sdk-S.jsonl + method-S.jsonl	S193
+121	medium	Metadata, pagination and SDK schema fidelity	S194	Response encryption in v1 form, default {sse:true}	partial	http-S.jsonl + sdk-S.jsonl + method-S.jsonl	S194
+122	medium	Metadata, pagination and SDK schema fidelity	S208	next_cursor only present when more remain	partial	http-S.jsonl + sdk-S.jsonl + method-S.jsonl	S208
+123	medium	Metadata, pagination and SDK schema fidelity	K26	metadata pinning.status.updated_at	partial	http-S.jsonl + sdk-S.jsonl + method-S.jsonl + http-S.jsonl S171	S171
+124	medium	Metadata, pagination and SDK schema fidelity	K28	update_metadata() response: encryption	partial	http-S.jsonl + sdk-S.jsonl + method-S.jsonl	S194
+125	medium	Metadata, pagination and SDK schema fidelity	K32	ann.distance_metric in the answer of schema()	partial	http-K.jsonl + sdk-K.jsonl + method-K.jsonl	K32
+126	medium	Metadata, pagination and SDK schema fidelity	K74	TypeScript namespace.updateMetadata()	partial	typescript.json K74	
+127	medium	Cache estimates, scan counts, byte and token accounting	Q133	performance.cache_hit_ratio	partial	http-Q.jsonl + sdk-Q.jsonl + method-Q.jsonl	Q133
+128	medium	Cache estimates, scan counts, byte and token accounting	Q134	performance.cache_temperature (hot, warm, cold)	partial	http-Q.jsonl + sdk-Q.jsonl + method-Q.jsonl	Q133
+129	medium	Cache estimates, scan counts, byte and token accounting	Q137	performance.exhaustive_search_count	partial	http-Q.jsonl + sdk-Q.jsonl + method-Q.jsonl	Q137
+130	medium	Cache estimates, scan counts, byte and token accounting	Q140	performance.embedding_tokens (only with native embedding)	partial	http-Q.jsonl + sdk-Q.jsonl + method-Q.jsonl	Q140
+131	medium	Cache estimates, scan counts, byte and token accounting	A108	exhaustive_search_count shows the number of unindexed documents	partial	http-Q.jsonl + sdk-Q.jsonl + method-Q.jsonl	Q137
+132	medium	Cache estimates, scan counts, byte and token accounting	S37	bytes: sent and received as base64, stored and billed at decoded size	partial	http-S.jsonl + sdk-S.jsonl + method-S.jsonl	S37
+133	medium	Cache estimates, scan counts, byte and token accounting	W137	billing.billable_logical_bytes_written	partial	http-W.jsonl + sdk-W.jsonl + method-W.jsonl	W137
+134	medium	Cache estimates, scan counts, byte and token accounting	W138	billing.query.billable_logical_bytes_queried	partial	http-W.jsonl + sdk-W.jsonl + method-W.jsonl	W138
+135	medium	Cache estimates, scan counts, byte and token accounting	W180	Billing: vectors at 4 bytes per dimension for every type	partial	http-W.jsonl + sdk-W.jsonl + method-W.jsonl	W137
+136	medium	Cache estimates, scan counts, byte and token accounting	D70	performance.embedding_tokens in write responses	partial	http-D.jsonl + sdk-D.jsonl + method-D.jsonl	D70
+137	medium	Cache estimates, scan counts, byte and token accounting	D71	performance.embedding_tokens in query responses	partial	http-Q.jsonl + sdk-Q.jsonl + method-Q.jsonl	Q140
+138	medium	Explain plans and restrictions	Q182	Multi-queries return 400	partial	http-Q.jsonl + sdk-Q.jsonl + method-Q.jsonl	Q182
+139	medium	Explain plans and restrictions	Q184	Plan is a text tree of operators marked with a bullet, with properties and children	partial	http-Q.jsonl + sdk-Q.jsonl + method-Q.jsonl	Q184
+140	medium	Explain plans and restrictions	Q185	Plan shows prefilters and postfilters	partial	http-Q.jsonl + sdk-Q.jsonl + method-Q.jsonl	Q185
+141	medium	Explain plans and restrictions	Q187	400 'index does not exist, cannot explain' without an index	partial	examples.jsonl explain empty	
+142	medium	Explain plans and restrictions	Q188	Sharded namespaces are not supported	partial	http-Q.jsonl + sdk-Q.jsonl + method-Q.jsonl	Q188
+143	small	Local pinning status and requested capacity	S168	pinning.status.ready_replicas	partial	http-S.jsonl + sdk-S.jsonl + method-S.jsonl	S168
+144	small	Local pinning status and requested capacity	S169	pinning.status.replicas	partial	http-S.jsonl + sdk-S.jsonl + method-S.jsonl	S168
+145	small	Local pinning status and requested capacity	K29	pinning.replicas	partial	examples.jsonl pinning	
+146	small	Returned IDs and copy permissions. Preserve settled filter and conditional restrictions	W5	Requires the write role	partial	http-W.jsonl + sdk-W.jsonl + method-W.jsonl	W5
+147	small	Returned IDs and copy permissions. Preserve settled filter and conditional restrictions	W159	async: requires the write role	partial	http-W.jsonl + sdk-W.jsonl + method-W.jsonl	W159
+148	small	Returned IDs and copy permissions. Preserve settled filter and conditional restrictions	A6	Role write: write documents	partial	http-W.jsonl + sdk-W.jsonl + method-W.jsonl	W5
+149	small	Error wording, envelope, compression and oversized status	S139	Type change error text	partial	http-S.jsonl + sdk-S.jsonl + method-S.jsonl	S139
+150	small	Error wording, envelope, compression and oversized status	D76	patch_rows on an embedded attribute -> 400	partial	http-D.jsonl + sdk-D.jsonl + method-D.jsonl	D76
+151	small	Error wording, envelope, compression and oversized status	D77	patch_columns on an embedded attribute -> 400	partial	http-D.jsonl + sdk-D.jsonl + method-D.jsonl	D76
+152	small	Error wording, envelope, compression and oversized status	D78	patch_by_filter on an embedded attribute -> 400	partial	http-D.jsonl + sdk-D.jsonl + method-D.jsonl	D76
+153	small	Error wording, envelope, compression and oversized status	A19	Request compression (Content-Encoding)	partial	wire.ndjson gzip and deflate	
+154	small	Error wording, envelope, compression and oversized status	A20	Response compression (Accept-Encoding)	partial	http-A.jsonl + sdk-A.jsonl + method-A.jsonl	A20
+155	small	Error wording, envelope, compression and oversized status	A21	All endpoints return {status:error, error} on failure	partial	http-A.jsonl + sdk-A.jsonl + method-A.jsonl	A21
+156	small	Error wording, envelope, compression and oversized status	A40	Error message starts with an emoji	partial	http-A.jsonl + sdk-A.jsonl + method-A.jsonl	A40
+157	small	Error wording, envelope, compression and oversized status	A41	Error body field help_url	partial	http-A.jsonl + sdk-A.jsonl + method-A.jsonl	A41
+158	small	Error wording, envelope, compression and oversized status	A45	400 wrong query dimensions	partial	http-Q.jsonl + sdk-Q.jsonl + method-Q.jsonl + errors:52	Q142
+159	small	Error wording, envelope, compression and oversized status	A51	401 unknown or inactive key	partial	http-A.jsonl + sdk-A.jsonl + method-A.jsonl + errors:85	A1
+160	small	Error wording, envelope, compression and oversized status	A54	403 missing role	partial	http-A.jsonl + sdk-A.jsonl + method-A.jsonl + errors:111	A10
+161	small	Error wording, envelope, compression and oversized status	A55	403 read key lists namespaces	partial	http-A.jsonl + sdk-A.jsonl + method-A.jsonl + errors:119	A10
+162	small	Error wording, envelope, compression and oversized status	A56	404 query of a missing namespace	partial	http-A.jsonl + sdk-A.jsonl + method-A.jsonl + errors:129	A44
+163	small	Error wording, envelope, compression and oversized status	A58	404 metadata request of a missing namespace	partial	http-S.jsonl + sdk-S.jsonl + method-S.jsonl + errors:129	S147
+164	small	Error wording, envelope, compression and oversized status	A63	413 Content Too Large	partial	http-A.jsonl + sdk-A.jsonl + method-A.jsonl	A63
+165	unknown	Example BM25 scores. No hosted scoring oracle	A152	\$dist values shown in the permissions example	partial	http-A.jsonl + sdk-A.jsonl + method-A.jsonl	A152
+166	medium	Deprecated historical routes	A337	/v1/vectors routes (deprecated Dec 2024)	missing	http-A.jsonl + sdk-A.jsonl + method-A.jsonl	A337
