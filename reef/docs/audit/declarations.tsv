@@ -1627,7 +1627,7 @@ ts	client.d.ts	129	field	Turbopuffer.logger	Logger
 ts	client.d.ts	130	field	Turbopuffer.logLevel	LogLevel | undefined
 ts	client.d.ts	131	field	Turbopuffer.fetchOptions	MergedRequestInit | undefined
 ts	client.d.ts	132	field	Turbopuffer.compression	boolean
-ts	client.d.ts	152	method	Turbopuffer.constructor	
+ts	client.d.ts	152	method	Turbopuffer.constructor	-
 ts	client.d.ts	152	parameter	Turbopuffer.constructor.{ baseURL, apiKey, region, defaultNamespace, ...opts }	ClientOptions
 ts	client.d.ts	156	method	Turbopuffer.withOptions	this
 ts	client.d.ts	156	parameter	Turbopuffer.withOptions.options	Partial<ClientOptions>
@@ -2303,7 +2303,7 @@ ts	internal/request-options.d.ts	68	field	EncodedContent.body	BodyInit
 ts	internal/request-options.d.ts	70	alias	RequestEncoder	(request: { headers: NullableHeaders; body: unknown; }) => EncodedContent
 ts	internal/request-options.d.ts	71	field	RequestEncoder.request.headers	NullableHeaders
 ts	internal/request-options.d.ts	72	field	RequestEncoder.request.body	unknown
-ts	core/api-promise.d.ts	13	method	APIPromise.constructor	
+ts	core/api-promise.d.ts	13	method	APIPromise.constructor	-
 ts	core/api-promise.d.ts	13	parameter	APIPromise.constructor.client	Turbopuffer
 ts	core/api-promise.d.ts	13	parameter	APIPromise.constructor.responsePromise	Promise<APIResponseProps>
 ts	core/api-promise.d.ts	13	parameter	APIPromise.constructor.parseResponse	(client: Turbopuffer, props: APIResponseProps) => PromiseOrValue<T>
@@ -2328,7 +2328,7 @@ ts	core/pagination.d.ts	5	literal	PageRequestOptions	'headers'
 ts	core/pagination.d.ts	5	literal	PageRequestOptions	'body'
 ts	core/pagination.d.ts	5	literal	PageRequestOptions	'path'
 ts	core/pagination.d.ts	5	literal	PageRequestOptions	'method'
-ts	core/pagination.d.ts	11	method	AbstractPage.constructor	
+ts	core/pagination.d.ts	11	method	AbstractPage.constructor	-
 ts	core/pagination.d.ts	11	parameter	AbstractPage.constructor.client	Turbopuffer
 ts	core/pagination.d.ts	11	parameter	AbstractPage.constructor.response	Response
 ts	core/pagination.d.ts	11	parameter	AbstractPage.constructor.body	unknown
@@ -2341,7 +2341,7 @@ ts	core/pagination.d.ts	15	method	AbstractPage.getNextPage	Promise<this>
 ts	core/pagination.d.ts	16	method	AbstractPage.iterPages	AsyncGenerator<this>
 ts	core/pagination.d.ts	17	method	AbstractPage.[Symbol.asyncIterator]	AsyncGenerator<Item>
 ts	core/pagination.d.ts	28	literal	PagePromise	'getPaginatedItems'
-ts	core/pagination.d.ts	29	method	PagePromise.constructor	
+ts	core/pagination.d.ts	29	method	PagePromise.constructor	-
 ts	core/pagination.d.ts	29	parameter	PagePromise.constructor.client	Turbopuffer
 ts	core/pagination.d.ts	29	parameter	PagePromise.constructor.request	Promise<APIResponseProps>
 ts	core/pagination.d.ts	29	parameter	PagePromise.constructor.Page	new (...args: ConstructorParameters<typeof AbstractPage>) => PageClass
@@ -2351,7 +2351,7 @@ ts	core/pagination.d.ts	41	field	NamespacePageResponse.next_cursor	string
 ts	core/pagination.d.ts	44	field	NamespacePageParams.cursor	string
 ts	core/pagination.d.ts	50	field	NamespacePage.namespaces	Array<Item>
 ts	core/pagination.d.ts	51	field	NamespacePage.next_cursor	string
-ts	core/pagination.d.ts	52	method	NamespacePage.constructor	
+ts	core/pagination.d.ts	52	method	NamespacePage.constructor	-
 ts	core/pagination.d.ts	52	parameter	NamespacePage.constructor.client	Turbopuffer
 ts	core/pagination.d.ts	52	parameter	NamespacePage.constructor.response	Response
 ts	core/pagination.d.ts	52	parameter	NamespacePage.constructor.body	NamespacePageResponse<Item>
@@ -2362,7 +2362,7 @@ ts	core/pagination.d.ts	54	literal	NamespacePage.nextPageRequestOptions	null
 ts	core/error.d.ts	5	field	APIError.status	TStatus
 ts	core/error.d.ts	7	field	APIError.headers	THeaders
 ts	core/error.d.ts	9	field	APIError.error	TError
-ts	core/error.d.ts	10	method	APIError.constructor	
+ts	core/error.d.ts	10	method	APIError.constructor	-
 ts	core/error.d.ts	10	parameter	APIError.constructor.status	TStatus
 ts	core/error.d.ts	10	parameter	APIError.constructor.error	TError
 ts	core/error.d.ts	10	parameter	APIError.constructor.message	string | undefined
@@ -2372,14 +2372,14 @@ ts	core/error.d.ts	12	parameter	APIError.generate.status	number | undefined
 ts	core/error.d.ts	12	parameter	APIError.generate.errorResponse	Object | undefined
 ts	core/error.d.ts	12	parameter	APIError.generate.message	string | undefined
 ts	core/error.d.ts	12	parameter	APIError.generate.headers	Headers | undefined
-ts	core/error.d.ts	15	method	APIUserAbortError.constructor	
+ts	core/error.d.ts	15	method	APIUserAbortError.constructor	-
 ts	core/error.d.ts	15	parameter	APIUserAbortError.constructor.{ message }	{ message?: string; }
 ts	core/error.d.ts	16	field	APIUserAbortError.{ message }.message	string
-ts	core/error.d.ts	20	method	APIConnectionError.constructor	
+ts	core/error.d.ts	20	method	APIConnectionError.constructor	-
 ts	core/error.d.ts	20	parameter	APIConnectionError.constructor.{ message, cause }	{ message?: string | undefined; cause?: Error | undefined; }
 ts	core/error.d.ts	21	field	APIConnectionError.{ message, cause }.message	string | undefined
 ts	core/error.d.ts	22	field	APIConnectionError.{ message, cause }.cause	Error | undefined
-ts	core/error.d.ts	26	method	APIConnectionTimeoutError.constructor	
+ts	core/error.d.ts	26	method	APIConnectionTimeoutError.constructor	-
 ts	core/error.d.ts	26	parameter	APIConnectionTimeoutError.constructor.{ message }	{ message?: string; }
 ts	core/error.d.ts	27	field	APIConnectionTimeoutError.{ message }.message	string
 ts	core/error.d.ts	30	literal	BadRequestError	400
@@ -2389,5 +2389,5 @@ ts	core/error.d.ts	36	literal	NotFoundError	404
 ts	core/error.d.ts	38	literal	ConflictError	409
 ts	core/error.d.ts	40	literal	UnprocessableEntityError	422
 ts	core/error.d.ts	42	literal	RateLimitError	429
-ts	core/resource.d.ts	4	method	APIResource.constructor	
+ts	core/resource.d.ts	4	method	APIResource.constructor	-
 ts	core/resource.d.ts	4	parameter	APIResource.constructor.client	Turbopuffer

@@ -1,0 +1,65 @@
+id	reference	feature	status	evidence
+X1	concepts:202	Automatic recall measurement on 1% of live traffic	partial	monitor.jsonl measured 9 of 10000 eligible ANN queries with probes forced and default sampling
+X2	concepts:202-203	90–95% target specifically for filtered queries	partial	monitor.jsonl bucket Lt 10, mean top-10 overlap 53%. Also see F106.
+X3	query:406	ApproxPercentile Exponential histogram	unresolved	challenge.jsonl HTTP and typed estimates on 3 datasets. Algorithm cannot be determined from those values.
+X4	query:406	ApproxPercentile At most 160 buckets	unresolved	challenge.jsonl HTTP and typed estimates on 3 datasets. Algorithm cannot be determined from those values.
+X5	query:406	ApproxPercentile Maximum scale 20	unresolved	challenge.jsonl HTTP and typed estimates on 3 datasets. Algorithm cannot be determined from those values.
+X6	concepts:258-259	WAL grouping up to one second	unresolved	stress.jsonl measures consistency. WAL grouping is not observable in responses.
+X7	concepts:258-259	Concurrent writes automatically combined into one WAL entry	unresolved	stress.jsonl measures consistency. WAL grouping is not observable in responses.
+X8	concepts:261-262	Acknowledged data in a new object storage file	not applicable	Hosted storage topology
+X9	quickstart:5-8	100B vector search p50 46 ms	not applicable	Hosted hardware and scale
+X10	quickstart:5-8	100B vector search p90 61 ms	not applicable	Hosted hardware and scale
+X11	quickstart:5-8	100B vector search p99 185 ms	not applicable	Hosted hardware and scale
+X12	query:171	Python order_by first supported in 3.5.0	not applicable	Client release history. Current calls covered separately by W153, Q23 and K67.
+X13	query:171	TypeScript order_by first supported in 2.16.0	not applicable	Client release history. Current calls covered separately by W153, Q23 and K67.
+X14	query:171	Go order_by first supported in 2.12.0	not applicable	Client release history. Current calls covered separately by W153, Q23 and K67.
+X15	query:171	Java order_by first supported in 2.16.0	not applicable	Client release history. Current calls covered separately by W153, Q23 and K67.
+X16	query:171	C# order_by first supported in 0.16.0	not applicable	Client release history. Current calls covered separately by W153, Q23 and K67.
+X17	query:171	Ruby order_by first supported in 2.13.0	not applicable	Client release history. Current calls covered separately by W153, Q23 and K67.
+X18	query:171	Rust order_by first supported in 0.3.0	not applicable	Client release history. Current calls covered separately by W153, Q23 and K67.
+X19	query:171	Python 3.5.0 requires Python 3.11+	not applicable	Client runtime requirement
+X20	schema:578-581	Python NumPy encoding since 3.4.0	not applicable	SDK version history. See S113 and K66 for current calls.
+X21	schema:578-581	TypeScript typed array encoding since 2.15.0	not applicable	SDK version history. See S113 and K66 for current calls.
+X22	mastra:59-97	Unfiltered closest id reset-en	done	examples.jsonl adapter 1 returns [{'id': 'reset-en', 'language': 'en', 'content': 'Support', 'edition': 1, '_meta_id': 'code', '$dist': 0.0}]
+X23	mastra:59-97	Filtered language es selects reset-es	done	examples.jsonl adapter 2 returns [{'id': 'reset-es', 'language': 'es', 'content': 'Ayuda', 'edition': 2, '_meta_id': 'codigo', '$dist': 0.20000000715255728}]
+X24	langchain:65-80	Metadata edition stored as top-level attribute	done	examples.jsonl adapter 3 returns [{'id': 'reset-en', 'language': 'en', 'content': 'Support', 'edition': 1, '_meta_id': 'code', '$dist': 0.0}]
+X25	langchain:65-80	Filtering id does not match metadata id	done	examples.jsonl adapter 4 returns []
+X26	langchain:65-80	Filtering _meta_id matches metadata id	done	examples.jsonl adapter 5 returns [{'id': 'reset-en', 'language': 'en', 'content': 'Support', 'edition': 1, '_meta_id': 'code', '$dist': 0.0}]
+X27	mastra:95-97	Cosine score 0	done	examples.jsonl adapter 1 distance 0.0
+X28	mastra:95-97	Cosine score about 0.2	done	examples.jsonl adapter 2 distance 0.20000000715255728
+X29	mastra:47-54	createIndex records settings on store instance	not applicable	Third-party adapter behavior
+X30	mastra:47-54	createIndex does not create remote namespace	not applicable	Third-party adapter behavior
+X31	mastra:47-54	Re-register settings on a new store instance	not applicable	Third-party adapter behavior
+X32	mastra:47-54	cosine maps to cosine_distance	not applicable	Third-party adapter behavior
+X33	mastra:47-54	euclidean maps to euclidean_squared	not applicable	Third-party adapter behavior
+X34	mastra:47-54	dotproduct unsupported	not applicable	Third-party adapter behavior
+X35	langchain:77-80	Adapter prefixes reserved metadata key id with _meta_	not applicable	Third-party transformation. Server side _meta_id tested separately.
+X36	langchain:77-80	Adapter prefixes reserved metadata key vector with _meta_	not applicable	Third-party transformation. Server side _meta_id tested separately.
+X37	langchain:77-80	Adapter prefixes reserved metadata key content with _meta_	not applicable	Third-party transformation. Server side _meta_id tested separately.
+X38	langchain:77-80	Adapter prefixes reserved metadata key $dist with _meta_	not applicable	Third-party transformation. Server side _meta_id tested separately.
+X39	langchain:65-75	Python page_content maps to content	not applicable	Adapter transformation
+X40	langchain:65-75	TypeScript pageContent maps to content	not applicable	Adapter transformation
+X41	langchain:65-75	Adapters may return empty text for body instead of content	not applicable	Adapter transformation
+X42	langchain:65-75	Document ID maps to id	not applicable	Adapter transformation
+X43	langchain:65-75	Embedding maps to vector	not applicable	Adapter transformation
+X44	parallel:157-159	Search default 10	not applicable	Parallel connector limit. Q167 combines several limits. No connector used.
+X45	parallel:157-159	Search max 100	not applicable	Parallel connector limit. Q167 combines several limits. No connector used.
+X46	parallel:157-159	List default 10	not applicable	Parallel connector limit. Q167 combines several limits. No connector used.
+X47	parallel:157-159	List max 100	not applicable	Parallel connector limit. Q167 combines several limits. No connector used.
+X48	parallel:157-159	List limit + offset up to 10000	not applicable	Parallel connector limit. Q167 combines several limits. No connector used.
+X49	parallel:157-159	List up to 8 sort keys	not applicable	Parallel connector limit. Q167 combines several limits. No connector used.
+X50	parallel:157-159	Aggregate default 100	not applicable	Parallel connector limit. Q167 combines several limits. No connector used.
+X51	parallel:157-159	Aggregate max 1000	not applicable	Parallel connector limit. Q167 combines several limits. No connector used.
+X52	parallel:157-159	Aggregate limit + offset up to 10000	not applicable	Parallel connector limit. Q167 combines several limits. No connector used.
+X53	parallel:157-159	Aggregate up to 8 functions	not applicable	Parallel connector limit. Q167 combines several limits. No connector used.
+X54	parallel:157-159	Aggregate up to 8 group keys	not applicable	Parallel connector limit. Q167 combines several limits. No connector used.
+X55	parallel:168-179	Connector excludes query-only native embeddings	not applicable	Connector-only behavior grouped by Q177
+X56	parallel:168-179	Connector excludes client-generated vectors	not applicable	Connector-only behavior grouped by Q177
+X57	parallel:168-179	Connector excludes reranking	not applicable	Connector-only behavior grouped by Q177
+X58	parallel:168-179	Connector excludes weighted BM25	not applicable	Connector-only behavior grouped by Q177
+X59	parallel:168-179	Connector excludes filter boosting	not applicable	Connector-only behavior grouped by Q177
+X60	parallel:168-179	Connector excludes custom rank_by	not applicable	Connector-only behavior grouped by Q177
+X61	parallel:168-179	Connector excludes pre_tokenized_array	not applicable	Connector-only behavior grouped by Q177
+X62	parallel:168-179	Connector excludes limit.per	not applicable	Connector-only behavior grouped by Q177
+X63	parallel:168-179	Connector excludes raw vectors	not applicable	Connector-only behavior grouped by Q177
+X64	parallel:168-179	Connector excludes bytes	not applicable	Connector-only behavior grouped by Q177

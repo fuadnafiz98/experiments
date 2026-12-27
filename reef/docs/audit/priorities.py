@@ -22,7 +22,7 @@ def group(level, issue, items):
                 rows[k]["item"],
                 rows[k]["audit"],
                 rows[k]["source"],
-                rows[k]["case"],
+                rows[k]["case"] or "-",
             )
         )
 

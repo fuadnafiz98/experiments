@@ -15,7 +15,7 @@ for (const name of ['client','resources/namespaces','resources/top-level','resou
   if(n.startsWith('_') || n.startsWith('#'))return;
   const fullname=[owner,n].filter(Boolean).join('.');
   function emit(kind,key,value){
-   const rec=JSON.stringify(['ts',file,src.getLineAndCharacterOfPosition(node.getStart(src)).line+1,kind,key,clean(value)]);
+   const rec=JSON.stringify(['ts',file,src.getLineAndCharacterOfPosition(node.getStart(src)).line+1,kind,key,clean(value) || '-']);
    if(!seen.has(rec))console.log(rec);
    seen.add(rec);
   }

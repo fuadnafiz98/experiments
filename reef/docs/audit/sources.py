@@ -80,7 +80,7 @@ for url in urls:
         for k in dict.fromkeys("".join(n) for n in names) or [""]:
             if re.search("(?i)(?:^sk-|^tpuf_|^tpuf-|^eyJ|^AKIA)", k):
                 continue
-            tokens.append((slug, i, kind, digest, k))
+            tokens.append((slug, i, kind, digest, k or "-"))
 write("pages.tsv", "url lines sha256 map_links", pages)
 write("locations.tsv", "source line context line_hash candidate", tokens)
 print(len(pages), sum(p[1] for p in pages), len(tokens))
