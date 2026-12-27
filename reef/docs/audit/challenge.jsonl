@@ -1,0 +1,141 @@
+{"math_rows": [{"id": 0, "n": 9223372036854775807, "u": 0, "x": 0.5}, {"id": 1, "n": -9223372036854775808, "u": 1, "x": -0.5}, {"id": 2, "n": -7, "u": 2, "x": 1.5}, {"id": 3, "n": 7, "u": 3, "x": -1.5}, {"id": 4, "n": 0, "u": 4, "x": 1e+28}, {"id": 5, "n": null, "u": 5, "x": null}]}
+{"id": 0, "expr": ["Div", "n", 3], "expected": 3074457345618258602, "http": 3074457345618258602, "typed": 3074457345618258602, "error": null}
+{"id": 0, "expr": ["Div", "n", -1], "expected": -9223372036854775807, "http": -9223372036854775807, "typed": -9223372036854775807, "error": null}
+{"id": 0, "expr": ["Div", -1, "n"], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 0, "expr": ["Div", "n", 0], "expected": 400, "http": 400, "typed": 400, "error": "Aggregate expression division by zero"}
+{"id": 0, "expr": ["Add", "n", 3], "expected": 400, "http": 400, "typed": 400, "error": "Aggregate expression overflow for int"}
+{"id": 0, "expr": ["Add", "n", -1], "expected": 9223372036854775806, "http": 9223372036854775806, "typed": 9223372036854775806, "error": null}
+{"id": 0, "expr": ["Add", -1, "n"], "expected": 9223372036854775806, "http": 9223372036854775806, "typed": 9223372036854775806, "error": null}
+{"id": 0, "expr": ["Add", "n", 0], "expected": 9223372036854775807, "http": 9223372036854775807, "typed": 9223372036854775807, "error": null}
+{"id": 0, "expr": ["Sub", "n", 3], "expected": 9223372036854775804, "http": 9223372036854775804, "typed": 9223372036854775804, "error": null}
+{"id": 0, "expr": ["Sub", "n", -1], "expected": 400, "http": 400, "typed": 400, "error": "Aggregate expression overflow for int"}
+{"id": 0, "expr": ["Sub", -1, "n"], "expected": -9223372036854775808, "http": -9223372036854775808, "typed": -9223372036854775808, "error": null}
+{"id": 0, "expr": ["Sub", "n", 0], "expected": 9223372036854775807, "http": 9223372036854775807, "typed": 9223372036854775807, "error": null}
+{"id": 0, "expr": ["Mul", "n", 3], "expected": 400, "http": 400, "typed": 400, "error": "Aggregate expression overflow for int"}
+{"id": 0, "expr": ["Mul", "n", -1], "expected": -9223372036854775807, "http": -9223372036854775807, "typed": -9223372036854775807, "error": null}
+{"id": 0, "expr": ["Mul", -1, "n"], "expected": -9223372036854775807, "http": -9223372036854775807, "typed": -9223372036854775807, "error": null}
+{"id": 0, "expr": ["Mul", "n", 0], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 0, "expr": ["Least", "n", 3], "expected": 3, "http": 3, "typed": 3, "error": null}
+{"id": 0, "expr": ["Least", "n", -1], "expected": -1, "http": -1, "typed": -1, "error": null}
+{"id": 0, "expr": ["Least", -1, "n"], "expected": -1, "http": -1, "typed": -1, "error": null}
+{"id": 0, "expr": ["Least", "n", 0], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 0, "expr": ["Greatest", "n", 3], "expected": 9223372036854775807, "http": 9223372036854775807, "typed": 9223372036854775807, "error": null}
+{"id": 0, "expr": ["Greatest", "n", -1], "expected": 9223372036854775807, "http": 9223372036854775807, "typed": 9223372036854775807, "error": null}
+{"id": 0, "expr": ["Greatest", -1, "n"], "expected": 9223372036854775807, "http": 9223372036854775807, "typed": 9223372036854775807, "error": null}
+{"id": 0, "expr": ["Greatest", "n", 0], "expected": 9223372036854775807, "http": 9223372036854775807, "typed": 9223372036854775807, "error": null}
+{"id": 1, "expr": ["Div", "n", 3], "expected": -3074457345618258602, "http": -3074457345618258602, "typed": -3074457345618258602, "error": null}
+{"id": 1, "expr": ["Div", "n", -1], "expected": 400, "http": 400, "typed": 400, "error": "Aggregate expression overflow for int"}
+{"id": 1, "expr": ["Div", -1, "n"], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 1, "expr": ["Div", "n", 0], "expected": 400, "http": 400, "typed": 400, "error": "Aggregate expression division by zero"}
+{"id": 1, "expr": ["Add", "n", 3], "expected": -9223372036854775805, "http": -9223372036854775805, "typed": -9223372036854775805, "error": null}
+{"id": 1, "expr": ["Add", "n", -1], "expected": 400, "http": 400, "typed": 400, "error": "Aggregate expression overflow for int"}
+{"id": 1, "expr": ["Add", -1, "n"], "expected": 400, "http": 400, "typed": 400, "error": "Aggregate expression overflow for int"}
+{"id": 1, "expr": ["Add", "n", 0], "expected": -9223372036854775808, "http": -9223372036854775808, "typed": -9223372036854775808, "error": null}
+{"id": 1, "expr": ["Sub", "n", 3], "expected": 400, "http": 400, "typed": 400, "error": "Aggregate expression overflow for int"}
+{"id": 1, "expr": ["Sub", "n", -1], "expected": -9223372036854775807, "http": -9223372036854775807, "typed": -9223372036854775807, "error": null}
+{"id": 1, "expr": ["Sub", -1, "n"], "expected": 9223372036854775807, "http": 9223372036854775807, "typed": 9223372036854775807, "error": null}
+{"id": 1, "expr": ["Sub", "n", 0], "expected": -9223372036854775808, "http": -9223372036854775808, "typed": -9223372036854775808, "error": null}
+{"id": 1, "expr": ["Mul", "n", 3], "expected": 400, "http": 400, "typed": 400, "error": "Aggregate expression overflow for int"}
+{"id": 1, "expr": ["Mul", "n", -1], "expected": 400, "http": 400, "typed": 400, "error": "Aggregate expression overflow for int"}
+{"id": 1, "expr": ["Mul", -1, "n"], "expected": 400, "http": 400, "typed": 400, "error": "Aggregate expression overflow for int"}
+{"id": 1, "expr": ["Mul", "n", 0], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 1, "expr": ["Least", "n", 3], "expected": -9223372036854775808, "http": -9223372036854775808, "typed": -9223372036854775808, "error": null}
+{"id": 1, "expr": ["Least", "n", -1], "expected": -9223372036854775808, "http": -9223372036854775808, "typed": -9223372036854775808, "error": null}
+{"id": 1, "expr": ["Least", -1, "n"], "expected": -9223372036854775808, "http": -9223372036854775808, "typed": -9223372036854775808, "error": null}
+{"id": 1, "expr": ["Least", "n", 0], "expected": -9223372036854775808, "http": -9223372036854775808, "typed": -9223372036854775808, "error": null}
+{"id": 1, "expr": ["Greatest", "n", 3], "expected": 3, "http": 3, "typed": 3, "error": null}
+{"id": 1, "expr": ["Greatest", "n", -1], "expected": -1, "http": -1, "typed": -1, "error": null}
+{"id": 1, "expr": ["Greatest", -1, "n"], "expected": -1, "http": -1, "typed": -1, "error": null}
+{"id": 1, "expr": ["Greatest", "n", 0], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 2, "expr": ["Div", "n", 3], "expected": -2, "http": -2, "typed": -2, "error": null}
+{"id": 2, "expr": ["Div", "n", -1], "expected": 7, "http": 7, "typed": 7, "error": null}
+{"id": 2, "expr": ["Div", -1, "n"], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 2, "expr": ["Div", "n", 0], "expected": 400, "http": 400, "typed": 400, "error": "Aggregate expression division by zero"}
+{"id": 2, "expr": ["Add", "n", 3], "expected": -4, "http": -4, "typed": -4, "error": null}
+{"id": 2, "expr": ["Add", "n", -1], "expected": -8, "http": -8, "typed": -8, "error": null}
+{"id": 2, "expr": ["Add", -1, "n"], "expected": -8, "http": -8, "typed": -8, "error": null}
+{"id": 2, "expr": ["Add", "n", 0], "expected": -7, "http": -7, "typed": -7, "error": null}
+{"id": 2, "expr": ["Sub", "n", 3], "expected": -10, "http": -10, "typed": -10, "error": null}
+{"id": 2, "expr": ["Sub", "n", -1], "expected": -6, "http": -6, "typed": -6, "error": null}
+{"id": 2, "expr": ["Sub", -1, "n"], "expected": 6, "http": 6, "typed": 6, "error": null}
+{"id": 2, "expr": ["Sub", "n", 0], "expected": -7, "http": -7, "typed": -7, "error": null}
+{"id": 2, "expr": ["Mul", "n", 3], "expected": -21, "http": -21, "typed": -21, "error": null}
+{"id": 2, "expr": ["Mul", "n", -1], "expected": 7, "http": 7, "typed": 7, "error": null}
+{"id": 2, "expr": ["Mul", -1, "n"], "expected": 7, "http": 7, "typed": 7, "error": null}
+{"id": 2, "expr": ["Mul", "n", 0], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 2, "expr": ["Least", "n", 3], "expected": -7, "http": -7, "typed": -7, "error": null}
+{"id": 2, "expr": ["Least", "n", -1], "expected": -7, "http": -7, "typed": -7, "error": null}
+{"id": 2, "expr": ["Least", -1, "n"], "expected": -7, "http": -7, "typed": -7, "error": null}
+{"id": 2, "expr": ["Least", "n", 0], "expected": -7, "http": -7, "typed": -7, "error": null}
+{"id": 2, "expr": ["Greatest", "n", 3], "expected": 3, "http": 3, "typed": 3, "error": null}
+{"id": 2, "expr": ["Greatest", "n", -1], "expected": -1, "http": -1, "typed": -1, "error": null}
+{"id": 2, "expr": ["Greatest", -1, "n"], "expected": -1, "http": -1, "typed": -1, "error": null}
+{"id": 2, "expr": ["Greatest", "n", 0], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 3, "expr": ["Div", "n", 3], "expected": 2, "http": 2, "typed": 2, "error": null}
+{"id": 3, "expr": ["Div", "n", -1], "expected": -7, "http": -7, "typed": -7, "error": null}
+{"id": 3, "expr": ["Div", -1, "n"], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 3, "expr": ["Div", "n", 0], "expected": 400, "http": 400, "typed": 400, "error": "Aggregate expression division by zero"}
+{"id": 3, "expr": ["Add", "n", 3], "expected": 10, "http": 10, "typed": 10, "error": null}
+{"id": 3, "expr": ["Add", "n", -1], "expected": 6, "http": 6, "typed": 6, "error": null}
+{"id": 3, "expr": ["Add", -1, "n"], "expected": 6, "http": 6, "typed": 6, "error": null}
+{"id": 3, "expr": ["Add", "n", 0], "expected": 7, "http": 7, "typed": 7, "error": null}
+{"id": 3, "expr": ["Sub", "n", 3], "expected": 4, "http": 4, "typed": 4, "error": null}
+{"id": 3, "expr": ["Sub", "n", -1], "expected": 8, "http": 8, "typed": 8, "error": null}
+{"id": 3, "expr": ["Sub", -1, "n"], "expected": -8, "http": -8, "typed": -8, "error": null}
+{"id": 3, "expr": ["Sub", "n", 0], "expected": 7, "http": 7, "typed": 7, "error": null}
+{"id": 3, "expr": ["Mul", "n", 3], "expected": 21, "http": 21, "typed": 21, "error": null}
+{"id": 3, "expr": ["Mul", "n", -1], "expected": -7, "http": -7, "typed": -7, "error": null}
+{"id": 3, "expr": ["Mul", -1, "n"], "expected": -7, "http": -7, "typed": -7, "error": null}
+{"id": 3, "expr": ["Mul", "n", 0], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 3, "expr": ["Least", "n", 3], "expected": 3, "http": 3, "typed": 3, "error": null}
+{"id": 3, "expr": ["Least", "n", -1], "expected": -1, "http": -1, "typed": -1, "error": null}
+{"id": 3, "expr": ["Least", -1, "n"], "expected": -1, "http": -1, "typed": -1, "error": null}
+{"id": 3, "expr": ["Least", "n", 0], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 3, "expr": ["Greatest", "n", 3], "expected": 7, "http": 7, "typed": 7, "error": null}
+{"id": 3, "expr": ["Greatest", "n", -1], "expected": 7, "http": 7, "typed": 7, "error": null}
+{"id": 3, "expr": ["Greatest", -1, "n"], "expected": 7, "http": 7, "typed": 7, "error": null}
+{"id": 3, "expr": ["Greatest", "n", 0], "expected": 7, "http": 7, "typed": 7, "error": null}
+{"id": 4, "expr": ["Div", "n", 3], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 4, "expr": ["Div", "n", -1], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 4, "expr": ["Div", -1, "n"], "expected": 400, "http": 400, "typed": 400, "error": "Aggregate expression division by zero"}
+{"id": 4, "expr": ["Div", "n", 0], "expected": 400, "http": 400, "typed": 400, "error": "Aggregate expression division by zero"}
+{"id": 4, "expr": ["Add", "n", 3], "expected": 3, "http": 3, "typed": 3, "error": null}
+{"id": 4, "expr": ["Add", "n", -1], "expected": -1, "http": -1, "typed": -1, "error": null}
+{"id": 4, "expr": ["Add", -1, "n"], "expected": -1, "http": -1, "typed": -1, "error": null}
+{"id": 4, "expr": ["Add", "n", 0], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 4, "expr": ["Sub", "n", 3], "expected": -3, "http": -3, "typed": -3, "error": null}
+{"id": 4, "expr": ["Sub", "n", -1], "expected": 1, "http": 1, "typed": 1, "error": null}
+{"id": 4, "expr": ["Sub", -1, "n"], "expected": -1, "http": -1, "typed": -1, "error": null}
+{"id": 4, "expr": ["Sub", "n", 0], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 4, "expr": ["Mul", "n", 3], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 4, "expr": ["Mul", "n", -1], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 4, "expr": ["Mul", -1, "n"], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 4, "expr": ["Mul", "n", 0], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 4, "expr": ["Least", "n", 3], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 4, "expr": ["Least", "n", -1], "expected": -1, "http": -1, "typed": -1, "error": null}
+{"id": 4, "expr": ["Least", -1, "n"], "expected": -1, "http": -1, "typed": -1, "error": null}
+{"id": 4, "expr": ["Least", "n", 0], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 4, "expr": ["Greatest", "n", 3], "expected": 3, "http": 3, "typed": 3, "error": null}
+{"id": 4, "expr": ["Greatest", "n", -1], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 4, "expr": ["Greatest", -1, "n"], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 4, "expr": ["Greatest", "n", 0], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 4, "expr": ["Cast", "int", "x"], "expected": 400, "http": 400, "typed": 400, "error": "Aggregate expression overflow for int"}
+{"id": 4, "expr": ["Sub", "u", 7], "expected": 400, "http": 400, "typed": 400, "error": "Aggregate expression overflow for uint"}
+{"id": 4, "expr": ["Add", "n", "x"], "expected": 400, "http": 400, "typed": 400, "error": "Add requires matching numeric types or supported datetime operands"}
+{"id": 4, "expr": ["Cast", "uint", 1], "expected": 400, "http": 400, "typed": 400, "error": "Invalid aggregate expression"}
+{"id": 5, "expr": ["Add", "n", 1], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 5, "expr": ["Sub", "n", 1], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 5, "expr": ["Div", "n", 1], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 5, "expr": ["Mul", "n", 1], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 5, "expr": ["Least", "n", 1], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"id": 5, "expr": ["Greatest", "n", 1], "expected": 0, "http": 0, "typed": 0, "error": null}
+{"dataset": "linear", "query": {"aggregate_by": {"p0": ["ApproxPercentile", "v", 0.0], "p1": ["ApproxPercentile", "v", 0.01], "p25": ["ApproxPercentile", "v", 0.25], "p50": ["ApproxPercentile", "v", 0.5], "p75": ["ApproxPercentile", "v", 0.75], "p90": ["ApproxPercentile", "v", 0.9], "p99": ["ApproxPercentile", "v", 0.99], "p100": ["ApproxPercentile", "v", 1.0]}}, "target": {"p0": 10.0, "p1": 19.9, "p25": 257.5, "p50": 505.0, "p75": 752.5, "p90": 901.0, "p99": 990.1, "p100": 1000.0}, "http": {"p0": 10.0, "p1": 19.9, "p25": 257.5, "p50": 505.0, "p75": 752.5, "p90": 901.0, "p99": 990.1, "p100": 1000.0}, "typed": {"p0": 10.0, "p1": 19.9, "p25": 257.5, "p50": 505.0, "p75": 752.5, "p90": 901.0, "p99": 990.1, "p100": 1000.0}, "bound": 0.028782313662425573}
+{"dataset": "narrow", "query": {"aggregate_by": {"p0": ["ApproxPercentile", "v", 0.0], "p1": ["ApproxPercentile", "v", 0.01], "p25": ["ApproxPercentile", "v", 0.25], "p50": ["ApproxPercentile", "v", 0.5], "p75": ["ApproxPercentile", "v", 0.75], "p90": ["ApproxPercentile", "v", 0.9], "p99": ["ApproxPercentile", "v", 0.99], "p100": ["ApproxPercentile", "v", 1.0]}}, "target": {"p0": 100.0000000861654, "p1": 100.00000111467445, "p25": 100.00002500682953, "p50": 100.00004989247472, "p75": 100.00007577113483, "p90": 100.0000899950261, "p99": 100.00009883421473, "p100": 100.0000998930303}, "http": {"p0": 100.0000000861654, "p1": 100.00000102936352, "p25": 100.00002495186268, "p50": 100.00004980178367, "p75": 100.00007577113483, "p90": 100.0000899950261, "p99": 100.00009883421473, "p100": 100.0000998930303}, "typed": {"p0": 100.0000000861654, "p1": 100.00000102936352, "p25": 100.00002495186268, "p50": 100.00004980178367, "p75": 100.00007577113483, "p90": 100.0000899950261, "p99": 100.00009883421473, "p100": 100.0000998930303}, "bound": 6.237925938139702e-09}
+{"dataset": "repeats", "query": {"aggregate_by": {"p0": ["ApproxPercentile", "v", 0.0], "p1": ["ApproxPercentile", "v", 0.01], "p25": ["ApproxPercentile", "v", 0.25], "p50": ["ApproxPercentile", "v", 0.5], "p75": ["ApproxPercentile", "v", 0.75], "p90": ["ApproxPercentile", "v", 0.9], "p99": ["ApproxPercentile", "v", 0.99], "p100": ["ApproxPercentile", "v", 1.0]}}, "target": {"p0": 1, "p1": 1, "p25": 1, "p50": 1000, "p75": 1000, "p90": 1000, "p99": 1000, "p100": 1000}, "http": {"p0": 1.0, "p1": 1.0, "p25": 1.0, "p50": 1000.0, "p75": 1000.0, "p90": 1000.0, "p99": 1000.0, "p100": 1000.0}, "typed": {"p0": 1.0, "p1": 1.0, "p25": 1.0, "p50": 1000.0, "p75": 1000.0, "p90": 1000.0, "p99": 1000.0, "p100": 1000.0}, "bound": 0.04317347049363836}
+{"warm": {"status": "ACCEPTED", "message": "cache warm hint accepted"}, "before": ["reef_vector_cache_bytes 0"], "after": ["reef_vector_cache_bytes 2160000"]}
+{"branch_ms": 318.08, "rows": 20000}
+{"branch_ms": 293.49, "rows": 20000}
+{"branch_ms": 290.57, "rows": 20000}
+{"pinned": false, "results": [[200, 20, 999], [200, 20, 999], [200, 20, 999], [200, 20, 999], [200, 20, 999], [200, 20, 999], [429, "1", "Server query concurrency limit reached"], [200, 20, 999], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [200, 20, 999], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"]]}
+{"pinned": true, "results": [[200, 20, 999], [200, 20, 999], [200, 20, 999], [200, 20, 999], [200, 20, 999], [200, 20, 999], [200, 20, 999], [200, 20, 999], [200, 20, 999], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [200, 20, 999], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"], [429, "1", "Server query concurrency limit reached"]]}
+{"keep_alive": true, "codes": [200, 200]}

@@ -1,0 +1,29 @@
+{"test": "create", "name": "cloud0", "rows": 5000, "again": 1, "metadata_matches": true}
+{"test": "timing", "name": "cloud0", "code": 200, "ms": 48.27, "plan": "scan", "rows": [{"id": 2501, "v": 2501}], "error": null, "retry": null, "typed": [{"id": 2501, "v": 2501}]}
+{"test": "timing", "name": "cloud0", "code": 200, "ms": 38.18, "plan": "scan", "rows": [{"id": 2501, "v": 2501}], "error": null, "retry": null, "typed": [{"id": 2501, "v": 2501}]}
+{"test": "timing", "name": "cloud0", "code": 200, "ms": 62.54, "plan": "scan", "rows": [{"id": 2501, "v": 2501}], "error": null, "retry": null, "typed": [{"id": 2501, "v": 2501}]}
+{"test": "timing", "name": "cloud0", "code": 200, "ms": 63.37, "plan": "scan", "rows": [{"id": 2501, "v": 2501}], "error": null, "retry": null, "typed": [{"id": 2501, "v": 2501}]}
+{"test": "timing", "name": "cloud0", "code": 200, "ms": 45.12, "plan": "scan", "rows": [{"id": 2501, "v": 2501}], "error": null, "retry": null, "typed": [{"id": 2501, "v": 2501}]}
+{"test": "create", "name": "cloud1", "rows": 5000, "again": 1, "metadata_matches": true}
+{"test": "timing", "name": "cloud1", "code": 200, "ms": 49.22, "plan": "scan", "rows": [{"id": 2501, "v": 2501}], "error": null, "retry": null, "typed": [{"id": 2501, "v": 2501}]}
+{"test": "timing", "name": "cloud1", "code": 200, "ms": 48.28, "plan": "scan", "rows": [{"id": 2501, "v": 2501}], "error": null, "retry": null, "typed": [{"id": 2501, "v": 2501}]}
+{"test": "timing", "name": "cloud1", "code": 200, "ms": 28.54, "plan": "scan", "rows": [{"id": 2501, "v": 2501}], "error": null, "retry": null, "typed": [{"id": 2501, "v": 2501}]}
+{"test": "timing", "name": "cloud1", "code": 200, "ms": 32.1, "plan": "scan", "rows": [{"id": 2501, "v": 2501}], "error": null, "retry": null, "typed": [{"id": 2501, "v": 2501}]}
+{"test": "timing", "name": "cloud1", "code": 200, "ms": 33.09, "plan": "scan", "rows": [{"id": 2501, "v": 2501}], "error": null, "retry": null, "typed": [{"id": 2501, "v": 2501}]}
+{"test": "create", "name": "plain", "rows": 5000, "again": 1, "metadata_matches": true}
+{"test": "timing", "name": "plain", "code": 200, "ms": 9.5, "plan": "candidates", "rows": [{"id": 2501, "v": 2501}], "error": null, "retry": null, "typed": [{"id": 2501, "v": 2501}]}
+{"test": "timing", "name": "plain", "code": 200, "ms": 6.91, "plan": "candidates", "rows": [{"id": 2501, "v": 2501}], "error": null, "retry": null, "typed": [{"id": 2501, "v": 2501}]}
+{"test": "timing", "name": "plain", "code": 200, "ms": 5.66, "plan": "candidates", "rows": [{"id": 2501, "v": 2501}], "error": null, "retry": null, "typed": [{"id": 2501, "v": 2501}]}
+{"test": "timing", "name": "plain", "code": 200, "ms": 6.25, "plan": "candidates", "rows": [{"id": 2501, "v": 2501}], "error": null, "retry": null, "typed": [{"id": 2501, "v": 2501}]}
+{"test": "timing", "name": "plain", "code": 200, "ms": 5.61, "plan": "candidates", "rows": [{"id": 2501, "v": 2501}], "error": null, "retry": null, "typed": [{"id": 2501, "v": 2501}]}
+{"test": "copy", "code": 200, "count": 5001}
+{"test": "copied", "name": "copy0", "code": 200, "ms": 41.7, "plan": "scan", "rows": [{"id": 2501, "v": 2501}], "error": null, "retry": null, "typed": [{"id": 2501, "v": 2501}]}
+{"test": "change existing", "code": 400, "body": {"status": "error", "error": "Set layout on creation or copy into a new namespace"}, "typed": [400, {"status": "error", "error": "Set layout on creation or copy into a new namespace"}]}
+{"test": "copy", "code": 200, "count": 5001}
+{"test": "copied", "name": "copy1", "code": 200, "ms": 47.55, "plan": "scan", "rows": [{"id": 2501, "v": 2501}], "error": null, "retry": null, "typed": [{"id": 2501, "v": 2501}]}
+{"test": "change existing", "code": 400, "body": {"status": "error", "error": "Set layout on creation or copy into a new namespace"}, "typed": [400, {"status": "error", "error": "Set layout on creation or copy into a new namespace"}]}
+{"test": "removed while running", "name": "cloud0", "code": 200, "ms": 41.43, "plan": "scan", "rows": [{"id": 2501, "v": 2501}], "error": null, "retry": null, "typed": [{"id": 2501, "v": 2501}]}
+{"test": "write after local replacement", "rows": 1}
+{"test": "restart without first alias", "name": "cloud0", "code": 503, "ms": 6.29, "plan": null, "rows": null, "error": "Namespace key unavailable", "retry": null, "typed": [503, {"status": "error", "error": "Namespace key unavailable"}]}
+{"test": "unaffected", "name": "cloud1", "code": 200, "ms": 55.61, "plan": "scan", "rows": [{"id": 2501, "v": 2501}], "error": null, "retry": null, "typed": [{"id": 2501, "v": 2501}]}
+{"test": "restore original", "name": "cloud0", "code": 200, "ms": 86.4, "plan": "scan", "rows": [{"id": 2501, "v": 2501}], "error": null, "retry": null, "typed": [{"id": 2501, "v": 2501}]}

@@ -1,0 +1,289 @@
+source	model	dims	dtype	status	unconfigured	configured	providers_lines
+reranking.md:190	cohere/rerank-v3.5	-	-	partial	400	ids 2,1	1-2
+embedding.md:224	baai/bge-m3	1024	default	partial	400	[1024]f16, id=1, dist=0	3-4
+embedding.md:224	baai/bge-m3	1024	f16	partial	400	[1024]f16, id=1, dist=0	5-6
+embedding.md:224	baai/bge-m3	1024	f32	partial	400	[1024]f32, id=1, dist=0	7-8
+embedding.md:238	google/embeddinggemma-2	768	default	partial	400	[768]f16, id=1, dist=0	9-10
+embedding.md:238	google/embeddinggemma-2	128	i8	missing	400	requires f16 or f32	11-12
+embedding.md:238	google/embeddinggemma-2	128	f16	partial	400	[128]f16, id=1, dist=0	13-14
+embedding.md:238	google/embeddinggemma-2	128	f32	partial	400	[128]f32, id=1, dist=0	15-16
+embedding.md:238	google/embeddinggemma-2	256	i8	missing	400	requires f16 or f32	17-18
+embedding.md:238	google/embeddinggemma-2	256	f16	partial	400	[256]f16, id=1, dist=0	19-20
+embedding.md:238	google/embeddinggemma-2	256	f32	partial	400	[256]f32, id=1, dist=0	21-22
+embedding.md:238	google/embeddinggemma-2	512	i8	missing	400	requires f16 or f32	23-24
+embedding.md:238	google/embeddinggemma-2	512	f16	partial	400	[512]f16, id=1, dist=0	25-26
+embedding.md:238	google/embeddinggemma-2	512	f32	partial	400	[512]f32, id=1, dist=0	27-28
+embedding.md:238	google/embeddinggemma-2	768	i8	missing	400	requires f16 or f32	29-30
+embedding.md:238	google/embeddinggemma-2	768	f16	partial	400	[768]f16, id=1, dist=0	31-32
+embedding.md:238	google/embeddinggemma-2	768	f32	partial	400	[768]f32, id=1, dist=0	33-34
+embedding.md:252	nvidia/nemotron-3-embed-1b	2048	default	partial	400	[2048]f16, id=1, dist=0	35-36
+embedding.md:252	nvidia/nemotron-3-embed-1b	512	f16	partial	400	[512]f16, id=1, dist=0	37-38
+embedding.md:252	nvidia/nemotron-3-embed-1b	512	f32	partial	400	[512]f32, id=1, dist=0	39-40
+embedding.md:252	nvidia/nemotron-3-embed-1b	1024	f16	partial	400	[1024]f16, id=1, dist=0	41-42
+embedding.md:252	nvidia/nemotron-3-embed-1b	1024	f32	partial	400	[1024]f32, id=1, dist=0	43-44
+embedding.md:252	nvidia/nemotron-3-embed-1b	2048	f16	partial	400	[2048]f16, id=1, dist=0	45-46
+embedding.md:252	nvidia/nemotron-3-embed-1b	2048	f32	partial	400	[2048]f32, id=1, dist=0	47-48
+embedding.md:266	nvidia/nemotron-3-embed-8b	4096	default	partial	400	[4096]f16, id=1, dist=0	49-50
+embedding.md:266	nvidia/nemotron-3-embed-8b	512	f16	partial	400	[512]f16, id=1, dist=0	51-52
+embedding.md:266	nvidia/nemotron-3-embed-8b	512	f32	partial	400	[512]f32, id=1, dist=0	53-54
+embedding.md:266	nvidia/nemotron-3-embed-8b	1024	f16	partial	400	[1024]f16, id=1, dist=0	55-56
+embedding.md:266	nvidia/nemotron-3-embed-8b	1024	f32	partial	400	[1024]f32, id=1, dist=0	57-58
+embedding.md:266	nvidia/nemotron-3-embed-8b	2048	f16	partial	400	[2048]f16, id=1, dist=0	59-60
+embedding.md:266	nvidia/nemotron-3-embed-8b	2048	f32	partial	400	[2048]f32, id=1, dist=0	61-62
+embedding.md:266	nvidia/nemotron-3-embed-8b	4096	f16	partial	400	[4096]f16, id=1, dist=0	63-64
+embedding.md:266	nvidia/nemotron-3-embed-8b	4096	f32	partial	400	[4096]f32, id=1, dist=0	65-66
+embedding.md:280	nvidia/nemotron-3.5-embed-1b	2048	default	partial	400	[2048]f16, id=1, dist=0	67-68
+embedding.md:280	nvidia/nemotron-3.5-embed-1b	512	f16	partial	400	[512]f16, id=1, dist=0	69-70
+embedding.md:280	nvidia/nemotron-3.5-embed-1b	512	f32	partial	400	[512]f32, id=1, dist=0	71-72
+embedding.md:280	nvidia/nemotron-3.5-embed-1b	1024	f16	partial	400	[1024]f16, id=1, dist=0	73-74
+embedding.md:280	nvidia/nemotron-3.5-embed-1b	1024	f32	partial	400	[1024]f32, id=1, dist=0	75-76
+embedding.md:280	nvidia/nemotron-3.5-embed-1b	2048	f16	partial	400	[2048]f16, id=1, dist=0	77-78
+embedding.md:280	nvidia/nemotron-3.5-embed-1b	2048	f32	partial	400	[2048]f32, id=1, dist=0	79-80
+embedding.md:294	nvidia/nemotron-3.5-embed-8b	4096	default	partial	400	[4096]f16, id=1, dist=0	81-82
+embedding.md:294	nvidia/nemotron-3.5-embed-8b	512	f16	partial	400	[512]f16, id=1, dist=0	83-84
+embedding.md:294	nvidia/nemotron-3.5-embed-8b	512	f32	partial	400	[512]f32, id=1, dist=0	85-86
+embedding.md:294	nvidia/nemotron-3.5-embed-8b	1024	f16	partial	400	[1024]f16, id=1, dist=0	87-88
+embedding.md:294	nvidia/nemotron-3.5-embed-8b	1024	f32	partial	400	[1024]f32, id=1, dist=0	89-90
+embedding.md:294	nvidia/nemotron-3.5-embed-8b	2048	f16	partial	400	[2048]f16, id=1, dist=0	91-92
+embedding.md:294	nvidia/nemotron-3.5-embed-8b	2048	f32	partial	400	[2048]f32, id=1, dist=0	93-94
+embedding.md:294	nvidia/nemotron-3.5-embed-8b	4096	f16	partial	400	[4096]f16, id=1, dist=0	95-96
+embedding.md:294	nvidia/nemotron-3.5-embed-8b	4096	f32	partial	400	[4096]f32, id=1, dist=0	97-98
+embedding.md:308	qwen/qwen3-embedding-0p6b	1024	default	partial	400	[1024]f16, id=1, dist=0	99-100
+embedding.md:308	qwen/qwen3-embedding-0p6b	256	i8	missing	400	requires f16 or f32	101-102
+embedding.md:308	qwen/qwen3-embedding-0p6b	256	f16	partial	400	[256]f16, id=1, dist=0	103-104
+embedding.md:308	qwen/qwen3-embedding-0p6b	256	f32	partial	400	[256]f32, id=1, dist=0	105-106
+embedding.md:308	qwen/qwen3-embedding-0p6b	384	i8	missing	400	requires f16 or f32	107-108
+embedding.md:308	qwen/qwen3-embedding-0p6b	384	f16	partial	400	[384]f16, id=1, dist=0	109-110
+embedding.md:308	qwen/qwen3-embedding-0p6b	384	f32	partial	400	[384]f32, id=1, dist=0	111-112
+embedding.md:308	qwen/qwen3-embedding-0p6b	512	i8	missing	400	requires f16 or f32	113-114
+embedding.md:308	qwen/qwen3-embedding-0p6b	512	f16	partial	400	[512]f16, id=1, dist=0	115-116
+embedding.md:308	qwen/qwen3-embedding-0p6b	512	f32	partial	400	[512]f32, id=1, dist=0	117-118
+embedding.md:308	qwen/qwen3-embedding-0p6b	768	i8	missing	400	requires f16 or f32	119-120
+embedding.md:308	qwen/qwen3-embedding-0p6b	768	f16	partial	400	[768]f16, id=1, dist=0	121-122
+embedding.md:308	qwen/qwen3-embedding-0p6b	768	f32	partial	400	[768]f32, id=1, dist=0	123-124
+embedding.md:308	qwen/qwen3-embedding-0p6b	1024	i8	missing	400	requires f16 or f32	125-126
+embedding.md:308	qwen/qwen3-embedding-0p6b	1024	f16	partial	400	[1024]f16, id=1, dist=0	127-128
+embedding.md:308	qwen/qwen3-embedding-0p6b	1024	f32	partial	400	[1024]f32, id=1, dist=0	129-130
+embedding.md:322	qwen/qwen3-embedding-4b	1024	default	partial	400	[1024]f16, id=1, dist=0	131-132
+embedding.md:322	qwen/qwen3-embedding-4b	512	i8	missing	400	requires f16 or f32	133-134
+embedding.md:322	qwen/qwen3-embedding-4b	512	f16	partial	400	[512]f16, id=1, dist=0	135-136
+embedding.md:322	qwen/qwen3-embedding-4b	512	f32	partial	400	[512]f32, id=1, dist=0	137-138
+embedding.md:322	qwen/qwen3-embedding-4b	1024	i8	missing	400	requires f16 or f32	139-140
+embedding.md:322	qwen/qwen3-embedding-4b	1024	f16	partial	400	[1024]f16, id=1, dist=0	141-142
+embedding.md:322	qwen/qwen3-embedding-4b	1024	f32	partial	400	[1024]f32, id=1, dist=0	143-144
+embedding.md:322	qwen/qwen3-embedding-4b	1536	i8	missing	400	requires f16 or f32	145-146
+embedding.md:322	qwen/qwen3-embedding-4b	1536	f16	partial	400	[1536]f16, id=1, dist=0	147-148
+embedding.md:322	qwen/qwen3-embedding-4b	1536	f32	partial	400	[1536]f32, id=1, dist=0	149-150
+embedding.md:322	qwen/qwen3-embedding-4b	2048	i8	missing	400	requires f16 or f32	151-152
+embedding.md:322	qwen/qwen3-embedding-4b	2048	f16	partial	400	[2048]f16, id=1, dist=0	153-154
+embedding.md:322	qwen/qwen3-embedding-4b	2048	f32	partial	400	[2048]f32, id=1, dist=0	155-156
+embedding.md:322	qwen/qwen3-embedding-4b	2560	i8	missing	400	requires f16 or f32	157-158
+embedding.md:322	qwen/qwen3-embedding-4b	2560	f16	partial	400	[2560]f16, id=1, dist=0	159-160
+embedding.md:322	qwen/qwen3-embedding-4b	2560	f32	partial	400	[2560]f32, id=1, dist=0	161-162
+embedding.md:336	qwen/qwen3-embedding-8b	1024	default	partial	400	[1024]f16, id=1, dist=0	163-164
+embedding.md:336	qwen/qwen3-embedding-8b	512	i8	missing	400	requires f16 or f32	165-166
+embedding.md:336	qwen/qwen3-embedding-8b	512	f16	partial	400	[512]f16, id=1, dist=0	167-168
+embedding.md:336	qwen/qwen3-embedding-8b	512	f32	partial	400	[512]f32, id=1, dist=0	169-170
+embedding.md:336	qwen/qwen3-embedding-8b	1024	i8	missing	400	requires f16 or f32	171-172
+embedding.md:336	qwen/qwen3-embedding-8b	1024	f16	partial	400	[1024]f16, id=1, dist=0	173-174
+embedding.md:336	qwen/qwen3-embedding-8b	1024	f32	partial	400	[1024]f32, id=1, dist=0	175-176
+embedding.md:336	qwen/qwen3-embedding-8b	1536	i8	missing	400	requires f16 or f32	177-178
+embedding.md:336	qwen/qwen3-embedding-8b	1536	f16	partial	400	[1536]f16, id=1, dist=0	179-180
+embedding.md:336	qwen/qwen3-embedding-8b	1536	f32	partial	400	[1536]f32, id=1, dist=0	181-182
+embedding.md:336	qwen/qwen3-embedding-8b	2048	i8	missing	400	requires f16 or f32	183-184
+embedding.md:336	qwen/qwen3-embedding-8b	2048	f16	partial	400	[2048]f16, id=1, dist=0	185-186
+embedding.md:336	qwen/qwen3-embedding-8b	2048	f32	partial	400	[2048]f32, id=1, dist=0	187-188
+embedding.md:336	qwen/qwen3-embedding-8b	3072	i8	missing	400	requires f16 or f32	189-190
+embedding.md:336	qwen/qwen3-embedding-8b	3072	f16	partial	400	[3072]f16, id=1, dist=0	191-192
+embedding.md:336	qwen/qwen3-embedding-8b	3072	f32	partial	400	[3072]f32, id=1, dist=0	193-194
+embedding.md:336	qwen/qwen3-embedding-8b	4096	i8	missing	400	requires f16 or f32	195-196
+embedding.md:336	qwen/qwen3-embedding-8b	4096	f16	partial	400	[4096]f16, id=1, dist=0	197-198
+embedding.md:336	qwen/qwen3-embedding-8b	4096	f32	partial	400	[4096]f32, id=1, dist=0	199-200
+embedding.md:348	voyage/voyage-4-nano	1024	default	partial	400	[1024]f16, id=1, dist=0	201-202
+embedding.md:348	voyage/voyage-4-nano	256	f16	partial	400	[256]f16, id=1, dist=0	203-204
+embedding.md:348	voyage/voyage-4-nano	256	f32	partial	400	[256]f32, id=1, dist=0	205-206
+embedding.md:348	voyage/voyage-4-nano	512	f16	partial	400	[512]f16, id=1, dist=0	207-208
+embedding.md:348	voyage/voyage-4-nano	512	f32	partial	400	[512]f32, id=1, dist=0	209-210
+embedding.md:348	voyage/voyage-4-nano	1024	f16	partial	400	[1024]f16, id=1, dist=0	211-212
+embedding.md:348	voyage/voyage-4-nano	1024	f32	partial	400	[1024]f32, id=1, dist=0	213-214
+embedding.md:348	voyage/voyage-4-nano	2048	f16	partial	400	[2048]f16, id=1, dist=0	215-216
+embedding.md:348	voyage/voyage-4-nano	2048	f32	partial	400	[2048]f32, id=1, dist=0	217-218
+embedding.md:362	zeroentropy/zembed-1	1280	default	partial	400	[1280]f16, id=1, dist=0	219-220
+embedding.md:362	zeroentropy/zembed-1	40	f16	partial	400	[40]f16, id=1, dist=0	221-222
+embedding.md:362	zeroentropy/zembed-1	40	f32	partial	400	[40]f32, id=1, dist=0	223-224
+embedding.md:362	zeroentropy/zembed-1	80	f16	partial	400	[80]f16, id=1, dist=0	225-226
+embedding.md:362	zeroentropy/zembed-1	80	f32	partial	400	[80]f32, id=1, dist=0	227-228
+embedding.md:362	zeroentropy/zembed-1	160	f16	partial	400	[160]f16, id=1, dist=0	229-230
+embedding.md:362	zeroentropy/zembed-1	160	f32	partial	400	[160]f32, id=1, dist=0	231-232
+embedding.md:362	zeroentropy/zembed-1	320	f16	partial	400	[320]f16, id=1, dist=0	233-234
+embedding.md:362	zeroentropy/zembed-1	320	f32	partial	400	[320]f32, id=1, dist=0	235-236
+embedding.md:362	zeroentropy/zembed-1	640	f16	partial	400	[640]f16, id=1, dist=0	237-238
+embedding.md:362	zeroentropy/zembed-1	640	f32	partial	400	[640]f32, id=1, dist=0	239-240
+embedding.md:362	zeroentropy/zembed-1	1280	f16	partial	400	[1280]f16, id=1, dist=0	241-242
+embedding.md:362	zeroentropy/zembed-1	1280	f32	partial	400	[1280]f32, id=1, dist=0	243-244
+embedding.md:362	zeroentropy/zembed-1	2560	f16	partial	400	[2560]f16, id=1, dist=0	245-246
+embedding.md:362	zeroentropy/zembed-1	2560	f32	partial	400	[2560]f32, id=1, dist=0	247-248
+embedding.md:384	cohere/embed-v4.0	1536	default	partial	400	[1536]f16, id=1, dist=0	249-250
+embedding.md:384	cohere/embed-v4.0	256	f16	partial	400	[256]f16, id=1, dist=0	251-252
+embedding.md:384	cohere/embed-v4.0	256	f32	partial	400	[256]f32, id=1, dist=0	253-254
+embedding.md:384	cohere/embed-v4.0	512	f16	partial	400	[512]f16, id=1, dist=0	255-256
+embedding.md:384	cohere/embed-v4.0	512	f32	partial	400	[512]f32, id=1, dist=0	257-258
+embedding.md:384	cohere/embed-v4.0	1024	f16	partial	400	[1024]f16, id=1, dist=0	259-260
+embedding.md:384	cohere/embed-v4.0	1024	f32	partial	400	[1024]f32, id=1, dist=0	261-262
+embedding.md:384	cohere/embed-v4.0	1536	f16	partial	400	[1536]f16, id=1, dist=0	263-264
+embedding.md:384	cohere/embed-v4.0	1536	f32	partial	400	[1536]f32, id=1, dist=0	265-266
+embedding.md:400	google/gemini-embedding-2	1536	default	partial	400	[1536]f16, id=1, dist=0	267-268
+embedding.md:400	google/gemini-embedding-2	768	f16	partial	400	[768]f16, id=1, dist=0	269-270
+embedding.md:400	google/gemini-embedding-2	768	f32	partial	400	[768]f32, id=1, dist=0	271-272
+embedding.md:400	google/gemini-embedding-2	1536	f16	partial	400	[1536]f16, id=1, dist=0	273-274
+embedding.md:400	google/gemini-embedding-2	1536	f32	partial	400	[1536]f32, id=1, dist=0	275-276
+embedding.md:400	google/gemini-embedding-2	3072	f16	partial	400	[3072]f16, id=1, dist=0	277-278
+embedding.md:400	google/gemini-embedding-2	3072	f32	partial	400	[3072]f32, id=1, dist=0	279-280
+embedding.md:414	openai/text-embedding-3-large	3072	default	partial	400	[3072]f16, id=1, dist=0	281-282
+embedding.md:414	openai/text-embedding-3-large	256	f16	partial	400	[256]f16, id=1, dist=0	283-284
+embedding.md:414	openai/text-embedding-3-large	256	f32	partial	400	[256]f32, id=1, dist=0	285-286
+embedding.md:414	openai/text-embedding-3-large	512	f16	partial	400	[512]f16, id=1, dist=0	287-288
+embedding.md:414	openai/text-embedding-3-large	512	f32	partial	400	[512]f32, id=1, dist=0	289-290
+embedding.md:414	openai/text-embedding-3-large	1024	f16	partial	400	[1024]f16, id=1, dist=0	291-292
+embedding.md:414	openai/text-embedding-3-large	1024	f32	partial	400	[1024]f32, id=1, dist=0	293-294
+embedding.md:414	openai/text-embedding-3-large	1536	f16	partial	400	[1536]f16, id=1, dist=0	295-296
+embedding.md:414	openai/text-embedding-3-large	1536	f32	partial	400	[1536]f32, id=1, dist=0	297-298
+embedding.md:414	openai/text-embedding-3-large	3072	f16	partial	400	[3072]f16, id=1, dist=0	299-300
+embedding.md:414	openai/text-embedding-3-large	3072	f32	partial	400	[3072]f32, id=1, dist=0	301-302
+embedding.md:426	openai/text-embedding-3-small	1536	default	partial	400	[1536]f16, id=1, dist=0	303-304
+embedding.md:426	openai/text-embedding-3-small	256	f16	partial	400	[256]f16, id=1, dist=0	305-306
+embedding.md:426	openai/text-embedding-3-small	256	f32	partial	400	[256]f32, id=1, dist=0	307-308
+embedding.md:426	openai/text-embedding-3-small	512	f16	partial	400	[512]f16, id=1, dist=0	309-310
+embedding.md:426	openai/text-embedding-3-small	512	f32	partial	400	[512]f32, id=1, dist=0	311-312
+embedding.md:426	openai/text-embedding-3-small	768	f16	partial	400	[768]f16, id=1, dist=0	313-314
+embedding.md:426	openai/text-embedding-3-small	768	f32	partial	400	[768]f32, id=1, dist=0	315-316
+embedding.md:426	openai/text-embedding-3-small	1024	f16	partial	400	[1024]f16, id=1, dist=0	317-318
+embedding.md:426	openai/text-embedding-3-small	1024	f32	partial	400	[1024]f32, id=1, dist=0	319-320
+embedding.md:426	openai/text-embedding-3-small	1536	f16	partial	400	[1536]f16, id=1, dist=0	321-322
+embedding.md:426	openai/text-embedding-3-small	1536	f32	partial	400	[1536]f32, id=1, dist=0	323-324
+embedding.md:438	openai/text-embedding-ada-002	1536	default	partial	400	[1536]f16, id=1, dist=0	325-326
+embedding.md:438	openai/text-embedding-ada-002	1536	f16	partial	400	[1536]f16, id=1, dist=0	327-328
+embedding.md:438	openai/text-embedding-ada-002	1536	f32	partial	400	[1536]f32, id=1, dist=0	329-330
+embedding.md:450	voyage/voyage-4	1024	default	partial	400	[1024]f16, id=1, dist=0	331-332
+embedding.md:450	voyage/voyage-4	256	i8	missing	400	requires f16 or f32	333-334
+embedding.md:450	voyage/voyage-4	256	f16	partial	400	[256]f16, id=1, dist=0	335-336
+embedding.md:450	voyage/voyage-4	256	f32	partial	400	[256]f32, id=1, dist=0	337-338
+embedding.md:450	voyage/voyage-4	512	i8	missing	400	requires f16 or f32	339-340
+embedding.md:450	voyage/voyage-4	512	f16	partial	400	[512]f16, id=1, dist=0	341-342
+embedding.md:450	voyage/voyage-4	512	f32	partial	400	[512]f32, id=1, dist=0	343-344
+embedding.md:450	voyage/voyage-4	1024	i8	missing	400	requires f16 or f32	345-346
+embedding.md:450	voyage/voyage-4	1024	f16	partial	400	[1024]f16, id=1, dist=0	347-348
+embedding.md:450	voyage/voyage-4	1024	f32	partial	400	[1024]f32, id=1, dist=0	349-350
+embedding.md:450	voyage/voyage-4	2048	i8	missing	400	requires f16 or f32	351-352
+embedding.md:450	voyage/voyage-4	2048	f16	partial	400	[2048]f16, id=1, dist=0	353-354
+embedding.md:450	voyage/voyage-4	2048	f32	partial	400	[2048]f32, id=1, dist=0	355-356
+embedding.md:462	voyage/voyage-4-large	1024	default	partial	400	[1024]f16, id=1, dist=0	357-358
+embedding.md:462	voyage/voyage-4-large	256	i8	missing	400	requires f16 or f32	359-360
+embedding.md:462	voyage/voyage-4-large	256	f16	partial	400	[256]f16, id=1, dist=0	361-362
+embedding.md:462	voyage/voyage-4-large	256	f32	partial	400	[256]f32, id=1, dist=0	363-364
+embedding.md:462	voyage/voyage-4-large	512	i8	missing	400	requires f16 or f32	365-366
+embedding.md:462	voyage/voyage-4-large	512	f16	partial	400	[512]f16, id=1, dist=0	367-368
+embedding.md:462	voyage/voyage-4-large	512	f32	partial	400	[512]f32, id=1, dist=0	369-370
+embedding.md:462	voyage/voyage-4-large	1024	i8	missing	400	requires f16 or f32	371-372
+embedding.md:462	voyage/voyage-4-large	1024	f16	partial	400	[1024]f16, id=1, dist=0	373-374
+embedding.md:462	voyage/voyage-4-large	1024	f32	partial	400	[1024]f32, id=1, dist=0	375-376
+embedding.md:462	voyage/voyage-4-large	2048	i8	missing	400	requires f16 or f32	377-378
+embedding.md:462	voyage/voyage-4-large	2048	f16	partial	400	[2048]f16, id=1, dist=0	379-380
+embedding.md:462	voyage/voyage-4-large	2048	f32	partial	400	[2048]f32, id=1, dist=0	381-382
+embedding.md:474	voyage/voyage-4-lite	1024	default	partial	400	[1024]f16, id=1, dist=0	383-384
+embedding.md:474	voyage/voyage-4-lite	256	i8	missing	400	requires f16 or f32	385-386
+embedding.md:474	voyage/voyage-4-lite	256	f16	partial	400	[256]f16, id=1, dist=0	387-388
+embedding.md:474	voyage/voyage-4-lite	256	f32	partial	400	[256]f32, id=1, dist=0	389-390
+embedding.md:474	voyage/voyage-4-lite	512	i8	missing	400	requires f16 or f32	391-392
+embedding.md:474	voyage/voyage-4-lite	512	f16	partial	400	[512]f16, id=1, dist=0	393-394
+embedding.md:474	voyage/voyage-4-lite	512	f32	partial	400	[512]f32, id=1, dist=0	395-396
+embedding.md:474	voyage/voyage-4-lite	1024	i8	missing	400	requires f16 or f32	397-398
+embedding.md:474	voyage/voyage-4-lite	1024	f16	partial	400	[1024]f16, id=1, dist=0	399-400
+embedding.md:474	voyage/voyage-4-lite	1024	f32	partial	400	[1024]f32, id=1, dist=0	401-402
+embedding.md:474	voyage/voyage-4-lite	2048	i8	missing	400	requires f16 or f32	403-404
+embedding.md:474	voyage/voyage-4-lite	2048	f16	partial	400	[2048]f16, id=1, dist=0	405-406
+embedding.md:474	voyage/voyage-4-lite	2048	f32	partial	400	[2048]f32, id=1, dist=0	407-408
+embedding.md:486	voyage/voyage-code-3	1024	default	partial	400	[1024]f16, id=1, dist=0	409-410
+embedding.md:486	voyage/voyage-code-3	256	i8	missing	400	requires f16 or f32	411-412
+embedding.md:486	voyage/voyage-code-3	256	f16	partial	400	[256]f16, id=1, dist=0	413-414
+embedding.md:486	voyage/voyage-code-3	256	f32	partial	400	[256]f32, id=1, dist=0	415-416
+embedding.md:486	voyage/voyage-code-3	512	i8	missing	400	requires f16 or f32	417-418
+embedding.md:486	voyage/voyage-code-3	512	f16	partial	400	[512]f16, id=1, dist=0	419-420
+embedding.md:486	voyage/voyage-code-3	512	f32	partial	400	[512]f32, id=1, dist=0	421-422
+embedding.md:486	voyage/voyage-code-3	1024	i8	missing	400	requires f16 or f32	423-424
+embedding.md:486	voyage/voyage-code-3	1024	f16	partial	400	[1024]f16, id=1, dist=0	425-426
+embedding.md:486	voyage/voyage-code-3	1024	f32	partial	400	[1024]f32, id=1, dist=0	427-428
+embedding.md:486	voyage/voyage-code-3	2048	i8	missing	400	requires f16 or f32	429-430
+embedding.md:486	voyage/voyage-code-3	2048	f16	partial	400	[2048]f16, id=1, dist=0	431-432
+embedding.md:486	voyage/voyage-code-3	2048	f32	partial	400	[2048]f32, id=1, dist=0	433-434
+embedding.md:498	voyage/voyage-code-4	1024	default	partial	400	[1024]f16, id=1, dist=0	435-436
+embedding.md:498	voyage/voyage-code-4	256	i8	missing	400	requires f16 or f32	437-438
+embedding.md:498	voyage/voyage-code-4	256	f16	partial	400	[256]f16, id=1, dist=0	439-440
+embedding.md:498	voyage/voyage-code-4	256	f32	partial	400	[256]f32, id=1, dist=0	441-442
+embedding.md:498	voyage/voyage-code-4	512	i8	missing	400	requires f16 or f32	443-444
+embedding.md:498	voyage/voyage-code-4	512	f16	partial	400	[512]f16, id=1, dist=0	445-446
+embedding.md:498	voyage/voyage-code-4	512	f32	partial	400	[512]f32, id=1, dist=0	447-448
+embedding.md:498	voyage/voyage-code-4	1024	i8	missing	400	requires f16 or f32	449-450
+embedding.md:498	voyage/voyage-code-4	1024	f16	partial	400	[1024]f16, id=1, dist=0	451-452
+embedding.md:498	voyage/voyage-code-4	1024	f32	partial	400	[1024]f32, id=1, dist=0	453-454
+embedding.md:498	voyage/voyage-code-4	2048	i8	missing	400	requires f16 or f32	455-456
+embedding.md:498	voyage/voyage-code-4	2048	f16	partial	400	[2048]f16, id=1, dist=0	457-458
+embedding.md:498	voyage/voyage-code-4	2048	f32	partial	400	[2048]f32, id=1, dist=0	459-460
+embedding.md:568	google/gemini-embedding-001	1536	default	partial	400	[1536]f16, id=1, dist=0	461-462
+embedding.md:568	google/gemini-embedding-001	768	f16	partial	400	[768]f16, id=1, dist=0	463-464
+embedding.md:568	google/gemini-embedding-001	768	f32	partial	400	[768]f32, id=1, dist=0	465-466
+embedding.md:568	google/gemini-embedding-001	1536	f16	partial	400	[1536]f16, id=1, dist=0	467-468
+embedding.md:568	google/gemini-embedding-001	1536	f32	partial	400	[1536]f32, id=1, dist=0	469-470
+embedding.md:568	google/gemini-embedding-001	3072	f16	partial	400	[3072]f16, id=1, dist=0	471-472
+embedding.md:568	google/gemini-embedding-001	3072	f32	partial	400	[3072]f32, id=1, dist=0	473-474
+embedding.md:590	google/text-embedding-005	768	default	partial	400	[768]f16, id=1, dist=0	475-476
+embedding.md:590	google/text-embedding-005	256	f16	partial	400	[256]f16, id=1, dist=0	477-478
+embedding.md:590	google/text-embedding-005	256	f32	partial	400	[256]f32, id=1, dist=0	479-480
+embedding.md:590	google/text-embedding-005	512	f16	partial	400	[512]f16, id=1, dist=0	481-482
+embedding.md:590	google/text-embedding-005	512	f32	partial	400	[512]f32, id=1, dist=0	483-484
+embedding.md:590	google/text-embedding-005	768	f16	partial	400	[768]f16, id=1, dist=0	485-486
+embedding.md:590	google/text-embedding-005	768	f32	partial	400	[768]f32, id=1, dist=0	487-488
+embedding.md:613	voyage/voyage-3-large	1024	default	partial	400	[1024]f16, id=1, dist=0	489-490
+embedding.md:613	voyage/voyage-3-large	256	i8	missing	400	requires f16 or f32	491-492
+embedding.md:613	voyage/voyage-3-large	256	f16	partial	400	[256]f16, id=1, dist=0	493-494
+embedding.md:613	voyage/voyage-3-large	256	f32	partial	400	[256]f32, id=1, dist=0	495-496
+embedding.md:613	voyage/voyage-3-large	512	i8	missing	400	requires f16 or f32	497-498
+embedding.md:613	voyage/voyage-3-large	512	f16	partial	400	[512]f16, id=1, dist=0	499-500
+embedding.md:613	voyage/voyage-3-large	512	f32	partial	400	[512]f32, id=1, dist=0	501-502
+embedding.md:613	voyage/voyage-3-large	1024	i8	missing	400	requires f16 or f32	503-504
+embedding.md:613	voyage/voyage-3-large	1024	f16	partial	400	[1024]f16, id=1, dist=0	505-506
+embedding.md:613	voyage/voyage-3-large	1024	f32	partial	400	[1024]f32, id=1, dist=0	507-508
+embedding.md:613	voyage/voyage-3-large	2048	i8	missing	400	requires f16 or f32	509-510
+embedding.md:613	voyage/voyage-3-large	2048	f16	partial	400	[2048]f16, id=1, dist=0	511-512
+embedding.md:613	voyage/voyage-3-large	2048	f32	partial	400	[2048]f32, id=1, dist=0	513-514
+embedding.md:625	voyage/voyage-3.5	1024	default	partial	400	[1024]f16, id=1, dist=0	515-516
+embedding.md:625	voyage/voyage-3.5	256	i8	missing	400	requires f16 or f32	517-518
+embedding.md:625	voyage/voyage-3.5	256	f16	partial	400	[256]f16, id=1, dist=0	519-520
+embedding.md:625	voyage/voyage-3.5	256	f32	partial	400	[256]f32, id=1, dist=0	521-522
+embedding.md:625	voyage/voyage-3.5	512	i8	missing	400	requires f16 or f32	523-524
+embedding.md:625	voyage/voyage-3.5	512	f16	partial	400	[512]f16, id=1, dist=0	525-526
+embedding.md:625	voyage/voyage-3.5	512	f32	partial	400	[512]f32, id=1, dist=0	527-528
+embedding.md:625	voyage/voyage-3.5	1024	i8	missing	400	requires f16 or f32	529-530
+embedding.md:625	voyage/voyage-3.5	1024	f16	partial	400	[1024]f16, id=1, dist=0	531-532
+embedding.md:625	voyage/voyage-3.5	1024	f32	partial	400	[1024]f32, id=1, dist=0	533-534
+embedding.md:625	voyage/voyage-3.5	2048	i8	missing	400	requires f16 or f32	535-536
+embedding.md:625	voyage/voyage-3.5	2048	f16	partial	400	[2048]f16, id=1, dist=0	537-538
+embedding.md:625	voyage/voyage-3.5	2048	f32	partial	400	[2048]f32, id=1, dist=0	539-540
+embedding.md:637	voyage/voyage-3.5-lite	1024	default	partial	400	[1024]f16, id=1, dist=0	541-542
+embedding.md:637	voyage/voyage-3.5-lite	256	i8	missing	400	requires f16 or f32	543-544
+embedding.md:637	voyage/voyage-3.5-lite	256	f16	partial	400	[256]f16, id=1, dist=0	545-546
+embedding.md:637	voyage/voyage-3.5-lite	256	f32	partial	400	[256]f32, id=1, dist=0	547-548
+embedding.md:637	voyage/voyage-3.5-lite	512	i8	missing	400	requires f16 or f32	549-550
+embedding.md:637	voyage/voyage-3.5-lite	512	f16	partial	400	[512]f16, id=1, dist=0	551-552
+embedding.md:637	voyage/voyage-3.5-lite	512	f32	partial	400	[512]f32, id=1, dist=0	553-554
+embedding.md:637	voyage/voyage-3.5-lite	1024	i8	missing	400	requires f16 or f32	555-556
+embedding.md:637	voyage/voyage-3.5-lite	1024	f16	partial	400	[1024]f16, id=1, dist=0	557-558
+embedding.md:637	voyage/voyage-3.5-lite	1024	f32	partial	400	[1024]f32, id=1, dist=0	559-560
+embedding.md:637	voyage/voyage-3.5-lite	2048	i8	missing	400	requires f16 or f32	561-562
+embedding.md:637	voyage/voyage-3.5-lite	2048	f16	partial	400	[2048]f16, id=1, dist=0	563-564
+embedding.md:637	voyage/voyage-3.5-lite	2048	f32	partial	400	[2048]f32, id=1, dist=0	565-566
+reranking.md:191	typesafe/jev-1.13.0	-	-	partial	400	ids 2,1	567-568
+reranking.md:192	typesafe/jev-1.16.0	-	-	partial	400	ids 2,1	569-570
+reranking.md:193	voyage/rerank-3	-	-	partial	400	ids 2,1	571-572
+reranking.md:194	voyage/rerank-3-lite	-	-	partial	400	ids 2,1	573-574
+reranking.md:167	zeroentropy/zerank-2	-	-	partial	400	ids 2,1	575-576
