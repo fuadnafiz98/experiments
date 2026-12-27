@@ -292,7 +292,7 @@ export const fixtureApi = {
       for (let index = 0; index < 18; index += 1) reefCall({ namespace: `shoal-messages-${2024 + (index % 3)}`, operation: index % 6 ? "multi_query" : "write", description: `hybrid: BM25(text) + ANN(embed_text)${" ".repeat(index % 5)}`, rows: 10 + index * 2, exhaustiveSearchCount: 900 * (index % 4) });
     }
     return {
-      queue: { waiting: 0, failed: 0, oldestMs: null, nextAttemptMs: null, problem: null }, warmedMs: Date.parse("2026-12-18T06:58:00Z"), lastBackupMs: null, canBackUp: true, canAddBackups: true, canExport: true, recall: { samples: 214, mean: 0.962, low: 3, scanned: 0 },
+      queue: { waiting: 0, failed: 0, oldestMs: null, nextAttemptMs: null, problem: null }, warmedMs: Date.parse("2026-12-18T06:58:00Z"), lastBackupMs: null, canBackUp: true, canAddBackups: true, canExport: true, recall: { samples: 214, mean: 0.962, low: 3 },
       reefUrl: "http://127.0.0.1:8787", reachable: state === "normal", mode: "demo", embedModel: "reef-local",
       namespaces: state === "empty" ? [] : [
         { namespace: "shoal-messages-2024", documents: 18420, bytes: 41_203_000, indexStatus: "up-to-date", lastWriteMs: Date.parse("2026-12-18T07:00:00Z"), waitingRows: null },

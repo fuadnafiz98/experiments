@@ -92,11 +92,28 @@ test("Shoal finds out what Reef can do without reading anything", async () => {
   const newer = await startFakeReef({ rows: () => [], fromIndex: true, namespaces: ["shoal-messages-2025"] });
   forgetCapabilities();
   try {
-    assert.deepEqual(await capabilities(), { fromIndex: true, maxDistance: true });
+    assert.deepEqual(await capabilities(), { fromIndex: true, maxDistance: true, patterns: false });
     assert.equal(newer.queries.length, 1);
     assert.deepEqual(newer.queries[0]!.query.filters, ["id", "In", []], "a condition that no row meets");
   } finally {
     newer.stop();
+    process.env.REEF_URL = url;
+    forgetCapabilities();
+  }
+});
+
+test("a Reef that still builds its index of patterns is asked again, and one that has it is remembered", async () => {
+  const url = process.env.REEF_URL;
+  try {
+    for (const [patterns, asked] of [["updating", 4], ["up-to-date", 2]] as const) {
+      const newer = await startFakeReef({ rows: () => [], fromIndex: true, namespaces: ["shoal-messages-2025"], patterns });
+      forgetCapabilities();
+      await capabilities();
+      assert.equal((await capabilities()).patterns, patterns === "up-to-date");
+      assert.equal(newer.queries.length, asked, patterns);
+      newer.stop();
+    }
+  } finally {
     process.env.REEF_URL = url;
     forgetCapabilities();
   }

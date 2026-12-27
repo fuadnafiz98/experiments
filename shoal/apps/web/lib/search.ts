@@ -324,7 +324,7 @@ async function pageByTime(calls: ReefCall[], viewer: Viewer, scope: SearchScope,
     const year = scope === "messages" ? yearOf(namespace) : null;
     if (after && year && (direction === "desc" ? year > after.ts.slice(0, 4) : year < after.ts.slice(0, 4))) continue;
     const before = direction === "desc" ? "Lt" : "Gt";
-    const rest: Filter[] = after ? [[time, direction === "desc" ? "Lte" : "Gte", after.ts], ["Or", [[time, before, after.ts], ["id", "Gt", after.id]]]] : [];
+    const rest: Filter[] = after ? [["Or", [[time, before, after.ts], ["And", [[time, "Eq", after.ts], ["id", "Gt", after.id]]]]]] : [];
     const rows = matchesOf(await scopedQuery(calls, viewer, namespace, [{
       rank_by: [[time, direction], ["id", "asc"]] as unknown as Query["rank_by"], limit: limitPer(count + spareRows, sameThing(scope, request)), filters: allOf([...filtersFor(scope, namespace, request), ...rest]), include_attributes: false,
     }]));
@@ -558,11 +558,11 @@ async function correctSpelling(calls: ReefCall[], db: DatabaseSync, viewer: View
   const attribute = textAttribute[scope];
   const words = (unknown ?? termsOf(text)).slice(0, 6);
   const alike = words.filter(word => word.length >= 4).map((word): Filter => [attribute, "Fuzzy", word, oneWrongLetter]);
-  const namespace = namespaces.at(-1);
-  if (!alike.length || !namespace) return null;
-  const found = matchesOf(await scopedQuery(calls, viewer, namespace, [{
+  if (!alike.length) return null;
+  const searched = (await capabilities()).patterns ? namespaces : namespaces.slice(-1);
+  const found = (await fanOut(calls, searched, async (namespace, _, calls) => matchesOf(await scopedQuery(calls, viewer, namespace, [{
     rank_by: [timeAttribute[scope], "desc"], limit: 200, filters: allOf([...filtersFor(scope, namespace, request), alike.length > 1 ? ["Or", alike] : alike[0]]), include_attributes: false,
-  }]));
+  }])))).flat();
   const corrected = closestWords(words, [...store.indexedTexts(db, scope, found.map(({ id }) => id)).values()]);
   if (corrected.join(" ") === words.join(" ")) return null;
   return unknown ? termsOf(text).map(word => corrected[words.indexOf(word)] ?? word).join(" ") : corrected.join(" ");
@@ -570,7 +570,7 @@ async function correctSpelling(calls: ReefCall[], db: DatabaseSync, viewer: View
 
 /**
  * Returns the text with misspelled words put right, or null.
- * The Fuzzy filter reads every row, so call it only when nothing was found. It learns words from the memory and the documents, and only
+ * An older Reef reads every row for the Fuzzy filter, so call it only when nothing was found. It learns words from the memory and the documents, and only
  * from texts that the person may read. Short words are left alone, because one letter makes another word of them.
  */
 export async function respelled(calls: ReefCall[], viewer: Viewer, text: string): Promise<string | null> {

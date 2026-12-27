@@ -8,6 +8,7 @@ import { indexTargets } from "./indexer";
 import { interleave, secondPlace } from "./rank";
 import { viewerFor } from "./scoped";
 import { countMessages, searchTyped } from "./search";
+import { understand } from "./search-box";
 import { toCsv } from "./search-export";
 import * as store from "./store";
 import { testDatabase } from "./testing/company";
@@ -95,6 +96,26 @@ test("operators become filters, and what is not understood is said", async () =>
   assert.ok(written("ContainsTokenSequence").every(({ query }) => JSON.stringify(query.filters).includes("\"id\",\"In\"")));
 });
 
+test("a name with one wrong letter stands for the person or channel it resembles, and a notice says so", () => {
+  const person = company.people.find(({ name }) => name.split(" ").every(part => part.length > 5))!;
+  const wrong = (name: string) => `${name.slice(0, 2)}${name.slice(3)}`;
+  const [first] = person.name.split(" ");
+  const read = (query: string, viewerId = person.id) => understand(db, viewerFor(db, viewerId), { ...request, query });
+  for (const typed of [`"${wrong(person.name)}"`, wrong(first!), wrong(person.handle)]) {
+    const { request: asked, notices } = read(`sensor from:${typed}`);
+    assert.ok(asked.authorIds!.includes(person.id), typed);
+    assert.match(notices.join(), new RegExp(`^There is no person named .* These results are from .*${person.name}`));
+  }
+  assert.deepEqual(read(`sensor from:${first}`).notices, []);
+  const support = [...store.channelNames(db)].find(([, name]) => name === "support")!;
+  assert.deepEqual(read("sensor in:suport").request.channelIds, [support[0]]);
+  assert.deepEqual(read("sensor in:suport").notices, ["There is no channel named “suport” that you can read. These results are from support."]);
+  assert.deepEqual(read("sensor from:kia").notices, ["There is no person named “kia”."], "short names are left alone");
+  const secret = company.groundTruth.find(item => item.category === "private fact")!;
+  const hidden = store.channelNames(db).get(store.message(db, secret.sources[0]!)!.channelId)!;
+  assert.deepEqual(read(`sensor in:${wrong(hidden)}`, secret.viewerId).notices, [`There is no channel named “${wrong(hidden)}” that you can read.`], "a hidden channel is not suggested");
+});
+
 test("a hidden channel is answered like one that does not exist", async () => {
   const secret = company.groundTruth.find(item => item.category === "private fact")!;
   const name = store.channelNames(db).get(store.message(db, secret.sources[0]!)!.channelId)!;
@@ -157,7 +178,7 @@ test("without a text the next page begins after a row, not after a number of row
   await ask({ query: "", limit: 2, cursor: nextCursor!, facets: false });
   const { filters, rank_by } = fake.queries[0]!.query;
   assert.deepEqual(rank_by, [["ts", "desc"], ["id", "asc"]]);
-  assert.match(JSON.stringify(filters), /"ts","Lte".*"Or",\[\["ts","Lt".*"id","Gt"/);
+  assert.match(JSON.stringify(filters), /"Or",\[\["ts","Lt".*"And",\[\["ts","Eq".*"id","Gt"/);
 });
 
 test("a cursor is checked like any other input", () => {

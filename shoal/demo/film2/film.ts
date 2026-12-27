@@ -16,6 +16,7 @@ export interface Scene {
   kind?: Kind; isAgent?: true;
   after?: string;
   needs?: "neural" | "chat model";
+  isTerminal?: true;
   play(film: Film): Promise<string>;
 }
 
@@ -27,6 +28,7 @@ export class Film {
   private problems: string[] = [];
   private hasLeaked = false;
   private viewer: string | null = null;
+  isQuick = false;
   readonly outcomes: Outcome[] = [];
 
   constructor(readonly shoal: Shoal, readonly strip: FilmStrip, readonly stack: Stack, readonly facts: Facts) {}
@@ -81,5 +83,5 @@ export class Film {
   }
 }
 
-export const textOf = ({ chapter, title, caption, rule }: Scene, position: number, count: number) =>
-  ({ scene: `${position} of ${count}. ${chapter}: ${title}`, caption, rule: /^(Passes if|Not judged)/.test(rule) ? rule : `Passes if ${rule}`, progress: (position - 1) / count });
+export const textOf = ({ chapter, title, caption, rule, isTerminal }: Scene, position: number, count: number) =>
+  ({ scene: `${position} of ${count}. ${chapter}: ${title}`, caption, rule: /^(Passes if|Not judged)/.test(rule) ? rule : `Passes if ${rule}`, progress: (position - 1) / count, isTerminal });

@@ -1,4 +1,5 @@
 import { existsSync, rmSync } from "node:fs";
+import path from "node:path";
 import { parseArgs } from "node:util";
 import { databasePath, openDatabase, transaction } from "../apps/web/lib/db";
 import { generateCompany, type Scale, scales } from "./company/generate";
@@ -20,5 +21,5 @@ transaction(db, () => saveCompany(db, company));
 db.exec("ANALYZE; PRAGMA wal_checkpoint(TRUNCATE);");
 db.close();
 
-console.log(`Wrote ${file} in ${((performance.now() - started) / 1000).toFixed(1)} s`);
+console.log(`Wrote ${path.relative("", file)} in ${((performance.now() - started) / 1000).toFixed(1)} s`);
 for (const [name, rows] of Object.entries(company)) console.log(`  ${name}: ${rows.length}`);

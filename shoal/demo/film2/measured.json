@@ -1,0 +1,11 @@
+{
+  "source": "Shoal's test run on this Reef, 26 December 2026",
+  "beforeAndAfter": [
+    ["Search for INC-2041", "504 ms", "59 ms"],
+    ["Search for *baromet*r*", "259 ms", "36 ms"],
+    ["Search for report.pdf", "531 ms", "163 ms"],
+    ["400 random patterns, median, same rows as before", "72.6 ms", "11.5 ms"],
+    ["Building the index of 24,729 documents", "12 to 14 s", "19 s"]
+  ],
+  "scope": { "result": "6,067 requests compared, no failure", "source": "npm run verify:scope, with a stand-in for Reef" }
+}

@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { SearchRequest, UnderstoodPart } from "./contract";
+import { differsInOneLetter } from "./highlight";
 import { hasConditions, type ParsedQuery, parseQuery, periodOf, rankedText, type TextConditions } from "./query-syntax";
 import type { Viewer } from "./scoped";
 import * as store from "./store";
@@ -11,9 +12,13 @@ export interface Understood {
   impossible: boolean;
 }
 
+const shortestMisspelled = 4;
+const isAlmost = (typed: string, name: string): boolean => typed.length >= shortestMisspelled && name.length >= shortestMisspelled && differsInOneLetter(typed, name.toLowerCase());
 const quoted = (text: string) => `“${text}”`;
 
-/** Reads the operators of a typed search. A channel that the viewer cannot read is reported exactly like one that does not exist. */
+const insteadOf = (names: string) => names && ` These results are from ${names}.`;
+
+/** Reads the operators of a typed search. A name with one wrong letter stands for the one it resembles, and a notice says so. A channel that the viewer cannot read is reported exactly like one that does not exist. */
 export function understand(db: DatabaseSync, viewer: Viewer, original: SearchRequest): Understood {
   const parsed = parseQuery(original.query);
   const request: Understood["request"] = { ...original, query: parsed.words };
@@ -37,11 +42,14 @@ export function understand(db: DatabaseSync, viewer: Viewer, original: SearchReq
     const names = store.channelNames(db);
     const ids = parsed.in.flatMap(typed => {
       const name = typed.replace(/^#/, "").toLowerCase();
-      const found = viewer.channelIds.filter(id => names.get(id)?.toLowerCase() === name);
+      const exact = viewer.channelIds.filter(id => names.get(id)?.toLowerCase() === name);
       const old = archived.filter(channel => channel.name.toLowerCase() === name);
-      if (found.length) say("in", `in ${names.get(found[0]!)}`);
+      const similar = exact.length || old.length ? [] : viewer.channelIds.filter(id => isAlmost(name, names.get(id) ?? ""));
+      const found = [...exact, ...similar];
+      const called = [...new Set(found.map(id => names.get(id)!))].join(" or ");
+      if (found.length) say("in", `in ${called}`);
       else if (old.length) sayArchived(old[0]!);
-      else notices.push(`There is no channel named ${quoted(name)} that you can read.`);
+      if (!exact.length && !old.length) notices.push(`There is no channel named ${quoted(name)} that you can read.${insteadOf(called)}`);
       return found;
     });
     narrow("channelIds", ids);
@@ -51,9 +59,11 @@ export function understand(db: DatabaseSync, viewer: Viewer, original: SearchReq
     const ids = parsed.from.flatMap(typed => {
       const name = typed.replace(/^@/, "").toLowerCase();
       const exact = people.filter(person => person.name.toLowerCase() === name || person.handle.toLowerCase() === name || (name === "me" && person.id === viewer.personId));
-      const found = exact.length ? exact : people.filter(person => person.name.toLowerCase().split(" ").includes(name));
-      if (found.length) say("from", `from ${found.map(person => person.name).join(" or ")}`);
-      else notices.push(`There is no person named ${quoted(typed)}.`);
+      const known = exact.length ? exact : people.filter(person => person.name.toLowerCase().split(" ").includes(name));
+      const found = known.length ? known : people.filter(person => [person.name, person.handle, ...person.name.split(" ")].some(one => isAlmost(name, one)));
+      const called = found.map(person => person.name).join(" or ");
+      if (found.length) say("from", `from ${called}`);
+      if (!known.length) notices.push(`There is no person named ${quoted(typed)}.${insteadOf(called)}`);
       return found.map(person => person.id);
     });
     narrow("authorIds", ids);

@@ -51,6 +51,18 @@ const requests: Partial<SearchRequest>[] = [
   { query: "probe", scope: "documents" }, { query: "probe", scope: "documents", sort: "newest" }, { query: "river probes", scope: "threads" }, { query: "gauge", mode: "semantic" }, { query: "gauge", mode: "semantic", sort: "newest", kinds: ["decision"] },
 ];
 
+test("a misspelled word is put right from every year when Reef finds similar words in its index", { skip }, async t => {
+  forgetCapabilities();
+  if (!(await capabilities()).patterns) return t.skip("This Reef reads every text for a pattern.");
+  store.insertMessage(db, { id: "old1", channelId: "c1", authorId: "p2", ts: "2024-02-03T10:00:00.000Z", text: "The theodolite came back from repair.", threadId: null, isRoot: false, replyCount: 0, kind: "message", topic: null, documentId: null });
+  await indexAll(db);
+  const { correctedQuery, hits } = await ask({ query: "theodolyte" });
+  assert.deepEqual([correctedQuery, hits.map(({ id }) => id)], ["theodolite", ["old1"]]);
+  assert.equal((await asReleased(() => ask({ query: "theodolyte" }))).correctedQuery, null, "another Reef is asked about the newest year");
+  const calls: ReefCall[] = (await ask({ query: "theodolyte" }, "p1")).reef.filter(({ description }) => description.includes("Fuzzy"));
+  assert.ok(calls.length === 3 && calls.every(({ paths }) => !paths?.includes("scan")), JSON.stringify(calls));
+});
+
 for (const key of [undefined, "private-channels"]) test(`answers are the same as with the released way${key ? ", with encrypted private channels" : ""}`, { skip }, async t => {
   if (key) { db.close(); db = await company(key); }
   forgetCapabilities();
@@ -103,11 +115,12 @@ test("a list by time loads its page and the counts, not every match", { skip }, 
 test("what Reef can do is asked once, and again after it went away", { skip }, async t => {
   if (!(await reefMetrics())?.includes("reef_query_plans_total")) {
     forgetCapabilities();
-    assert.deepEqual(await capabilities(), { fromIndex: false, maxDistance: false });
+    assert.deepEqual(await capabilities(), { fromIndex: false, maxDistance: false, patterns: false });
     return t.skip("This Reef is the released one.");
   }
   forgetCapabilities();
-  assert.deepEqual(await capabilities(), { fromIndex: true, maxDistance: true });
+  const { patterns, ...rest } = await capabilities();
+  assert.deepEqual([rest, typeof patterns], [{ fromIndex: true, maxDistance: true }, "boolean"]);
   assert.equal(await capabilities(), await capabilities());
   await real.halt();
   assert.equal((await capabilities()).fromIndex, true, "remembered");

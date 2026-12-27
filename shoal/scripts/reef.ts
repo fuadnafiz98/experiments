@@ -17,7 +17,7 @@ if (!process.env.REEF_API_KEY) throw new Error("Set REEF_API_KEY in apps/web/.en
 if (process.env.REEF_EMBED_URL && !process.env.REEF_EMBED_MODEL) throw new Error("REEF_EMBED_URL needs REEF_EMBED_MODEL as well.");
 
 mkdirSync(path.dirname(database), { recursive: true });
-console.log(`Reef from ${path.relative(root, folder)} on ${reefUrl()}, database ${database}, embeddings from ${process.env.REEF_EMBED_URL ? process.env.REEF_EMBED_MODEL : "local/hash-v1"}`);
+console.log(`Reef from ${path.relative(root, folder)} on ${reefUrl()}, database ${path.relative(root, database)}, embeddings from ${process.env.REEF_EMBED_URL ? process.env.REEF_EMBED_MODEL : "local/hash-v1"}`);
 
 const reef = spawn(python, ["-m", "uvicorn", "reef.api:create_app", "--factory", "--host", hostname, "--port", port || "8787", "--no-access-log"], {
   cwd: folder,

@@ -11,6 +11,7 @@ interface Options {
   writeFailure?: (write: { namespace: string; body: Record<string, unknown> }) => { status: number; error: string; headers?: Record<string, string> } | undefined;
   fromIndex?: boolean;
   namespaces?: string[];
+  patterns?: "up-to-date" | "updating";
 }
 
 class Failure extends Error {
@@ -18,7 +19,7 @@ class Failure extends Error {
 }
 
 /** Starts a stand-in for Reef that records every request, so that tests can check what Shoal asks for. */
-export async function startFakeReef({ rows, groups, failure, writeFailure, fromIndex, namespaces = [] }: Options) {
+export async function startFakeReef({ rows, groups, failure, writeFailure, fromIndex, namespaces = [], patterns }: Options) {
   const queries: RecordedQuery[] = [];
   const writes: { namespace: string; body: Record<string, unknown> }[] = [];
   const fusions: { namespace: string; rerank_by: unknown; limit: unknown }[] = [];
@@ -55,7 +56,9 @@ export async function startFakeReef({ rows, groups, failure, writeFailure, fromI
       let result: object;
       response.setHeader("content-type", "application/json");
       try {
-        if (action !== "query") {
+        if (action === "metadata") {
+          result = { schema: patterns ? { text: { type: "string", regex: true } } : {}, index: { status: patterns } };
+        } else if (action !== "query") {
           const failed = writeFailure?.({ namespace, body });
           if (failed) throw new Failure(failed.status, failed.error, failed.headers);
           writes.push({ namespace, body });
@@ -65,6 +68,7 @@ export async function startFakeReef({ rows, groups, failure, writeFailure, fromI
           fusions.push(...(body.rerank_by ? [{ namespace, rerank_by: body.rerank_by, limit: body.limit }] : []));
           result = { results: body.rerank_by ? [fuse(results as Parameters<typeof fuse>[0], body.rerank_by[1]?.weights ?? [], body.limit?.total ?? body.limit)] : results, performance };
         } else {
+          if (patterns) response.setHeader("x-reef-plan", patterns === "up-to-date" ? "candidates" : "scan");
           result = { ...answer({ namespace, query: body }), performance };
         }
       } catch (error) {

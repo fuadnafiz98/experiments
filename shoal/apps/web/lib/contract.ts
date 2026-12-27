@@ -198,7 +198,7 @@ export interface IndexStatus { reefUrl: string; reachable: boolean; mode: "demo"
   canAddBackups: boolean; canExport: boolean;
   recall: RecallMetrics | null }
 /** How many of the nearest rows real vector searches found. Reef repeats a small share of them as a full scan to measure it. */
-export interface RecallMetrics { samples: number; mean: number; low: number; scanned: number }
+export interface RecallMetrics { samples: number; mean: number; low: number }
 
 /** A rule that removes many messages. "person" is everything one person wrote, "expired" what is older than the channel keeps. */
 export type RemovalRule = { kind: "channel"; channelId: Id } | { kind: "expired"; channelId: Id; days: number } | { kind: "person"; personId: Id };

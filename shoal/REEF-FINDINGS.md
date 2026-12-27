@@ -6,7 +6,7 @@ What Shoal needs from Reef and does not get, ordered by how much it matters to t
 
 **How to repeat it.** `npm run findings` for 1 to 4, 6, 8 to 10, 12 and 14. `node --import tsx scripts/<file>` for the rest: `reef-probes.ts` (90 reading requests), `reef-probes-load.ts` (people searching together), `reef-probes-writes.ts` (works on a copy of a namespace), `reef-probes-errors.ts` and `reef-probes-correctness.ts`. Every finding is measured unless it says *read in code*. Two parts of Shoal were built meanwhile, the agent and the scenario suite, and both sets of findings are merged here. Where Shoal now avoids a problem, the finding says how, because the detour costs requests and code that a fix in Reef would remove.
 
-**What is new.** Since Shoal got neural vectors and help for unsure searches, findings 27 and 29 were added, and 1, 2, 6, 8, 22 and 25 have measurements marked *new*. Findings 44 to 46 came with exclusion in the search box and a closer look at encrypted channels. Findings 30 to 43 came with the round that uses the write, schema and maintenance requests and more of the search. Playing 54 journeys with a paid chat model added the parts marked *new, with a chat model* in 8, 12, 19 and 29. Findings 47 to 50 came from a set of 163 scenarios with eight people at once and the work after it, and 51 from a review of what somebody outside a private channel can notice. The numbers are names, not ranks: 27 and 29 to 51 stand where they belong by impact.
+**What is new.** Since Shoal got neural vectors and help for unsure searches, findings 27 and 29 were added, and 1, 2, 6, 8, 22 and 25 have measurements marked *new*. Findings 44 to 46 came with exclusion in the search box and a closer look at encrypted channels. Findings 30 to 43 came with the round that uses the write, schema and maintenance requests and more of the search. Playing 54 journeys with a paid chat model added the parts marked *new, with a chat model* in 8, 12, 19 and 29. Findings 47 to 50 came from a set of 163 scenarios with eight people at once and the work after it, 51 from a review of what somebody outside a private channel can notice, and 52 from the check of Reef's compatibility rounds. The numbers are names, not ranks: 27 and 29 to 52 stand where they belong by impact.
 
 **What is right.** Results were correct wherever they could be checked. 223 comparisons found no difference: counts, monthly groups, newest 50 and BM25 match sets against SQL over the app database, and BM25, offset, `limit.per` and vector results against a second Reef with `REEF_INDEX=0`. At full scale, 108 comparisons against SQL found none either. A written message is found by the next search (write 14 to 17 ms, search 7 to 9 ms). Reef answers 0.5 s after a start with the full database, and the first searches take 0.1 to 0.7 s.
 
@@ -25,6 +25,8 @@ A later state of Reef (commit 37b8b9d) was tried with all tests of Shoal and wit
 | 1. Requests that overlap | Better for counts and short lists. Two long lists at a time still get half as much done as one after the other, see below |
 | 5, 19. Results with counts, several namespaces in one request | Unchanged |
 | 51. Scores tell about hidden rows | Unchanged, as in turbopuffer. Shoal goes on computing its own |
+| 8. Similar words and patterns | Fixed in Reef compatibility rounds 1 to 3: 7 ms instead of 68 for `Fuzzy`, 6 instead of 92 for `IGlob`. `Not` around them still reads every text, finding 52 |
+| 31. Reading on after a row | Fixed in Reef compatibility rounds 1 to 3: 8 ms instead of 90 |
 
 Lists of all readable rows with four words, one namespace of 67,000 messages per request, load average 3: 5 requests per second with one client, 2 with
 two, 1 with four. Eight people who search together therefore gain less than one alone. The [table in the README](README.md#another-reef) has both.
@@ -240,7 +242,9 @@ Shoal therefore uses neither the scores nor the order of Reef. It takes from it 
 
 `["text", "BM25", "barome", {"last_as_prefix": true}]`, no filter: 1.05 s small, 10.4 s full. Search while typing needs exactly this. Direction: a range scan over the terms in the postings.
 
-`["text", "Fuzzy", …]` as a filter: 160 to 180 ms per year at small scale, 1.4 to 1.8 s at full scale. `IGlob` takes 90 to 200 ms at small scale. Direction: compare the word with the distinct terms, of which there are far fewer than texts. Shoal looks for a misspelled word only when nothing else matched, and only in the newest year.
+`["text", "Fuzzy", …]` as a filter: 160 to 180 ms per year at small scale, 1.4 to 1.8 s at full scale. `IGlob` takes 90 to 200 ms at small scale. Direction: compare the word with the distinct terms, of which there are far fewer than texts. Shoal looks for a misspelled word only when nothing else matched.
+
+**Fixed in Reef compatibility rounds 1 to 3**, by an index of trigrams for attributes with `fuzzy`, `regex` or `glob`, which the texts of Shoal have. Newest 20 of 6,750 messages, medians of five, before and after: `Fuzzy` 68 and 7 ms, `IGlob` 92 and 6 ms, a count with a `Regex` and the permission filter 86 and 11 ms. 400 random patterns gave the same rows and counts as reading every text. In Shoal a search for a ticket number takes 59 ms instead of 504, one with a star inside a word 36 instead of 259. The spelling check now asks every year instead of only the newest. The price is paid when writing: a fresh index of 24,729 documents takes 19 s instead of 13, and the database has 365 MB instead of 291.
 
 **New:** a spelling check needs one such query per word. Over 193 records and 1,324 document passages, sent as a multi-query per namespace, one word takes 206 ms, three words 0.54 s and four or more 0.73 s (medians of 2 to 7 requests). It is the slowest part of the help that needs no chat model, slower than its vector searches.
 
@@ -319,7 +323,7 @@ A rebuild that kept all 24,475 vectors took 113 s, with comparing and searches b
 
 ### 31. Reading on after a row, and long lists of ids (new)
 
-- A page by time goes on after the last row with `["Or", [["ts", "Lt", t], ["And", [["ts", "Eq", t], ["id", "Gt", i]]]]]`. With `In 34` that takes 101 ms, and `["ts", "Lte", t]` alone 30 ms. Shoal puts the second in front of the first. Direction: take the range from an `Or` whose parts are on the same attribute.
+- A page by time goes on after the last row with `["Or", [["ts", "Lt", t], ["And", [["ts", "Eq", t], ["id", "Gt", i]]]]]`. With `In 34` that takes 101 ms, and `["ts", "Lte", t]` alone 30 ms. Direction: take the range from an `Or` whose parts are on the same attribute. **Fixed in Reef compatibility rounds 1 to 3:** the first form takes 8 ms, where it read every row in 90 ms before, and Shoal no longer puts the second in front of it.
 - `["id", "In", ids]` reads the namespace from 1,025 ids on, or when the ids are more than a quarter of the rows. Shoal sends at most 1,000.
 
 ### 32. What the detours around findings 4, 8, 9 and 11 cost (new)
@@ -385,7 +389,7 @@ Direction: sample any vector attribute, and wait a few milliseconds for the resu
 ### 35. What is decided when a namespace is made stays (new)
 
 - **Precision.** `embed: {"dtype": "f16"}` on an attribute with 32 bits answers `400 Cannot change attribute embed_text type from [512]f32 to [512]f16`. A branch does not help, so all texts are embedded again. `i8` is refused for generated vectors and allowed for others.
-- **Encryption.** On a namespace that exists: `400 Set layout on creation or copy into a new namespace`. `create_namespace: true` without rows needs the vector attribute and `id` in the schema, otherwise `400 Vector attributes must be configured at namespace creation`. A copy with `dest_encryption` keeps the vectors, and Shoal uses it.
+- **Encryption.** On a namespace that exists: `400 Set layout on creation or copy into a new namespace`. `create_namespace: true` without rows needs the vector attribute and `id` in the schema, otherwise `400 Vector attributes must be configured at namespace creation`. A copy with `dest_encryption` keeps the vectors, and Shoal uses it. Sending the same setting again is fixed in Reef compatibility rounds 1 to 3; another key still gets a 400. Shoal needs neither, because it sends the setting only when it creates a namespace.
 
 ### 36. No request for a backup (new)
 
@@ -502,10 +506,24 @@ Rows of private channels need a namespace of their own, because encryption belon
 
 It is finding 4 from the other side: the text index knows the 87 rows with the word, and all others are the answer. Next to other words Shoal checks the exclusion only on their matches. Direction: subtract the posting list.
 
+### 52. Leaving out a pattern or a phrase reads every text (new)
+
+6,750 messages of one year with a Reef that has the trigram index, median of seven:
+
+| Filter of `{"aggregate_by": {"n": ["Count"]}}` | Alone | Inside `Not` |
+| --- | --- | --- |
+| `["text", "Regex", "(?i)\\bbaromet"]` | 6 ms | 76 ms |
+| `["text", "Glob", "*needs*"]` | 7 ms | 79 ms |
+| `["text", "Fuzzy", "barometr", {"max_edit_distance": [{"min_query_chars": 6, "distance": 1}]}]` | 7 ms | 72 ms |
+| `["text", "ContainsTokenSequence", "gateway firmware"]` | 4 ms | 189 ms |
+| `["text", "ContainsAnyToken", "gateway"]` | 3 ms | 7 ms |
+
+Sorting by time with a limit of 20 and counting per channel take as long. `x-reef-plan` says `scan` for the first four inside `Not`, although the index finds the few rows to leave out. Only a search like `-report.pdf` or `-"alert page"` without other words needs this, because next to other words Shoal checks their matches. The time grows with the namespace. Direction: find the matches as without `Not`, and subtract them, as Reef does for words.
+
 ### 46. A long `NotIn` on ids is slow (new)
 
 `{"aggregate_by": {"n": ["Count"]}, "filters": ["id", "NotIn", [...]]}` on the same 6,703 rows takes 56 ms with 20 ids and 6.9 s with 5,000. Shoal needs it while removed rows wait to be deleted. It writes `Not` around the condition of the removal where there is one, and lists ids only for single messages. Direction: look ids up in a set.
 
 ## The interface on top
 
-The scenario suite (`npm run demo`) shows what these findings mean for a person. Its results are in [demo/RESULTS.md](demo/RESULTS.md) for both scales, with the slowest waits and the requests behind them, and the film of that run was replaced by [a newer one](demo/shoal-walkthrough-2.mp4) with other scenes. Before Shoal avoided findings 1, 2 and 5, one wait in twenty at full scale took longer than 8.7 s and the slowest took 39.1 s. Now it is 2.2 s, and the slowest are searches without words, which count every message of every year (finding 14).
+The scenario suite (`npm run demo`) shows what these findings mean for a person. Its results are in [demo/RESULTS.md](demo/RESULTS.md) for both scales, with the slowest waits and the requests behind them, and the film of that run was replaced by [a newer one](demo/shoal-setup-and-walkthrough.mp4) with other scenes. Before Shoal avoided findings 1, 2 and 5, one wait in twenty at full scale took longer than 8.7 s and the slowest took 39.1 s. Now it is 2.2 s, and the slowest are searches without words, which count every message of every year (finding 14).
