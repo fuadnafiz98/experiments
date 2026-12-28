@@ -1,0 +1,13 @@
+Package {
+    name: "sync"
+    src: "."
+    test_caps: [.Env, .Fs]
+    ffi: Ffi {
+        symbols: [
+            "sqlite3_libversion_number", "room_sql_open", "room_sql_close", "room_sql_exec", "room_sql_prepare",
+            "room_sql_reset", "room_sql_blob", "room_sql_equal", "room_sql_copy",
+            "sqlite3_bind_int64", "sqlite3_step", "sqlite3_column_int64", "sqlite3_column_bytes",
+        ]
+        common: Link { c_sources: ["sqlite_bridge.c"], libs: ["sqlite3"] }
+    }
+}

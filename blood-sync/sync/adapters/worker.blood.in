@@ -1,0 +1,106 @@
+namespace sync
+
+// Trusted local IPC. A zero count requests a page. Otherwise each entry
+// contains one independent request key and one binary delta.
+priv fn dispatch(mut db: Store, body: [u8]) -> Vec<u8> needs { Sql } fails { Error } {
+    if body.len < 3 { fail Error.InvalidBatch }
+    let at = 3 + body[0].to_u64()
+    if at > body.len { fail Error.InvalidRoom }
+    let room = body[3..at]
+    let count = std.bytes.load_u16_le(body, 1).to_u64()
+    if count == 0 {
+        if at + 8 != body.len { fail Error.InvalidPage }
+        let page = db.pull(room, std.bytes.load_u64_le(body, at), 65549)?
+        return move page.wire
+    }
+    if count > MAX_BATCH_DELTAS { fail Error.InvalidBatch }
+    let rooms: Vec<Vec<u8>> = []
+    let keys: Vec<Vec<u8>> = []
+    let deltas: Vec<Vec<u8>> = []
+    for _ in 0..count {
+        if room.len == 0 {
+            if at >= body.len { fail Error.InvalidRoom }
+            let size = body[at].to_u64()
+            at += 1
+            if size == 0 || size > 128 || at + size > body.len { fail Error.InvalidRoom }
+            let target = std.bytes.Bytes.new()
+            target.push_bytes(body[at..at+size])
+            rooms.push(move std.bytes.Bytes.into_vec(move target))
+            at += size
+        }
+        if at + 5 > body.len { fail Error.InvalidBatch }
+        let k = body[at].to_u64()
+        let n = std.bytes.load_u32_le(body, at + 1).to_u64()
+        at += 5
+        if at + k + n > body.len { fail Error.InvalidBatch }
+        let key = std.bytes.Bytes.new()
+        key.push_bytes(body[at..at+k])
+        keys.push(move std.bytes.Bytes.into_vec(move key))
+        at += k
+        let delta = std.bytes.Bytes.new()
+        delta.push_bytes(body[at..at+n])
+        deltas.push(move std.bytes.Bytes.into_vec(move delta))
+        at += n
+    }
+    if at != body.len { fail Error.InvalidBatch }
+    let receipts = if room.len == 0 {
+        db.push_rooms(rooms, keys, deltas)?
+    } else {
+        db.push_group(room, keys, deltas)?
+    }
+    let result: Vec<u8> = []
+    for receipt in receipts {
+        result.push_u64_le(receipt.last)
+        result.push(if receipt.replayed { 1 } else { 0 })
+    }
+    result
+}
+
+pub fn main() fails { Error, std.sys.IoError } {
+    provide { std.sys.Host, Sql } {
+        let args = std.os.args()
+        let db = if args[1] == "init" {
+            Store.open(args[0])?
+        } else {
+            Store.open_bound(args[0], std.sys.Fs.read(args[1])?)?
+        }
+        defer Store.close(move db)
+        std.sys.Stdio.write_out(db.generation()?)?
+        let input = std.bytes.Bytes.new()
+        let frame: Vec<u8> = []
+        let needed: u64 = 4
+        while std.sys.Stdio.read_in(mut input)? > 0 {
+            for b in input.view_of() {
+                frame.push(b)
+                if frame.len() == 4 {
+                    needed = 4 + std.bytes.load_u32_le(frame, 0).to_u64()
+                    if needed > 1100000 { fail Error.InvalidBatch }
+                }
+                if frame.len() == needed {
+                    let output: Vec<u8> = []
+                    match try dispatch(mut db, frame.view_of()[4..needed]) {
+                        .Ok(bytes) => {
+                            output.push_u32_le((bytes.len()+1).to_u32())
+                            output.push(0)
+                            std.sys.Stdio.write_out(output)?
+                            std.sys.Stdio.write_out(bytes)?
+                        }
+                        .Err(err) => {
+                            output.push_u32_le(1)
+                            output.push(match err {
+                                .Conflict => 1
+                                .CursorAhead(_) => 2
+                                .Storage(_) => 3
+                                _ => 4
+                            })
+                            std.sys.Stdio.write_out(output)?
+                        }
+                    }
+                    frame.clear()
+                    needed = 4
+                }
+            }
+            input.clear()
+        }
+    }
+}

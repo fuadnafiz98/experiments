@@ -1,0 +1,5 @@
+build/*
+!build/worker
+lab/run/
+node_modules/
+__pycache__/

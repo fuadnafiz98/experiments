@@ -1,0 +1,40 @@
+{
+  "name": "madeofjelly",
+  "version": "0.3.0",
+  "description": "Jelly animated React icons and UI components, source CLI and local MCP server",
+  "homepage": "https://madeofjelly.com",
+  "author": "Minwook Shin",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.js",
+      "default": "./index.js"
+    },
+    "./package.json": "./package.json",
+    "./ui": {
+      "types": "./ui/index.d.ts",
+      "import": "./ui/index.js",
+      "default": "./ui/index.js"
+    },
+    "./ui/*": {
+      "types": "./ui/*.d.ts",
+      "import": "./ui/*.js",
+      "default": "./ui/*.js"
+    }
+  },
+  "peerDependencies": {
+    "react": "^18.2.0 || ^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "license": "MIT",
+  "private": true,
+  "repository": "github:minwookshin/madeofjelly"
+}

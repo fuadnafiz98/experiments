@@ -1,0 +1,46 @@
+{
+  "passed": true,
+  "run": "blood1",
+  "start": 1798336387835,
+  "hash": "33da3629a2940f7ab2cd46d226ce2a08fdf2fd463a6784b5229ce8b2d3921322",
+  "workers": 1,
+  "users": 10000,
+  "verifiedUsers": 10000,
+  "openedWebSockets": 10000,
+  "unexpectedCloses": 0,
+  "unexpectedReplies": 0,
+  "elapsedMs": 60000,
+  "workerCpuMs": 16515,
+  "sumWorkerPeakMiB": 723.45,
+  "bytesSent": 1697850,
+  "bytesReceived": 168896880,
+  "errors": 0,
+  "phases": [
+    {
+      "name": "chat",
+      "planned": 10000,
+      "attempted": 10000,
+      "verified": 10000,
+      "invalid": 0,
+      "timeouts": 0,
+      "transportErrors": 0,
+      "skipped": 0,
+      "requests": 10000,
+      "latencyMs": [
+        2,
+        12,
+        27
+      ],
+      "scheduledMs": [
+        2,
+        15,
+        37
+      ],
+      "lagMs": [
+        0,
+        3,
+        13
+      ]
+    }
+  ]
+}

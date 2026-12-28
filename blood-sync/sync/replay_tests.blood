@@ -1,0 +1,88 @@
+namespace sync
+
+test "reconnect workload" {
+    provide { std.sys.Host, Sql } {
+        let tmp = std.r#test.TempDir.with_prefix("reconnect")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = std.r#test.TempDir.path(tmp)
+        let store = Store.open("$dir/log.sqlite")?
+        defer Store.close(move store)
+        let batch: Vec<Vec<u8>> = []
+        for i in 0..16 {
+            batch.push(move Vec.filled(32, i.to_u8()))
+        }
+        let samples: Vec<u64> = []
+        for i in 0u64..256u64 {
+            let id = "writer-$i"
+            let before = std.sys.Clock.now()
+            let ack = store.push("chat", id, .Some(i * 16), batch)?
+            samples.push(std.sys.Clock.now() - before)
+            assert ack.last == (i + 1) * 16
+            if i % 7 == 0 {
+                assert store.push("chat", id, .Some(i * 16), batch)?.replayed
+            }
+        }
+        samples.sort()
+        std.sys.Stdio.eprintln("commit ns p50=${samples[128]} p95=${samples[243]} p99=${samples[253]}")
+        for size in [1200u64, 4096u64, 16384u64] {
+            let cursor: u64 = 3840
+            let bytes: u64 = 0
+            let pages: u64 = 0
+            let before = std.sys.Clock.now()
+            while cursor < 4096 {
+                let page = store.pull("chat", cursor, size)?
+                let decoded = decode_page(page.wire, cursor)?
+                assert decoded.next > cursor && decoded.next == page.next
+                assert page.wire.len() <= size
+                for delta in decoded.deltas {
+                    assert delta == batch[cursor % 16]
+                    cursor += 1
+                }
+                bytes += page.wire.len()
+                pages += 1
+            }
+            assert cursor == 4096
+            let elapsed = std.sys.Clock.now() - before
+            std.sys.Stdio.eprintln("budget=$size bytes=$bytes pages=$pages read_decode_ns=$elapsed")
+        }
+    }
+}
+
+test "slow link model with lost responses and a reconnect" {
+    provide { std.sys.Host, Sql } {
+        let store = Store.open(":memory:")?
+        defer Store.close(move store)
+        let batch: Vec<Vec<u8>> = []
+        for i in 0u64..256u64 {
+            batch.push(move Vec.filled(32, i.to_u8()))
+        }
+        let _ = store.push("chat", "seed", .None, batch)?
+        for budget in [1200u64, 4096u64, 16384u64] {
+            let cursor: u64 = 0
+            let attempt: u64 = 0
+            let elapsed_ms: u64 = 0
+            let sent: u64 = 0
+            while cursor < 256 {
+                let page = store.pull("chat", cursor, budget)?
+                let size = page.wire.len()
+                // Serial requests at 64 kbit/s down, 400 ms RTT. Lose every
+                // fifth response starting with the first, then wait 500 ms.
+                sent += size
+                elapsed_ms += 400 + (size + 7) / 8
+                attempt += 1
+                assert attempt <= 20
+                if attempt % 5 == 1 {
+                    elapsed_ms += 500
+                    continue
+                }
+                let decoded = decode_page(page.wire, cursor)?
+                for delta in decoded.deltas {
+                    assert delta == batch[cursor]
+                    cursor += 1
+                }
+            }
+            assert cursor == 256
+            std.sys.Stdio.eprintln("loss model budget=$budget bytes=$sent attempts=$attempt elapsed_ms=$elapsed_ms")
+        }
+    }
+}

@@ -1,0 +1,38 @@
+[
+  {
+    "metric": "Peak RSS · MiB",
+    "control": 729.515625,
+    "median": 646.8515625,
+    "range": "639.5–646.9"
+  },
+  {
+    "metric": "Delivery p50 · ms",
+    "control": 21,
+    "median": 18,
+    "range": "17–18"
+  },
+  {
+    "metric": "Delivery p95 · ms",
+    "control": 1199,
+    "median": 1006,
+    "range": "651–1070"
+  },
+  {
+    "metric": "Delivery p99 · ms",
+    "control": 1349,
+    "median": 1153,
+    "range": "769–1289"
+  },
+  {
+    "metric": "CPU · cores",
+    "control": 0.4056928703215603,
+    "median": 0.362280397429171,
+    "range": "0.359–0.376"
+  },
+  {
+    "metric": "Overload retries",
+    "control": 226,
+    "median": 0,
+    "range": "0–155"
+  }
+]

@@ -1,0 +1,71 @@
+namespace sync
+
+
+priv fn varint_size(value: u64) -> u64 {
+    let rest = value
+    let size: u64 = 1
+    while rest >= 128 {
+        rest >>= 7
+        size += 1
+    }
+    size
+}
+
+priv fn put_varint(mut bytes: std.bytes.Bytes, value: u64) {
+    let rest = value
+    while rest >= 128 {
+        bytes.push_byte(((rest & 127) | 128).to_u8())
+        rest >>= 7
+    }
+    bytes.push_byte(rest.to_u8())
+}
+
+priv fn read_varint(wire: [u8], mut at: u64) -> u64 fails { Error } {
+    let value: u64 = 0
+    for i in 0u64..9u64 {
+        if at >= wire.len { fail Error.InvalidPage }
+        let byte = wire[at].to_u64()
+        at += 1
+        value |= (byte & 127) << (7 * i)
+        if byte < 128 {
+            if i > 0 && byte == 0 { fail Error.InvalidPage }
+            return value
+        }
+    }
+    fail Error.InvalidPage
+}
+
+pub struct DecodedPage {
+    pub head: u64
+    pub next: u64
+    pub more: bool
+    pub deltas: Vec<Vec<u8>>
+}
+
+/// Decodes a version-one page using the cursor sent with the pull.
+pub fn decode_page(wire: [u8], after: u64) -> DecodedPage fails { Error } {
+    decode_page_bounded(wire, after, MAX_PAGE_BYTES)?
+}
+
+/// Bound per-record allocation even when records are empty. Use PAGE_RECORD_LIMIT
+/// with current senders. Use a smaller byte budget for older senders.
+pub fn decode_page_bounded(wire: [u8], after: u64, max_records: u64) -> DecodedPage fails { Error } {
+    if wire.len < 2 || wire.len > MAX_PAGE_BYTES || wire[0] != 1 { fail Error.InvalidPage }
+    let at: u64 = 1
+    let head = read_varint(wire, mut at)?
+    if after > head { fail Error.InvalidPage }
+    let next = after
+    let deltas: Vec<Vec<u8>> = []
+    while at < wire.len {
+        if deltas.len() >= max_records { fail Error.InvalidPage }
+        let size = read_varint(wire, mut at)?
+        if next == head || size > MAX_DELTA_BYTES || size > wire.len - at { fail Error.InvalidPage }
+        let delta = std.bytes.Bytes.with_capacity(size)
+        delta.push_bytes(wire[at..at + size])
+        deltas.push(move std.bytes.Bytes.into_vec(move delta))
+        at += size
+        next += 1
+    }
+    if next == after && after < head { fail Error.InvalidPage }
+    DecodedPage { head, next, more: next < head, deltas }
+}

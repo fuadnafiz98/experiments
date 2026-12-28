@@ -1,0 +1,15 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node test.mjs",
+    "test:reliability": "bash lab/check.sh",
+    "test:mutate": "node lab/mutate.mjs",
+    "test:ci": "bash lab/ci.sh"
+  },
+  "dependencies": {
+    "pg": "^8.23.1",
+    "ws": "^8.23.4",
+    "yjs": "^13.6.33"
+  }
+}
