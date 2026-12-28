@@ -35,7 +35,7 @@ For current status, known limits and next steps, see [HANDOFF.md](HANDOFF.md).
 
 The corpus (29 documents in nine departments) is written so that answers need several documents: a fatigue failure traced from a customer complaint through a quality report, a supplier change, a process spec and a cost-of-quality report, an export-licence risk spanning supply chain, sales and legal, and a safety incident.
 
-![The knowledge graph with an entity shared by five departments selected](../docs/screenshots/company-brain-graph.png)
+![The knowledge graph with Plant Duisburg, an entity shared by every department, selected](../docs/screenshots/company-brain-graph.png)
 
 ## Run it
 
