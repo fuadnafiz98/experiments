@@ -26,6 +26,7 @@ from contextlib import contextmanager
 from functools import lru_cache
 from itertools import count as numbers
 from sys import float_info
+from unittest import mock
 from uuid import UUID
 
 from reef import (
@@ -1016,8 +1017,8 @@ class Harness:
         self.format1 = None
         if mode == "format2":
             self.store.body_format = bodies.BINARY_FORMAT
-            self.format1 = Harness(path, seed, database="format1.db")
-            self.format1.store.body_format = bodies.JSON_FORMAT
+            with mock.patch.dict(os.environ, {bodies.FORMAT_VARIABLE: str(bodies.JSON_FORMAT)}):
+                self.format1 = Harness(path, seed, database="format1.db")
 
     def close(self):
         """Release the event loop."""

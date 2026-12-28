@@ -178,10 +178,11 @@ Keep: part of the product. Freeze: stays as it is, only defects get fixed. Remov
 
 ### Binary vector format
 
-Keep it optional in this release. In the next one make it the default or delete it. Two formats for ever is the worst result, because everything must then be tested twice.
+**Since round U4 of the [use-case plan](PLAN-USE-CASES.md) it is the default for new databases**, although the second of the four conditions below is still open and the fourth was met in another way. Existing databases keep their format. Two formats for ever is the worst result, because everything must then be tested twice.
 
 * **Gain.** A database of 50,000 vectors with 384 dimensions shrank from 795 to 230 MB (one agent measurement, not repeated). With 1,536 dimensions I expect about 40 GB per million documents as text, against 8 to 10 GB.
 * **It becomes the default when all four are true.** (1) The 11 failing tests ([list](reports/r10/final/kills-upgrade-format2.md#3-the-suite-with-reef_body_format2)) are adapted, and suite and SDK comparisons pass with `REEF_BODY_FORMAT=2`. (2) A release that reads the format has shipped, so there is a way back. (3) Converting and restoring a database of several GB was tried. (4) Task 7 used it without a problem.
+* **State on 28 December.** (1) Met: the 11 tests are adapted, and at the gate of U4 the whole suite passed in both formats and the SDK comparison with format 2. (2) **Not met:** no release is tagged, and the commit that reads the format (`e6b11c4`) was only on the branch of this round, not yet on `master`. So the owner either ships a release first or accepts that there is no released way back. (3) Met: 60,000 documents of 1,536 dimensions took 2,355 MB in format 1. Converted to format 2 in 172 s they took 593 MB, and converted back in 54 s 2,471 MB. A restored backup of each format, the converted file and the file after the way back gave the same rows for 90 queries, and the index check found nothing. (4) In place of task 7, eight of the thirteen replays measured it, one with 193,000 documents. Task 7 itself was not done.
 * **The danger is going back.** Release `08db7a8` opens such a file, answers most queries with errors and still accepts writes.
 
 ### Reader processes

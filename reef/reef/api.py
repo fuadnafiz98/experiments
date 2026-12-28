@@ -33,9 +33,20 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.middleware.gzip import GZipMiddleware
 
-from . import access, index, legacy, metrics, operations, plan, readers, recall, vector_cache
+from . import (
+    access,
+    audit,
+    index,
+    legacy,
+    metrics,
+    operations,
+    plan,
+    readers,
+    recall,
+    vector_cache,
+)
 from .admission import LIMIT, QueryBusy, QueryLimit, asking_key, env_count, is_knn, slots
-from .config import FileReloader, index_settings
+from .config import FileReloader, db_path, index_settings
 from .deadline import (
     TIMEOUT_VARIABLE,
     QueryCancelled,
@@ -120,6 +131,10 @@ UNEXPECTED = "Internal server error, if this persists, please contact support"
 PROVIDER_FAILED = (
     "Internal network error, please retry. If this keeps happening, please contact support."
 )
+AUDIT_FAILED = (
+    "The audit log cannot be written, and this server answers only what is in it; "
+    "the request may have been carried out"
+)
 WRITE_QUEUE_BUSY = "The write queue is busy: other writes did not finish in time, please retry"
 NO_ROUTE = "No endpoint has this path"
 NO_ROUTE_BELOW_NAMESPACES = (
@@ -193,6 +208,7 @@ async def payload(request: Request):
     if route in RANKING_ROUTES:
         accept_order_by(body)
     if route in (V1, V2, V2 + "/async"):
+        request.state.source = audit.source_of(body)
         body = request.state.grant.check_sources(body, request.state.grants, request.app.state.region)
     if request.app.state.require_knn_filters and route in (V1 + "/query", V2 + "/query"):
         parts = body.get("queries", [body]) if route == V2 + "/query" else [body]
@@ -491,7 +507,8 @@ def create_app(path=None, key=None):
     grants = access.load(key)
     configured_timeout()
     reclaim_pages()
-    store = Store(path or os.environ.get("REEF_DB", "data/reef.sqlite3"), exclusive=True)
+    store = Store(path or db_path(), exclusive=True)
+    audit_log = audit.AuditLog.from_env(store.path)
     cache = readers.Readers(store)
     startup = Startup(store)
     warmer = Warmer(store)
@@ -520,6 +537,8 @@ def create_app(path=None, key=None):
             await asyncio.to_thread(warmer.stop, STARTUP_STOP_TIMEOUT_SECONDS)
             await asyncio.to_thread(startup.stop, STARTUP_STOP_TIMEOUT_SECONDS)
             await asyncio.to_thread(store.final_checkpoint)
+            if audit_log is not None and audit_log.lost:
+                logger.error("the server stops while the audit log lacks %d lines", audit_log.lost)
 
     app = FastAPI(title="Reef", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.startup = startup
@@ -537,6 +556,7 @@ def create_app(path=None, key=None):
             grant = access.authenticate(request, grants)
             if grant is None:
                 return error(UNAUTHORIZED, 401, HELP_ACCESS)
+            request.state.authorization = request.headers["authorization"]
             try:
                 grant.authorize(request)
             except access.Forbidden as exc:
@@ -550,6 +570,15 @@ def create_app(path=None, key=None):
         ):
             return error("Expected content type application/json", 415)
         return await call_next(request)
+
+    def unaudited():
+        """The answer in the place of one that the audit log has to name and cannot."""
+        response = error(AUDIT_FAILED, 503)
+        response.headers["x-should-retry"] = "false"
+        return response
+
+    if audit_log is not None:
+        app.add_middleware(audit.AuditMiddleware, log=audit_log, refusal=unaudited)
 
     @app.exception_handler(access.Forbidden)
     def denied(request, exc):
@@ -737,6 +766,7 @@ def create_app(path=None, key=None):
             return response
         start = time.monotonic()
         result = store.submit(name, body)
+        request.state.rows = result["rows_affected"]
         result.setdefault("performance", {})["server_total_ms"] = elapsed(start)
         return result
 

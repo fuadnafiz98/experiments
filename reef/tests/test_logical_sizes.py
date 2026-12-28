@@ -7,7 +7,7 @@ from contextlib import closing
 
 import numpy as np
 import pytest
-from conftest import verified, write
+from conftest import open_store, verified, write
 
 from reef import bodies, index, index_meta, rewrite
 from reef.store import Store
@@ -31,9 +31,7 @@ def keys(tmp_path, monkeypatch):
 
 
 def opened(tmp_path, body_format=1):
-    store = Store(tmp_path / "x.db")
-    store.body_format = body_format
-    return store
+    return open_store(tmp_path / "x.db", body_format)
 
 
 def rows(count, first=0):

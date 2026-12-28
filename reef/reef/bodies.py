@@ -13,7 +13,8 @@ numbers:
 The vectors are at the end, so that a change of another attribute does not move the distance from
 there by which an index refers to them. A document that format 2 would not give back byte for byte
 stays in format 1. The reported size of a document is the length of its JSON text in both formats.
-PRAGMA user_version is 0, or the highest format that documents of the database may have.
+PRAGMA user_version is 0, or the highest format that documents of the database may have. It is
+also how a database remembers its format: see settled_format.
 """
 
 import json
@@ -25,6 +26,7 @@ from typing import NamedTuple
 import numpy as np
 
 from .attributes import select_keys
+from .config import env_int
 from .schema import _DENSE, type_of
 
 JSON_FORMAT, BINARY_FORMAT = 1, 2
@@ -375,6 +377,23 @@ def mark(db):
 def unmark(db):
     """Note in the caller's write transaction that no document has format 2."""
     db.execute("PRAGMA user_version=0")
+
+
+def settled_format(db, new=False):
+    """The format in which documents of a database are written.
+
+    REEF_BODY_FORMAT decides. Without it, a new database gets format 2, and an existing one keeps
+    what it has: format 2 if it is marked, otherwise format 1. That of a `new` database is noted at
+    once, so call this before its tables exist: a start that ends early then leaves it new or marked.
+    """
+    wanted = env_int(FORMAT_VARIABLE, None, minimum=1)
+    if wanted is None:
+        wanted = BINARY_FORMAT if new or marked(db) else JSON_FORMAT
+    if wanted not in FORMATS:
+        raise ValueError(f"{FORMAT_VARIABLE} must be 1 or 2")
+    if new and wanted == BINARY_FORMAT:
+        mark(db)
+    return wanted
 
 
 def has_sizes(db):

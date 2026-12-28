@@ -2,7 +2,7 @@
 
 import time
 
-from fastapi import Depends, Response
+from fastapi import Depends, Request, Response
 
 from .layout import Codec, read_layout
 from .query import query
@@ -101,9 +101,10 @@ def search_options(body):
 
 def register(app, store, payload, run_query):
     @app.post(BASE)
-    def write(name: str, body=Depends(payload)):
+    def write(name: str, request: Request, body=Depends(payload)):
         start = time.monotonic()
         result = store.submit(name, translate(body))
+        request.state.rows = result["rows_affected"]
         result.setdefault("performance", {})["server_total_ms"] = round(
             (time.monotonic() - start) * 1000
         )

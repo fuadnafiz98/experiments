@@ -13,9 +13,9 @@ from threading import Event
 
 import numpy as np
 import pytest
-from conftest import add_doubled_postings, verified, write
+from conftest import add_doubled_postings, open_store, verified, write
 
-from reef import attributes, builder, index, index_meta, ivf
+from reef import attributes, bodies, builder, index, index_meta, ivf
 from reef.filters import UnknownOperator, compile_filter
 from reef.layout import Codec, read_layout
 from reef.models import search
@@ -147,8 +147,9 @@ def test_indexed_source_equals_scan(tmp_path, monkeypatch, small, seed, metric):
     assert answered >= 40
 
 
-def test_float32_sidecar_is_lossless(tmp_path):
-    store = Store(tmp_path / "x.db")
+@pytest.mark.parametrize("body_format", bodies.FORMATS)
+def test_float32_sidecar_is_lossless(tmp_path, body_format):
+    store = open_store(tmp_path / "x.db", body_format)
     schema = {"f": {"type": "[3]f16", "ann": True}, "g": {"type": "[3]f32", "ann": True}}
     write(
         store,
@@ -161,8 +162,10 @@ def test_float32_sidecar_is_lossless(tmp_path):
     )
     with store.transaction() as db:
         row = next(store.documents(db, "ns"))
-        for col, vec in db.execute("SELECT col,vec FROM vectors"):
-            assert np.frombuffer(vec, "<f4").astype(np.float64).tolist() == row[col]
+        (kind,) = db.execute("SELECT DISTINCT typeof(vec) FROM vectors").fetchone()
+        assert kind == ("blob" if body_format == bodies.JSON_FORMAT else "integer")
+        for col, vec in db.execute(bodies.resolved(db, "SELECT col,vec FROM vectors")):
+            assert bodies.vector(vec, 3).astype(np.float64).tolist() == row[col]
 
 
 def test_lifecycle_trains_migrates_and_stays_consistent(tmp_path, monkeypatch, small):

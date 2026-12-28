@@ -2,7 +2,7 @@
 
 This file is the plan that follows the replay of thirteen published turbopuffer customer stories on Reef, and the durable record of its work. A new session resumes from it: read the state table, then the logs named below.
 
-It has two sources. The first is the replay: thirteen engineers each read one story, wrote a script that imitates it through the official Python SDK (3.5.0), and measured Reef. The second is [API-MAP.md](API-MAP.md), rechecked on the merged master: 1,428 of 1,682 applicable documented items are done, 211 partial, 43 missing. [COMPAT-ROUNDS.md](COMPAT-ROUNDS.md) lists what its three rounds left open.
+It has two sources. The first is the replay: thirteen engineers each read one story, wrote a script that imitates it through the official Python SDK (3.5.0), and measured Reef. The second is [API-MAP.md](API-MAP.md), rechecked on the merged master: after round U4 1,436 of 1,682 applicable documented items are done, 210 partial, 36 missing. [COMPAT-ROUNDS.md](COMPAT-ROUNDS.md) lists what its three rounds left open.
 
 Read the numbers with three limits in mind.
 
@@ -627,6 +627,135 @@ If lane C builds the keyed index, it also needs `reef/layout.py` and a part of `
 
 - One run of `scripts/verify.sh` with the default format and with format 2.
 
+## Follow-up round
+
+The gate of round U4, on 28 December 2026, on the uncommitted state on top of `ad39609`. "Before" is an export of `ad39609`, "after" the state of this round.
+
+**Checks.** Nothing failed, and the gate changed no code and no test.
+
+| Check | Result |
+| --- | --- |
+| `ruff check .`, `ruff format --check .` | clean, 414 files |
+| Whole suite, default (format 2 for new databases) | 4,847 passed, 2 skipped, 0 failed |
+| Whole suite with `REEF_BODY_FORMAT=1` | 4,847 passed, 2 skipped, 0 failed |
+| `check_refinement`, replay corpus | pass; the corpus is equal to the stored one |
+| `check_models` | 58 of 58 in 1,334 s |
+| SDK fixtures (new databases in format 2) | 121 of 121; models 7 of 7 twice, retries 4 of 4 |
+| Locked answers | 207 of 207; the load run was valid |
+| Compatibility runner | 496 cases, 0 not as recorded |
+| Differential test, seed 1, 300 requests for each family and profile | 62 of 62 |
+| All differential modes, 300 requests | 12 of 12 |
+
+The Node SDK comparison of `scripts/verify.sh` was not run. The suite ran in two halves, one after the other. The two skipped tests are the replay of a saved sequence, which needs a file, and the open finding r2c-2 (the schema route shows `ann` in two forms).
+
+**Measurements.** Same machine with 4 cores, nothing else running, one BLAS thread, times in ms. Values separated by commas are single runs.
+
+Deleting a namespace of 100,000 documents (128 dimensions) while another tenant writes one document at a time and searches, watched until all rows were gone:
+
+| | Before (format 1, 882 MB) | After (format 2, 515 MB) | After, format 1, one run |
+| --- | ---: | ---: | ---: |
+| The delete answers after | 53, 38, 39 | 53, 41, 51 | 55 |
+| Longest write of the other tenant | 1,465, 1,649, 1,076 | 506, 510, 518 | 517 |
+| Its writes: p50 | 44, 42, 41 | 15, 13, 12 | 12 |
+| Its writes: p99 | 324, 243, 230 | 53, 53, 49 | 58 |
+| Writes over 250 ms | 60, 37, 33 | 5, 2, 6 | 7 |
+| Writes stored meanwhile | 4,531, 3,869, 3,485 | 8,397, 7,901, 7,778 | 8,121 |
+| Longest search of the other tenant | 65, 191, 41 | 294, 53, 263 | 46 |
+| Its searches: p99 | 18, 14, 12 | 22, 23, 23 | 22 |
+| Answers 503 | 0, 0, 0 | 0, 0, 0 | 0 |
+| All rows removed after | 294, 232, 199 s | 238, 211, 206 s | 215 s |
+
+The gain for writers comes from the new removal and not from the format, as the last column shows. **Both targets of U2-A1 are still missed:** the longest write is about 0.5 s and not 0.25, and the rows are gone after 206 to 238 s and not 60. The time until they are gone overlaps with the time before. The p99 of searches is somewhat higher, beside twice as many writes.
+
+Body formats, two runs each, `--scale 0.2` (Notion: 12,138 chunks of 256 dimensions in 200 namespaces; Mem0: 26,913 memories of 512 dimensions in 161):
+
+| | Before, format 1 | Before, format 2 | After, format 1 | After, format 2 |
+| --- | ---: | ---: | ---: | ---: |
+| Notion: KB per document | 17.1, 17.1 | 8.4, 8.4 | 17.1, 17.1 | 8.4, 8.4 |
+| Notion: documents/s in the import | 1,469, 1,449 | 1,542, 1,567 | 1,522, 1,474 | 1,473, 1,442 |
+| Notion: Q&A search (hybrid, permissions) p50 | 26.5, 26.3 | 23.0, 22.2 | 25.0, 25.8 | 20.6, 21.4 |
+| Notion: vector search with permissions p50 | 9.5, 10.1 | 10.4, 9.4 | 8.9, 10.1 | 8.7, 8.7 |
+| Notion: BM25 with permissions p50 | 14.7, 14.8 | 15.4, 14.1 | 13.5, 14.5 | 12.8, 13.1 |
+| Notion: page edit p50, 2 writers beside 4 readers | 98, 103 | 117, 113 | 100, 93 | 111, 103 |
+| Notion: page edit p50, beside 16 readers | 148, 158 | 190, 177 | 155, 145 | 174, 173 |
+| Notion: page edit p50, beside 40 readers | 522, 581 | 706, 720 | 542, 530 | 651, 664 |
+| Mem0: KB per document | 21.3, 21.3 | 8.5, 8.5 | 21.3, 21.3 | 8.5, 8.5 |
+| Mem0: documents/s in the import | 964, 938 | 979, 911 | 984, 903 | 1,004, 971 |
+| Mem0: hybrid search p50 | 15.1, 15.3 | 15.8, 16.1 | 13.5, 16.0 | 14.2, 15.6 |
+| Mem0: vector search p50 | 10.3, 10.4 | 10.5, 10.8 | 9.4, 10.8 | 9.8, 10.7 |
+| Mem0: hybrid search fused by the server p50 | 34.3, 34.9 | 24.1, 24.3 | 31.2, 37.7 | 24.2, 24.0 |
+| Mem0: single insert p50, large customer | 9.3, 10.0 | 9.1, 9.2 | 9.3, 11.2 | 9.0, 9.6 |
+
+Format 2 halves the file or better, imports at the same rate and makes the hybrid searches fused by the server faster by a sixth to a third. **Page edits that send the stored vectors again cost more than the 4 to 7 % measured earlier in this round:** by the means of these runs 11 % beside 4 readers, 15 % beside 16 and 23 % beside 40 (before this round 14, 20 and 29 %). The spread between runs is large: the three runs without the audit log below, also in format 2, had 101 to 103, 155 to 161 and 569 to 601. Vector recall in Mem0 was 1.0 in all runs, and no edit in Notion was missing from a later search.
+
+Audit log on `notion.py` at the same scale, format 2, three runs each, off and on in turn:
+
+| | Off | On | Change of the mean |
+| --- | ---: | ---: | ---: |
+| Documents/s in the import | 1,489, 1,566, 1,575 | 1,499, 1,544, 1,438 | -3 % |
+| Q&A search p50 | 22.6, 20.3, 20.1 | 21.4, 21.6, 23.7 | +6 % |
+| Prewarm query p50 | 3.3, 2.7, 3.1 | 3.3, 3.5, 3.5 | +13 % |
+| Answers/s, 1 reader | 105, 111, 107 | 98, 101, 95 | -9 % |
+| Answers/s, 4 readers | 48.7, 48.6, 47.6 | 46.4, 46.1, 47.6 | -3 % |
+| Answers/s, 16 readers beside 2 writers | 32.1, 33.2, 32.2 | 30.8, 29.6, 32.6 | -5 % |
+| Page edit p50, 2 writers beside 4 readers | 101, 101, 103 | 105, 107, 106 | +5 % |
+
+A line takes about 170 bytes; a run wrote 7,640 to 7,937 lines, 1.3 MB.
+
+State of this follow-up:
+
+| Item | State |
+| --- | --- |
+| Test pass in both formats, models, SDK comparison, locked answers, compatibility, differential tests | done, all green |
+| Removal of a large namespace (rest of U2-A1) | partly: the longest write of others fell to about a third; both targets are missed |
+| Format 2 as the default (U4-A1) | code and checks done; left: no release that reads the format has shipped, which the owner has to accept or to change; edits of stored pages are slower |
+| Audit log (U4-B1) | done, off by default; the cost is measured |
+| Node SDK comparison, any story at full scale | not done |
+| U4-C1, round U3 | open |
+
+## Real embeddings
+
+Everything measured before this section used synthetic vectors. This run used real ones: 4,511 passages (median 935 characters, about 217 tokens) from 57 pages of the turbopuffer documentation (1,594) and the Markdown files of this repository (2,917), embedded with `openai/text-embedding-3-small` (1,536 dimensions) through OpenRouter for 0.02 USD. Script: `benchmarks/use_cases/real_embeddings.py`; server: commit `ad39609`, before the changes of U4, on a machine shared with other work.
+
+**Answer quality.** 60 questions as a user types them, with typos and vague words.
+
+| Ranking | hit@1 | hit@5 | hit@10 | MRR@10 | p50 ms | p99 ms |
+| --- | --- | --- | --- | --- | --- | --- |
+| Vector | 0.450 | 0.833 | 0.883 | 0.588 | 7.9 | 10.7 |
+| BM25 | 0.350 | 0.517 | 0.600 | 0.425 | 14.3 | 33.2 |
+| Hybrid (RRF over 50 + 50) | 0.417 | 0.683 | 0.850 | 0.549 | 46.6 | 75.2 |
+
+- Vector search is clearly better than BM25 here (17 of 60 questions at ten rows). The gap between vector and hybrid at ten rows is two questions, which is too small to rank them. At five rows it is nine questions, in favour of vector. Hybrid is not a free gain for questions in whole sentences.
+- With stemming and stop words removed, BM25 reached 0.650 and hybrid 0.750 at five rows and 0.850 at ten (one run).
+- Times are for the search alone, one client, 300 searches per row; the question was embedded beforehand.
+
+**Recall.** At this size every search compared all vectors: recall@10 was 1.0 for each question, without a filter and with four filters that keep 131 to 4,380 rows (p50 7.6 to 13.0 ms, p99 11.3 to 42.0 ms, no row outside a filter). 360 vector, BM25 and hybrid searches gave the same ids in the same order with `REEF_INDEX=0`.
+
+**Embedding by Reef.** It works against OpenRouter end to end, so a query by text needs no embedding in the client. Settings: `REEF_EMBED_URL` (the full address, ending in `/embeddings`), `REEF_EMBED_TOKEN`, `REEF_EMBED_MODEL`, `REEF_EMBED_DIMS=1536` (the default is 512), and here `REEF_MODEL_PROXY=env`, because the machine reaches the internet through a proxy.
+
+- All 60 questions gave the same ten rows as with the client's vectors, alone and in hybrid; 57 also in the same order.
+- A new question took 299 ms at the median and 477 at p99, nearly all of it the provider. The same text again took 7 ms and no tokens.
+- 200 passages written without vectors took 1.75 s; the lowest cosine to the vectors fetched by the client was 0.99993.
+- The model by its documented name in `REEF_EMBED_MODELS` works too and stores `f16`. A refused token gives 502 with the provider's 401 in the text.
+
+**Above the exact threshold.** 100,001 rows of 1,536 dimensions: the 4,511 real vectors and **95,490 synthetic copies**, each a real vector moved along the difference of two others (median cosine to its origin 0.928). They need 614 MB, more than the 512 MB of `REEF_VECTOR_CACHE_BYTES`, so Reef probes clusters by default.
+
+| Setting | Path | Recall@10 | Worst question | p50 ms | p99 ms | Process memory |
+| --- | --- | --- | --- | --- | --- | --- |
+| Default | probes | 0.970 | 0.0 | 341 | 413 | 141 MB |
+| `REEF_ANN_PROBES=64` | probes | 0.993 | 0.8 | 666 | 887 | 129 MB |
+| `REEF_ANN_PROBES=128` | probes | 0.998 | 0.9 | 1,301 | 1,489 | 133 MB |
+| `REEF_VECTOR_CACHE_BYTES=1073741824` | all compared | 1.0 | 1.0 | 53 | 79 | 718 MB |
+
+- Each p99 rests on 60 searches (120 in the last row), so it is close to the slowest one.
+- The rows for 64 and 128 probes come from a second run of the script (`large --unfiltered`), on the same commit with a database written again from the same seed. In it the default gave the same recall as in the table, at p50 345 ms. A first run, by a script that was not kept, had found the same recall at 630 and 1,148 ms.
+- **The mean hides a complete miss.** By default "what does f16 do for me, is it less accurate" found none of its true ten rows. They are ten versions of one passage, so they were probably lost together; copies make a miss all or nothing.
+- **When the column fits in memory, comparing everything is six times faster than probing, and exact.** For 1,536 dimensions the default memory holds about 87,000 vectors. Above that, raise `REEF_VECTOR_CACHE_BYTES` first if the machine has the memory.
+- With a filter that keeps 35,275 rows, the default gave recall 0.973 (worst 0.1), p50 333 ms and p99 1,276 ms; with the column in memory 1.0, 62 and 245 ms.
+- Without any copies, the 4,511 real vectors probed at 8 of 89 clusters (about the default share of clusters, below the default minimum of 32) gave recall 0.858, yet hit@10 only fell from 0.883 to 0.867 (`search` with `REEF_ANN_PROBES=8`).
+
+**Limits of this run.** The questions and the labels come from one model, which judged mostly by the start of each passage; no person checked them. It read the first five rows of each ranking and searched the text for more. After the first measurement it also read rows six to ten for the questions that had failed, and added five labels; vector hit@10 rose from 0.867 to 0.883 by that, the other two did not change. The corpus is small and technical, much of it about Reef itself. The recall at 100,001 rows is not a figure for 100,001 real passages.
+
 ## State
 
 | Round | Lane | Item | State |
@@ -667,10 +796,12 @@ If lane C builds the keyed index, it also needs `reef/layout.py` and a part of `
 | U3 | C | U3-C2 memory after bursts | open |
 | U3 | C | U3-C3 cache fields | open |
 | U3 | gate | Full test pass; measurements | open |
-| U4 | A storage default | U4-A1 body format 2 for new databases | open, needs answer 3 |
-| U4 | B audit | U4-B1 audit log | open, needs answer 4 |
-| U4 | C by decision | U4-C1 keyed index or word positions | open, needs answer 2 |
-| U4 | gate | Full test pass in both formats | open |
+| U4 | A storage default | U4-A1 body format 2 for new databases | partly, code complete: the server and the commands give a new database format 2, an existing one keeps its own. `readwise.py` 6.8 KB per document instead of 41.5 (target 11), import alone at the same rate, beside two chatting clients 18 % slower. Upserts that repeat a vector are 11 to 23 % slower at the gate (4 to 7 % in an earlier measurement beside 4 and 16 readers). The suite passes in both formats and the SDK comparison with format 2. Left: condition 2 of [NEXT.md](NEXT.md): no release that reads the format has shipped, which the owner has to accept or to change |
+| U4 | B audit | U4-B1 audit log | done, off by default (`REEF_AUDIT_LOG`). `legora.py`, phase `walls`: the log names the key inside the wall (200) and the one outside (403). Small queries take 5 to 13 % longer with it. For the owner: if the answer "on by default" meant this log, the default has to change |
+| U4 | C by decision | U4-C1 keyed index or word positions | open, not started in this round |
+| U4 | A lifecycle | Miss of U2-A1: the removal of 100,000 documents beside other writers | partly: the longest write of others 420 and 499 ms in two whole removals (1,547 before) and 501 to 982 ms in four runs of 60 s, aim 250; writes over 250 ms 10 and 9 (74 before); rows gone in 220 and 250 s, 68 s without traffic, aim 60. Left: the removal still makes the disk stall under scattered pages. A longer rest makes that rarer and not shorter; next ideas are a layout of the postings without a second tree, or one file for each namespace |
+| U4 | embeddings | Real embeddings | done, see [Real embeddings](#real-embeddings). Left: a person checks the labels; 100,001 real passages; the trial of the probes in `reef/ann.py` accepts on the mean, so one question can miss all its rows |
+| U4 | gate | Full test pass in both formats, SDK comparison with format 2 | done, all checks green, see [Follow-up round](#follow-up-round); the Node SDK comparison was not run |
 
 ## Not planned, with the reason
 

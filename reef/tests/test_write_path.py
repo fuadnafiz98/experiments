@@ -12,10 +12,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
 import pytest
-from conftest import verified, write
+from conftest import open_store, verified, write
 from fastapi.testclient import TestClient
 
-from reef import attributes, index, ivf
+from reef import attributes, bodies, index, ivf
 from reef.api import create_app
 from reef.layout import Codec, read_layout, shard
 from reef.models import ModelUnavailable
@@ -648,6 +648,19 @@ def tables(store, but=()):
     return found
 
 
+def stored_vectors(store):
+    """Return the vector of each document of the namespace, by key."""
+    with store.transaction() as db:
+        return {str(row["id"]): row.get("vector") for row in store.documents(db, "ns")}
+
+
+def logged_vectors(store):
+    """Return the keys that the log of changed vectors names for the last write."""
+    sql = "SELECT key FROM vector_changes JOIN namespace_sizes USING(name,rev) WHERE name='ns'"
+    with store.transaction() as db:
+        return {key for (key,) in db.execute(sql)}
+
+
 @contextmanager
 def row_by_row():
     """Write one row per statement, and index a patched row like a new one."""
@@ -658,12 +671,16 @@ def row_by_row():
         yield
 
 
+@pytest.mark.parametrize("body_format", bodies.FORMATS)
 @pytest.mark.parametrize("size", [3, 500])
 @pytest.mark.parametrize("seed", [5, 23])
-def test_batched_writes_store_what_row_by_row_writes_store(tmp_path, monkeypatch, small, seed, size):
+def test_batched_writes_store_what_row_by_row_writes_store(
+    tmp_path, monkeypatch, small, seed, size, body_format
+):
     monkeypatch.setattr(attributes, "WRITE_BATCH", size)
     rng = random.Random(seed)
-    batched, single = Store(tmp_path / "batched.db"), Store(tmp_path / "single.db")
+    batched = open_store(tmp_path / "batched.db", body_format)
+    single = open_store(tmp_path / "single.db", body_format)
     answered = 0
     for step in range(120):
         if step % 40 == 0:
@@ -676,7 +693,12 @@ def test_batched_writes_store_what_row_by_row_writes_store(tmp_path, monkeypatch
             body = mail_write(rng)
         with row_by_row():
             expected = outcome(single, body)
+        before = stored_vectors(batched)
         assert outcome(batched, body) == expected, (step, body)
+        after = stored_vectors(batched)
+        changed = {key for key in before.keys() | after.keys() if before.get(key) != after.get(key)}
+        if changed:
+            assert logged_vectors(batched) == changed, (step, body)
         answered += isinstance(expected, dict)
         assert tables(batched) == tables(single), (step, body)
         assert verified(batched, "ns") == [], (step, body)
@@ -729,8 +751,9 @@ def test_a_batch_takes_one_statement_per_table(tmp_path):
     assert counts["postings"] == counts["ordered"] == counts["attrs"] == 2
 
 
-def test_a_patch_touches_only_the_index_of_its_attributes(tmp_path):
-    store = Store(tmp_path / "patch.db")
+@pytest.mark.parametrize("body_format", bodies.FORMATS)
+def test_a_patch_touches_only_the_index_of_its_attributes(tmp_path, body_format):
+    store = open_store(tmp_path / "patch.db", body_format)
     rows = [{"id": f"r{n}", "vector": [1.0, float(n)], "title": "mast", "rank": n} for n in range(20)]
     plain = {name: kind for name, kind in MAIL["schema"].items() if name not in ("score", "at")}
     write(store, "ns", {**MAIL, "schema": plain, "upsert_rows": rows})

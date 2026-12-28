@@ -159,6 +159,15 @@ class IndexedWrite(NamedTuple):
     changed: dict
     removed: int
     patched: frozenset | None
+    same: dict | None = None
+
+
+def repeated_vectors(db, name, schema, metric, changed, patched):
+    """What ivf.repeated finds for a write to an unencrypted namespace, before it stores its documents."""
+    found = columns(schema, metric)
+    if not enabled() or (patched is not None and not patched & found.keys()):
+        return {}
+    return ivf.repeated(db, name, found, changed)
 
 
 def request_sets(db, name):
@@ -267,7 +276,8 @@ def _maintain(store, db, name, write, sets, posted):
     vectors = columns(write.schema, write.metric)
     if write.patched is not None and not write.patched & vectors.keys():
         changed = {}
-    return ivf.update(db, name, vectors, write.deleted, changed, migrate=store.worker is None)
+    migrate = store.worker is None
+    return ivf.update(db, name, vectors, write.deleted, changed, migrate=migrate, same=write.same)
 
 
 def rebuild(store, db, name):

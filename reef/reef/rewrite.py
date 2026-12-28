@@ -138,8 +138,9 @@ def _store(db, changes):
 def rewrite(store, wanted, stop=None, report=None):
     """Convert every document to the `wanted` format as far as possible; return the Outcome.
 
-    Format 1 is noted in the file for earlier releases once no document has another, so deleted
-    namespaces are removed first. `stop` is an optional threading.Event checked between two steps. `report` is called with the
+    A finished run notes the format in the file, also if there was nothing to convert. Format 1 is
+    noted for earlier releases once no document has another, so deleted namespaces are removed first.
+    `stop` is an optional threading.Event checked between two steps. `report` is called with the
     number of documents converted so far.
     """
     converted = kept = cursor = 0
@@ -153,6 +154,9 @@ def rewrite(store, wanted, stop=None, report=None):
                 for name in builder.dropped(store):
                     builder.finish_drop(store, name, stop)
                 _unmark(store)
+            else:
+                with store.transaction(write=True) as db:
+                    bodies.mark(db)
             return Outcome(converted, kept, frozenset(unreadable), True)
         kept += len(batch) - len(changes)
         cursor = batch[-1][0]

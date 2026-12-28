@@ -6,10 +6,10 @@ import threading
 import time
 
 import pytest
-from conftest import API_KEY, write
+from conftest import API_KEY, open_store, write
 from fastapi.testclient import TestClient
 
-from reef import api, index, metrics, operations, vector_cache, warm
+from reef import api, bodies, index, metrics, operations, vector_cache, warm
 from reef.store import Store
 
 WAIT = 10
@@ -23,9 +23,9 @@ BODY = {
 }
 
 
-def seeded(path, names=("ns",)):
+def seeded(path, names=("ns",), body_format=bodies.BINARY_FORMAT):
     """Create a database with documents in every namespace, closed again."""
-    store = Store(path)
+    store = open_store(path, body_format)
     for name in names:
         write(store, name, BODY)
     return path
@@ -120,8 +120,12 @@ def test_namespaces_are_warmed_in_the_order_of_their_hints(tmp_path, held):
     assert held.names == ["c", "a", "b"]
 
 
-def test_a_run_loads_vectors_and_reads_index_pages_but_no_document(tmp_path, monkeypatch, counted):
-    store = Store(seeded(tmp_path / "a.db"))
+@pytest.mark.parametrize("body_format", bodies.FORMATS)
+def test_a_run_loads_vectors_and_reads_index_pages_but_no_document(
+    tmp_path, monkeypatch, counted, body_format
+):
+    """In format 2 the vectors are in the documents, so only the statement that loads them reads some."""
+    store = Store(seeded(tmp_path / "a.db", body_format=body_format))
     statements = []
     transaction = store._connect
 
@@ -141,7 +145,11 @@ def test_a_run_loads_vectors_and_reads_index_pages_but_no_document(tmp_path, mon
     assert vector_cache.used(store) > 0
     for table in warm.TABLES:
         assert any(f"FROM {table} INDEXED BY" in statement for statement in statements)
-    assert not any("payloads" in statement for statement in statements)
+    reading = [statement for statement in statements if "payloads" in statement]
+    if body_format == bodies.JSON_FORMAT:
+        assert reading == []
+    else:
+        assert reading and all(bodies.VECTOR in statement for statement in reading)
     with store.transaction() as db:
         for table in warm.TABLES:
             plan = db.execute("EXPLAIN QUERY PLAN " + warm.TOUCH.format(table=table), ("ns",)).fetchall()

@@ -7,7 +7,7 @@ from itertools import cycle
 
 import pytest
 
-from reef import index, source, text_index
+from reef import bodies, index, source, text_index
 from reef.deadline import QueryTimeout, query_deadline
 from reef.source import IndexedSource
 from reef.store import Store
@@ -71,6 +71,13 @@ def make_rows(kind):
         rows.append({"id": IDS[kind](i), **dict(members)})
     rng.shuffle(rows)
     return rows
+
+
+@pytest.fixture(params=bodies.FORMATS)
+def body_format(request, monkeypatch):
+    """Create databases in each of the forms of a stored document; name it before the client."""
+    monkeypatch.setenv(bodies.FORMAT_VARIABLE, str(request.param))
+    return request.param
 
 
 @pytest.fixture(params=IDS)
@@ -174,16 +181,25 @@ def test_filtered_and_composed_pages_match_the_scan(docs, monkeypatch, path):
             assert ask(docs, page)[0] == expected, page
 
 
-def test_filtered_pages_leave_vectors_out_of_the_parse(docs, monkeypatch):
+def test_filtered_pages_leave_vectors_out_of_the_parse(body_format, docs, monkeypatch):
+    """Format 1 is parsed from the text that is left, and format 2 decodes only the vectors asked for."""
     texts = []
-    without_members = source.without_members
+    without_members, read = source.without_members, bodies.read
 
     def spy(data, openings):
+        assert body_format == 1
         cut = without_members(data, openings)
         texts.append(cut)
         return cut
 
+    def spy_binary(data, openings=()):
+        assert body_format == 2 and bodies.is_binary(data)
+        row, size = read(data, openings)
+        texts.append(bodies.encode(row))
+        return row, size
+
     monkeypatch.setattr(source, "without_members", spy)
+    monkeypatch.setattr(bodies, "read", spy_binary)
     monkeypatch.setattr(index.settings, "attribute_cap", 1)
     for wanted in ("cat", "vec"):
         texts.clear()

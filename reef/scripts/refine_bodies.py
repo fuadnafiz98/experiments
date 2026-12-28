@@ -408,8 +408,8 @@ def store_cases(rng, count, directory):
     keys.write_text(json.dumps({"k": base64.b64encode(b"k" * 32).decode()}))
     cases, problems = [], []
     small_steps = mock.patch.multiple(rewrite, FIRST_ROWS=7, MIN_ROWS=5)
-    with small_steps, mock.patch.dict(os.environ, {"REEF_KEYS_FILE": str(keys)}):
-        os.environ.pop(bodies.FORMAT_VARIABLE, None)
+    settings = {"REEF_KEYS_FILE": str(keys), bodies.FORMAT_VARIABLE: str(bodies.JSON_FORMAT)}
+    with small_steps, mock.patch.dict(os.environ, settings):
         store = Store(Path(directory) / "bodies.db")
         for name, options in (("plain", {}), ("sealed", SEALED)):
             rows = [stored_row(rng, number) for number in range(count // 2)]
